@@ -1,0 +1,376 @@
+/**
+ * The open form in its host: title, question on top, fields, "What this does" and the buttons. The
+ * drawer asks before closing with its own frame; the column and the page ask with a dialog.
+ */
+import { NgTemplateOutlet } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnInit,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  runInInjectionContext,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+import { ApiClient } from '../../../core/api/api-client';
+import { randomId } from '../../../core/api/random-id';
+import { formatTime } from '../../../core/format/instant';
+import { NEVER_ARRIVED, STILL_HERE, TRY_AGAIN_STILL_HERE } from '../../../core/saves/save-rules';
+import { WeighPanel } from '../../../features/filament/weigh/weigh-panel';
+import { Button } from '../../ui/button/button';
+import { Icon } from '../../ui/icon/icon';
+import {
+  OpenSurface,
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  UnsavedChanges,
+} from '../../ui/surface';
+import type { LogAttemptRequest } from './api-types';
+import { FormContext, formState } from './form-state';
+import { logRequest } from './request';
+import { ResultController, createResultController } from './result-controller';
+import { ResultFields } from './result-fields';
+import type { ResultFormHost, ResultFormOutcome } from './result-form-types';
+import { Merged, SamePrintQuestion } from './same-print-question';
+import { effectSentences } from './words';
+
+const SAVE_TITLES = {
+  confirm: 'Your result isn’t saved',
+  log: 'The print isn’t saved',
+  change: 'Your changes aren’t saved',
+} as const;
+
+const MAIN_LABELS = {
+  confirm: 'Confirm print',
+  log: 'Save print',
+  change: 'Save changes',
+} as const;
+
+@Component({
+  selector: 'app-result-sheet',
+  imports: [
+    Button,
+    Icon,
+    NgTemplateOutlet,
+    ResultFields,
+    SamePrintQuestion,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    WeighPanel,
+  ],
+  templateUrl: './result-sheet.html',
+  host: { class: 'contents' },
+})
+export class ResultSheet implements OnInit {
+  readonly context = input.required<FormContext>();
+
+  readonly host = input.required<ResultFormHost>();
+
+  readonly startAt = input<'first-open-line' | undefined>(undefined);
+
+  readonly outcome = output<ResultFormOutcome>();
+
+  /** The facts changed, such as after a weighing: read them again. */
+  readonly reload = output<void>();
+
+  /** Another print, plate or time in the log: the server fills in the lines again. */
+  readonly draftChanged = output<LogAttemptRequest>();
+
+  /** "Change what I confirmed". */
+  readonly changeAsked = output<void>();
+
+  private readonly api = inject(ApiClient);
+
+  private readonly injector = inject(Injector);
+
+  private readonly unsavedChanges = inject(UnsavedChanges);
+
+  private readonly surface = inject(OpenSurface, { optional: true });
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  private readonly weighPanel = viewChild(WeighPanel);
+
+  protected readonly controller = signal<ResultController | null>(null);
+
+  /** The spool being weighed; undefined: the form shows. */
+  protected readonly weighing = signal<string | null | undefined>(undefined);
+
+  protected readonly weighWords = { save: 'Use this weight', cancel: 'Cancel' };
+
+  ngOnInit(): void {
+    runInInjectionContext(this.injector, () => this.start());
+  }
+
+  private start(): void {
+    const controller = createResultController({
+      context: this.context,
+      saved: (outcome) => this.outcome.emit(outcome),
+    });
+
+    this.controller.set(controller);
+    this.followRefusals(controller);
+    this.followDraft(controller);
+
+    if (this.startAt()) {
+      this.focusFirstOpenLine();
+    }
+  }
+
+  /** A swap, weighing or other result came in between: the new facts show, the answers stay. */
+  private followRefusals(controller: ResultController): void {
+    effect(() => {
+      const code = controller.form.problem()?.code;
+
+      if (code === 'form_changed' || code === 'changed_elsewhere' || code === 'same_print_open') {
+        untracked(() => this.reload.emit());
+      }
+    });
+  }
+
+  private followDraft(controller: ResultController): void {
+    if (controller.input.use !== 'log') {
+      return;
+    }
+
+    let sent: string | null = null;
+
+    effect(() => {
+      const answers = controller.answers();
+      const state = formState(controller.context(), answers);
+      const request = logRequest(controller.context(), state, answers);
+      // Only what decides the lines; typing a name or grams asks nothing.
+      const draft: LogAttemptRequest = {
+        ...request,
+        name: null,
+        lines: null,
+        contents: [],
+        notes: null,
+        photo: null,
+        result: request.status ? null : 'good',
+      };
+      const key = JSON.stringify(draft);
+
+      if (sent !== null && key !== sent) {
+        untracked(() => this.draftChanged.emit(draft));
+      }
+
+      sent = key;
+    });
+  }
+
+  protected readonly title = computed(() => this.controller()?.title ?? '');
+
+  protected readonly unsaved = computed(
+    () => this.weighPanel()?.unsaved() ?? this.controller()?.unsaved() ?? null,
+  );
+
+  protected readonly subtitle = computed(() => {
+    const controller = this.controller()!;
+
+    if (controller.input.use === 'log') {
+      return 'For a print that Filamentry didn’t see. Only the name is required.';
+    }
+
+    const { end } = this.context().facts;
+    const ended = end.ended_by
+      ? `, ${end.is_seen ? 'ended' : 'ended before'} ${formatTime(end.ended_by)}`
+      : '';
+
+    return `${controller.name}${ended}`;
+  });
+
+  /** J15.12: confirmed on another device, or twice. */
+  protected readonly confirmedAt = computed(() => {
+    const { attempt, input } = this.context();
+    const isDone =
+      input.use === 'confirm' &&
+      !!attempt?.confirmed_at &&
+      !attempt.waiting_because &&
+      attempt.owner_result !== 'unknown' &&
+      attempt.settlement_complete;
+
+    return isDone ? (formatTime(attempt!.confirmed_at) ?? '') : null;
+  });
+
+  protected readonly samePrint = computed(() => {
+    const controller = this.controller()!;
+
+    if (controller.input.use !== 'confirm' || controller.answers().isAnotherPrint) {
+      return null;
+    }
+
+    return this.context().facts.same_print;
+  });
+
+  protected readonly sentences = computed(() => {
+    const controller = this.controller()!;
+    const effect = controller.preview.effect();
+
+    return effect ? effectSentences(effect, controller.state().result === 'unknown') : [];
+  });
+
+  /** The spool that would end up below empty, once the main button was pressed. */
+  protected readonly overSpool = computed(() => {
+    const controller = this.controller()!;
+
+    if (!controller.isOverShown()) {
+      return null;
+    }
+
+    const over = controller.preview.effect()?.spools.find((spool) => spool.over_by_g !== null);
+
+    return over?.spool.label ?? null;
+  });
+
+  protected readonly mainLabel = computed(() =>
+    this.overSpool() ? 'Save anyway' : MAIN_LABELS[this.controller()!.input.use],
+  );
+
+  protected readonly secondLabel = computed(() => {
+    const { form, input } = this.controller()!;
+
+    if (form.noAnswer()) {
+      return 'Close';
+    }
+
+    return input.use === 'confirm' ? 'Later' : 'Cancel';
+  });
+
+  protected readonly saveNote = computed(() => {
+    const { form, input } = this.controller()!;
+
+    if (form.noAnswer()) {
+      return {
+        tone: 'warn',
+        icon: 'nolink',
+        title: 'No answer. It may have worked.',
+        text: 'Filamentry looks it up as soon as the server answers. Trying again can’t save it twice.',
+      } as const;
+    }
+
+    const problem = form.problem();
+
+    if (!problem) {
+      return null;
+    }
+
+    const text =
+      problem.code === NEVER_ARRIVED
+        ? `Something went wrong. ${TRY_AGAIN_STILL_HERE}`
+        : `${problem.detail} ${STILL_HERE}`;
+
+    return { tone: 'bad', icon: 'warn', title: SAVE_TITLES[input.use], text } as const;
+  });
+
+  protected async save(): Promise<void> {
+    const result = await this.controller()!.save();
+
+    if (result === 'mistakes') {
+      this.focusAfterDrawing('[aria-invalid="true"], app-error-text');
+    }
+  }
+
+  /** "Later" and "Cancel". In a drawer its frame asks first when something was typed. */
+  protected async leave(): Promise<void> {
+    const controller = this.controller()!;
+
+    if (this.host() === 'drawer') {
+      this.surface?.requestClose();
+      return;
+    }
+
+    if (controller.unsaved() !== null) {
+      if (!(await this.unsavedChanges.confirmLeaving())) {
+        return;
+      }
+
+      controller.form.discard();
+    }
+
+    if (controller.input.use !== 'confirm') {
+      this.outcome.emit({ kind: 'cancelled' });
+      return;
+    }
+
+    await this.fold();
+    this.outcome.emit({ kind: 'later' });
+  }
+
+  /** "Later" on the Printer page folds the form on every device. */
+  private async fold(): Promise<void> {
+    const printId = this.context().attempt?.id;
+
+    if (this.host() !== 'panel' || !printId) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(
+        this.api.put('/api/v1/printer/attempts/{attempt_id}/folded', {
+          path: { attempt_id: printId },
+          body: { is_folded: true },
+          idempotencyKey: randomId(),
+        }),
+      );
+    } catch {
+      // The form closes all the same; after a reload it is open again.
+    }
+  }
+
+  protected keptApart(): void {
+    this.controller()!.answer((current) => ({ ...current, isAnotherPrint: true }));
+    this.reload.emit();
+  }
+
+  protected showMerged({ printId, runs }: Merged): void {
+    this.outcome.emit({ kind: 'merged', printId, runs });
+  }
+
+  /** Back from the scale, saved or not: the form is as it was, with what the weighing says. */
+  protected closeWeighing(isSaved: boolean): void {
+    this.weighing.set(undefined);
+
+    if (isSaved) {
+      this.reload.emit();
+    }
+
+    this.focusAfterDrawing('[data-weigh]');
+  }
+
+  private focusFirstOpenLine(): void {
+    afterNextRender(
+      () => {
+        const fields = [...this.element.querySelectorAll<HTMLInputElement>('input[data-grams]')];
+
+        (fields.find((field) => field.value === '') ?? fields[0])?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private focusAfterDrawing(selector: string): void {
+    afterNextRender(
+      () => {
+        const found = this.element.querySelector<HTMLElement>(selector);
+        const field = found?.matches('app-error-text')
+          ? found.closest('.field, app-filament-line')?.querySelector<HTMLElement>('input, button')
+          : found;
+
+        field?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+}
