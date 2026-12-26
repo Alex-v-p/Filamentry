@@ -3,6 +3,9 @@
 E8 (a revision is only added) and E18 (names, tags, notes) change nothing, so they have no event.
 Neither has comparing. Every event carries all it needs, so a plate can be worked out from its
 events alone.
+
+What figures were made for never depends on what is undone or put back later. So the events that say
+it carry the plate of their moment: ``fold.recorded`` adds it once, when they happen.
 """
 
 from collections.abc import Mapping
@@ -55,6 +58,8 @@ class ContentsSet:
     is_change: bool = False
     # The owner entered them here: these copies count, and the shapes were known all along.
     is_entered: bool = False
+    # What was on the plate, when nobody knew it before this event.
+    filled_in: PlateFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,7 @@ class PartsLinked:
     links: tuple[PlateObject, ...] = ()
     # Parts that are merged into those of the plate, also when it never held them.
     merged: frozenset[str] = frozenset()
+    filled_in: PlateFacts | None = None  # as in ``ContentsSet``
 
 
 @dataclass(frozen=True)
@@ -92,6 +98,8 @@ class FileJoined:
     part_of: Mapping[str, str] = field(default_factory=dict)
     # The owner ticked "I sliced the plate as it is now" while adding it.
     is_confirmed: bool = False
+    # The plate at that moment.
+    plate: PlateFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,8 @@ class FiguresTyped:
     """E5. Made for the plate as it is at this moment."""
 
     figures: FigureSet
+    # The plate at that moment.
+    plate: PlateFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +123,8 @@ class FiguresConfirmed:
     """E4: "I sliced it as it is now"."""
 
     figures: str
+    # The plate at that moment.
+    plate: PlateFacts | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +164,8 @@ class PlateChanged:
     filaments: tuple[Filament, ...] | None = None
     settings: Mapping[str, str] = field(default_factory=dict)  # printer and nozzle
     copies: Mapping[str, int] = field(default_factory=dict)  # per part
+    # The plate before and after it, when this names something that nobody knew.
+    filled_in: tuple[PlateFacts, PlateFacts] | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +174,9 @@ class ShapeAnswered:
 
     figures: str
     answer: ShapeAnswer
+    # The plate at that moment, and its objects as their file has them.
+    plate: PlateFacts | None = None
+    objects: tuple[PlateObject, ...] = ()
 
 
 @dataclass(frozen=True)
