@@ -58,6 +58,7 @@ describe('"Filament left" while adding a spool', () => {
 
     expect(element().querySelector('[role="alert"]')).not.toBeNull();
 
+    tryAgain()!.focus();
     tryAgain()!.click();
     await fixture.whenStable();
     asked().flush({ net_g: '1000' });
@@ -65,5 +66,9 @@ describe('"Filament left" while adding a spool', () => {
 
     expect(shown()).toBe('1,000 g');
     expect(element().querySelector('[role="alert"]')).toBeNull();
+    // The button went with the message, and the focus went to the answer.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(element().querySelector('[role="status"]')),
+    );
   });
 });

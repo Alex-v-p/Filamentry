@@ -4,6 +4,7 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { SpoolGlyph } from '../../../shared/ui/filament';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import type { components } from '../../../core/api/generated/api';
 import type { AddValues } from './add-values';
 import { isLess } from '../text/compare-grams';
@@ -13,7 +14,7 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
 
 @Component({
   selector: 'app-filament-left',
-  imports: [SpoolGlyph],
+  imports: [MovesFocusOn, SpoolGlyph],
   host: { class: 'panel col g8 p-4' },
   template: `
     <div class="row g12">
@@ -22,12 +23,19 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
       <div>
         <p class="s m">Filament left</p>
 
-        <p class="t2" role="status">{{ text() }}</p>
+        <p class="t2" role="status" data-filament-left>{{ text() }}</p>
 
         @if (hasFailed()) {
           <p class="s m" role="alert">Couldn’t work this out. You can still add the spool.</p>
 
-          <button type="button" class="btn sm mt-2" (click)="weighed.reload()">Try again</button>
+          <button
+            type="button"
+            class="btn sm mt-2"
+            appMovesFocusOn="[data-filament-left]"
+            (click)="weighed.reload()"
+          >
+            Try again
+          </button>
         }
       </div>
     </div>
@@ -40,7 +48,12 @@ type SimilarEmptyWeight = components['schemas']['SimilarEmptyWeight'];
     }
 
     @if (offer(); as similar) {
-      <button type="button" class="btn sm" (click)="use.emit(similar)">
+      <button
+        type="button"
+        class="btn sm"
+        appMovesFocusOn="[data-filament-left]"
+        (click)="use.emit(similar)"
+      >
         Use {{ weightOf(similar) }}, like {{ similar.label }}. Marked as rough.
       </button>
     }

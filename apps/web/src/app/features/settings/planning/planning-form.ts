@@ -32,6 +32,7 @@ import {
 } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
@@ -84,6 +85,7 @@ const SERVER_FIELDS: Readonly<Record<string, keyof PlanningValues>> = {
     FormField,
     HoursField,
     Icon,
+    MovesFocusOn,
     NumberField,
     RouterLink,
     SaveProblem,

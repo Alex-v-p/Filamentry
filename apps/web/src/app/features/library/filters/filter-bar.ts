@@ -9,6 +9,7 @@ import { Component, computed, inject } from '@angular/core';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { askFits } from '../fits/fit-results';
@@ -22,11 +23,18 @@ import { FilterChips } from './filter-chips';
 import { countWords, matchSentence } from './filter-count';
 import { injectFilterNames } from './filter-names';
 import { FiltersInUse } from './filters-in-use';
-import { injectRemoveByStep } from './remove-by-step';
 
 @Component({
   selector: 'app-filter-bar',
-  imports: [Button, FilterChips, FiltersInUse, NgTemplateOutlet, SearchHeading, SortMenu],
+  imports: [
+    Button,
+    FilterChips,
+    FiltersInUse,
+    MovesFocusOn,
+    NgTemplateOutlet,
+    SearchHeading,
+    SortMenu,
+  ],
   templateUrl: './filter-bar.html',
   host: { class: 'mb-5 block' },
 })
@@ -46,8 +54,6 @@ export class FilterBar {
   private readonly grams = askGrams(this.address);
 
   private readonly fits = askFits(this.address);
-
-  private readonly removeByStep = injectRemoveByStep();
 
   private readonly names = injectFilterNames(this.address);
 
@@ -152,7 +158,7 @@ export class FilterBar {
   }
 
   protected restoreSaved(): void {
-    this.removeByStep(this.address.restoreSaved());
+    void this.address.restoreSaved();
   }
 
   protected saveChanges(): void {

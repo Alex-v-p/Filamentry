@@ -8,7 +8,13 @@ import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
 import { EditFormDirective, SaveProblem, createEditForm } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
+import {
+  MovesFocusOn,
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  injectSurface,
+} from '../../../shared/ui/surface';
 import { BulkActions, BulkAnswer, BulkChange } from '../select/bulk-actions';
 import { SelectableModel, SelectedModels } from '../select/selected-models';
 import { tagChangeSentence, tagsOn, tagsToAdd } from './tag-changes';
@@ -43,6 +49,7 @@ const MOST_NAMES = 5;
     EditFormDirective,
     FormField,
     Icon,
+    MovesFocusOn,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -70,14 +77,20 @@ const MOST_NAMES = 5;
           @if (models.problem()) {
             <p class="s" role="alert">The tags didn’t load.</p>
 
-            <button type="button" class="btn sm self-start" (click)="models.reload()">
+            <button
+              type="button"
+              class="btn sm self-start"
+              appMovesFocusOn
+              (click)="models.reload()"
+            >
               Try again
             </button>
           }
 
           <div class="row g8 wrap">
             @for (tag of chips(); track tag.name) {
-              <span class="tag">
+              <!-- When it goes, the focus moves to the next one. -->
+              <span class="tag" data-row>
                 {{ tag.name }}
 
                 @if (tag.note) {
@@ -87,6 +100,7 @@ const MOST_NAMES = 5;
                 <button
                   type="button"
                   class="flex border-0 bg-transparent p-0.5"
+                  appMovesFocusOn
                   [attr.aria-label]="'Remove ' + tag.name"
                   [attr.aria-disabled]="form.saving() || form.noAnswer() || null"
                   (click)="remove(tag.name)"

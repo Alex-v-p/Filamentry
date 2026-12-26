@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Viewport } from '../../../core/shell/viewport';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { Surfaces } from '../../../shared/ui/surface';
+import { MovesFocusOn, Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { SampleClock } from '../data/sample-clock';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
@@ -18,7 +18,7 @@ const MOST_STAYS = 5;
 
 @Component({
   selector: 'app-spool-details',
-  imports: [FilamentDot, Icon, RouterLink],
+  imports: [FilamentDot, Icon, MovesFocusOn, RouterLink],
   host: { class: 'col g24' },
   template: `
     <section class="col g12" aria-labelledby="details-title">
@@ -128,7 +128,12 @@ const MOST_STAYS = 5;
         </ul>
 
         @if (stays().length > shownStays().length) {
-          <button type="button" class="btn sm self-start" (click)="showsAll.set(true)">
+          <button
+            type="button"
+            class="btn sm self-start"
+            appMovesFocusOn
+            (click)="showsAll.set(true)"
+          >
             Show all
           </button>
         }
