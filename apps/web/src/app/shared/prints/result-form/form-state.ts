@@ -1,0 +1,157 @@
+/** What the form shows now: the server's facts with the owner's answers on top. Pure. */
+import type { Answers, Choice } from './answers';
+import type { AttemptView, FitResult, PartLine, ResultFormFacts, SavedResult } from './api-types';
+import { ShownFields, shownFields } from './fields-shown';
+import { LineSource, LineState, addedLineState, lineKey, lineState } from './line-values';
+import { Goods, goodsForResult } from './parts-rules';
+import type { ResultFormInput } from './result-form-types';
+
+export interface FormContext {
+  input: ResultFormInput;
+
+  facts: ResultFormFacts;
+
+  /** Null while a print is being logged. */
+  attempt: AttemptView | null;
+}
+
+export interface PartState {
+  line: PartLine;
+
+  good: number | null;
+
+  fit: FitResult;
+}
+
+export interface LineEntry {
+  state: LineState;
+
+  /** Null for a line that the owner added. */
+  source: LineSource | null;
+}
+
+export interface FormState {
+  result: Choice | null;
+
+  parts: PartState[];
+
+  lines: LineEntry[];
+
+  shown: ShownFields;
+}
+
+/** What was saved before: the result that waits, else the one that counts. */
+export function savedResult({ facts }: FormContext): SavedResult | null {
+  return facts.proposal ?? facts.saved;
+}
+
+export function isByHand({ facts }: FormContext): boolean {
+  return facts.said === 'by_hand';
+}
+
+export function isRunning({ attempt }: FormContext): boolean {
+  return attempt?.state === 'running';
+}
+
+export function hasSeveralPieces({ facts }: FormContext): boolean {
+  return facts.parts.length > 1 || (facts.parts[0]?.copies ?? 1) > 1;
+}
+
+export function defaultResult(context: FormContext): Choice | null {
+  const saved = savedResult(context);
+
+  if (saved?.result) {
+    return saved.result;
+  }
+
+  if (context.input.use === 'log') {
+    return 'good';
+  }
+
+  switch (context.facts.said) {
+    case 'finished':
+      return 'good';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      // Ended unseen, or logged by hand without a result: nothing is chosen beforehand.
+      return null;
+  }
+}
+
+export function formState(context: FormContext, answers: Answers): FormState {
+  const result = answers.result !== undefined ? answers.result : defaultResult(context);
+  const parts = partStates(context, answers, result);
+
+  return {
+    result,
+    parts,
+    lines: lineEntries(context, answers, result),
+    shown: shownFields({
+      use: context.input.use,
+      result,
+      hasSeveralPieces: hasSeveralPieces(context),
+      isByHand: isByHand(context),
+      isRunning: isByHand(context) && isRunning(context),
+      hasSavedFit: !!savedResult(context)?.parts.some((part) => part.fit !== null),
+      asksFit: context.facts.parts.some((part) => part.asks_fit),
+      canWeigh: context.facts.can_weigh,
+    }),
+  };
+}
+
+function partStates(context: FormContext, answers: Answers, result: Choice | null): PartState[] {
+  const saved = savedResult(context);
+  const lines = context.facts.parts;
+  const counts = lines.map((line) => ({ id: line.revision_id, copies: line.copies }));
+
+  const before: Goods = {};
+
+  for (const line of lines) {
+    const savedPart = saved?.parts.find((part) => part.revision_id === line.revision_id);
+
+    before[line.revision_id] = savedPart ? savedPart.good : line.good;
+  }
+
+  const filled = saved && result === saved.result ? before : goodsForResult(result, counts, before);
+
+  return lines.map((line) => {
+    const answer = answers.parts[line.revision_id];
+    const savedPart = saved?.parts.find((part) => part.revision_id === line.revision_id);
+
+    return {
+      line,
+      good: answer?.good !== undefined ? answer.good : (filled[line.revision_id] ?? null),
+      fit: answer?.fit ?? savedPart?.fit ?? line.fit ?? 'untested',
+    };
+  });
+}
+
+function lineSources(context: FormContext): LineSource[] {
+  const saved = savedResult(context)?.lines ?? [];
+  const suggested = context.attempt?.suggested_lines ?? [];
+
+  return context.facts.lines.map((server) => {
+    const spoolId = server.spool?.spool_id ?? null;
+
+    return {
+      key: lineKey(spoolId, server.channel),
+      server,
+      saved:
+        saved.find((line) => line.spool_id === spoolId && line.channel === server.channel) ?? null,
+      estimateProvenance: suggested.find((line) => line.spool_id === spoolId)?.provenance ?? null,
+    };
+  });
+}
+
+function lineEntries(context: FormContext, answers: Answers, result: Choice | null): LineEntry[] {
+  const fromServer = lineSources(context).map((source) => ({
+    source,
+    state: lineState(source, answers.lines[source.key] ?? {}, result),
+  }));
+  const added = answers.added.map((line) => ({ source: null, state: addedLineState(line) }));
+
+  return [...fromServer, ...added];
+}
