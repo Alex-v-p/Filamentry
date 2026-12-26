@@ -22,6 +22,7 @@ from filamentry.alerts import undoing as alerts_undoing
 from filamentry.auth import jobs as auth_jobs
 from filamentry.auth import models as auth_models
 from filamentry.auth import routes as auth_routes
+from filamentry.catalogue import model_page as catalogue_model_page
 from filamentry.catalogue import routes as catalogue_routes
 from filamentry.catalogue import undoing as catalogue_undoing
 from filamentry.core.jobs import JobRegistry
@@ -42,6 +43,7 @@ from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
+from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
@@ -59,6 +61,9 @@ from filamentry.storage import routes as storage_routes
 
 # The library announces which revision is in use; it may not call ``imports`` (core/listeners.py).
 subscribe(RevisionInUse, imports_figures.revision_in_use)
+
+# The library asks which file holds the shape of a revision; it may not call ``imports`` either.
+subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
 
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]

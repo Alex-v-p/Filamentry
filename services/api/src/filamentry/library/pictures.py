@@ -23,8 +23,9 @@ _READABLE = ("JPEG", "PNG", "WEBP")
 
 _LARGE_SIDE = 2400
 _SMALL_SIDE = 480
-# What a phone makes at most in daily use. A small file can claim to be far larger than memory.
-_MOST_PIXELS = 50_000_000
+# What a phone makes at most in daily use: "50 megapixels" is up to 8192 x 6144. A small file can
+# claim to be far larger than memory.
+_MOST_PIXELS = 51_000_000
 # A page asks for several at once, and each can take hundreds of megabytes while it is drawn.
 _DRAWING = BoundedSemaphore(2)
 # These can be made smaller as they are. A palette, for example, has no colours in between.

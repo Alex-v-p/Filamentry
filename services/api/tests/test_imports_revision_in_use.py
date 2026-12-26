@@ -1,6 +1,5 @@
 """The library announces which revision is in use, and the plates hold that one (D3, E9 and E10)."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -136,32 +135,38 @@ def test_an_added_revision_makes_the_figures_old_and_going_back_makes_them_curre
 
 
 @pytest.mark.postgres
-@pytest.mark.parametrize("act", [archive, failed_print], ids=["archived", "failed"])
-def test_a_revision_that_goes_out_of_use_brings_back_the_one_before(
-    scene: Scene, act: Callable[[Scene, UUID], None]
-) -> None:
+def test_a_deleted_revision_brings_back_the_one_before(scene: Scene) -> None:
     second = scene.revise()
-    act(scene, second)
+    archive(scene, second)
 
     assert (scene.revision, scene.state) == (scene.first, EstimateState.CURRENT)
 
 
 @pytest.mark.postgres
-def test_a_fit_takes_a_revision_into_use(scene: Scene) -> None:
+def test_a_failed_print_brings_no_other_revision_into_use(scene: Scene) -> None:
+    """D2, "Revision in use" (I52): only the owner switches it."""
+    second = scene.revise()
+    failed_print(scene, second)
+
+    assert (scene.revision, scene.state) == (second, EstimateState.OLD)
+
+
+@pytest.mark.postgres
+def test_a_fit_brings_no_other_revision_into_use(scene: Scene) -> None:
     second = scene.revise()
     fits(scene, scene.first)
-    assert scene.revision == scene.first
+    assert (scene.revision, scene.state) == (second, EstimateState.OLD)
 
-    # A revision that is only added changes nothing while the one in use fits (E8).
+    library.set_preferred(scene.session, OWNER, scene.first, True)
+    assert (scene.revision, scene.state) == (scene.first, EstimateState.CURRENT)
+
+    # A revision that is only added changes nothing while the owner chose another one (E8).
     scene.revise("3")
     assert (scene.revision, scene.state) == (scene.first, EstimateState.CURRENT)
 
-    library.set_preferred(scene.session, OWNER, second, True)
-    assert scene.revision == second
-
 
 @pytest.mark.postgres
-def test_merging_and_splitting_parts_change_what_is_in_use(scene: Scene) -> None:
+def test_merging_and_splitting_parts_leave_the_revision_in_use(scene: Scene) -> None:
     session = scene.session
     library.rename_part(session, OWNER, scene.part_id, "Hook")
     other = library.add_part(session, OWNER, NewPart(scene.model_id, "Hook again"))
@@ -169,11 +174,10 @@ def test_merging_and_splitting_parts_change_what_is_in_use(scene: Scene) -> None
     assert scene.revision == scene.first
 
     library.merge_parts(session, OWNER, other, scene.part_id)
-    assert (scene.revision, scene.state) == (later, EstimateState.OLD)
+    assert (scene.revision, scene.state) == (scene.first, EstimateState.CURRENT)
 
     library.split_part(session, OWNER, scene.part_id, [later], "Apart")
-    # The plate prints that revision, which is a part of its own now.
-    assert scene.revision == later
+    assert (scene.revision, scene.state) == (scene.first, EstimateState.CURRENT)
 
 
 @pytest.mark.postgres

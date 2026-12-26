@@ -23,7 +23,6 @@ from filamentry.catalogue.schemas_model import (
     RevisionPlates,
 )
 from filamentry.core.errors import ConflictError, NotFoundError
-from filamentry.core.listeners import subscribe
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
@@ -68,16 +67,11 @@ def model_page(session: Session, model_id: UUID, rev: str | None = None) -> Mode
     )
 
 
-def _answer_shape_files(session: Session, asked: ShapeFilesAsked) -> None:
+def answer_shape_files(session: Session, asked: ShapeFilesAsked) -> None:
     """The newest file with the shape of each revision. The library may not ask ``imports``."""
     for revision_id, shape in imports.shapes_of(session, asked.revision_ids).items():
         if shape.model_file_ids:
             asked.found[revision_id] = shape.model_file_ids[-1]
-
-
-# STOPGAP: this belongs in ``modules.py``, beside the other listener. Every process loads this file
-# through there.
-subscribe(ShapeFilesAsked, _answer_shape_files)
 
 
 # --- Plates ---------------------------------------------------------------------------------------
