@@ -4,7 +4,7 @@ The words are in ``history_text.py``. What happened at the printer stands at its
 sample when it came from the demo; what the owner does with an alert is always his own.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -35,6 +35,8 @@ from filamentry.alerts import history_text, unwatched
 from filamentry.alerts.contracts import PRINT_END_CATEGORIES, AlertCategory, AlertSignal
 from filamentry.alerts.history_text import Words
 from filamentry.alerts.models import Incident, Period
+from filamentry.alerts.owner_state import OwnerState, state_of, stored
+from filamentry.core.errors import ConflictError
 
 PRINTER = Actor(ActorType.CONNECTOR, "printer")
 PRINT = "attempt"
@@ -235,6 +237,21 @@ def contact_is_back(session: Session, incident: Incident, period: Period) -> Non
 # --- What the owner did -------------------------------------------------------------------------
 
 
+def _undo_facts(
+    incidents: Sequence[Incident], before: Mapping[UUID, OwnerState]
+) -> dict[str, dict[str, Any]]:
+    """What undoing the entry needs: every alert as it was, and as the entry leaves it."""
+    return {
+        "alerts": {
+            str(incident.id): {
+                "before": stored(before[incident.id]),
+                "after": stored(state_of(incident)),
+            }
+            for incident in incidents
+        }
+    }
+
+
 def _record_done(
     session: Session,
     actor: Actor,
@@ -242,6 +259,7 @@ def _record_done(
     action: str,
     words: Words,
     *,
+    before: OwnerState,
     changes: dict[str, Any],
     undo: UndoRule = NO_UNDO,
     changed_values: Sequence[str] = (),
@@ -260,6 +278,7 @@ def _record_done(
             detail=words.detail,
             items=(alert_item(incident), *items),
             changes=changes,
+            facts=_undo_facts([incident], {incident.id: before}),
             undo=undo,
             ends_undo=dict.fromkeys(changed_values, CHANGED_SINCE),
             undoes_event_id=undoes_event_id,
@@ -267,7 +286,9 @@ def _record_done(
     )
 
 
-def seen_changed(session: Session, actor: Actor, incident: Incident, *, seen: bool) -> None:
+def seen_changed(
+    session: Session, actor: Actor, incident: Incident, before: OwnerState, *, seen: bool
+) -> None:
     alert = alert_item(incident)
     value = seen_value(incident.id)
     _record_done(
@@ -276,13 +297,19 @@ def seen_changed(session: Session, actor: Actor, incident: Incident, *, seen: bo
         incident,
         "alert.seen" if seen else "alert.marked_new",
         history_text.marked_as_seen([alert]) if seen else history_text.marked_as_new(alert),
+        before=before,
         changes={"seen": {"from": not seen, "to": seen}},
         undo=UndoRule(possible=True, depends_on=(value,)),
         changed_values=[value],
     )
 
 
-def all_seen(session: Session, actor: Actor, incidents: Sequence[Incident]) -> None:
+def all_seen(
+    session: Session,
+    actor: Actor,
+    incidents: Sequence[Incident],
+    before: Mapping[UUID, OwnerState],
+) -> None:
     """One entry for all of them, found from each alert and from what each is about."""
     alerts = [alert_item(incident) for incident in incidents]
     words = history_text.marked_as_seen(alerts)
@@ -298,38 +325,42 @@ def all_seen(session: Session, actor: Actor, incidents: Sequence[Incident]) -> N
             detail=words.detail,
             items=(*alerts, *_subjects_with_own_words(incidents)),
             changes={"seen": {"from": False, "to": True}},
+            facts=_undo_facts(incidents, before),
             undo=UndoRule(possible=True, depends_on=tuple(values)),
             ends_undo=dict.fromkeys(values, CHANGED_SINCE),
         ),
     )
 
 
-def _subjects_with_own_words(incidents: Sequence[Incident]) -> list[LinkedItem]:
-    """Each print, model and spool once, naming only the alerts that are about it."""
+def _subjects(incidents: Sequence[Incident]) -> list[LinkedItem]:
+    """Each print, model and spool once, by its name when one of the alerts has it."""
     subjects: dict[UUID, LinkedItem] = {}
-    alerts_about: dict[UUID, list[LinkedItem]] = {}
 
     for incident in incidents:
         for item in about(incident):
             known = subjects.get(item.id)
             subjects[item.id] = known if known is not None and known.name else item
+
+    return list(subjects.values())
+
+
+def _subjects_with_own_words(incidents: Sequence[Incident]) -> list[LinkedItem]:
+    """Each one names only the alerts that are about it."""
+    alerts_about: dict[UUID, list[LinkedItem]] = {}
+
+    for incident in incidents:
+        for item in about(incident):
             alerts_about.setdefault(item.id, []).append(alert_item(incident))
 
     return [
         _with_own_words("You", item, history_text.marked_as_seen(alerts_about[item.id]))
-        for item in subjects.values()
+        for item in _subjects(incidents)
     ]
 
 
-def answer_changed(
-    session: Session,
-    actor: Actor,
-    incident: Incident,
-    *,
-    old: str | None,
-    new: str | None,
-    seen_changed: bool,
-) -> None:
+def answer_changed(session: Session, actor: Actor, incident: Incident, before: OwnerState) -> None:
+    old, new = before.answer, incident.answer
+    seen_changed = before.is_new != (incident.handled_at is None)
     changes = {"answer": {"from": old, "to": new}}
     given = None
 
@@ -337,8 +368,8 @@ def answer_changed(
     if new is None and old is not None:
         given = _entry_of_first_answer(session, incident)
 
-    if given is not None and old is not None:
-        change = history_text.answer_taken_back(old)
+    if given is not None:
+        change = history_text.answer_line(old, new)
         undone = activity.undo_text(session, given.id, change=change)
         words = Words(sentence=undone.sentence, detail=undone.detail)
         _record_done(
@@ -347,6 +378,7 @@ def answer_changed(
             incident,
             "alert.answered",
             words,
+            before=before,
             changes=changes,
             undoes_event_id=given.id,
         )
@@ -361,6 +393,7 @@ def answer_changed(
         incident,
         "alert.answered",
         words,
+        before=before,
         changes=changes,
         undo=UndoRule(possible=True, depends_on=(value,)),
         changed_values=[value, *([seen_value(incident.id)] if seen_changed else [])],
@@ -377,3 +410,60 @@ def _entry_of_first_answer(session: Session, incident: Incident) -> ActivityEntr
         return None
 
     return given if given.undo.availability is UndoAvailability.POSSIBLE else None
+
+
+# --- Undoing it from the history ----------------------------------------------------------------
+
+
+def cannot_be_undone(reason: str) -> ConflictError:
+    """The same answer as that of the history, which only knows about recorded changes."""
+    return ConflictError(
+        "This can't be undone any more.",
+        code="cannot_be_undone",
+        context={"reason": reason, "by_event_id": None},
+    )
+
+
+def taken_back(entry: ActivityEntry) -> dict[str, Any]:
+    """The changes of an entry the other way round."""
+    return {
+        name: {"from": values["to"], "to": values["from"]} for name, values in entry.changes.items()
+    }
+
+
+def record_undone(
+    session: Session,
+    actor: Actor,
+    entry: ActivityEntry,
+    incidents: Sequence[Incident],
+    before: Mapping[UUID, OwnerState],
+) -> UUID:
+    """About undoing ``entry``, or putting it back. The alerts are changed already."""
+    changes = taken_back(entry)
+    answer = changes.get("answer")
+    text = activity.undo_text(
+        session,
+        entry.id,
+        change=None if answer is None else history_text.answer_line(answer["from"], answer["to"]),
+    )
+    words = Words(sentence=text.sentence, detail=text.detail)
+
+    return activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="alert.undone",
+            target_type=entry.target_type,
+            target_id=entry.target_id,
+            target_label=entry.target_label,
+            sentence=words.sentence,
+            detail=words.detail,
+            items=(
+                *(alert_item(incident) for incident in incidents),
+                *(_with_own_words("You", item, words) for item in _subjects(incidents)),
+            ),
+            changes=changes,
+            facts=_undo_facts(incidents, before),
+            undoes_event_id=entry.id,
+        ),
+    )

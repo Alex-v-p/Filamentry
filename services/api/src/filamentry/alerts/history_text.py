@@ -182,9 +182,12 @@ def answered(
     )
 
 
-def answer_taken_back(answer: str) -> str:
-    """What undoing an answer changes."""
-    return f"{ANSWERS[answer]} to not answered."
+def answer_line(old: str | None, new: str | None) -> str:
+    """What undoing an answer, or putting it back, changes."""
+    before = "Not answered" if old is None else ANSWERS[old]
+    after = "not answered" if new is None else ANSWERS[new]
+
+    return f"{before} to {after}."
 
 
 def marked_as_seen(alerts: Sequence[LinkedItem]) -> Words:
