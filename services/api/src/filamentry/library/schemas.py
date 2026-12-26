@@ -17,7 +17,15 @@ from filamentry.library.contracts import (
     TagAppliedBy,
     TagState,
 )
-from filamentry.library.plain_text import LongText, Name, ShortText, TagLabel, Text
+from filamentry.library.plain_text import (
+    LongText,
+    Name,
+    RevisionLabel,
+    ShortText,
+    TagLabel,
+    Text,
+    WhatChanged,
+)
 
 Url = Annotated[Text, Field(min_length=1, max_length=2000)]
 Labels = Annotated[list[Name], Field(max_length=100)]
@@ -81,6 +89,8 @@ class TagDecision(BaseModel):
 class SourceWrite(BaseModel):
     url: Url
     label: ShortText | None = None
+    # What the page calls the version of its file.
+    version_text: Annotated[Text, Field(max_length=120)] | None = None
 
 
 class PartCreate(BaseModel):
@@ -113,9 +123,11 @@ class PartSplit(BaseModel):
 
 
 class RevisionCreate(BaseModel):
-    label: Name
-    notes: LongText | None = None
+    label: RevisionLabel
+    notes: WhatChanged | None = None
     fit: FitResult = FitResult.UNTESTED
+    # The box "Use this one from now on". Null: the form didn't ask.
+    use_now: bool | None = None
 
 
 class RevisionUpdate(BaseModel):
@@ -222,6 +234,9 @@ class SourceOut(BaseModel):
     id: UUID
     url: str
     label: str | None
+    version_text: str | None
+    not_working_since: UtcInstant | None  # marked by the owner; the app never opens the address
+    created_at: UtcInstant
 
 
 class FileOut(BaseModel):
