@@ -14,12 +14,19 @@ from datetime import datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, any_, case, func, select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import Session, aliased
 
-from filamentry.activity.contracts import CHANGED_SINCE, UndoAvailability, UndoState
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    SAMPLE_ENTRY,
+    ActivityTopic,
+    UndoAvailability,
+    UndoState,
+)
 from filamentry.activity.models import ActivityRecord
+from filamentry.activity.topics import topic_of
 from filamentry.core.errors import ConflictError, NotFoundError
 
 
@@ -57,27 +64,13 @@ def is_corrected(entry: type[ActivityRecord]) -> ColumnElement[bool]:
     )
 
 
-def corrected_by(session: Session, rows: Sequence[ActivityRecord]) -> dict[UUID, UUID]:
-    """The newest correction of each entry that has one."""
-    corrections = session.execute(
-        select(ActivityRecord.corrects_event_id, ActivityRecord.id)
-        .where(
-            ActivityRecord.corrects_event_id == any_(array([row.id for row in rows])),
-            ~is_undone(ActivityRecord),
-        )
-        .order_by(ActivityRecord.recorded_at, ActivityRecord.id)
-    )
-
-    return {corrected: correction for corrected, correction in corrections if corrected}
-
-
-def _root_of(row: ActivityRecord) -> UUID:
+def root_id_of(row: ActivityRecord) -> UUID:
     return row.undo_root_id or row.id
 
 
 def _steps(session: Session, rows: Sequence[ActivityRecord]) -> dict[UUID, list[ActivityRecord]]:
     """Every undo step on these entries, per root and in order."""
-    roots = {_root_of(row) for row in rows}
+    roots = {root_id_of(row) for row in rows}
     steps = defaultdict(list)
 
     for step in session.scalars(
@@ -85,7 +78,7 @@ def _steps(session: Session, rows: Sequence[ActivityRecord]) -> dict[UUID, list[
         .where(ActivityRecord.undo_root_id.in_(roots))
         .order_by(ActivityRecord.undo_number)
     ):
-        steps[_root_of(step)].append(step)
+        steps[root_id_of(step)].append(step)
 
     return steps
 
@@ -152,6 +145,10 @@ def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange])
     if not row.undo_possible:
         return UndoState(UndoAvailability.IMPOSSIBLE, reason=row.undo_reason)
 
+    if row.sample and topic_of(row.action, row.target_type) is ActivityTopic.SETTINGS:
+        # The setting itself is the owner's, whatever the demo data did with it.
+        return UndoState(UndoAvailability.IMPOSSIBLE, reason=SAMPLE_ENTRY)
+
     for name in row.undo_depends_on:
         left = _in_force_after(row, name, changes)
         now = _in_force_now(name, changes)
@@ -174,6 +171,9 @@ def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange])
             reason=reason,
             by_event_id=in_the_way.id,
             by_occurred_at=in_the_way.occurred_at,
+            newer_changes={
+                name: values for name, values in in_the_way.changes.items() if name in row.changes
+            },
         )
 
     return UndoState(UndoAvailability.POSSIBLE)
@@ -185,7 +185,7 @@ def undo_states(session: Session, rows: Sequence[ActivityRecord]) -> dict[UUID, 
     states = {}
 
     for row in rows:
-        undone_by = _undone_by(row, steps[_root_of(row)])
+        undone_by = _undone_by(row, steps[root_id_of(row)])
 
         if undone_by is None:
             states[row.id] = _state_when_not_undone(row, changes)
@@ -209,21 +209,27 @@ def lock_for_undo(session: Session, event_id: UUID) -> tuple[ActivityRecord, int
     if row is None:
         raise NotFoundError("This history entry does not exist.")
 
-    root = session.get_one(ActivityRecord, _root_of(row), with_for_update=True)
+    root = session.get_one(ActivityRecord, root_id_of(row), with_for_update=True)
     state = undo_states(session, [row])[row.id]
 
     if state.availability is UndoAvailability.POSSIBLE:
         return root, len(_steps(session, [root])[root.id]) + 1
 
-    by_event_id = str(state.by_event_id) if state.by_event_id else None
+    raise refusal(state)
+
+
+def refusal(state: UndoState) -> ConflictError:
+    """What stands in the way, as the history shows it too."""
+    in_the_way = {
+        "by_event_id": str(state.by_event_id) if state.by_event_id else None,
+        "by_occurred_at": state.by_occurred_at.isoformat() if state.by_occurred_at else None,
+    }
 
     if state.availability is UndoAvailability.UNDONE:
-        raise ConflictError(
-            "This was already undone.", code="already_undone", context={"by_event_id": by_event_id}
-        )
+        return ConflictError("This was already undone.", code="already_undone", context=in_the_way)
 
-    raise ConflictError(
+    return ConflictError(
         "This can't be undone any more.",
         code="cannot_be_undone",
-        context={"reason": state.reason, "by_event_id": by_event_id},
+        context={"reason": state.reason, **in_the_way, "newer_changes": state.newer_changes},
     )
