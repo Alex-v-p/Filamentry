@@ -12,7 +12,7 @@ from uuid import UUID
 
 from filamentry.activity.contracts import ActorType
 from filamentry.core.quantities import Grams, UtcInstant
-from filamentry.imports.contracts import EstimateState
+from filamentry.imports.contracts import EstimateState, FilamentChoice
 from filamentry.printer.contracts import PrintEnd
 from filamentry.spools.contracts import SlotKind
 
@@ -267,6 +267,164 @@ class PlanFacts:
 
     next_start_at: UtcInstant  # of the next plate that hasn't started
     has_started: bool
+
+
+# --- The planning list ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChosenSpool:
+    """The spool the owner chose for one colour of a plate."""
+
+    plate_id: UUID
+    channel: int
+    spool_id: UUID
+    # Counted from 1. None: for every set that has no spool of its own.
+    set_number: int | None = None
+    # The owner's OK for another colour or material than the plate has. It counts for this item.
+    is_approved: bool = False
+
+
+@dataclass(frozen=True)
+class NewPlanItem:
+    """What one "Add to plan" adds: these plates of a model with one part, this many times."""
+
+    model_id: UUID
+    plate_ids: tuple[UUID, ...]
+    sets: int = 1
+    spools: tuple[ChosenSpool, ...] = ()
+    # The revision the page showed. None: the one in use.
+    revision_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class PlanItemRef:
+    project_id: UUID
+    run_ids: tuple[UUID, ...]  # the prints that were added
+
+
+class ItemRefusal(StrEnum):
+    """Why a print can't be added to or taken off the planning list. The page has the words.
+
+    About a plate, the context has ``plate_id`` and ``plate_name``.
+    """
+
+    MODEL_ARCHIVED = "model_archived"
+    SEVERAL_PARTS = "several_parts"
+    REVISION_NOT_IN_USE = "revision_not_in_use"
+    PLATE_GONE = "plate_gone"
+    TOO_MANY_COPIES = "too_many_copies"  # with ``most_sets``, how many can still be added
+
+    NO_ESTIMATE = "no_estimate"
+    OLD_ESTIMATE = "old_estimate"
+    NOT_CONFIRMED = "not_confirmed"
+    COULDNT_COMPARE = "couldnt_compare"
+    INCOMPLETE_ESTIMATE = "incomplete_estimate"
+
+    # A colour that nobody knows needs a spool of the owner's choice.
+    SPOOL_NEEDED = "spool_needed"
+    SPOOL_GONE = "spool_gone"
+    SPOOL_USED_UP = "spool_used_up"
+    # A sample print takes sample spools only, and any other print the owner's own.
+    OTHER_KIND_OF_SPOOL = "other_kind_of_spool"
+    FILAMENT_NOT_APPROVED = "filament_not_approved"
+    # Approved, but no figures were made for that filament.
+    NO_ESTIMATE_FOR_FILAMENT = "no_estimate_for_filament"
+
+    # Taking it off the list.
+    HAS_PRINTS = "has_prints"
+    IN_YOUR_PLAN = "in_your_plan"
+
+
+@dataclass(frozen=True)
+class PlannedSpool:
+    """A chosen spool of one planned print. It is a wish: nothing is reserved."""
+
+    channel: int
+    spool_id: UUID
+    # The filament the owner approved in place of the plate's own. None: it is the same one.
+    approved: FilamentChoice | None = None
+
+
+@dataclass(frozen=True)
+class ListedPrint:
+    run_id: UUID
+    copy_number: int
+    is_demo: bool
+    # No print of it has started yet.
+    is_waiting: bool
+    spools: tuple[PlannedSpool, ...]
+
+
+@dataclass(frozen=True)
+class ListedPlate:
+    plate_id: UUID
+    # None: the plate doesn't exist any more.
+    name: str | None
+    number: str | None
+    prints: tuple[ListedPrint, ...]
+
+
+@dataclass(frozen=True)
+class PlanItem:
+    """An open project on the planning list."""
+
+    project_id: UUID
+    version: int
+    model_id: UUID
+    model_name: str | None  # None: the model doesn't exist any more
+    sets: int
+    added_at: UtcInstant
+    plates: tuple[ListedPlate, ...]
+
+    @property
+    def prints_total(self) -> int:
+        return sum(len(plate.prints) for plate in self.plates)
+
+    @property
+    def prints_waiting(self) -> int:
+        return sum(one.is_waiting for plate in self.plates for one in plate.prints)
+
+
+@dataclass(frozen=True)
+class ModelInPlan:
+    """Three facts about a model, apart: which of them stands in the way depends on the action."""
+
+    # Its open projects, the oldest first, also when all their prints have started.
+    open_project_ids: tuple[UUID, ...] = ()
+    prints_waiting: int = 0  # in those projects, without a print yet
+    is_planned: bool = False  # in the accepted plan
+    # Any print of it runs, also one outside the plan and when its status isn't fresh.
+    is_printing: bool = False
+
+
+# --- The first moment to start --------------------------------------------------------------------
+
+
+class TimesLimit(StrEnum):
+    """Why there are no times, or not for every print."""
+
+    NONE_WITHIN_7_DAYS = "none_within_7_days"
+    NO_HOURS = "no_hours"
+    # A print runs and nobody knows when it ends.
+    END_UNKNOWN = "end_unknown"
+
+
+@dataclass(frozen=True)
+class PrintTimes:
+    copy: int  # from 1
+    plate: int  # the place of the plate in the durations that were asked, from 0
+    start_at: UtcInstant
+    ends_at: UtcInstant
+    # The first moment that you are there long enough to take it off. None: not in sight.
+    take_off_at: UtcInstant | None
+
+
+@dataclass(frozen=True)
+class PlanTimes:
+    # In the order of printing. With a limit it stops where that began.
+    prints: tuple[PrintTimes, ...] = ()
+    limited: TimesLimit | None = None
 
 
 # --- Hours, dates, planning and filament values ---------------------------------------------------

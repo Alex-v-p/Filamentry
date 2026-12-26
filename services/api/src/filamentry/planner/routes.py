@@ -6,7 +6,7 @@ from fastapi import APIRouter
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings as app_settings
 from filamentry.planner import service
@@ -16,6 +16,10 @@ from filamentry.planner.schemas import (
     DatesRequest,
     DatesSaved,
     DatesView,
+    ItemAdded,
+    ItemRemoval,
+    ItemRequest,
+    PlanItemView,
     SaveResult,
     SettingsRequest,
     SettingsSaved,
@@ -129,6 +133,48 @@ def remove_dates(session: SessionDep, key: IdempotencyKey, date_id: UUID) -> Dat
         request={},
         result_type=DatesRemoved,
         operation=lambda: DatesRemoved(event_id=service.remove_dates(session, OWNER, date_id)),
+    )
+
+
+# --- The planning list ----------------------------------------------------------------------------
+
+
+@router.get("/items")
+def list_items(session: SessionDep, limit: Limit = 24, offset: Offset = 0) -> Page[PlanItemView]:
+    """The open projects, newest first."""
+    found, total = service.list_items(session, limit=limit, offset=offset)
+
+    return Page(
+        items=[PlanItemView.of(item) for item in found], total=total, limit=limit, offset=offset
+    )
+
+
+@router.post("/items", status_code=201)
+def add_item(session: SessionDep, key: IdempotencyKey, request: ItemRequest) -> ItemAdded:
+    """Adds one item. Nothing is reserved. A 409 has one of the codes of ``ItemRefusal``."""
+    return run_once(
+        session,
+        scope="planner.items.add",
+        key=key,
+        request=request,
+        result_type=ItemAdded,
+        operation=lambda: ItemAdded.model_validate(
+            service.add_item(session, OWNER, request.to_item())
+        ),
+    )
+
+
+@router.post("/items/{project_id}/remove", status_code=204)
+def remove_item(
+    session: SessionDep, key: IdempotencyKey, project_id: UUID, request: ItemRemoval
+) -> None:
+    """Takes the whole item off the list, while none of its prints started or has filament."""
+    change_once(
+        session,
+        scope=f"planner.items.remove:{project_id}",
+        key=key,
+        request=request,
+        operation=lambda: service.remove_item(session, OWNER, project_id, version=request.version),
     )
 
 
