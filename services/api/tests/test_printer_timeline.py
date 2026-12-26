@@ -82,7 +82,9 @@ def test_the_timeline_of_the_recording_is_the_same_after_playing_it_twice(
 
         label, clip = _timelines(client)
         # The label failed before 17:36, and nobody saw it: contact was lost at 17:31:30.
-        assert {(row["kind"], _clock(row["began_at"]), _clock(row["ended_at"])) for row in label} == {
+        assert {
+            (row["kind"], _clock(row["began_at"]), _clock(row["ended_at"])) for row in label
+        } == {
             ("camera_gap", "17:16:00", "17:26:00"),
             ("status_gap", "17:21:00", "17:31:00"),
             ("reading_change", "17:21:00", "17:31:00"),
