@@ -51,13 +51,19 @@ class Parts:
         """The parts that a revision can go back to."""
         return self.ever_known.union(self.part_of.values()) - self.made_by_split
 
-    def split_off(self, parts: Mapping[str, str]) -> frozenset[str]:
+    def split_off(self, parts: Mapping[str, str], merged: Collection[str] = ()) -> frozenset[str]:
         """The revisions that go to a part that the plate never knew, so it was split off.
+
+        ``merged``: parts that are one with a part here now. Theirs go along and aren't split off.
 
         A part that it did know is a merge that is undone: then what was there before counts again.
         A split that is undone and then put back is a split once more.
         """
-        return frozenset(revision for revision, part in parts.items() if part not in self.known)
+        return frozenset(
+            revision
+            for revision, part in parts.items()
+            if part not in self.known and self.part_of.get(revision) not in merged
+        )
 
     def contents(self, told: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
         """One entry per part and revision, with the copies as they are now."""

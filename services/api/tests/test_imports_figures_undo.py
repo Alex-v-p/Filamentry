@@ -235,6 +235,23 @@ def test_a_plate_prints_the_same_revision_when_a_part_is_split(split_off: str) -
     assert story.in_use == ("a", OLD)
 
 
+def test_a_merge_into_a_part_that_the_plate_never_held_is_no_split() -> None:
+    story = PlateStory()
+    story.project("a", saved=on(10), grams="20")
+    parts = story.state.parts
+
+    assert parts.split_off({"a1": "z"}, merged={"a"}) == frozenset()
+    assert parts.split_off({"a1": "z"}) == {"a1"}
+
+    story.link_parts({"a1": "z"}, merged="a")
+    story.use("z1", "z")
+    assert (copies_in(story), story.of("a")) == ({"z1": 1}, OLD)
+
+    story.link_parts({"a1": "a"})
+    assert copies_in(story) == {"a1": 1}
+    assert story.in_use == ("a", CURRENT)
+
+
 def test_a_split_that_is_put_back_is_a_split_again() -> None:
     story = PlateStory()
     story.project("a", saved=on(10), grams="20")

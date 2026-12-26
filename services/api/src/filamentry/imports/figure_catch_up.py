@@ -246,7 +246,7 @@ def _parts_linked(
     if is_linked and not parts and merged <= state.parts.known:
         return None
 
-    return PartsLinked(parts, state.parts.split_off(parts), links, merged)
+    return PartsLinked(parts, state.parts.split_off(parts, merged), links, merged)
 
 
 def _merged_into(part_ids: Collection[UUID | None], around: _Around) -> frozenset[str]:

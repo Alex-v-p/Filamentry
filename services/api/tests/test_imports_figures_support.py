@@ -318,9 +318,10 @@ class PlateStory:
 
     def link_parts(self, parts: dict[str, str], *, merged: str | None = None) -> int:
         """The library says which part each of these revisions is now, as the app tells a plate."""
-        split_off = self.state.parts.split_off(parts)
+        merged_parts = frozenset({merged} if merged else ())
+        split_off = self.state.parts.split_off(parts, merged_parts)
 
-        return self.add(PartsLinked(parts, split_off, merged=frozenset({merged} if merged else ())))
+        return self.add(PartsLinked(parts, split_off, merged=merged_parts))
 
     def change(self, *, day: int = 20, **details: Any) -> int:
         return self.add(PlateChanged(on(day), **details))
