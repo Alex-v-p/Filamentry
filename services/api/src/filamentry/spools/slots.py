@@ -16,12 +16,7 @@ from filamentry.spools.contracts import SlotChange, SlotChangeResult, SlotKind, 
 from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.inputs import past_instant
-from filamentry.spools.left_slots import (
-    emptied_with,
-    leave_empty,
-    left_for,
-    stay_since_same_moment,
-)
+from filamentry.spools.left_slots import just_left, leave_at, leave_empty, left_by
 from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -99,13 +94,8 @@ def assign_slot(
     elsewhere = [row for row in elsewhere if row not in later_here]
 
     # Another start of the same content: the spool also left the other slot at that moment.
-    emptied_before: list[SlotInterval] = []
-
-    if is_new_start and current is not None:
-        emptied_before = emptied_with(session, current)
-
-    left_before = left_for(session, emptied_before, change.spool_id)
-    came_from = [row for row, _ in left_before]
+    left = left_by(session, current) if is_new_start and current is not None else None
+    came_from = [] if left is None else [left.row]
     otherwise_elsewhere = [row for row in elsewhere if row not in came_from]
 
     if spool is not None and otherwise_elsewhere and not change.move:
@@ -115,12 +105,16 @@ def assign_slot(
         session, change, since, otherwise_elsewhere, came_from, is_new_start=is_new_start
     )
 
-    # The same spool in the same slot stays right. Read this before the intervals are ended.
-    wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id] + elsewhere
-    attempts_to_review = charged_during(session, wrong_intervals, since, change.channel)
+    # Read this before the intervals are ended. Prints on the spool itself stay as they are, also
+    # those from the slot that it left: there is no other spool to move their grams to (D4).
+    wrong_intervals = [row for row in later_here if row.spool_id != change.spool_id]
+    attempts_to_review = charged_during(session, wrong_intervals, since)
 
     open_elsewhere = [row for row in elsewhere if row.loaded_until is None]
     left_slots = [(SlotKind(row.slot_kind), row.channel) for row in open_elsewhere]
+
+    if left is None:
+        left = just_left(open_elsewhere)
 
     # Its start was said too early, so what was in the slot before it stayed longer.
     # ASSUMPTION(start-moved-later): prints from the time in between that were already confirmed
@@ -148,19 +142,13 @@ def assign_slot(
         else:
             replaced.end([*later_here, *elsewhere], since, utc_now())
 
-        replaced.void(emptied_before, utc_now())
-        session.flush()
-
-        # Until it moved, the spool was still in the slot that it came from.
-        for row, empty in left_before:
-            replaced.stay_until(row, min(since, empty.loaded_until or since))
+        if left is not None and left.empty is not None:
+            replaced.void([left.empty], utc_now())
 
         session.flush()
 
-        for empty in emptied_before:
-            if change.spool_id is not None and empty not in [one for _, one in left_before]:
-                until = min(since, empty.loaded_until or since)
-                stay_since_same_moment(session, change.spool_id, empty, until, replaced)
+        if left is not None:
+            leave_at(session, left, since, _start_given(change), replaced)
 
         interval = SlotInterval(
             printer_id=change.printer_id,
@@ -173,9 +161,6 @@ def assign_slot(
         session.add(interval)
         session.flush()
         replaced.added = interval.id
-        leave_empty(
-            session, [*open_elsewhere, *emptied_before], since, _start_given(change), replaced
-        )
 
     recorded = [*later_here, *elsewhere, interval]
     called = spools_in(session, recorded if before_it is None else [*recorded, before_it])
@@ -215,7 +200,7 @@ def assign_slot(
         items=(*with_others(words.items, called), *others),
         moved=[one for one in (before.spool, spool) if one is not None],
         replaced=replaced,
-        left=[*elsewhere, *emptied_before],
+        left=[*otherwise_elsewhere, *([] if left is None else [left.row])],
         facts=facts,
         also_needs=also_needs,
         demo_at=demo_at,
@@ -292,9 +277,13 @@ def unload_spool(
     Returns where it was."""
     rows = _spool_intervals_from(session, spool_id, at)
     was_in = [row for row in rows if row.loaded_until is None]
+    # It can have gone in after the caller read the clock of the recording.
+    at = max([at, *(row.loaded_from for row in was_in)])
     replaced.end(rows, at, utc_now())
     session.flush()
-    leave_empty(session, was_in, at, SlotStart.JUST_NOW, replaced)
+
+    for row in was_in:
+        leave_empty(session, row, at, SlotStart.JUST_NOW, replaced)
 
     return rows
 

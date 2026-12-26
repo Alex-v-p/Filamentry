@@ -116,6 +116,18 @@ def test_undo_leaves_what_was_said_about_the_slot_since(
     assert _slot(session) == expected
 
 
+def test_a_moment_from_before_it_went_in_counts_as_that_moment(
+    session: Session, black_d: UUID, black_c: UUID
+) -> None:
+    """Another device can load the slot just after this one read the clock of the recording."""
+    load(session, black_c, 1, at("18:00"))
+    load(session, black_d, 1, at("18:10"))
+    _use_up(session, black_d, at("18:09"))
+
+    slot = spools.slot_states(session, PRINTER, [1]).slots[0]
+    assert (slot.content, slot.since) == (SlotContent.EMPTY, at("18:10"))
+
+
 def test_use_again_leaves_the_slot_empty(session: Session, black_d: UUID) -> None:
     _use_up(session, black_d)
     spools.restore_spool(session, OWNER, black_d)

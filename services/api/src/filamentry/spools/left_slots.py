@@ -1,6 +1,6 @@
 """The slots that a spool leaves, by a move or because it is used up: empty from that moment."""
 
-from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -10,76 +10,78 @@ from sqlalchemy.orm import Session
 from filamentry.spools import history
 from filamentry.spools.contracts import SlotKind, SlotStart
 from filamentry.spools.models import SlotInterval
-from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT, ReplacedIntervals
-from filamentry.spools.slot_reading import row_before
+from filamentry.spools.slot_history import (
+    CAME_FROM_FACT,
+    EMPTIED_INTERVALS_FACT,
+    ReplacedIntervals,
+)
 
 
-def emptied_with(session: Session, moved: SlotInterval) -> list[SlotInterval]:
-    """The slots that became empty because this spool moved, as far as that still counts."""
+@dataclass(frozen=True)
+class LeftSlot:
+    """The slot that a spool came from.
+
+    ``row`` says that the spool was there; it is voided when the spool left at the very moment that
+    it went in. ``empty`` says that nothing is there since, None when no time was left for that.
+    ``next_change`` is when something else was said about the slot, None when that didn't happen.
+    """
+
+    row: SlotInterval
+    empty: SlotInterval | None = None
+    next_change: datetime | None = None
+
+
+def just_left(rows: list[SlotInterval]) -> LeftSlot | None:
+    """``rows``: where the spool is until now. Other spools can be in "some slot, unknown which",
+    so that isn't known to be empty afterwards."""
+    return next((LeftSlot(row) for row in rows if row.slot_kind != SlotKind.UNKNOWN), None)
+
+
+def left_by(session: Session, moved: SlotInterval) -> LeftSlot | None:
+    """Where the spool of this row was until it moved. None: in no other slot."""
     if moved.spool_id is None:
-        return []
+        return None
 
     entry = history.entry_of_slot_content(session, moved.spool_id, moved.id)
 
-    if entry is None:
-        return []
+    # Entries from before moves emptied the other slot don't have these facts.
+    if entry is None or entry.facts.get(CAME_FROM_FACT) is None:
+        return None
 
-    # Entries from before moves emptied the other slot don't have this fact.
-    row_ids = [UUID(row_id) for row_id in entry.facts.get(EMPTIED_INTERVALS_FACT, [])]
-    rows = [session.get_one(SlotInterval, row_id) for row_id in row_ids]
+    row = session.get_one(SlotInterval, UUID(entry.facts[CAME_FROM_FACT]))
+    added = [
+        session.get_one(SlotInterval, UUID(row_id))
+        for row_id in entry.facts[EMPTIED_INTERVALS_FACT]
+    ]
+    empty = next((one for one in added if one.spool_id is None and one.voided_at is None), None)
 
-    return [row for row in rows if row.voided_at is None and row.spool_id is None]
+    if empty is not None:
+        return LeftSlot(row, empty, empty.loaded_until)
 
-
-def left_for(
-    session: Session, emptied: Sequence[SlotInterval], spool_id: UUID | None
-) -> list[tuple[SlotInterval, SlotInterval]]:
-    """Where the spool was until it moved, each with the row that made that slot empty."""
-    found = [(row_before(session, empty), empty) for empty in emptied]
-
-    return [(row, empty) for row, empty in found if row is not None and row.spool_id == spool_id]
+    return LeftSlot(row, None, row.loaded_until if row.voided_at is None else row.loaded_from)
 
 
-def stay_since_same_moment(
+def leave_at(
     session: Session,
-    spool_id: UUID,
-    empty: SlotInterval,
-    until: datetime,
+    left: LeftSlot,
+    since: datetime,
+    start_given: SlotStart,
     replaced: ReplacedIntervals,
 ) -> None:
-    """The spool moved at the very moment that it went in, so its own row was voided. Now that it
-    turns out to have moved later, it was in this slot until then."""
-    if until <= empty.loaded_from:
-        return
+    """The spool was in the slot until ``since``, which is empty from then on. Both only as far as
+    nothing else was said about the slot. Requires that ``left.empty`` is voided by now."""
+    row = left.row
+    stayed_until = since if left.next_change is None else min(since, left.next_change)
 
-    was_there = session.scalar(
-        select(SlotInterval)
-        .where(
-            SlotInterval.printer_id == empty.printer_id,
-            SlotInterval.slot_kind == empty.slot_kind,
-            SlotInterval.channel.is_not_distinct_from(empty.channel),
-            SlotInterval.spool_id == spool_id,
-            SlotInterval.loaded_from == empty.loaded_from,
-        )
-        .order_by(SlotInterval.id.desc())
-        .limit(1)
-    )
+    if row.voided_at is None:
+        replaced.stay_until(row, stayed_until)
+    elif stayed_until > row.loaded_from:
+        row = _add(session, row, row.spool_id, row.loaded_from, stayed_until, row.start_given)
+        replaced.emptied.append(row.id)
 
-    if was_there is None:
-        return
-
-    stayed = SlotInterval(
-        printer_id=empty.printer_id,
-        slot_kind=empty.slot_kind,
-        channel=empty.channel,
-        spool_id=spool_id,
-        loaded_from=empty.loaded_from,
-        loaded_until=until,
-        start_given=was_there.start_given,
-    )
-    session.add(stayed)
     session.flush()
-    replaced.emptied.append(stayed.id)
+    replaced.came_from = row.id
+    leave_empty(session, row, since, start_given, replaced, until=left.next_change)
 
 
 def emptied_after(session: Session, row: SlotInterval) -> SlotInterval | None:
@@ -101,33 +103,39 @@ def emptied_after(session: Session, row: SlotInterval) -> SlotInterval | None:
 
 def leave_empty(
     session: Session,
-    left: Sequence[SlotInterval],
+    place: SlotInterval,
     since: datetime,
     start_given: SlotStart,
     replaced: ReplacedIntervals,
+    *,
+    until: datetime | None = None,
 ) -> None:
-    """Records that these slots are empty since then. ``left``: one row of each slot, voided or
-    ended by now. A row that had an end keeps it, because something else went in the slot then.
-    """
-    for row in left:
-        # Other spools can be in "some slot, unknown which", so nothing is known to be empty.
-        if row.slot_kind == SlotKind.UNKNOWN:
-            continue
+    """Records that the slot of this row is empty since then. ``until``: when something else was
+    said about it."""
+    if place.slot_kind == SlotKind.UNKNOWN or (until is not None and until <= since):
+        return
 
-        until = row.loaded_until if row.spool_id is None else None
+    replaced.emptied.append(_add(session, place, None, since, until, start_given).id)
 
-        if until is not None and until <= since:
-            continue
 
-        empty = SlotInterval(
-            printer_id=row.printer_id,
-            slot_kind=row.slot_kind,
-            channel=row.channel,
-            spool_id=None,
-            loaded_from=since,
-            loaded_until=until,
-            start_given=start_given,
-        )
-        session.add(empty)
-        session.flush()
-        replaced.emptied.append(empty.id)
+def _add(
+    session: Session,
+    place: SlotInterval,
+    spool_id: UUID | None,
+    since: datetime,
+    until: datetime | None,
+    start_given: str | None,
+) -> SlotInterval:
+    row = SlotInterval(
+        printer_id=place.printer_id,
+        slot_kind=place.slot_kind,
+        channel=place.channel,
+        spool_id=spool_id,
+        loaded_from=since,
+        loaded_until=until,
+        start_given=start_given,
+    )
+    session.add(row)
+    session.flush()
+
+    return row

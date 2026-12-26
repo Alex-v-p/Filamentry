@@ -20,6 +20,8 @@ from filamentry.spools.models import SlotInterval, Spool
 
 # The rows of the slots that the spool of the entry left: empty since then.
 EMPTIED_INTERVALS_FACT = "emptied_intervals"
+# The row that says that the spool was in another slot until this change.
+CAME_FROM_FACT = "came_from_interval"
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class ReplacedIntervals:
     voided: list[UUID] = field(default_factory=list)
     added: UUID | None = None
     emptied: list[UUID] = field(default_factory=list)
+    came_from: UUID | None = None
 
     def end(self, rows: Sequence[SlotInterval], since: datetime, now: datetime) -> None:
         """Ends these rows at ``since``. One that began then or later is voided."""
@@ -76,6 +79,7 @@ class ReplacedIntervals:
     def as_facts(self) -> dict[str, Any]:
         return {
             "interval_id": None if self.added is None else str(self.added),
+            CAME_FROM_FACT: None if self.came_from is None else str(self.came_from),
             EMPTIED_INTERVALS_FACT: [str(row_id) for row_id in self.emptied],
             "voided_intervals": [str(row_id) for row_id in self.voided],
             "ended_intervals": {
@@ -136,7 +140,7 @@ def record_change(
     demo_at: datetime | None = None,
 ) -> None:
     """``moved``: the spools that are in another place now. ``left``: what was recorded for the
-    spool in other slots, or the slots that it left. ``also_needs``: values that only the undo
+    spool in other slots, or the slot that it left. ``also_needs``: values that only the undo
     depends on. ``replaced`` is for the undo. ``demo_at``: an entry of the sample data, from that
     moment and without undo."""
     before, after = move.before.spool, move.after.spool

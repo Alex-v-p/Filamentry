@@ -232,6 +232,48 @@ def test_a_move_at_an_unknown_time_leaves_the_slot_empty_since_unknown(
     assert not _slot(session, 1).since_unknown
 
 
+# At 08:05 the spool moved at the very moment that it went in.
+@pytest.mark.parametrize("moved_at", [at("08:05"), MOVED])
+@pytest.mark.parametrize("too_late", [at("18:20"), at("18:30")])
+def test_a_move_corrected_past_the_next_change_can_be_corrected_back(
+    session: Session, black_a: UUID, black_b: UUID, moved_at: datetime, too_late: datetime
+) -> None:
+    load(session, black_a, 4, moved_at, move=True)
+    load(session, black_b, 1, at("18:20"))
+    past_it = [(black_a, at("08:05"), at("18:20")), (black_b, at("18:20"), None)]
+    before_it = [
+        (black_a, at("08:05"), NAMED),
+        (None, NAMED, at("18:20")),
+        (black_b, at("18:20"), None),
+    ]
+
+    load(session, black_a, 4, too_late)
+    assert _in_slot_1(session) == past_it
+
+    load(session, black_a, 4, NAMED)
+    assert _in_slot_1(session) == before_it
+    assert _shown(session, 4) == (SlotContent.SPOOL, NAMED)
+
+    put_back = _undo_newest(session)
+    assert _in_slot_1(session) == past_it
+
+    spools.undo(session, OWNER, put_back)
+    assert _in_slot_1(session) == before_it
+
+
+def test_a_corrected_move_asks_nothing_about_prints_on_the_same_spool(
+    session: Session, black_a: UUID
+) -> None:
+    """Their grams would only move from Black A to Black A."""
+    report = running(from_slot(1), label="Clip")
+    done = over(report)
+    load(session, black_a, 4, at("18:40"), move=True)
+    tell(session, done)
+    confirm(session, done, used(black_a, 9, 1))
+
+    assert load(session, black_a, 4, at("17:50")).attempts_to_review == ()
+
+
 # --- Unknown --------------------------------------------------------------------------------------
 
 
