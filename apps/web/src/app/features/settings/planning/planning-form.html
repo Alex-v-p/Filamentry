@@ -1,4 +1,4 @@
-<form class="col g48" [appEditForm]="editForm">
+<form class="col g48" [appEditForm]="editForm" [saveUnavailable]="connection.isOffline()">
   <section class="col g24" aria-labelledby="hours">
     <div class="col g4">
       <!-- On a phone the bar at the top already names the page. -->
@@ -34,6 +34,7 @@
             [class]="editForm.values().weekday.length >= 4 ? '[&_.btn.sm]:hidden' : ''"
             [days]="weekdays"
             [others]="[{ days: weekend, rows: editForm.values().weekend }]"
+            [unavailable]="fieldsOff()"
             [formField]="editForm.fields.weekday"
           />
         </div>
@@ -53,6 +54,7 @@
             [class]="editForm.values().weekend.length >= 4 ? '[&_.btn.sm]:hidden' : ''"
             [days]="weekend"
             [others]="[{ days: weekdays, rows: editForm.values().weekday }]"
+            [unavailable]="fieldsOff()"
             [formField]="editForm.fields.weekend"
           />
         </div>
@@ -66,6 +68,7 @@
             class="w-28"
             label="Asleep, from"
             hideLabel
+            [unavailable]="fieldsOff()"
             [formField]="editForm.fields.sleep.from"
           />
 
@@ -76,6 +79,8 @@
             label="Asleep, until"
             hideLabel
             isEnd
+            [mistake]="sleepRefusal()"
+            [unavailable]="fieldsOff()"
             [formField]="editForm.fields.sleep.to"
           />
         </div>
@@ -127,6 +132,7 @@
           unitName="minutes"
           [least]="0"
           [most]="240"
+          [unavailable]="fieldsOff()"
           [formField]="editForm.fields.finishLaterMin"
         />
       </app-setting-row>
@@ -141,6 +147,7 @@
           unitName="minutes"
           [least]="0"
           [most]="120"
+          [unavailable]="fieldsOff()"
           [formField]="editForm.fields.swapMin"
         />
       </app-setting-row>
@@ -174,6 +181,7 @@
         decimal
         [least]="0"
         [most]="50"
+        [unavailable]="fieldsOff()"
         [formField]="editForm.fields.extraPercent"
       />
     </app-setting-row>
@@ -185,6 +193,7 @@
         decimal
         [least]="0"
         [most]="50"
+        [unavailable]="fieldsOff()"
         [formField]="editForm.fields.extraGrams"
       />
     </app-setting-row>
@@ -198,6 +207,7 @@
         unit="days"
         [least]="1"
         [most]="365"
+        [unavailable]="fieldsOff()"
         [formField]="editForm.fields.oldAfterDays"
       />
     </app-setting-row>

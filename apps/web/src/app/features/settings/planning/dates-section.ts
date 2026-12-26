@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject, untracked } from '@angular/core';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -10,7 +10,8 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
 import { DatesView, rowText, rowTitle, shortRange } from './date-words';
-import { DatesDialog, DatesDialogData } from './dates-dialog';
+import { DatesChanges } from './dates-changes';
+import { openDatesDialog } from './dates-dialog';
 import { PlanningRecord } from './planning-record';
 
 /** "I'm away, or home at other times". Dates save from their dialog, outside the save bar. */
@@ -91,6 +92,8 @@ export class DatesSection {
 
   private readonly record = inject(PlanningRecord);
 
+  private readonly changes = inject(DatesChanges);
+
   protected readonly connection = inject(Connection);
 
   protected readonly textOf = rowText;
@@ -103,6 +106,16 @@ export class DatesSection {
         .pipe(map((page) => page.items)),
   });
 
+  constructor() {
+    const countAtStart = this.changes.count();
+
+    effect(() => {
+      if (this.changes.count() !== countAtStart) {
+        untracked(() => this.reload());
+      }
+    });
+  }
+
   protected titleOf(row: DatesView): string {
     return rowTitle(row, this.record.view().today);
   }
@@ -112,16 +125,9 @@ export class DatesSection {
   }
 
   protected openDialog(dates: DatesView | null, event: Event): void {
-    this.surfaces.open<DatesDialog, DatesDialogData>(DatesDialog, {
-      kind: 'dialog',
-      title: dates ? 'Change dates' : 'Add dates',
-      origin: event.currentTarget as HTMLElement,
-      data: {
-        dates,
-        today: this.record.view().today,
-        saved: () => this.reload(),
-      },
-    });
+    const data = { dates, today: this.record.view().today };
+
+    openDatesDialog(this.surfaces, data, event.currentTarget as HTMLElement);
   }
 
   /** No question first, because it can be undone (F17.11). */

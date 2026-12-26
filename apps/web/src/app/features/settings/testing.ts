@@ -1,5 +1,9 @@
 /* Set-up shared by the tests of the settings pages. */
+import { ApplicationRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
 import type { components } from '../../core/api/generated/api';
+import { Connection } from '../../core/shell/connection';
 
 export function settingsView(
   changes: Partial<components['schemas']['SettingsView']> = {},
@@ -25,4 +29,32 @@ export function settingsView(
     today: '2026-01-15',
     ...changes,
   };
+}
+
+/** The button with this text or name, on the page or in a surface over it. */
+export function button(name: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (found) => (found.getAttribute('aria-label') ?? found.textContent!.trim()) === name,
+  );
+}
+
+export async function press(control: HTMLElement | undefined): Promise<void> {
+  control!.click();
+  await TestBed.inject(ApplicationRef).whenStable();
+}
+
+export async function pressEscape(): Promise<void> {
+  const target = document.activeElement ?? document.body;
+
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+  await TestBed.inject(ApplicationRef).whenStable();
+}
+
+/** The server doesn't answer any more. */
+export async function loseConnection(): Promise<void> {
+  const connection = TestBed.inject(Connection);
+
+  connection.missed();
+  connection.missed();
+  await TestBed.inject(ApplicationRef).whenStable();
 }

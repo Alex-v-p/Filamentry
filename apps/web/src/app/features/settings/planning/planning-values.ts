@@ -140,14 +140,25 @@ export const PLANNING_FIELDS: FieldDescriptions<PlanningValues> = {
   },
 };
 
+/** Equal lines don't count, wherever they stand; each other line was added, removed or changed. */
+function countLines(before: readonly HoursRow[], after: readonly HoursRow[]): number {
+  const added = [...after];
+
+  const removed = before.filter((line) => {
+    const index = added.findIndex(({ from, to }) => from === line.from && to === line.to);
+
+    if (index >= 0) {
+      added.splice(index, 1);
+    }
+
+    return index < 0;
+  });
+
+  return Math.max(removed.length, added.length);
+}
+
 /** "Save changes" counts fields; one added, removed or changed line of hours counts as 1. */
 export function countChanges(saved: PlanningValues, typed: PlanningValues): number {
-  const lines = (before: readonly HoursRow[], after: readonly HoursRow[]) =>
-    Array.from({ length: Math.max(before.length, after.length) }).filter(
-      (_, index) =>
-        before[index]?.from !== after[index]?.from || before[index]?.to !== after[index]?.to,
-    ).length;
-
   const others = [
     saved.sleep.from !== typed.sleep.from || saved.sleep.to !== typed.sleep.to,
     saved.finishLaterMin !== typed.finishLaterMin,
@@ -157,5 +168,7 @@ export function countChanges(saved: PlanningValues, typed: PlanningValues): numb
     saved.oldAfterDays !== typed.oldAfterDays,
   ].filter(Boolean).length;
 
-  return lines(saved.weekday, typed.weekday) + lines(saved.weekend, typed.weekend) + others;
+  return (
+    countLines(saved.weekday, typed.weekday) + countLines(saved.weekend, typed.weekend) + others
+  );
 }

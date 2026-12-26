@@ -1,14 +1,21 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { FORM_SURFACES } from '../../../shared/ui/forms/pickers/form-surfaces';
+import { problemBody, forgetKeptSaves } from '../../../core/saves/save-testing';
+import { Connection } from '../../../core/shell/connection';
+import { PendingSaves } from '../../../core/saves/pending-saves';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
-import { settingsView } from '../testing';
+import { loseConnection, press, settingsView } from '../testing';
 import { PlanningPage } from './planning-page';
+
+@Component({ template: '' })
+class Empty {}
 
 async function openPage(view = settingsView()) {
   TestBed.configureTestingModule({
@@ -16,7 +23,10 @@ async function openPage(view = settingsView()) {
       provideHttpClient(),
       provideHttpClientTesting(),
       { provide: FORM_SURFACES, useExisting: Surfaces },
-      provideRouter([{ path: 'settings/planning', component: PlanningPage }]),
+      provideRouter([
+        { path: 'settings/planning', component: PlanningPage },
+        { path: 'library', component: Empty },
+      ]),
     ],
   });
 
@@ -56,7 +66,7 @@ async function openPage(view = settingsView()) {
   return { http, harness, page, field, type, submit, bar };
 }
 
-afterEach(() => TestBed.resetTestingModule());
+afterEach(() => forgetKeptSaves());
 
 describe('planning settings', () => {
   it('sends the typed values with the loaded version, and the bar goes after saving', async () => {
@@ -129,5 +139,91 @@ describe('planning settings', () => {
         version: 4,
       });
     });
+  });
+
+  it('says under the sleep hours which day at home they cover', async () => {
+    const { http, page, field, type, submit, harness } = await openPage();
+
+    await type(field('Asleep, from'), '22:00');
+    await submit();
+    http.expectOne('/api/v1/planner/settings').flush(
+      {
+        ...problemBody('sleep_over_dates', 422, 'These hours are in your sleep hours.', [
+          { field: 'sleep_hours', message: 'sleep_over_dates' },
+        ]),
+        context: { sleep_from: '22:00', sleep_until: '07:00', first_day: '2026-01-24' },
+      },
+      { status: 422, statusText: 'Unprocessable' },
+    );
+
+    await vi.waitFor(() => expect(page().textContent).toContain('24 January'));
+    await harness.fixture.whenStable();
+    expect(field('Asleep, until').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('keeps typed values while the server is away, and sends nothing by itself (C12)', async () => {
+    const { http, field, type, submit, harness } = await openPage();
+
+    await type(field('Minutes per swap'), '20');
+    await loseConnection();
+    await submit();
+
+    expect(field('Minutes per swap').value).toBe('20');
+    expect(field('Minutes per swap').readOnly).toBe(true);
+    http.expectNone('/api/v1/planner/settings');
+
+    TestBed.inject(Connection).answered(true);
+    await harness.fixture.whenStable();
+    http.expectNone('/api/v1/planner/settings');
+
+    await submit();
+    http.expectOne('/api/v1/planner/settings');
+  });
+
+  it('sends typed values after a switch that is on its way, so that neither is lost', async () => {
+    const { http, page, field, type, submit, harness } = await openPage();
+
+    await type(field('Minutes per swap'), '20');
+    await press(page().querySelector<HTMLButtonElement>('[role=switch]')!);
+    await submit();
+
+    const sent = await vi.waitFor(() => http.expectOne('/api/v1/planner/settings'));
+
+    expect(sent.request.body).toMatchObject({ prints_may_run_overnight: false, swap_time_s: 900 });
+
+    const stored = settingsView({ prints_may_run_overnight: false, version: 5 });
+
+    sent.flush({ ...stored, event_id: null });
+    await harness.fixture.whenStable();
+
+    const typed = await vi.waitFor(() => http.expectOne('/api/v1/planner/settings'));
+
+    expect(typed.request.body).toMatchObject({
+      prints_may_run_overnight: false,
+      swap_time_s: 1200,
+    });
+  });
+
+  it('goes back to the page with "Open again" after a lost save (D9)', async () => {
+    const { http, field, type, submit, harness } = await openPage();
+
+    await type(field('Minutes per swap'), '20');
+    await submit();
+
+    const sent = http.expectOne('/api/v1/planner/settings');
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    sent.error(new ProgressEvent('error'));
+
+    const lookUp = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
+
+    await harness.navigateByUrl('/library');
+    lookUp.flush({ state: 'closed', result: null, problem: null });
+    await vi.waitFor(() => expect(TestBed.inject(PendingSaves).unsaved()).toHaveLength(1));
+    TestBed.inject(PendingSaves).unsaved()[0].reopen();
+
+    await vi.waitFor(() => http.expectOne('/api/v1/planner/settings').flush(settingsView()));
+    await harness.fixture.whenStable();
+    expect(field('Minutes per swap').value).toBe('20');
   });
 });

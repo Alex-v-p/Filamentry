@@ -14,7 +14,7 @@ import { GuideLink } from '../../guide/guide-link';
 import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
-import { PasswordDialog } from './password-dialog';
+import { openPasswordDialog } from './password-dialog';
 import { momentWords } from './when-words';
 
 /** The password and the sessions of the owner (F22, F23.2 and F23.4 to F23.8). */
@@ -110,11 +110,7 @@ export class PasswordSection {
   }
 
   protected change(event: Event): void {
-    this.surfaces.open(PasswordDialog, {
-      kind: 'dialog',
-      title: 'Change your password',
-      origin: event.currentTarget as HTMLElement,
-    });
+    openPasswordDialog(this.surfaces, event.currentTarget as HTMLElement);
   }
 
   protected async signOutEverywhere(): Promise<void> {

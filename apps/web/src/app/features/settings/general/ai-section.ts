@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom, map, tap } from 'rxjs';
 
@@ -51,7 +51,7 @@ function switchesOf(controls: Controls | undefined): Switches {
           <app-switch-field
             label="Use AI"
             hideLabel
-            [checked]="switches.state().enabled"
+            [(checked)]="showsEnabled"
             [saveStatus]="switches.status()"
             [saveProblem]="switches.problem()"
             [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
@@ -66,7 +66,7 @@ function switchesOf(controls: Controls | undefined): Switches {
           <app-switch-field
             label="Accept AI tags by themselves"
             hideLabel
-            [checked]="switches.state().autoAccept"
+            [(checked)]="showsAutoAccept"
             [saveStatus]="switches.status()"
             [saveProblem]="switches.problem()"
             [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
@@ -117,9 +117,15 @@ export class AiSection {
     },
   });
 
+  /** What the switches show. They flip before the question, so "no" has to put them back. */
+  protected readonly showsEnabled = linkedSignal(() => this.switches.state().enabled);
+
+  protected readonly showsAutoAccept = linkedSignal(() => this.switches.state().autoAccept);
+
   /** Turning AI off asks first, because running work stops (F23.11). */
   protected async setEnabled(enabled: boolean): Promise<void> {
     if (!enabled && !(await this.askToTurnOff())) {
+      this.showsEnabled.set(this.switches.state().enabled);
       return;
     }
 
@@ -139,9 +145,12 @@ export class AiSection {
         go: 'Accept them',
       }));
 
-    if (agreed) {
-      this.switches.set({ ...this.switches.state(), autoAccept });
+    if (!agreed) {
+      this.showsAutoAccept.set(this.switches.state().autoAccept);
+      return;
     }
+
+    this.switches.set({ ...this.switches.state(), autoAccept });
   }
 
   private async askToTurnOff(): Promise<boolean> {

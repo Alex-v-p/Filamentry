@@ -29,17 +29,25 @@ function clashOf(row: HoursRow, sleep: HoursRow): 'start' | 'end' | null {
   return null;
 }
 
+export function asleepAtStart(sleepUntil: string): string {
+  return `You’re asleep until ${sleepUntil}. Start then or later, or change your sleep hours.`;
+}
+
+export function asleepAtEnd(sleepFrom: string): string {
+  return `You’re asleep from ${sleepFrom}. End then or earlier, or change your sleep hours.`;
+}
+
 /** The message under the hours that were changed into the night. */
 export function awakeMistake(rows: readonly HoursRow[], sleep: HoursRow): string | null {
   for (const row of rows) {
     const clash = clashOf(row, sleep);
 
     if (clash === 'start') {
-      return `You’re asleep until ${sleep.to}. Start then or later, or change your sleep hours.`;
+      return asleepAtStart(sleep.to);
     }
 
     if (clash === 'end') {
-      return `You’re asleep from ${sleep.from}. End then or earlier, or change your sleep hours.`;
+      return asleepAtEnd(sleep.from);
     }
   }
 

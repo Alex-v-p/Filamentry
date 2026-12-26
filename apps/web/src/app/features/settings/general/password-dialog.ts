@@ -9,6 +9,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { FormField, SchemaPathTree, required, validate } from '@angular/forms/signals';
+import { Router } from '@angular/router';
 import { of, tap } from 'rxjs';
 
 import { ApiProblem } from '../../../core/api/problem';
@@ -16,9 +17,9 @@ import { PasswordField } from '../../../core/auth/password-field';
 import { areSamePassword, newPasswordMistake } from '../../../core/auth/password-rules';
 import { SessionStore } from '../../../core/auth/session-store';
 import type { PasswordChanged } from '../../../core/auth/session-store';
-import { SignInAgain } from '../../../core/auth/sign-in-again';
 import { createWaitCountdown, inSeconds, waitSecondsOf } from '../../../core/auth/wait-countdown';
 import { NEVER_ARRIVED } from '../../../core/saves/save-rules';
+import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
 import {
@@ -28,14 +29,28 @@ import {
   SaveProblem,
   createEditForm,
 } from '../../../shared/ui/forms';
-import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
+import {
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  Surfaces,
+  injectSurface,
+} from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { openOnPage } from '../open-again';
+import { PASSWORD_FORM_ID, PasswordExpectation } from './password-expectation';
 
 export interface PasswordModel {
   current: string;
   next: string;
   again: string;
 }
+
+const ADDRESS = '/settings/general#password';
+
+const WRONG_PASSWORD = 'wrong_password';
+
+const WRONG_PASSWORD_TEXT = 'That isn’t your password now.';
 
 const EMPTY: PasswordModel = { current: '', next: '', again: '' };
 
@@ -94,9 +109,15 @@ function rules(path: SchemaPathTree<PasswordModel>): void {
 export class PasswordDialog {
   private readonly session = inject(SessionStore);
 
-  private readonly signInAgain = inject(SignInAgain);
+  private readonly expectation = inject(PasswordExpectation);
+
+  private readonly router = inject(Router);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly toasts = inject(Toasts);
+
+  protected readonly connection = inject(Connection);
 
   protected readonly surface = injectSurface();
 
@@ -106,46 +127,55 @@ export class PasswordDialog {
 
   protected readonly wait = createWaitCountdown();
 
-  /** A save of this dialog got no answer, so its result may come after signing in again. */
-  private readonly wasUnanswered = signal(false);
+  /** The save got no answer, so its result comes later and what was typed goes then. */
+  private wasUnanswered = false;
 
-  private expectation: (() => void) | null = null;
+  /** Why a save without an answer turned out not to be stored. The form itself is empty by then. */
+  private readonly lateProblem = signal<ApiProblem | null>(null);
 
   protected readonly editForm = createEditForm<PasswordModel, PasswordChanged | null>({
-    id: 'settings-password',
+    id: PASSWORD_FORM_ID,
     fields: FIELDS,
     record: { values: EMPTY, version: null },
     rules,
     keepsNothing: true,
     send: ({ values, idempotencyKey }) => {
-      this.expectation ??= this.signInAgain.expectPasswordChange();
+      this.expectation.begin();
+      this.lateProblem.set(null);
 
-      return this.session.changePassword(values.current, values.next, idempotencyKey).pipe(
-        tap({
-          next: () => this.resultIsKnown(),
-          error: (error: unknown) => this.refused(ApiProblem.from(error)),
-        }),
-      );
+      return this.session
+        .changePassword(values.current, values.next, idempotencyKey)
+        .pipe(tap({ error: (error: unknown) => this.waitIfAsked(ApiProblem.from(error)) }));
     },
     // The look-up only knows that it was changed, not how many devices were signed out.
-    readStored: () => {
-      this.resultIsKnown();
-
-      return of(null);
-    },
+    readStored: () => of(null),
     explain: (problem) => this.explain(problem),
     onSaved: (changed) => this.done(changed),
     whenClosed: {
       name: () => 'Your password',
       about: 'Password',
-      address: '/settings/general#password',
-      reopen: () => undefined,
+      address: ADDRESS,
+      reopen: () => void openOnPage(this.router, ADDRESS, () => openPasswordDialog(this.surfaces)),
       saved: (changed) => this.done(changed),
     },
   });
 
-  /** F23.27: the look-up says that the change never arrived. */
-  protected readonly neverArrived = computed(() => this.editForm.problem()?.code === NEVER_ARRIVED);
+  /** The late reason, above the fields (F23.27); a wrong password is said at its field. */
+  protected readonly lateNote = computed(() => {
+    const problem = this.lateProblem();
+
+    if (!problem || problem.code === WRONG_PASSWORD) {
+      return null;
+    }
+
+    return problem.code === NEVER_ARRIVED ? 'Something went wrong. Try again.' : problem.detail;
+  });
+
+  protected readonly lateMistake = computed(() => {
+    const isWrong = this.lateProblem()?.code === WRONG_PASSWORD;
+
+    return isWrong && this.editForm.values().current === '' ? WRONG_PASSWORD_TEXT : null;
+  });
 
   protected readonly unsaved = computed(() =>
     this.editForm.changed() && !this.editForm.noAnswer()
@@ -154,24 +184,43 @@ export class PasswordDialog {
   );
 
   constructor() {
-    // The session ended, or the result of a lost try came: typed passwords are never kept.
+    // Opened again: the result may have come while the dialog was closed.
+    this.wasUnanswered = untracked(
+      () => this.editForm.noAnswer() || this.editForm.problem() !== null,
+    );
+
+    // Typed passwords are never kept when the session ends.
     effect(() => {
-      const isSignedOut = this.session.state() === 'signed_out';
-      const hasLateProblem = this.wasUnanswered() && this.editForm.problem() !== null;
-
-      if (isSignedOut || hasLateProblem) {
+      if (this.session.state() === 'signed_out') {
         untracked(() => this.empty());
-      }
-
-      if (hasLateProblem) {
-        untracked(() => {
-          this.wasUnanswered.set(false);
-          this.resultIsKnown();
-        });
       }
     });
 
-    inject(DestroyRef).onDestroy(() => this.resultIsKnown());
+    effect(() => {
+      if (this.editForm.noAnswer()) {
+        this.wasUnanswered = true;
+      } else if (!this.editForm.saving()) {
+        untracked(() => this.resultIsKnown());
+      }
+    });
+
+    inject(DestroyRef).onDestroy(() => this.expectation.goOnWithoutDialog());
+  }
+
+  /** Nothing is open: a result came, or nothing was sent yet. */
+  private resultIsKnown(): void {
+    this.expectation.end();
+
+    const problem = this.editForm.problem();
+
+    if (this.wasUnanswered && problem) {
+      this.lateProblem.set(problem);
+      this.empty();
+      // Starts anew, so that the empty form closes without a question.
+      this.editForm.discard();
+    }
+
+    this.wasUnanswered = false;
   }
 
   private empty(): void {
@@ -179,35 +228,29 @@ export class PasswordDialog {
     this.editForm.fields().value.set(EMPTY);
   }
 
-  private resultIsKnown(): void {
-    this.expectation?.();
-    this.expectation = null;
-  }
-
-  private refused(problem: ApiProblem): void {
+  private waitIfAsked(problem: ApiProblem): void {
     const seconds = waitSecondsOf(problem);
 
     if (seconds !== null) {
       this.wait.start(seconds);
     }
-
-    // Without an answer the change may have happened, so the expectation stays.
-    if (problem.kind === 'problem' && problem.status < 500) {
-      this.resultIsKnown();
-    } else {
-      this.wasUnanswered.set(true);
-    }
   }
 
   private explain(problem: ApiProblem): FieldRefusals<PasswordModel> | null {
-    return problem.code === 'wrong_password'
-      ? { current: { message: 'That isn’t your password now.' } }
+    // A late one belongs to a password that is about to go from the field: see `lateMistake`.
+    return problem.code === WRONG_PASSWORD && !this.wasUnanswered
+      ? { current: { message: WRONG_PASSWORD_TEXT } }
       : null;
   }
 
   private done(changed: PasswordChanged | null): void {
+    this.expectation.end();
     this.empty();
     this.surface.close();
     this.toasts.success(changedText(changed?.sessions_ended));
   }
+}
+
+export function openPasswordDialog(surfaces: Surfaces, origin?: HTMLElement): void {
+  surfaces.open(PasswordDialog, { kind: 'dialog', title: 'Change your password', origin });
 }

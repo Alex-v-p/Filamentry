@@ -14,4 +14,14 @@ describe('planning values', () => {
     expect(countChanges(saved, typed)).toBe(3);
     expect(countChanges(saved, { ...saved })).toBe(0);
   });
+
+  it('counts one when the first of two lines is removed', () => {
+    const lines = [
+      { start: '07:00', end: '08:00' },
+      { start: '18:00', end: '23:00' },
+    ];
+    const saved = valuesOf(settingsView({ weekday_hours: lines }));
+
+    expect(countChanges(saved, { ...saved, weekday: saved.weekday.slice(1) })).toBe(1);
+  });
 });

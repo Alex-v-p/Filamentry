@@ -1,7 +1,15 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  EnvironmentInjector,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormField, SchemaFn, validate } from '@angular/forms/signals';
-import { RouterLink } from '@angular/router';
-import { map, tap } from 'rxjs';
+import { Router, RouterLink } from '@angular/router';
+import { Observable, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -27,6 +35,7 @@ import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Toasts } from '../../../shared/ui/toast';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
+import { shortRange } from './date-words';
 import { DatesSection } from './dates-section';
 import { NumberField } from './number-field';
 import { PlanningRecord } from './planning-record';
@@ -44,6 +53,8 @@ import { awakeMistake, sleepMistake } from './sleep-rules';
 import { createUndo } from './undo-settings';
 
 type SettingsSaved = components['schemas']['SettingsSaved'];
+
+const ADDRESS = '/settings/planning';
 
 const MOST_LINES = 4;
 
@@ -93,6 +104,10 @@ export class PlanningForm {
 
   private readonly undo = createUndo();
 
+  private readonly router = inject(Router);
+
+  private readonly environment = inject(EnvironmentInjector);
+
   protected readonly connection = inject(Connection);
 
   protected readonly demoState = inject(DemoState);
@@ -113,14 +128,16 @@ export class PlanningForm {
     whatStays: 'New plans keep using the old ones.',
     record: { values: valuesOf(this.record.view()), version: this.record.view().version },
     rules: this.rules(),
-    send: ({ values, version, idempotencyKey }) => {
-      const current = this.record.view();
-      const body = requestOf(values, switchesOf(current), current, version!);
+    send: ({ values, version, idempotencyKey }) =>
+      this.whenSwitchesAreSent().pipe(
+        switchMap(() => {
+          const current = this.record.view();
+          const body = requestOf(values, switchesOf(current), current, version!);
 
-      return this.api
-        .put('/api/v1/planner/settings', { body, idempotencyKey })
-        .pipe(tap((view) => this.record.accept(view)));
-    },
+          return this.api.put('/api/v1/planner/settings', { body, idempotencyKey });
+        }),
+        tap((view) => this.record.accept(view)),
+      ),
     readStored: (result) =>
       this.record.read().pipe(
         map((view) => ({
@@ -135,8 +152,8 @@ export class PlanningForm {
     whenClosed: {
       name: () => 'Your settings',
       about: 'Settings',
-      address: '/settings/planning',
-      reopen: () => undefined,
+      address: ADDRESS,
+      reopen: () => void this.router.navigateByUrl(ADDRESS),
       saved: (view) => this.confirmSaved(view),
     },
   });
@@ -159,6 +176,14 @@ export class PlanningForm {
     },
     readNewest: () => this.record.read().pipe(map(switchesOf)),
   });
+
+  /** Fields that save on the server are off without a connection; the banner says why. */
+  protected readonly fieldsOff = computed(() => (this.connection.isOffline() ? '' : null));
+
+  /** The hours can be right while the server refuses them together, such as over dates at home. */
+  protected readonly sleepRefusal = computed(
+    () => this.editForm.fields.sleep().errors()[0]?.message ?? null,
+  );
 
   protected readonly changes = computed(() =>
     Math.max(1, countChanges(this.saved(), this.editForm.values())),
@@ -219,6 +244,36 @@ export class PlanningForm {
 
   protected setSwitch(change: Partial<PlanSwitches>): void {
     this.switches.set({ ...this.switches.state(), ...change });
+  }
+
+  /**
+   * Switches and typed values are one record. If the typed values were stored first, the server
+   * would refuse a switch that is on its way. The other way round the form combines both by itself.
+   * While the form is saving, the switches are locked like its fields.
+   */
+  private whenSwitchesAreSent(): Observable<void> {
+    const areSent = () => this.switches.status() !== 'saving';
+
+    if (untracked(areSent)) {
+      return of(undefined);
+    }
+
+    return new Observable<void>((waiting) => {
+      // Not tied to the page: the save goes on when the owner leaves it.
+      const watching = effect(
+        () => {
+          if (areSent()) {
+            untracked(() => {
+              waiting.next();
+              waiting.complete();
+            });
+          }
+        },
+        { injector: this.environment },
+      );
+
+      return () => watching.destroy();
+    });
   }
 
   private currentOf(view: SettingsView) {
@@ -299,11 +354,23 @@ export class PlanningForm {
     const mistakes = problem.fieldErrors.flatMap(({ field }) => {
       const key = SERVER_FIELDS[field.split('.')[0]];
 
-      return key ? [[key, { message: problem.detail }] as const] : [];
+      return key ? [[key, { message: messageOf(problem) }] as const] : [];
     });
 
     return mistakes.length > 0 ? Object.fromEntries(mistakes) : null;
   }
+}
+
+function messageOf({ code, context, detail }: ApiProblem): string {
+  const { first_day: firstDay } = context;
+
+  if (code === 'sleep_over_dates' && typeof firstDay === 'string') {
+    const day = shortRange(firstDay, firstDay);
+
+    return `Your hours at home on ${day} fall in these sleep hours. Change those first, or choose other times.`;
+  }
+
+  return detail;
 }
 
 function minutesAsleep(from: string, to: string): number {

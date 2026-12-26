@@ -1,10 +1,11 @@
-<form novalidate [appEditForm]="editForm">
+<form novalidate [appEditForm]="editForm" [saveUnavailable]="connection.isOffline()">
   <app-surface-frame [unsaved]="unsaved()">
     <div class="col g16">
       <app-segmented-field
         label="Kind"
         hideLabel
         [choices]="kinds"
+        [unavailable]="connection.isOffline() ? '' : null"
         [formField]="editForm.fields.kind"
       />
 
@@ -12,21 +13,29 @@
         <app-date-field
           label="From"
           [earliest]="startIsFixed ? null : today"
-          [unavailable]="startIsFixed ? 'These dates have started.' : null"
+          [unavailable]="
+            startIsFixed ? 'These dates have started.' : connection.isOffline() ? '' : null
+          "
           [formField]="editForm.fields.firstDay"
         />
 
         <app-time-field
           [label]="editForm.values().kind === 'home' ? 'Home from' : 'Time'"
-          [unavailable]="startIsFixed ? '' : null"
+          [unavailable]="startIsFixed || connection.isOffline() ? '' : null"
           [formField]="editForm.fields.fromTime"
         />
 
-        <app-date-field label="Until" [earliest]="today" [formField]="editForm.fields.lastDay" />
+        <app-date-field
+          label="Until"
+          [earliest]="today"
+          [unavailable]="connection.isOffline() ? '' : null"
+          [formField]="editForm.fields.lastDay"
+        />
 
         <app-time-field
           [label]="editForm.values().kind === 'home' ? 'Home until' : 'Time'"
           isEnd
+          [unavailable]="connection.isOffline() ? '' : null"
           [formField]="editForm.fields.untilTime"
         />
       </div>
@@ -40,7 +49,14 @@
       {{ editForm.noAnswer() ? 'Close' : 'Cancel' }}
     </button>
 
-    <button surfaceMain appButton kind="primary" type="submit" [saving]="editForm.saving()">
+    <button
+      surfaceMain
+      appButton
+      kind="primary"
+      type="submit"
+      [saving]="editForm.saving()"
+      [unavailable]="connection.isOffline()"
+    >
       {{ submitText }}
     </button>
   </app-surface-frame>

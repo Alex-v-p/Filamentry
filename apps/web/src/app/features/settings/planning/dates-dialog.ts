@@ -1,10 +1,12 @@
 import { Component, computed, inject } from '@angular/core';
 import { FormField, SchemaPathTree, required, validate } from '@angular/forms/signals';
+import { Router } from '@angular/router';
 import { map, of, switchMap, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { ApiProblem } from '../../../core/api/problem';
+import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import {
   DateField,
@@ -17,8 +19,17 @@ import {
   createEditForm,
 } from '../../../shared/ui/forms';
 import { daysBetween } from '../../../shared/ui/forms/values/local-time';
-import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
+import {
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  Surfaces,
+  injectSurface,
+} from '../../../shared/ui/surface';
+import { openOnPage } from '../open-again';
 import { DatesView, shortRange } from './date-words';
+import { DatesChanges } from './dates-changes';
+import { asleepAtEnd, asleepAtStart } from './sleep-rules';
 
 type DatesSaved = components['schemas']['DatesSaved'];
 
@@ -28,9 +39,9 @@ export interface DatesDialogData {
 
   /** The first day new dates can start, on the planner's clock. */
   today: string;
-
-  saved: () => void;
 }
+
+const ADDRESS = '/settings/planning';
 
 interface DatesModel {
   kind: 'away' | 'home';
@@ -128,6 +139,14 @@ function rules(path: SchemaPathTree<DatesModel>): void {
 export class DatesDialog {
   private readonly api = inject(ApiClient);
 
+  private readonly changes = inject(DatesChanges);
+
+  private readonly router = inject(Router);
+
+  private readonly surfaces = inject(Surfaces);
+
+  protected readonly connection = inject(Connection);
+
   protected readonly surface = injectSurface<DatesDialogData>();
 
   private readonly data = this.surface.data;
@@ -169,15 +188,17 @@ export class DatesDialog {
     whenClosed: {
       name: () => 'These dates',
       about: 'Planning dates',
-      address: '/settings/planning',
-      reopen: () => undefined,
-      saved: () => this.data.saved(),
+      address: ADDRESS,
+      reopen: () =>
+        void openOnPage(this.router, ADDRESS, () => openDatesDialog(this.surfaces, this.data)),
+      saved: () => this.changes.changed(),
     },
   });
 
   /** "You filled in dates from 24 to 25 January. They aren’t saved yet." */
   protected readonly unsaved = computed(() => {
-    if (!this.editForm.changed()) {
+    // Without an answer nobody knows whether they are saved, so nothing is asked.
+    if (!this.editForm.changed() || this.editForm.noAnswer()) {
       return null;
     }
 
@@ -207,7 +228,7 @@ export class DatesDialog {
   });
 
   private done(): void {
-    this.data.saved();
+    this.changes.changed();
     this.surface.close();
   }
 
@@ -234,7 +255,7 @@ export class DatesDialog {
 
   private explain(problem: ApiProblem): FieldRefusals<DatesModel> | null {
     const mistakes = problem.fieldErrors.flatMap(({ field }) => {
-      const key = SERVER_FIELDS[field];
+      const key = problem.code === 'asleep_at_end' ? 'untilTime' : SERVER_FIELDS[field];
 
       return key ? [[key, { message: messageOf(problem) }] as const] : [];
     });
@@ -245,10 +266,32 @@ export class DatesDialog {
 
 function messageOf(problem: ApiProblem): string {
   const { first_day: first, last_day: last } = problem.context;
+  const { sleep_from: sleepFrom, sleep_until: sleepUntil } = problem.context;
 
   if (problem.code === 'dates_overlap' && typeof first === 'string' && typeof last === 'string') {
     return `These dates overlap with ${shortRange(first, last)}.`;
   }
 
+  if (problem.code === 'asleep_at_start' && typeof sleepUntil === 'string') {
+    return asleepAtStart(sleepUntil);
+  }
+
+  if (problem.code === 'asleep_at_end' && typeof sleepFrom === 'string') {
+    return asleepAtEnd(sleepFrom);
+  }
+
   return problem.detail;
+}
+
+export function openDatesDialog(
+  surfaces: Surfaces,
+  data: DatesDialogData,
+  origin?: HTMLElement,
+): void {
+  surfaces.open<DatesDialog, DatesDialogData>(DatesDialog, {
+    kind: 'dialog',
+    title: data.dates ? 'Change dates' : 'Add dates',
+    origin,
+    data,
+  });
 }
