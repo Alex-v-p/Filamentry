@@ -22,7 +22,9 @@ from filamentry.filament.schemas_slots import (
     SlotChangeRequest,
     SlotPreview,
 )
-from filamentry.printer import completion
+from filamentry.printer import attempts, completion, filament_use
+from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent, SlotKind, UsageLine
@@ -363,6 +365,35 @@ def test_the_spool_from_before_opens_a_confirmed_print_again(
 
     confirm(scene, print_, ("Black A", "6"), (joins, "3" if joins else "0"))
     assert print_.settlement_complete
+
+
+def test_a_print_logged_by_hand_opens_again_and_stays_open(scene: Scene) -> None:
+    """Also after the worker told about it again: its slot follows from where Black A was."""
+    fill_slot(scene)
+    print_ = attempts.log(
+        scene.session,
+        OWNER,
+        NewAttempt(
+            AttemptState.SUCCEEDED,
+            name="Desk hook",
+            printer_id=scene.printer.id,
+            started_at=at("10:00"),
+            ended_at=at("11:00"),
+            form=completion.Confirmation(
+                lines=(UsageLine(scene.spools["Black A"], 1, Decimal(9), Provenance.MANUAL),)
+            ),
+        ),
+    )
+    assert booked(scene, print_) == {"Black A": 9}
+
+    assert correct(scene, "10:30").reopened_prints == [print_.id]
+    filament_use.report_open_prints(scene.session)
+    filament_use.read_open_usage(scene.session)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+    [asked] = correct(scene, "12:00").confirmed_prints
+    assert asked.attempt_id == print_.id
+    assert booked(scene, print_) == {"Black A": 9}
 
 
 def test_grams_that_were_confirmed_since_survive_the_undo(scene: Scene) -> None:
