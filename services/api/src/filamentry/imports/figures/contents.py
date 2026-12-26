@@ -5,9 +5,11 @@ else the owner, said is on the plate, and from the changes made here that still 
 are merged, split or linked later, and any undo, never leave an old number behind.
 """
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from filamentry.imports.figures.compare_objects import is_same_scale, is_same_side
 from filamentry.imports.figures.facts import Placement, PlateObject, copies_of
 
 
@@ -39,6 +41,23 @@ class Parts:
     # The revision per part, for the parts of which it was said.
     in_use: Mapping[str, str] = field(default_factory=dict)
     copies_set: tuple[CopiesSet, ...] = ()
+    # Every part that a revision here ever was, and the ones that were merged into those.
+    ever_known: frozenset[str] = frozenset()
+    # The ones among them that a split made, and that weren't merged since.
+    made_by_split: frozenset[str] = frozenset()
+
+    @property
+    def known(self) -> frozenset[str]:
+        """The parts that a revision can go back to."""
+        return self.ever_known.union(self.part_of.values()) - self.made_by_split
+
+    def split_off(self, parts: Mapping[str, str]) -> frozenset[str]:
+        """The revisions that go to a part that the plate never knew, so it was split off.
+
+        A part that it did know is a merge that is undone: then what was there before counts again.
+        A split that is undone and then put back is a split once more.
+        """
+        return frozenset(revision for revision, part in parts.items() if part not in self.known)
 
     def contents(self, told: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
         """One entry per part and revision, with the copies as they are now."""
@@ -58,6 +77,17 @@ class Parts:
                 for one in pieces
                 if copies[one.revision]
             ]
+        )
+
+    def merged_pieces(self, told: Sequence[PlateObject]) -> tuple[PlateObject, ...]:
+        """The parts that were merged here apart, as a file still lists them."""
+        pieces = self._pieces(told)
+        number = Counter(one.part for one in pieces)
+
+        return tuple(
+            PlateObject((Placement(one.copies),), part=one.part, revision=one.revision)
+            for one in pieces
+            if number[one.part] > 1
         )
 
     # --- Numbers set here ---
@@ -169,7 +199,17 @@ class Parts:
             for one in self.copies_set
         )
 
-        return replace(self, part_of=part_of, copies_set=copies_set)
+        ever_known = self.ever_known.union(self.part_of.values(), parts.values())
+
+        return replace(self, part_of=part_of, copies_set=copies_set, ever_known=ever_known)
+
+    def with_merged(self, merged: Collection[str], made_by_split: Collection[str]) -> Parts:
+        """Parts that are one with a part here by now, and parts that a split made."""
+        return replace(
+            self,
+            ever_known=self.ever_known.union(merged),
+            made_by_split=self.made_by_split.union(made_by_split).difference(merged),
+        )
 
     # --- What was told ---
 
@@ -261,22 +301,19 @@ def with_copies(
 def spread(objects: Sequence[PlateObject], copies: int) -> tuple[PlateObject, ...]:
     """The copies of a part over its objects, each with the same share as before.
 
-    When that gives no whole numbers nobody knows how many there are of each. Then the part is one
-    entry without a shape, which is never the same as a part with shapes.
+    Copies of one object with another scale, or on another side, have a share of their own. When
+    that gives no whole numbers nobody knows how many there are of each. Then the part is one entry
+    without a shape, which is never the same as a part with shapes.
     """
     before = sum(one.copies for one in objects)
 
     if before == copies or not objects:
         return tuple(objects)
 
-    first = objects[0]
+    alike = _alike(objects)
 
-    if all(_is_same_object(one, first) for one in objects):
-        placements = tuple(placement for one in objects for placement in one.placements)
-
-        return (replace(first, placements=copies_of(placements, copies)),)
-
-    if any(one.copies * copies % before for one in objects):
+    if any(one.copies * copies % before for one in alike):
+        first = objects[0]
         total = PlateObject(
             (Placement(copies, scale=None),),
             accepted=frozenset(one.shape for one in objects if one.shape),
@@ -288,9 +325,41 @@ def spread(objects: Sequence[PlateObject], copies: int) -> tuple[PlateObject, ..
 
     return tuple(
         replace(one, placements=copies_of(one.placements, one.copies * copies // before))
-        for one in objects
+        for one in alike
     )
 
 
-def _is_same_object(one: PlateObject, other: PlateObject) -> bool:
-    return replace(one, placements=(), name=None) == replace(other, placements=(), name=None)
+def _alike(objects: Sequence[PlateObject]) -> list[PlateObject]:
+    """One entry, with one placement, for all copies that print the same."""
+    alike: list[PlateObject] = []
+
+    for entry in objects:
+        for placement in entry.placements:
+            one = replace(entry, placements=(placement,))
+            index = next(
+                (index for index, other in enumerate(alike) if _prints_the_same(one, other)), None
+            )
+
+            if index is None:
+                alike.append(one)
+            else:
+                [there] = alike[index].placements
+                more = replace(there, copies=there.copies + placement.copies)
+                alike[index] = replace(alike[index], placements=(more,))
+
+    return alike
+
+
+def _prints_the_same(one: PlateObject, other: PlateObject) -> bool:
+    [placement], [there] = one.placements, other.placements
+    # What only one of them says could be another scale or side.
+    is_said_of_both = (placement.scale is None) == (there.scale is None) and (
+        placement.down is None
+    ) == (there.down is None)
+
+    return (
+        replace(one, placements=(), name=None) == replace(other, placements=(), name=None)
+        and is_said_of_both
+        and is_same_scale(placement, there)
+        and is_same_side(placement, there)
+    )

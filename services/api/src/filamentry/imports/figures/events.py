@@ -69,6 +69,8 @@ class PartsLinked:
     split_off: frozenset[str] = frozenset()
     # Which part and revision the objects of the files are, by their name.
     links: tuple[PlateObject, ...] = ()
+    # Parts that are merged into those of the plate, also when it never held them.
+    merged: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

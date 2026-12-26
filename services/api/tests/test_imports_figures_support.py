@@ -17,6 +17,7 @@ from filamentry.imports.figures.events import (
     FileGone,
     FileJoined,
     Numbered,
+    PartsLinked,
     PlateChanged,
     ProjectAnswered,
     RevisionInUse,
@@ -157,6 +158,7 @@ class PlateStory:
     def __init__(self, shape: str | None = "round", *, is_project: bool = True) -> None:
         self.events: list[Numbered] = []
         self.last_number = 0
+        self.folded: tuple[list[Numbered], PlateState] | None = None
         self.add(ContentsSet((PlateObject(part="a", revision="a1", name="a"),), on(1)))
         # An own file gave the revision its shape, on a day before all of the chains.
         self.has_shape = shape is not None
@@ -176,7 +178,11 @@ class PlateStory:
 
     @property
     def state(self) -> PlateState:
-        return fold(self.events)
+        # Tests look at it many times between two events.
+        if self.folded is None or self.folded[0] != self.events:
+            self.folded = (list(self.events), fold(self.events))
+
+        return self.folded[1]
 
     # --- What happens -----------------------------------------------------------------------------
 
@@ -309,6 +315,12 @@ class PlateStory:
 
     def use(self, revision: str, part: str = "a", *, day: int = 20) -> int:
         return self.add(RevisionInUse(part, revision, on(day)))
+
+    def link_parts(self, parts: dict[str, str], *, merged: str | None = None) -> int:
+        """The library says which part each of these revisions is now, as the app tells a plate."""
+        split_off = self.state.parts.split_off(parts)
+
+        return self.add(PartsLinked(parts, split_off, merged=frozenset({merged} if merged else ())))
 
     def change(self, *, day: int = 20, **details: Any) -> int:
         return self.add(PlateChanged(on(day), **details))

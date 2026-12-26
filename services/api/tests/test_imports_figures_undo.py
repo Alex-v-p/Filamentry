@@ -7,6 +7,8 @@ and never gets a new number of copies with it.
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
+from decimal import Decimal
+from fractions import Fraction
 from random import Random
 
 import pytest
@@ -16,11 +18,13 @@ from filamentry.imports.figures.events import (
     FileJoined,
     Numbered,
     PartsLinked,
+    PlateChanged,
     ProjectKept,
     ShapeGiven,
 )
-from filamentry.imports.figures.facts import Placement, PlateFacts, PlateObject
+from filamentry.imports.figures.facts import FULL_SIZE, Placement, PlateFacts, PlateObject
 from filamentry.imports.figures.state import State
+from filamentry.imports.figures.which_project import ProjectFile
 from tests.test_imports_figures_support import PlateStory, facts, on, stl, thing
 
 CURRENT = State.CURRENT
@@ -58,12 +62,12 @@ def copies_in(story: PlateStory) -> dict[str | None, int]:
 
 def merge(story: PlateStory) -> None:
     """The rail becomes the frame, which prints its own revision."""
-    story.add(PartsLinked({"b1": "a"}))
+    story.link_parts({"b1": "a"}, merged="b")
     story.use("a1")
 
 
 def undo_merge(story: PlateStory) -> None:
-    story.add(PartsLinked({"b1": "b"}))
+    story.link_parts({"b1": "b"})
     story.use("b1", "b")
 
 
@@ -188,27 +192,71 @@ def test_a_number_for_merged_parts_only_counts_for_both_when_it_can_be_shared() 
     assert copies_in(story) == {"a1": 1, "b1": 5}
 
 
+@pytest.mark.parametrize("was_split_off", [False, True])
+@pytest.mark.parametrize("has_project", [False, True])
+def test_undoing_a_merge_is_not_a_split(has_project: bool, was_split_off: bool) -> None:
+    story = PlateStory(None)
+    pieces = frame_and_rail(1, 3)
+
+    if was_split_off:
+        story.use("b1")
+        story.link_parts({"b1": "b"})
+
+    if has_project:
+        story.project("a", pieces, saved=on(10), grams="20")
+    else:
+        story.add(ContentsSet(pieces.objects or (), on(2), is_entered=True))
+        story.typed("before")
+
+    assert copies_in(story) == {"a1": 1, "b1": 3}
+    before = story.in_use
+    assert before[1] is CURRENT
+
+    merge(story)
+    story.typed("while merged", grams="44")
+    assert (copies_in(story), story.in_use) == ({"a1": 4}, ("while merged", CURRENT))
+
+    undo_merge(story)
+    assert copies_in(story) == {"a1": 1, "b1": 3}
+    assert story.of("while merged") is OLD
+    assert story.in_use == before
+
+
 @pytest.mark.parametrize("split_off", ["a1", "a2"])
 def test_a_plate_prints_the_same_revision_when_a_part_is_split(split_off: str) -> None:
     story = PlateStory()
     story.project("a", facts(thing(copies=2)), saved=on(10), grams="20")
     story.change(copies={"a": 3})
     story.use("a2")
-    story.add(PartsLinked({split_off: "new"}, frozenset({split_off})))
+    story.link_parts({split_off: "new"})
     story.use(split_off, "new")
 
     assert copies_in(story) == {"a2": 3}
     assert story.in_use == ("a", OLD)
 
 
+def test_a_split_that_is_put_back_is_a_split_again() -> None:
+    story = PlateStory()
+    story.project("a", saved=on(10), grams="20")
+    story.use("a2")
+    story.link_parts({"a1": "new"})
+    assert copies_in(story) == {"a2": 1}
+
+    # Undone, and then the other one is printed.
+    story.link_parts({"a1": "a"})
+    story.use("a1")
+    story.link_parts({"a1": "new"})
+    assert copies_in(story) == {"a1": 1}
+
+
 def test_a_merge_that_is_undone_gives_back_the_revision_from_before() -> None:
     story = PlateStory()
     story.project("a", saved=on(10), grams="20")
-    story.add(PartsLinked({"b1": "a"}))
+    story.link_parts({"b1": "a"}, merged="b")
     story.use("b1")
     assert (copies_in(story), story.of("a")) == ({"b1": 1}, OLD)
 
-    story.add(PartsLinked({"b1": "b"}))
+    story.link_parts({"b1": "b"})
     assert copies_in(story) == {"a1": 1}
     assert story.in_use == ("a", CURRENT)
 
@@ -264,6 +312,52 @@ def test_copies_of_a_part_are_shared_by_its_objects(second: str, copies: int) ->
         assert story.in_use == ("four", CURRENT)
 
 
+def turned() -> PlateObject:
+    """On another side."""
+    return replace(thing(), placements=(replace(thing().placements[0], down=FULL_SIZE),))
+
+
+def half() -> PlateObject:
+    placed = replace(thing().placements[0], scale=(Decimal("0.5"),) * 3, placed_shape="half")
+
+    return replace(thing(), placements=(placed,))
+
+
+@pytest.mark.parametrize("other", [half(), turned()], ids=["scale", "side"])
+@pytest.mark.parametrize("is_one_object", [False, True])
+def test_copies_keep_the_scale_and_side_of_each_piece(
+    other: PlateObject, is_one_object: bool
+) -> None:
+    def pieces(whole: int, others: int) -> PlateFacts:
+        first = thing(copies=whole)
+        [placed] = other.placements
+        placements = (replace(placed, copies=others),)
+
+        if is_one_object:
+            return facts(replace(first, placements=(*first.placements, *placements)))
+
+        return facts(replace(first, name="x"), replace(other, placements=placements, name="y"))
+
+    story = PlateStory(None)
+    story.add(ShapeGiven("a1", "a", (stl("round"),), "a", on(10)))
+    story.project("a", pieces(1, 1), saved=on(10), grams="20", gives_shape=False)
+    assert story.in_use == ("a", CURRENT)
+
+    # Nobody knows which of the two there are more of.
+    odd = story.change(copies={"a": 3})
+    story.sliced("three alike", facts(thing(copies=3)), grams="60")
+    story.sliced("one and two", pieces(1, 2), grams="40")
+    assert CURRENT not in (story.of("three alike"), story.of("one and two"))
+    story.undo(odd)
+
+    story.change(copies={"a": 4})
+    story.sliced("four alike", facts(thing(copies=4)), grams="80")
+    assert story.of("four alike") is OLD
+
+    story.sliced("two of each", pieces(2, 2), grams="50")
+    assert story.in_use == ("two of each", CURRENT)
+
+
 def test_a_number_that_does_not_divide_over_the_objects_is_never_the_same() -> None:
     story = with_two_objects("round", "square")
     story.change(copies={"a": 3})
@@ -292,6 +386,20 @@ def test_a_new_slice_of_merged_parts_with_a_number_set_here() -> None:
     assert story.in_use == ("b", CURRENT)
 
 
+@pytest.mark.parametrize(("day", "project"), [(15, "new"), (5, "a")])
+def test_a_project_that_comes_while_parts_are_merged(day: int, project: str) -> None:
+    story = PlateStory(None)
+    story.project("a", frame_and_rail(1, 3), saved=on(10), grams="20")
+    merge(story)
+    known = replace(lid(), part="c", revision="c1")
+    story.project("new", frame_and_rail(2, 2, known), saved=on(day), grams="30")
+    undo_merge(story)
+
+    expected = {"a1": 2, "b1": 2, "c1": 1} if project == "new" else {"a1": 1, "b1": 3}
+    assert copies_in(story) == expected
+    assert (story.project_file, story.in_use) == (project, (project, CURRENT))
+
+
 # --- Any order ------------------------------------------------------------------------------------
 
 
@@ -301,10 +409,18 @@ class RandomStory:
     def __init__(self, seed: int) -> None:
         self.random = Random(seed)  # noqa: S311 - only the order of a test
         self.story = PlateStory(None)
-        self.story.project("start", frame_and_rail(1, 3), saved=on(1), grams="20")
+
+        # The rail can have been a revision of the frame before, split off to a part of its own.
+        if self.random.random() < 0.5:
+            self.story.use("b1")
+            self.story.link_parts({"b1": "b"})
+
+        self.story.project("start", self.plate(1, 3), saved=on(1), grams="20")
         self.files = 0
         self.is_merged = False
         self.is_linked = False
+        # Per project that took the place of another one by itself, the file that it replaced.
+        self.replaced: dict[int, str] = {}
         # Per file that lost because the owner said so, the event about it.
         self.rejected: dict[int, int] = {}
         self.start = self.seen()
@@ -319,6 +435,7 @@ class RandomStory:
             self.undo,
             self.put_back,
             self.type_figures,
+            self.slice_alike,
         ]
 
     def seen(self) -> tuple[object, ...]:
@@ -338,24 +455,42 @@ class RandomStory:
 
             yield act.__name__
 
+    def plate(
+        self, frames: int, rails: int, *others: PlateObject, infill: str = "15"
+    ) -> PlateFacts:
+        """The frame is one object, or it is also there under another name or at another scale."""
+        second = self.random.choice([None, thing(), half()])
+        copies = self.random.randint(1, 2)
+        more = [] if second is None else [replace(second, name="second")]
+        of_frame = [
+            replace(one, placements=(replace(one.placements[0], copies=copies),)) for one in more
+        ]
+
+        return frame_and_rail(frames, rails, *of_frame, *others, infill=infill)
+
     def new_project(self) -> None:
         self.files += 1
+        name = f"file {self.files}"
         others = (self.lid(),) if self.random.random() < 0.5 else ()
-        plate = frame_and_rail(
+        plate = self.plate(
             self.random.randint(1, 3),
             self.random.randint(1, 3),
             *others,
             infill=self.random.choice(["15", "25"]),
         )
-        self.remember(
-            self.story.project(
-                f"file {self.files}",
-                plate,
-                saved=on(1 + self.files),
-                grams=str(20 + self.files),
-                whole=self.random.random() < 0.5,
-            )
+        here = self.story.project_file
+        number = self.story.project(
+            name,
+            plate,
+            saved=on(1 + self.files),
+            grams=str(20 + self.files),
+            whole=self.random.random() < 0.5,
         )
+        self.remember(number)
+
+        if here is not None and self.story.project_file == name:
+            self.replaced[number] = here
+
         # The file calls the parts what it did; the library knows better.
         self.tell_parts()
 
@@ -365,6 +500,12 @@ class RandomStory:
 
     def type_figures(self) -> None:
         self.remember(self.story.typed(f"typed {self.story.last_number}"))
+
+    def slice_alike(self) -> None:
+        """The number of frames that is on the plate, all of them at 100 %."""
+        copies = copies_in(self.story)
+        plate = frame_and_rail(copies.get("a1", 1), copies.get("b1", 1))
+        self.remember(self.story.sliced(f"slice {self.story.last_number}", plate))
 
     def lid(self) -> PlateObject:
         """A new file has the links that are known."""
@@ -394,8 +535,13 @@ class RandomStory:
         self.taken_back[number] = undone = self.done.pop(number)
 
         # A project by its date is undone with its file still there.
-        if isinstance(undone.event, FileJoined) and self.random.random() < 0.5:
-            self.rejected[number] = self.story.add(ProjectKept("start", undone.event.file))
+        if (
+            isinstance(undone.event, FileJoined)
+            and number in self.replaced
+            and self.random.random() < 0.5
+        ):
+            kept = ProjectKept(self.replaced[number], undone.event.file)
+            self.rejected[number] = self.story.add(kept)
         else:
             self.story.undo(number)
 
@@ -421,8 +567,47 @@ class RandomStory:
     def remember(self, number: int) -> None:
         self.done[number] = next(one for one in self.story.events if one.number == number)
 
+    # --- What has to come out ---
 
-@pytest.mark.parametrize("seed", range(40))
+    def newest_project(self) -> ProjectFile:
+        """Each file was saved later than the ones before it."""
+        rejected = {
+            one.event.instead_of for one in self.story.events if isinstance(one.event, ProjectKept)
+        }
+
+        return [
+            one.event.project
+            for one in self.story.events
+            if isinstance(one.event, FileJoined)
+            and one.event.project is not None
+            and one.event.file not in rejected
+        ][-1]
+
+    def has_copies_set(self) -> bool:
+        return any(isinstance(one.event, PlateChanged) for one in self.story.events)
+
+    def copies_in_project(self) -> dict[str | None, int]:
+        objects = self.newest_project().facts.objects or ()
+        named = [replace(one, revision="c1") if one.name == "lid" else one for one in objects]
+
+        return of_revision(tuple(one for one in named if one.revision != "c1" or self.is_linked))
+
+
+def small_frames(plate: PlateFacts) -> Fraction | None:
+    """The share of the frames that is at 50 %. None: the plate doesn't say how they lie."""
+    placements = [
+        place for one in plate.objects or () if one.revision == "a1" for place in one.placements
+    ]
+
+    if not placements or any(one.scale is None for one in placements):
+        return None
+
+    small = sum(one.copies for one in placements if one.scale != FULL_SIZE)
+
+    return Fraction(small, sum(one.copies for one in placements))
+
+
+@pytest.mark.parametrize("seed", range(60))
 def test_any_order_of_changes_and_undos(seed: int) -> None:
     plate = RandomStory(seed)
     acts = []
@@ -434,12 +619,24 @@ def test_any_order_of_changes_and_undos(seed: int) -> None:
         objects = [one for one in state.now().facts.objects or () if one.revision]
         assert of_revision(tuple(objects)) == contents, acts
 
+        # Merged parts have no project of their own.
+        if not plate.is_merged:
+            newest = plate.newest_project()
+            assert plate.story.project_file == newest.file, acts
+
+            if not plate.has_copies_set():
+                assert contents == plate.copies_in_project(), acts
+
         for name, verdict in state.verdicts.items():
-            made_for = state.sets[name].figures.made_for.objects or ()
-            linked = tuple(one for one in made_for if one.revision)
+            made_for = state.sets[name].figures.made_for
+            linked = tuple(one for one in made_for.objects or () if one.revision)
 
             if verdict.state is CURRENT:
                 assert of_revision(linked) == contents, (name, acts)
+
+                if not plate.is_merged:
+                    share = small_frames(made_for)
+                    assert share in (None, small_frames(newest.facts)), (name, acts)
 
     plate.undo_everything()
     assert plate.seen() == plate.start, acts

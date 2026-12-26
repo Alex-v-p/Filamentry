@@ -41,6 +41,7 @@ class _Around:
     in_use: Mapping[UUID, UUID]  # per part
     shapes: Mapping[UUID, Sequence[RevisionShapeRow]]  # per revision
     links: Mapping[UUID, _Links]  # per plate
+    merged: Mapping[UUID, frozenset[UUID]]  # per part, the ones that were merged into it
     now: Moment
 
 
@@ -165,7 +166,8 @@ def missing_events(
             rows = around.shapes.get(revision_id, ())
             events += shapes.events_of(rows, revision_id, part_id, known)
 
-    linked = _parts_linked(state, around.links.get(plate_id, {}), around)
+    merged = _merged_into(parts_here, around)
+    linked = _parts_linked(state, around.links.get(plate_id, {}), around, merged)
 
     if linked is not None:
         events.append(linked)
@@ -228,7 +230,9 @@ def _copies_per_part(contents: Sequence[PlateObject]) -> Counter[str | None]:
     return copies
 
 
-def _parts_linked(state: PlateState, of_plate: _Links, around: _Around) -> PartsLinked | None:
+def _parts_linked(
+    state: PlateState, of_plate: _Links, around: _Around, merged: frozenset[str]
+) -> PartsLinked | None:
     """None: every object and revision that the plate knows is of the part that it is now."""
     parts = {
         revision: str(part_id)
@@ -239,13 +243,20 @@ def _parts_linked(state: PlateState, of_plate: _Links, around: _Around) -> Parts
     link = linked_to(links, parts)
     is_linked = all(link(facts) == facts for facts in _facts_in(state))
 
-    if is_linked and not parts:
+    if is_linked and not parts and merged <= state.parts.known:
         return None
 
-    # IDs rise with time, so a part that is newer than its revision was split off with it.
-    split_off = frozenset(one for one, part in parts.items() if UUID(part) > UUID(one))
+    return PartsLinked(parts, state.parts.split_off(parts), links, merged)
 
-    return PartsLinked(parts, split_off, links)
+
+def _merged_into(part_ids: Collection[UUID | None], around: _Around) -> frozenset[str]:
+    """Told while the merge stands: once it is undone nobody knows any more that they were one."""
+    return frozenset(
+        str(merged)
+        for part_id in part_ids
+        if part_id is not None
+        for merged in around.merged.get(part_id, ())
+    )
 
 
 def _content(one: PlateContent, around: _Around) -> PlateObject:
@@ -305,7 +316,8 @@ def _read_around(
     }
     revision_ids |= {one for of_plate in links.values() for one, _ in of_plate.values()}
     refs = library.revision_refs(session, list(revision_ids))
-    parts = library.parts_of_models(session, {ref.model_id for ref in refs.values()})
+    model_ids = {ref.model_id for ref in refs.values()}
+    parts = library.parts_of_models(session, model_ids)
     in_use = {
         part.part_id: part.best_revision
         for of_model in parts.values()
@@ -321,6 +333,7 @@ def _read_around(
         in_use={part_id: best.revision_id for part_id, best in in_use.items()},
         shapes=shapes.rows_of(session, set(part_of)),
         links=links,
+        merged=library.parts_merged_into(session, model_ids),
         now=moment_at(utc_now(), local_timezone()),
     )
 

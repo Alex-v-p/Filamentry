@@ -10,7 +10,6 @@ from filamentry.imports.figures.events import (
     ProjectAnswered,
     ProjectKept,
 )
-from filamentry.imports.figures.facts import PlateObject
 from filamentry.imports.figures.fill_in import linked_to
 from filamentry.imports.figures.plate_state import (
     Combination,
@@ -35,7 +34,7 @@ def join_project(state: PlateState, question: ProjectQuestion) -> PlateState:
     """The table of "Which file is the project of the plate", for the revisions in the file."""
     new = question.new
     combination = _combination_of(state, new)
-    now = state.combination(state.contents)
+    now = state.combination_of_files
     replaces_plate = question.is_same_project_again and _has_revisions_in_use(state, new)
 
     if combination is None and not replaces_plate:
@@ -79,14 +78,17 @@ def _combination_of(state: PlateState, file: ProjectFile) -> Combination | None:
 
 def _has_revisions_in_use(state: PlateState, file: ProjectFile) -> bool:
     in_use = {one.part: one.revision for one in state.contents}
+    in_file: dict[str | None, set[str | None]] = {}
 
-    def is_in_use(one: PlateObject) -> bool:
-        # The file can call it a part that was merged into another one.
+    for one in file.facts.objects or ():
+        # The file can call it a part that was merged into another one, and then it can hold
+        # several revisions of that part.
         part = state.part_of.get(one.revision or "", one.part)
+        in_file.setdefault(part, set()).add(one.revision)
 
-        return part not in in_use or in_use[part] == one.revision
-
-    return all(is_in_use(one) for one in file.facts.objects or ())
+    return all(
+        part not in in_use or in_use[part] in revisions for part, revisions in in_file.items()
+    )
 
 
 def _asked_within_drop(state: PlateState, question: ProjectQuestion) -> PlateState:
@@ -140,7 +142,7 @@ def _becomes_project(
         if is_linked or question.is_same_project_again or not state.contents:
             changed = told(changed, objects)
 
-    is_on_plate = combination == changed.combination(changed.contents)
+    is_on_plate = combination == changed.combination_of_files
 
     if question.is_whole_project and is_on_plate:
         # The file counts, and the page names what it replaces (B34.22).

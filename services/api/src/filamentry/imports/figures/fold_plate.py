@@ -193,6 +193,8 @@ def parts_linked(state: PlateState, event: PartsLinked, number: int) -> Applied:
     of_links = {one.revision: one.part for one in event.links if one.revision and one.part}
     parts_split = {state.part_of.get(one) for one in event.split_off}
     linked = with_parts(_as_printed_now(state, parts_split), {**of_links, **event.parts})
+    made_by_split = {event.parts[one] for one in event.split_off}
+    linked = replace(linked, parts=linked.parts.with_merged(event.merged, made_by_split))
     linked = in_all_facts(linked, linked_to(event.links, event.parts))
     linked = _projects_with_links(state, linked)
 

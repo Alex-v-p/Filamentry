@@ -180,6 +180,15 @@ class PlateState:
             (one.revision, self._shape_key(one.revision)) for one in contents if one.revision
         )
 
+    @property
+    def combination_of_files(self) -> Combination:
+        """That of the plate, with merged parts apart: a file for this plate still has both."""
+        merged = self.parts.merged_pieces(self.told)
+        parts = {one.part for one in merged}
+        others = tuple(one for one in self.contents if one.part not in parts)
+
+        return self.combination((*others, *merged))
+
     def _shape_key(self, revision: str | None) -> str:
         shapes = self.revisions.get(revision or "")
 
@@ -387,7 +396,13 @@ def told(
     ``is_other_file`` False: the numbers set here are about the same pieces as before.
     """
     named = {state.part_of.get(one.revision or "", one.part) for one in objects}
-    in_use = {part: one for part, one in state.parts.in_use.items() if part not in named}
+    revisions = {one.revision for one in objects}
+    # Of merged parts it names several revisions, and the plate goes on with the one in use.
+    in_use = {
+        part: one
+        for part, one in state.parts.in_use.items()
+        if part not in named or one in revisions
+    }
     copies_set = state.parts.copies_set
 
     if is_other_file:

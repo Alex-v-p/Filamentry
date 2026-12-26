@@ -229,18 +229,27 @@ def _compare_copies(findings: Findings, pair: _Pair) -> bool:
     return False
 
 
+def is_same_scale(one: Placement, other: Placement) -> bool:
+    if one.placed_shape is not None and one.placed_shape == other.placed_shape:
+        return True
+
+    # An unknown scale, such as that of typed figures, isn't compared.
+    if one.scale is None or other.scale is None:
+        return True
+
+    return _is_near(one.scale, other.scale, _SCALE_TOLERANCE, is_share=True)
+
+
+def is_same_side(one: Placement, other: Placement) -> bool:
+    # The side an STL lies on isn't known, so it isn't compared.
+    if one.down is None or other.down is None:
+        return True
+
+    return _is_near(one.down, other.down, _DOWN_TOLERANCE, is_share=False)
+
+
 def _compare_scale(findings: Findings, pair: _Pair) -> None:
-    def is_same(one: Placement, other: Placement) -> bool:
-        if one.placed_shape is not None and one.placed_shape == other.placed_shape:
-            return True
-
-        # An unknown scale, such as that of typed figures, isn't compared.
-        if one.scale is None or other.scale is None:
-            return True
-
-        return _is_near(one.scale, other.scale, _SCALE_TOLERANCE, is_share=True)
-
-    if unmatched := _first_unmatched(pair, is_same):
+    if unmatched := _first_unmatched(pair, is_same_scale):
         now, made_for = unmatched
         findings.differences.append(
             Difference(Row.SCALE, _percent(now.scale), _percent(made_for.scale))
@@ -248,14 +257,7 @@ def _compare_scale(findings: Findings, pair: _Pair) -> None:
 
 
 def _compare_side(findings: Findings, pair: _Pair) -> None:
-    def is_same(one: Placement, other: Placement) -> bool:
-        # The side an STL lies on isn't known, so it isn't compared.
-        if one.down is None or other.down is None:
-            return True
-
-        return _is_near(one.down, other.down, _DOWN_TOLERANCE, is_share=False)
-
-    if _first_unmatched(pair, is_same):
+    if _first_unmatched(pair, is_same_side):
         findings.differences.append(Difference(Row.DIRECTION))
 
 

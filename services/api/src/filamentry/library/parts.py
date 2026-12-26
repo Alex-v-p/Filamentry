@@ -1,5 +1,6 @@
 """Parts of a model: adding, naming, ordering and archiving."""
 
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
@@ -396,6 +397,26 @@ def parts_of_models(session: Session, model_ids: Collection[UUID]) -> dict[UUID,
     standings = load_standings(session, [model.id for model in models])
 
     return {model.id: _part_infos(model, standings.get(model.id, [])) for model in models}
+
+
+def parts_merged_into(session: Session, model_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
+    """Per part of these models, the parts that are merged into it now, also by way of another."""
+    rows = session.execute(
+        select(Part.id, Part.merged_into_id).where(
+            Part.model_id.in_(model_ids), Part.merged_into_id.is_not(None)
+        )
+    )
+    merged_into = {row.id: row.merged_into_id for row in rows}
+    merged: defaultdict[UUID, set[UUID]] = defaultdict(set)
+
+    for part_id in merged_into:
+        into_id = merged_into.get(part_id)
+
+        while into_id is not None and part_id not in merged[into_id]:
+            merged[into_id].add(part_id)
+            into_id = merged_into.get(into_id)
+
+    return {into_id: frozenset(part_ids) for into_id, part_ids in merged.items()}
 
 
 def _part_infos(model: Model, standings: Sequence[PartStanding]) -> list[PartInfo]:

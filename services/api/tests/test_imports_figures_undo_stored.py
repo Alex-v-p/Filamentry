@@ -1,5 +1,7 @@
 """What a plate holds after an undo, through the service functions and the database."""
 
+from dataclasses import replace
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -11,7 +13,12 @@ from filamentry.imports.contracts import PlateChange, PlateContent
 from filamentry.imports.figures.facts import ShapeAnswer
 from filamentry.imports.linking import PartChoice
 from filamentry.imports.models import ImportRecord, Plate
-from filamentry.imports.parsing.types import ParsedFile, ParsedObject
+from filamentry.imports.parsing.types import (
+    ParsedFile,
+    ParsedObject,
+    ParsedPlacement,
+    ParsedPlateObject,
+)
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, NewRevision
 from tests.test_activity_sentences_support import written_out
@@ -23,7 +30,18 @@ from tests.test_imports_figures_plate_changes import (
     set_contents,
     type_figures,
 )
-from tests.test_imports_figures_story import CURRENT, OLD, Story, gcode, on, stl, story, three_mf
+from tests.test_imports_figures_story import (
+    CURRENT,
+    DOWN,
+    FULL_SIZE,
+    OLD,
+    Story,
+    gcode,
+    on,
+    stl,
+    story,
+    three_mf,
+)
 from tests.test_imports_support import fake_reader, importer, library_notes
 
 __all__ = ["fake_reader", "importer", "library_notes", "story"]
@@ -31,6 +49,8 @@ __all__ = ["fake_reader", "importer", "library_notes", "story"]
 pytestmark = pytest.mark.postgres
 
 REPLACED = "plate.project_replaced"
+HALF_SIZE = (Decimal("0.5"),) * 3
+UP = (Decimal(0), Decimal(0), Decimal(1))
 
 
 # --- Helpers --------------------------------------------------------------------------------------
@@ -52,6 +72,33 @@ def with_objects(parsed: ParsedFile, copies: int = 1, *others: tuple[str, str]) 
         update={
             "plates": (plate.model_copy(update={"objects": tuple(objects)}),),
             "objects": (*parsed.objects, *found),
+        }
+    )
+
+
+def in_two_ways(parsed: ParsedFile, whole: int, others: int, *, is_side: bool) -> ParsedFile:
+    """The object "a" as it is, and copies of it on another side or at 50 %.
+
+    A file lists another scale as an object of its own, and another side with the same object.
+    """
+    [plate] = parsed.plates
+    [entry] = plate.objects
+    first = ParsedPlacement(copies=whole, scale=FULL_SIZE, down=DOWN)
+    turned = ParsedPlacement(copies=others, scale=FULL_SIZE, down=UP)
+    small = ParsedPlacement(copies=others, scale=HALF_SIZE, down=DOWN)
+
+    def lying(key: str, *placements: ParsedPlacement) -> ParsedPlateObject:
+        copies = sum(one.copies for one in placements)
+
+        return entry.model_copy(update={"key": key, "copies": copies, "placements": placements})
+
+    objects = (lying("a", first, turned),) if is_side else (lying("a", first), lying("b", small))
+    half = ParsedObject(key="b", name="b", fingerprint="round at 50 %", mesh_fingerprint="round")
+
+    return parsed.model_copy(
+        update={
+            "plates": (plate.model_copy(update={"objects": objects}),),
+            "objects": parsed.objects if is_side else (*parsed.objects, half),
         }
     )
 
@@ -198,6 +245,27 @@ def test_copies_of_a_part_with_two_objects(story: Story, second: str) -> None:
     assert (copies_on(story), story.state) == ({revision_id: 2}, CURRENT)
 
 
+@pytest.mark.parametrize("is_side", [False, True])
+def test_copies_keep_the_scale_and_side_of_each_piece(story: Story, is_side: bool) -> None:
+    project = three_mf(saved=on(10), grams="20")
+    story.file("a.3mf", in_two_ways(project, 1, 1, is_side=is_side))
+
+    if not is_side:
+        link(story, "a.3mf")
+
+    [(revision_id, copies)] = copies_on(story).items()
+    assert (copies, story.state) == (2, CURRENT)
+
+    change_copies(story, revision_id, 4)
+    alike = with_objects(three_mf(grams="80", is_sliced=True), 4)
+    story.file("alike.gcode.3mf", alike)
+    assert story.state_of("alike.gcode.3mf") is OLD
+
+    two_of_each = in_two_ways(three_mf(grams="50", is_sliced=True), 2, 2, is_side=is_side)
+    story.file("two of each.gcode.3mf", two_of_each)
+    assert (story.in_use, story.state) == ("two of each.gcode.3mf", CURRENT)
+
+
 def test_undoing_copies_and_a_merge_in_any_order(story: Story) -> None:
     first = plate_by_hand(story)
     assert story.model_id is not None
@@ -222,6 +290,97 @@ def test_undoing_copies_and_a_merge_in_any_order(story: Story) -> None:
     story.do(service.undo_event, OWNER, undone)
     assert copies_on(story) == {first: 2, second: 3}
     assert story.state is OLD
+
+
+def two_parts_split_apart(story: Story) -> tuple[UUID, UUID]:
+    """A plate with 1 frame and 3 rails. The rail was a revision of the frame at first."""
+    frame = plate_by_hand(story)
+    part_id = story.do(library.revision_refs, [frame])[frame].part_id
+    rail = story.do(library.add_revision, OWNER, NewRevision(part_id, "2"))
+    story.do(library.split_part, OWNER, part_id, [rail], "Rail")
+    set_contents(story, (frame, 1), (rail, 3))
+    type_figures(story, BLACK)
+    assert (copies_on(story), story.state) == ({frame: 1, rail: 3}, CURRENT)
+
+    return frame, rail
+
+
+def test_undoing_a_merge_of_a_part_that_was_split_off(story: Story) -> None:
+    frame, rail = two_parts_split_apart(story)
+    before = story.plate.estimate_id
+    refs = story.do(library.revision_refs, [frame, rail])
+    story.do(library.merge_parts, OWNER, refs[rail].part_id, refs[frame].part_id)
+    assert list(copies_on(story).values()) == [4]
+
+    while_merged = type_figures(story, replace(BLACK, grams=Decimal(44)))
+    assert (story.plate.estimate_id, story.state) == (while_merged, CURRENT)
+
+    story.do(library.undo, OWNER, story.last_entry("part.merged"))
+    assert copies_on(story) == {frame: 1, rail: 3}
+    assert (story.plate.estimate_id, story.state) == (before, CURRENT)
+    states = {one.summary.estimate_id: one.summary.state for one in story.sets}
+    assert states[while_merged] is OLD
+
+
+def test_a_newer_project_that_comes_while_parts_are_merged(story: Story) -> None:
+    older = with_objects(three_mf(saved=on(10), grams="20"), 1, ("b", "square"))
+    story.file("a.3mf", older)
+    choices = [PartChoice(name, None, None, (key,)) for name, key in (("A", "a"), ("B", "b"))]
+    link(story, "a.3mf", *choices)
+    refs = story.do(library.revision_refs, list(copies_on(story)))
+    part_of = {ref.part_name: ref.part_id for ref in refs.values()}
+    story.do(library.merge_parts, OWNER, part_of["B"], part_of["A"])
+
+    newer = three_mf(saved=on(15), grams="30", infill="25")
+    story.file("b.3mf", with_objects(newer, 2, ("b", "square"), ("lid", "lid")))
+    link(story, "b.3mf", PartChoice("Lid", None, None, ("lid",)))
+    assert sorted(copies_on(story).values()) == [1, 3]
+    assert story.state is OLD
+
+    story.do(library.undo, OWNER, story.last_entry("part.merged"))
+    assert sorted(copies_on(story).values()) == [1, 1, 2]
+    assert (story.in_use, story.state) == ("b.3mf", CURRENT)
+
+
+def test_undoing_a_merge_that_brought_another_revision(story: Story) -> None:
+    """The plate never held the other part, only a revision of it while they were one."""
+    first = plate_by_hand(story)
+    assert story.model_id is not None
+    other = story.do(library.add_part, OWNER, NewPart(story.model_id, "Rail"))
+    second = story.do(library.add_revision, OWNER, NewRevision(other, "1"))
+    before = story.plate.estimate_id
+    kept = story.do(library.revision_refs, [first])[first].part_id
+    story.use(second)
+    story.do(library.merge_parts, OWNER, other, kept)
+    assert copies_on(story) == {second: 1}
+
+    while_merged = type_figures(story, replace(BLACK, grams=Decimal(44)))
+    assert (story.plate.estimate_id, story.state) == (while_merged, CURRENT)
+
+    story.do(library.undo, OWNER, story.last_entry("part.merged"))
+    assert copies_on(story) == {first: 1}
+    assert (story.plate.estimate_id, story.state) == (before, CURRENT)
+
+
+def test_a_split_that_is_put_back_leaves_the_revision_that_is_printed(story: Story) -> None:
+    first = plate_by_hand(story)
+    part_id = story.do(library.revision_refs, [first])[first].part_id
+    second = story.do(library.add_revision, OWNER, NewRevision(part_id, "2"))
+    of_first = story.plate.estimate_id
+    story.use(second)
+    story.do(library.split_part, OWNER, part_id, [first], "Other")
+    type_figures(story, BLACK)
+    assert copies_on(story) == {second: 1}
+
+    story.do(library.undo, OWNER, story.last_entry("part.split"))
+    undone = story.last_entry("library.undone")
+    story.do(library.set_preferred, OWNER, second, False)
+    story.use(first)
+    assert (copies_on(story), story.plate.estimate_id) == ({first: 1}, of_first)
+
+    story.do(library.undo, OWNER, undone)
+    assert (copies_on(story), story.plate.estimate_id) == ({first: 1}, of_first)
+    assert story.state is CURRENT
 
 
 # --- "Is this the shape you sliced?" --------------------------------------------------------------
