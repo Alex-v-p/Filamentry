@@ -1,7 +1,9 @@
 """One error format: RFC 9457 ``application/problem+json`` with a stable ``code``."""
 
+import errno
 import logging
 import re
+import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -23,6 +25,14 @@ PROBLEM_MEDIA_TYPE = "application/problem+json"
 
 # Mistakes on these routes are never stored: their fields are passwords and setup codes.
 SIGN_IN_ROUTES = "/api/v1/auth/"
+
+# https://www.postgresql.org/docs/current/errcodes-appendix.html
+DATABASE_DISK_FULL = "53100"
+NO_ROOM = {errno.ENOSPC, errno.EDQUOT}
+
+# Set when the database refused to write because its disk is full. Storage shows it and clears it
+# again; it is only what this process saw.
+database_disk_is_full = threading.Event()
 
 # Pydantic quotes what was typed in these messages, sometimes a single character of it.
 QUOTING_MISTAKES = {"union_tag_invalid", "uuid_parsing"}
@@ -100,6 +110,16 @@ class ChangedElsewhereError(ConflictError):
         )
 
 
+class DiskFullError(ConflictError):
+    """A refusal like any other: nothing was stored, and the page shows ``detail``."""
+
+    code = "disk_full"
+    title = "The disk is full"
+
+    def __init__(self) -> None:
+        super().__init__("The disk is full. Free some space first.")
+
+
 class InvalidInputError(DomainError):
     status = 422
     code = "invalid_input"
@@ -134,6 +154,21 @@ class ServiceUnavailableError(DomainError):
     status = 503
     code = "unavailable"
     title = "Not available right now"
+
+
+class FilesUnreachableError(OSError):
+    """The storage of the original files is missing or can't be written, whatever the file is.
+
+    Like a full disk it says nothing about one file, so it is no ``DomainError``: the watched folder
+    then tries the file again later instead of leaving it out for good.
+    """
+
+
+def is_database_disk_full(error: BaseException) -> bool:
+    return (
+        isinstance(error, DBAPIError)
+        and getattr(error.orig, "sqlstate", None) == DATABASE_DISK_FULL
+    )
 
 
 # Documented on every route, so the generated client knows the error shape.
@@ -251,8 +286,14 @@ def _handle_simultaneous_edit(request: Request, _: Exception) -> JSONResponse:
     return _handle_domain_error(request, ChangedElsewhereError())
 
 
-async def _handle_database_error(_: Request, error: Exception) -> JSONResponse:
-    """The database is away. An outage during the commit is another error, and ends as a 500."""
+def _handle_database_error(request: Request, error: Exception) -> JSONResponse:
+    """The database is away, or has no room. An outage during the commit ends as a 500."""
+    if is_database_disk_full(error):
+        logger.error("The disk of the database is full")
+        database_disk_is_full.set()
+
+        return _handle_domain_error(request, DiskFullError())
+
     if not is_database_outage(error):
         raise error
 
@@ -268,6 +309,26 @@ async def _handle_database_error(_: Request, error: Exception) -> JSONResponse:
             correlation_id=current_correlation_id(),
         )
     )
+
+
+def _handle_file_error(request: Request, error: Exception) -> JSONResponse:
+    """A full or missing disk is something the owner can act on. Every other one is a mistake."""
+    if isinstance(error, FilesUnreachableError):
+        logger.error("The storage of the original files can't be reached")
+
+        return _handle_domain_error(
+            request,
+            ServiceUnavailableError(
+                "Your files can't be reached. Nothing was deleted.", code="files_unreachable"
+            ),
+        )
+
+    if not isinstance(error, OSError) or error.errno not in NO_ROOM:
+        raise error
+
+    logger.error("A disk for files is full")
+
+    return _handle_domain_error(request, DiskFullError())
 
 
 async def _handle_unexpected_error(request: Request, error: Exception) -> JSONResponse:
@@ -295,4 +356,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StaleDataError, _handle_simultaneous_edit)
     app.add_exception_handler(DBAPIError, _handle_database_error)
     app.add_exception_handler(NoFreeConnectionError, _handle_database_error)
+    app.add_exception_handler(OSError, _handle_file_error)
     app.add_exception_handler(Exception, _handle_unexpected_error)
