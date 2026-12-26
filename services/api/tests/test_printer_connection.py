@@ -226,7 +226,6 @@ def test_try_now_never_looks_while_monitoring_is_paused(
 def test_status_and_camera_stand_apart_with_what_was_lost(
     client: TestClient, bench: Bench, others: Others
 ) -> None:
-    # The first round only meets the printer; from then on somebody has the page open.
     bench.see(look(0))
     bench.see(look(10), picture(10, "one"))
     bench.see(look(60), None)

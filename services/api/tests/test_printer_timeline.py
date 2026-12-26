@@ -3,14 +3,16 @@ prints"; criteria 5, 17 and 47)."""
 
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts.models import PrinterLook
+from filamentry.printer import merged_records
 from filamentry.printer import service as printer_service
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import PrinterObservation, PrinterStatus, StretchKind
@@ -20,6 +22,7 @@ from tests.test_printer_support import (
     START,
     Bench,
     Others,
+    attempts_of,
     bench,
     look,
     others,
@@ -283,3 +286,65 @@ def test_a_time_without_filamentry_itself_is_not_a_lost_status(
 
     assert (row[0], row[2]) == ("not_watched", 3600)
     assert row[1] == pytest.approx(0, abs=5)
+
+
+# --- Merged records -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def started_twice(client: TestClient, bench: Bench, others: Others) -> Attempt:
+    """The printer started one print again after a gap, and the owner said that it is the same."""
+    for seconds, progress in ((0, 50), (40, 60), (600, 4), (640, 9)):
+        bench.see(look(seconds, job=None, progress=progress))
+
+    first, second = attempts_of(bench.factory)
+    assert second.possible_duplicate
+    response = client.post(
+        f"/api/v1/printer/attempts/{first.id}/merge",
+        json={"version": first.version, "other_attempt_id": str(second.id)},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+
+    with bench.factory() as session:
+        return session.get_one(Attempt, first.id)
+
+
+def test_a_merged_print_has_both_timelines_in_order(
+    client: TestClient, started_twice: Attempt
+) -> None:
+    timeline = client.get(f"/api/v1/printer/attempts/{started_twice.id}/timeline").json()
+    gaps = [row for row in timeline["items"] if row["kind"] == "status_gap"]
+
+    assert [(_clock(row["began_at"]), _clock(row["ended_at"])) for row in gaps] == [
+        ("17:00:00", "17:00:40"),
+        ("17:00:40", "17:10:00"),
+        ("17:10:00", "17:10:40"),
+    ]
+    page = client.get(f"/api/v1/printer/attempts/{started_twice.id}/timeline?limit=1&offset=1")
+    assert len(page.json()["items"]) == 1
+    assert page.json()["total"] == timeline["total"]
+
+
+def test_the_report_of_every_minute_asks_little_about_merged_records(
+    bench: Bench, started_twice: Attempt
+) -> None:
+    """One question for a print of one record, and one more about its records when there are."""
+    asked: list[str] = []
+
+    def note(*arguments: Any) -> None:
+        asked.append(arguments[2])
+
+    with bench.factory() as session:
+        merged = session.get_one(Attempt, started_twice.id)
+        other = session.scalars(select(Attempt).where(Attempt.id != merged.id)).one()
+        event.listen(session.get_bind(), "before_cursor_execute", note)
+
+        try:
+            assert merged_records.reported_ids(session, other) == ()
+            assert len(asked) == 1
+            assert merged_records.reported_ids(session, merged) == (other.id,)
+        finally:
+            event.remove(session.get_bind(), "before_cursor_execute", note)
+
+    assert len(asked) <= 5

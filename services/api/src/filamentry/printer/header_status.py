@@ -151,6 +151,7 @@ def _last_print(session: Session, printer: Printer, now: datetime) -> HeaderLast
             Attempt.state != AttemptState.RUNNING,
             Attempt.origin != AttemptOrigin.IMPORTED,
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
             ended_at <= now + _CLOCK_TOLERANCE,
         )
         .order_by(ended_at.desc(), Attempt.id.desc())

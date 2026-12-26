@@ -229,13 +229,17 @@ def _record_connection(
     observation = look.observation
     problem = look.problem or (observation.problem if observation else None)
 
-    if problem in _ANSWERS or (observation is not None and problem is None):
-        printer.status_last_contact_at = now
+    if observation is not None or problem in _ANSWERS:
         printer.last_contact_at = now
 
+    # "Not set up" is an answer of the provider, not of the printer.
+    is_received = observation is not None and observation.status.state is SignalState.FRESH
+
+    if is_received or problem in _ANSWERS:
+        printer.status_last_contact_at = now
+
     if look.error is None and problem is None:
-        # "Not set up" is an answer of the provider, not a connection.
-        if observation is None or observation.status.state is not SignalState.FRESH:
+        if not is_received:
             return
 
         if printer.consecutive_failures:

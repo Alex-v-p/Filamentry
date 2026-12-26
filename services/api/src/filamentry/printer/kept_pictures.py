@@ -24,6 +24,15 @@ from filamentry.printer.models import Attempt, Printer
 logger = logging.getLogger(__name__)
 
 
+class _Trouble:
+    """A disk that keeps failing is named once, not with every picture."""
+
+    is_known = False
+
+
+_trouble = _Trouble()
+
+
 @dataclass(frozen=True)
 class KeptPicture:
     data: bytes
@@ -47,9 +56,13 @@ def keep(session: Session, printer: Printer, frame: CameraFrame, settings: Print
         frames.write_atomically(_folder(attempt_id) / name, frame.data)
     except OSError as failure:
         # A full or missing disk costs the picture, never the status of the print.
-        logger.error("A camera picture could not be kept (%s)", type(failure).__name__)
+        if not _trouble.is_known:
+            logger.error("Camera pictures can't be kept (%s)", type(failure).__name__)
+
+        _trouble.is_known = True
         return
 
+    _trouble.is_known = False
     # Without the version: an open form about this print must not fail for a new picture.
     session.execute(
         update(Attempt)
