@@ -4,6 +4,7 @@ There is deliberately no method, field or enum here that changes a printer. Addi
 bounds (``docs/handover/OWNER.md``), for the owner's routes, jobs, AI tools and providers alike.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -74,6 +75,45 @@ class OwnerResult(StrEnum):
     UNKNOWN = "unknown"
 
 
+class StartKnown(StrEnum):
+    """How the start of an observed print is known."""
+
+    SEEN = "seen"
+    RANGE = "range"  # between two moments
+    FIRST_REPORT = "first_report"  # the first report said 0 %
+    ALREADY_PRINTING = "already_printing"
+
+
+class StretchKind(StrEnum):
+    STATUS_GAP = "status_gap"
+    CAMERA_GAP = "camera_gap"
+    PAUSED = "paused"  # at the printer
+    # Filamentry didn't look: the owner paused the monitoring, or the app wasn't running.
+    NOT_WATCHED = "not_watched"
+    READING_CHANGE = "reading_change"
+    ERROR_CODE = "error_code"
+
+
+class PauseLength(StrEnum):
+    """How long Filamentry doesn't look. The printer itself goes on."""
+
+    HOUR = "hour"
+    MORNING = "morning"  # tomorrow at 07:00
+    UNTIL_ON = "until_on"
+
+
+class ConnectionProblem(StrEnum):
+    """Why the printer or its camera gives nothing usable."""
+
+    NO_ANSWER = "no_answer"
+    REFUSED = "refused"
+    NO_FREE_CONNECTION = "no_free_connection"
+    # The status came in a form that the app can't read.
+    UNREADABLE_STATUS = "unreadable_status"
+    DAMAGED_PICTURES = "damaged_pictures"
+    SAME_PICTURE = "same_picture"
+
+
 class WaitingBecause(StrEnum):
     """Why a result that the owner saved isn't counted."""
 
@@ -133,6 +173,8 @@ class PrinterObservation(BaseModel):
     status: Reading[PrinterStatus]
     # The printer's own state code, kept for diagnosis. An unknown code is never read as idle.
     raw_status: str | None = None
+    # An error that the printer reports, exactly as it sent it. The app never guesses its meaning.
+    error_code: str | None = None
     job: ObservedJob | None
     # Counts the prints that the provider can tell apart without a name. Another number is another
     # print, also under the same name; None when the provider does not count them.
@@ -145,6 +187,8 @@ class PrinterObservation(BaseModel):
     bed_c: Reading[float]
     channels: Reading[tuple[ObservedChannel, ...]]
     diagnostics: tuple[str, ...] = ()
+    # Why there is no status, when the printer said so itself. The app then tries again later.
+    problem: ConnectionProblem | None = None
 
 
 @dataclass(frozen=True)
@@ -269,6 +313,24 @@ class AttemptSummary:
     # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
     # never as 0 good copies.
     contents_known: bool = False
+
+
+# --- What happened during a print -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StretchOfPrint:
+    """A time during a print in which something was different.
+
+    ``values``: of a sudden change ``nozzle_before_c``, ``nozzle_now_c``, ``finish_before_at`` and
+    ``finish_now_at``, those that changed; of an error its ``code``.
+    """
+
+    id: UUID
+    kind: StretchKind
+    began_at: datetime
+    ended_at: datetime | None  # None: it still goes on
+    values: Mapping[str, str | None]
 
 
 # --- Prints that still hold filament --------------------------------------------------------------

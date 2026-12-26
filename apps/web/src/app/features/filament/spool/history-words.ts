@@ -25,8 +25,12 @@ export interface LineWords {
 
 const WASTE_MISSING = 'Colour-change waste probably not included';
 
-export function lineWords(line: HistoryLine, holds: readonly HistoryHold[]): LineWords {
-  const words = wordsOfKind(line, holds);
+export function lineWords(
+  line: HistoryLine,
+  holds: readonly HistoryHold[],
+  lines: readonly HistoryLine[] = [],
+): LineWords {
+  const words = wordsOfKind(line, holds, lines);
   // The weighing said something else before the empty weight was changed.
   const before = line.previous_net_g === null ? [] : [`was ${exactGrams(line.previous_net_g)}`];
   const note = line.note ? [`“${line.note}”`] : [];
@@ -43,7 +47,11 @@ export function lineWords(line: HistoryLine, holds: readonly HistoryHold[]): Lin
 type KindWords = Pick<LineWords, 'what' | 'under' | 'how'> &
   Partial<Pick<LineWords, 'change' | 'left'>>;
 
-function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWords {
+function wordsOfKind(
+  line: HistoryLine,
+  holds: readonly HistoryHold[],
+  lines: readonly HistoryLine[],
+): KindWords {
   const print = line.print_label ?? 'A print';
 
   switch (line.kind) {
@@ -73,7 +81,7 @@ function wordsOfKind(line: HistoryLine, holds: readonly HistoryHold[]): KindWord
     case 'weighed_not_counted':
       return {
         what: line.gross_g === null ? typedText(line) : `Weighed, ${scale(line)}`,
-        under: notCountedReason(line),
+        under: notCountedReason(line, holds, lines),
         how: line.not_counted === 'undone' ? 'Undone' : 'Not counted',
         change: 'No change',
       };
@@ -148,10 +156,31 @@ function weighedHow(line: HistoryLine): string {
   return line.tare_is_guess ? 'Rough' : 'Measured';
 }
 
-function notCountedReason(line: HistoryLine): string[] {
+/**
+ * The print that a weighing was unsure about. The weighing carries only its id; the name is on the
+ * print's own hold or history line.
+ */
+export function unsurePrintName(
+  attemptId: string | null,
+  holds: readonly HistoryHold[],
+  lines: readonly HistoryLine[],
+): string {
+  const hold = holds.find((one) => one.print_id === attemptId && one.label);
+  const line = lines.find((one) => one.attempt_id === attemptId && one.print_label);
+
+  return (attemptId && (hold?.label ?? line?.print_label)) || 'the print';
+}
+
+function notCountedReason(
+  line: HistoryLine,
+  holds: readonly HistoryHold[],
+  lines: readonly HistoryLine[],
+): string[] {
   switch (line.not_counted) {
     case 'order_unknown':
-      return ['Not counted: you weren’t sure if the print had started'];
+      return [
+        `Not counted: you weren’t sure if ${unsurePrintName(line.during_attempt_id, holds, lines)} had started`,
+      ];
     case 'empty_weight_unknown':
       return ['Not counted: the empty weight isn’t known'];
     default:

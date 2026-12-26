@@ -1,10 +1,11 @@
 """Camera pictures in the cache volume: the newest one and a short buffer of distinct ones."""
 
 import contextlib
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.ids import new_id
@@ -14,6 +15,8 @@ from filamentry.printer.contracts import CameraFrame
 from filamentry.printer.models import Frame, Printer
 
 SVG = "image/svg+xml"
+
+_SVG_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 
 _SIGNATURES = {
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -35,11 +38,22 @@ def is_allowed_image(media_type: str, data: bytes, *, simulated: bool) -> bool:
     return media_type != "image/webp" or data[8:12] == b"WEBP"
 
 
+def safe_headers(media_type: str | None, cache_control: str) -> dict[str, str]:
+    """For serving a picture. It can be opened directly: an SVG must never run as part of the
+    app."""
+    headers = {"Cache-Control": cache_control, "X-Content-Type-Options": "nosniff"}
+
+    if media_type == SVG:
+        headers["Content-Security-Policy"] = _SVG_POLICY
+
+    return headers
+
+
 def _folder(printer_id: UUID) -> Path:
     return get_settings().cache_dir / "camera" / str(printer_id)
 
 
-def _write_atomically(path: Path, data: bytes) -> None:
+def write_atomically(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.tmp")
     temporary.write_bytes(data)
@@ -57,6 +71,10 @@ def _newest(session: Session, printer_id: UUID, limit: int) -> list[Frame]:
     )
 
 
+def last_received_at(session: Session, printer_id: UUID) -> datetime | None:
+    return session.scalar(select(func.max(Frame.received_at)).where(Frame.printer_id == printer_id))
+
+
 def store(session: Session, printer: Printer, frame: CameraFrame) -> None:
     """Keeps a new picture. The same picture again only moves its receipt time forward."""
     latest = next(iter(_newest(session, printer.id, 1)), None)
@@ -71,12 +89,12 @@ def store(session: Session, printer: Printer, frame: CameraFrame) -> None:
 
         # The cache volume may have been cleared since.
         if not kept.exists():
-            _write_atomically(kept, frame.data)
+            write_atomically(kept, frame.data)
 
         return
 
     file_name = str(new_id())
-    _write_atomically(_folder(printer.id) / file_name, frame.data)
+    write_atomically(_folder(printer.id) / file_name, frame.data)
     session.add(
         Frame(
             printer_id=printer.id,

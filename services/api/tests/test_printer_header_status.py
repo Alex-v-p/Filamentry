@@ -15,7 +15,12 @@ from filamentry.alerts.models import Incident
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
 from filamentry.printer import header_status
-from filamentry.printer.contracts import AttemptOrigin, AttemptState, PrinterStatus
+from filamentry.printer.contracts import (
+    AttemptOrigin,
+    AttemptState,
+    ConnectionProblem,
+    PrinterStatus,
+)
 from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.schemas import HeaderResult, HeaderState, HeaderStatus
 from tests.test_printer_support import (
@@ -115,9 +120,7 @@ def test_after_30_s_without_a_status_only_the_last_time_is_left(bench: Bench) ->
 def test_no_free_connection_is_told_apart(bench: Bench) -> None:
     refused = look(0, None).model_copy(
         update={
-            "diagnostics": (
-                "All connection places of the printer are in use. The app tries again later.",
-            )
+            "problem": ConnectionProblem.NO_FREE_CONNECTION,
         }
     )
     bench.see(refused)

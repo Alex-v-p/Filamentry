@@ -1,0 +1,161 @@
+@if (state().shown.printed) {
+  <app-printed-field
+    [chosen]="form().answers().printed"
+    [startModelId]="startModelId()"
+    [locked]="isLocked()"
+    [error]="form().problems()?.name ?? null"
+    (changed)="choosePrinted($event)"
+  />
+}
+
+<app-result-question
+  [result]="state().result"
+  [hasSeveral]="hasSeveral()"
+  [isLog]="form().input.use === 'log'"
+  [locked]="isLocked()"
+  [error]="form().problems()?.result ?? null"
+  (chosen)="chooseResult($event)"
+/>
+
+@if (state().shown.parts) {
+  <app-parts-question
+    [parts]="state().parts"
+    [unrecognised]="facts().unrecognised_objects"
+    [locked]="isLocked()"
+    [error]="form().problems()?.parts ?? null"
+    (answered)="answerPart($event)"
+  />
+}
+
+@if (state().shown.fit) {
+  <app-fit-question
+    [fit]="state().parts[0].fit"
+    [locked]="isLocked()"
+    (chosen)="chooseFit(state().parts[0].line.revision_id, $event)"
+  />
+}
+
+@if (state().shown.times) {
+  <app-times-fields
+    [times]="times()"
+    [hasEnd]="state().result !== 'running'"
+    [startedProblem]="form().problems()?.started ?? null"
+    [endedProblem]="form().problems()?.ended ?? null"
+    (changed)="changeTime($event)"
+  />
+}
+
+<div class="field">
+  <span class="lab">{{ state().shown.spoolOnly ? 'Spool in use' : 'Filament used' }}</span>
+
+  @if (swap(); as swap) {
+    <div class="note">
+      <app-icon name="info" />
+
+      <div class="grow">
+        <p class="b">{{ swap.title }}</p>
+        <p class="s">{{ swap.text }}</p>
+      </div>
+    </div>
+  }
+
+  <ul #list>
+    @for (entry of state().lines; track entry.state.key; let index = $index) {
+      <li>
+        <app-filament-line
+          [line]="entry"
+          [id]="'result-grams-' + index"
+          [spoolOnly]="state().shown.spoolOnly"
+          [locked]="isLocked()"
+          [error]="lineError(entry)"
+          [weighingError]="weighingError(entry)"
+          [over]="overOf(entry)"
+          (typed)="typeGrams(entry, $event)"
+          (unknownChosen)="chooseUnknown(entry, $event)"
+          (answered)="chooseWeighed(entry, $event)"
+          (spoolAsked)="pickSpool(entry, $event)"
+          (removed)="removeLine(entry.state.key)"
+          (entered)="goOn($event, list)"
+        />
+      </li>
+    }
+  </ul>
+
+  @for (sentence of leftOver(); track $index) {
+    <p class="s m">{{ sentence }}</p>
+  }
+
+  @if (proposalNote()) {
+    <p class="s m">{{ proposalNote() }}</p>
+  }
+
+  @if (waste(); as waste) {
+    <div class="note warn">
+      <app-icon name="warn" />
+
+      <div class="grow">
+        <p class="b">Colour-change waste probably not included</p>
+        <p class="s">{{ waste }}</p>
+      </div>
+    </div>
+  }
+
+  <div class="row g8 flex-wrap">
+    @if (canAddLine()) {
+      <button
+        type="button"
+        class="btn sm"
+        [attr.aria-disabled]="isLocked() || null"
+        (click)="addLine($any($event.currentTarget))"
+      >
+        <app-icon name="plus" />
+        Add another spool
+      </button>
+    }
+
+    @if (state().shown.weigh) {
+      <button
+        type="button"
+        class="btn sm"
+        data-weigh
+        [attr.aria-disabled]="isLocked() || null"
+        (click)="isLocked() || weigh()"
+      >
+        <app-icon name="scale" />
+        Weigh a spool instead
+      </button>
+    }
+  </div>
+</div>
+
+<div class="field">
+  <label for="result-note">{{ noteLabel() }}</label>
+
+  <textarea
+    id="result-note"
+    class="input block h-auto min-h-18 resize-y py-2.5"
+    rows="2"
+    maxlength="4000"
+    [readOnly]="isLocked()"
+    [value]="note()"
+    (input)="typeNote($event)"
+  ></textarea>
+
+  @if (noteCount()) {
+    <span class="s m">{{ noteCount() }}</span>
+  }
+</div>
+
+@if (state().shown.photo) {
+  <app-photo-field
+    [photo]="form().answers().photo"
+    [hasCamera]="state().shown.cameraPicture"
+    [cameraPicture]="facts().camera_picture"
+    [locked]="isLocked()"
+    [isUploading]="form().photo.isUploading()"
+    [problem]="form().photo.problem()"
+    (picked)="form().photo.add($event)"
+    (cameraChosen)="useCameraPicture()"
+    (removed)="form().photo.remove()"
+  />
+}

@@ -25,19 +25,12 @@
           #picker
           [offersSlotContents]="true"
           [spoolId]="values().spoolId"
+          [content]="values().content"
           [offers]="offers()"
           [locked]="locked()"
           (picked)="picked($event)"
           (addRequested)="addSpool($event)"
         />
-
-        @if (values().content === 'empty') {
-          <p class="s m">Slot is empty</p>
-        }
-
-        @if (values().content === 'unknown') {
-          <p class="s m">I don’t know what’s in it</p>
-        }
 
         @if (spoolProblem()) {
           <p class="err-t" role="alert">

@@ -297,11 +297,13 @@ def test_a_time_that_contradicts_prints_in_both_directions_asks_about_one(scene:
 
     # The first print was from before Black A went in, the second one from after it.
     [stays] = preview(scene, "12:00").confirmed_prints_that_stay
-    assert (stays.attempt_id, stays.from_spool.label, stays.grams) == (on_a.id, "Black A", 9)
+    assert (stays.attempt_id, stays.from_spool.label) == (on_a.id, "Black A")
+    assert stays.grams == 9
 
     changed = correct(scene, "12:00")
     [asked] = changed.confirmed_prints
-    assert (asked.attempt_id, asked.from_spool.label, asked.grams) == (on_c.id, "Black C", 5)
+    assert (asked.attempt_id, asked.from_spool.label) == (on_c.id, "Black C")
+    assert asked.grams == 5
     assert changed.grams_can_move_to is not None
     assert changed.grams_can_move_to.label == "Black A"
     assert changed.reopened_prints == []

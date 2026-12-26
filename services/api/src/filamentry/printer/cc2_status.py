@@ -12,6 +12,7 @@ from typing import Any
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.printer.cc2_protocol import number, text, whole_number
 from filamentry.printer.contracts import (
+    ConnectionProblem,
     ObservedChannel,
     ObservedJob,
     PrinterObservation,
@@ -140,13 +141,18 @@ def _diagnostics(fields: Fields, status: PrinterStatus) -> tuple[str, ...]:
     elif status is PrinterStatus.UNKNOWN:
         messages.append("The printer reported a state the app does not know.")
 
-    codes = fields.get(("machine_status", "exception_status"))
-
-    if isinstance(codes, list):
-        known = [code for item in codes[:_MAX_CODES] if (code := whole_number(item, low=1))]
-        messages += [f"The printer reports error code {code}." for code in known]
+    messages += [f"The printer reports error code {code}." for code in _error_codes(fields)]
 
     return tuple(messages)
+
+
+def _error_codes(fields: Fields) -> list[int]:
+    codes = fields.get(("machine_status", "exception_status"))
+
+    if not isinstance(codes, list):
+        return []
+
+    return [code for item in codes[:_MAX_CODES] if (code := whole_number(item, low=1))]
 
 
 def print_progress(fields: Fields) -> float | None:
@@ -208,6 +214,7 @@ def observation(
             provenance=Provenance.OBSERVED,
         ),
         raw_status=_raw_status(fields),
+        error_code=", ".join(str(code) for code in _error_codes(fields)) or None,
         job=job,
         print_number=print_number,
         start_unseen=start_unseen,
@@ -221,7 +228,11 @@ def observation(
 
 
 def without_status(
-    key: str, at: datetime, state: SignalState, diagnostic: str
+    key: str,
+    at: datetime,
+    state: SignalState,
+    diagnostic: str,
+    problem: ConnectionProblem | None = None,
 ) -> PrinterObservation:
     """The app knows why there is no status, and nothing else."""
     absent: Reading[Any] = Reading(state=state, observed_at=at)
@@ -237,6 +248,7 @@ def without_status(
         bed_c=absent,
         channels=absent,
         diagnostics=(diagnostic,),
+        problem=problem,
     )
 
 

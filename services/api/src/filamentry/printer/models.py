@@ -60,8 +60,14 @@ class Printer(IdMixin, TimestampMixin, Base):
     # Why the last look failed, as a code. None: it didn't.
     last_problem: Mapped[str | None]
     camera_last_problem: Mapped[str | None]
-    # The last time the camera answered at all, also with a picture that couldn't be read.
+    # The last time each answered at all, also with something that couldn't be read.
+    status_last_contact_at: Mapped[datetime | None]
     camera_last_contact_at: Mapped[datetime | None]
+    # How many planned tries in a row found no free connection: they come further and further apart.
+    full_tries: Mapped[int] = mapped_column(default=0)
+    # "Try now": one look beside the planned ones.
+    look_now_at: Mapped[datetime | None]
+    # Since the last picture that could be read.
     unreadable_frames: Mapped[int] = mapped_column(default=0)
     # When a page last asked for a picture. Without a viewer the app fetches fewer of them.
     picture_wanted_at: Mapped[datetime | None]
@@ -134,6 +140,8 @@ class Stretch(IdMixin, CreatedMixin, Base):
     __table_args__ = (
         UniqueConstraint("printer_id", "kind", "began_at"),
         Index("ix_printer_stretches_attempt_id_began_at", "attempt_id", "began_at"),
+        # Every look asks for the ones that still go on.
+        Index("ix_printer_stretches_open", "printer_id", postgresql_where=text("ended_at IS NULL")),
     )
 
     printer_id: Mapped[UUID] = mapped_column(ForeignKey("printer_printers.id"))
@@ -193,7 +201,8 @@ class Job(IdMixin, CreatedMixin, Base):
     last_seen_at: Mapped[datetime]
     last_state: Mapped[str]
     last_progress_pct: Mapped[float | None]
-    derived_start_at: Mapped[datetime | None]
+    # How far the print was at the last look, calculated from the printer's total and time left.
+    last_elapsed_s: Mapped[int | None]
     expected_finish_at: Mapped[datetime | None]
 
 
@@ -245,9 +254,10 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     started_after: Mapped[datetime | None]
     joined_late: Mapped[bool] = mapped_column(default=False)
     possible_duplicate: Mapped[bool] = mapped_column(default=False)
-    closed_by_owner: Mapped[bool] = mapped_column(default=False)
     reported_to_library: Mapped[bool] = mapped_column(default=False)
-    merged_into_id: Mapped[UUID | None] = mapped_column(ForeignKey("printer_attempts.id"))
+    merged_into_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("printer_attempts.id"), index=True
+    )
     # False: ``AttemptContentRow`` lists only what is known to have been on the plate, if anything.
     contents_known: Mapped[bool] = mapped_column(default=False)
     # The last live picture of this print, kept as long as the print.

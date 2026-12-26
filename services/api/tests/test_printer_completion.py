@@ -9,12 +9,10 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer.contracts import PrinterStatus
 from tests.test_printer_support import (
     Bench,
     Others,
-    attempts_of,
     bench,
     look,
     others,
@@ -58,28 +56,6 @@ def _counts(attempt: dict[str, Any], good: int, failed: int) -> list[dict[str, A
     revision = attempt["contents"][0]["revision_id"]
 
     return [{"revision_id": revision, "good": good, "failed": failed}]
-
-
-def _candidate(plate_id: UUID, *, exact: bool) -> MatchCandidate:
-    return MatchCandidate(
-        plate_id=plate_id,
-        slice_id=None,
-        revision_ids=(),
-        score=0.9,
-        exact=exact,
-        reasons=("same name",),
-    )
-
-
-def test_only_one_exact_payload_is_matched_by_itself(bench: Bench, others: Others) -> None:
-    exact = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.candidates = [_candidate(exact, exact=False)]
-    bench.see(look(0, job="a"))
-    others.candidates = [_candidate(exact, exact=True)]
-    bench.see(look(10, job="b", progress=0.5))
-
-    ambiguous, certain = attempts_of(bench.factory)
-    assert (ambiguous.plate_id, certain.plate_id) == (None, exact)
 
 
 def test_a_match_can_be_answered_confirmed_again_and_undone(

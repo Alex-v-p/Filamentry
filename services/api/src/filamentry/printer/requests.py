@@ -6,6 +6,7 @@ from filamentry.core.errors import InvalidInputError
 from filamentry.printer import photos
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
+from filamentry.printer.models import Attempt
 from filamentry.printer.results import RESULT_OF_STATE, STATE_OF_RESULT
 from filamentry.printer.saved_form import Confirmation, ContentResult, Photo, PrintTimes
 from filamentry.printer.schemas import ConfirmRequest, LogAttemptRequest, PhotoChoice, ResultFields
@@ -18,7 +19,7 @@ _LOGGED_STATES = {
 }
 
 
-def confirmation_of(session: Session, request: ConfirmRequest) -> Confirmation:
+def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest) -> Confirmation:
     result = request.result
 
     if result is None and request.outcome is not None:
@@ -31,7 +32,7 @@ def confirmation_of(session: Session, request: ConfirmRequest) -> Confirmation:
         lines=_lines(request),
         contents=_contents(request),
         notes=request.notes,
-        photo=_photo(session, request.photo),
+        photo=_photo(session, request.photo, attempt),
         elapsed_s=request.elapsed_s,
         times=None if times is None else PrintTimes(times.started_at, times.ended_at),
         corrects=request.corrects,
@@ -90,14 +91,15 @@ def _contents(request: ResultFields) -> tuple[ContentResult, ...]:
     return tuple(ContentResult(**item.model_dump()) for item in request.contents)
 
 
-def _photo(session: Session, choice: PhotoChoice | None) -> Photo | None:
+def _photo(
+    session: Session, choice: PhotoChoice | None, attempt: Attempt | None = None
+) -> Photo | None:
     if choice is None:
         return None
 
     if choice.use_camera_picture:
-        # ASSUMPTION(kept-picture): the last picture of a print is kept by S2 (F5); until then no
-        # print has one.
-        raise InvalidInputError("No camera picture of this print.", code="no_camera_picture")
+        # A print that is being logged was never seen by the camera.
+        return photos.from_camera(session, attempt)
 
     if choice.upload_id is None:
         return None

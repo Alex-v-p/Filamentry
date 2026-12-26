@@ -13,8 +13,7 @@ from filamentry.activity.contracts import APP, NO_UNDO, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.imports import service as imports
-from filamentry.imports.contracts import ExternalJobHint, MatchCandidate, PlateRequirement
+from filamentry.imports.contracts import PlateRequirement
 from filamentry.printer import (
     facts,
     filament_use,
@@ -31,12 +30,11 @@ from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations, ReservedFilament
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import PrintSubject, subject_of
-from filamentry.printer.models import Attempt, Job, Match
+from filamentry.printer.models import Attempt, Match
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationNote
 from filamentry.spools.print_contracts import ReturnReservation
 
-EXACT_PAYLOAD = "exact_payload"
 BY_OWNER = "owner"
 NOT_IN_LIBRARY = "not_in_library"
 NEXT_PLANNED = "next_planned"
@@ -55,17 +53,6 @@ def active_match(session: Session, attempt_id: UUID) -> Match | None:
     return session.scalars(
         select(Match).where(Match.attempt_id == attempt_id, Match.undone_at.is_(None))
     ).one_or_none()
-
-
-def candidates(session: Session, attempt: Attempt) -> list[MatchCandidate]:
-    job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
-    hint = ExternalJobHint(
-        label=attempt.label,
-        payload_sha256=job.payload_sha256 if job else None,
-        duration_s=job.nominal_duration_s if job else attempt.elapsed_s,
-    )
-
-    return imports.match_candidates(session, hint)
 
 
 def is_free_run(session: Session, attempt: Attempt, planned_run_id: UUID | None) -> bool:
@@ -330,36 +317,10 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> UUID | None:
     )
 
 
-def exact_match(session: Session, attempt: Attempt) -> MatchCandidate | None:
-    """Only one exact, identical payload is certain enough. Anything else waits for the owner."""
-    exact = [
-        candidate
-        for candidate in candidates(session, attempt)
-        if candidate.exact and not _is_of_other_kind(session, attempt, candidate.plate_id)
-    ]
-
-    return exact[0] if len(exact) == 1 else None
-
-
 def _is_of_other_kind(session: Session, attempt: Attempt, plate_id: UUID) -> bool:
     plate = known_plate(session, plate_id)
 
     return plate is None or print_kind.is_of_other_kind(session, attempt, plate.model_id)
-
-
-def match_automatically(
-    session: Session, attempt: Attempt, exact: MatchCandidate, at: datetime
-) -> None:
-    """``exact`` comes from ``exact_match``; ``at`` is a moment on the printer's clock."""
-    apply_match(
-        session,
-        APP,
-        attempt,
-        plate_id=exact.plate_id,
-        method=EXACT_PAYLOAD,
-        evidence={"score": exact.score, "reasons": list(exact.reasons)},
-        occurred_at=at,
-    )
 
 
 # --- History --------------------------------------------------------------------------------------

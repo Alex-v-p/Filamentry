@@ -36,7 +36,7 @@ import { SheetId, isSheetId, labelPages, labelsPerPage, sheetById } from './labe
     RouterLink,
     SkeletonRows,
   ],
-  host: { class: 'page col g24' },
+  host: { class: 'col g24' },
   template: `
     @if (!viewport.isPhone()) {
       <nav class="row g8 s" aria-label="Breadcrumb">

@@ -10,14 +10,14 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import ActivityOutcome
 from filamentry.activity.sentences import change
-from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer import history, history_text
-from filamentry.printer.contracts import AttemptState, PrinterObservation
+from filamentry.printer.contracts import AttemptState, StartKnown
 from filamentry.printer.history import PRINTER, About
 from filamentry.printer.history_reservations import Reservations
-from filamentry.printer.history_subject import subject_of, subject_on_plate
+from filamentry.printer.history_subject import subject_of
 from filamentry.printer.history_text import SeenEnd
 from filamentry.printer.models import Attempt
+from filamentry.printer.print_identity import Start
 
 _RESULTS = {
     AttemptState.FAILED: ActivityOutcome.FAILED,
@@ -25,18 +25,16 @@ _RESULTS = {
 }
 
 
-def record_start(
-    session: Session,
-    attempt: Attempt,
-    exact: MatchCandidate | None,
-    observation: PrinterObservation,
-    not_yet_at: datetime | None,
-) -> None:
-    """``exact``: the plate that it is about to be linked to. ``not_yet_at``: see the words."""
-    subject = subject_of(session, attempt)
+def _not_yet_at(start: Start) -> datetime | None:
+    """The last moment before it began, as far as anybody knows. None: it already printed."""
+    if start.start_is is StartKnown.ALREADY_PRINTING:
+        return None
 
-    if exact is not None:
-        subject = subject_on_plate(session, attempt, exact.plate_id)
+    return start.after or start.at
+
+
+def record_start(session: Session, attempt: Attempt, start: Start) -> None:
+    subject = subject_of(session, attempt)
 
     history.log(
         session,
@@ -45,14 +43,10 @@ def record_start(
         attempt,
         About(subject),
         history_text.print_started(
-            PRINTER,
-            subject,
-            seen_at=observation.observed_at,
-            not_yet_at=None if observation.start_unseen else not_yet_at,
-            is_linked=exact is not None,
+            PRINTER, subject, seen_at=start.at, not_yet_at=_not_yet_at(start)
         ),
         result=ActivityOutcome.SEEN,
-        occurred_at=observation.observed_at,
+        occurred_at=start.at,
         dedupe_key=f"attempt.observed:{attempt.id}",
     )
 
