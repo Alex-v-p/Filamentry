@@ -29,6 +29,55 @@
     </app-page-banner>
   }
 
+  @case ('files-lost') {
+    <!-- On Storage and backup this is a note in the page. -->
+    @if (!pageTellsDisk()) {
+      <app-page-banner kind="bad" icon="nolink">
+        <b>Your files can’t be reached.</b> Nothing was deleted.
+
+        <a bannerAction class="btn sm" routerLink="/storage">See what works</a>
+      </app-page-banner>
+    }
+  }
+
+  @case ('cannot-save') {
+    <app-page-banner kind="bad" icon="warn">
+      <b>The disk is completely full.</b> Nothing can be saved, also no weights. Clear the cache, or
+      free space on the server.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
+  @case ('disk-full') {
+    <app-page-banner kind="bad" icon="warn">
+      <b>The disk is full.</b> New files can’t be added. Weighing, planning and signing in still
+      work.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
+  @case ('disk-low') {
+    <app-page-banner kind="warn" icon="warn">
+      <b>The disk is almost full.</b> New models get no pictures.
+
+      <ng-container ngProjectAs="[bannerAction]">
+        @if (!pageTellsDisk()) {
+          <a class="btn sm" routerLink="/storage">Free up space</a>
+        }
+      </ng-container>
+    </app-page-banner>
+  }
+
   @case ('not-private') {
     <app-page-banner kind="warn" icon="lock">
       <b>This connection isn’t private.</b> Others on your network could read what you send.
