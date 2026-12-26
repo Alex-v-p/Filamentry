@@ -42,6 +42,8 @@
         class="btn sm quiet icon -mr-2.5"
         aria-label="New collection"
         [attr.aria-disabled]="connection.isOffline() || null"
+        [attr.aria-describedby]="connection.isOffline() ? offlineReasonId : null"
+        [attr.title]="connection.isOffline() ? 'Needs a connection' : null"
         (click)="connection.isOffline() || createCollection($event)"
       >
         <app-icon name="plus" />
