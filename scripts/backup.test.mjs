@@ -1,116 +1,13 @@
 // The refusals of the backup and restore scripts, with a stand-in for Docker:
-// `node --test scripts/backup.test.mjs`. That a backup can be put back is tried on a real stack.
+// `node --test scripts/backup.test.mjs`. What protects the present data is in restore.test.mjs; that a
+// backup can be put back is tried on a real stack.
 
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-
-const scripts = fileURLToPath(new URL('.', import.meta.url))
-const NAME = '2026-01-15-0300'
-const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-
-// Stands in for Docker: three containers, a database, and an app that notes what it was asked.
-const FAKE_DOCKER = `#!/usr/bin/env bash
-arguments="$*"
-printf '%s\\n' "$arguments" >>"$FAKE_FOLDER/calls"
-
-case "$arguments" in
-  ps*service=api*) echo api ;;
-  ps*service=worker*) echo worker ;;
-  ps*service=postgres*) echo postgres ;;
-  inspect*Running*) echo true ;;
-  inspect*Mounts*) echo "$FAKE_FOLDER/backups" ;;
-  inspect*) echo synthetic-project ;;
-  *backup_copy*)
-    printf '%s\\n' "snapshot 1-1" "name ${NAME}" "at 2026-01-15T02:00:00+00:00" "entries 3" \\
-      "originals 0" "revision 0011" "version 1" "database_bytes 10" "\${FAKE_FILE_BYTES:-file_bytes 0}" \\
-      "\${FAKE_END:-ready}"
-    # The app waits for the end of its input only when it had everything.
-    [[ -n "\${FAKE_END:-}" ]] || cat >/dev/null
-    ;;
-  *pg_dump*)
-    printf 'synthetic dump'
-    exit "\${FAKE_DUMP_STATUS:-0}"
-    ;;
-  *'tar --create'*) tar --create --file - --files-from /dev/null ;;
-  *knows-revision*) exit "\${FAKE_REVISION_STATUS:-0}" ;;
-  *'server_steps describe'*) printf 'when 15 January, 03:00\\nchanges 2\\n' ;;
-  *psql*) cat >/dev/null; echo "\${FAKE_DATABASES:-0}" ;;
-  *'df --block'*) printf 'Avail\\n999999999999\\n' ;;
-esac
-`
-
-/** A folder with an own copy of the scripts, because they look for the stack of their own folder. */
-async function withFolder(run) {
-  const folder = mkdtempSync(join(tmpdir(), 'filamentry-backup-'))
-
-  try {
-    mkdirSync(join(folder, 'scripts'))
-    mkdirSync(join(folder, 'bin'))
-    mkdirSync(join(folder, 'backups'))
-
-    for (const name of ['backup', 'restore', 'backup-tools.sh']) {
-      writeFileSync(join(folder, 'scripts', name), readFileSync(join(scripts, name)))
-      chmodSync(join(folder, 'scripts', name), 0o755)
-    }
-
-    writeFileSync(join(folder, 'bin/docker'), FAKE_DOCKER)
-    chmodSync(join(folder, 'bin/docker'), 0o755)
-
-    await run(folder)
-  } finally {
-    rmSync(folder, { recursive: true, force: true })
-  }
-}
-
-function environment(folder, extra = {}) {
-  const PATH = `${join(folder, 'bin')}${delimiter}${process.env.PATH}`
-
-  return { PATH, HOME: folder, FAKE_FOLDER: folder, ...extra }
-}
-
-function runScript(folder, name, args = [], { input = '', ...extra } = {}) {
-  const result = spawnSync(join(folder, 'scripts', name), args, {
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: environment(folder, extra),
-    input,
-  })
-
-  return { status: result.status, output: `${result.stdout}${result.stderr}` }
-}
-
-const calls = (folder) => readFileSync(join(folder, 'calls'), 'utf8')
-const resultOf = (folder, name = NAME) =>
-  JSON.parse(readFileSync(join(folder, 'backups', name, 'result.json'), 'utf8'))
-
-/** A small good backup, whose list has the checksums of its files. */
-function writeBackup(folder, { state = 'good', content = '' } = {}) {
-  const backup = join(folder, 'backups', NAME)
-  const checksums = `${EMPTY_SHA256}  database.dump\n`
-
-  mkdirSync(join(backup, 'files'), { recursive: true })
-  writeFileSync(join(backup, 'database.dump'), content)
-  writeFileSync(join(backup, 'checksums'), checksums)
-
-  const sha256 = spawnSync('sha256sum', [], { input: checksums, encoding: 'utf8' }).stdout.split(' ')[0]
-  const result = {
-    format: 1,
-    state,
-    at: '2026-01-15T02:00:00+00:00',
-    revision: '0011',
-    checksums_sha256: sha256,
-    entries: 3,
-    originals: 0,
-    database_bytes: 10,
-    size_bytes: 10,
-  }
-  writeFileSync(join(backup, 'result.json'), `${JSON.stringify(result, null, 2)}\n`)
-}
+import { NAME, calls, resultOf, runScript, setDatabases, withFolder, writeBackup } from './backup-test-support.mjs'
 
 test('a backup says that it is good only at the end, and never replaces an older one', () => {
   return withFolder((folder) => {
@@ -199,11 +96,32 @@ for (const answer of ['no\n', '', 'y\n']) {
   })
 }
 
-test('a backup waits until a restore that was stopped halfway is dealt with', () => {
-  return withFolder((folder) => {
-    const refused = runScript(folder, 'backup', [], { FAKE_DATABASES: '1' })
+for (const [state, prepare, extra] of [
+  ['copying', { _restoring: 'backup' }, {}],
+  ['switched', { own: 'backup', _previous: 'present' }, {}],
+  ['unknown', {}, { FAKE_FAIL: 'psql' }],
+]) {
+  test(`a backup waits until a restore that was stopped halfway is dealt with: ${state}`, () => {
+    return withFolder((folder) => {
+      setDatabases(folder, prepare)
 
-    assert.equal(refused.status, 1)
-    assert.deepEqual(readdirSync(join(folder, 'backups')), ['.lock'])
+      assert.equal(runScript(folder, 'backup', [], extra).status, 1)
+      assert.deepEqual(readdirSync(join(folder, 'backups')), ['.lock'])
+    })
   })
-})
+}
+
+for (const name of ['backup', 'restore']) {
+  test(`${name} refuses containers of two Filamentrys from one folder`, () => {
+    return withFolder((folder) => {
+      writeBackup(folder)
+      const args = name === 'restore' ? [NAME] : []
+
+      const refused = runScript(folder, name, args, { input: 'yes\n', FAKE_POSTGRES_PROJECT: 'another' })
+
+      assert.equal(refused.status, 1)
+      assert.match(refused.output, /COMPOSE_PROJECT_NAME/)
+      assert.doesNotMatch(calls(folder), /^(exec|stop|start) /m)
+    })
+  })
+}

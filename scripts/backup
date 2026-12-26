@@ -249,10 +249,17 @@ fi
 take_lock
 trap finish EXIT
 
-if database_exists _previous || database_exists _restoring; then
-  complain "A restore was stopped halfway. Run ./scripts/restore first, to finish it or go back."
-  exit 1
-fi
+case "$(restore_state)" in
+  nothing) ;;
+  unknown)
+    complain "The database of Filamentry doesn't answer. Try again in a moment."
+    exit 1
+    ;;
+  *)
+    complain "A restore was stopped halfway. Run ./scripts/restore first, to finish it or go back."
+    exit 1
+    ;;
+esac
 
 trap stopped INT TERM HUP
 

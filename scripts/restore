@@ -7,8 +7,9 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/backup-tools.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/restore-databases.sh"
 
-# How long Filamentry may take to start with the backup.
+# How long Filamentry, or its database, may take to answer.
 START_TIMEOUT_S="${FILAMENTRY_START_TIMEOUT_S:-180}"
 
 backup_name=''
@@ -17,69 +18,22 @@ folder=''
 # What the present step means when it breaks off: a RestoreProblem of the app.
 problem=stopped
 # nothing: only checks were done. copying: the backup is next to the present data.
-# switched: it took the place of the present data, which is not final yet.
+# switched: it took the place of the present data, or is about to, which is not final yet.
 stage=nothing
 is_done=false
-
-# ---------------------------------------------------------------- the databases
-
-# Two renames in one transaction: there is always exactly one database with the name of the app.
-# Nobody may be connected to either, so whoever still is gets disconnected first.
-swap_databases() {
-  local leaving="$1" coming="$2"
-
-  for _ in 1 2 3 4 5; do
-    if server_sql leaving="$leaving" coming="$coming" 2>/dev/null <<'SQL'; then
-SELECT pg_terminate_backend(pid) IS NULL FROM pg_stat_activity
-  WHERE datname IN (:'db', :'db' || :'coming') AND pid <> pg_backend_pid() \g /dev/null
-SELECT :'db' || :'leaving' AS leaving_name, :'db' || :'coming' AS coming_name \gset
-BEGIN;
-ALTER DATABASE :"db" RENAME TO :"leaving_name";
-ALTER DATABASE :"coming_name" RENAME TO :"db";
-COMMIT;
-SQL
-      return 0
-    fi
-
-    sleep 1
-  done
-
-  return 1
-}
-
-drop_database() {
-  server_sql suffix="$1" <<'SQL'
-SELECT :'db' || :'suffix' AS name \gset
-DROP DATABASE IF EXISTS :"name" WITH (FORCE);
-SQL
-}
-
-# Which backup it holds stands with the database itself, for a run that finds it later.
-make_database() {
-  server_sql about="$backup_name $backup_at" <<'SQL'
-SELECT :'db' || '_restoring' AS name \gset
-CREATE DATABASE :"name" TEMPLATE template0;
-COMMENT ON DATABASE :"name" IS :'about';
-SQL
-}
-
-backup_in() {
-  server_sql suffix="$1" <<<"SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = :'db' || :'suffix'"
-}
-
-# Prints the name it is kept under.
-keep_previous_database() {
-  server_sql moment="$(date --utc +%Y%m%d_%H%M%S)" <<'SQL'
-SELECT :'db' || '_previous' AS old_name, :'db' || '_before_' || :'moment' AS new_name \gset
-ALTER DATABASE :"old_name" RENAME TO :"new_name";
-SELECT :'new_name';
-SQL
-}
+# Whether this run goes on with one that broke off. The owner may have worked with the backup since.
+is_resumed=false
 
 # ---------------------------------------------------------------- Filamentry itself
 
 stop_filamentry() {
   docker stop --time 30 "$worker" "$api" >/dev/null
+}
+
+# It deletes pictures and files that its database doesn't name, so it stays away while the files of
+# one database are beside another, and until the restore is final.
+stop_worker() {
+  docker stop --time 30 "$worker" >/dev/null
 }
 
 start_filamentry() {
@@ -113,15 +67,47 @@ note_stopped() {
   fi
 }
 
+say_that_it_is_unknown() {
+  complain "The database doesn't answer, so it isn't known which data is in use. Nothing is lost:"
+  complain "run ./scripts/restore again when it does. It finds out how far the restore came."
+}
+
 # Back to the data from before, whatever was done. Safe to repeat.
 go_back() {
-  if database_exists _previous; then
+  local state=copying
+  local suffix_of_backup=_restoring
+
+  trap '' INT TERM HUP
+
+  # Before the switch the present data was never out of use, whether PostgreSQL answers or not.
+  if [[ "$stage" == switched ]]; then
+    state="$(wait_for_restore_state)"
+  fi
+
+  if [[ "$state" == unknown ]]; then
+    say_that_it_is_unknown
+    return 1
+  fi
+
+  if [[ "$state" == switched ]]; then
+    if [[ "$is_resumed" == true ]]; then
+      suffix_of_backup="$(new_kept_suffix)"
+    fi
+
     stop_filamentry
 
     # Between the two renames nothing can stop: either both are done or none.
-    if ! swap_databases _restoring _previous; then
+    if ! return_to_previous "$suffix_of_backup"; then
       complain "The databases couldn't be put back in place. Nothing is lost: run ./scripts/restore again."
       return 1
+    fi
+
+    if [[ "$is_resumed" == true ]]; then
+      say "What was in use since the restore is kept in a second database (its name ends in \"$suffix_of_backup\"),"
+      say "until the next good backup."
+      docker start "$api" >/dev/null
+      # Before the worker looks: the pictures of that database too.
+      app_step keep-pictures || complain "Its newest alert pictures may be deleted."
     fi
   fi
 
@@ -133,6 +119,8 @@ go_back() {
 finish() {
   trap - EXIT
   trap '' INT TERM HUP
+  # A signal can come while a step has its messages thrown away, and that would last until here.
+  exec 2>&"$messages"
   show_that_it_ended
 
   if [[ "$is_done" == true ]]; then
@@ -205,16 +193,25 @@ check_room() {
   fi
 }
 
-ask_owner() {
-  local answer key value when='' changes=''
+# Sets when, the time of the backup in words, and changes: how many the data in use has since that
+# backup, or "unknown". Both empty when Filamentry doesn't answer.
+compare_with_backup() {
+  local key value
+  when=''
+  changes=''
 
   while read -r key value; do
     case "$key" in
       when) when="$value" ;;
       changes) changes="$value" ;;
     esac
-  done < <(app_step describe "$backup_at" "$(result_value "$folder/result.json" entries)")
+  done < <(app_step describe "$backup_at" "$(result_value "$backups_dir/$backup_name/result.json" entries)")
+}
 
+ask_owner() {
+  local answer
+
+  compare_with_backup
   [[ -n "$when" && -n "$changes" ]] || refuse stopped "Filamentry didn't answer."
 
   say
@@ -260,6 +257,7 @@ copy_backup() {
     'exec psql --username "$POSTGRES_USER" --dbname "${POSTGRES_DB}_restoring" --no-psqlrc --quiet --command ANALYZE'
 
   problem=file_copy
+  stop_worker
   say "Adding the files that are missing."
   tar --create --file - --directory "$folder" checksums files | app_step_with_input put-back-files
 
@@ -281,18 +279,16 @@ switch_to_backup() {
 }
 
 start_with_backup() {
-  local kept
-
   problem=did_not_start
   stage=switched
   say "Starting Filamentry with the backup."
-  start_filamentry
+  docker start "$api" >/dev/null
   wait_until_ready
   app_step is-in-use "$backup_name"
-  is_running "$worker"
 
-  kept="$(keep_previous_database)"
-  is_done=true
+  make_final
+  docker start "$worker" >/dev/null \
+    || complain "The background work didn't start. Look at: docker compose logs worker"
 
   say
   say "Done. Sign in with the password you had then."
@@ -300,12 +296,64 @@ start_with_backup() {
   say "The data from before is kept in the database \"$kept\", until the next good backup."
 }
 
+# The one rename after which there is no way back. Sets kept, the name of the replaced database.
+make_final() {
+  # A stop now would leave it open whether the rename was done.
+  trap '' INT TERM HUP
+
+  if ! kept="$(keep_previous_database)"; then
+    case "$(wait_for_restore_state)" in
+      # It was done, and PostgreSQL went away before it said so.
+      nothing) kept='<name of the database>_before_<moment>' ;;
+      switched) exit 1 ;;
+      *)
+        trap show_that_it_ended EXIT
+        say_that_it_is_unknown
+        exit 1
+        ;;
+    esac
+  fi
+
+  is_done=true
+}
+
 # ---------------------------------------------------------------- after a restore that broke off
 
+# With the backup in use the owner may have worked for days before finding out.
+say_what_is_in_use() {
+  local changes=unknown when
+
+  say "Filamentry has the data of that backup now."
+
+  if [[ -n "$backup_name" && -r "$backups_dir/$backup_name/result.json" ]] && is_running "$api"; then
+    compare_with_backup
+  fi
+
+  if [[ "$changes" == 0 ]]; then
+    say "Nothing was changed in it since."
+  elif [[ "$changes" == 1 ]]; then
+    say "1 change was made in it since. Going back leaves that out."
+  elif [[ "$changes" =~ ^[0-9]+$ ]]; then
+    say "$changes changes were made in it since. Going back leaves those out."
+  else
+    say "It isn't known whether anything was changed in it since. Going back leaves that out."
+  fi
+}
+
+# Takes what restore_state says: copying or switched.
 ask_to_finish_or_go_back() {
   local answer about
 
-  about="$(backup_in "$1")"
+  stage="$1"
+  is_resumed=true
+
+  if [[ "$stage" == switched ]]; then
+    # The own name already has the backup, complete: everything was written before the switch.
+    about="$(backup_in '')"
+  else
+    about="$(backup_in _restoring)"
+  fi
+
   backup_name="${about%% *}"
   backup_at="${about##* }"
 
@@ -315,6 +363,11 @@ ask_to_finish_or_go_back() {
   fi
 
   say "The restore of ${backup_name:-a backup} was stopped halfway. The data you had is still there."
+
+  if [[ "$stage" == switched ]]; then
+    say_what_is_in_use
+  fi
+
   read -r -p 'Type "finish" to go on with it, or "back" to return to the data you had: ' answer || answer=''
 
   case "$answer" in
@@ -338,6 +391,7 @@ ask_to_finish_or_go_back() {
 }
 
 set_traps() {
+  exec {messages}>&2
   trap finish EXIT
   trap stopped INT TERM HUP
 }
@@ -366,20 +420,36 @@ take_lock
 trap show_that_it_ended EXIT
 
 # Plain steps, not in a function that is asked for its answer: there "set -e" wouldn't work.
-if database_exists _previous; then
-  # The own name already has the backup, complete: everything was written before the switch.
-  ask_to_finish_or_go_back ''
+found="$(restore_state)"
+
+if [[ "$found" == unknown ]]; then
+  complain "The database of Filamentry doesn't answer. Nothing was changed. Try again in a moment."
+  exit 1
+fi
+
+if [[ "$found" == switched ]]; then
+  ask_to_finish_or_go_back switched
   set_traps
+  drop_database _restoring
   start_with_backup
   exit 0
 fi
 
-if database_exists _restoring; then
-  ask_to_finish_or_go_back _restoring
-  # How far it came isn't known, so the copy is made again.
+if [[ "$found" == copying ]]; then
+  ask_to_finish_or_go_back copying
+  # How far it came isn't known, so the copy is made again, as in a new run.
+  stage=nothing
+  is_resumed=false
   start_filamentry
   wait_until_ready || complain "Filamentry doesn't answer. Look at: docker compose logs api"
 elif (($# == 0)); then
+  # Left by a restore that broke off just before it could start Filamentry again.
+  if ! is_running "$api" || ! is_running "$worker"; then
+    start_filamentry
+    say "No restore is halfway. Filamentry was stopped, and is started again."
+    exit 0
+  fi
+
   complain "Usage: ./scripts/restore <name of the folder in backups>"
   exit 2
 else

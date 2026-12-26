@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.ai.models import DetectionReport, DetectionSample, TrialFrame
+from filamentry.core.jobs import Job, JobStatus, request_cancel
 from filamentry.core.signals import SignalState
 from filamentry.imports.models import WatchedFolder
 from filamentry.imports.views import watched_status
@@ -22,6 +23,7 @@ from filamentry.imports.watched_subfolders import SubfolderState
 from filamentry.library import storage as library_files
 from filamentry.library.contracts import DerivativeKind, FileRole
 from filamentry.library.models import Derivative, FileFacts, Model, ModelFile, StoredFile
+from filamentry.library.originals import REMOVE_JOB
 from filamentry.printer import connection, signals
 from filamentry.printer import service as printers
 from filamentry.printer.config import get_printer_settings
@@ -57,6 +59,18 @@ def count_own_models(session: Session, *, since: datetime | None = None) -> int:
         counted = counted.where(Model.created_at > since)
 
     return session.execute(counted).scalar_one()
+
+
+def stop_removing_originals(session: Session) -> None:
+    """Cancels the removals that were still waiting. Their files stay on the disk."""
+    waiting = session.scalars(
+        select(Job.id).where(
+            Job.kind == REMOVE_JOB, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
+        )
+    ).all()
+
+    for job_id in waiting:
+        request_cancel(session, job_id)
 
 
 def forget_lost_previews(session: Session) -> list[tuple[UUID, str]]:

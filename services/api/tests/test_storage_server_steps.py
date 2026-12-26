@@ -44,7 +44,7 @@ def _write(root: Path, relative: str, content: bytes) -> Path:
     return path
 
 
-def _archive(files: dict[str, bytes], *, claimed: dict[str, bytes] | None = None) -> io.BytesIO:
+def archive_of(files: dict[str, bytes], *, claimed: dict[str, bytes] | None = None) -> io.BytesIO:
     """A backup as ``scripts/restore`` sends it. ``claimed``: what the list says instead."""
     listed = claimed or files
     checksums = "".join(
@@ -158,7 +158,7 @@ def test_missing_and_damaged_files_come_back_and_others_stay() -> None:
     damaged = _write(originals, _original(b"damaged").removeprefix("originals/"), b"dam")
     own = _write(originals, _original(b"added later").removeprefix("originals/"), b"added later")
     os.utime(whole, (5, 5))
-    archive = _archive(
+    archive = archive_of(
         {
             f"files/{_original(b'whole')}": b"whole",
             f"files/{_original(b'damaged')}": b"damaged",
@@ -190,7 +190,7 @@ def test_missing_and_damaged_files_come_back_and_others_stay() -> None:
 )
 def test_a_file_never_leaves_its_folder(path: str, tmp_path: Path) -> None:
     with pytest.raises(server_steps.StepRefused):
-        server_steps.put_back_files(_archive({path: b"x"}))
+        server_steps.put_back_files(archive_of({path: b"x"}))
 
     assert contents_of(tmp_path) == {}
 
@@ -198,13 +198,37 @@ def test_a_file_never_leaves_its_folder(path: str, tmp_path: Path) -> None:
 def test_a_file_that_differs_from_its_checksum_replaces_nothing() -> None:
     path = _original(b"right")
     present = _write(get_settings().originals_dir, path.removeprefix("originals/"), b"broken")
-    archive = _archive({f"files/{path}": b"wrong"}, claimed={f"files/{path}": b"right"})
+    archive = archive_of({f"files/{path}": b"wrong"}, claimed={f"files/{path}": b"right"})
 
     with pytest.raises(server_steps.StepRefused):
         server_steps.put_back_files(archive)
 
     assert present.read_bytes() == b"broken"
     assert len(contents_of(get_settings().originals_dir)) == 1
+
+
+def test_an_original_only_comes_back_with_the_content_of_its_name() -> None:
+    path = _original(b"healthy")
+    present = _write(get_settings().originals_dir, path.removeprefix("originals/"), b"healthy")
+
+    with pytest.raises(server_steps.StepRefused):
+        server_steps.put_back_files(archive_of({f"files/{path}": b"altered"}))
+
+    assert present.read_bytes() == b"healthy"
+
+
+def test_a_picture_that_is_there_stays_and_an_empty_one_comes_back() -> None:
+    present = _write(get_settings().pictures_dir, "ai/evidence/present.jpg", b"present")
+    empty = _write(get_settings().pictures_dir, "ai/evidence/empty.jpg", b"")
+    archive = archive_of(
+        {
+            "files/pictures/ai/evidence/present.jpg": b"another",
+            "files/pictures/ai/evidence/empty.jpg": b"whole",
+        }
+    )
+
+    assert server_steps.put_back_files(archive) == 1
+    assert (present.read_bytes(), empty.read_bytes()) == (b"present", b"whole")
 
 
 def test_only_files_that_are_missing_need_room(set_free: SetFree) -> None:

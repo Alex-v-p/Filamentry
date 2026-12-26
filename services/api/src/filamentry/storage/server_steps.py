@@ -22,6 +22,7 @@ from sqlalchemy import make_url, select, text
 from sqlalchemy.orm import Session
 
 from filamentry.activity.sentences import moment
+from filamentry.ai import frames
 from filamentry.core import database, disk
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
@@ -114,7 +115,20 @@ def put_back_files(archive: IO[bytes]) -> int:
             if data is None or path not in checksums:
                 raise StepRefused("The backup holds a file that isn't in its list.")
 
-            written += _put_back(data, _target_of(path), checksums[path], member.mtime)
+            target = _target_of(path)
+            sha256 = checksums[path]
+            original = ORIGINAL.fullmatch(path)
+
+            if original and original["sha256"] != sha256:
+                raise StepRefused(
+                    "The backup holds an original with another content than its name."
+                )
+
+            if _is_whole(target, sha256 if original else None):
+                continue
+
+            _put_back(data, target, sha256, member.mtime)
+            written += 1
 
     return written
 
@@ -130,10 +144,18 @@ def _read_checksums(tar: tarfile.TarFile, first: tarfile.TarInfo | None) -> dict
     return {path.removeprefix("files/"): sha256 for sha256, path in pairs}
 
 
-def _put_back(data: IO[bytes], target: Path, sha256: str, written_at: float) -> bool:
-    if target.is_file() and _hash_of(target) == sha256:
+def _is_whole(target: Path, sha256: str | None) -> bool:
+    """Whether the present file can stay. The name of a picture doesn't tell what it holds, so with
+    ``sha256`` None any picture that can be read stays."""
+    try:
+        present = _hash_of(target)
+
+        return present == sha256 if sha256 else target.stat().st_size > 0
+    except OSError:
         return False
 
+
+def _put_back(data: IO[bytes], target: Path, sha256: str, written_at: float) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     unfinished = target.with_name(f".incoming-{new_id()}")
     digest = hashlib.sha256()
@@ -156,8 +178,6 @@ def _put_back(data: IO[bytes], target: Path, sha256: str, written_at: float) -> 
         unfinished.replace(target)
     finally:
         unfinished.unlink(missing_ok=True)
-
-    return True
 
 
 def _hash_of(path: Path) -> str:
@@ -238,6 +258,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     step.add_argument("database_bytes", type=int)
 
     steps.add_parser("put-back-files")
+    steps.add_parser("keep-pictures")
 
     step = steps.add_parser("prepare-database")
     step.add_argument("database")
@@ -261,6 +282,9 @@ def run(arguments: argparse.Namespace) -> bool:
         case "backup-finished":
             with unit_of_work() as session:
                 history.backup_finished(session, arguments.name, arguments.size_bytes)
+
+            # The script now removes the data that a restore replaced.
+            frames.let_go_of_older_pictures()
         case "backup-failed":
             with unit_of_work() as session:
                 history.backup_failed(session, arguments.name, arguments.problem)
@@ -272,7 +296,11 @@ def run(arguments: argparse.Namespace) -> bool:
         case "has-room":
             return has_room(sys.stdin, arguments.database_bytes)
         case "put-back-files":
+            # Before they are there: the next clean-up may not know them.
+            frames.keep_older_pictures()
             put_back_files(sys.stdin.buffer)
+        case "keep-pictures":
+            frames.keep_older_pictures()
         case "prepare-database":
             prepare_database(arguments.database, arguments.name, arguments.at)
         case "is-in-use":

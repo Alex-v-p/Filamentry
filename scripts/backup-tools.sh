@@ -50,9 +50,15 @@ is_running() {
   [[ "$(docker inspect --format '{{.State.Running}}' "$1")" == true ]]
 }
 
+refuse_more_than_one() {
+  complain "More than one Filamentry was started from this folder. Say which one, for example:"
+  complain "  COMPOSE_PROJECT_NAME=filamentry $0"
+  exit 1
+}
+
 # Sets project, api, worker, postgres and backups_dir.
 find_filamentry() {
-  local name
+  local name container
 
   for name in docker flock sha256sum tar; do
     if ! command -v "$name" >/dev/null; then
@@ -71,12 +77,18 @@ find_filamentry() {
   fi
 
   if [[ "$api$worker$postgres" == *$'\n'* ]]; then
-    complain "More than one Filamentry was started from this folder. Say which one, for example:"
-    complain "  COMPOSE_PROJECT_NAME=filamentry $0"
-    exit 1
+    refuse_more_than_one
   fi
 
   project="$(label_of "$api" com.docker.compose.project)"
+
+  # One container of each can still be of two that were partly removed.
+  for container in "$worker" "$postgres"; do
+    if [[ "$(label_of "$container" com.docker.compose.project)" != "$project" ]]; then
+      refuse_more_than_one
+    fi
+  done
+
   backups_dir="$(docker inspect \
     --format '{{range .Mounts}}{{if and (eq .Destination "/data/backups") (eq .Type "bind")}}{{.Source}}{{end}}{{end}}' \
     "$api")"
@@ -178,6 +190,27 @@ server_sql() {
 #   <db>_restoring        the backup, while it is being put back
 #   <db>_previous         the data of before, until the backup turned out to work
 #   <db>_before_<moment>  the same data after that, until the next good backup
-database_exists() {
-  [[ "$(server_sql suffix="$1" <<<"SELECT count(*) FROM pg_database WHERE datname = :'db' || :'suffix'")" == 1 ]]
+#
+# So these tell how far a restore came. Prints one of:
+#   nothing   no restore was left halfway
+#   copying   the present data is in use, and there is a copy that may be half
+#   switched  the backup is in use, and the present data waits beside it
+#   unknown   PostgreSQL doesn't answer. Never take this for "nothing".
+restore_state() {
+  local found
+
+  found="$(
+    server_sql 2>/dev/null <<'SQL'
+SELECT count(*) FILTER (WHERE datname = :'db' || '_previous'),
+       count(*) FILTER (WHERE datname = :'db' || '_restoring')
+  FROM pg_database
+SQL
+  )" || found=''
+
+  case "$found" in
+    '0|0') say nothing ;;
+    '0|1') say copying ;;
+    '1|0' | '1|1') say switched ;;
+    *) say unknown ;;
+  esac
 }

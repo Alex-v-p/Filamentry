@@ -116,12 +116,15 @@ It checks the whole backup, tells how many changes you lose, and asks. Type `yes
 that, sign in with the password you had then.
 
 Your present data stays in use until the backup turned out to work, so there must be room for both. If
-anything goes wrong, Filamentry goes on with the data it had. After a good restore the replaced data
-is kept in a second database, until the next good backup. Your original files are never deleted: files
-that you added after the backup stay on the disk, but not in the library.
+anything goes wrong, Filamentry goes on with the data it had. Nobody watches the printer meanwhile,
+and near the end Filamentry is away for a moment. After a good restore the replaced data is kept in a
+second database, until the next good backup. Your original files are never deleted: files that you
+added after the backup stay on the disk, but not in the library.
 
 Was it stopped halfway, for example by a power cut? Run the same command again. It finds out how far it
-came, and asks whether to finish or to go back.
+came, and asks whether to finish or to go back. If Filamentry was already running with the backup, it
+also tells how many changes you made since. When you go back, those are kept in a second database too,
+until the next good backup.
 
 A backup of a newer version of Filamentry can't be put back in an older one. Update first.
 
