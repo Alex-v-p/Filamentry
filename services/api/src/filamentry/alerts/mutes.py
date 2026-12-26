@@ -309,9 +309,7 @@ def _check_not_over(
     try:
         _check_runs(session, attempt_id)
     except InvalidInputError as error:
-        raise history.cannot_be_undone(
-            error.code, kind_now=_kind_now(choice, clocks)
-        ) from error
+        raise history.cannot_be_undone(error.code, kind_now=_kind_now(choice, clocks)) from error
 
 
 def _kind_now(choice: KindChoice, clocks: sources.Clocks) -> dict[str, bool | str | None]:

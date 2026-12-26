@@ -101,8 +101,7 @@ def test_the_switch_goes_back_and_can_be_put_back(client: TestClient) -> None:
 
     assert _controls(client)[SWITCH] is True
     assert entry(client, UUID(put_back))["summary"] == (
-        'Put back: Turned "Accept AI tags by themselves" on\n'
-        f"Off to on. {_undoes(client, undone)}"
+        f'Put back: Turned "Accept AI tags by themselves" on\nOff to on. {_undoes(client, undone)}'
     )
     assert entry(client, UUID(turned_on))["undo"]["availability"] == "possible"
 

@@ -424,7 +424,7 @@ def test_a_mute_with_another_end_gives_the_earlier_end_back(client: TestClient) 
     assert _kind(client, "camera") == with_end
 
 
-# --- Muting that is over (D9, criterion 63) --------------------------------------------------------
+# --- Muting that is over (D9, criterion 63) -----------------------------------------------------
 
 ON = {"muted": False, "muted_until": None, "until_attempt_id": None}
 

@@ -22,9 +22,7 @@ def spool_id(session_factory: Factory, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _weigh(client: TestClient, spool_id: str, gross_g: str) -> UUID:
-    saved = client.post(
-        f"/api/v1/filament/spools/{spool_id}/weigh-ins", json={"gross_g": gross_g}
-    )
+    saved = client.post(f"/api/v1/filament/spools/{spool_id}/weigh-ins", json={"gross_g": gross_g})
     assert saved.status_code == 201, saved.text
 
     return UUID(ask(client, action="spool.weighed")["items"][0]["id"])
