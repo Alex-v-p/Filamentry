@@ -6,12 +6,15 @@ On the rule alone, with hand-made facts.
 from dataclasses import replace
 from decimal import Decimal
 
+import pytest
+
 from filamentry.imports.figures.compare import compare
 from filamentry.imports.figures.events import (
     ContentsSet,
     FiguresCompleted,
     FiguresTyped,
     LastPrintRecorded,
+    ShapeGiven,
 )
 from filamentry.imports.figures.facts import (
     FigureSet,
@@ -23,11 +26,21 @@ from filamentry.imports.figures.facts import (
     PlateObject,
     ShapeAnswer,
 )
+from filamentry.imports.figures.fill_in import with_shape_of
 from filamentry.imports.figures.left_out import filaments_left_out
 from filamentry.imports.figures.place import Place
 from filamentry.imports.figures.rows import Row
 from filamentry.imports.figures.state import State
-from tests.test_imports_figures_support import PlateStory, black, facts, lines, notes, on, stl
+from tests.test_imports_figures_support import (
+    PlateStory,
+    black,
+    facts,
+    lines,
+    notes,
+    on,
+    stl,
+    thing,
+)
 
 CURRENT = State.CURRENT
 OLD = State.OLD
@@ -182,7 +195,7 @@ def test_a_material_set_for_the_first_time_is_not_that_of_figures_for_another() 
     assert story.of("typed") is not CURRENT
 
 
-# --- Copies set here, when what is on the plate is read again ---------------------------------------
+# --- Copies set here, when what is on the plate is read again -------------------------------------
 
 
 def two_parts(*copies: int, second_part: str = "b") -> ContentsSet:
@@ -228,6 +241,55 @@ def test_copies_set_here_go_along_to_a_part_that_is_split_off() -> None:
     story.add(ContentsSet((PlateObject((Placement(2),), part="c", revision="a1"),), on(3)))
 
     assert dict(story.state.changes.copies) == {"c": 2}
+
+
+# --- "Yes" for a revision with several shapes -----------------------------------------------------
+
+
+def shape_with_two_objects(story: PlateStory) -> None:
+    story.add(ShapeGiven("a1", "a", (stl("round"), stl("square")), "two.stl", on(10)))
+
+
+@pytest.mark.parametrize(("copies_now", "expected"), [(2, CURRENT), (1, OLD), (4, OLD)])
+def test_yes_about_two_shapes_hides_no_change_of_copies(copies_now: int, expected: State) -> None:
+    def contents(copies: int) -> ContentsSet:
+        entry = PlateObject((Placement(copies),), part="a", revision="a1")
+
+        return ContentsSet((entry,), on(2), is_change=True, is_entered=True)
+
+    story = PlateStory(None)
+    story.add(contents(2))
+    story.typed()
+    story.add(contents(copies_now))
+    shape_with_two_objects(story)
+    story.shape_answer("typed", ShapeAnswer.YES)
+    assert story.of("typed") is expected
+
+    story.add(contents(2))
+    assert story.of("typed") is CURRENT
+
+
+@pytest.mark.parametrize(
+    ("copies_then", "copies_now", "expected"),
+    # The file counts each object apart, and the contents of the plate count them together.
+    [(2, (1, 1), CURRENT), (2, (2, 2), OLD), (1, (1, 1), OLD), (4, (2, 2), CURRENT)],
+)
+def test_yes_about_two_objects_of_a_project_hides_no_change_of_copies(
+    copies_then: int, copies_now: tuple[int, int], expected: State
+) -> None:
+    now = tuple(
+        thing(shape, copies=copies)
+        for shape, copies in zip(("round", "square"), copies_now, strict=True)
+    )
+    contents = PlateObject((Placement(sum(copies_now)),), part="a", revision="a1")
+    known = PlateObject((Placement(copies_then),), part="a", revision="a1")
+    filled = with_shape_of(PlateFacts(objects=now), (contents,))(PlateFacts(objects=(known,)))
+    has_other_copies = any(
+        one.row in (Row.COPIES, Row.SHAPE)
+        for one in compare(PlateFacts(objects=now), filled).differences
+    )
+
+    assert has_other_copies is (expected is OLD)
 
 
 # --- The same figures again (place nr. 7) ---------------------------------------------------------

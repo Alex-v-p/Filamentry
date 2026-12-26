@@ -312,7 +312,8 @@ def shape_answered(state: PlateState, event: ShapeAnswered, number: int) -> Appl
 
     if event.answer is ShapeAnswer.YES:
         # Only the shape is filled in, so the state stays what it was.
-        figures = in_figures(figures, with_shape_of(now))
+        contents = state.contents_with(state.compared_with(entry))
+        figures = in_figures(figures, with_shape_of(now, contents))
     else:
         figures = replace(figures, refused_number=number)
 
