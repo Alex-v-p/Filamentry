@@ -9,7 +9,7 @@ import { buttonsOf } from './weigh-buttons';
 import { choicesOf } from './weigh-choices';
 import { resultOf } from './weigh-result';
 import type { PrintInQuestion, WeighPreview } from './weigh-types';
-import type { Message, WeighState, WeighView } from './weigh-view-types';
+import type { Message, Result, WeighState, WeighView } from './weigh-view-types';
 import { differenceText, neededByPlate, unconfirmedText } from './weigh-words';
 
 export type * from './weigh-view-types';
@@ -20,16 +20,25 @@ export function weighView(state: WeighState): WeighView {
   const choices = choicesOf(state);
   const message = messageOf(state);
   const isAnswered = !running || state.when !== null;
+  const result = preview && !message && isAnswered && preview.after ? resultOf(state) : null;
 
   return {
     context: running ? contextOf(running, state.slot) : null,
     fieldProblem: question === 'below_empty' ? belowEmpty(preview!) : null,
     choices,
     message,
-    result: preview && !message && isAnswered && preview.after ? resultOf(state) : null,
+    result,
+    room: result || message ? null : roomOf(state),
     summary: preview && !message && !measured && !running ? summaryOf(preview) : null,
     buttons: buttonsOf(state),
   };
+}
+
+/** The height of the result, from the answer that the question came with. */
+function roomOf(state: WeighState): Result | null {
+  const { asked, running } = state;
+
+  return running && asked?.after ? resultOf({ ...state, preview: asked }) : null;
 }
 
 function contextOf(running: PrintInQuestion, slot: number | null): string | null {

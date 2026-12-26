@@ -76,6 +76,12 @@ export interface SurfaceRef<Result> {
   followSaving(saving: Signal<boolean>): () => void;
 
   close(result?: Result): void;
+
+  /**
+   * For a step that still belongs to closing, such as leaving the address that named a drawer.
+   * `closed` settles after it, so that a window opened then stays through that address change.
+   */
+  beforeClosed(step: () => Promise<void>): void;
 }
 
 /**

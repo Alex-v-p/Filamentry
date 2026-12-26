@@ -5,13 +5,14 @@ import { Clock } from '../../../core/format/clock';
 import { formatTime } from '../../../core/format/instant';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback/status';
-import { FilamentDot } from '../../../shared/ui/filament';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { PhoneForm } from '../../../shared/ui/surface/phone-form';
 import type { SlotOut } from '../data/filament-types';
 import { onSpoolText } from '../text/amount-text';
 import { beforePrintText } from '../text/state-text';
 import { SlotColourNote } from './slot-colour-note';
+import { SlotPicture } from './slot-picture';
 import { addressOf, shortMoment, slotName } from './slot-words';
 
 const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'Set the spool' };
@@ -22,85 +23,18 @@ const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'S
  */
 @Component({
   selector: 'app-slot-card',
-  imports: [Button, DemoMark, FilamentDot, RouterLink, SlotColourNote, Status],
+  imports: [Button, DemoMark, Icon, RouterLink, SlotColourNote, SlotPicture, Status],
   host: {
-    class: 'flex h-full flex-col gap-2',
+    class: 'panel flex h-full gap-2 p-3 md:gap-3 md:p-4',
+    '[class.flex-col]': '!isHolder()',
+    '[class.flex-wrap]': 'isHolder()',
+    '[class.items-center]': 'isHolder()',
+    '[class.ring-1]': 'inUse() !== null',
+    '[class.ring-ink]': 'inUse() !== null',
+    '[class.border-ink]': 'inUse() !== null',
     '(click)': 'openOnPhone($event)',
   },
-  template: `
-    <div class="row sp g8">
-      <p class="b">
-        {{ title() }}
-
-        @if (since()) {
-          <span class="s m font-normal">{{ since() }}</span>
-        }
-      </p>
-
-      @if (inUse()) {
-        <app-status pill kind="ok" icon="check" [words]="inUse()!" />
-      }
-    </div>
-
-    @if (place().spool; as spool) {
-      <div class="row g12 grow items-start">
-        <app-filament-dot
-          [colour]="spool.colour_hex"
-          [unknownWeight]="place().amount?.net_g === null"
-        />
-
-        <div>
-          <p>
-            @if (spoolLink() && !phone.isPhone()) {
-              <a class="link b" [routerLink]="spoolLink()">{{ spool.label }}</a>
-            } @else {
-              <span class="b">{{ spool.label }}</span>
-            }
-
-            <span class="s m"> {{ spool.code }}</span>
-            <app-demo-mark class="ml-2" [demo]="spool.is_demo" />
-          </p>
-
-          <p class="s m">{{ spool.material }}, {{ spool.colour_name ?? 'Unknown' }}</p>
-
-          @if (amount()) {
-            <p>{{ amount() }}</p>
-          }
-
-          @if (beforePrint()) {
-            <p class="s m">{{ beforePrint() }}</p>
-          }
-        </div>
-      </div>
-    } @else {
-      <div class="grow">
-        <p class="b">{{ place().content === 'empty' ? 'Empty' : 'Unknown' }}</p>
-
-        @if (emptyText()) {
-          <p class="s m">{{ emptyText() }}</p>
-        }
-      </div>
-    }
-
-    <app-slot-colour-note
-      class="max-md:hidden"
-      [place]="place()"
-      [printerId]="printerId()"
-      [isOffline]="offlineSince() !== null"
-      (changeRequested)="changeRequested.emit()"
-      (answered)="changed.emit()"
-    />
-
-    <button
-      appButton
-      small
-      class="self-start"
-      [unavailable]="offlineSince() !== null"
-      (click)="changeRequested.emit()"
-    >
-      {{ buttonWords() }}
-    </button>
-  `,
+  templateUrl: './slot-card.html',
 })
 export class SlotCard {
   readonly place = input.required<SlotOut>();
@@ -130,6 +64,12 @@ export class SlotCard {
 
   protected readonly title = computed(() => slotName(addressOf(this.place())));
 
+  protected readonly isHolder = computed(() => this.place().slot_kind === 'external');
+
+  protected readonly pictureSize = computed(() =>
+    this.isHolder() || this.phone.isPhone() ? 44 : 96,
+  );
+
   protected readonly since = computed(() => {
     const { since, since_unknown } = this.place();
 
@@ -146,6 +86,21 @@ export class SlotCard {
     return `since ${shortMoment(since, now ? Date.parse(now) : this.clock.now())}`;
   });
 
+  /** On a phone "since" stands on its own line. */
+  protected readonly sinceAlone = computed(() => capitalized(this.since() ?? ''));
+
+  protected readonly contentWord = computed(() =>
+    this.place().content === 'empty' ? 'Empty' : 'Unknown',
+  );
+
+  /** The holder without a spool on a phone: "Empty since 18:00. Outside the feeder." */
+  protected readonly phoneHolderText = computed(() => {
+    const since = this.since();
+    const state = since ? `${this.contentWord()} ${uncapitalized(since)}` : this.contentWord();
+
+    return `${state}. Outside the feeder.`;
+  });
+
   protected readonly inUse = computed(() => {
     if (!this.place().in_use) {
       return null;
@@ -157,7 +112,12 @@ export class SlotCard {
       return `In use at ${formatTime(new Date(offlineSince).toISOString())}`;
     }
 
-    return this.activeIsFresh() ? 'In use now' : null;
+    if (!this.activeIsFresh()) {
+      return null;
+    }
+
+    // Half the width of a phone has no room for "now" (A15).
+    return this.phone.isPhone() ? 'In use' : 'In use now';
   });
 
   protected readonly amount = computed(() => {
@@ -168,8 +128,10 @@ export class SlotCard {
     }
 
     const text = onSpoolText(amount);
+    const isBare = amount.net_g === null || amount.certainty === 'probably_empty';
 
-    return amount.net_g === null || amount.certainty === 'probably_empty' ? text : `${text} left`;
+    // A phone's card has no room for "left" (A15).
+    return isBare || this.phone.isPhone() ? text : `${text} left`;
   });
 
   protected readonly beforePrint = computed(() =>
@@ -208,4 +170,12 @@ export class SlotCard {
       this.changeRequested.emit();
     }
   }
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function uncapitalized(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }

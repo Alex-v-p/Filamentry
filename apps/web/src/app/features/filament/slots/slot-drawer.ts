@@ -44,16 +44,15 @@ import { UndoFilamentEntry } from '../weigh/undo-entry';
 import { openLateSwapDialog } from './late-swap-dialog';
 import { lateSwapQuestion } from './late-swap-question';
 import { createSlotForm, slotRequest } from './slot-form';
+import { createSlotPreview } from './slot-preview';
 import { printNotes, stayingNotes } from './slot-notes';
 import { SinceWhen, earlierInstant } from './slot-since';
-import type { SlotChanged, SlotPreview } from './slot-types';
+import type { SlotChangeRequest, SlotChanged } from './slot-types';
 import { momentWords, savedSlotText, shortMoment, slotName, slotTitle } from './slot-words';
 
 export interface SlotDrawerData {
   slot: SlotAddress;
 }
-
-const PREVIEW_AFTER_MS = 250;
 
 /** "Change a slot" (H8, H9, H27). */
 @Component({
@@ -121,8 +120,6 @@ export class SlotDrawer {
 
   protected readonly offers = computed(() => (this.slots()?.source === 'demo' ? 'demo' : 'own'));
 
-  protected readonly preview = signal<SlotPreview | null>(null);
-
   protected readonly form = createSlotForm({
     slot: this.slot,
     now: () => this.slots()?.now ?? null,
@@ -139,6 +136,9 @@ export class SlotDrawer {
   protected readonly locked = computed(() => this.form.saving() || this.form.noAnswer());
 
   private readonly editForm = viewChild(EditFormDirective);
+
+  /** What the change would do with the latest choice. */
+  protected readonly preview = createSlotPreview(computed(() => this.previewRequest()));
 
   protected readonly unsaved = computed(() =>
     this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved this slot.' : null,
@@ -166,7 +166,7 @@ export class SlotDrawer {
 
   /** The chosen spool is in another slot. */
   protected readonly taken = computed(() => {
-    const leaves = this.preview()?.leaves;
+    const leaves = this.preview.answer()?.leaves;
 
     if (!leaves || this.values().content !== 'spool') {
       return null;
@@ -199,7 +199,7 @@ export class SlotDrawer {
   });
 
   protected readonly notes = computed(() => {
-    const preview = this.preview();
+    const preview = this.preview.answer();
 
     if (this.lacksTime() || !preview) {
       return [];
@@ -232,8 +232,9 @@ export class SlotDrawer {
   constructor() {
     this.store.watchSlots();
 
-    this.followPreview();
+    this.forgetMove();
     this.forgetRefusal();
+    this.readAgainWhenRefused();
 
     effect(() => {
       const printerId = this.slots()?.printer_id;
@@ -265,6 +266,28 @@ export class SlotDrawer {
     });
   }
 
+  /** Another device may have moved the spool, and only a new preview offers to move it here. */
+  private readAgainWhenRefused(): void {
+    effect(() => {
+      if (this.form.problem()) {
+        untracked(() => {
+          this.store.reload();
+          this.preview.refresh();
+        });
+      }
+    });
+  }
+
+  /** Null while there is nothing to ask about. */
+  private previewRequest(): SlotChangeRequest | null {
+    const printerId = this.slots()?.printer_id ?? null;
+    // Where the spool is now doesn't depend on the time, so it is asked also before there is
+    // one. Otherwise "already in slot 1" and the answer to it would go away meanwhile.
+    const when = this.lacksTime() ? 'now' : this.values().when;
+
+    return slotRequest({ ...this.values(), when, printerId, move: 'move' }, this.slot);
+  }
+
   private sinceText(since: string): string {
     return momentWords(since, this.nowMs());
   }
@@ -277,7 +300,7 @@ export class SlotDrawer {
   }
 
   private lastChange(): string | null {
-    const leaves = this.preview()?.leaves;
+    const leaves = this.preview.answer()?.leaves;
     const slots = this.slots();
     const other = leaves
       ? [...(slots?.slots ?? []), ...(slots ? [slots.holder] : [])].find(
@@ -289,43 +312,8 @@ export class SlotDrawer {
     return changes.sort().at(-1) ?? null;
   }
 
-  /** Asks what the change would do, shortly after the latest choice. */
-  private followPreview(): void {
-    const body = computed(() => {
-      const printerId = this.slots()?.printer_id ?? null;
-      // Where the spool is now doesn't depend on the time, so it is asked also before there is
-      // one. Otherwise "already in slot 1" and the answer to it would go away meanwhile.
-      const when = this.lacksTime() ? 'now' : this.values().when;
-      const request = slotRequest({ ...this.values(), when, printerId, move: 'move' }, this.slot);
-
-      return request ? JSON.stringify(request) : null;
-    });
-
-    effect((onCleanup) => {
-      const wanted = body();
-
-      if (wanted === null) {
-        this.preview.set(null);
-        return;
-      }
-
-      let request: { unsubscribe(): void } | null = null;
-      const timer = setTimeout(() => {
-        request = this.api
-          .post('/api/v1/filament/slots/preview', { body: JSON.parse(wanted) })
-          .subscribe({
-            next: (preview) => this.preview.set(preview),
-            error: () => this.preview.set(null),
-          });
-      }, PREVIEW_AFTER_MS);
-
-      onCleanup(() => {
-        clearTimeout(timer);
-        request?.unsubscribe();
-      });
-    });
-
-    // Another spool makes an earlier answer about moving meaningless.
+  /** Another spool makes an earlier answer about moving meaningless. */
+  private forgetMove(): void {
     let spoolBefore = untracked(this.values).spoolId;
 
     effect(() => {
@@ -333,7 +321,7 @@ export class SlotDrawer {
 
       if (spoolId !== spoolBefore) {
         spoolBefore = spoolId;
-        this.preview.set(null);
+        this.preview.forget();
 
         // A reopened form restores the spool of an unanswered save: its answer stays with it.
         if (move !== null && !untracked(this.locked)) {
