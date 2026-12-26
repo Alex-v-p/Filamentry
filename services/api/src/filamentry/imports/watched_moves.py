@@ -16,7 +16,7 @@ from filamentry.activity.contracts import APP, ActivityOutcome, LinkedItem
 from filamentry.activity.sentences import change
 from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.contracts import ImportStatus
-from filamentry.imports.folder_reading import content_hash
+from filamentry.imports.folder_reading import Listing, content_hash
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_name_of
 from filamentry.library import service as library
@@ -25,6 +25,7 @@ from filamentry.library import service as library
 def follow(
     session: Session,
     root: Path,
+    listing: Listing,
     new: WatchedFile,
     *,
     only_displaced: bool = False,
@@ -43,6 +44,13 @@ def follow(
     if old is None or (only_displaced and not old.is_displaced):
         return False
 
+    # This place holds another version of its own library file. Only a file of the same model takes
+    # it over: the version that was here stays in the library and isn't missing.
+    is_other_model = old.model_file_id is None or old.model_id != new.model_id
+
+    if new.model_file_id is not None and is_other_model:
+        return False
+
     if _replaced_a_lost_import(session, new):
         return False
 
@@ -57,7 +65,7 @@ def follow(
     for row in (old, new, *unread):
         session.refresh(row)
 
-    if _has_unread_copy(root, new, old, unread):
+    if _has_unread_copy(root, listing, new, old, unread):
         return False
 
     old_path = old.path
@@ -101,7 +109,10 @@ def _only_gone_file(
 
     # A copy that never became an import has nothing to follow, and what a file held that was
     # changed before it went is not certain.
-    is_import = only.state == FileState.IMPORTED
+    # A file of the library that went back to an earlier version is listed as a duplicate.
+    is_import = only.state == FileState.IMPORTED or (
+        only.state == FileState.DUPLICATE and only.model_file_id is not None
+    )
 
     return only if only.is_gone and is_import else None
 
@@ -177,7 +188,11 @@ def _unread_files(session: Session, new: WatchedFile) -> Sequence[WatchedFile]:
 
 
 def _has_unread_copy(
-    root: Path, new: WatchedFile, old: WatchedFile, unread: Sequence[WatchedFile]
+    root: Path,
+    listing: Listing,
+    new: WatchedFile,
+    old: WatchedFile,
+    unread: Sequence[WatchedFile],
 ) -> bool:
     """Whether one of those files has the same bytes."""
     found = False
@@ -185,6 +200,11 @@ def _has_unread_copy(
     for file in unread:
         # An answer that we waited for can have given it its place in the library.
         if file.state in CURRENT_CONTENT:
+            continue
+
+        # Nothing in such a share is read, so it may be a copy.
+        if listing.is_blocked(file.path):
+            found = True
             continue
 
         try:
@@ -258,21 +278,26 @@ def take_over(session: Session, old: WatchedFile, new: WatchedFile) -> None:
     lock_waiting_imports(session, old.path, new.path, displaced_ids=[old.id])
     release_path(session, new.path)
 
-    if old.is_displaced:
-        # The imports at its path are about what is there now, so it has its own.
-        for record in lock_waiting_imports(session, displaced_ids=[old.id]):
-            record.displaced_file_id = None
+    # The imports at the path of a displaced file are about what is there now, so it has its own.
+    waiting = (
+        lock_waiting_imports(session, displaced_ids=[old.id])
+        if old.is_displaced
+        else lock_waiting_imports(session, old.path)
+    )
 
-            # With its earlier bytes, the newer save that waits isn't in the folder any more.
-            if new.sha256 == old.sha256:
-                record.watched_path = new.path
-    else:
-        for record in lock_waiting_imports(session, old.path):
-            record.watched_path = new.path
+    for record in waiting:
+        record.displaced_file_id = None
+        # With its earlier bytes, the newer save that waits isn't in the folder any more.
+        record.watched_path = new.path if new.sha256 == old.sha256 else None
 
     # An answer that was just being saved may have given it its place in the library.
     session.refresh(old)
     _move_placed_imports(session, old, new.path)
+
+    if new.missing_since is not None and new.model_file_id is not None:
+        # Nothing looks for the version that was here any more. The library keeps it.
+        library.mark_file_missing(session, new.model_file_id, False, record_event=False)
+        new.missing_since = None
 
     new.model_id = old.model_id
     new.model_file_id = old.model_file_id

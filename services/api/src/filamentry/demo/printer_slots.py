@@ -4,9 +4,12 @@ Slot 1 holds Black A, slot 2 White, slot 3 and the spool holder are empty. Nobod
 slot 4, so it stays unknown.
 """
 
+from contextlib import suppress
+
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.errors import ConflictError
 from filamentry.demo.data import at
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
@@ -50,4 +53,7 @@ def fill_recorded_slots(session: Session) -> None:
             spool_id = spool.spool_id
 
         change = SlotChange(printer_id, kind, channel, spool_id, since)
-        spools.assign_slot(session, OWNER, change, demo_at=since)
+
+        # Refused, before anything is written, when the owner has put the spool elsewhere since.
+        with suppress(ConflictError):
+            spools.assign_slot(session, OWNER, change, demo_at=since)

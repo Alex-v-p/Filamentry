@@ -57,7 +57,7 @@
       }
 
       @if (showsImports()) {
-        <app-import-progress />
+        <app-import-progress [isWholeLibrary]="isWholeLibrary()" />
       }
 
       @if (store.isOffline()) {

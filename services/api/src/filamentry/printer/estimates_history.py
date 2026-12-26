@@ -47,10 +47,12 @@ class _SavedPrint:
         return sum(self.used.values(), Decimal(0))
 
 
-def record_accepted(session: Session, actor: Actor, accepted: Sequence[AcceptedEstimate]) -> None:
+def record_accepted(
+    session: Session, actor: Actor, accepted: Sequence[AcceptedEstimate]
+) -> UUID | None:
     """``accepted`` are only the prints that were saved; without any there is no entry."""
     if not accepted:
-        return
+        return None
 
     prints = [
         _SavedPrint(one, subject_of(session, one.attempt), _used_per_spool(one.attempt))
@@ -74,7 +76,7 @@ def record_accepted(session: Session, actor: Actor, accepted: Sequence[AcceptedE
         *_spool_items(session, prints),
         *_other_items(prints),
     ]
-    activity.record(
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -91,6 +93,10 @@ def record_accepted(session: Session, actor: Actor, accepted: Sequence[AcceptedE
                 for item in items
             ),
             changes={"used": change(None, _loggable_usage(prints))},
+            # Offered in the message right after it, not in the history: see ``undoing``.
+            undo=history.while_unchanged(
+                *(history.outcome(one.accepted.attempt.id) for one in prints)
+            ),
             ends_undo=ends_undo,
         ),
     )

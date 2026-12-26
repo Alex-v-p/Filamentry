@@ -21,6 +21,7 @@ from filamentry.activity.contracts import (
     ActivityEvent,
     ActivityFilter,
     ActivityOutcome,
+    ActivityResult,
     Actor,
     ActorType,
     LinkedItem,
@@ -33,8 +34,9 @@ from filamentry.printer.history_reservations import Reservations, ReservedFilame
 from filamentry.printer.history_subject import PrintSubject
 from filamentry.printer.history_text import Words
 from filamentry.printer.models import Attempt
+from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState
+from filamentry.spools.contracts import ReservationState, UsageLine
 
 PRINTER = Actor(ActorType.CONNECTOR, "printer")
 
@@ -42,9 +44,16 @@ PRINTER = Actor(ActorType.CONNECTOR, "printer")
 # several prints has it with the item of each print.
 RESULT_FACT = "result"
 
+# The entry that was taken back, on the entry of its undo. The ledger's entries can't be marked as
+# undone, because D9 gives them no undo.
+UNDOES_FACT = "undoes"
+
 _RESULT_ACTIONS = (
+    "attempt.undone",
+    "attempt.logged",
     "attempt.updated",
-    "attempt.merged",
+    "attempt.kept_apart",
+    "attempt.put_back",
     "ledger.consumed",
     "ledger.corrected",
     "ledger.simulated",
@@ -131,12 +140,12 @@ def log(
     occurred_at: datetime | None = None,
     corrects: ActivityEntry | None = None,
     dedupe_key: str | None = None,
-) -> None:
-    """Writes one entry about a print.
+) -> UUID:
+    """Writes one entry about a print and returns its ID.
 
     Every entry says that what the print is of was used (``uses``).
     """
-    activity.record(
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -234,6 +243,22 @@ def reserved_for(session: Session, planned_run_id: UUID | None) -> list[Reserved
     ]
 
 
+def used(session: Session, attempt: Attempt) -> list[tuple[Decimal | None, LinkedItem | None]]:
+    """The confirmed lines, for a sentence. None: unknown grams, or an unknown spool."""
+    return lines_in_words(session, as_usage(attempt.usage_lines))
+
+
+def lines_in_words(
+    session: Session, lines: Iterable[UsageLine]
+) -> list[tuple[Decimal | None, LinkedItem | None]]:
+    named = list(lines)
+    items = spool_items(session, {line.spool_id for line in named if line.spool_id is not None})
+
+    return [
+        (line.grams, None if line.spool_id is None else items.get(line.spool_id)) for line in named
+    ]
+
+
 def unused_spools(reserved: Iterable[ReservedFilament]) -> tuple[LinkedItem, ...]:
     """Spools that a confirmed print didn't use, each with the line for its own history."""
     return Reservations(unused=tuple(reserved)).spools
@@ -276,11 +301,32 @@ def last_result(session: Session, attempt_id: UUID) -> ActivityEntry | None:
         limit=_LOOK_BACK,
     )
 
-    return next((entry for entry in entries if _has_result_of(entry, attempt_id)), None)
+    undone = {entry.facts.get(UNDOES_FACT) for entry in entries}
+
+    return next(
+        (
+            entry
+            for entry in entries
+            if _has_result_of(entry, attempt_id)
+            and entry.result is not ActivityResult.UNDONE
+            and str(entry.id) not in undone
+        ),
+        None,
+    )
 
 
 def _has_result_of(entry: ActivityEntry, attempt_id: UUID) -> bool:
-    if entry.target_id == attempt_id:
-        return RESULT_FACT in entry.facts
+    if entry.target_id == attempt_id and RESULT_FACT in entry.facts:
+        return True
+
+    # An entry about several prints has the result of each under its ID, or with its item.
+    if RESULT_FACT in entry.facts.get(str(attempt_id), {}):
+        return True
 
     return any(item.id == attempt_id and RESULT_FACT in item.facts for item in entry.items)
+
+
+def newest_entry(session: Session, attempt_id: UUID) -> ActivityEntry | None:
+    entries, _ = activity.list_events(session, ActivityFilter(item_ids=(attempt_id,)), limit=1)
+
+    return entries[0] if entries else None

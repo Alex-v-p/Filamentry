@@ -25,6 +25,11 @@ def exact_grams(value: Decimal, name: str) -> Decimal:
     return value
 
 
+def less_empty_spool(gross_g: Decimal, tare_g: Decimal) -> Decimal:
+    """What a weight on the scale says is on the spool. Below 0: less than the empty spool."""
+    return gross_g - tare_g
+
+
 def not_negative_grams(value: Decimal, name: str) -> Decimal:
     if exact_grams(value, name) < 0:
         raise InvalidInputError(f"The {name} cannot be less than 0 g.")

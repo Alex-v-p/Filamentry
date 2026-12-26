@@ -4,7 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Connection } from '../../../core/shell/connection';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { CollectionDialogs } from '../collections/collection-dialogs';
-import { libraryLinks } from '../data/library-links';
+import { libraryLinks, printOffer } from '../data/library-links';
 import type { LibraryPlace, ModelSummary } from '../data/library-types';
 import type { LibrarySelection } from '../select/library-selection';
 import { TagDialog } from '../tags/tag-dialog';
@@ -43,24 +43,13 @@ export class TileMenu {
   entries(model: ModelSummary, origin: HTMLElement, context: TileMenuContext): MenuEntry[] {
     // Saving without a connection isn't offered; the banner and this line say why.
     const offline = this.connection.isOffline() ? OFFLINE : undefined;
-    const isPrinted = model.print_count > 0;
-    const printLink = isPrinted
-      ? libraryLinks.printAgain(model.id)
-      : libraryLinks.planPrint(model.id);
+    const print = printOffer(model);
     const noFile = model.standing.has_file ? undefined : 'No file saved yet';
     const { selection } = context;
 
     return [
       { text: 'Open', icon: 'lib', link: libraryLinks.model(model.id) },
-      ...(printLink && model.standing.needed_parts <= 1
-        ? [
-            {
-              text: isPrinted ? 'Print again' : 'Plan a print',
-              icon: 'printer' as const,
-              link: printLink,
-            },
-          ]
-        : []),
+      ...(print ? [{ text: print.words, icon: 'printer' as const, link: print.link }] : []),
       'separator',
       {
         text: model.favourite ? 'Remove from favourites' : 'Add to favourites',

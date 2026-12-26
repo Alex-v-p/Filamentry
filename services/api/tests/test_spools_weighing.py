@@ -22,6 +22,7 @@ from tests.test_spools_support import (
     WEIGHED_AT,
     add_spool,
     balance,
+    correct_amount,
     count_events,
     settle,
     stock_of,
@@ -35,23 +36,18 @@ pytestmark = pytest.mark.postgres
 # --- Readings -----------------------------------------------------------------------------------
 
 
-def test_t4_the_preview_shows_the_difference_and_stores_nothing(session: Session) -> None:
+def test_t4_a_weighing_shows_the_difference(session: Session) -> None:
     black_b = add_spool(session)
     settle(session, uuid4(), [used(black_b, 44)])
     reading = NewReading(gross_g=Decimal(312), measured_at=AFTER_PRINT)
-    preview = spools.preview_reading(session, black_b, reading)
 
-    assert (preview.previous_net_g, preview.net_g, preview.delta_g) == (
+    saved = spools.record_reading(session, OWNER, black_b, reading)
+
+    assert (saved.previous_net_g, saved.net_g, saved.delta_g) == (
         Decimal(114),
         Decimal(111),
         Decimal(-3),
     )
-    assert preview.weigh_in_id is None
-    assert balance(session, black_b) == (114, 0, 114)
-
-    saved = spools.record_reading(session, OWNER, black_b, reading)
-
-    assert (saved.net_g, saved.delta_g) == (Decimal(111), Decimal(-3))
     assert balance(session, black_b) == (111, 0, 111)
     assert count_events(session, "spool.weighed") == 1
 
@@ -141,7 +137,6 @@ def test_a_tare_above_an_earlier_reading_is_refused(session: Session) -> None:
     [
         (EntryKind.RECEIPT, 100, 258),
         (EntryKind.DISPOSAL, 58, 100),
-        (EntryKind.CORRECTION, 150, 150),
     ],
 )
 def test_changes_by_hand_move_the_balance(
@@ -163,6 +158,7 @@ def test_changes_by_hand_move_the_balance(
         NewAdjustment(EntryKind.DISPOSAL, Decimal(5), "x" * 201),
         NewAdjustment(EntryKind.RECEIPT, Decimal(0), "Nothing"),
         NewAdjustment(EntryKind.USAGE, Decimal(5), "Belongs to a print"),
+        NewAdjustment(EntryKind.CORRECTION, Decimal(150), "A new amount is a weighing"),
     ],
 )
 def test_a_change_by_hand_that_makes_no_sense_is_refused(
@@ -174,6 +170,15 @@ def test_a_change_by_hand_that_makes_no_sense_is_refused(
         spools.adjust_spool(session, OWNER, black_b, change)
 
     assert balance(session, black_b)[0] == 158
+
+
+def test_a_wrong_number_is_replaced_by_the_typed_amount(session: Session) -> None:
+    black_b = add_spool(session)
+
+    correct_amount(session, black_b, 150)
+
+    assert balance(session, black_b)[0] == 150
+    assert count_events(session, "ledger.adjusted") == 1
 
 
 # --- Explaining ---------------------------------------------------------------------------------

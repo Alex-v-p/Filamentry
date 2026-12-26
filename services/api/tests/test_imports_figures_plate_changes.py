@@ -45,6 +45,7 @@ WHITE = ChannelRequirement(2, "PETG", "White", None, Decimal(5))
 
 def new_part(story: Story, name: str) -> tuple[UUID, UUID]:
     """A part of the model with its first revision."""
+    assert story.model_id is not None
     part_id = story.do(library.add_part, OWNER, NewPart(story.model_id, name))
 
     return part_id, story.do(library.add_revision, OWNER, NewRevision(part_id, "1"))
@@ -277,6 +278,7 @@ def test_a_plate_with_two_revisions_of_one_part_prints_the_one_in_use(story: Sto
         PlateContent(first, 2, channels=(1,)),
         PlateContent(second, 3, channels=(2,)),
     )
+    assert story.model_id is not None
     plate_id = story.do(service.create_plate, OWNER, NewPlate(story.model_id, "Both", contents))
     found = story.do(service.plate_requirements, [plate_id])[plate_id]
 
@@ -383,9 +385,8 @@ def test_a_last_print_was_made_with_its_own_spools(
 
 
 def for_pla(grams: str, **settings: str) -> ParsedFile:
-    parsed = with_filaments(
-        three_mf(saved=on(20), grams=grams, **settings), slot(1, "PLA", "#111111")
-    )
+    project = three_mf(saved=on(20), grams=grams, is_sliced=False, **settings)
+    parsed = with_filaments(project, slot(1, "PLA", "#111111"))
     [plate] = parsed.plates
     pla = plate.model_copy(update={"channels": (channel(grams, material="PLA"),)})
 

@@ -23,6 +23,7 @@ def lock_attempt(session: Session, attempt_id: UUID) -> AttemptUsage:
             is_voided=False,
             is_removed=False,
             same_print_open=False,
+            merged_ids=[],
             created_at=now,
             updated_at=now,
         )

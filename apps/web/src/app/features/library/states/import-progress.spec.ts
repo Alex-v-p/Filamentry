@@ -23,7 +23,7 @@ describe('the progress of a folder import', () => {
           useValue: {
             imports: signal('ended'),
             contents: signal({ counts: { all_models: 3 } }),
-            list: { data: signal({ total: 1 }) },
+            list: { data: signal({ total: 1, waiting: 0 }) },
             isOffline: signal(false),
             contentsList: { reload: vi.fn() },
             showNewest,
@@ -33,6 +33,8 @@ describe('the progress of a folder import', () => {
     });
 
     const fixture = TestBed.createComponent(ImportProgress);
+
+    fixture.componentRef.setInput('isWholeLibrary', true);
 
     await fixture.whenStable();
     (fixture.nativeElement as HTMLElement).querySelector('button')!.click();

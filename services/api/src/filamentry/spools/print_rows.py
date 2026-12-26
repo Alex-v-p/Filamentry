@@ -35,6 +35,11 @@ def uses_of(attempt: AttemptUsage) -> tuple[PrintUse, ...]:
     return _USES.validate_python(attempt.uses or ()) or (PrintUse(),)
 
 
+def merged_records(attempt: AttemptUsage) -> frozenset[UUID]:
+    """The other records of this print, which were merged into it."""
+    return frozenset(UUID(record_id) for record_id in attempt.merged_ids)
+
+
 def stretch_of(attempt: AttemptUsage) -> PrintStretch:
     """When it ran: as confirmed with its usage, or else as it was last reported."""
     if attempt.is_settled:

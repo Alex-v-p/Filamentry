@@ -3,10 +3,8 @@
 from datetime import timedelta
 from select import select as select_ready
 from typing import Any
-from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -87,16 +85,6 @@ def _read_until_quiet(patched: pytest.MonkeyPatch) -> None:
     patched.setattr(Cc2Link, "_has_data", has_data)
 
 
-def _end_by_owner(client: TestClient) -> None:
-    [running] = client.get(ATTEMPTS).json()["items"]
-    response = client.post(
-        f"{ATTEMPTS}/{running['id']}/confirm",
-        json={"version": running["version"], "outcome": "succeeded"},
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert response.status_code == 200, response.text
-
-
 # A name that comes after the wait
 
 
@@ -158,29 +146,6 @@ def test_a_late_name_that_was_printed_before_is_its_next_occurrence(
             ("job-1", 1),
             ("job-1", 2),
         ]
-
-
-# A print the owner closed
-
-
-@pytest.mark.usefixtures("no_name_wait")
-@pytest.mark.parametrize("before", [job(1), NAMELESS])
-def test_a_print_the_owner_closed_stays_closed_without_its_name_after_a_restart(
-    client: TestClient, cc2_look: Look, attempts: Attempts, before: dict[str, Any]
-) -> None:
-    cc2_look(said(running_at(45), before))
-    _end_by_owner(client)
-
-    cc2_look(said(running_at(46), NAMELESS), after_restart=True)
-    cc2_look(said(running_at(47), NAMELESS))
-    cc2_look(said(running_at(48), job(1)))
-    cc2_look(said(running_at(49), job(1)))
-    assert attempts() == [("succeeded", FIRST)]
-
-    # The next one is really another print.
-    cc2_look(said(IDLE, NAMELESS))
-    cc2_look(said(running_at(50), NAMELESS))
-    assert attempts() == [("succeeded", FIRST), ("running", None)]
 
 
 # Another number without a name

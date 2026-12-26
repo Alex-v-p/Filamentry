@@ -5,7 +5,6 @@ that comes later in the order must still be free.
 """
 
 from concurrent.futures import Future, ThreadPoolExecutor
-from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -15,10 +14,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
-from filamentry.core.signals import Provenance
 from filamentry.library.models import Model
 from filamentry.printer.contracts import PrinterStatus
-from filamentry.printer.estimates import SuggestedLine
 from filamentry.printer.models import Attempt
 from filamentry.spools.models import Spool
 from tests.test_library_parts import wait_until_blocked
@@ -61,10 +58,6 @@ def _run_while_held(
         return pending.result(timeout=20)
 
 
-def _accept_all(client: TestClient) -> Any:
-    return client.post(f"{ATTEMPTS}/accept-estimates", headers={"Idempotency-Key": str(uuid4())})
-
-
 def test_a_verdict_waits_until_the_spools_are_locked(
     client: TestClient, session_factory: sessionmaker[Session], plates: Others, black_b: UUID
 ) -> None:
@@ -103,53 +96,6 @@ def test_verdicts_on_two_models_lock_them_in_id_order(
     )
 
     assert saved.status_code == 200, saved.text
-
-
-def test_accepting_all_estimates_locks_every_model_before_the_first_print(
-    client: TestClient,
-    session_factory: sessionmaker[Session],
-    plates: Others,
-    black_b: UUID,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    models = sorted(add_model(session_factory, name) for name in ("Rail", "Hook"))
-    (first_model, first), (second_model, second) = models
-    grams = Decimal(10)
-    monkeypatch.setattr(
-        "filamentry.printer.estimates.suggestion",
-        lambda session, attempt: [
-            SuggestedLine(1, black_b, grams, grams, Provenance.MANUAL, False)
-        ],
-    )
-
-    # The print of the second model ended first, so it is settled and reported first.
-    for revision, ended_at in ((second, "2026-01-16T11:00:00Z"), (first, "2026-01-16T12:00:00Z")):
-        plate = plates.add_plate((revision, 1), grams=("10",))
-        log_print(client, plate_id=str(plate), ended_at=ended_at)
-
-    result = _run_while_held(
-        session_factory,
-        (Model, first_model),
-        (Model, second_model),
-        lambda: _accept_all(client),
-    ).json()
-
-    assert (len(result["accepted"]), result["skipped"]) == (2, [])
-
-
-def test_accepting_all_estimates_locks_the_prints_in_id_order(
-    client: TestClient, session_factory: sessionmaker[Session], plates: Others
-) -> None:
-    ends = ("2026-01-16T12:00:00Z", "2026-01-16T11:00:00Z")
-    first, second = sorted(
-        UUID(log_print(client, name="Hood", ended_at=ended_at)["id"]) for ended_at in ends
-    )
-
-    accepted = _run_while_held(
-        session_factory, (Attempt, first), (Attempt, second), lambda: _accept_all(client)
-    )
-
-    assert accepted.status_code == 200, accepted.text
 
 
 def test_merging_locks_both_prints_in_id_order(

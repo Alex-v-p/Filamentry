@@ -28,6 +28,7 @@ class SlotContent:
     known: bool
     spool: Spool | None = None
     since: datetime | None = None
+    since_unknown: bool = False  # "I don't know": ``since`` is when that was saved
 
     @property
     def called(self) -> LinkedItem | str:
@@ -110,14 +111,16 @@ def _taken_out(actor: Actor, move: SlotMove) -> tuple[LinkedItem, ...]:
 def slot_start_changed(
     actor: Actor, move: SlotMove, moved_print: LinkedItem | None = None
 ) -> Words:
-    """The same content, but since an earlier moment than was recorded.
+    """The same content, but with another answer about since when.
 
     ``moved_print``: the print that moves to another spool because of it.
     """
     assert move.before.since is not None  # noqa: S101 - what is in the slot now is recorded
     spool = move.after.spool
     slot = into_slot(move.kind, move.channel)
-    times = f"{moment(move.before.since)} to {moment(move.since)}."
+    before, after = _start_of(move.before), _start_of(move.after)
+    # "Just now" that became the same time, entered.
+    times = f"Since {after}." if before == after else f"{before} to {after}."
     prints = () if moved_print is None else (moved_print,)
 
     if spool is None:
@@ -134,3 +137,10 @@ def slot_start_changed(
         detail=times,
         items=(own, *prints),
     )
+
+
+def _start_of(content: SlotContent) -> str:
+    if content.since is None or content.since_unknown:
+        return "unknown"
+
+    return moment(content.since)

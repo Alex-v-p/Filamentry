@@ -26,7 +26,7 @@ from tests.test_spools_shelf_support import (
     spool,
     tell,
 )
-from tests.test_spools_support import used
+from tests.test_spools_support import correct_amount, used
 
 pytestmark = pytest.mark.postgres
 
@@ -125,14 +125,11 @@ class _Life:
             spools.void_usage(self.session, attempt_id, key, because=reason)
             self.settled.discard(attempt_id)
 
-    def throw_away(self) -> None:
-        self._adjust(EntryKind.DISPOSAL, 4)
-
     def wrong_number(self) -> None:
-        self._adjust(EntryKind.CORRECTION, 500)
+        correct_amount(self.session, self.spool_id, 500, self.now)
 
-    def _adjust(self, kind: EntryKind, grams: int) -> None:
-        change = NewAdjustment(kind, Decimal(grams), "", self.now)
+    def throw_away(self) -> None:
+        change = NewAdjustment(EntryKind.DISPOSAL, Decimal(4), "", self.now)
         spools.adjust_spool(self.session, OWNER, self.spool_id, change)
 
     def tare(self) -> None:

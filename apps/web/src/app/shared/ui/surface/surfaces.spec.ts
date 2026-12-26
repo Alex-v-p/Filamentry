@@ -83,6 +83,27 @@ describe('content that closes itself while it is first drawn', () => {
   });
 });
 
+describe('a full page on a phone', () => {
+  it('reaches the edge once the phone tabs are gone', async () => {
+    const tabs = document.createElement('nav');
+
+    tabs.className = 'tabs';
+    tabs.getBoundingClientRect = () => ({ height: 75 }) as DOMRect;
+    document.body.append(tabs);
+
+    const { surfaces } = await openForm('drawer', { phone: true });
+    const [pane] = openPanes();
+
+    expect(pane.style.height).toBe('calc(100% - 75px)');
+
+    tabs.remove();
+    surfaces.fitPages();
+    await settle();
+
+    expect(pane.style.height).toContain(' 0px');
+  });
+});
+
 describe('Escape and a click outside', () => {
   it.each<[SurfaceKind, boolean]>([
     ['menu', false],

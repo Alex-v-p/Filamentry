@@ -58,15 +58,15 @@ describe('shell routes', () => {
   }
 
   it('says that an empty destination is not built yet, with its own title', async () => {
-    const { text, title, page } = await open('/filament');
+    const { text, title, page } = await open('/planner');
 
     expect(text).toContain('isn’t built yet');
-    expect(title).toBe('Filament, Filamentry');
-    expect(page?.destination).toBe('filament');
+    expect(title).toBe('Planner, Filamentry');
+    expect(page?.destination).toBe('planner');
   });
 
   it('offers no dead end on the stand-in', async () => {
-    expect((await open('/filament')).links).toEqual(['/']);
+    expect((await open('/planner')).links).toEqual(['/']);
   });
 
   it('opens the library at the root', async () => {

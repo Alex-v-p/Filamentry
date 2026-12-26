@@ -18,7 +18,7 @@ from filamentry.activity.contracts import (
 )
 from filamentry.core.errors import NotFoundError
 from filamentry.filament.reading import demo_age_clock, spool_refs
-from filamentry.filament.schemas_amounts import AmountOut, SlotRefOut
+from filamentry.filament.schemas_amounts import SlotRefOut
 from filamentry.filament.schemas_slots import (
     ChangedPrint,
     ConfirmedPrint,
@@ -38,6 +38,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import AttemptToReview, SlotChange, SlotContent, SlotState
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.print_contracts import UsageMove
+from filamentry.spools.schemas import AmountOut
 
 _ENTRIES = ("slot.assigned", "slot.cleared")
 
@@ -348,6 +349,14 @@ def move_late_swap(
             session, before, spools.free_filament(session, touched, demo_now=age_clock)
         ),
     )
+
+
+def preview_late_swap(session: Session, request: LateSwapRequest) -> LateSwapResult:
+    """What moving these grams would do to both spools. It is the move itself, taken back."""
+    with leaving_nothing(session):
+        result = move_late_swap(session, OWNER, request, "preview")
+
+    return result.model_copy(update={"event_ids": []})
 
 
 def _still_applies(session: Session, attempt_id: UUID, number: int, from_spool_id: UUID) -> bool:

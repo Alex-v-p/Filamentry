@@ -52,7 +52,8 @@ class PrinterSettings(BaseSettings):
     history_limit: int = Field(default=5000, gt=0)
     evidence_frames: int = Field(default=8, ge=1)
     max_frame_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
-    max_photo_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # A photo of a print (D6, "Result form", field 9).
+    max_photo_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
 
 
 @lru_cache

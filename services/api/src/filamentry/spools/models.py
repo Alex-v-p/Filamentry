@@ -20,8 +20,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS
-from filamentry.spools.contracts import AmountState, SlotKind
+from filamentry.spools.contracts import AmountState, SlotKind, SlotStart
 from filamentry.spools.history_contracts import NotCountedReason
+from filamentry.spools.inputs import less_empty_spool
 
 # --- Spools -------------------------------------------------------------------------------------
 
@@ -157,7 +158,7 @@ class WeighIn(IdMixin, CreatedMixin, Base):
         if self.gross_g is None:
             return self.stated_net_g
 
-        return None if self.tare is None else self.gross_g - self.tare.tare_g
+        return None if self.tare is None else less_empty_spool(self.gross_g, self.tare.tare_g)
 
     @property
     def amount_state(self) -> AmountState:
@@ -186,6 +187,8 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
 
     ``spool_id`` null: the slot was empty. No row at all: nobody has said, so it is unknown.
     ``voided_at`` marks a row that a later statement about an earlier time replaced.
+    ``start_given`` is how the owner gave ``loaded_from`` (``SlotStart``). Null: not recorded, which
+    counts as no time given.
     """
 
     __tablename__ = "spools_slot_intervals"
@@ -224,7 +227,16 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     loaded_from: Mapped[datetime]
     loaded_until: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
-    since_unknown: Mapped[bool] = mapped_column(default=False)
+    start_given: Mapped[str | None]
+
+    @property
+    def since_unknown(self) -> bool:
+        return self.start_given == SlotStart.UNKNOWN
+
+    @property
+    def has_entered_start(self) -> bool:
+        """Whether the owner said when it went in. Otherwise it can have been there earlier."""
+        return self.start_given == SlotStart.ENTERED
 
 
 class SlotColour(CreatedMixin, Base):
@@ -275,6 +287,8 @@ class AttemptUsage(TimestampMixin, Base):
     # start is unknown.
     first_seen_at: Mapped[datetime | None]
     result: Mapped[str | None]
+    # The other records of this print, as text (``PrintReport.merged_ids``).
+    merged_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     # The ``PrintUse``s. Null: this print was never reported.
     uses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     is_removed: Mapped[bool] = mapped_column(default=False)

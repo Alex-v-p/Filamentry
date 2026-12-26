@@ -49,6 +49,7 @@ from filamentry.spools.settlement_history import (
 )
 from filamentry.spools.settlement_result import describe_settlement, is_complete
 from filamentry.spools.stock import lock_spools, mark_stock_changed, refuse_other_kind
+from filamentry.spools.unanswered import with_open_lines, without_open_lines
 
 
 class _Receipt(BaseModel):
@@ -60,13 +61,18 @@ class _Receipt(BaseModel):
 # --- Settling -----------------------------------------------------------------------------------
 
 
-def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> SettlementResult:
+def settle_attempt(
+    session: Session, actor: Actor, settlement: Settlement, *, is_answer: bool = True
+) -> SettlementResult:
     """Records the usage, updates balances and closes the run's reservation, in one step.
 
-    The result describes the settlement that counts now, also when this was a repeat.
+    The result describes the settlement that counts now, also when this was a repeat. A line that
+    the owner left out is added without grams (``with_open_lines``), but not with ``is_answer``
+    False: an undo that books earlier lines again.
 
-    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``) or
-    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner).
+    Raises ConflictError with code ``already_settled`` (different lines without ``corrects``),
+    ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner) or
+    ``weigh_in_not_during_print`` (grams "after the weighing" without a weigh-in during the print).
     """
     check_lines(settlement.lines)
     changed = False
@@ -74,7 +80,7 @@ def settle_attempt(session: Session, actor: Actor, settlement: Settlement) -> Se
 
     def settle_once() -> _Receipt:
         nonlocal changed, reservation_note
-        changed, reservation_note = settle_now(session, actor, settlement)
+        changed, reservation_note = settle_now(session, actor, settlement, is_answer=is_answer)
 
         return _Receipt(number=lock_attempt(session, settlement.attempt_id).settlement_number)
 
@@ -143,9 +149,13 @@ def _fingerprint(settlement: Settlement) -> dict[str, object]:
 
 
 def settle_now(
-    session: Session, actor: Actor, settlement: Settlement
+    session: Session, actor: Actor, settlement: Settlement, *, is_answer: bool = True
 ) -> tuple[bool, ReservationNote]:
-    """False when the attempt already has this usage; then the note is for the caller's entry."""
+    """False when the attempt already has this usage; then the note is for the caller's entry.
+
+    ``is_answer`` False: lines that are booked again, or moved, so the owner says nothing new and
+    nothing is missing from them.
+    """
     attempt = lock_attempt(session, settlement.attempt_id)
     _check_kind(attempt, settlement)
     linked_now = link(session, attempt, settlement.planned_run_id)
@@ -153,7 +163,19 @@ def settle_now(
     # Also after everything was taken back: the next one starts anew.
     is_first = not attempt.is_settled
 
-    if not is_first and {as_usage(line) for line in current} == set(settlement.lines):
+    confirmed = {as_usage(line) for line in current}
+    is_repeat = confirmed == set(settlement.lines)
+
+    if is_answer and not is_repeat:
+        # A line that was left out is no other answer than the first time.
+        is_repeat = settlement.corrects is None and without_open_lines(confirmed) == set(
+            settlement.lines
+        )
+        lines = with_open_lines(session, attempt, settlement.lines)
+        settlement = replace(settlement, lines=lines)
+        is_repeat = is_repeat or confirmed == set(lines)
+
+    if not is_first and is_repeat:
         # The same usage, but the owner now also said which planned run it was.
         note = close_linked_run(session, attempt) if linked_now else ReservationNote()
 

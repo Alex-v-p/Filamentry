@@ -76,6 +76,13 @@ own folders instead, give them to user and group 10001, which Filamentry runs as
 sudo chown -R 10001:10001 /path/to/your/folder
 ```
 
+A disk or share that is connected inside the watched folder is looked after on its own. When it can't
+be reached, is empty, is on another disk or is gone, Filamentry asks about that subfolder and checks
+the rest as usual. Two limits: a share mounted from the same disk as the watched folder has no device
+number of its own, so Filamentry can't notice that it is away, and its files count as missing after
+two checks (the library keeps its own copies). And on XFS, FAT, exFAT and some network shares, a disk
+that is swapped for another one with the same numbers isn't noticed.
+
 <!-- section: printer -->
 ## Printer
 

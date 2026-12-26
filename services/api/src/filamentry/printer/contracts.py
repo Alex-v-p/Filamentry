@@ -64,6 +64,25 @@ class AttemptState(StrEnum):
     ENDED_UNKNOWN = "ended_unknown"
 
 
+class OwnerResult(StrEnum):
+    """How the owner says a print went. ``unknown`` is "Don't know yet": nothing counts then."""
+
+    GOOD = "good"
+    PARTLY_GOOD = "partly_good"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    UNKNOWN = "unknown"
+
+
+class WaitingBecause(StrEnum):
+    """Why a result that the owner saved isn't counted."""
+
+    SAME_PRINT = "same_print"  # it may be the same print as one that is counted
+    MERGED = "merged"  # a merge never confirms: it stands in the form until it is saved
+    # Something came up since it was saved that the form would have asked about.
+    CHANGED = "changed"
+
+
 class ProviderDescription(BaseModel):
     model_config = ConfigDict(frozen=True)
 

@@ -1,6 +1,5 @@
-"""Readings: a weight on the scale, or an amount the owner states. Preview first, then save."""
+"""Readings: a weight on the scale, or an amount the owner states."""
 
-from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -25,7 +24,6 @@ from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
 from filamentry.spools.measuring import suggest_usage
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, Tare, WeighIn
-from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import (
     current_tares,
     lock_spool,
@@ -40,17 +38,6 @@ ZERO = Decimal(0)
 _LONGEST_NOTE = 200
 
 
-def preview_reading(session: Session, spool_id: UUID, new: NewReading) -> ReadingResult:
-    """What saving this reading would do. Writes nothing."""
-    with leaving_nothing(session):
-        spool = lock_spool(session, spool_id)
-        refuse_retired(spool)
-        before = load_book(session, spool_id)
-        reading = save_reading(session, spool, new)
-
-        return replace(_result(session, before, reading), weigh_in_id=None)
-
-
 def record_reading(
     session: Session, actor: Actor, spool_id: UUID, new: NewReading
 ) -> ReadingResult:
@@ -63,7 +50,7 @@ def record_reading(
     reading = save_reading(session, spool, new)
     result = _result(session, before, reading)
 
-    _record_event(session, actor, before, reading, result, tare_before)
+    _record_event(session, actor, before, new, reading, result, tare_before)
 
     return result
 
@@ -72,6 +59,7 @@ def _record_event(
     session: Session,
     actor: Actor,
     before: SpoolBook,
+    new: NewReading,
     reading: WeighIn,
     result: ReadingResult,
     tare_before: Tare | None,
@@ -105,6 +93,7 @@ def _record_event(
 
     if reading.corrects_amount and result.is_latest and before.reading is not None:
         corrected = history.entry_of_reading(session, before.reading)
+        ends_undo[history.correction_of(before.reading.id)] = history.CORRECTED_SINCE
 
     if reading.tare is not None and (tare_before is None or reading.tare.id != tare_before.id):
         previous_tare_g = None if tare_before is None else tare_before.tare_g
@@ -127,7 +116,7 @@ def _record_event(
             changes=changes,
             facts=facts,
             corrects_event_id=corrected.id if corrected else None,
-            undo=_undo_rule(spool, result),
+            undo=_undo_rule(spool, reading.id, result, saved_with_print=new.saved_with_print),
             ends_undo=ends_undo,
         ),
     )
@@ -140,7 +129,16 @@ def _others_with(session: Session, reading: WeighIn) -> list[str]:
     return [str(reading_id) for reading_id in session.scalars(others)]
 
 
-def _undo_rule(spool: Spool, result: ReadingResult) -> UndoRule:
+def _undo_rule(
+    spool: Spool, reading_id: UUID, result: ReadingResult, *, saved_with_print: bool
+) -> UndoRule:
+    # A weighing that was saved with a print ("Yes") can still be undone after a newer weighing: the
+    # history is worked out again and the newest one counts (D4). Only a correction of this weighing
+    # stands in the way: that has to be undone first (D9, "Corrected later"), and it can't be any
+    # more once a newer weighing counts.
+    if saved_with_print:
+        return history.while_unchanged(history.exists(spool.id), history.correction_of(reading_id))
+
     if result.is_latest:
         return history.while_unchanged(history.anchor(spool.id))
     if result.not_counted is None:
@@ -171,6 +169,12 @@ def save_reading(
 
     if (new.gross_g is None) == (new.rough_net_g is None):
         raise InvalidInputError("Give the weight on the scale or an estimate of what is left.")
+
+    if new.corrects_amount and new.rough_net_g is None:
+        raise InvalidInputError(
+            "Type the grams that are really on the spool to correct its number.",
+            code="grams_needed",
+        )
 
     reading = WeighIn(
         spool_id=spool.id,

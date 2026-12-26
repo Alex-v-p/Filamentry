@@ -67,7 +67,11 @@ def failed(session: Session, shelf: Shelf) -> PrintReport:
 def _suggested(session: Session, spool_id: UUID, gross_g: int = 315) -> UsageSuggestion | None:
     reading = NewReading(gross_g=Decimal(gross_g), measured_at=WEIGHED_AFTER)
 
-    return spools.preview_reading(session, spool_id, reading).suggestion
+    trial = session.begin_nested()
+    suggestion = spools.record_reading(session, OWNER, spool_id, reading).suggestion
+    trial.rollback()
+
+    return suggestion
 
 
 def test_c6_the_difference_is_the_print_and_only_a_proposal(

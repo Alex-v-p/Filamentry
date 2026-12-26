@@ -12,6 +12,10 @@ WATCHED_SUFFIXES = (".stl", ".3mf", ".gcode")
 # On top of every ext4 disk, readable by root only and never holding files of the owner. Counting it
 # as unreadable would make the list of such a disk incomplete for good.
 REPAIR_FOLDER = "lost+found"
+# What a NAS or an operating system leaves on a disk by itself. A share with nothing else is empty.
+SYSTEM_ENTRIES = frozenset(
+    {"@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information", "Thumbs.db", "desktop.ini"}
+)
 HASH_CHUNK_BYTES = 1024 * 1024
 
 
@@ -22,14 +26,15 @@ class Listing:
     skipped: list[str]
     # Files, and folders with a "/" at the end, that are there but could not be looked at.
     unreadable: list[str]
-    # Every folder below the root, and those without any entry. All with a "/" at the end.
+    # Every folder below the root, and those that hold nothing of the owner: at most hidden and
+    # system entries, and folders that are empty in the same way. All with a "/" at the end.
     folders: set[str] = field(default_factory=set)
     empty_folders: set[str] = field(default_factory=set)
     # The folders on another file system than the folder around them, such as a mounted share, with
     # the identity of that file system.
     mounts: dict[str, str] = field(default_factory=dict)
-    # Known files whose own file system isn't there now; see ``watched_disk.offline_files``.
-    offline: set[str] = field(default_factory=set)
+    # Subfolders that wait for their disk or for an answer; see ``watched_subfolders.py``.
+    blocked: set[str] = field(default_factory=set)
 
     @property
     def is_complete(self) -> bool:
@@ -37,10 +42,23 @@ class Listing:
 
     def may_hold(self, path: str) -> bool:
         """Whether the file can be there after all, in a part that could not be looked at."""
-        return path in self.offline or any(
+        return self.is_blocked(path) or self.is_unreadable(path)
+
+    def is_blocked(self, path: str) -> bool:
+        return any(path.startswith(subfolder) for subfolder in self.blocked)
+
+    def is_unreadable(self, path: str) -> bool:
+        return any(
             path.startswith(place) if place.endswith("/") else path == place
             for place in self.unreadable
         )
+
+    def block(self, subfolders: set[str]) -> None:
+        """Takes their files off the list, so that nothing reads them."""
+        self.blocked.update(subfolders)
+
+        for path in [path for path in self.files if self.is_blocked(path)]:
+            del self.files[path]
 
     def mounts_around(self, path: str) -> dict[str, str]:
         return {
@@ -97,12 +115,18 @@ def read_root(root: Path) -> Listing | None:
     return listing if identity_of(root) == identity else None
 
 
-def _walk(entries: list[os.DirEntry[str]], prefix: str, device: int, listing: Listing) -> None:
+def _walk(entries: list[os.DirEntry[str]], prefix: str, device: int, listing: Listing) -> bool:
+    """Adds what is there to the list. False when none of it is something of the owner."""
+    is_top_of_disk = prefix == "" or prefix in listing.mounts
+    holds_something = False
+
     for entry in sorted(entries, key=lambda item: item.name):
         relative = f"{prefix}{entry.name}"
 
-        if entry.name.startswith(".") or relative == REPAIR_FOLDER:
+        if entry.name.startswith(".") or (is_top_of_disk and entry.name == REPAIR_FOLDER):
             continue
+
+        counts = entry.name not in SYSTEM_ENTRIES
 
         try:
             if not _is_text(entry.name):
@@ -110,7 +134,7 @@ def _walk(entries: list[os.DirEntry[str]], prefix: str, device: int, listing: Li
             elif entry.is_symlink():
                 listing.skipped.append(f"{relative} (a link, not followed)")
             elif entry.is_dir(follow_symlinks=False):
-                _walk_folder(entry, f"{relative}/", device, listing)
+                counts = _walk_folder(entry, f"{relative}/", device, listing) and counts
             elif entry.is_file(follow_symlinks=False) and _is_watched(entry.name):
                 status = entry.stat(follow_symlinks=False)
                 listing.files[relative] = (status.st_size, status.st_mtime_ns)
@@ -121,10 +145,15 @@ def _walk(entries: list[os.DirEntry[str]], prefix: str, device: int, listing: Li
             is_folder = entry.is_dir(follow_symlinks=False)
             listing.unreadable.append(f"{relative}/" if is_folder else relative)
 
+        holds_something = holds_something or counts
+
+    return holds_something
+
 
 def _walk_folder(
     entry: os.DirEntry[str], relative: str, parent_device: int, listing: Listing
-) -> None:
+) -> bool:
+    """False when the folder is empty, see ``Listing.empty_folders``."""
     device = device_of(entry.path)
     listing.folders.add(relative)
 
@@ -136,12 +165,12 @@ def _walk_folder(
 
         listing.mounts[relative] = identity
 
-    entries = list(os.scandir(entry.path))
+    holds_something = _walk(list(os.scandir(entry.path)), relative, device, listing)
 
-    if not entries:
+    if not holds_something:
         listing.empty_folders.add(relative)
 
-    _walk(entries, relative, device, listing)
+    return holds_something
 
 
 def _is_watched(name: str) -> bool:

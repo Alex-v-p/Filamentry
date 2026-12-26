@@ -25,8 +25,10 @@ from filamentry.printer import (
     from_weighing,
     history_text,
     holds,
+    matching,
     print_filaments,
     registry,
+    results,
     same_print,
     signals,
     slots_reported,
@@ -62,6 +64,9 @@ hold_prints = filament_use.hold_prints
 # "Yes" on "Save the 44 g with that print?", and taking both back.
 confirm_from_weighing = from_weighing.confirm_from_weighing
 undo_with_print = from_weighing.undo_with_print
+
+# For the planner, which is the only one that knows the next planned plate.
+link_by_itself = matching.link_by_itself
 
 # The place of a weighing in the history of a sample spool.
 demo_moment = slots_reported.demo_moment
@@ -116,6 +121,7 @@ def active_attempts(session: Session) -> list[ActiveAttempt]:
             Attempt.state == AttemptState.RUNNING,
             Attempt.printer_id.is_not(None),
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
         )
         .order_by(Attempt.started_at, Attempt.id)
     ).all()
@@ -167,7 +173,7 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
             plate_id=attempt.plate_id,
             contents=_contents(session, attempt.id),
             origin=AttemptOrigin(attempt.origin),
-            state=AttemptState(attempt.state),
+            state=results.outcome_of(attempt),
             simulated=attempt.simulated,
             started_at=attempt.started_at,
             ended_after=attempt.ended_after,
@@ -182,7 +188,11 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
 def print_answers(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintAnswers]:
     """What is known about how these prints went. One that was merged since is left out."""
     attempts = session.scalars(
-        select(Attempt).where(Attempt.id.in_(attempt_ids), Attempt.merged_into_id.is_(None))
+        select(Attempt).where(
+            Attempt.id.in_(attempt_ids),
+            Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
+        )
     )
 
     return {
@@ -191,8 +201,9 @@ def print_answers(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID,
             name=attempt.label,
             is_running=attempt.state == AttemptState.RUNNING,
             started_at=filament_use.times_of(attempt).started_at,
-            result_known=attempt.state not in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN),
-            same_print_open=bool(same_print.merge_candidates(session, attempt)),
+            result_known=results.outcome_of(attempt)
+            not in (AttemptState.RUNNING, AttemptState.ENDED_UNKNOWN),
+            same_print_open=bool(same_print.open_questions(session, attempt)),
             usage_confirmed=attempt.usage_confirmed,
             simulated=attempt.simulated,
             status_is_fresh=_has_fresh_status(session, attempt),
@@ -225,6 +236,7 @@ def last_ended_print(session: Session, *, simulated: bool) -> UUID | None:
             Attempt.state != AttemptState.RUNNING,
             Attempt.origin != AttemptOrigin.IMPORTED,
             Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
             Attempt.ended_by.is_not(None),
             Attempt.simulated.is_(simulated),
         )
@@ -413,6 +425,13 @@ def ensure_recorded_printer(session: Session) -> UUID | None:
         .on_conflict_do_update(index_elements=[Printer.key], set_=values)
         .returning(Printer.id)
     ).one()
+
+
+def followed_by(session: Session, *, is_demo: bool) -> Printer | None:
+    """The printer that is on, for a print of this kind. None: it is of the other kind, or off."""
+    kind = _SOURCE_KINDS[alerts.printer_source()]
+
+    return followed_printer(session, kind) if (kind is SourceKind.DEMO) == is_demo else None
 
 
 def followed_printer(session: Session, kind: SourceKind) -> Printer | None:

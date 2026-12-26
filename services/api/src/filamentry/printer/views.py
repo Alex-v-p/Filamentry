@@ -10,10 +10,11 @@ from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.printer import (
-    completion,
-    demo_state,
-    estimates,
+    form_facts,
+    form_lines,
     matching,
+    pieces,
+    results,
     same_print,
     service,
     signals,
@@ -185,7 +186,6 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
     contents = {attempt.id: contents_of(session, attempt.id) for attempt in rows}
     revision_ids: list[UUID] = [row.revision_id for items in contents.values() for row in items]
     revisions = library.revision_refs(session, revision_ids) if revision_ids else {}
-    demo_prints = demo_state.demo_print_ids(session, [attempt.id for attempt in rows])
     views = []
 
     for attempt in rows:
@@ -200,7 +200,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
 
         for row in contents[attempt.id]:
             ref = revisions.get(row.revision_id)
-            good, failed = completion.proposed_copies(attempt.state, row.copies)
+            good, failed = pieces.proposed_copies(attempt.state, row.copies)
             content_views.append(
                 ContentView(
                     revision_id=row.revision_id,
@@ -223,14 +223,18 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 printer_id=attempt.printer_id,
                 origin=attempt.origin,
                 state=attempt.state,
+                end=results.end_of(session, attempt),
+                owner_result=attempt.owner_result,
+                confirmed_at=attempt.confirmed_at,
+                waiting_because=attempt.waiting_because,
                 label=attempt.label,
                 simulated=attempt.simulated,
-                is_demo=attempt.id in demo_prints,
+                is_demo=attempt.simulated,
                 plate_id=attempt.plate_id,
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,
                 ended_after=None if end_seen else attempt.ended_after,
-                ended_by=attempt.ended_by,
+                ended_by=form_facts.end_view(attempt).ended_by,
                 end_seen=end_seen,
                 elapsed_s=attempt.elapsed_s,
                 joined_late=attempt.joined_late,
@@ -254,11 +258,13 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 history_grams=attempt.history_grams,
                 suggested_lines=[
                     SuggestedLineView.model_validate(line)
-                    for line in estimates.suggestion(session, attempt)
+                    for line in form_lines.suggestion(session, attempt)
                 ]
                 if open_usage
                 else [],
                 merge_candidates=same_print.merge_candidates(session, attempt),
+                removed_at=attempt.removed_at,
+                form_is_folded=attempt.form_folded_at is not None,
             )
         )
 

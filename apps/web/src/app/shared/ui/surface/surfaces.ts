@@ -203,6 +203,25 @@ export class Surfaces implements SurfaceOpener {
     this.focusFirst(entry);
   }
 
+  /**
+   * Sizes the full pages again. For the phone tabs, which go away for the on-screen keyboard and
+   * come back without the window changing size.
+   */
+  fitPages(): void {
+    if (!this.entries.length) {
+      return;
+    }
+
+    // Once the tabs are really there, or gone.
+    afterNextRender(
+      () =>
+        this.entries
+          .filter(({ surface }) => surface.form() === 'page')
+          .forEach(({ overlayRef }) => fitFullPage(overlayRef, this.document)),
+      { injector: this.environmentInjector },
+    );
+  }
+
   /** Whether it is on the screen, opened by this service. */
   holds(surface: OpenSurface): boolean {
     return this.entries.some((entry) => entry.surface === surface);

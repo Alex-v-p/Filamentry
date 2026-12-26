@@ -12,7 +12,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { LibraryFacts } from '../data/library-facts';
-import { libraryLinks } from '../data/library-links';
+import { libraryLinks, printOffer } from '../data/library-links';
 import type { ModelSummary } from '../data/library-types';
 import { ModelActions } from '../tiles/model-actions';
 import { ModelPreview } from '../tiles/model-preview';
@@ -53,7 +53,7 @@ export class LargeMatch {
 
   protected readonly link = computed(() => libraryLinks.model(this.model().id));
 
-  protected readonly printLink = computed(() => libraryLinks.printAgain(this.model().id));
+  protected readonly print = computed(() => printOffer(this.model()));
 
   /** `"Apartment, own design"` */
   protected readonly belongs = computed(() => {

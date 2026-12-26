@@ -27,7 +27,14 @@ from filamentry.spools.administration import (
     SpoolDescription,
 )
 from tests.test_activity_sentences_support import check_entry, the_entry
-from tests.test_spools_support import AFTER_PRINT, WEIGHED_AT, add_spool, grams, weigh
+from tests.test_spools_support import (
+    AFTER_PRINT,
+    WEIGHED_AT,
+    add_spool,
+    correct_amount,
+    grams,
+    weigh,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -158,13 +165,6 @@ def test_a_rough_amount_goes_from_unknown_to_about(session: Session) -> None:
             '584 g to 596.5 g left. "Tangled end"',
             "You added 12.5 g to it",
         ),
-        (
-            EntryKind.CORRECTION,
-            566,
-            "Corrected the amount of [White W-01]",
-            '584 g to 566 g. "Tangled end"',
-            "You corrected the amount",
-        ),
     ],
 )
 def test_changes_by_hand(
@@ -187,6 +187,18 @@ def test_changes_by_hand(
     )
 
 
+def test_a_corrected_amount(session: Session, white: UUID) -> None:
+    correct_amount(session, white, 566, note="Tangled end")
+
+    check_entry(
+        the_entry(session, "ledger.adjusted"),
+        reads="Corrected the amount of [White W-01]",
+        under='584 g to 566 g. "Tangled end"',
+        linked={white},
+        own={white: ("You corrected the amount", "")},
+    )
+
+
 def test_a_weighing_can_be_undone_until_the_amount_is_set_again(
     session: Session, white: UUID
 ) -> None:
@@ -198,8 +210,7 @@ def test_a_weighing_can_be_undone_until_the_amount_is_set_again(
     spools.adjust_spool(session, OWNER, white, disposal)
     assert _again(session, weighed).undo.availability is UndoAvailability.POSSIBLE
 
-    correction = NewAdjustment(EntryKind.CORRECTION, grams(18), "Counted again")
-    spools.adjust_spool(session, OWNER, white, correction)
+    correct_amount(session, white, 18, note="Counted again")
     corrected = _again(session, weighed)
 
     assert corrected.result is ActivityResult.CORRECTED

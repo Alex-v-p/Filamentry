@@ -92,9 +92,10 @@ export class SearchAnswer {
   });
 
   /**
-   * How many models match the words, in whichever section they stand. Null while unknown. Another
-   * filter or sort order keeps the number that is shown until its answer is there, so the title
-   * doesn't vanish; other words or another list start from nothing.
+   * How many models match the words, in whichever section they stand. Null while unknown, also
+   * while the list still answers other words. Another filter or sort order keeps the number that is
+   * shown until its answer is there, so the title doesn't vanish; other words or another list
+   * start from nothing.
    */
   readonly total = linkedSignal<
     { listed: string; answered: number | null; isComing: boolean },
@@ -102,7 +103,8 @@ export class SearchAnswer {
   >({
     source: () => ({
       listed: JSON.stringify([this.text(), this.address.place()]),
-      answered: this.answeredTotal(),
+      // The list's number belongs to the words before until it has answered these.
+      answered: this.isSearching() ? null : this.answeredTotal(),
       isComing: this.isSectionAnswerComing(),
     }),
     computation: ({ listed, answered, isComing }, previous) => {

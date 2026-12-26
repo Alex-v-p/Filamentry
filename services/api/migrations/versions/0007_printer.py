@@ -56,6 +56,11 @@ def upgrade() -> None:
             postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
             nullable=False,
         ),
+        sa.Column("last_problem", sa.String(), nullable=True),
+        sa.Column("camera_last_problem", sa.String(), nullable=True),
+        sa.Column("camera_last_contact_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("unreadable_frames", sa.Integer(), nullable=False),
+        sa.Column("picture_wanted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "signals", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False
         ),
@@ -174,6 +179,7 @@ def upgrade() -> None:
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("label", sa.String(), nullable=True),
         sa.Column("simulated", sa.Boolean(), nullable=False),
+        sa.Column("logged_on_recording_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("plate_id", sa.Uuid(), nullable=True),
         sa.Column("planned_run_id", sa.Uuid(), nullable=True),
         sa.Column("photo_file_id", sa.Uuid(), nullable=True),
@@ -182,12 +188,33 @@ def upgrade() -> None:
         sa.Column("ended_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ended_by", sa.DateTime(timezone=True), nullable=True),
         sa.Column("elapsed_s", sa.Integer(), nullable=True),
+        sa.Column("start_is", sa.String(), nullable=True),
+        sa.Column("started_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("joined_late", sa.Boolean(), nullable=False),
         sa.Column("possible_duplicate", sa.Boolean(), nullable=False),
         sa.Column("closed_by_owner", sa.Boolean(), nullable=False),
         sa.Column("reported_to_library", sa.Boolean(), nullable=False),
         sa.Column("merged_into_id", sa.Uuid(), nullable=True),
         sa.Column("contents_known", sa.Boolean(), nullable=False),
+        sa.Column("kept_picture_name", sa.String(), nullable=True),
+        sa.Column("kept_picture_media_type", sa.String(), nullable=True),
+        sa.Column("kept_picture_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("removed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("removed_from_run_id", sa.Uuid(), nullable=True),
+        sa.Column("form_folded_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("owner_result", sa.String(), nullable=True),
+        sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "waiting_result",
+            postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
+            nullable=True,
+        ),
+        sa.Column("waiting_because", sa.String(), nullable=True),
+        sa.Column(
+            "start_estimates",
+            postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
+            nullable=True,
+        ),
         sa.Column("notes", sa.Text(), nullable=True),
         sa.Column("usage_confirmed", sa.Boolean(), nullable=False),
         sa.Column("settlement_complete", sa.Boolean(), nullable=False),
@@ -248,6 +275,7 @@ def upgrade() -> None:
         sa.Column("good", sa.Integer(), nullable=True),
         sa.Column("failed", sa.Integer(), nullable=True),
         sa.Column("fit", sa.String(), nullable=True),
+        sa.Column("fit_before", sa.String(), nullable=True),
         sa.ForeignKeyConstraint(
             ["attempt_id"],
             ["printer_attempts.id"],
@@ -283,8 +311,122 @@ def upgrade() -> None:
         postgresql_where=sa.text("undone_at IS NULL"),
     )
 
+    op.create_table(
+        "printer_attempt_slots",
+        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        sa.Column("channel", sa.Integer(), nullable=False),
+        sa.Column("first_seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["attempt_id"],
+            ["printer_attempts.id"],
+            name=op.f("fk_printer_attempt_slots_attempt_id"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("attempt_id", "channel", name=op.f("pk_printer_attempt_slots")),
+    )
+    op.create_table(
+        "printer_attempt_jobs",
+        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        sa.Column("job_id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["attempt_id"],
+            ["printer_attempts.id"],
+            name=op.f("fk_printer_attempt_jobs_attempt_id"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["job_id"], ["printer_jobs.id"], name=op.f("fk_printer_attempt_jobs_job_id")
+        ),
+        sa.PrimaryKeyConstraint("attempt_id", "job_id", name=op.f("pk_printer_attempt_jobs")),
+    )
+    op.create_table(
+        "printer_print_pairs",
+        sa.Column("first_id", sa.Uuid(), nullable=False),
+        sa.Column("second_id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["first_id"],
+            ["printer_attempts.id"],
+            name=op.f("fk_printer_print_pairs_first_id"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["second_id"],
+            ["printer_attempts.id"],
+            name=op.f("fk_printer_print_pairs_second_id"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("first_id", "second_id", name=op.f("pk_printer_print_pairs")),
+    )
+    op.create_table(
+        "printer_undo_steps",
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("event_id", sa.Uuid(), nullable=True),
+        sa.Column("before", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column(
+            "after", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False
+        ),
+        sa.Column("undone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_printer_undo_steps")),
+    )
+    op.create_index(
+        op.f("ix_printer_undo_steps_event_id"), "printer_undo_steps", ["event_id"], unique=False
+    )
+    op.create_table(
+        "printer_loose_photos",
+        sa.Column("file_id", sa.Uuid(), nullable=False),
+        sa.Column("media_type", sa.String(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_printer_loose_photos")),
+    )
+    op.create_table(
+        "printer_stretches",
+        sa.Column("printer_id", sa.Uuid(), nullable=False),
+        sa.Column("attempt_id", sa.Uuid(), nullable=True),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("began_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "values", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=False
+        ),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["attempt_id"], ["printer_attempts.id"], name=op.f("fk_printer_stretches_attempt_id")
+        ),
+        sa.ForeignKeyConstraint(
+            ["printer_id"], ["printer_printers.id"], name=op.f("fk_printer_stretches_printer_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_printer_stretches")),
+        sa.UniqueConstraint(
+            "printer_id",
+            "kind",
+            "began_at",
+            name=op.f("uq_printer_stretches_printer_id_kind_began_at"),
+        ),
+    )
+    op.create_index(
+        "ix_printer_stretches_attempt_id_began_at",
+        "printer_stretches",
+        ["attempt_id", "began_at"],
+        unique=False,
+    )
+
 
 def downgrade() -> None:
+    op.drop_index("ix_printer_stretches_attempt_id_began_at", table_name="printer_stretches")
+    op.drop_table("printer_stretches")
+    op.drop_table("printer_loose_photos")
+    op.drop_index(op.f("ix_printer_undo_steps_event_id"), table_name="printer_undo_steps")
+    op.drop_table("printer_undo_steps")
+    op.drop_table("printer_print_pairs")
+    op.drop_table("printer_attempt_jobs")
+    op.drop_table("printer_attempt_slots")
     op.drop_index(
         "uq_printer_matches_active",
         table_name="printer_matches",

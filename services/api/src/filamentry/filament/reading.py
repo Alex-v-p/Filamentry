@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 from datetime import datetime
+from functools import cached_property
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -12,8 +13,8 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots, SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.administration import SpoolDetails, SpoolFilter
-from filamentry.spools.contracts import SlotStates
-from filamentry.spools.free_filament_types import AmountCertainty, FreeFilament
+from filamentry.spools.contracts import SlotStates, SpoolStock
+from filamentry.spools.free_filament_types import AmountCertainty, FreeFilament, HoldPhase
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine, NotCountedReason
 
 # More spools than one person has. The page gets them in one answer, so it never adds up grams.
@@ -33,6 +34,15 @@ _LINES_TO_LOOK_AT = 50
 def demo_age_clock(session: Session, slots: ReportedSlots) -> datetime | None:
     """By which clock a sample weighing has an age: that of the recording, while it is followed."""
     return printer.demo_moment(session) if slots.source.kind is SourceKind.DEMO else None
+
+
+def place_in_history(session: Session, stock: SpoolStock) -> datetime | None:
+    """Where something that the owner does now stands in the history of this spool.
+
+    A sample spool goes by the clock of the recording, to be in order with the demo prints. The time
+    that is shown stays the real one. None: the real time decides the place too.
+    """
+    return printer.demo_moment(session) if stock.simulated else None
 
 
 def spool_refs(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolRefOut]:
@@ -85,6 +95,29 @@ class FilamentNow:
             raise NotFoundError("This spool does not exist.", code="spool_not_found")
 
         return SpoolRefOut.of(details.stock)
+
+    def is_before_running_print(self, spool_id: UUID) -> bool:
+        """A running print uses the spool, and it was last weighed before that print started."""
+        measured_at = self.details[spool_id].stock.measured_at
+
+        return measured_at is not None and any(
+            started_at is not None and measured_at < started_at
+            for hold in self.free[spool_id].holds
+            if hold.phase is HoldPhase.RUNNING and hold.is_certain and hold.print_id is not None
+            for started_at in [self._started.get(hold.print_id)]
+        )
+
+    @cached_property
+    def _started(self) -> dict[UUID, datetime | None]:
+        running = {
+            hold.print_id
+            for free in self.free.values()
+            for hold in free.holds
+            if hold.phase is HoldPhase.RUNNING and hold.print_id is not None
+        }
+        answers = printer.print_answers(self._session, running)
+
+        return {print_id: one.started_at for print_id, one in answers.items()}
 
     def place_of(self, spool_id: UUID) -> SlotRefOut | None:
         """Only of the printer that is followed: a spool in another one is not in a slot here."""

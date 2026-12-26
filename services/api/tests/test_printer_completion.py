@@ -8,11 +8,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 from filamentry.imports.contracts import MatchCandidate
-from filamentry.library import service as library
-from filamentry.library.contracts import FitResult, RevisionRef
 from filamentry.printer.contracts import PrinterStatus
 from tests.test_printer_support import (
     Bench,
@@ -221,47 +218,9 @@ def test_an_unknown_line_leaves_the_print_partly_settled(
 
     assert saved["usage_confirmed"] and not saved["settlement_complete"]
     assert saved["usage_lines"][1]["grams"] is None
-    waiting = client.get(f"{ATTEMPTS}/to-confirm").json()["items"]
-    assert [item["id"] for item in waiting] == [attempt["id"]]
+    waiting = client.get(f"{ATTEMPTS}/to-confirm").json()["needs_number"]
+    assert [item["attempt"]["id"] for item in waiting] == [attempt["id"]]
     assert others.facts[UUID(attempt["id"])][0].grams is None
-
-
-def test_accepting_estimates_takes_only_complete_finished_prints(
-    client: TestClient, others: Others
-) -> None:
-    printer_free = others.add_plate((uuid4(), 1), grams=("12.7",))
-    finished = _log(client, plate_id=str(printer_free))
-    failed = _log(client, plate_id=str(printer_free), status="failed")
-    assert failed["suggested_lines"][0]["suggested_g"] is None
-    assert finished["suggested_lines"][0]["suggested_g"] == "12.7"
-
-    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key()).json()
-
-    # Without a printer nobody knows which spool was in the slot.
-    assert result["accepted"] == []
-    assert {item["reason"] for item in result["skipped"]} == {
-        "estimate_incomplete",
-        "needs_your_input",
-    }
-
-
-def test_accepting_estimates_uses_the_spool_that_was_loaded(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.candidates = [_candidate(plate, exact=True)]
-    others.slots = {1: uuid4()}
-    bench.see(look(0))
-    bench.see(look(60, PrinterStatus.FINISHED, progress=100))
-
-    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key("accept-all")).json()
-    client.post(f"{ATTEMPTS}/accept-estimates", headers=_key("accept-all"))
-
-    assert len(result["accepted"]) == 1
-    (settlement,) = others.settlements
-    assert [(line.spool_id, line.grams) for line in settlement.lines] == [
-        (others.slots[1], Decimal("41.71"))
-    ]
 
 
 def test_a_running_print_is_settled_only_with_an_outcome(
@@ -288,39 +247,9 @@ def test_imported_history_never_touches_a_spool(client: TestClient, others: Othe
     attempt = _log(client, name="Rail", status="failed", imported=True, history_grams="23.1")
 
     assert _confirm(client, attempt, lines=[_line(uuid4(), "23.1")]).status_code == 422
-    assert client.get(f"{ATTEMPTS}/to-confirm").json()["total"] == 0
+    waiting = client.get(f"{ATTEMPTS}/to-confirm").json()
+    assert waiting["with_estimate"] == waiting["needs_number"] == []
     assert others.settlements == []
-
-
-def test_merging_keeps_one_print_and_it_is_not_observed_again(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    bench.see(look(0))
-    printer = client.get("/api/v1/printer/printers").json()["items"][0]
-    observed = client.get(ATTEMPTS).json()["items"][0]
-    # Logged with the printer's clock, which the test keeps in the past.
-    manual = _log(
-        client,
-        name="Bracket",
-        printer_id=printer["id"],
-        started_at=look(0).observed_at.isoformat(),
-        ended_at=look(600).observed_at.isoformat(),
-    )
-    # The overlap is proposed; nothing is merged by itself.
-    listed = client.get(ATTEMPTS).json()
-    assert listed["total"] == 2 and manual["merge_candidates"] == [observed["id"]]
-
-    settled = _confirm(client, manual, lines=[_line(uuid4(), "10")]).json()
-
-    merged = client.post(
-        f"{ATTEMPTS}/{settled['id']}/merge",
-        json={"version": settled["version"], "other_attempt_id": observed["id"]},
-    )
-    bench.see(look(700))
-
-    assert merged.status_code == 200, merged.text
-    assert client.get(ATTEMPTS).json()["total"] == 1
-    assert merged.json()["usage_confirmed"]
 
 
 def test_a_photo_is_kept_and_must_be_a_picture(client: TestClient, others: Others) -> None:
@@ -337,47 +266,6 @@ def test_a_photo_is_kept_and_must_be_a_picture(client: TestClient, others: Other
     assert saved.json()["has_photo"]
     photo = client.get(f"{ATTEMPTS}/{attempt['id']}/photo")
     assert photo.headers["content-type"] == "image/png"
-
-
-def test_accepting_estimates_keeps_what_was_already_counted(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.candidates = [_candidate(plate, exact=True)]
-    others.slots = {1: uuid4()}
-    bench.see(look(0))
-    bench.see(look(60, PrinterStatus.FINISHED, progress=100))
-    attempt = client.get(ATTEMPTS).json()["items"][0]
-    _confirm(client, attempt, contents=_counts(attempt, 1, 1))
-
-    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key()).json()
-
-    assert result["accepted"] == [attempt["id"]]
-    saved = client.get(f"{ATTEMPTS}/{attempt['id']}").json()["contents"][0]
-    assert (saved["good"], saved["failed"]) == (1, 1)
-
-
-@pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        ({"estimate_stale": True}, "estimate_outdated"),
-        ({"estimate_provenance": None}, "estimate_incomplete"),
-    ],
-)
-def test_a_doubtful_estimate_is_not_accepted_for_the_owner(
-    client: TestClient, bench: Bench, others: Others, change: dict[str, Any], reason: str
-) -> None:
-    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    others.plates[plate] = replace(others.plates[plate], **change)
-    others.candidates = [_candidate(plate, exact=True)]
-    others.slots = {1: uuid4()}
-    bench.see(look(0))
-    bench.see(look(60, PrinterStatus.FINISHED, progress=100))
-
-    result = client.post(f"{ATTEMPTS}/accept-estimates", headers=_key()).json()
-
-    assert [item["reason"] for item in result["skipped"]] == [reason]
-    assert others.settlements == []
 
 
 def test_undoing_the_match_of_a_logged_print_releases_its_planned_run(
@@ -447,128 +335,6 @@ def _merge(client: TestClient, survivor_id: str, other_id: str) -> dict[str, Any
     merged: dict[str, Any] = response.json()
 
     return merged
-
-
-def test_the_planned_run_of_a_merged_print_can_still_be_released(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate = others.add_plate((uuid4(), 1), grams=("15",))
-    run = uuid4()
-    bench.see(look(0))
-    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
-    observed = client.get(ATTEMPTS).json()["items"][0]
-    manual = _log_beside_the_observed_print(client, plate_id=str(plate), planned_run_id=str(run))
-    merged = _merge(client, manual["id"], observed["id"])
-    others.unlinked.clear()
-
-    client.post(f"{ATTEMPTS}/{merged['id']}/match/undo", json={"version": merged["version"]})
-
-    assert others.unlinked == [(UUID(merged["id"]), run)]
-
-
-def test_merging_loses_nothing_the_owner_recorded(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate = others.add_plate((uuid4(), 2), grams=("41.71",))
-    # Seen from the very start, so the printer's own record has a duration.
-    bench.see(look(0, progress=0))
-    bench.see(look(598, progress=99))
-    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
-    observed = client.get(ATTEMPTS).json()["items"][0]
-    manual = _log_beside_the_observed_print(client, plate_id=str(plate))
-    counted = _confirm(client, manual, contents=_counts(manual, 2, 0), elapsed_s=580).json()
-    client.put(
-        f"/api/v1/printer/uploads/attempts/{manual['id']}/photo",
-        data={"version": str(counted["version"])},
-        files={"photo": ("a.png", BytesIO(b"\x89PNG\r\n\x1a\nsynthetic"))},
-    )
-    assert observed["elapsed_s"] == 600
-
-    merged = _merge(client, manual["id"], observed["id"])
-
-    assert merged["id"] == observed["id"]
-    assert merged["contents"][0]["good"] == 2
-    assert merged["has_photo"] and merged["elapsed_s"] == 580
-    assert others.facts[UUID(manual["id"])] == []
-    (fact,) = others.facts[UUID(merged["id"])]
-    assert (fact.copies_good, fact.duration_s) == (2, 580)
-
-
-def _count_by_hand(
-    client: TestClient, attempt: dict[str, Any], revision: UUID, **body: Any
-) -> dict[str, Any]:
-    """Two good copies and a fit verdict on an attempt that has no plate."""
-    edited = client.put(
-        f"{ATTEMPTS}/{attempt['id']}/contents",
-        json={
-            "version": attempt["version"],
-            "contents": [{"revision_id": str(revision), "copies": 2}],
-        },
-    )
-    assert edited.status_code == 200, edited.text
-
-    counts = [{"revision_id": str(revision), "good": 2, "failed": 0, "fit": "fit_confirmed"}]
-    counted = _confirm(client, edited.json(), contents=counts, **body)
-    assert counted.status_code == 200, counted.text
-
-    saved: dict[str, Any] = counted.json()
-
-    return saved
-
-
-def _assert_counts_survived(merged: dict[str, Any], plate: UUID, others: Others) -> None:
-    (content,) = merged["contents"]
-
-    assert merged["plate_id"] == str(plate)
-    assert (content["copies"], content["good"], content["failed"]) == (2, 2, 0)
-    assert content["fit"] == "fit_confirmed"
-
-    (fact,) = others.facts[UUID(merged["id"])]
-    assert (fact.copies, fact.copies_good) == (2, 2)
-
-
-def _named_revisions(session: Session, ids: list[UUID]) -> dict[UUID, RevisionRef]:
-    return {
-        revision: RevisionRef(uuid4(), "Hood", uuid4(), None, revision, "a", FitResult.UNTESTED)
-        for revision in ids
-    }
-
-
-def test_merging_keeps_the_counts_of_an_observed_print_without_a_plate(
-    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(library, "revision_refs", _named_revisions)
-    revision = uuid4()
-    plate = others.add_plate((revision, 4), grams=("41.71",))
-    bench.see(look(0))
-    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
-    observed = client.get(ATTEMPTS).json()["items"][0]
-    _count_by_hand(client, observed, revision)
-    manual = _log_beside_the_observed_print(client, plate_id=str(plate))
-
-    merged = _merge(client, observed["id"], manual["id"])
-
-    assert merged["id"] == observed["id"]
-    _assert_counts_survived(merged, plate, others)
-
-
-def test_merging_keeps_the_counts_of_a_settled_print_logged_by_name(
-    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(library, "revision_refs", _named_revisions)
-    revision = uuid4()
-    plate = others.add_plate((revision, 4), grams=("41.71",))
-    others.candidates = [_candidate(plate, exact=True)]
-    bench.see(look(0))
-    bench.see(look(600, PrinterStatus.FINISHED, progress=100))
-    observed = client.get(ATTEMPTS).json()["items"][0]
-    manual = _log_beside_the_observed_print(client)
-    _count_by_hand(client, manual, revision, lines=[_line(uuid4(), "10")])
-
-    merged = _merge(client, manual["id"], observed["id"])
-
-    assert merged["id"] == manual["id"] and merged["usage_confirmed"]
-    _assert_counts_survived(merged, plate, others)
 
 
 def test_a_rough_logged_time_does_not_replace_what_the_printer_showed(

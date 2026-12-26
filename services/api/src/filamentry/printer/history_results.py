@@ -94,7 +94,7 @@ def outcome_line(answers: Answers) -> list[Wording]:
     outcome = answers.outcome
 
     if len(answers.parts) > 1:
-        return [f"{outcome}.", *(t"{_called(part)}: {_fit(part.fit)}." for part in given)]
+        return [f"{outcome}.", *(t"{_called(part)}: {fit_word(part.fit)}." for part in given)]
 
     # A failed print that is also said to have failed has nothing to add.
     if not given or given[0].fit is FitResult.FAILED:
@@ -102,7 +102,7 @@ def outcome_line(answers: Answers) -> list[Wording]:
 
     printed = "Printed" if outcome == "Good" else outcome
 
-    return [f"{printed}, {_fit(given[0].fit).lower()}."]
+    return [f"{printed}, {fit_word(given[0].fit).lower()}."]
 
 
 def changed_lines(before: Answers, after: Answers) -> list[Wording]:
@@ -166,7 +166,7 @@ def _part_lines(old: PartAnswer, new: PartAnswer, *, is_only: bool) -> list[Word
         texts.append(f"failed pieces {_count(old.failed)} to {_count(new.failed)}.")
 
     if old.fit is not new.fit:
-        texts.append(f"{_fit(old.fit)} to {_fit(new.fit)}.")
+        texts.append(f"{fit_word(old.fit)} to {fit_word(new.fit)}.")
 
     if is_only:
         return [text[:1].upper() + text[1:] for text in texts]
@@ -178,7 +178,7 @@ def _called(part: PartAnswer) -> LinkedItem | str:
     return part.part or "A part"
 
 
-def _fit(verdict: FitResult) -> str:
+def fit_word(verdict: FitResult) -> str:
     return _FIT_WORDS[verdict]
 
 

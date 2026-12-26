@@ -6,15 +6,19 @@ put there.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, EstimateState, PlateRequirement
+from filamentry.printer import used_slots
 from filamentry.printer.contents import known_plate, used_channels
-from filamentry.printer.contracts import Capability, CapabilitySupport
+from filamentry.printer.contracts import AttemptState, Capability, CapabilitySupport
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.results import is_by_hand
+from filamentry.printer.saved_form import as_usage, waiting_form
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotKind, SpoolStock
 from filamentry.spools.print_contracts import PrintUse
@@ -39,18 +43,95 @@ _NO_PLATE = _Plate((), has_current_estimate=False, waste_missing=False)
 
 
 def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintUse, ...]:
-    """One per slot that it surely prints from, else one per filament of its plate."""
+    """One per slot that it surely prints from, else one per filament of its plate.
+
+    The spools that the owner named in its form come with them. For a print logged by hand they are
+    all there is: no printer said anything about it.
+    """
     printer = session.get(Printer, attempt.printer_id) if attempt.printer_id else None
     plate = _plate_of(session, attempt)
-    slots = _slots_used(printer, job)
+    named = _uses_named(session, attempt, printer, plate)
+
+    if named and is_by_hand(attempt):
+        return named
+
+    slots = _slots_used(printer, job) or _noted_slots(session, attempt, printer, plate)
 
     if printer is None or not slots:
         # The plate never says from which slot: the owner can put filament 1 of the slicer in 3.
-        return tuple(_use(None, need, plate, has_estimate=True) for need in plate.needed)
+        reported = tuple(_use(None, need, plate, has_estimate=True) for need in plate.needed)
+    else:
+        in_slot = _filaments_loaded(session, attempt, printer, slots)
+        reported = _uses_of_slots(slots, plate, in_slot)
 
-    in_slot = _filaments_loaded(session, attempt, printer, slots)
+    told = {(use.slot_kind, use.channel) for use in reported}
+    added = tuple(use for use in named if (use.slot_kind, use.channel) not in told)
 
-    return _uses_of_slots(slots, plate, in_slot)
+    return (*reported, *added)
+
+
+def _uses_named(
+    session: Session, attempt: Attempt, printer: Printer | None, plate: _Plate
+) -> tuple[PrintUse, ...]:
+    """What the lines of its form say: a kept form, or the confirmed usage of a logged print.
+
+    A spool that was in a slot at the start stands there under that slot, so that a swap during the
+    print, also one that is entered later, brings its other spool.
+    """
+    kept = waiting_form(attempt)
+    lines = kept.lines or () if kept else ()
+
+    if not kept and is_by_hand(attempt):
+        lines = as_usage(attempt.usage_lines)
+
+    named = [line.spool_id for line in lines if line.spool_id is not None]
+    stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
+    slots = _slots_at_start(session, attempt, printer)
+    uses: dict[object, PrintUse] = {}
+
+    for line in lines:
+        if line.spool_id is None:
+            # 0 g on an unknown spool says that there was no other spool.
+            if line.grams != 0:
+                uses.setdefault(None, _of_unknown_spool(plate))
+
+            continue
+
+        if line.spool_id not in stock:
+            continue
+
+        needs = _needs_on([stock[line.spool_id]], plate.needed)
+        slot = slots.get(line.spool_id)
+        use = (
+            _use(slot, needs[0], plate, has_estimate=True)
+            if len(needs) == 1
+            else _use_of_one_of(slot, needs)
+        )
+
+        if slot is None:
+            use = replace(use, chosen_spool_id=line.spool_id)
+
+        uses.setdefault(slot or line.spool_id, use)
+
+    return tuple(uses.values())
+
+
+def _of_unknown_spool(plate: _Plate) -> PrintUse:
+    """It is one of the filaments of the plate; without a plate it can be anything."""
+    return _use_of_one_of(None, plate.needed)
+
+
+def _slots_at_start(
+    session: Session, attempt: Attempt, printer: Printer | None
+) -> dict[UUID, _Slot]:
+    if printer is None or attempt.started_at is None:
+        return {}
+
+    return {
+        one.spool_id: _Slot(one.slot_kind, one.channel)
+        for one in spools.slots_at(session, printer.id, attempt.started_at)
+        if one.spool_id is not None and one.slot_kind is not SlotKind.UNKNOWN
+    }
 
 
 def _plate_of(session: Session, attempt: Attempt) -> _Plate:
@@ -86,6 +167,22 @@ def _slots_used(printer: Printer | None, job: Job | None) -> list[_Slot]:
         return [_Slot(SlotKind.FEEDER, channel) for channel in sorted(set(job.channels))]
 
     return [] if has_slots(printer) else [_Slot(SlotKind.EXTERNAL)]
+
+
+def _noted_slots(
+    session: Session, attempt: Attempt, printer: Printer | None, plate: _Plate
+) -> list[_Slot]:
+    """The slots that were seen in use one by one. Only when they are surely all of them: the print
+    ended, and there are as many as its plate has filaments."""
+    if printer is None or not plate.needed or attempt.state == AttemptState.RUNNING:
+        return []
+
+    channels = used_slots.noted(session, attempt.id)
+
+    if len(channels) != len(plate.needed):
+        return []
+
+    return [_Slot(SlotKind.FEEDER, channel) for channel in channels]
 
 
 def _filaments_loaded(
@@ -166,7 +263,7 @@ def _use(
     )
 
 
-def _use_of_one_of(slot: _Slot, needs: Sequence[ChannelRequirement]) -> PrintUse:
+def _use_of_one_of(slot: _Slot | None, needs: Sequence[ChannelRequirement]) -> PrintUse:
     """Only what all of these have in common is known. None of it leaves a spool out wrongly."""
     materials = {need.material for need in needs}
     colours = {imports.colour_name(need.colour_name, need.colour_hex) for need in needs}
@@ -174,8 +271,8 @@ def _use_of_one_of(slot: _Slot, needs: Sequence[ChannelRequirement]) -> PrintUse
     return PrintUse(
         material=materials.pop() if len(materials) == 1 else None,
         colour_name=colours.pop() if len(colours) == 1 else None,
-        slot_kind=slot.kind,
-        channel=slot.channel,
+        slot_kind=None if slot is None else slot.kind,
+        channel=None if slot is None else slot.channel,
     )
 
 

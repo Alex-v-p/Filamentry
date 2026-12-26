@@ -1,7 +1,6 @@
 """One event per act, and what stays unknown about a plate and its filaments (N3, N6, N9)."""
 
 from dataclasses import replace
-from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -12,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
 from filamentry.library.standings import load_standings
-from filamentry.printer.contracts import PrinterStatus
 from tests.test_printer_fixes_support import (
     ATTEMPTS,
     actions_of,
@@ -22,8 +20,9 @@ from tests.test_printer_fixes_support import (
     line,
     log_print,
     plates,
+    shown,
 )
-from tests.test_printer_support import Bench, Others, bench, look, others, printer_settings
+from tests.test_printer_support import Others, bench, others, printer_settings
 
 pytestmark = pytest.mark.postgres
 __all__ = ["bench", "black_b", "others", "plates", "printer_settings"]
@@ -103,7 +102,7 @@ def test_an_empty_form_for_a_print_outside_the_library_changes_nothing(
     ).json()
     history = actions_of(session_factory, attempt)
 
-    assert _set_contents(client, outside, {}) == outside
+    assert shown(_set_contents(client, outside, {})) == shown(outside)
     assert actions_of(session_factory, attempt) == history
 
 
@@ -169,48 +168,3 @@ def test_unlinked_objects_make_the_counts_of_every_model_on_the_plate_unknown(
     assert [len(context.prints_with_unknown_contents) for context in contexts] == [1, 1]
     good = [standings[item][0].revisions[0].copies.good for item in (own_model, guest_model)]
     assert good == [None, None]
-
-
-def test_a_listed_but_unused_filament_stops_neither_the_estimate_nor_the_material(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate_id = others.add_plate((uuid4(), 1), grams=("41.71", "0"))
-    # Nobody knows what is in the slot that the plate doesn't use.
-    others.slots = {1: uuid4()}
-    bench.see(look(0))
-    bench.see(look(4, PrinterStatus.FINISHED))
-    attempt = client.get(ATTEMPTS).json()["items"][0]
-    client.put(
-        f"{ATTEMPTS}/{attempt['id']}/match",
-        json={"version": attempt["version"], "plate_id": str(plate_id)},
-    )
-
-    result = client.post(
-        f"{ATTEMPTS}/accept-estimates", headers={"Idempotency-Key": str(uuid4())}
-    ).json()
-
-    assert result == {"accepted": [attempt["id"]], "skipped": []}
-    [settlement] = others.settlements
-    assert [item.grams for item in settlement.lines] == [Decimal("41.71")]
-    [fact] = others.facts[UUID(attempt["id"])]
-    assert fact.material == "PLA"
-
-
-def test_a_filament_with_unknown_grams_still_asks_the_owner(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    plate_id = others.add_plate((uuid4(), 1), grams=("41.71", None))
-    others.slots = {1: uuid4(), 2: uuid4()}
-    bench.see(look(0))
-    bench.see(look(4, PrinterStatus.FINISHED))
-    attempt = client.get(ATTEMPTS).json()["items"][0]
-    client.put(
-        f"{ATTEMPTS}/{attempt['id']}/match",
-        json={"version": attempt["version"], "plate_id": str(plate_id)},
-    )
-
-    result = client.post(
-        f"{ATTEMPTS}/accept-estimates", headers={"Idempotency-Key": str(uuid4())}
-    ).json()
-
-    assert [item["reason"] for item in result["skipped"]] == ["estimate_incomplete"]

@@ -1,7 +1,7 @@
 """The books of spools: the rows that say what is on them, and the answer of the one rule."""
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -172,6 +172,7 @@ def to_anchor(reading: WeighIn | None) -> Anchor | None:
         placed_at=reading.place_at,
         read_at=reading.measured_at,
         kind=AnchorKind.ROUGH if reading.is_rough else AnchorKind.WEIGHED,
+        saved_at=reading.created_at,
     )
 
 
@@ -206,7 +207,8 @@ def _after_anchor(
 ) -> ColumnElement[bool]:
     """Whether something may have changed the spool after its anchor; the rule decides exactly.
 
-    Leaves out most of a long history, which the anchor surely contains.
+    Leaves out most of a long history, which the anchor surely contains. At the same moment both
+    are possible.
     """
     placed_at = (
         select(func.max(WeighIn.place_at))
@@ -214,7 +216,7 @@ def _after_anchor(
         .scalar_subquery()
     )
 
-    return or_(placed_at.is_(None), moment > placed_at)
+    return or_(placed_at.is_(None), moment >= placed_at)
 
 
 def _changes(
@@ -223,7 +225,8 @@ def _changes(
     """Filament thrown away or added. An undo of it counts from the same moment."""
     changes: dict[UUID, list[Change]] = defaultdict(list)
 
-    for entry in session.scalars(
+    # An undo has the moment of what it takes back, so both are among these or neither is.
+    entries = session.scalars(
         select(LedgerEntry)
         .where(
             LedgerEntry.spool_id.in_(spool_ids),
@@ -231,8 +234,29 @@ def _changes(
             _after_anchor(LedgerEntry.spool_id, LedgerEntry.occurred_at, without),
         )
         .order_by(LedgerEntry.occurred_at, LedgerEntry.id)
-    ):
-        changes[entry.spool_id].append(Change(entry.grams, entry.occurred_at))
+    ).all()
+
+    for entry, change in changes_by_hand(entries):
+        changes[entry.spool_id].append(change)
+
+    return changes
+
+
+def changes_by_hand(entries: Sequence[LedgerEntry]) -> list[tuple[LedgerEntry, Change]]:
+    """``entries``: what was thrown away or added, with every undo of it.
+
+    An undo takes the place of what it takes back, also between two weigh-ins at that moment.
+    """
+    by_id = {entry.id: entry for entry in entries}
+    changes = []
+
+    for entry in entries:
+        first = entry
+
+        while first.reverses_id is not None:
+            first = by_id[first.reverses_id]
+
+        changes.append((entry, Change(entry.grams, entry.occurred_at, saved_at=first.created_at)))
 
     return changes
 

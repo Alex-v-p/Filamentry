@@ -80,6 +80,11 @@ def confirm(client: TestClient, attempt: dict[str, Any], **body: Any) -> Any:
     )
 
 
+def shown(answer: dict[str, Any]) -> dict[str, Any]:
+    """The print in an answer, without what only the answer to a change has."""
+    return {name: value for name, value in answer.items() if name != "undo_id"}
+
+
 def line(spool_id: UUID | None, grams: str | None, **more: Any) -> dict[str, Any]:
     return {"spool_id": spool_id and str(spool_id), "channel": 1, "grams": grams, **more}
 

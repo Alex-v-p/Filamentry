@@ -40,6 +40,20 @@ _CHANGES = {
     ("POST", "/attempts/{attempt_id}/confirm"),
     ("POST", "/attempts/{attempt_id}/merge"),
     ("PUT", "/uploads/attempts/{attempt_id}/photo"),
+    # The result form: what the owner says about a print that ended.
+    ("POST", "/attempts/draft-form"),
+    ("POST", "/attempts/preview"),
+    ("POST", "/attempts/{attempt_id}/confirm/preview"),
+    ("PUT", "/attempts/{attempt_id}/folded"),
+    ("POST", "/uploads/print-photos"),
+    ("DELETE", "/uploads/print-photos/{photo_id}"),
+    # One print or two, hiding a logged print, and taking such a change back.
+    ("POST", "/attempts/{attempt_id}/not-the-same"),
+    ("POST", "/attempts/{attempt_id}/remove"),
+    ("POST", "/attempts/{attempt_id}/put-back"),
+    ("POST", "/undo"),
+    # Moves the time of the app's own next look; nothing is sent.
+    ("POST", "/printers/{printer_id}/look-now"),
 }
 
 # The Filament pages write down what the owner says about spools and slots. Which spool is in a

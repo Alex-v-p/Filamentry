@@ -236,16 +236,18 @@ def filament_named(
     materials: Sequence[tuple[str | None, str | None]],
     colours: Sequence[tuple[str | None, str | None]],
 ) -> Words:
-    """No row in D9: the owner named a material or colour that the file doesn't.
+    """The owner named a material or colour that the file doesn't.
 
     The same name before and after: only the shade of that colour changed.
     """
     what = " and ".join(
         name for name, changes in (("material", materials), ("colour", colours)) if changes
     )
+    # Colours are written without a capital, materials as they are named.
+    named_colours = [(old.lower() if old else old, new and new.lower()) for old, new in colours]
     changes = [
-        f"the shade of {new}" if old == new else f"{old or 'unknown'} to {new}"
-        for old, new in [*materials, *colours]
+        f"{new}, another shade" if old == new else f"{old or 'unknown'} to {new}"
+        for old, new in [*materials, *named_colours]
     ]
     detail = f"{sentence_case(', '.join(changes))}."
 
@@ -384,8 +386,26 @@ def folder_reached_again(folder: str) -> Words:
     return Words(sentence=t"Reached the folder {NamePart(folder)} again")
 
 
-def folder_confirmed(folder: str) -> Words:
+_COPIES_STAY = "Files that were copied stay."
+
+
+def folder_confirmed(folder: str, subfolder: str | None = None) -> Words:
+    """``subfolder``: a share inside the watched folder, by its place in it."""
+    name = NamePart(folder)
+    what = t"{NamePart(subfolder)} in {name}" if subfolder else t"{name}"
+
+    return Words(sentence=t"Confirmed the folder {what} on another disk", detail=_COPIES_STAY)
+
+
+def subfolder_gone(folder: str, subfolder: str) -> Words:
     return Words(
-        sentence=t"Confirmed the folder {NamePart(folder)} on another disk",
-        detail="Files that were copied stay.",
+        sentence=t"Confirmed that the folder {NamePart(subfolder)} in {NamePart(folder)} is gone",
+        detail=_COPIES_STAY,
+    )
+
+
+def subfolder_emptied(folder: str, subfolder: str) -> Words:
+    return Words(
+        sentence=t"Confirmed that the folder {NamePart(subfolder)} in {NamePart(folder)} is empty",
+        detail=_COPIES_STAY,
     )

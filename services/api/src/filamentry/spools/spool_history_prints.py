@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.spools.books import SpoolBook
+from filamentry.spools.free_filament_types import Change, PrintOnSpool
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine
 from filamentry.spools.models import (
     AttemptUsage,
@@ -22,7 +23,8 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.print_contracts import VoidReason
-from filamentry.spools.print_facts import CONFIRMED_AMOUNTS
+from filamentry.spools.print_facts import CONFIRMED_AMOUNTS, earliest, used_stretches
+from filamentry.spools.print_rows import merged_records
 
 _ZERO = Decimal(0)
 
@@ -36,10 +38,24 @@ class HistoryEvent:
     # At the same moment a change stands before a weighing, which contains it.
     order: tuple[int, datetime, UUID]
     reading: WeighIn | None = None
-    entries: Sequence[LedgerEntry] = ()
-    attempt: AttemptUsage | None = None
-    # A print of which some grams are unknown: what is left is "at most" from then on.
-    leaves_unknown: bool = False
+    # Thrown away or added, or an undo of that.
+    change: Change | None = None
+    print: PrintEvent | None = None
+    # A weighing that isn't counted, because the owner wasn't sure if this print had started.
+    unsure_about: UUID | None = None
+
+
+@dataclass(frozen=True)
+class PrintEvent:
+    """A confirmation of a print, or a change of it.
+
+    ``entries`` are what it wrote on this spool. ``after`` is the print with all that is confirmed
+    on this spool from then on, without use when that is nothing any more.
+    """
+
+    attempt: AttemptUsage
+    entries: Sequence[tuple[LedgerEntry, SettlementLine]]
+    after: PrintOnSpool
 
 
 def open_prints(book: SpoolBook) -> list[HistoryLine]:
@@ -154,8 +170,12 @@ def _settlement_event(
     if not new and not old:
         return None
 
-    entries = [entry for line in old for entry in rows.entries[line.id] if entry.reverses_id]
-    entries += [entry for line in new for entry in rows.entries[line.id] if not entry.reverses_id]
+    entries = [
+        (entry, line) for line in old for entry in rows.entries[line.id] if entry.reverses_id
+    ]
+    entries += [
+        (entry, line) for line in new for entry in rows.entries[line.id] if not entry.reverses_id
+    ]
     kind = _kind_of(rows, settlement, old, new, replaced, added, spool_id)
     counting = [
         line
@@ -171,11 +191,7 @@ def _settlement_event(
     return HistoryEvent(
         at=at,
         order=(0, settlement.created_at, settlement.id),
-        entries=entries,
-        attempt=rows.attempt,
-        leaves_unknown=any(
-            line.grams is None and line.after_weigh_in_g is None for line in counting
-        ),
+        print=PrintEvent(rows.attempt, entries, _confirmed_on_spool(rows, counting)),
         line=HistoryLine(
             id=settlement.id,
             kind=kind,
@@ -193,6 +209,29 @@ def _settlement_event(
             if kind is HistoryKind.PRINT_MOVED
             else None,
         ),
+    )
+
+
+def _confirmed_on_spool(rows: _PrintRows, lines: Sequence[SettlementLine]) -> PrintOnSpool:
+    attempt = rows.attempt
+    used = tuple(
+        stretch
+        for line in lines
+        for stretch in used_stretches(
+            line,
+            [entry for entry in rows.entries[line.id] if not entry.reverses_id],
+            attempt.effective_at,
+        )
+    )
+
+    return PrintOnSpool(
+        print_id=attempt.attempt_id,
+        label=attempt.label,
+        merged_ids=merged_records(attempt),
+        began_at=earliest(line.began_at for line in lines) if lines else attempt.started_at,
+        seen_running_until=attempt.ended_after,
+        ended_by=attempt.effective_at,
+        used=used or None,
     )
 
 

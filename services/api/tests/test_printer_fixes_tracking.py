@@ -1,7 +1,5 @@
 """Prints that look like the one before them (review C6, C7) and the end of the recording (C8)."""
 
-from uuid import uuid4
-
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -25,46 +23,6 @@ pytestmark = pytest.mark.postgres
 __all__ = ["bench", "others", "printer_settings", "replay_requests"]
 
 ATTEMPTS = "/api/v1/printer/attempts"
-
-
-def _end_by_owner(client: TestClient) -> None:
-    [running] = client.get(ATTEMPTS).json()["items"]
-    client.post(
-        f"{ATTEMPTS}/{running['id']}/confirm",
-        json={"version": running["version"], "outcome": "succeeded"},
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-
-
-@pytest.mark.parametrize("between", [PrinterStatus.IDLE, PrinterStatus.FINISHED])
-def test_a_reprint_without_id_is_seen_after_the_owner_ended_the_first(
-    client: TestClient, bench: Bench, others: Others, between: PrinterStatus
-) -> None:
-    bench.see(look(0, job=None, progress=30))
-    _end_by_owner(client)
-
-    # The printer still shows the job the owner ended: that is not a second print.
-    bench.see(look(10, job=None, progress=31))
-    assert len(attempts_of(bench.factory)) == 1
-
-    bench.see(look(20, between, job=None, progress=None))
-    bench.see(look(1000, job=None, progress=5))
-
-    assert [item.state for item in attempts_of(bench.factory)] == [
-        AttemptState.SUCCEEDED,
-        AttemptState.RUNNING,
-    ]
-
-
-def test_an_id_that_the_owner_ended_stays_ended_after_a_wrong_idle(
-    client: TestClient, bench: Bench, others: Others
-) -> None:
-    bench.see(look(0, progress=30))
-    _end_by_owner(client)
-    bench.see(look(10, PrinterStatus.IDLE))
-    bench.see(look(20, progress=31))
-
-    assert len(attempts_of(bench.factory)) == 1
 
 
 @pytest.mark.parametrize(("progress", "is_marked"), [(31, True), (0.5, False)])

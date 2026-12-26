@@ -22,6 +22,7 @@ class AlertCategory(StrEnum):
     PRINT_ENDED_UNKNOWN = "print_ended_unknown"  # it ended, but nobody saw how
     PRINT_CANCELLED = "print_cancelled"  # not a failure: recorded quietly
     VISIT_MOVED = "visit_moved"  # the next needed visit left its planned window
+    FOLDER_OUT_OF_REACH = "folder_out_of_reach"  # a watched folder, or a share in it, for a day
 
 
 class AlertKind(StrEnum):
@@ -36,6 +37,7 @@ class AlertKind(StrEnum):
     HOURS = "hours"
     FILAMENT = "filament"
     ENDED = "ended"
+    FOLDERS = "folders"
 
 
 KIND_OF_CATEGORY = {
@@ -51,6 +53,7 @@ KIND_OF_CATEGORY = {
     AlertCategory.PRINT_FINISHED: AlertKind.ENDED,
     AlertCategory.PRINT_ENDED_UNKNOWN: AlertKind.ENDED,
     AlertCategory.PRINT_CANCELLED: AlertKind.ENDED,
+    AlertCategory.FOLDER_OUT_OF_REACH: AlertKind.FOLDERS,
 }
 
 

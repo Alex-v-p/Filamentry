@@ -1,8 +1,9 @@
-import { Component, input } from '@angular/core';
+import { Component, DestroyRef, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Icon } from '../../shared/ui/icon/icon';
 import type { IconName } from '../../shared/ui/icon/icons';
+import { Surfaces } from '../../shared/ui/surface/surfaces';
 import type { Destination } from './page-info';
 
 const TABS: readonly {
@@ -42,6 +43,14 @@ export class BottomTabs {
   readonly current = input<Destination>();
 
   protected readonly tabs = TABS;
+
+  constructor() {
+    const surfaces = inject(Surfaces);
+
+    // A full page ends above the tabs, so it follows them when they come and go.
+    surfaces.fitPages();
+    inject(DestroyRef).onDestroy(() => surfaces.fitPages());
+  }
 
   /** Tapping the tab you're on goes to its main page, or to the top when already there. */
   protected toTop(destination: Destination): void {

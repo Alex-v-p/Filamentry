@@ -1,0 +1,421 @@
+"""The filament lines of a print: its spools, and the grams that can be filled in for each.
+
+The one place that decides this, for the form, the list "Prints to confirm" and accepting estimates
+(D6, "Filament lines"). Percent never becomes grams.
+"""
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from filamentry.core.signals import Provenance
+from filamentry.imports.contracts import EstimateState
+from filamentry.printer import waiting
+from filamentry.printer.contracts import AttemptState
+from filamentry.printer.models import Attempt
+from filamentry.printer.print_filaments import is_same_filament
+from filamentry.printer.result_contracts import (
+    EmptyBecause,
+    FormLine,
+    GramsOrigin,
+    SpoolRef,
+    WeighingQuestion,
+)
+from filamentry.printer.results import is_by_hand, outcome_of
+from filamentry.printer.saved_form import saved_form
+from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SpoolStock, UsageLine
+from filamentry.spools.history_contracts import HistoryKind, HistoryLine
+from filamentry.spools.print_contracts import Measured, NotMeasured, PrintSpool
+
+# Enough to look back past everything that happened to a spool since a print that still waits.
+_LOOK_BACK = 200
+
+
+@dataclass(frozen=True)
+class DraftLine:
+    """One spool of the print, with what the server would book for it. ``stock`` None: unknown."""
+
+    stock: SpoolStock | None
+    channel: int | None
+    in_slot: PrintSpool | None = None
+    was_changed: bool = False
+    grams: Decimal | None = None
+    provenance: Provenance | None = None
+    estimate: StartEstimate | None = None
+    empty_because: EmptyBecause | None = None
+    # It has a line that the owner saved, counted or not.
+    saved: UsageLine | None = None
+
+    @property
+    def is_measured(self) -> bool:
+        return self.provenance is Provenance.MEASURED
+
+    def as_usage(self) -> UsageLine | None:
+        """None while the owner has to say something."""
+        if self.stock is None or self.grams is None or self.provenance is None:
+            return None
+
+        return UsageLine(self.stock.spool_id, self.channel, self.grams, self.provenance)
+
+
+def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
+    """The saved lines first, then every other spool of the print. Never empty."""
+    form = saved_form(session, attempt)
+    saved = form.lines if form is not None and form.lines else ()
+    in_slots = spools.spools_of_print(session, attempt.id)
+    named = {line.spool_id for line in saved} | {one.spool_id for one in in_slots}
+    known = [spool_id for spool_id in named if spool_id is not None]
+    stock = {one.spool_id: one for one in spools.list_stock(session, known)} if known else {}
+    measured = spools.measured_by_weighing(session, attempt.id)
+    per_slot = Counter((one.slot_kind, one.channel) for one in in_slots)
+    lines = [
+        _saved_line(
+            line, stock, _place_of(line, in_slots), measured.get(line.spool_id or UUID(int=0))
+        )
+        for line in saved
+    ]
+    there = {line.spool_id for line in saved}
+
+    # The spool of a print logged by hand is what the owner says; who knows no slot asks nothing.
+    others = [one for one in in_slots if one.spool_id not in there] if saved else in_slots
+
+    if saved and is_by_hand(attempt):
+        others = [one for one in others if one.spool_id is not None]
+
+    lines += [
+        _open_line(
+            attempt,
+            one,
+            stock,
+            measured.get(one.spool_id) if one.spool_id else None,
+            was_changed=bool(saved)
+            or (one.slot_kind is not None and per_slot[one.slot_kind, one.channel] > 1),
+        )
+        for one in others
+    ]
+
+    if lines and all(line.stock is None for line in lines):
+        # Nobody knows a slot: the plate can still say which loaded spools it must be.
+        found = _loaded_for_plate(session, attempt)
+
+        if found:
+            return found
+
+    return lines or [DraftLine(None, None, empty_because=EmptyBecause.NONE)]
+
+
+def _place_of(line: UsageLine, in_slots: Sequence[PrintSpool]) -> PrintSpool | None:
+    return next((one for one in in_slots if one.spool_id == line.spool_id is not None), None)
+
+
+def _saved_line(
+    line: UsageLine,
+    stock: Mapping[UUID, SpoolStock],
+    place: PrintSpool | None,
+    measured: Measured | NotMeasured | None,
+) -> DraftLine:
+    """With the saved grams as they are. An open one gets what a weighing says since."""
+    grams, provenance = line.grams, line.provenance
+
+    if grams is None and isinstance(measured, Measured):
+        grams, provenance = measured.used_g, Provenance.MEASURED
+
+    return DraftLine(
+        stock=None if line.spool_id is None else stock.get(line.spool_id),
+        channel=line.channel,
+        in_slot=place,
+        was_changed=place is not None and bool(place.in_slot_from or place.in_slot_until),
+        grams=grams,
+        provenance=None if grams is None else provenance,
+        empty_because=EmptyBecause.NONE if grams is None else None,
+        saved=line,
+    )
+
+
+def _open_line(
+    attempt: Attempt,
+    place: PrintSpool,
+    stock: Mapping[UUID, SpoolStock],
+    measured: Measured | NotMeasured | None,
+    *,
+    was_changed: bool,
+) -> DraftLine:
+    spool = None if place.spool_id is None else stock.get(place.spool_id)
+    line = DraftLine(
+        spool,
+        place.channel,
+        in_slot=place,
+        was_changed=was_changed,
+        empty_because=EmptyBecause.NONE,
+    )
+
+    # A weighing that measured the print goes before every estimate.
+    if isinstance(measured, Measured):
+        return replace(
+            line,
+            grams=measured.used_g,
+            provenance=Provenance.MEASURED,
+            empty_because=None,
+        )
+
+    if was_changed:
+        return replace(line, empty_because=EmptyBecause.CHANGED_DURING_PRINT)
+
+    return _with_estimate(attempt, line)
+
+
+def _with_estimate(attempt: Attempt, line: DraftLine) -> DraftLine:
+    """The slicer's figure, only when it was current when the print started, and only for a good
+    print."""
+    known = estimate_on(line.stock, estimates_of(attempt))
+
+    if known is None or known.need.grams is None or known.state is None:
+        return line
+
+    if known.state is EstimateState.OLD:
+        return replace(line, empty_because=EmptyBecause.ESTIMATE_OLD)
+
+    if known.state is EstimateState.NOT_CONFIRMED:
+        return replace(line, estimate=known, empty_because=EmptyBecause.NOT_CONFIRMED)
+
+    if not known.is_current:
+        return line
+
+    if outcome_of(attempt) is not AttemptState.SUCCEEDED:
+        return replace(line, estimate=known, empty_because=EmptyBecause.OTHER_RESULT)
+
+    return replace(
+        line,
+        grams=known.need.grams,
+        provenance=known.provenance,
+        estimate=known,
+        empty_because=None,
+    )
+
+
+def _loaded_for_plate(session: Session, attempt: Attempt) -> list[DraftLine]:
+    """Per filament of the plate the one loaded spool that it can be, else an unknown spool."""
+    estimates = estimates_of(attempt)
+    moment = attempt.started_at or attempt.ended_after or attempt.ended_by
+
+    if not estimates or attempt.printer_id is None or moment is None:
+        return []
+
+    loaded = {
+        one.spool_id: one.channel
+        for one in spools.slots_at(session, attempt.printer_id, moment)
+        if one.spool_id is not None
+    }
+    stock = [
+        one
+        for one in (spools.list_stock(session, list(loaded)) if loaded else ())
+        if one.simulated == attempt.simulated
+    ]
+    lines = []
+
+    for estimate in estimates:
+        fitting = [one for one in stock if is_same_filament(one, estimate.need)]
+
+        if len(fitting) == 1:
+            [only] = fitting
+            line = DraftLine(only, loaded[only.spool_id], empty_because=EmptyBecause.NONE)
+            lines.append(_with_estimate(attempt, line))
+        else:
+            lines.append(DraftLine(None, None, empty_because=EmptyBecause.NONE))
+
+    return lines
+
+
+# --- In short, for the lists of prints -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SuggestedLine:
+    """``suggested_g`` is filled only for a finished print; a failed one used an unknown part."""
+
+    channel: int | None
+    spool_id: UUID | None
+    estimate_g: Decimal | None
+    suggested_g: Decimal | None
+    provenance: Provenance | None
+    # The plate changed since it was sliced: the grams may no longer be right.
+    estimate_stale: bool
+
+
+def suggestion(session: Session, attempt: Attempt) -> list[SuggestedLine]:
+    return [
+        SuggestedLine(
+            channel=line.channel,
+            spool_id=None if line.stock is None else line.stock.spool_id,
+            estimate_g=None if line.estimate is None else line.estimate.need.grams,
+            suggested_g=line.grams,
+            provenance=line.provenance,
+            estimate_stale=line.estimate is not None and line.estimate.state is EstimateState.OLD,
+        )
+        for line in draft_lines(session, attempt)
+        # "Unknown spool" alone suggests nothing.
+        if line.stock is not None or line.estimate is not None
+    ]
+
+
+# --- For the page ---------------------------------------------------------------------------------
+
+
+def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]) -> list[FormLine]:
+    questions = questions_about(session, attempt, lines)
+
+    return [
+        FormLine(
+            spool=None if line.stock is None else spool_ref(line.stock),
+            channel=line.channel,
+            in_slot_from=line.in_slot.in_slot_from if line.in_slot else None,
+            in_slot_until=line.in_slot.in_slot_until if line.in_slot else None,
+            before_g=None if line.stock is None else _before(session, attempt, line.stock),
+            suggested_g=line.grams,
+            estimate_g=_estimate_of(line),
+            origin=_origin_of(line),
+            shape_not_checked=line.estimate is not None
+            and line.estimate.state is EstimateState.NOT_CONFIRMED,
+            waste_missing=line.estimate is not None and line.estimate.waste_missing,
+            empty_because=line.empty_because,
+            together_estimate_g=_together(attempt, line, lines),
+            question=None if line.stock is None else questions.get(line.stock.spool_id),
+        )
+        for line in lines
+    ]
+
+
+def spool_ref(stock: SpoolStock) -> SpoolRef:
+    return SpoolRef(
+        spool_id=stock.spool_id,
+        label=stock.label,
+        code=stock.code,
+        material=stock.material,
+        colour_name=stock.colour_name,
+        colour_hex=stock.colour_hex,
+    )
+
+
+def _estimate_of(line: DraftLine) -> Decimal | None:
+    if line.estimate is None or not line.estimate.is_current:
+        return None
+
+    return line.estimate.need.grams
+
+
+def _origin_of(line: DraftLine) -> GramsOrigin | None:
+    if line.grams is None:
+        return None
+
+    if line.is_measured:
+        return GramsOrigin.MEASURED
+
+    return GramsOrigin.TYPED if line.provenance is Provenance.MANUAL else GramsOrigin.SLICER
+
+
+def _together(attempt: Attempt, line: DraftLine, lines: Sequence[DraftLine]) -> Decimal | None:
+    """ "The slicer's 21.54 g is for both together": of a slot that was changed."""
+    if not line.was_changed:
+        return None
+
+    of_slot = [one for one in lines if one.was_changed and one.channel == line.channel]
+    known = [
+        found
+        for one in of_slot
+        if (found := estimate_on(one.stock, estimates_of(attempt))) is not None and found.is_current
+    ]
+
+    return known[0].need.grams if known else None
+
+
+def questions_about(
+    session: Session, attempt: Attempt, lines: Sequence[DraftLine]
+) -> dict[UUID, WeighingQuestion]:
+    """Per spool that was weighed before the end of the print, or maybe."""
+    usage = [
+        UsageLine(line.stock.spool_id, line.channel, None, Provenance.MANUAL)
+        for line in lines
+        if line.stock is not None
+    ]
+    found = {}
+
+    for spool_id, weighed_at in waiting.weighed_during(session, attempt, usage).items():
+        weighing = next(
+            (
+                one
+                for one in _history(session, spool_id)
+                if one.happened_at == weighed_at and one.kind in _AMOUNTS
+            ),
+            None,
+        )
+        found[spool_id] = WeighingQuestion(
+            weighed_at=weighed_at,
+            net_g=None if weighing is None else weighing.left_g,
+            seen_running=_was_seen_running(attempt, weighed_at),
+            first_part_g=spools.used_before_weighing(session, attempt.id, spool_id),
+        )
+
+    return found
+
+
+_AMOUNTS = (
+    HistoryKind.FIRST_AMOUNT,
+    HistoryKind.WEIGHED,
+    HistoryKind.ROUGH_AMOUNT,
+    HistoryKind.NUMBER_WAS_WRONG,
+)
+
+
+def _was_seen_running(attempt: Attempt, moment: datetime) -> bool:
+    """The printer still reported it then, so there is no doubt that the print wasn't done."""
+    return (
+        attempt.observed_job_id is not None
+        and attempt.ended_after is not None
+        and moment < attempt.ended_after
+    )
+
+
+def _history(session: Session, spool_id: UUID) -> list[HistoryLine]:
+    lines, _ = spools.spool_history(session, spool_id, limit=_LOOK_BACK, offset=0)
+
+    return lines
+
+
+def _before(session: Session, attempt: Attempt, stock: SpoolStock) -> Decimal | None:
+    """What was on the spool when the print started, from what is confirmed so far."""
+    newest_first = [
+        line
+        for line in _history(session, stock.spool_id)
+        if line.kind is not HistoryKind.PRINT_OPEN
+    ]
+    own = [
+        place
+        for place, line in enumerate(newest_first)
+        if line.attempt_id == attempt.id and line.kind is HistoryKind.PRINT
+    ]
+
+    if own:
+        older = newest_first[own[-1] + 1 :]
+
+        return older[0].left_g if older else None
+
+    started_at = attempt.started_at or attempt.ended_after
+
+    # The weighings of a sample spool show real times, which say nothing on the recording's clock.
+    if started_at is None or attempt.simulated:
+        return stock.net_g
+
+    before = (
+        line
+        for line in newest_first
+        if line.happened_at is not None and line.happened_at <= started_at
+    )
+
+    return next((line.left_g for line in before), None)

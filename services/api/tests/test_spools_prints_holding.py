@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.spools import service as spools
-from filamentry.spools.administration import EntryKind, NewAdjustment, WeighedWhen
+from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import SlotChange, SlotKind
 from filamentry.spools.free_filament_types import FreeUnknownUntil, HeldAs, HoldPhase
 from filamentry.spools.print_contracts import PrintUse
@@ -39,7 +39,7 @@ from tests.test_spools_shelf_support import (
     tell,
     weigh_scale,
 )
-from tests.test_spools_support import reserve, stock_of, used
+from tests.test_spools_support import correct_amount, reserve, stock_of, used
 
 pytestmark = pytest.mark.postgres
 
@@ -614,12 +614,7 @@ def test_an_emptied_slot_adds_no_spool_until_the_next_one_goes_in(
 def test_c22_the_number_was_wrong_is_an_anchor(session: Session, shelf: Shelf) -> None:
     done = over(running(from_slot(1)))
     tell(session, done)
-    spools.adjust_spool(
-        session,
-        OWNER,
-        shelf.black_a,
-        NewAdjustment(EntryKind.CORRECTION, D(180), occurred_at=WEIGHED_AFTER),
-    )
+    correct_amount(session, shelf.black_a, 180, WEIGHED_AFTER)
     confirm(session, done, used(shelf.black_a, "12.7", 1))
     now = free(session, shelf.black_a)
 

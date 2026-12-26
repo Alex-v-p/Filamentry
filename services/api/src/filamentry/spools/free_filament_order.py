@@ -9,7 +9,13 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum, auto
 
-from filamentry.spools.free_filament_types import Anchor, HoldPhase, PrintOnSpool, UsedStretch
+from filamentry.spools.free_filament_types import (
+    Anchor,
+    Change,
+    HoldPhase,
+    PrintOnSpool,
+    UsedStretch,
+)
 
 
 def total_grams(grams: Iterable[Decimal | None]) -> Decimal:
@@ -104,6 +110,18 @@ def judge(on_spool: PrintOnSpool, anchor: Anchor | None) -> JudgedPrint:
             if stretch.grams is None and order != Order.BEFORE_ANCHOR
         ),
     )
+
+
+def comes_after(change: Change, anchor: Anchor) -> bool:
+    """Whether the anchor doesn't contain this change yet.
+
+    At the same moment the one that was saved last counts. That is common on a sample spool: the
+    clock of the recording stands still between two steps (D9, "Which clock").
+    """
+    if change.changed_at != anchor.placed_at or change.saved_at is None or anchor.saved_at is None:
+        return change.changed_at > anchor.placed_at
+
+    return change.saved_at > anchor.saved_at
 
 
 def _may_be_same_colour(one: int | None, other: int | None) -> bool:

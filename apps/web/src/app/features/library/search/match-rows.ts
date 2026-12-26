@@ -3,6 +3,7 @@
  * without content is left out (D1, "Search").
  */
 import type { ModelSummary, TextRange } from '../data/library-types';
+import { revisionName } from '../tiles/status-line';
 import { Phrase, Reason, listWords, reasonPhrase } from './search-words';
 
 /** One sentence per reason, with the matched words marked. */
@@ -70,19 +71,26 @@ export function lastPrintText(
 }
 
 /**
- * Revisions that failed or fit poorly.
- *
- * ASSUMPTION(avoid-note): D1 adds the owner's note, which the list's answer doesn't hold.
+ * `Revision a: Lip did not sit flat`. When the note doesn't say what was wrong, or there is none,
+ * the line says it: `r1 failed`, `Lid, revision 2 fits poorly: Shorter collar`.
  */
 export function avoidText(model: ModelSummary): string | null {
-  const lines = model.standing.in_use.flatMap(({ trouble }) => {
-    if (!trouble) {
-      return [];
+  // Models that were kept on the device before the server sent this have no list.
+  const lines = (model.avoid ?? []).map((row) => {
+    const revision = revisionName(row.revision_label);
+    const name = row.part_name
+      ? `${row.part_name}, ${revision.replace(/^Revision/, 'revision')}`
+      : revision;
+    // The sentence gets its full stop from the page.
+    const words = row.note?.replace(/\.+$/, '');
+
+    if (words && row.note_says_why) {
+      return `${name}: ${words}`;
     }
 
-    const what = trouble.kind === 'failed' ? 'failed' : 'fits poorly';
+    const fault = `${name} ${row.kind === 'failed' ? 'failed' : 'fits poorly'}`;
 
-    return [`Revision ${trouble.revision_label} ${what}`];
+    return words ? `${fault}: ${words}` : fault;
   });
 
   return lines.length > 0 ? [...new Set(lines)].join('. ') : null;

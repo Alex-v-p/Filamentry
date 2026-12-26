@@ -18,11 +18,19 @@ from filamentry.core.database import unit_of_work
 from filamentry.library import service as library
 from filamentry.library.contracts import FitNote, FitResult
 from filamentry.library.revisions import local_today
-from filamentry.printer import history_text
+from filamentry.printer import history_record_text, history_text
 from filamentry.spools import service as spools
 from filamentry.spools.administration import SpoolDescription
 from tests.test_library_history_models import save
-from tests.test_printer_fixes_support import black_b, confirm, line, log_print, plates, white
+from tests.test_printer_fixes_support import (
+    black_b,
+    confirm,
+    line,
+    log_print,
+    plates,
+    shown,
+    white,
+)
 from tests.test_printer_history_support import (
     Comb,
     Enclosure,
@@ -135,7 +143,7 @@ def test_a_result_with_grams_and_a_fit_is_one_entry_for_print_model_and_spool(
     }
     saved = confirm(client, attempt, **form).json()
     # The same again, with a new key.
-    assert confirm(client, saved, **form).json() == saved
+    assert shown(confirm(client, saved, **form).json()) == shown(saved)
     _, entry = history_of(session_factory, attempt)
 
     assert reads(entry) == (
@@ -330,10 +338,10 @@ def test_linking_and_unlinking_say_when_filament_stays_or_comes_back(
         reserve(session, hold(black_b, run_id), hold(white, run_id, 9, 5, 2))
 
     named = log_print(client, name="comb.gcode")
-    settled = confirm(client, named, lines=[line(black_b, "22")]).json()
+    settled = confirm(client, named, lines=[line(black_b, "5")]).json()
     link: dict[str, Any] = {"plate_id": str(comb.plate), "planned_run_id": str(run_id)}
     linked = change(client, settled, "match", **link)
-    assert change(client, linked, "match", **link) == linked
+    assert shown(change(client, linked, "match", **link)) == shown(linked)
     entry = _print_entries(session_factory, named)[-1]
 
     # The reservation ended as usual, so that isn't mentioned.
@@ -394,8 +402,8 @@ def test_an_entry_reads_the_same_after_a_rename_and_after_new_wording(
             description = SpoolDescription("Night", "PETG", "Black")
             spools.update_spool(session, OWNER, black_b, description, version_read=1)
     else:
-        for name in ("print_logged", "confirmed_with_grams"):
-            monkeypatch.setattr(history_text, name, _other_words)
+        monkeypatch.setattr(history_record_text, "print_logged", _other_words)
+        monkeypatch.setattr(history_text, "confirmed_with_grams", _other_words)
 
     after = history_of(session_factory, attempt)
 

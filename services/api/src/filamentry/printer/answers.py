@@ -12,10 +12,10 @@ from filamentry.activity.sentences import change
 from filamentry.library import service as library
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contents import contents_of
-from filamentry.printer.contracts import AttemptState
 from filamentry.printer.history_results import Answers, PartAnswer
 from filamentry.printer.history_subject import part_item
 from filamentry.printer.models import Attempt
+from filamentry.printer.results import outcome_of
 
 
 def answers_of(session: Session, attempt: Attempt) -> Answers:
@@ -24,7 +24,7 @@ def answers_of(session: Session, attempt: Attempt) -> Answers:
     refs = library.revision_refs(session, [row.revision_id for row in rows])
 
     return Answers(
-        state=AttemptState(attempt.state),
+        state=outcome_of(attempt),
         notes=attempt.notes,
         elapsed_s=attempt.elapsed_s,
         contents_known=attempt.contents_known,

@@ -29,6 +29,12 @@ export interface ListRows extends CatalogueList {
   visit: number;
 
   shown: number;
+
+  /** Models that the server's answer has and the list leaves out until "Show them". */
+  waiting: number;
+
+  /** When these rows were first read from the server's order, in milliseconds. */
+  since: number;
 }
 
 export function placeKey(place: LibraryPlace): string {
@@ -77,7 +83,7 @@ export function mergeRows(
   const kept = rowsToKeep(previous, asked);
 
   if (!kept) {
-    return { ...answer, ...about };
+    return { ...answer, ...about, waiting: 0, since: Date.now() };
   }
 
   const fresh = new Map(answer.items.map((item) => [item.id, item]));
@@ -102,10 +108,24 @@ export function mergeRows(
     items.push(...answer.items.filter((item) => !known.has(item.id)));
   }
 
-  // New models stay uncounted until "Show them" or the next visit.
-  const total = isMore || isOwnChange ? answer.total : Math.min(answer.total, kept.total);
+  // New models stay uncounted until "Show them" or the next visit. A list that was answered in
+  // full counts its rows, so that one model gone and another added elsewhere doesn't hide either.
+  let total = answer.total;
 
-  return { ...answer, ...about, items: items.slice(0, rowsToAsk(previous, asked)), total };
+  if (!isMore && !isOwnChange) {
+    total = isWholeList ? items.length : Math.min(answer.total, kept.total);
+  }
+
+  const waiting = answer.total - total;
+
+  return {
+    ...answer,
+    ...about,
+    items: items.slice(0, rowsToAsk(previous, asked)),
+    total,
+    waiting,
+    since: kept.since,
+  };
 }
 
 /**

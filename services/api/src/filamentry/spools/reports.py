@@ -106,6 +106,7 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
         "uses": stored_uses(report.uses),
         "is_removed": report.removed,
         "same_print_open": report.same_print_open,
+        "merged_ids": sorted(str(record_id) for record_id in report.merged_ids),
     }
 
 
@@ -123,6 +124,7 @@ def _stored(attempt: AttemptUsage) -> dict[str, Any]:
         "uses": attempt.uses,
         "is_removed": attempt.is_removed,
         "same_print_open": attempt.same_print_open,
+        "merged_ids": attempt.merged_ids,
     }
 
 
@@ -162,12 +164,13 @@ def _check_chosen_spools(session: Session, attempt: AttemptUsage, report: PrintR
 
 
 def _held_by(session: Session, attempt: AttemptUsage) -> dict[UUID, FreeFilament]:
-    """The spools it holds without a confirmed line, with what is free on each.
+    """The spools that it holds or has a confirmed line for, with what is free on each.
 
     Compared as a whole, so a report that changes nothing for a plan leaves the stock alone: the
     moment that it was last seen running is new every time.
     """
     rows = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
     held = {use.spool.spool_id for use in open_uses(rows, rows.attempts[attempt.attempt_id])}
+    held |= {line.spool_id for line in rows.lines[attempt.attempt_id] if line.spool_id is not None}
 
     return {spool_id: book.free for spool_id, book in load_books(session, held).items()}

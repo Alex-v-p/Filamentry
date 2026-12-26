@@ -7,7 +7,6 @@ open can never be passed by (D4, "The situation changed while the drawer was ope
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 from functools import cached_property
 from uuid import UUID
@@ -17,9 +16,10 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter, Actor
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.filament.holds import holds_out
 from filamentry.filament.questions import Weighed, open_question
-from filamentry.filament.reading import demo_age_clock
-from filamentry.filament.schemas_amounts import AmountOut, SpoolRefOut
+from filamentry.filament.reading import demo_age_clock, place_in_history
+from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_weighing import (
     MeasuredOut,
     PrintInQuestion,
@@ -29,7 +29,6 @@ from filamentry.filament.schemas_weighing import (
     WeighRequest,
     WeighResult,
 )
-from filamentry.filament.spool_page import holds_out
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import WeighedPrint
@@ -37,6 +36,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails, WeighedWhen
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs, Hold, HoldPhase
 from filamentry.spools.print_contracts import Measured, NotMeasured
+from filamentry.spools.schemas import AmountOut
 
 _BELOW_EMPTY = "below_empty_weight"
 
@@ -300,7 +300,7 @@ class _Weighing:
             tare_g=request.tare_g,
             when=when,
             during_attempt_id=None if during is None else during.attempt_id,
-            place_at=self._place_at(),
+            place_at=place_in_history(self._session, self._details.stock),
             corrects_amount=request.corrects_amount,
             note=request.note,
         )
@@ -319,17 +319,14 @@ class _Weighing:
         print can go on using the spool, but the last amount hides its hold. The amount that is
         typed here is never kept, and says nothing by itself.
         """
-        newer = NewReading(rough_net_g=Decimal(0), place_at=self._place_at())
+        place_at = place_in_history(self._session, self._details.stock)
+        newer = NewReading(rough_net_g=Decimal(0), place_at=place_at)
 
         with leaving_nothing(self._session):
             spools.record_reading(self._session, OWNER, self._spool_id, newer)
             self._session.flush()
 
             return self._free().holds
-
-    def _place_at(self) -> datetime | None:
-        """Its place between the demo prints. The time that is shown stays the real one."""
-        return printer.demo_moment(self._session) if self._details.stock.simulated else None
 
     @cached_property
     def _saved_alone(self) -> _Saved:
