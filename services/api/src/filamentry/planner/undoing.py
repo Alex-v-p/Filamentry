@@ -20,7 +20,13 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.planner import history_text, preferences, stored_dates
-from filamentry.planner.contracts import HoursOwner, PlannerUndo, PlannerValues
+from filamentry.planner.contracts import (
+    DateKind,
+    HoursOwner,
+    PlannerUndo,
+    PlannerValues,
+    UndoObstacle,
+)
 from filamentry.planner.history_text import SWAP_HOURS
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.setting_rules import check_values, has_swap_hours
@@ -115,11 +121,43 @@ def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _P
     raise ConflictError("This can't be undone here.", code="not_undone_here")
 
 
-def _refusal(reason: str = CHANGED_SINCE) -> ConflictError:
+def _changed_refusal() -> ConflictError:
     return ConflictError(
         "This can't be undone any more, because it was changed since.",
         code="cannot_be_undone",
-        context={"reason": reason},
+        context={"reason": CHANGED_SINCE},
+    )
+
+
+def _obstacle_refusal(error: InvalidInputError) -> ConflictError:
+    """The hours would break a rule of the settings: says which one, with what the page names."""
+    broken = error.context
+    facts: dict[str, Any] = {}
+    shares_day_at_home = error.code == "dates_overlap" and broken["kind"] == DateKind.HOME
+
+    if error.code == "last_hours_removed":
+        obstacle = UndoObstacle.NO_SWAP_TIME_LEFT
+    elif error.code in ("asleep_at_start", "asleep_at_end"):
+        obstacle = UndoObstacle.IN_SLEEP_HOURS
+    elif error.code == "sleep_over_hours":
+        obstacle = UndoObstacle.SWAP_HOURS_IN_SLEEP
+        facts["day"] = broken["day"]
+    elif error.code == "sleep_over_dates" or shares_day_at_home:
+        obstacle = UndoObstacle.OVERLAPS_DAY_AT_HOME
+        facts["date"] = broken["first_day"]
+    elif error.code == "hours_overlap" and broken["other"] == "dates":
+        obstacle = UndoObstacle.OVERLAPS_DAY_AT_HOME
+        facts["date"] = broken["date"]
+    elif error.code in ("hours_overlap", "dates_overlap"):
+        obstacle = UndoObstacle.OVERLAPS_OTHER_HOURS
+    else:
+        # Stored values passed these rules once, so D9 has no words for any other one.
+        raise error
+
+    return ConflictError(
+        "This can't be undone.",
+        code="cannot_be_undone",
+        context={"reason": obstacle, **facts},
     )
 
 
@@ -148,7 +186,7 @@ def _settings_plan(session: Session, row: SettingsRow, step: _Step) -> _Plan:
         if not _is_still(
             row, step, name, preferences.stored_value(getattr(current, name)), expected
         ):
-            raise _refusal()
+            raise _changed_refusal()
 
     if not any(name in preferences.HOUR_FIELDS for name in target):
         hours = _Hours({}, dict(row.hour_sources))
@@ -175,10 +213,10 @@ def _settings_plan(session: Session, row: SettingsRow, step: _Step) -> _Plan:
             dates=stored_dates.current_dates(session),
             today=stored_dates.today(session),
             may_become_unset=were_never_set or hours.sample_removed,
+            sleep_before_overlaps=True,
         )
     except InvalidInputError as error:
-        # For example hours that now lie in other sleep hours, or the last hours of the week.
-        raise _refusal() from error
+        raise _obstacle_refusal(error) from error
 
     changed = [
         name for name in preferences.VALUE_FIELDS if getattr(wanted, name) != getattr(current, name)
@@ -294,7 +332,7 @@ def _dates_plan(session: Session, settings: SettingsRow, step: _Step) -> _Plan:
     removed = removed_since and now is None and source is not None and source["is_demo"]
 
     if now != source and not removed:
-        raise _refusal()
+        raise _changed_refusal()
 
     sample_is_gone = removed_since and target is not None and target["is_demo"]
 
@@ -309,7 +347,7 @@ def _dates_plan(session: Session, settings: SettingsRow, step: _Step) -> _Plan:
         try:
             stored_dates.check_fits(session, values, wanted, date_id)
         except InvalidInputError as error:
-            raise _refusal() from error
+            raise _obstacle_refusal(error) from error
 
     def apply(_: Actor) -> None:
         if wanted is None:

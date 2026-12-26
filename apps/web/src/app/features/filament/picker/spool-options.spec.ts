@@ -48,8 +48,17 @@ describe('the spools of a picker', () => {
   });
 
   it('says that a spool was never weighed', () => {
-    expect(weighDetail(row('Sage 1', { last_weighing: null }), Date.now())).toBe(
+    expect(weighDetail(row('Sage 1', { last_weighing: null }), Date.now(), false)).toBe(
       'PETG, never weighed',
     );
+  });
+
+  it('gives the date in place of an age while ages are not shown', () => {
+    const weighed = row('Sample', {}, true);
+    const year = weighed.last_weighing!.measured_at.slice(0, 4);
+
+    expect(weighDetail(weighed, Date.now(), true)).toContain(year);
+    expect(weighDetail(weighed, Date.now(), true)).not.toContain('ago');
+    expect(weighDetail(weighed, Date.now(), false)).not.toContain(year);
   });
 });

@@ -88,10 +88,12 @@ def check_values(
     dates: Sequence[PlannerDate],
     today: date,
     may_become_unset: bool = False,
+    sleep_before_overlaps: bool = False,
 ) -> None:
     """``dates`` are the stored ones that aren't past. ``before`` is the present record.
 
     ``may_become_unset``: only an undo can bring back that the swap hours were never set.
+    ``sleep_before_overlaps``: an undo gives one reason, and D9 names the sleep hours first.
     """
     _check_ranges(values)
     _check_sleep_shape(values.sleep_hours)
@@ -105,11 +107,16 @@ def check_values(
         )
 
     week = _week(values)
-    _check_overlaps(week)
     sleep_changed = before.sleep_hours != values.sleep_hours
+
+    if not sleep_before_overlaps:
+        _check_overlaps(week)
 
     for line in week:
         _check_awake(values.sleep_hours, line, sleep_changed)
+
+    if sleep_before_overlaps:
+        _check_overlaps(week)
 
     week_changed = any(getattr(before, field) != getattr(values, field) for field in SWAP_HOURS)
 
@@ -268,6 +275,8 @@ class _HomeOverlap:
     field: str  # of the days at home: their start or their end
     other: str  # the line of the week, or "dates" for other days at home
     line: HourLine
+    home_day: date  # the one of the days at home that are checked
+    other_day: date
 
 
 def _lines_on(
@@ -315,7 +324,7 @@ def _overlap_beside(
             overlap_start = max(home_start, start)
 
             if overlap_start < min(home_end, end) and not _is_away(overlap_start, others):
-                return _HomeOverlap(field, other, line)
+                return _HomeOverlap(field, other, line, home_day, other_day)
 
     return None
 
@@ -334,6 +343,7 @@ def _check_week_beside_home(
             other="dates",
             first_day=home.first_day.isoformat(),
             last_day=home.last_day.isoformat(),
+            date=overlap.home_day.isoformat(),
         )
 
 
@@ -367,6 +377,7 @@ def check_dates(
             other=overlap.other,
             start=overlap.line.start,
             end=overlap.line.end,
+            date=overlap.other_day.isoformat(),
         )
 
 

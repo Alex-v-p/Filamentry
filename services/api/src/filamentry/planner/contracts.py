@@ -359,6 +359,21 @@ class DemoHours:
     has_own_hours: bool
 
 
+class UndoObstacle(StrEnum):
+    """Why hours or dates can't come back, besides having changed since (D9, "Undo").
+
+    It is the ``reason`` of a ``cannot_be_undone`` refusal. The page has the words.
+    """
+
+    NO_SWAP_TIME_LEFT = "no_swap_time_left"
+    IN_SLEEP_HOURS = "in_sleep_hours"
+    # With ``day``, 0 is Monday: the sleep hours that would come back cover the swap hours of it.
+    SWAP_HOURS_IN_SLEEP = "swap_hours_in_sleep"
+    OVERLAPS_OTHER_HOURS = "overlaps_other_hours"
+    # With ``date``: the day at home.
+    OVERLAPS_DAY_AT_HOME = "overlaps_day_at_home"
+
+
 @dataclass(frozen=True)
 class PlannerUndo:
     event_id: UUID | None  # None for a preview

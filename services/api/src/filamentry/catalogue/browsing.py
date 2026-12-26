@@ -39,6 +39,7 @@ from filamentry.library.contracts import (
     UnconfirmedPrint,
 )
 from filamentry.library.saved_filters import EstimateChoice, SavedFilters, SavedSort
+from filamentry.library.schemas_names import SavedSearchOut
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import MaterialState, MaterialVerdict, ModelNeeds
 from filamentry.printer import service as printer
@@ -346,6 +347,18 @@ def _on_hand_counts(browser: Browser, view: CatalogueView) -> OnHandCounts | Non
     )
 
 
+def _without_lost(saved: SavedSearchOut) -> SavedFilters:
+    """The page of a saved search runs without its deleted tags and collections (board G52.9)."""
+    lost = {one.id for one in saved.lost_filters}
+
+    return saved.filters.model_copy(
+        update={
+            field: tuple(one for one in getattr(saved.filters, field) if one not in lost)
+            for field in ("tag_ids", "collection_ids")
+        }
+    )
+
+
 def contents(session: Session) -> CatalogueContents:
     """Every number equals the models that its list shows."""
     browser = Browser(session)
@@ -358,7 +371,7 @@ def contents(session: Session) -> CatalogueContents:
                 id=saved.id,
                 name=saved.name,
                 version=saved.version,
-                models=len(browser.ranking(saved.filters).model_ids),
+                models=len(browser.ranking(_without_lost(saved)).model_ids),
                 lost_filters=saved.lost_filters,
             )
             for saved in library.list_saved_searches(session)

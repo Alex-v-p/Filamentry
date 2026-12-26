@@ -141,4 +141,5 @@ def _check_free_days(session: Session, wanted: DateValues, date_id: UUID | None)
             "first_day",
             first_day=other.first_day.isoformat(),
             last_day=other.last_day.isoformat(),
+            kind=other.kind,
         )
