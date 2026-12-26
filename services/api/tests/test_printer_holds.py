@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
-from filamentry.core.signals import SignalState
+from filamentry.core.signals import Provenance, SignalState
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, EstimateState
 from filamentry.planner import service as planner
@@ -29,7 +29,7 @@ from filamentry.planner.contracts import (
     ModelNeeds,
     PlateNeed,
 )
-from filamentry.printer import filament_use
+from filamentry.printer import completion, filament_use
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -44,7 +44,7 @@ from filamentry.printer.contracts import (
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
-from filamentry.spools.contracts import DemoSpool, SlotChange, SlotKind
+from filamentry.spools.contracts import DemoSpool, SlotChange, SlotKind, UsageLine
 from tests.test_printer_support import Others
 
 pytestmark = pytest.mark.postgres
@@ -302,12 +302,13 @@ def test_a_confirmed_print_holds_nothing(bench: Bench) -> None:
 
 def test_dont_know_yet_keeps_its_spool_until_it_is_weighed(bench: Bench) -> None:
     bench.end()
-    bench.label.usage_confirmed = True
-    bench.label.usage_lines = [
-        _line(1, bench.spools["Black A"], None),
-        _line(2, bench.spools["White"], "3"),
-    ]
-    bench.session.flush()
+    lines = (
+        UsageLine(bench.spools["Black A"], 1, None, Provenance.MANUAL),
+        UsageLine(bench.spools["White"], 2, Decimal(3), Provenance.MANUAL),
+    )
+    completion.confirm(
+        bench.session, OWNER, bench.label, completion.Confirmation(lines=lines), "confirmed"
+    )
 
     assert bench.held() == {"Black A": True}
     assert bench.asks("172").state is MaterialState.CANNOT_JUDGE

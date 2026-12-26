@@ -12,7 +12,7 @@ from filamentry.spools.books import SpoolBook, load_books
 from filamentry.spools.contracts import LineEffect, SettledLine, SettlementResult
 from filamentry.spools.free_filament_order import JudgedPrint, judge
 from filamentry.spools.models import AttemptUsage, SettlementLine
-from filamentry.spools.print_facts import open_gaps, open_uses
+from filamentry.spools.open_uses import open_gaps, open_uses
 from filamentry.spools.print_rows import PrintRows, load_prints, open_or_unclear
 
 

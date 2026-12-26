@@ -11,13 +11,14 @@ from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
 from filamentry.spools.models import AttemptUsage
+from filamentry.spools.open_uses import open_uses
 from filamentry.spools.print_contracts import (
     Measured,
     NotMeasured,
     NotMeasuredReason,
     PrintSpool,
 )
-from filamentry.spools.print_facts import last_seen_running, open_uses
+from filamentry.spools.print_facts import last_seen_running
 from filamentry.spools.print_rows import (
     later_parts,
     load_prints,

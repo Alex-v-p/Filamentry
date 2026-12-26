@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.spools.books import load_books
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.models import Spool
-from filamentry.spools.print_facts import open_gaps, open_uses
+from filamentry.spools.open_uses import open_gaps, open_uses
 from filamentry.spools.print_rows import load_prints, open_or_unclear
 from filamentry.spools.stock import mark_stock_changed
 

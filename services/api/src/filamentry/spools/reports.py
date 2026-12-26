@@ -15,8 +15,8 @@ from filamentry.spools.attempts import lock_attempt
 from filamentry.spools.books import load_books
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.models import AttemptUsage, Spool, WeighIn
+from filamentry.spools.open_uses import open_uses
 from filamentry.spools.print_contracts import PrintReport
-from filamentry.spools.print_facts import open_uses
 from filamentry.spools.print_rows import load_prints, merged_records, stored_uses, uses_of
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.stock import (
