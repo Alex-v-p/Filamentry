@@ -4358,11 +4358,24 @@
           "settlement_number": {
             "title": "Settlement Number",
             "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           }
         },
         "required": [
           "attempt_id",
           "name",
+          "started_at",
           "settlement_number",
           "from_spool",
           "grams"
@@ -18708,7 +18721,7 @@
         "type": "object"
       },
       "SlotChanged": {
-        "description": "``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.\n\n``reopened_prints`` are confirmed and got a second spool, so they wait for its grams.",
+        "description": "``event_id`` null: nothing changed. ``confirmed_prints``: ask what to do with their grams.\n\nThe grams can move to ``grams_can_move_to``: the new spool, or the one that was in the slot\nbefore when the present one went in later than was said. ``reopened_prints`` are confirmed and\ngot a second spool, or an unknown one, so they wait for its grams.",
         "properties": {
           "changed": {
             "title": "Changed",
@@ -18732,6 +18745,16 @@
               }
             ],
             "title": "Event Id"
+          },
+          "grams_can_move_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "left": {
             "anyOf": [
@@ -18774,6 +18797,7 @@
           "since",
           "left",
           "confirmed_prints",
+          "grams_can_move_to",
           "reopened_prints"
         ],
         "title": "SlotChanged",
@@ -18885,8 +18909,15 @@
         "type": "string"
       },
       "SlotPreview": {
-        "description": "``leaves``: where the chosen spool is now. ``spools``: those of which the figures change.",
+        "description": "``leaves``: where the chosen spool is now. ``spools``: those of which the figures change.\n\n``confirmed_prints_that_stay``: the change says that their spool wasn't in the slot, but there\nis no other spool to move their grams to, so nothing is asked after saving.",
         "properties": {
+          "confirmed_prints_that_stay": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedPrint"
+            },
+            "title": "Confirmed Prints That Stay",
+            "type": "array"
+          },
           "leaves": {
             "anyOf": [
               {
@@ -18915,7 +18946,8 @@
         "required": [
           "leaves",
           "prints",
-          "spools"
+          "spools",
+          "confirmed_prints_that_stay"
         ],
         "title": "SlotPreview",
         "type": "object"
