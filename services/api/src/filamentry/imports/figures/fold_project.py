@@ -4,7 +4,12 @@ from dataclasses import replace
 
 from filamentry.imports.figures.by_date import Version
 from filamentry.imports.figures.compare import compare
-from filamentry.imports.figures.events import FileGone, FileReadAgain, ProjectAnswered
+from filamentry.imports.figures.events import (
+    FileGone,
+    FileReadAgain,
+    ProjectAnswered,
+    ProjectKept,
+)
 from filamentry.imports.figures.fill_in import link_objects
 from filamentry.imports.figures.plate_state import (
     Changes,
@@ -16,6 +21,7 @@ from filamentry.imports.figures.plate_state import (
     as_contents,
 )
 from filamentry.imports.figures.which_project import (
+    Decision,
     Gone,
     ProjectFile,
     ProjectReason,
@@ -39,6 +45,9 @@ def join_project(state: PlateState, question: ProjectQuestion) -> PlateState:
     asked_at = now if combination is None or replaces_plate else combination
     here = state.project_at(asked_at)
     decision = which_is_project(here.file if here else None, new)
+
+    if here is not None and (here.file.file, new.file) in state.kept:
+        decision = Decision(False)
 
     if decision.becomes and decision.reason is not None:
         return _becomes_project(state, question, decision.reason)
@@ -86,6 +95,9 @@ def _asked_within_drop(state: PlateState, question: ProjectQuestion) -> PlateSta
             continue
 
         among = which_is_project(other.new, question.new)
+
+        if (other.new.file, question.new.file) in state.kept:
+            among = Decision(False)
 
         if among.becomes is False:
             return state
@@ -165,6 +177,11 @@ def project_answered(state: PlateState, event: ProjectAnswered, number: int) -> 
         left = _with_version(left, asked.new)
 
     return left, None
+
+
+def project_kept(state: PlateState, event: ProjectKept, number: int) -> Applied:
+    """``fold`` told the plate before its first event."""
+    return state, None
 
 
 def file_gone(state: PlateState, event: FileGone, number: int) -> Applied:

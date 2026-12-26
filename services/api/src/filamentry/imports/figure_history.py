@@ -12,16 +12,20 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     APP,
     NOT_OFFERED,
+    ActivityEntry,
     ActivityEvent,
     Actor,
     LinkedItem,
     Wording,
 )
-from filamentry.activity.sentences import change, counted
+from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError
-from filamentry.imports import history, history_text, undo_values
+from filamentry.imports import figure_store, figure_takeovers, history, history_text, undo_values
+from filamentry.imports.figure_takeovers import Takeover
+from filamentry.imports.figures.facts import Origin, ShapeAnswer
 from filamentry.imports.history_format import figures as figures_in_words
 from filamentry.imports.history_format import sentence_case
+from filamentry.imports.history_text import SettingChange
 from filamentry.imports.models import Estimate, ImportRecord, Plate
 from filamentry.library import service as library
 
@@ -31,6 +35,8 @@ _PLATES = "plate_ids"
 _IS_TAKEN_BACK = "is_taken_back"
 # What the undo needs of a file that moved.
 _FILE = "figures_file"
+# What it needs of a file that became the project by itself.
+_TAKEOVERS = "figures_takeovers"
 
 
 class Undoable(NamedTuple):
@@ -39,6 +45,7 @@ class Undoable(NamedTuple):
     # Undoing it puts the task back again.
     is_put_back: bool
     file: dict[str, Any] | None
+    takeovers: tuple[Takeover, ...]
 
 
 def plate_project(plate_id: UUID) -> str:
@@ -57,24 +64,21 @@ def record_confirmed(
     if len(confirmed) == 1:
         detail = f"{sentence_case(figures_in_words(first_figures))}."
         words = history_text.estimate_confirmed(actor, model, items[0], detail)
-        sentence, line, own_items = words.sentence, words.detail, words.items
     else:
-        # No row in D9 for several plates: the words of one, with the number.
-        plates = counted(len(confirmed), "plate")
-        names = ", ".join(item.name or "" for item in items)
-        line = f"{names}."
-        sentence = t"Confirmed the estimates of {plates} of {model}"
-        own = replace(model, sentence=t"You confirmed the estimates of {plates}", detail=line)
-        own_items = (own,)
+        words = history_text.estimates_confirmed(actor, model, items)
 
     history.log(
         session,
         actor,
         "estimate.confirmed",
-        sentence,
-        line,
+        words.sentence,
+        words.detail,
         target=items[0] if len(items) == 1 else model,
-        items=[*own_items, *items, *history.estimate_files(session, [one for _, one in confirmed])],
+        items=[
+            *words.items,
+            *items,
+            *history.estimate_files(session, [one for _, one in confirmed]),
+        ],
         facts=_facts(task, [plate.id for plate, _ in confirmed]),
         changed_values=[undo_values.plate_estimate(plate.id) for plate, _ in confirmed],
         can_undo=True,
@@ -113,74 +117,138 @@ def record_project_chosen(
     )
 
 
-def record_project_replaced(
-    session: Session, model_id: UUID, replaced: Sequence[tuple[Plate, UUID]], new_file_id: UUID
+def record_projects_replaced(
+    session: Session, model_id: UUID, takeovers: Sequence[Takeover]
 ) -> None:
-    """No row in D9: a file became the project by its save date, so the app decided it.
+    """A file became the project by itself, usually by its save date. One entry for each file that
+    was the project before."""
+    by_old_file: dict[UUID, list[Takeover]] = {}
 
-    One entry per file. The plates come with the file that was their project before.
-    """
-    if not replaced:
-        return
+    for one in takeovers:
+        by_old_file.setdefault(one.old_file_id, []).append(one)
 
-    model = history.model_item(session, model_id)
-    new = file_item(session, new_file_id)
-    old = file_item(session, replaced[0][1])
-    detail = t"Was {old}."
-    own = replace(model, sentence=t"{new} is its project now", detail=detail)
+    for old_file_id, replaced in by_old_file.items():
+        _record_project_replaced(session, model_id, old_file_id, replaced)
+
+
+def _record_project_replaced(
+    session: Session, model_id: UUID, old_file_id: UUID, takeovers: Sequence[Takeover]
+) -> None:
+    new = file_item(session, takeovers[0].new_file_id)
+    old = file_item(session, old_file_id)
+    plate_ids = [one.plate_id for one in takeovers]
+    plates = [session.get_one(Plate, plate_id) for plate_id in plate_ids]
+    words = history_text.project_replaced(
+        history.model_item(session, model_id), new, old, takeovers[0].saved_later_on
+    )
     history.log(
         session,
         APP,
         "plate.project_replaced",
-        t"{new} is the project of {model} now",
-        detail,
-        target=model,
-        items=[own, new, old, *[history.plate_item(plate) for plate, _ in replaced]],
-        changed_values=[plate_project(plate.id) for plate, _ in replaced],
+        words.sentence,
+        words.detail,
+        target=words.items[0],
+        items=[*words.items, new, old, *[history.plate_item(plate) for plate in plates]],
+        facts={
+            **_facts(figure_store.new_task(), plate_ids),
+            _TAKEOVERS: figure_takeovers.as_facts(tuple(takeovers)),
+        },
+        changed_values=[plate_project(plate_id) for plate_id in plate_ids],
+        can_undo=True,
     )
 
 
 def record_shape_answer(
-    session: Session, actor: Actor, plate: Plate, answer: str, estimate: Estimate, task: UUID
+    session: Session,
+    actor: Actor,
+    plate: Plate,
+    answer: ShapeAnswer,
+    estimate: Estimate,
+    task: UUID,
+    *,
+    is_old_now: bool,
 ) -> None:
-    """No row in D9: the answer to "Is this the shape you sliced?"."""
-    model = history.model_item(session, plate.model_id)
     item = history.plate_item(plate)
-    detail = f"The shape you sliced: {answer}."
-    own = replace(model, sentence=t"You answered about the shape of {item}", detail=detail)
+    words = history_text.shape_answered(
+        actor,
+        history.model_item(session, plate.model_id),
+        item,
+        answer,
+        is_about_slicer=Origin(estimate.origin).is_slicer,
+        is_old_now=is_old_now,
+    )
     history.log(
         session,
         actor,
         "estimate.shape_answered",
-        t"Answered about the shape of {item} of {model}",
-        detail,
+        words.sentence,
+        words.detail,
         target=item,
-        items=[own, item, *history.estimate_files(session, [estimate])],
+        items=[*words.items, item, *history.estimate_files(session, [estimate])],
         facts=_facts(task, [plate.id]),
         changed_values=[undo_values.plate_estimate(plate.id)],
         can_undo=True,
     )
 
 
-def record_plate_changed(
+def record_plate_copies(
     session: Session, actor: Actor, plate: Plate, old: str, new: str, task: UUID
 ) -> None:
-    """Copies, colour, material, printer or nozzle, as set in the app."""
-    model = history.model_item(session, plate.model_id)
     item = history.plate_item(plate)
-    detail = f"{sentence_case(old)} to {new}."
-    own = replace(model, sentence=t"You changed what is on {item}", detail=detail)
+    words = history_text.plate_contents_changed(
+        actor,
+        history.model_item(session, plate.model_id),
+        [history_text.PlateChange(item, old, new)],
+    )
     history.log(
         session,
         actor,
         "plate.changed",
-        t"Changed what is on {item} of {model}",
-        detail,
+        words.sentence,
+        words.detail,
         target=item,
-        items=[own, item],
+        items=[*words.items, item],
         changes={"plate": change(old, new)},
         facts=_facts(task, [plate.id]),
         changed_values=[undo_values.plate_contents(plate.id)],
+        can_undo=True,
+    )
+
+
+def record_plate_settings(
+    session: Session,
+    actor: Actor,
+    plate: Plate,
+    settings: Sequence[SettingChange],
+    task: UUID,
+    *,
+    is_old_now: bool,
+) -> None:
+    item = history.plate_item(plate)
+    words = history_text.plate_settings_changed(
+        actor,
+        history.model_item(session, plate.model_id),
+        item,
+        settings,
+        is_old_now=is_old_now,
+    )
+    fields = {one.field for one in settings}
+
+    # Both are stored as one list of filaments, so a later one replaces the other as well.
+    if fields & {"colour", "material"}:
+        fields |= {"colour", "material"}
+
+    history.log(
+        session,
+        actor,
+        "plate.settings_changed",
+        words.sentence,
+        words.detail,
+        target=item,
+        items=[*words.items, item],
+        changes={one.field: change(one.old, one.new) for one in settings},
+        facts=_facts(task, [plate.id]),
+        changed_values=[undo_values.plate_setting(plate.id, one) for one in sorted(fields)],
         can_undo=True,
     )
 
@@ -255,7 +323,7 @@ def _facts(task: UUID, plate_ids: Sequence[UUID]) -> dict[str, Any]:
 
 
 def undoable(session: Session, event_id: UUID) -> Undoable:
-    entry = activity.require_undoable(session, event_id)
+    entry = _require_undoable(session, event_id)
     task = entry.facts.get(TASK)
 
     if task is None:
@@ -271,8 +339,46 @@ def undoable(session: Session, event_id: UUID) -> Undoable:
         plate_ids = [entry.target_id]
 
     return Undoable(
-        UUID(task), plate_ids, bool(entry.facts.get(_IS_TAKEN_BACK)), entry.facts.get(_FILE)
+        UUID(task),
+        plate_ids,
+        bool(entry.facts.get(_IS_TAKEN_BACK)),
+        entry.facts.get(_FILE),
+        figure_takeovers.from_facts(entry.facts.get(_TAKEOVERS)),
     )
+
+
+def _require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
+    """Of several plates that were confirmed together, the refusal names the one in the way."""
+    try:
+        return activity.require_undoable(session, event_id)
+    except ConflictError as refused:
+        by_event_id = refused.context.get("by_event_id")
+
+        if refused.code != "cannot_be_undone" or by_event_id is None:
+            raise
+
+        plates = _plates_of(session, event_id)
+        in_the_way = _plates_of(session, UUID(by_event_id))
+        changed = next((plate for plate in plates if plate in in_the_way), None)
+
+        if len(plates) < 2 or changed is None:
+            raise
+
+        raise ConflictError(
+            f"This can't be undone: {plates[changed]} was changed since.",
+            code=refused.code,
+            context={
+                **refused.context,
+                "plate_id": str(changed),
+                "plate_name": plates[changed],
+            },
+        ) from refused
+
+
+def _plates_of(session: Session, event_id: UUID) -> dict[UUID, str | None]:
+    entry = activity.get_event(session, event_id)
+
+    return {item.id: item.name for item in entry.items if item.kind == "plate"}
 
 
 def record_undone(session: Session, actor: Actor, event_id: UUID, *, is_put_back: bool) -> UUID:

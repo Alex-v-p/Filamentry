@@ -1,37 +1,30 @@
-"""What the owner says about the figures and the project of a plate: E4, E5, E11, E12, E20, E21."""
+"""What the owner says about the figures and the project of a plate: E4, E12, E20 and E21."""
 
-from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.quantities import format_decimal
 from filamentry.imports import figure_history, figure_moves, figure_store
-from filamentry.imports.contracts import EstimateState, PlateChange
+from filamentry.imports.contracts import EstimateState
 from filamentry.imports.estimate_state import outcome_key
 from filamentry.imports.figure_catch_up import catch_up
-from filamentry.imports.figure_events import as_filaments
-from filamentry.imports.figure_facts import moment_at
-from filamentry.imports.figures.compare import compare
 from filamentry.imports.figures.events import (
     FiguresChosen,
     FiguresCompleted,
     FiguresConfirmed,
-    PlateChanged,
     ProjectAnswered,
+    ProjectKept,
     ShapeAnswered,
 )
-from filamentry.imports.figures.facts import Line, PlateFacts, ShapeAnswer
-from filamentry.imports.figures.fold import apply
-from filamentry.imports.figures.plate_state import PlateState
+from filamentry.imports.figures.facts import Line, ShapeAnswer
+from filamentry.imports.figures.state import State
 from filamentry.imports.models import Estimate, Plate, PlateStateRow
 from filamentry.imports.values import conflicts_from_json, open_conflicts
-from filamentry.library import service as library
 
 
 def _load(session: Session, figure_ids: Collection[UUID]) -> list[tuple[Plate, Estimate]]:
@@ -241,111 +234,16 @@ def answer_shape(session: Session, actor: Actor, estimate_id: UUID, answer: Shap
         return
 
     task = figure_store.new_task()
-    figure_store.append(session, actor, plate.id, [ShapeAnswered(str(row.id), answer)], task)
-    figure_history.record_shape_answer(session, actor, plate, answer.value, row, task)
-
-
-# --- The plate ------------------------------------------------------------------------------------
-
-
-def change_plate(session: Session, actor: Actor, plate_id: UUID, change: PlateChange) -> None:
-    """E11. What is changed here lies on top of the project until the whole project comes again."""
-    plate = session.get(Plate, plate_id)
-
-    if plate is None or plate.archived_at is not None:
-        raise NotFoundError("This plate does not exist.")
-
-    state = catch_up(session, [plate_id])[plate_id]
-    event = plate_changed(session, change)
-    changed = apply(state, event, 0)
-
-    if not _is_another_plate(changed, state):
-        return
-
-    names = _part_names(session, state)
-    before = _in_words(state, names)
-    after = _in_words(changed, names)
-
-    task = figure_store.new_task()
-    figure_store.append(session, actor, plate_id, [event], task)
-    plate.updated_at = utc_now()
-    figure_history.record_plate_changed(session, actor, plate, before, after, task)
-
-
-def plate_changed(session: Session, change: PlateChange) -> PlateChanged:
-    settings = {}
-
-    if change.printer_model is not None:
-        settings["printer"] = change.printer_model.strip().casefold()
-
-    if change.nozzle_mm is not None:
-        settings["nozzle"] = f"{change.nozzle_mm.normalize():f}"
-
-    if any(one.copies < 1 for one in change.copies):
-        raise InvalidInputError("A plate prints at least one copy of each part.")
-
-    refs = library.revision_refs(session, [one.revision_id for one in change.copies])
-
-    if len(refs) != len({one.revision_id for one in change.copies}):
-        raise NotFoundError("One of these part revisions does not exist.")
-
-    return PlateChanged(
-        at=moment_at(utc_now(), local_timezone()),
-        filaments=as_filaments(change.filaments),
-        settings=settings,
-        copies={str(refs[one.revision_id].part_id): one.copies for one in change.copies},
+    event = ShapeAnswered(str(row.id), answer)
+    after = figure_store.append(session, actor, plate.id, [event], task)
+    set_id = str(row.id)
+    # Until the answer the shape was only open, also for figures that couldn't be compared by it.
+    is_old_now = (
+        after.verdict(set_id).state is State.OLD and state.verdict(set_id).state is not State.OLD
     )
-
-
-def _is_another_plate(changed: PlateState, before: PlateState) -> bool:
-    """By the values that the rule compares. The words of the history leave some of them out."""
-    if changed.contents != before.contents:
-        return True
-
-    found = compare(changed.now().facts, before.now().facts)
-
-    return bool(found.differences or found.missing_on_one_side)
-
-
-def _part_names(session: Session, state: PlateState) -> dict[str, str]:
-    revision_ids = [UUID(one.revision) for one in state.contents if one.revision]
-    refs = library.revision_refs(session, revision_ids)
-
-    return {str(ref.part_id): ref.part_name or ref.model_name for ref in refs.values()}
-
-
-def _copies_in_words(facts: PlateFacts, names: Mapping[str, str]) -> str:
-    """``2 copies``, or per part when there are several: ``2 × Frame and 3 × Rail``."""
-    copies: Counter[str] = Counter()
-
-    for one in facts.objects or ():
-        copies[names.get(one.part or "", "other shape")] += one.copies
-
-    if len(copies) > 1:
-        return " and ".join(f"{number} × {name}" for name, number in sorted(copies.items()))
-
-    number = copies.total()
-
-    return f"{number} {'copy' if number == 1 else 'copies'}" if number else ""
-
-
-def _in_words(state: PlateState, names: Mapping[str, str]) -> str:
-    """Copies, filaments, printer and nozzle: what can be changed on the plate itself."""
-    facts = state.now().facts
-    filaments = [
-        " ".join(part for part in (one.colour, one.material) if part)
-        for one in facts.filaments or ()
-        if one.is_used
-    ]
-    nozzle = facts.settings.get("nozzle")
-    known = [
-        _copies_in_words(facts, names),
-        " and ".join(one for one in filaments if one),
-        facts.settings.get("printer", ""),
-        f"{nozzle} mm nozzle" if nozzle else "",
-    ]
-
-    return ", ".join(one for one in known if one) or "unknown"
+    figure_history.record_shape_answer(
+        session, actor, plate, answer, row, task, is_old_now=is_old_now
+    )
 
 
 # --- Undo -----------------------------------------------------------------------------------------
@@ -358,6 +256,12 @@ def undo_event(session: Session, actor: Actor, event_id: UUID) -> UUID:
     """
     act = figure_history.undoable(session, event_id)
     catch_up(session, act.plate_ids)
+
+    if act.takeovers:
+        _undo_takeovers(session, actor, act)
+        catch_up(session, act.plate_ids)
+
+        return figure_history.record_undone(session, actor, event_id, is_put_back=act.is_put_back)
 
     for plate_id in sorted(act.plate_ids):
         if act.is_put_back:
@@ -373,3 +277,24 @@ def undo_event(session: Session, actor: Actor, event_id: UUID) -> UUID:
     catch_up(session, act.plate_ids)
 
     return figure_history.record_undone(session, actor, event_id, is_put_back=act.is_put_back)
+
+
+def _undo_takeovers(session: Session, actor: Actor, act: figure_history.Undoable) -> None:
+    """The file from before is the project again, and the later one is one that lost.
+
+    The later file did more than become the project, so nothing of it is taken back. This undo is an
+    event of its own, which goes when the undo is undone.
+    """
+    for one in sorted(act.takeovers, key=lambda one: one.plate_id):
+        if act.is_put_back:
+            figure_store.take_back(session, one.plate_id, act.task)
+        else:
+            event = ProjectKept(str(one.old_file_id), str(one.new_file_id))
+            figure_store.keep_project(session, actor, one.plate_id, event, act.task)
+
+        plate = session.get_one(Plate, one.plate_id)
+        layout = one.layout_with(is_new_project=act.is_put_back)
+        plate.objects = layout.objects
+        plate.unassigned_objects = layout.unassigned
+
+    session.flush()

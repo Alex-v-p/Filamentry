@@ -180,6 +180,17 @@ class ProjectAnswered:
 
 
 @dataclass(frozen=True)
+class ProjectKept:
+    """The owner undid that ``instead_of`` became the project by itself: ``file`` stays it.
+
+    It counts from the moment that the later file joined, so the plate is worked out again.
+    """
+
+    file: str
+    instead_of: str
+
+
+@dataclass(frozen=True)
 class UnitChanged:
     """E23: the unit of the STL that gave a revision its shape."""
 
@@ -202,6 +213,7 @@ type Event = (
     | FileGone
     | FileReadAgain
     | ProjectAnswered
+    | ProjectKept
     | UnitChanged
 )
 

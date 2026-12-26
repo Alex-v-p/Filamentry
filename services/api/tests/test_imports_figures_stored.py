@@ -329,7 +329,7 @@ def test_chain_99_a_nozzle_set_here_until_the_whole_project_comes(story: Story) 
 
     # The same again changes nothing; undo takes the one change back.
     story.do(service.change_plate, OWNER, plate_id, change)
-    story.undo_last("plate.changed")
+    story.undo_last("plate.settings_changed")
     assert story.state is CURRENT
 
     story.do(service.change_plate, OWNER, plate_id, change)

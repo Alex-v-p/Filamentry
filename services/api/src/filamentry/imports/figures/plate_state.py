@@ -129,6 +129,8 @@ class PlateState:
     change_log: tuple[ChangeHere, ...] = ()
     sets: Mapping[str, SetState] = field(default_factory=dict)
     choices: tuple[OpenChoice, ...] = ()
+    # Files that lost to another one because the owner said so: (the file that stays, the other).
+    kept: frozenset[tuple[str, str]] = frozenset()
     # What the last whole project replaced of the changes made here (B34.22).
     replaced: tuple[Difference, ...] = ()
 

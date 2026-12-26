@@ -13,6 +13,7 @@ from filamentry.imports import (
     figure_files,
     figure_last_print,
     figure_moves,
+    figure_plate_changes,
     figure_views,
     history,
     manual,
@@ -70,7 +71,7 @@ confirm_figures = figure_answers.confirm_figures
 choose_figures = manual.accept_estimate
 answer_project = figure_answers.answer_project
 answer_shape = figure_answers.answer_shape
-change_plate = figure_answers.change_plate
+change_plate = figure_plate_changes.change_plate
 undo_event = figure_answers.undo_event
 
 # What happens to the files of a plate, for the module that moves or deletes them.

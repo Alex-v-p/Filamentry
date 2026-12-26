@@ -21,6 +21,11 @@ def plate_estimate(plate_id: UUID) -> str:
     return f"plate.estimate:{plate_id}"
 
 
+def plate_setting(plate_id: UUID, field: str) -> str:
+    """The colour, material, printer or nozzle that the owner set on the plate."""
+    return f"plate.{field}:{plate_id}"
+
+
 def plate_unused(plate_id: UUID) -> str:
     """A plate added by hand can be taken back until a file, a plan or a print uses it."""
     return f"plate.unused:{plate_id}"

@@ -195,7 +195,7 @@ def test_figures_for_another_filament_have_a_place_of_their_own(story: Story) ->
     # Chain 81: the plate itself gets that filament, and goes back.
     story.do(service.change_plate, OWNER, plate_id, PlateChange(filaments=tuple(pla)))
     assert (story.plate.total_grams, story.state) == (Decimal("14.10"), CURRENT)
-    story.undo_last("plate.changed")
+    story.undo_last("plate.settings_changed")
     assert (story.in_use, story.state) == ("a.3mf", CURRENT)
 
 

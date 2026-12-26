@@ -10,7 +10,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import Text, cast, select, update
+from sqlalchemy import Text, cast, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -19,7 +19,7 @@ from filamentry.core.ids import new_id
 from filamentry.imports import plates
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figures import events as event_types
-from filamentry.imports.figures.events import Event, Numbered
+from filamentry.imports.figures.events import Event, Numbered, ProjectKept
 from filamentry.imports.figures.fold import apply, fold
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import Estimate, Plate, PlateEvent, PlateStateRow, Slice
@@ -43,6 +43,7 @@ _EVENTS: dict[str, TypeAdapter[Event]] = {
         event_types.FileGone,
         event_types.FileReadAgain,
         event_types.ProjectAnswered,
+        event_types.ProjectKept,
         event_types.UnitChanged,
     )
 }
@@ -82,6 +83,9 @@ def append(
     session: Session, actor: Actor, plate_id: UUID, events: Sequence[Event], task: UUID
 ) -> PlateState:
     """Adds events to the plate, which the caller locked, and stores what follows from them."""
+    if any(isinstance(event, ProjectKept) for event in events):
+        raise ValueError("Use keep_project: this event counts from an earlier moment.")
+
     row = session.get(PlateStateRow, plate_id, populate_existing=True)
     state = PlateState() if row is None else _STATE.validate_python(row.state)
     number = 0 if row is None else row.last_number
@@ -133,6 +137,29 @@ def put_back(session: Session, plate_id: UUID, task: UUID) -> PlateState:
     return _worked_out_again(session, plate_id)
 
 
+def keep_project(
+    session: Session, actor: Actor, plate_id: UUID, event: ProjectKept, task: UUID
+) -> PlateState:
+    """The undo of a file that became the project by itself. The file and its figures stay."""
+    last_number = session.scalar(
+        select(PlateStateRow.last_number).where(PlateStateRow.plate_id == plate_id)
+    )
+    session.add(
+        PlateEvent(
+            plate_id=plate_id,
+            number=(last_number or 0) + 1,
+            kind=ProjectKept.__name__,
+            payload=_EVENTS[ProjectKept.__name__].dump_python(event, mode="json"),
+            actor=actor.type.value,
+            task=task,
+            at=utc_now(),
+        )
+    )
+    session.flush()
+
+    return _worked_out_again(session, plate_id)
+
+
 def _worked_out_again(session: Session, plate_id: UUID) -> PlateState:
     rows = session.execute(
         select(PlateEvent.number, PlateEvent.kind, PlateEvent.payload, PlateEvent.undone_at)
@@ -155,7 +182,8 @@ def state_at(session: Session, plate_id: UUID, moment: datetime) -> PlateState:
         select(PlateEvent.number, PlateEvent.kind, PlateEvent.payload)
         .where(
             PlateEvent.plate_id == plate_id,
-            PlateEvent.at <= moment,
+            # A project that was kept counts from before it was said, as any other undo.
+            or_(PlateEvent.at <= moment, PlateEvent.kind == ProjectKept.__name__),
             PlateEvent.undone_at.is_(None),
         )
         .order_by(PlateEvent.number)

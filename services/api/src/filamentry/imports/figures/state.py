@@ -27,6 +27,13 @@ class State(StrEnum):
     CURRENT = "current"
 
 
+def has_become_old(before: State, after: State) -> bool:
+    """Figures that couldn't be compared count as old, and read so once they are stored."""
+    counts_as_old = (State.OLD, State.COULDNT_COMPARE)
+
+    return after in counts_as_old and before not in counts_as_old
+
+
 class Reason(StrEnum):
     """Why, where the rows alone don't say it."""
 

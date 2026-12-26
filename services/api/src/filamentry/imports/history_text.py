@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from filamentry.activity.contracts import Actor, ActorType, LinkedItem, NamePart, Wording
 from filamentry.activity.sentences import counted, old_to_new
 from filamentry.core.signals import Provenance
+from filamentry.imports.figures.facts import Moment, ShapeAnswer
 from filamentry.imports.history_format import NOT_SET, sentence_case
 
 _WHO = {
@@ -41,6 +42,15 @@ class PlateChange:
     plate: LinkedItem
     old: Wording
     new: Wording
+
+
+@dataclass(frozen=True)
+class SettingChange:
+    """The colour, material, printer or nozzle of a plate, in words. None: nobody knew it."""
+
+    field: str
+    old: str | None
+    new: str | None
 
 
 @dataclass(frozen=True)
@@ -201,6 +211,32 @@ def plate_contents_changed(
     )
 
 
+_OLD_NOW = "The estimate is old now."
+
+
+def plate_settings_changed(
+    actor: Actor,
+    model: LinkedItem,
+    plate: LinkedItem,
+    settings: Sequence[SettingChange],
+    *,
+    is_old_now: bool,
+) -> Words:
+    is_one = len(settings) == 1
+    what = f"the {settings[0].field}" if is_one else counted(len(settings), "detail")
+
+    lines: list[Wording] = [
+        t"{old_to_new(one.old and sentence_case(one.old), one.new)}." for one in settings
+    ]
+    detail = _one_after_the_other([*lines, *([_OLD_NOW] if is_old_now else [])])
+
+    return Words(
+        sentence=t"Changed {what} of {plate} of {model}",
+        detail=detail,
+        items=(_own(model, t"{_who(actor)} changed {what} of {plate}", detail),),
+    )
+
+
 def shapes_linked(
     actor: Actor, model: LinkedItem, files: Sequence[LinkedItem], parts: Sequence[LinkedItem]
 ) -> Words:
@@ -265,6 +301,75 @@ def estimate_confirmed(
         sentence=t"Confirmed the estimate of {plate} of {model}",
         detail=detail,
         items=(_own(model, t"{_who(actor)} confirmed the estimate of {plate}", detail),),
+    )
+
+
+# More names than this make the line too long.
+_PLATES_NAMED = 5
+
+
+def estimates_confirmed(actor: Actor, model: LinkedItem, plates: Sequence[LinkedItem]) -> Words:
+    """``Plate 1, Plate 2, Plate 3, Plate 4, Plate 5 and 7 more.``"""
+    number = counted(len(plates), "plate")
+    named: list[Wording | LinkedItem] = list(plates[:_PLATES_NAMED])
+
+    if len(plates) > _PLATES_NAMED:
+        named.append(f"{len(plates) - _PLATES_NAMED:,} more")
+
+    detail = t"{named}."
+
+    return Words(
+        sentence=t"Confirmed the estimates of {number} of {model}",
+        detail=detail,
+        items=(_own(model, t"{_who(actor)} confirmed the estimates of {number}", detail),),
+    )
+
+
+_SHAPE_ANSWERS = {
+    ShapeAnswer.YES: "Yes.",
+    ShapeAnswer.NO: "No.",
+    ShapeAnswer.UNKNOWN: "I don't know.",
+}
+
+
+def shape_answered(
+    actor: Actor,
+    model: LinkedItem,
+    plate: LinkedItem,
+    answer: ShapeAnswer,
+    *,
+    is_about_slicer: bool,
+    is_old_now: bool,
+) -> Words:
+    """``is_about_slicer`` False: the figures were typed, or are those of a print."""
+    question = (
+        "Is this the shape you sliced?"
+        if is_about_slicer
+        else "Is this the shape these figures are for?"
+    )
+    detail = f"{_SHAPE_ANSWERS[answer]} {_OLD_NOW}" if is_old_now else _SHAPE_ANSWERS[answer]
+
+    return Words(
+        sentence=t'Answered "{question}" for {plate} of {model}',
+        detail=detail,
+        items=(_own(model, t'{_who(actor)} answered "{question}" for {plate}', detail),),
+    )
+
+
+def project_replaced(
+    model: LinkedItem, new: LinkedItem, old: LinkedItem, saved_later_on: Moment | None
+) -> Words:
+    """Filamentry decided it. ``saved_later_on`` None: by something else than the save date."""
+    detail: Wording = t"Was {old}."
+
+    if saved_later_on is not None:
+        day = saved_later_on.day
+        detail = t"{detail} Saved later, on {f'{day.day} {day:%B} {day.year}'}."
+
+    return Words(
+        sentence=t"{new} is the project of {model} now",
+        detail=detail,
+        items=(_own(model, t"{new} is its project now", detail),),
     )
 
 

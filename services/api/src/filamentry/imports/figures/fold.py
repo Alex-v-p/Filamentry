@@ -21,6 +21,7 @@ from filamentry.imports.figures.events import (
     Numbered,
     PlateChanged,
     ProjectAnswered,
+    ProjectKept,
     RevisionInUse,
     ShapeAnswered,
     ShapeGiven,
@@ -32,7 +33,15 @@ from filamentry.imports.figures.plate_state import PlateState, SetState
 
 def fold(events: Iterable[Numbered], state: PlateState | None = None) -> PlateState:
     """``state``: what earlier events added up to, to go on from there."""
+    events = list(events)
     state = state or PlateState()
+    # These count from the moment that the other file joined, which was earlier.
+    kept = {
+        (entry.event.file, entry.event.instead_of)
+        for entry in events
+        if isinstance(entry.event, ProjectKept)
+    }
+    state = replace(state, kept=state.kept | kept)
 
     for entry in events:
         state = apply(state, entry.event, entry.number)
@@ -83,6 +92,7 @@ _HANDLERS: Mapping[type, Callable[..., tuple[PlateState, str | None]]] = {
     RevisionInUse: fold_plate.revision_in_use,
     PlateChanged: fold_plate.plate_changed,
     ProjectAnswered: fold_project.project_answered,
+    ProjectKept: fold_project.project_kept,
     UnitChanged: fold_plate.unit_changed,
     FileReadAgain: fold_project.file_read_again,
     FileGone: fold_project.file_gone,
