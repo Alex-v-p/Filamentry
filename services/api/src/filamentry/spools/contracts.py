@@ -237,6 +237,9 @@ class Settlement:
     ``record_event`` False: the caller writes one entry about several prints, with the action
     ``ledger.consumed_together``. It holds an item per print with ``SETTLEMENT_NUMBER_FACT`` in
     its facts, and ends the undo of ``spools.usage_value``. ``also`` then goes unused.
+
+    ``is_by_hand``: the owner logged the print, so its lines are all there is to know. No line is
+    added for a slot that they leave out.
     """
 
     attempt_id: UUID
@@ -249,6 +252,7 @@ class Settlement:
     label: str | None = None  # what the history calls the print
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
     record_event: bool = True
+    is_by_hand: bool = False
 
 
 class LineEffect(StrEnum):

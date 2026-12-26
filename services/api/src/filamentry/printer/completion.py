@@ -405,6 +405,7 @@ def _settle(
             label=attempt.label,
             also=also,
             record_event=record_event,
+            is_by_hand=results.is_by_hand(attempt),
         ),
     )
 

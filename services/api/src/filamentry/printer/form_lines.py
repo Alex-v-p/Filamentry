@@ -101,8 +101,11 @@ def draft_lines(session: Session, attempt: Attempt) -> list[DraftLine]:
         for one in others
     ]
 
-    if lines and all(line.stock is None for line in lines):
-        # Nobody knows a slot: the plate can still say which loaded spools it must be.
+    names_a_slot = any(one.slot_kind is not None for one in in_slots)
+
+    if lines and not names_a_slot and all(line.stock is None for line in lines):
+        # Nobody knows a slot: the plate can still say which loaded spools it must be. The spool of
+        # another slot is no answer for a slot that the printer named.
         found = _loaded_for_plate(session, attempt)
 
         if found:

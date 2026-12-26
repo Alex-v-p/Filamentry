@@ -62,12 +62,14 @@ def _is_answered(
 ) -> bool:
     """With a line for "Unknown spool", or with the spool that the owner chose for it.
 
-    The spool of another slot can be that one too, but only when its line names this slot.
+    The spool of another slot can be that one too, but only when its line names this slot. The
+    spool holder has no number to name, so every line can be about it.
     """
+    is_holder = use.channel is None
     in_this_slot = {spool.spool_id for spool in of_use.spools}
 
     return any(
-        line.spool_id not in (in_any_slot if line.channel is None else in_this_slot)
+        line.spool_id not in (in_any_slot if is_holder or line.channel is None else in_this_slot)
         for line in lines
-        if line.channel in (None, use.channel)
+        if is_holder or line.channel in (None, use.channel)
     )

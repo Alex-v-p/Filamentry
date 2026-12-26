@@ -67,8 +67,8 @@ def settle_attempt(
     """Records the usage, updates balances and closes the run's reservation, in one step.
 
     The result describes the settlement that counts now, also when this was a repeat. A line that
-    the owner left out is added without grams (``with_open_lines``), but not with ``is_answer``
-    False: an undo that books earlier lines again.
+    the owner left out is added without grams (``with_open_lines``), but not for a print logged by
+    hand, and not with ``is_answer`` False: an undo that books earlier lines again.
 
     Raises ConflictError with code ``already_settled`` (different lines without ``corrects``),
     ``weigh_in_during_print`` (the order of a weigh-in and the usage is unclear: ask the owner) or
@@ -171,9 +171,12 @@ def settle_now(
         is_repeat = settlement.corrects is None and without_open_lines(confirmed) == set(
             settlement.lines
         )
-        lines = with_open_lines(session, attempt, settlement.lines)
-        settlement = replace(settlement, lines=lines)
-        is_repeat = is_repeat or confirmed == set(lines)
+
+        if not settlement.is_by_hand:
+            lines = with_open_lines(session, attempt, settlement.lines)
+            settlement = replace(settlement, lines=lines)
+
+        is_repeat = is_repeat or confirmed == set(settlement.lines)
 
     if not is_first and is_repeat:
         # The same usage, but the owner now also said which planned run it was.

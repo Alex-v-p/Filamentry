@@ -482,3 +482,20 @@ def test_without_a_reported_slot_no_line_is_missing(session: Session, black_a: U
     tell(session, report)
 
     assert confirm(session, finish(session, report), used(black_a, 9, None)).complete
+
+
+def test_a_line_with_a_slot_number_can_be_about_the_spool_holder(
+    session: Session, black_a: UUID, black_b: UUID
+) -> None:
+    """The holder has no number, so a form that gives one still means it."""
+    holder = PrintUse(material="PETG", colour_name="Black", slot_kind=SlotKind.EXTERNAL)
+    chosen, half_told = running(holder), running(holder)
+    tell(session, chosen)
+    assert confirm(session, finish(session, chosen), used(black_b, 9, 1)).complete
+
+    # Black A was in it for a part of the print, so its line says nothing about the rest.
+    in_holder = SlotChange(PRINTER, SlotKind.EXTERNAL, None, black_a, NAMED)
+    spools.assign_slot(session, OWNER, in_holder)
+    tell(session, half_told)
+
+    assert not confirm(session, finish(session, half_told), used(black_a, 9, 1)).complete
