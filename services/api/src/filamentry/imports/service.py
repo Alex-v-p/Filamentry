@@ -56,7 +56,9 @@ colour_name = colours.colour_name
 
 # Whether figures count: "When figures count as current" in D3. Nobody else decides that.
 # ``estimate_states`` reads the state of many plates at once; ``counts`` is for one that was read.
+# ``states_of_known_grams`` is for the filament of a print that has started: the time plays no part.
 estimate_states = estimate_state.estimate_states
+states_of_known_grams = estimate_state.states_of_known_grams
 counts = estimate_state.counts
 
 # All sets of figures of a plate, and how they compare with another choice for one print.

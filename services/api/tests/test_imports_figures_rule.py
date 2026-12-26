@@ -188,6 +188,36 @@ def test_two_totals_keep_figures_incomplete_until_the_owner_picks_one() -> None:
     assert story.in_use == ("a.3mf", State.CURRENT)
 
 
+KNOWN = Line(1, Decimal(15), "PETG", "Black")
+UNKNOWN = Line(2, None, "PETG", "White")
+
+
+@pytest.mark.parametrize(
+    ("missing", "of_known", "of_all"),
+    [
+        ({"duration_s": None}, State.CURRENT, State.CURRENT),
+        ({"has_time_conflict": True}, State.CURRENT, State.CURRENT),
+        ({"lines": (KNOWN, UNKNOWN)}, State.CURRENT, State.INCOMPLETE),
+        ({"lines": (UNKNOWN,)}, State.INCOMPLETE, State.INCOMPLETE),
+        ({"has_conflict": True}, State.INCOMPLETE, State.INCOMPLETE),
+    ],
+)
+def test_whether_known_grams_count_when_something_else_is_missing(
+    missing: dict[str, Any], of_known: State, of_all: State
+) -> None:
+    story = PlateStory(is_project=False)
+    complete = FigureSet(id="typed", origin=Origin.TYPED, lines=(KNOWN,), duration_s=60)
+    story.add(FiguresTyped(replace(complete, **missing)))
+    verdict = story.verdict("typed")
+    assert verdict.state is State.INCOMPLETE
+    assert (verdict.state_of_known_grams, verdict.state_of_grams) == (of_known, of_all)
+
+    # Old figures stay old, also when something is missing too.
+    story.change(copies={"a": 2})
+    expected = State.OLD if of_known is State.CURRENT else State.INCOMPLETE
+    assert story.verdict("typed").state_of_known_grams is expected
+
+
 # --- Place ----------------------------------------------------------------------------------------
 
 

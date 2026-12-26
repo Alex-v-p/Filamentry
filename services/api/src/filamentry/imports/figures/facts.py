@@ -255,5 +255,13 @@ class FigureSet:
         )
 
     @property
+    def knows_some_grams(self) -> bool:
+        """Also when only the grams of another colour are missing."""
+        if self.has_conflict or not self.lines:
+            return self.knows_grams
+
+        return any(not line.not_used and line.grams is not None for line in self.lines)
+
+    @property
     def used_filaments(self) -> int:
         return sum(not line.not_used and line.grams != 0 for line in self.lines)

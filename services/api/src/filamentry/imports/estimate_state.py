@@ -49,6 +49,8 @@ class JudgedEstimate:
     is_without_shape: bool
     # The state without looking at the time.
     state_of_grams: EstimateState
+    # Without looking at the time or at a colour of which the grams are missing.
+    state_of_known_grams: EstimateState
 
     @property
     def state(self) -> EstimateState:
@@ -79,6 +81,7 @@ def judge_plates(
                 verdict_out(verdict),
                 verdict.shape_not_checked,
                 state_out(verdict.state_of_grams),
+                state_out(verdict.state_of_known_grams),
             )
 
     return judged
@@ -98,6 +101,23 @@ def estimate_states(
 
     return {
         plate_id: judged[plate_id].state if plate_id in judged else None for plate_id in plate_ids
+    }
+
+
+def states_of_known_grams(
+    session: Session, plate_ids: Sequence[UUID]
+) -> dict[UUID, EstimateState | None]:
+    """For a print that is running or not confirmed, never for a plan: whether the grams that the
+    figures in use do know count, colour by colour.
+
+    A missing time or another missing colour says nothing about them (D3, States). A colour whose
+    own grams are None stays unknown.
+    """
+    judged = judge_plates(session, plate_ids)
+
+    return {
+        plate_id: judged[plate_id].state_of_known_grams if plate_id in judged else None
+        for plate_id in plate_ids
     }
 
 

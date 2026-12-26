@@ -60,6 +60,9 @@ class Verdict:
     # Whether the grams count, also when only the time is missing: a question about filament alone
     # ("Fits filament on hand", D1) needs no time.
     state_of_grams: State = State.INCOMPLETE
+    # The same for the grams that are known, also when those of another colour are missing: a print
+    # that runs or isn't confirmed holds them.
+    state_of_known_grams: State = State.INCOMPLETE
     reason: Reason | None = None
     differences: tuple[Difference, ...] = ()
     # Listed values that are known on one side only.
@@ -84,13 +87,11 @@ def state_of(figures: FigureSet, plate: PlateNow, *, is_undecided: bool = False)
         other_material=plate.other_material,
         are_two_files=_is_another_file(figures, plate),
     )
-    verdict = _judge(figures, plate, comparison, is_undecided)
-
-    if not figures.is_complete and figures.knows_grams:
-        complete = replace(figures, duration_s=1, has_time_conflict=False)
-        state_of_grams = _judge(complete, plate, comparison, is_undecided).state
-    else:
-        state_of_grams = verdict.state
+    # What it would be without what is missing.
+    if_complete = _judge(figures, plate, comparison, is_undecided)
+    verdict = if_complete if figures.is_complete else Verdict(State.INCOMPLETE)
+    state_of_grams = if_complete.state if figures.knows_grams else State.INCOMPLETE
+    of_known_grams = if_complete.state if figures.knows_some_grams else State.INCOMPLETE
 
     reason = verdict.reason
 
@@ -105,6 +106,7 @@ def state_of(figures: FigureSet, plate: PlateNow, *, is_undecided: bool = False)
         verdict,
         reason=reason,
         state_of_grams=state_of_grams,
+        state_of_known_grams=of_known_grams,
         shape_not_checked=not figures.holds_shape,
         not_compared=comparison.not_compared,
         has_project=comparison.has_project,
@@ -139,9 +141,6 @@ def _plate_with_their_filament(figures: FigureSet, plate: PlateNow) -> PlateNow:
 def _judge(
     figures: FigureSet, plate: PlateNow, comparison: Comparison, is_undecided: bool
 ) -> Verdict:
-    if not figures.is_complete:
-        return Verdict(State.INCOMPLETE)
-
     if is_undecided:
         return Verdict(State.COULDNT_COMPARE, reason=Reason.PROJECT_QUESTION)
 

@@ -36,6 +36,8 @@ First version in progress. The library has its pages; the other parts below work
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
 - **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.
+- **An estimate without a print time:** its known grams are held for a running print, filled in and accepted, and a missing colour counts for that colour only. The plate itself still needs a time before it can be planned.
+- **Copies, parts and undo:** after any undo a plate holds what its project says plus the changes that still stand, and a project you rejected never comes back by itself.
 - **A slot that was unknown:** when you name its spool later, Filamentry asks what was used after a weighing, and other spools stay held until you say whether they were used.
 - **Filament previews** come from the server: what is left while adding a spool, after an empty weight, threw away, added or a changed slot. A used up spool can be deleted for good.
 - **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
