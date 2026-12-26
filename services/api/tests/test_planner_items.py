@@ -275,8 +275,9 @@ def test_old_figures_are_never_planned(client: TestClient, shop: Shop) -> None:
 def test_an_archived_model_and_one_with_parts_are_refused(client: TestClient, shop: Shop) -> None:
     shop.plate(BLACK)
     several = new_other_model(shop, "NAS enclosure")
-    library.add_part(shop.session, OWNER, NewPart(several.model_id, "Hood"))
-    library.add_part(shop.session, OWNER, NewPart(several.model_id, "Frame"))
+    # Its plate prints the first part, which has no name until there is a second one.
+    hood = NewPart(several.model_id, "Hood", first_part_name="Frame")
+    library.add_part(shop.session, OWNER, hood)
     library.set_archived(shop.session, OWNER, shop.model_id, True)
     shop.saved()
 
