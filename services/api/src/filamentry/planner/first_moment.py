@@ -85,10 +85,13 @@ def _bed_is_free_from(session: Session, now: datetime) -> datetime | None:
     free_from = now
 
     for one in running:
-        if one.expected_finish_at is None or one.attempt_id in without_end:
+        ends_at = one.expected_finish_at
+
+        # It still prints after its expected end, so nobody knows the end any more.
+        if ends_at is None or ends_at < now or one.attempt_id in without_end:
             return None
 
-        free_from = max(free_from, one.expected_finish_at)
+        free_from = max(free_from, ends_at)
 
     return free_from
 

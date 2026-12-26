@@ -231,12 +231,23 @@ def test_the_search_ends_seven_days_after_the_last_day() -> None:
 
 
 def test_copies_that_come_too_late_have_no_times() -> None:
-    # One a day: a print of 20 hours started in the evening ends in the evening after.
+    """Prints of 20 hours. The next one would start on Friday 23 January, the eighth day."""
     found = times("2026-01-15T17:40", 20 * 60, copies=20)
 
-    assert 0 < len(found.prints) < 20
+    assert shown(found) == [
+        # Ends on Friday at 14:15, before the hours of that evening.
+        ("15 Jan 18:15", "16 Jan 18:00"),
+        # Ends on Saturday at 14:15 and on Sunday at 10:30, while you are there.
+        ("16 Jan 18:15", "17 Jan 14:15"),
+        ("17 Jan 14:30", "18 Jan 10:30"),
+        # Ends on Monday at 06:45, and from then on at 03:15.
+        ("18 Jan 10:45", "19 Jan 07:00"),
+        ("19 Jan 07:15", "20 Jan 07:00"),
+        ("20 Jan 07:15", "21 Jan 07:00"),
+        ("21 Jan 07:15", "22 Jan 07:00"),
+        ("22 Jan 07:15", "23 Jan 07:00"),
+    ]
     assert found.limited is TimesLimit.NONE_WITHIN_7_DAYS
-    assert max(one.start_at for one in found.prints) < local("2026-01-23T00:00")
 
 
 # --- What the app knows now -----------------------------------------------------------------------
@@ -284,6 +295,24 @@ def test_a_running_print_is_waited_for(session: Session, monkeypatch: pytest.Mon
 
 
 @pytest.mark.postgres
+def test_a_print_that_runs_past_its_expected_end_gives_no_times(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_hours(session)
+    running(session, monkeypatch, ends=local("2026-01-15T19:01"))
+    monkeypatch.setattr(stored_dates, "local_now", lambda _: local("2026-01-15T19:01"))
+
+    # At that very moment it can just be done.
+    assert shown(planner.first_moment(session, [52 * 60], copies=1))[0][0] == "15 Jan 19:16"
+
+    monkeypatch.setattr(stored_dates, "local_now", lambda _: local("2026-01-15T19:02"))
+
+    assert planner.first_moment(session, [52 * 60], copies=1) == PlanTimes(
+        limited=TimesLimit.END_UNKNOWN
+    )
+
+
+@pytest.mark.postgres
 @pytest.mark.parametrize("why", ["no_end", "paused", "old_status"])
 def test_a_print_without_a_known_end_gives_no_times(
     session: Session, monkeypatch: pytest.MonkeyPatch, why: str
@@ -307,11 +336,15 @@ def test_a_print_on_a_printer_that_is_not_followed_is_not_waited_for(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_hours(session)
+    monkeypatch.setattr(stored_dates, "local_now", lambda _: local("2026-01-15T17:40"))
     running(session, monkeypatch, ends=None)
     monkeypatch.setenv("FILAMENTRY_CC2_ENABLED", "false")
     get_settings.cache_clear()
 
-    assert planner.first_moment(session, [3600], copies=1).limited is not TimesLimit.END_UNKNOWN
+    found = planner.first_moment(session, [3600], copies=1)
+
+    assert shown(found) == [("15 Jan 18:15", "15 Jan 19:15")]
+    assert found.limited is None
 
 
 @pytest.mark.parametrize(("durations", "copies"), [([], 1), ([0], 1), ([60], 0)])
