@@ -3,10 +3,15 @@
 Clip prints from slot 1, 18:01 to 18:40. Black C was in it until Black A went in at 18:20.
 """
 
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 import pytest
 
+from filamentry.core.signals import Provenance
+from filamentry.printer.form_places import FormPlaces
+from filamentry.spools.contracts import SlotKind, UsageLine
+from filamentry.spools.print_contracts import PrintSpool
 from tests.test_printer_results_support import Workshop, workshop
 
 pytestmark = pytest.mark.postgres
@@ -62,6 +67,21 @@ def test_an_open_spool_is_left_out_when_the_swap_was_corrected_before_saving(
 
     assert workshop.new_plates("Black C") == [0]
     assert str(clip) in workshop.to_confirm()
+
+
+def test_a_new_spool_names_the_unknown_one_and_leaves_the_known_one_open() -> None:
+    """The slot is known by now, but the saved form still has its line "Unknown spool"."""
+    in_slot, chosen = uuid4(), uuid4()
+    form = FormPlaces(
+        in_print=(PrintSpool(in_slot, SlotKind.FEEDER, 1, None, None),),
+        saved=(UsageLine(None, 1, None, Provenance.MANUAL),),
+    )
+    line = UsageLine(chosen, 1, Decimal(9), Provenance.MANUAL)
+
+    assert form.with_open_lines([line]) == (
+        line,
+        UsageLine(in_slot, 1, None, Provenance.MANUAL),
+    )
 
 
 def test_a_spool_that_is_replaced_on_its_line_is_answered(workshop: Workshop) -> None:

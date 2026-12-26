@@ -33,22 +33,26 @@ class FormPlaces:
         nothing about.
 
         A line with a spool that the form didn't have answers for one that it did: the owner
-        replaced it. While a print is being logged the owner only says which spool it was, so that
-        is an answer for all of them.
+        replaced it. One that was saved with 0 g has its answer already (D4, criterion 58). While a
+        print is being logged the owner only says which spool it was, so that is an answer for all
+        of them.
         """
         if self.is_draft:
             return []
 
-        named = {line.spool_id for line in lines}
+        answered = {line.spool_id for line in lines}
+        answered |= {line.spool_id for line in self.saved if line.grams == 0}
         saved = {line.spool_id: line for line in self.saved if line.spool_id is not None}
         asked = {place.spool_id: place for place in self._only_saved() if place.spool_id}
         asked |= {place.spool_id: place for place in self.in_print if place.spool_id}
-        missing = [place for spool_id, place in asked.items() if spool_id not in named]
+        missing = [place for spool_id, place in asked.items() if spool_id not in answered]
         added = [line for line in lines if line.spool_id and line.spool_id not in asked]
         # A new spool names an unknown one first.
-        gaps = [place for place in self.in_print if place.spool_id is None]
+        gaps = [
+            place for place in (*self.in_print, *self._only_saved()) if place.spool_id is None
+        ]
         still_unknown = [line for line in lines if line.spool_id is None]
-        named_gaps = len(gaps) - len(self.unanswered(lines)) - len(still_unknown)
+        named_gaps = len(gaps) - len(self._open_gaps(lines)) - len(still_unknown)
         replaced = max(0, len(added) - max(0, named_gaps))
         channels = {line.channel for line in added}
 
@@ -117,11 +121,10 @@ class FormPlaces:
 
     def with_open_lines(self, lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
         """These lines, and an open one for every spool of the form that they leave out."""
-        unknown = [*self.unanswered(lines), *_unanswered(self._only_saved(), lines)]
         left_out = dict.fromkeys(
             [
                 *((place.spool_id, place.channel) for place in self.left_out(lines)),
-                *((None, place.channel) for place in unknown),
+                *((None, place.channel) for place in self._open_gaps(lines)),
             ]
         )
 
@@ -132,6 +135,10 @@ class FormPlaces:
                 for spool_id, channel in left_out
             ),
         )
+
+    def _open_gaps(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
+        """The unknown spools of the whole form, also of its saved lines, without an answer."""
+        return [*self.unanswered(lines), *_unanswered(self._only_saved(), lines)]
 
     def _only_saved(self) -> list[PrintSpool]:
         """The saved lines, with those for an unknown spool that the print itself doesn't have any
