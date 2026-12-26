@@ -23,6 +23,8 @@ stage=nothing
 is_done=false
 # Whether this run goes on with one that broke off. The owner may have worked with the backup since.
 is_resumed=false
+# For the entry in the history that is brought back.
+replaces_other_data=false
 
 # ---------------------------------------------------------------- what can't be broken off halfway
 
@@ -213,32 +215,57 @@ check_room() {
   fi
 }
 
-# Sets when, the time of the backup in words, and changes: how many the data in use has since that
-# backup, or "unknown". Both empty when Filamentry doesn't answer.
+# Compares the backup with the data in use. All of these are empty when Filamentry doesn't answer.
+#   when         the time of the backup in words
+#   whose        yours, before_restore or other_data
+#   changes      how many the data in use has since the backup, or "unknown"
+#   restored_at  for before_restore: when that restore was, in words
+#   is_set_up    yes or no
 compare_with_backup() {
-  local key value
+  local result="$backups_dir/$backup_name/result.json"
+  local mark_argument=()
+  local mark key value
   when=''
+  whose=''
   changes=''
+  restored_at=''
+  is_set_up=''
+
+  mark="$(result_value "$result" mark)"
+
+  if [[ "$mark" =~ $DATA_MARK ]]; then
+    mark_argument=(--mark "$mark")
+  fi
 
   while read -r key value; do
     case "$key" in
       when) when="$value" ;;
+      whose) whose="$value" ;;
       changes) changes="$value" ;;
+      restored_at) restored_at="$value" ;;
+      is_set_up) is_set_up="$value" ;;
     esac
-  done < <(app_step describe "$backup_at" "$(result_value "$backups_dir/$backup_name/result.json" entries)")
+  done < <(app_step describe "$backup_name" "$backup_at" "$(result_value "$result" entries)" "${mark_argument[@]}")
 }
 
 ask_owner() {
   local answer
 
   compare_with_backup
-  [[ -n "$when" && -n "$changes" ]] || refuse stopped "Filamentry didn't answer."
+  [[ -n "$when" && -n "$whose" && -n "$changes" && -n "$is_set_up" ]] || refuse stopped "Filamentry didn't answer."
 
   say
   say "This puts back the backup of $when."
 
-  if [[ "$changes" == unknown ]]; then
-    say "It comes from another Filamentry. Everything in this one is replaced."
+  if [[ "$is_set_up" == no ]]; then
+    say "Nothing is lost: this Filamentry isn't set up yet."
+  elif [[ "$whose" == other_data ]]; then
+    replaces_other_data=true
+    say "This backup holds other data than Filamentry has now. Everything in Filamentry now is replaced."
+  elif [[ "$whose" == before_restore ]]; then
+    say "It was made before the restore of $restored_at. Everything since that restore is lost."
+  elif [[ "$changes" == unknown ]]; then
+    say "It isn't known how much changed since then. What did is lost."
   elif ((changes == 1)); then
     say "What changed since then is lost: 1 change."
   elif ((changes > 1)); then
@@ -247,7 +274,10 @@ ask_owner() {
     say "Nothing changed since then."
   fi
 
-  say "The password of then comes back, and every device is signed out."
+  if [[ "$is_set_up" == yes ]]; then
+    say "The password of then comes back, and every device is signed out."
+  fi
+
   read -r -p 'Type "yes" to go on: ' answer || answer=''
 
   if [[ "$answer" != yes ]]; then
@@ -260,6 +290,8 @@ ask_owner() {
 # ---------------------------------------------------------------- putting it back
 
 copy_backup() {
+  local about_replaced=()
+
   problem=database
   stage=copying
   # From a restore that was stopped earlier.
@@ -282,8 +314,12 @@ copy_backup() {
   say "Adding the files that are missing."
   tar --create --file - --directory "$folder" checksums files | app_step_with_input put-back-files
 
+  if [[ "$replaces_other_data" == true ]]; then
+    about_replaced=(--replaces-other-data)
+  fi
+
   problem=database
-  app_step prepare-database "$(app_database)_restoring" "$backup_name" "$backup_at"
+  app_step prepare-database "$(app_database)_restoring" "$backup_name" "$backup_at" "${about_replaced[@]}"
 }
 
 app_database() {
@@ -342,7 +378,7 @@ make_final() {
 
 # With the backup in use the owner may have worked for days before finding out.
 say_what_is_in_use() {
-  local changes=unknown when
+  local changes=unknown when whose restored_at is_set_up
 
   say "Filamentry has the data of that backup now."
 

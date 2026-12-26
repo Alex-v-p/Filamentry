@@ -123,13 +123,20 @@ def backup_failed(session: Session, name: str, problem: BackupProblem) -> None:
     )
 
 
-def restored(session: Session, backup_at: datetime, at: datetime) -> None:
+def restored(
+    session: Session, backup_at: datetime, at: datetime, *, replaces_other_data: bool = False
+) -> None:
     """The newest entry of the history that was brought back."""
+    lost = (
+        "It replaced other data."
+        if replaces_other_data
+        else f"Changes between {_times(backup_at, at)} are not in it."
+    )
     _record(
         session,
         "backup.restored",
         t"Restored from the backup of {moment(backup_at)}",
-        f"Changes between {_times(backup_at, at)} are not in it. Every device was signed out.",
+        f"{lost} Every device was signed out.",
     )
 
 

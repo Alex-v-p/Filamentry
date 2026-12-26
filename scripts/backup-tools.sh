@@ -7,6 +7,8 @@
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 BACKUP_NAME='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}(-[0-9]{1,3})?$'
+# Which set of data a backup is of: whose.py in the app compares it. Never say it.
+DATA_MARK='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 INSTANT='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(\+00:00|Z)$'
 
 # Nobody may be there to read it: after its terminal was closed, a script still has to clean up.

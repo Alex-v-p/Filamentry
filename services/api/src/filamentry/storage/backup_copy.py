@@ -14,7 +14,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -29,6 +29,7 @@ from filamentry.core.settings import get_settings
 from filamentry.library import storage as library_files
 from filamentry.storage import borrowed, history
 from filamentry.storage.contracts import BackupProblem
+from filamentry.storage.whose import read_mark
 
 # The pictures of a running print are replaced all the time, so the backup holds its own links to
 # them. ``scripts/backup`` takes this folder out of the paths again.
@@ -53,6 +54,8 @@ class CopyFacts:
     revision: str
     database_bytes: int
     files: tuple[FileInBackup, ...]
+    # Of the set of data, from the same snapshot as everything else.
+    mark: str | None = field(repr=False)
 
 
 class CannotBackUpError(Exception):
@@ -86,6 +89,7 @@ def read_facts(connection: Connection, *, may_miss_pictures: bool = False) -> Co
             select(func.pg_database_size(func.current_database()))
         ).scalar_one(),
         files=(*originals, *pictures),
+        mark=read_mark(session),
     )
 
 
@@ -148,6 +152,12 @@ def let_go_of_pictures() -> None:
 def lines_of(facts: CopyFacts) -> Iterator[str]:
     yield f"snapshot {facts.snapshot}"
     yield f"name {facts.at.astimezone(local_timezone()):%Y-%m-%d-%H%M}"
+
+    # Before the time: at that line the script writes its first result, which stays when it is cut
+    # off.
+    if facts.mark:
+        yield f"mark {facts.mark}"
+
     yield f"at {facts.at.isoformat()}"
     yield f"entries {facts.entries}"
     yield f"originals {facts.originals}"

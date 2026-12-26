@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
+  MARK,
   NAME,
   calls,
   databasesOf,
@@ -148,6 +149,54 @@ test('a last step that may be done or not is never undone', () => {
 
     assert.equal(next.status, 0, next.output)
     assert.deepEqual(runningIn(folder), ALL)
+  })
+})
+
+// --- What the question says -----------------------------------------------------------------------
+
+const PASSWORD_COMES_BACK = /The password of then comes back/
+
+for (const [title, answer, expected, other] of [
+  ['your own backup', {}, /What changed since then is lost: 2 changes\./, false],
+  [
+    'a backup of other data',
+    { FAKE_WHOSE: 'other_data', FAKE_CHANGES: 'unknown' },
+    /This backup holds other data than Filamentry has now\. Everything in Filamentry now is replaced\./,
+    true,
+  ],
+  [
+    'a backup from before a restore',
+    { FAKE_WHOSE: 'before_restore', FAKE_CHANGES: 'unknown', FAKE_RESTORED_AT: '15 January, 18:05' },
+    /before the restore of 15 January, 18:05\. Everything since that restore is lost\./,
+    false,
+  ],
+]) {
+  test(`before a restore the owner hears what is lost: ${title}`, () => {
+    return withFolder((folder) => {
+      const done = restore(folder, answer)
+
+      assert.equal(done.status, 0, done.output)
+      assert.match(done.output, expected)
+      assert.match(done.output, PASSWORD_COMES_BACK)
+      assert.equal(/prepare-database .* --replaces-other-data/.test(calls(folder)), other)
+
+      // The app compares the mark, and nobody ever sees it.
+      assert.match(calls(folder), new RegExp(`describe ${NAME} .* 3 --mark ${MARK}`))
+      assert.ok(!done.output.includes(MARK), done.output)
+    })
+  })
+}
+
+test('nothing is lost in a Filamentry that is not set up yet', () => {
+  return withFolder((folder) => {
+    const answer = { FAKE_WHOSE: 'other_data', FAKE_CHANGES: 'unknown', FAKE_IS_SET_UP: 'no' }
+    const done = restore(folder, answer)
+
+    assert.equal(done.status, 0, done.output)
+    assert.match(done.output, /the backup of 15 January, 03:00\.\nNothing is lost: this Filamentry isn't set up yet\.\n/)
+    assert.doesNotMatch(done.output, PASSWORD_COMES_BACK)
+    assert.doesNotMatch(done.output, /other data/)
+    assert.doesNotMatch(calls(folder), /--replaces-other-data/)
   })
 })
 

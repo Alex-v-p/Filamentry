@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -18,11 +18,16 @@ from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import DerivativeKind, FileRole, NewModel, NewModelFile
+from filamentry.storage.models import SINGLE_ROW, DataMark
 
 Factory = sessionmaker[Session]
 SetFree = Callable[[int], None]
 
 MB = 1_000_000
+
+# The marks of the data in the test database, and of that of another server.
+OWN_MARK = str(uuid4())
+OTHER_MARK = str(uuid4())
 
 
 @pytest.fixture
@@ -45,6 +50,15 @@ def backups_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return folder
 
 
+@pytest.fixture
+def own_mark(session_factory: Factory) -> str:
+    """The migration made one, but the tables are emptied for every test."""
+    with session_factory() as session, session.begin():
+        session.add(DataMark(id=SINGLE_ROW, mark=UUID(OWN_MARK)))
+
+    return OWN_MARK
+
+
 def write_backup(backups_dir: Path, name: str, **values: Any) -> None:
     folder = backups_dir / name
     folder.mkdir()
@@ -52,8 +66,15 @@ def write_backup(backups_dir: Path, name: str, **values: Any) -> None:
 
 
 def write_good_backup(
-    backups_dir: Path, name: str, at: datetime, *, entries: int = 0, originals: int = 0
+    backups_dir: Path,
+    name: str,
+    at: datetime,
+    *,
+    entries: int = 0,
+    originals: int = 0,
+    mark: str | None = OWN_MARK,
 ) -> None:
+    """``mark`` None: as an earlier version of ``scripts/backup`` wrote it."""
     write_backup(
         backups_dir,
         name,
@@ -63,6 +84,7 @@ def write_good_backup(
         entries=entries,
         originals=originals,
         size_bytes=5 * MB,
+        mark=mark,
     )
 
 

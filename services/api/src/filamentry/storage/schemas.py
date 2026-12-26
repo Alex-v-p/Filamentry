@@ -10,6 +10,7 @@ from filamentry.storage.contracts import (
     RestoreProblem,
     StoredKind,
     WaitingWork,
+    Whose,
 )
 from filamentry.storage.health import LinkState, WorkerState
 
@@ -43,6 +44,8 @@ class BackupChoiceOut(BaseModel):
     name: str
     at: UtcInstant
     size_bytes: int | None
+    whose: Whose
+    # Only for one that is yours.
     changes_since: int | None
     made_before_restore_at: UtcInstant | None
     is_suggested: bool
@@ -60,9 +63,12 @@ class BackupsOut(BaseModel):
     good_count: int
     # None: at least one of them doesn't tell its size.
     good_size_bytes: int | None
+    # How many of the good ones hold other data. The last try and the last good one never do.
+    other_data_count: int
     is_running: bool
     last_try: BackupOut | None
     last_good: BackupOut | None
+    # Those of this data first, then those of other data, each newest first.
     choices: list[BackupChoiceOut]
     # Since the last good backup, or at all without one.
     own_models_since: int

@@ -31,7 +31,7 @@ write_result() {
   local lines=("  \"format\": 1" "  \"state\": \"$state\"")
   local key
 
-  for key in at finished_at revision version problem checksums_sha256; do
+  for key in at finished_at revision version mark problem checksums_sha256; do
     if [[ -n "${facts[$key]:-}" ]]; then
       lines+=("  \"$key\": \"${facts[$key]}\"")
     fi

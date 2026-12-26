@@ -19,13 +19,14 @@ from tests.test_storage_support import (
     Factory,
     add_model,
     backups_dir,
+    own_mark,
     write_backup,
     write_good_backup,
 )
 
-__all__ = ["backups_dir"]
+__all__ = ["backups_dir", "own_mark"]
 
-pytestmark = pytest.mark.postgres
+pytestmark = [pytest.mark.postgres, pytest.mark.usefixtures("own_mark")]
 
 NOW = utc_now()
 TODAY = NOW - timedelta(hours=5)
@@ -183,6 +184,8 @@ def test_backups_of_before_a_restore_belong_to_another_history(
 
     backups, newer = _read(client)
     left_behind = [choice for choice in backups["choices"] if choice["made_before_restore_at"]]
+    assert {choice["whose"] for choice in left_behind} == {"before_restore"}
+    assert backups["other_data_count"] == 0
 
     assert backups["last_good"]["name"] == "2026-01-15-0300"
     assert newer["database"] is False
@@ -199,20 +202,6 @@ def test_backups_of_before_a_restore_belong_to_another_history(
     # A backup of after the restore belongs to the present history again.
     write_good_backup(backups_dir, "2026-01-15-1900", NOW, entries=1)
     assert _read(client)[0]["last_good"]["name"] == "2026-01-15-1900"
-
-
-def test_a_backup_of_another_server_says_nothing_about_this_one(
-    client: TestClient, backups_dir: Path
-) -> None:
-    """A new installation with the backup folder already in its place (C44)."""
-    write_good_backup(backups_dir, "2026-01-15-0300", TODAY, entries=50, originals=9)
-
-    backups, newer = _read(client)
-    [choice] = backups["choices"]
-
-    assert (choice["changes_since"], choice["is_suggested"]) == (None, True)
-    assert backups["last_good"] is None
-    assert set(newer.values()) == {None}
 
 
 def test_a_new_backup_that_was_put_back_is_no_safety_copy(

@@ -28,6 +28,7 @@ const SCRIPTS = [
   'up-dev',
   'wt.mjs',
 ]
+export const MARK = '0f0e0d0c-0b0a-4908-8706-050403020100'
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 
 // Stands in for Docker: three containers, databases that can be renamed, and an app that notes what
@@ -138,7 +139,7 @@ case "$arguments" in
     [[ -z "\${FAKE_NOT_READY_WITH:-}" || "$(cat "$databases/own")" != "$FAKE_NOT_READY_WITH" ]] || exit 1
     ;;
   *backup_copy*)
-    printf '%s\\n' "snapshot 1-1" "name ${NAME}" "at 2026-01-15T02:00:00+00:00" "entries 3" \\
+    printf '%s\\n' "snapshot 1-1" "name ${NAME}" "mark ${MARK}" "at 2026-01-15T02:00:00+00:00" "entries 3" \\
       "originals 0" "revision 0011" "version 1" "database_bytes 10" "\${FAKE_FILE_BYTES:-file_bytes 0}" \\
       "\${FAKE_END:-ready}"
     # The app waits for the end of its input only when it had everything.
@@ -150,7 +151,10 @@ case "$arguments" in
     ;;
   *'tar --create'*) tar --create --file - --files-from /dev/null ;;
   *knows-revision*) exit "\${FAKE_REVISION_STATUS:-0}" ;;
-  *'server_steps describe'*) printf 'when 15 January, 03:00\\nchanges 2\\n' ;;
+  *'server_steps describe'*)
+    printf '%s\\n' 'when 15 January, 03:00' "whose \${FAKE_WHOSE:-yours}" "changes \${FAKE_CHANGES:-2}" \\
+      "restored_at \${FAKE_RESTORED_AT:-}" "is_set_up \${FAKE_IS_SET_UP:-yes}"
+    ;;
   *has-room* | *put-back-files* | *pg_restore*) cat >/dev/null ;;
   *'command ANALYZE'*) ;;
   *psql*) query ;;
@@ -244,6 +248,7 @@ export function writeBackup(folder, { state = 'good', content = '' } = {}) {
     format: 1,
     state,
     at: '2026-01-15T02:00:00+00:00',
+    mark: MARK,
     revision: '0011',
     checksums_sha256: sha256,
     entries: 3,

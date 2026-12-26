@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
+  MARK,
   NAME,
   calls,
   environment,
@@ -30,6 +31,21 @@ test('a backup says that it is good only at the end, and never replaces an older
     assert.match(calls(folder), /backup-finished/)
   })
 })
+
+for (const [state, extra] of [
+  ['good', {}],
+  ['failed', { FAKE_DUMP_STATUS: '1' }],
+]) {
+  test(`a backup that is ${state} holds the mark of its data, and never says it`, () => {
+    return withFolder((folder) => {
+      const made = runScript(folder, 'backup', [], extra)
+      const result = resultOf(folder)
+
+      assert.deepEqual([result.state, result.mark], [state, MARK])
+      assert.ok(!made.output.includes(MARK), made.output)
+    })
+  })
+}
 
 for (const [reason, extra] of [
   ['database_copy', { FAKE_DUMP_STATUS: '1' }],

@@ -39,6 +39,7 @@ class _Result(BaseModel):
     entries: int | None = Field(default=None, ge=0)
     originals: int | None = Field(default=None, ge=0)
     problem: BackupProblem | None = None
+    mark: str | None = None
 
 
 def is_script_running() -> bool:
@@ -80,15 +81,18 @@ def _read(folder: Path, *, may_be_running: bool) -> Backup:
     result = _result_of(folder)
 
     if result is None or result.state is BackupState.RUNNING:
-        at = result.at if result else None
-
         if may_be_running:
-            return Backup(folder.name, BackupState.RUNNING, at)
+            return Backup(
+                folder.name,
+                BackupState.RUNNING,
+                result.at if result else None,
+                mark=result.mark if result else None,
+            )
 
-        return Backup(folder.name, BackupState.FAILED, at, problem=BackupProblem.CUT_OFF)
+        return _cut_off(folder, result)
 
     if result.state is BackupState.GOOD and not _is_complete(result):
-        return Backup(folder.name, BackupState.FAILED, result.at, problem=BackupProblem.CUT_OFF)
+        return _cut_off(folder, result)
 
     return Backup(
         name=folder.name,
@@ -99,6 +103,17 @@ def _read(folder: Path, *, may_be_running: bool) -> Backup:
         entries=result.entries,
         originals=result.originals,
         problem=result.problem,
+        mark=result.mark,
+    )
+
+
+def _cut_off(folder: Path, result: _Result | None) -> Backup:
+    return Backup(
+        folder.name,
+        BackupState.FAILED,
+        result.at if result else None,
+        problem=BackupProblem.CUT_OFF,
+        mark=result.mark if result else None,
     )
 
 

@@ -122,6 +122,9 @@ name of the folder of your backup:
 It checks the whole backup, tells how many changes you lose, and asks. Type `yes` to go on. After
 that, sign in with the password you had then.
 
+A backup can also hold other data, for example when it comes from another Filamentry. Then
+everything in this one is replaced, and you sign in with the password of that data.
+
 Your present data stays in use until the backup turned out to work, so there must be room for both. If
 anything goes wrong, Filamentry goes on with the data it had. Nobody watches the printer meanwhile,
 and near the end Filamentry is away for a moment. After a good restore the replaced data is kept in a
@@ -147,6 +150,8 @@ For this you need a backup on another disk and your copy of the installation set
 4. Copy the folder of your backup into `backups`.
 5. Run the command below, with the name of that folder.
 6. Open Filamentry and sign in with the password you had then. You don't have to set it up first.
+7. Stop using the old server once this one works. Two servers that go on with the same data can't be
+   told apart.
 
 ```
 ./scripts/restore 2026-01-15-0300

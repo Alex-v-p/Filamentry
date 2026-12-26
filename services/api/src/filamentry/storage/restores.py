@@ -11,7 +11,9 @@ from filamentry.storage.contracts import RestoreOutcome, RestoreProblem
 from filamentry.storage.models import Restore
 
 
-def note_restored(session: Session, backup_name: str, backup_at: datetime) -> None:
+def note_restored(
+    session: Session, backup_name: str, backup_at: datetime, *, replaces_other_data: bool = False
+) -> None:
     """In the database that was brought back: ends the sessions, tells sign-in and the history."""
     now = utc_now()
     # An original that was deleted then can have been added again since. The replaced data, which is
@@ -26,7 +28,7 @@ def note_restored(session: Session, backup_name: str, backup_at: datetime) -> No
         )
     )
     auth.note_restore(session, backup_at)
-    history.restored(session, backup_at, now)
+    history.restored(session, backup_at, now, replaces_other_data=replaces_other_data)
 
 
 def note_stopped(

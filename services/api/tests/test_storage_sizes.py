@@ -13,14 +13,16 @@ from filamentry.core.settings import get_settings
 from filamentry.storage.folders import total_size
 from filamentry.storage.usage import count_everything
 from tests.test_storage_support import (
+    OWN_MARK,
     Factory,
     add_model,
     backups_dir,
+    own_mark,
     write_backup,
     write_good_backup,
 )
 
-__all__ = ["backups_dir"]
+__all__ = ["backups_dir", "own_mark"]
 
 
 def _make_unreadable(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
@@ -106,6 +108,7 @@ def test_originals_on_a_share_that_is_not_connected_are_not_0(
 
 
 @pytest.mark.postgres
+@pytest.mark.usefixtures("own_mark")
 def test_a_good_backup_without_a_size_makes_the_sum_unknown(
     client: TestClient, backups_dir: Path
 ) -> None:
@@ -118,6 +121,7 @@ def test_a_good_backup_without_a_size_makes_the_sum_unknown(
         at=(now - timedelta(hours=5)).isoformat(),
         entries=0,
         originals=0,
+        mark=OWN_MARK,
     )
 
     backups = client.get("/api/v1/storage").json()["backups"]
