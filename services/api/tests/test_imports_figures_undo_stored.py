@@ -9,7 +9,7 @@ import pytest
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER
 from filamentry.imports import decisions, service
-from filamentry.imports.contracts import PlateChange, PlateContent
+from filamentry.imports.contracts import EstimateState, PlateChange, PlateContent
 from filamentry.imports.figures.facts import ShapeAnswer
 from filamentry.imports.linking import PartChoice
 from filamentry.imports.models import ImportRecord, Plate
@@ -340,6 +340,119 @@ def test_a_newer_project_that_comes_while_parts_are_merged(story: Story) -> None
     story.do(library.undo, OWNER, story.last_entry("part.merged"))
     assert sorted(copies_on(story).values()) == [1, 1, 2]
     assert (story.in_use, story.state) == ("b.3mf", CURRENT)
+
+
+def two_alike(parsed: ParsedFile, frames: int, rails: int) -> ParsedFile:
+    """Two objects of one shape."""
+    listed = with_objects(parsed, frames, ("b", "round"))
+    [plate] = listed.plates
+    frame, rail = plate.objects
+    [place] = rail.placements
+    placements = (place.model_copy(update={"copies": rails}),)
+    rail = rail.model_copy(update={"copies": rails, "placements": placements})
+
+    return listed.model_copy(
+        update={"plates": (plate.model_copy(update={"objects": (frame, rail)}),)}
+    )
+
+
+def frame_and_rail(story: Story, *, has_file: bool) -> tuple[UUID, UUID]:
+    """A plate with 1 frame and 3 rails, from a file or by hand with an STL for each."""
+    if has_file:
+        story.file("a.3mf", two_alike(three_mf(saved=on(10), grams="20"), 1, 3))
+        choices = [PartChoice(name, None, None, (key,)) for name, key in (("A", "a"), ("B", "b"))]
+        link(story, "a.3mf", *choices)
+        copies = copies_on(story)
+
+        return min(copies, key=copies.__getitem__), max(copies, key=copies.__getitem__)
+
+    frame = plate_by_hand(story)
+    assert story.model_id is not None
+    part_id = story.do(library.add_part, OWNER, NewPart(story.model_id, "Rail"))
+    rail = story.do(library.add_revision, OWNER, NewRevision(part_id, "1"))
+    story.file("frame.stl", stl("round"), frame)
+    story.file("rail.stl", stl("round"), rail)
+    set_contents(story, (frame, 1), (rail, 3))
+    type_figures(story, BLACK)
+
+    return frame, rail
+
+
+def merge_rail(story: Story, frame: UUID, rail: UUID) -> None:
+    refs = story.do(library.revision_refs, [frame, rail])
+    story.do(library.merge_parts, OWNER, refs[rail].part_id, refs[frame].part_id)
+
+
+@pytest.mark.parametrize("route", ["file", "by hand", "entered"])
+@pytest.mark.parametrize(
+    ("before", "after", "expected", "state"),
+    [
+        (2, (7,), (2, 3), OLD),
+        (2, (8,), (2, 3), OLD),
+        (2, (10,), (4, 6), CURRENT),
+        (None, (7,), (1, 3), OLD),
+        (None, (8,), (2, 6), CURRENT),
+        (2, (10, 7), (2, 3), OLD),
+        (2, (7, 10), (4, 6), CURRENT),
+    ],
+)
+def test_undoing_a_merge_after_the_copies_changed(
+    story: Story,
+    before: int | None,
+    after: tuple[int, ...],
+    expected: tuple[int, int],
+    state: EstimateState,
+    route: str,
+) -> None:
+    frame, rail = frame_and_rail(story, has_file=route == "file")
+
+    if before is not None:
+        change_copies(story, frame, before)
+
+    merge_rail(story, frame, rail)
+    [merged] = copies_on(story)
+
+    for number in after:
+        if route == "entered":
+            set_contents(story, (merged, number))
+        else:
+            change_copies(story, merged, number)
+
+    typed = type_figures(story, replace(BLACK, grams=Decimal(44)))
+    assert (copies_on(story), story.state) == ({merged: after[-1]}, CURRENT)
+
+    story.do(library.undo, OWNER, story.last_entry("part.merged"))
+    assert copies_on(story) == {frame: expected[0], rail: expected[1]}
+    states = {one.summary.estimate_id: one.summary.state for one in story.sets}
+    assert states[typed] is state
+    assert (story.plate.estimate_id == typed) or state is OLD
+
+    # The undo is undone.
+    story.do(library.undo, OWNER, story.last_entry("library.undone"))
+    assert copies_on(story) == {merged: after[-1]}
+    assert (story.plate.estimate_id, story.state) == (typed, CURRENT)
+
+
+@pytest.mark.parametrize(("number", "expected", "state"), [(7, (2, 2), OLD), (8, (4, 4), CURRENT)])
+def test_the_whole_project_after_a_merge_goes_first(
+    story: Story, number: int, expected: tuple[int, int], state: EstimateState
+) -> None:
+    frame, rail = frame_and_rail(story, has_file=True)
+    change_copies(story, frame, 2)
+    merge_rail(story, frame, rail)
+    [merged] = copies_on(story)
+    change_copies(story, merged, 10)
+
+    newer = three_mf(saved=on(15), grams="30", infill="25")
+    story.file("b.3mf", two_alike(newer, 2, 2))
+    assert copies_on(story) == {merged: 4}
+
+    change_copies(story, merged, number)
+    typed = type_figures(story, replace(BLACK, grams=Decimal(44)))
+    story.do(library.undo, OWNER, story.last_entry("part.merged"))
+    assert copies_on(story) == {frame: expected[0], rail: expected[1]}
+    states = {one.summary.estimate_id: one.summary.state for one in story.sets}
+    assert states[typed] is state
 
 
 def test_undoing_a_merge_that_brought_another_revision(story: Story) -> None:

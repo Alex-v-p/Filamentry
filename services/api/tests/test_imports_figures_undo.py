@@ -25,7 +25,7 @@ from filamentry.imports.figures.events import (
 from filamentry.imports.figures.facts import FULL_SIZE, Placement, PlateFacts, PlateObject
 from filamentry.imports.figures.state import State
 from filamentry.imports.figures.which_project import ProjectFile
-from tests.test_imports_figures_support import PlateStory, facts, on, stl, thing
+from tests.test_imports_figures_support import PlateStory, facts, notes, on, stl, thing
 
 CURRENT = State.CURRENT
 OLD = State.OLD
@@ -417,14 +417,163 @@ def test_a_project_that_comes_while_parts_are_merged(day: int, project: str) -> 
     assert (story.project_file, story.in_use) == (project, (project, CURRENT))
 
 
+# --- Copies set around a merge (D10 "Merge and split", criterion 55) ------------------------------
+
+
+def two_alike(frames: int, rails: int, infill: str = "15") -> PlateFacts:
+    """Parts are merged when they have the same shape."""
+    return facts(thing(copies=frames), thing("round", "b1", "b", copies=rails), infill=infill)
+
+
+def one_frame_and_three_rails(*, has_project: bool) -> PlateStory:
+    story = PlateStory(None)
+
+    if has_project:
+        story.project("file", two_alike(1, 3), saved=on(10), grams="20")
+    else:
+        story.shape("a1", "round", "a.stl")
+        story.shape("b1", "round", "b.stl", part="b")
+        contents = (PlateObject(part="a", revision="a1"), as_copies("b1", "b", 3))
+        story.add(ContentsSet(contents, on(2), is_entered=True))
+        story.typed("file", grams="20")
+
+    return story
+
+
+def as_copies(revision: str, part: str, copies: int) -> PlateObject:
+    return PlateObject((Placement(copies),), part=part, revision=revision)
+
+
+# The frames that were set before the merge, what was set after it, and what its undo gives.
+COPIES_AROUND_A_MERGE = [
+    (2, (7,), (2, 3), OLD),
+    (2, (8,), (2, 3), OLD),
+    (2, (10,), (4, 6), CURRENT),
+    (None, (7,), (1, 3), OLD),
+    (None, (8,), (2, 6), CURRENT),
+    (2, (10, 7), (2, 3), OLD),
+    (2, (7, 10), (4, 6), CURRENT),
+    (2, (10, 8, 15), (6, 9), CURRENT),
+    (2, (), (2, 3), CURRENT),
+]
+
+
+@pytest.mark.parametrize("has_project", [False, True])
+@pytest.mark.parametrize("is_entered", [False, True])
+@pytest.mark.parametrize(("before", "after", "expected", "state"), COPIES_AROUND_A_MERGE)
+def test_undoing_a_merge_after_the_copies_changed(
+    before: int | None,
+    after: tuple[int, ...],
+    expected: tuple[int, int],
+    state: State,
+    is_entered: bool,
+    has_project: bool,
+) -> None:
+    story = one_frame_and_three_rails(has_project=has_project)
+
+    if before is not None:
+        story.change(copies={"a": before})
+
+    merge(story)
+
+    for number in after:
+        if is_entered:
+            story.add(ContentsSet((as_copies("a1", "a", number),), on(20), True, True))
+        else:
+            story.change(copies={"a": number})
+
+    story.typed("merged", grams="44")
+    merged = copies_in(story)
+    assert story.in_use == ("merged", CURRENT)
+
+    undo_merge(story)
+    assert copies_in(story) == dict(zip(("a1", "b1"), expected, strict=True))
+    assert story.of("merged") is state
+    assert (story.of("file") is CURRENT) == (expected == (1, 3))
+
+    # The undo is undone.
+    merge(story)
+    assert copies_in(story) == merged
+    assert story.of("merged") is CURRENT
+
+
+@pytest.mark.parametrize(
+    ("number", "expected", "state"),
+    [(None, (2, 2), CURRENT), (7, (2, 2), OLD), (8, (4, 4), CURRENT)],
+)
+def test_the_whole_project_after_a_merge_goes_first(
+    number: int | None, expected: tuple[int, int], state: State
+) -> None:
+    story = one_frame_and_three_rails(has_project=True)
+    story.change(copies={"a": 2})
+    merge(story)
+    story.change(copies={"a": 10})
+    story.typed("before", grams="44")
+    story.project("new", two_alike(2, 2, "25"), saved=on(15), grams="30")
+    assert copies_in(story) == {"a1": 4}
+
+    if number is not None:
+        story.change(copies={"a": number})
+
+    story.typed("after", grams="50")
+    undo_merge(story)
+    assert copies_in(story) == {"a1": expected[0], "b1": expected[1]}
+    assert (story.project_file, story.of("before")) == ("new", OLD)
+    assert story.of("after") is state
+
+
+def test_a_ticked_gcode_for_merged_parts_stays_current_when_the_copies_are_shared() -> None:
+    story = one_frame_and_three_rails(has_project=True)
+    merge(story)
+    story.change(copies={"a": 8})
+    story.sliced("gcode", notes(), ticked=True)
+    undo_merge(story)
+    assert (copies_in(story), story.of("gcode")) == ({"a1": 2, "b1": 6}, CURRENT)
+
+    story.change(copies={"a": 5})
+    assert story.of("gcode") is OLD
+
+
+@pytest.mark.parametrize("infill", ["15", "25"])
+def test_another_project_while_merged_makes_typed_figures_old(infill: str) -> None:
+    story = one_frame_and_three_rails(has_project=True)
+    merge(story)
+    story.typed("merged", grams="44")
+    new = two_alike(1, 3, infill)
+    story.project("new", new, saved=on(15), whole=False)
+    undo_merge(story)
+
+    assert story.of("merged") is (CURRENT if infill == "15" else OLD)
+
+
+def test_other_copies_of_parts_that_were_merged_are_another_plate() -> None:
+    story = one_frame_and_three_rails(has_project=True)
+    merge(story)
+    undo_merge(story)
+    story.change(copies={"a": 3, "b": 1})
+    assert story.of("file") is OLD
+
+
+def test_parts_with_other_shapes_are_never_the_same_after_a_merge() -> None:
+    story = PlateStory(None)
+    story.project("file", frame_and_rail(1, 3), saved=on(10), grams="20")
+    merge(story)
+    story.change(copies={"a": 8})
+    story.typed("merged", grams="44")
+    undo_merge(story)
+    assert (copies_in(story), story.of("merged")) == ({"a1": 2, "b1": 6}, OLD)
+
+
 # --- Any order ------------------------------------------------------------------------------------
 
 
 class RandomStory:
     """A plate to which anything happens. What is undone goes away as the app does it."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, *, is_one_shape: bool = False) -> None:
         self.random = Random(seed)  # noqa: S311 - only the order of a test
+        # Parts with one shape can be merged without any change for the figures.
+        self.is_one_shape = is_one_shape
         self.story = PlateStory(None)
 
         # The rail can have been a revision of the frame before, split off to a part of its own.
@@ -476,6 +625,11 @@ class RandomStory:
         self, frames: int, rails: int, *others: PlateObject, infill: str = "15"
     ) -> PlateFacts:
         """The frame is one object, or it is also there under another name or at another scale."""
+        if self.is_one_shape:
+            pieces = (thing(copies=frames), thing("round", "b1", "b", copies=rails))
+
+            return facts(*pieces, *others, infill=infill)
+
         second = self.random.choice([None, thing(), half()])
         copies = self.random.randint(1, 2)
         more = [] if second is None else [replace(second, name="second")]
@@ -521,7 +675,9 @@ class RandomStory:
     def slice_alike(self) -> None:
         """The number of frames that is on the plate, all of them at 100 %."""
         copies = copies_in(self.story)
-        plate = frame_and_rail(copies.get("a1", 1), copies.get("b1", 1))
+        rail_shape = "round" if self.is_one_shape else "square"
+        rails = thing(rail_shape, "b1", "b", copies=copies.get("b1", 1))
+        plate = facts(thing(copies=copies.get("a1", 1)), rails)
         self.remember(self.story.sliced(f"slice {self.story.last_number}", plate))
 
     def lid(self) -> PlateObject:
@@ -600,6 +756,70 @@ class RandomStory:
             and one.event.file not in rejected
         ][-1]
 
+    def expected_copies(self) -> tuple[int, int]:
+        """Frames and rails by D10, "Merge and split", worked out apart from the rule itself."""
+        rejected = {
+            one.event.instead_of for one in self.story.events if isinstance(one.event, ProjectKept)
+        }
+        in_file = (0, 0)
+        is_merged = False
+        # The numbers that were set, in their order: for "a", for "b" or for "both" while merged.
+        numbers: list[tuple[str, int]] = []
+
+        def now() -> tuple[int, int]:
+            frames, rails = in_file
+
+            for part, number in numbers:
+                if part == "a":
+                    frames = number
+                elif part == "b":
+                    rails = number
+                elif frames * number % (frames + rails) == 0:
+                    share = Fraction(number, frames + rails)
+                    frames, rails = int(frames * share), int(rails * share)
+                elif is_merged:
+                    # Only the sum counts then.
+                    frames, rails = number, 0
+
+            return frames, rails
+
+        for one in self.story.events:
+            event = one.event
+
+            if isinstance(event, PartsLinked) and "b1" in event.parts:
+                is_merged = event.parts["b1"] == "a"
+            elif isinstance(event, FileJoined) and event.project and event.file not in rejected:
+                copies = of_revision(event.project.facts.objects or ())
+                in_file = (copies["a1"], copies["b1"])
+                numbers = [] if event.is_whole_project else numbers
+            elif isinstance(event, PlateChanged) and is_merged:
+                numbers = [*(one for one in numbers if one[0] != "both")]
+                numbers.append(("both", event.copies["a"]))
+            elif isinstance(event, PlateChanged):
+                [(part, number)] = event.copies.items()
+                frames, rails = now()
+                other = ("b", rails) if part == "a" else ("a", frames)
+                was_shared = any(one[0] == "both" for one in numbers) and self.is_shared(
+                    in_file, numbers
+                )
+                kept = [other] if was_shared else [one for one in numbers if one[0] == other[0]]
+                numbers = [*kept, (part, number)]
+
+        return now()
+
+    @staticmethod
+    def is_shared(in_file: tuple[int, int], numbers: list[tuple[str, int]]) -> bool:
+        """Whether the last number for both parts can be shared out."""
+        copies = dict(zip("ab", in_file, strict=True))
+
+        for part, number in numbers:
+            if part == "both":
+                return copies["a"] * number % sum(copies.values()) == 0
+
+            copies[part] = number
+
+        return False
+
     def has_copies_set(self) -> bool:
         return any(isinstance(one.event, PlateChanged) for one in self.story.events)
 
@@ -624,6 +844,56 @@ def small_frames(plate: PlateFacts) -> Fraction | None:
     return Fraction(small, sum(one.copies for one in placements))
 
 
+@pytest.mark.parametrize("is_one_shape", [False, True])
+@pytest.mark.parametrize("seed", range(20))
+def test_copies_around_a_merge_in_any_order(seed: int, is_one_shape: bool) -> None:
+    """Set before it, after it and more than once, with its undo and with the undo of that."""
+    plate = RandomStory(seed, is_one_shape=is_one_shape)
+    plate.possible += [plate.set_copies, plate.merge_or_split] * 2
+    acts = []
+
+    for act in plate.acts():
+        acts.append(act)
+        story = plate.story
+        events = list(story.events)
+        was_merged = plate.is_merged
+
+        for name, verdict in story.state.verdicts.items():
+            objects = story.state.sets[name].figures.made_for.objects or ()
+            made_for = of_revision(tuple(one for one in objects if one.revision))
+
+            if verdict.state is CURRENT:
+                assert sum(made_for.values()) == sum(copies_in(story).values()), (name, acts)
+
+        # Merging and parting at every step takes long.
+        if len(acts) % 4:
+            continue
+
+        if not was_merged:
+            plate.merge_or_split()
+
+        merged = copies_in(story)
+        assert merged["a1"] == sum(plate.expected_copies()), acts
+        story.typed("merged")
+
+        plate.merge_or_split()
+        contents = copies_in(story)
+        assert (contents["a1"], contents["b1"]) == plate.expected_copies(), acts
+        is_same = is_one_shape and sum(contents.values()) == sum(merged.values())
+        assert (story.of("merged") is CURRENT) == is_same, acts
+
+        plate.merge_or_split()
+        assert copies_in(story) == merged, acts
+        assert story.of("merged") is CURRENT, acts
+
+        # Only looked at; the story goes on from where it was.
+        story.events = events
+        plate.is_merged = was_merged
+
+    plate.undo_everything()
+    assert plate.seen() == plate.start, acts
+
+
 @pytest.mark.parametrize("seed", range(60))
 def test_any_order_of_changes_and_undos(seed: int) -> None:
     plate = RandomStory(seed)
@@ -640,6 +910,7 @@ def test_any_order_of_changes_and_undos(seed: int) -> None:
         if not plate.is_merged:
             newest = plate.newest_project()
             assert plate.story.project_file == newest.file, acts
+            assert (contents["a1"], contents["b1"]) == plate.expected_copies(), acts
 
             if not plate.has_copies_set():
                 assert contents == plate.copies_in_project(), acts

@@ -156,7 +156,11 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
         copies_set = state.parts.without_copies_of(state.told, frozenset(named.values()))
         state = replace(state, parts=replace(state.parts, copies_set=copies_set))
 
-    changed = told(with_parts(state, named), event.objects, is_other_file=False)
+    known = with_parts(state, named)
+    objects, merged = _as_pieces(known, event) if event.is_entered else (event.objects, {})
+    changed = told(known, objects, is_other_file=False)
+    in_use = {**changed.parts.in_use, **merged}
+    changed = replace(changed, parts=replace(changed.parts, in_use=in_use))
 
     if event.is_entered:
         changed = _with_numbers_entered(changed, event)
@@ -168,6 +172,23 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
     linked = _projects_moved_along(before, linked)
 
     return _filled_in(before, linked, with_shapes=event.is_entered), None
+
+
+def _as_pieces(
+    state: PlateState, event: ContentsSet
+) -> tuple[tuple[PlateObject, ...], dict[str, str]]:
+    """What was entered, with the pieces of merged parts still apart, and the revision that each of
+    these parts prints. The number entered for them comes on top, as any other that is set here."""
+    pieces = state.parts.merged_pieces(state.told)
+    entered = {one.part: one.revision for one in event.objects}
+    merged = {
+        one.part: revision
+        for one in pieces
+        if one.part is not None and (revision := entered.get(one.part)) is not None
+    }
+    others = [one for one in event.objects if one.part not in merged]
+
+    return (*others, *(one for one in pieces if one.part in merged)), merged
 
 
 def _with_numbers_entered(state: PlateState, event: ContentsSet) -> PlateState:

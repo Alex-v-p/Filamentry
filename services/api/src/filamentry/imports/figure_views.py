@@ -204,7 +204,7 @@ def project_of(state: PlateState) -> PlateProject | None:
 
 def questions_of(plate_id: UUID, state: PlateState) -> tuple[ProjectQuestion, ...]:
     """The open ones, the oldest first. Only the first is shown."""
-    now = state.combination(state.contents)
+    now = state.combination_of_files
     here = state.project
 
     return tuple(
