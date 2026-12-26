@@ -2290,6 +2290,38 @@
         "title": "AnswerRequest",
         "type": "object"
       },
+      "ApprovedFilament": {
+        "properties": {
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "material",
+          "colour_name"
+        ],
+        "title": "ApprovedFilament",
+        "type": "object"
+      },
       "ArchiveRequest": {
         "properties": {
           "archived": {
@@ -4362,6 +4394,51 @@
           "origin"
         ],
         "title": "ChooseValueIn",
+        "type": "object"
+      },
+      "ChosenSpoolBody": {
+        "description": "The spool for one colour of a plate. Without a set number it is for every set.",
+        "properties": {
+          "channel": {
+            "minimum": 1.0,
+            "title": "Channel",
+            "type": "integer"
+          },
+          "is_approved": {
+            "default": false,
+            "title": "Is Approved",
+            "type": "boolean"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "set_number": {
+            "anyOf": [
+              {
+                "maximum": 99.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set Number"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plate_id",
+          "channel",
+          "spool_id"
+        ],
+        "title": "ChosenSpoolBody",
         "type": "object"
       },
       "ClearedOut": {
@@ -9811,6 +9888,95 @@
         "title": "ImportTargetKind",
         "type": "string"
       },
+      "ItemAdded": {
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "run_ids"
+        ],
+        "title": "ItemAdded",
+        "type": "object"
+      },
+      "ItemRemoval": {
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ItemRemoval",
+        "type": "object"
+      },
+      "ItemRequest": {
+        "properties": {
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "plate_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Plate Ids",
+            "type": "array"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "sets": {
+            "default": 1,
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Sets",
+            "type": "integer"
+          },
+          "spools": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ChosenSpoolBody"
+            },
+            "maxItems": 2000,
+            "title": "Spools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_id",
+          "plate_ids"
+        ],
+        "title": "ItemRequest",
+        "type": "object"
+      },
       "KeptFile": {
         "description": "``used_by`` are other models; empty when something else in the app still uses the file.",
         "properties": {
@@ -11092,6 +11258,89 @@
           "not_counted"
         ],
         "title": "ListTotal",
+        "type": "object"
+      },
+      "ListedPlateView": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/ListedPrintView"
+            },
+            "title": "Prints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plate_id",
+          "name",
+          "number",
+          "prints"
+        ],
+        "title": "ListedPlateView",
+        "type": "object"
+      },
+      "ListedPrintView": {
+        "properties": {
+          "copy_number": {
+            "title": "Copy Number",
+            "type": "integer"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "is_waiting": {
+            "title": "Is Waiting",
+            "type": "boolean"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spools": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSpoolView"
+            },
+            "title": "Spools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "copy_number",
+          "is_demo",
+          "is_waiting",
+          "spools"
+        ],
+        "title": "ListedPrintView",
         "type": "object"
       },
       "LoadedSpools": {
@@ -14924,6 +15173,37 @@
         "title": "Page[OtherName]",
         "type": "object"
       },
+      "Page_PlanItemView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[PlanItemView]",
+        "type": "object"
+      },
       "Page_PrinterView_": {
         "properties": {
           "items": {
@@ -16119,6 +16399,103 @@
           "has_started"
         ],
         "title": "PlanFacts",
+        "type": "object"
+      },
+      "PlanItemView": {
+        "description": "An open project. Nothing is reserved for it.",
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/ListedPlateView"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "prints_total": {
+            "title": "Prints Total",
+            "type": "integer"
+          },
+          "prints_waiting": {
+            "title": "Prints Waiting",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "sets": {
+            "title": "Sets",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "version",
+          "model_id",
+          "model_name",
+          "sets",
+          "added_at",
+          "prints_total",
+          "prints_waiting",
+          "plates"
+        ],
+        "title": "PlanItemView",
+        "type": "object"
+      },
+      "PlannedSpoolView": {
+        "properties": {
+          "approved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovedFilament"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "spool_id",
+          "approved"
+        ],
+        "title": "PlannedSpoolView",
         "type": "object"
       },
       "PlateAnswer": {
@@ -42322,6 +42699,177 @@
           }
         },
         "summary": "Change Dates",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/items": {
+      "get": {
+        "description": "The open projects, newest first.",
+        "operationId": "planner_list_items",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PlanItemView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Items",
+        "tags": [
+          "planner"
+        ]
+      },
+      "post": {
+        "description": "Adds one item. Nothing is reserved. A 409 has one of the codes of ``ItemRefusal``.",
+        "operationId": "planner_add_item",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemAdded"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add Item",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/items/{project_id}/remove": {
+      "post": {
+        "description": "Takes the whole item off the list, while none of its prints started or has filament.",
+        "operationId": "planner_remove_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Remove Item",
         "tags": [
           "planner"
         ]
