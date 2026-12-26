@@ -1,19 +1,288 @@
-"""How large a revision is, measured from its file or by the owner."""
+"""How large a revision is. ``size_of`` is the only place that decides it (D2, "Size and units").
 
-from collections.abc import Iterable, Mapping, Sequence
+The page of a model, search, the filters and Compare all use it. A tag is never read as a size.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
-from filamentry.library.contracts import FileRole, SizeClass, SizeMm
-from filamentry.library.files import size_in_mm
-from filamentry.library.models import FileFacts, ModelFile, Revision
+from filamentry.core.clock import utc_now
+from filamentry.core.errors import InvalidInputError
+from filamentry.core.quantities import format_decimal
+from filamentry.core.signals import Provenance
+from filamentry.library.contracts import (
+    FileRole,
+    MeasuredSize,
+    RevisionSize,
+    SizeClass,
+    SizeMm,
+    SizeOrigin,
+    SizeUnit,
+)
+from filamentry.library.files import MILLIMETRES
+from filamentry.library.models import FileFacts, Model, ModelFile, Revision
 from filamentry.library.standings import PartStanding
 
 # A measurement this close to the file says that the file is right (D2, "Fit result").
 _SAME_WITHIN = Decimal("0.05")
+_LARGEST_MEASURED = Decimal(10_000)
 
 _SMALL_UP_TO = Decimal(50)
 _MEDIUM_UP_TO = Decimal(100)
+
+# In the order in which a measurement is compared with them.
+_MM_PER_UNIT = {
+    SizeUnit.MM: Decimal(1),
+    SizeUnit.INCH: Decimal("25.4"),
+    SizeUnit.CM: Decimal(10),
+}
+
+type Facts = Mapping[UUID, FileFacts]
+
+
+# --- One revision -------------------------------------------------------------------------------
+
+
+def size_of(revision: Revision, facts: FileFacts | None) -> RevisionSize:
+    """``facts`` are those of the file with the shape of the revision, if it has one.
+
+    The unit is that of the file, else the owner's, else millimetres are assumed. The owner's own
+    measurement counts instead when a side differs more than 5 % from the file.
+    """
+    from_file = _size_in_file(revision, facts)
+    measured = measured_by_owner(revision)
+
+    if measured is None:
+        return from_file
+
+    from_file = replace(from_file, measured=measured)
+
+    if from_file.value is not None and is_close(measured, from_file.value):
+        return from_file
+
+    return replace(
+        from_file,
+        value=_completed(measured, from_file.value),
+        origin=SizeOrigin.MEASURED,
+        set_at=revision.entered_size_at,
+        per_plate=(),
+        in_file=from_file.value,
+        in_file_origin=from_file.origin,
+    )
+
+
+def _size_in_file(revision: Revision, facts: FileFacts | None) -> RevisionSize:
+    if facts is None or facts.size_x is None or facts.size_y is None or facts.size_z is None:
+        return RevisionSize()
+
+    numbers = SizeMm(facts.size_x, facts.size_y, facts.size_z)
+    plates = [
+        SizeMm(Decimal(x), Decimal(y), Decimal(z)) for x, y, z in facts.plate_sizes or ()
+    ] or [numbers]
+    numbers = max(plates, key=_volume)
+    has_unit = file_has_unit(facts)
+
+    if has_unit:
+        mm_per_unit, origin, set_at = MILLIMETRES[facts.unit or ""], SizeOrigin.FILE, None
+    elif revision.unit_choice is None:
+        mm_per_unit, origin, set_at = Decimal(1), SizeOrigin.ASSUMED_MM, None
+    elif revision.unit_choice == SizeUnit.UNKNOWN:
+        return RevisionSize(file_numbers=numbers, set_at=revision.unit_set_at)
+    else:
+        mm_per_unit = _MM_PER_UNIT[SizeUnit(revision.unit_choice)]
+        origin, set_at = SizeOrigin.SET_BY_YOU, revision.unit_set_at
+
+    per_plate = tuple(_scaled(one, mm_per_unit) for one in plates)
+
+    return RevisionSize(
+        value=max(per_plate, key=_volume),
+        origin=origin,
+        set_at=set_at,
+        per_plate=per_plate if len(per_plate) > 1 else (),
+        file_numbers=numbers,
+        mm_per_unit=mm_per_unit,
+        file_has_unit=has_unit,
+    )
+
+
+def file_has_unit(facts: FileFacts) -> bool:
+    """Whether the file itself says it. The unit of the sample data was typed in, not read."""
+    return facts.unit in MILLIMETRES and facts.unit_provenance != Provenance.MANUAL
+
+
+def unit_that_fits(measured: MeasuredSize, numbers: SizeMm) -> SizeUnit | None:
+    """The unit in which the numbers of a file agree with what the owner measured."""
+    return next(
+        (
+            unit
+            for unit, mm_per_unit in _MM_PER_UNIT.items()
+            if is_close(measured, _scaled(numbers, mm_per_unit))
+        ),
+        None,
+    )
+
+
+def is_close(measured: MeasuredSize, size: SizeMm) -> bool:
+    """Whether every side that was measured is within 5 %."""
+    return all(
+        one is None or abs(one - other) <= other * _SAME_WITHIN
+        for one, other in zip(measured.sides, (size.x, size.y, size.z), strict=True)
+    )
+
+
+def _completed(measured: MeasuredSize, size: SizeMm | None) -> SizeMm | None:
+    """The measured sides with the others from the file. None while a side is unknown."""
+    x, y, z = measured.sides
+
+    if size is not None:
+        return SizeMm(
+            size.x if x is None else x, size.y if y is None else y, size.z if z is None else z
+        )
+
+    return None if x is None or y is None or z is None else SizeMm(x, y, z)
+
+
+def _scaled(size: SizeMm, factor: Decimal) -> SizeMm:
+    return SizeMm(size.x * factor, size.y * factor, size.z * factor)
+
+
+def _volume(size: SizeMm) -> Decimal:
+    return size.x * size.y * size.z
+
+
+# --- What the owner measured --------------------------------------------------------------------
+
+
+def measured_by_owner(record: Revision | Model) -> MeasuredSize | None:
+    """Of a revision, or of a model that has no revision yet. None: nothing was measured."""
+    found = MeasuredSize(record.entered_size_x, record.entered_size_y, record.entered_size_z)
+
+    return found if any(side is not None for side in found.sides) else None
+
+
+def change_measured_size(
+    record: Revision | Model, measured: MeasuredSize | None
+) -> MeasuredSize | None:
+    """Stores another measurement and returns the one before. The size of the file stays."""
+    old = measured_by_owner(record)
+
+    if measured is not None and all(side is None for side in measured.sides):
+        measured = None
+
+    if measured == old:
+        return old
+
+    for side in measured.sides if measured else ():
+        if side is not None and side <= 0:
+            raise InvalidInputError("Enter sizes above 0 mm.")
+
+        if side is not None and side > _LARGEST_MEASURED:
+            raise InvalidInputError("Enter sizes of at most 10,000 mm.")
+
+    x, y, z = measured.sides if measured else (None, None, None)
+    record.entered_size_x, record.entered_size_y, record.entered_size_z = x, y, z
+    record.entered_size_at = utc_now() if measured else None
+
+    return old
+
+
+def size_in_words(size: MeasuredSize | None) -> str | None:
+    if size is None:
+        return None
+
+    sides = ["unknown" if side is None else format_decimal(side) for side in size.sides]
+
+    return " × ".join(sides) + " mm"
+
+
+# --- Of a model ---------------------------------------------------------------------------------
+
+
+def size_file(
+    revision_id: UUID,
+    references: Sequence[ModelFile],
+    facts: Facts,
+    *,
+    is_only_part: bool,
+    shape_file_id: UUID | None = None,
+) -> ModelFile | None:
+    """The file that the size and the 3D view of a revision come from: the newest with a size.
+
+    ``shape_file_id`` is the file that holds the shape of the revision, for a caller who can ask
+    ``imports``: a newer file can hold an older shape. ``references`` are all files of the model.
+    """
+    measurable = [
+        one
+        for one in references
+        if one.role == FileRole.MODEL
+        and (found := facts.get(one.stored_file_id)) is not None
+        and found.size_x is not None
+    ]
+    own = [one for one in measurable if one.revision_id == revision_id]
+    # A file of the whole model is also that of its only part.
+    of_model = [one for one in measurable if one.revision_id is None] if is_only_part else []
+    with_shape = [one for one in (*own, *of_model) if one.id == shape_file_id]
+
+    return next(reversed(with_shape or own or of_model), None)
+
+
+def part_size(
+    part: PartStanding, references: Sequence[ModelFile], facts: Facts, *, is_only_part: bool
+) -> SizeMm | None:
+    """The size of the revision in use."""
+    if part.best is None:
+        return None
+
+    revision = part.best.revision
+    file = size_file(revision.id, references, facts, is_only_part=is_only_part)
+
+    return size_of(revision, facts.get(file.stored_file_id) if file else None).value
+
+
+def size_without_revision(model: Model) -> RevisionSize:
+    """What the owner typed for a model that is only a link so far."""
+    measured = measured_by_owner(model)
+
+    if measured is None:
+        return RevisionSize()
+
+    return RevisionSize(
+        value=_completed(measured, None),
+        origin=SizeOrigin.MEASURED,
+        set_at=model.entered_size_at,
+        measured=measured,
+    )
+
+
+def model_size(
+    model: Model, only_part: PartStanding, references: Sequence[ModelFile], facts: Facts
+) -> SizeMm | None:
+    """The size of a model with one part."""
+    if only_part.best is None:
+        return size_without_revision(model).value
+
+    return part_size(only_part, references, facts, is_only_part=True)
+
+
+def longest_of_model(
+    model: Model,
+    needed: Sequence[PartStanding],
+    references: Sequence[ModelFile],
+    facts: Facts,
+    *,
+    part_count: int,
+) -> Decimal | None:
+    """The longest side of the largest needed part. Unknown while the size of one is unknown."""
+    if part_count == 1:
+        sizes = [model_size(model, part, references, facts) for part in needed]
+    else:
+        sizes = [part_size(part, references, facts, is_only_part=False) for part in needed]
+
+    known = [longest_side(size) for size in sizes if size is not None]
+
+    return max(known) if known and len(known) == len(sizes) else None
 
 
 def longest_side(size: SizeMm) -> Decimal:
@@ -28,71 +297,3 @@ def size_class(longest_mm: Decimal | None) -> SizeClass:
         return SizeClass.SMALL
 
     return SizeClass.MEDIUM if longest_mm <= _MEDIUM_UP_TO else SizeClass.LARGE
-
-
-def entered_size(revision: Revision) -> SizeMm | None:
-    sides = (revision.entered_size_x, revision.entered_size_y, revision.entered_size_z)
-    x, y, z = sides
-
-    return None if x is None or y is None or z is None else SizeMm(x, y, z)
-
-
-def measured_size(
-    references: Iterable[ModelFile], facts: Mapping[UUID, FileFacts]
-) -> SizeMm | None:
-    """The size of the first of these files that has one in a known unit."""
-    for reference in references:
-        sides = size_in_mm(facts.get(reference.stored_file_id))
-
-        if reference.role == FileRole.MODEL and sides is not None:
-            return SizeMm(*sides)
-
-    return None
-
-
-def part_size(
-    part: PartStanding,
-    references: Sequence[ModelFile],
-    facts: Mapping[UUID, FileFacts],
-    *,
-    is_only_part: bool,
-) -> SizeMm | None:
-    """The size of the revision in use. ``references`` are all files of the model."""
-    if part.best is None:
-        return None
-
-    revision = part.best.revision
-    own_files = [one for one in references if one.revision_id == revision.id]
-    # A file of the whole model is also that of its only part.
-    of_model = [one for one in references if one.revision_id is None] if is_only_part else []
-    from_file = measured_size([*own_files, *of_model], facts)
-    entered = entered_size(revision)
-
-    if entered is None or from_file is None:
-        return entered or from_file
-
-    return from_file if _is_same(entered, from_file) else entered
-
-
-def _is_same(entered: SizeMm, from_file: SizeMm) -> bool:
-    pairs = (
-        (entered.x, from_file.x),
-        (entered.y, from_file.y),
-        (entered.z, from_file.z),
-    )
-
-    return all(abs(one - other) <= other * _SAME_WITHIN for one, other in pairs)
-
-
-def longest_of_model(
-    needed: Sequence[PartStanding],
-    references: Sequence[ModelFile],
-    facts: Mapping[UUID, FileFacts],
-    *,
-    part_count: int,
-) -> Decimal | None:
-    """The longest side of the largest needed part. Unknown while the size of one is unknown."""
-    sizes = [part_size(part, references, facts, is_only_part=part_count == 1) for part in needed]
-    known = [longest_side(size) for size in sizes if size is not None]
-
-    return max(known) if known and len(known) == len(sizes) else None

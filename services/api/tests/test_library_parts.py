@@ -309,28 +309,29 @@ def older_rail(session: Session, enclosure: Enclosure) -> UUID:
 
 
 @pytest.mark.parametrize("attempt_id", [None, uuid4()], ids=["by hand", "with a print"])
-def test_a_confirmed_fit_beats_what_the_app_keeps_in_use(
+def test_a_confirmed_fit_leaves_what_the_app_keeps_in_use(
     session: Session, enclosure: Enclosure, older_rail: UUID, attempt_id: UUID | None
 ) -> None:
+    """D2, criterion 52: only the owner brings another revision into use."""
     note = FitNote(older_rail, FitResult.FIT_CONFIRMED, None, local_today(), attempt_id)
     library.record_fit(session, OWNER, note)
 
+    assert label_in_use(session, enclosure) == "r1"
+
+    library.set_preferred(session, OWNER, older_rail, True)
     assert label_in_use(session, enclosure) == "r0"
 
 
+@pytest.mark.usefixtures("older_rail")
 @pytest.mark.parametrize("attempt_id", [None, uuid4()], ids=["by hand", "with a print"])
 @pytest.mark.parametrize("verdict", [FitResult.POOR_FIT, FitResult.FAILED])
-def test_a_poor_verdict_ends_what_the_app_keeps_in_use(
-    session: Session,
-    enclosure: Enclosure,
-    older_rail: UUID,
-    verdict: FitResult,
-    attempt_id: UUID | None,
+def test_a_poor_verdict_leaves_what_the_app_keeps_in_use(
+    session: Session, enclosure: Enclosure, verdict: FitResult, attempt_id: UUID | None
 ) -> None:
     note = FitNote(enclosure.rail_r1, verdict, None, local_today(), attempt_id)
     library.record_fit(session, OWNER, note)
 
-    assert label_in_use(session, enclosure) == "r0"
+    assert label_in_use(session, enclosure) == "r1"
 
 
 def test_a_poor_verdict_on_another_revision_brings_no_older_file_into_use(
@@ -372,7 +373,8 @@ def test_choosing_what_the_app_keeps_in_use_makes_it_the_owners_choice(
     )
 
     assert label_in_use(session, enclosure) == "r1"
-    assert list(choices) == ["app", "owner"]
+    # What the app stores belongs to the entry of the added revision.
+    assert list(choices) == ["owner"]
 
 
 def test_an_older_file_leaves_the_owners_choice_alone(

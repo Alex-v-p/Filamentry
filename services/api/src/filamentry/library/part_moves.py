@@ -112,25 +112,29 @@ def _move_revisions(
 ) -> RevisionMove:
     """Moves revisions with their files, verdicts and prints, which all hang on the revision."""
     in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
-    labels = {revision.label for revision in in_target}
+    # A name is free whatever its capitals are, and a deleted revision doesn't hold one.
+    labels = {one.label.lower() for one in in_target if one.archived_at is None}
     target_preferred = next((one for one in in_target if one.preferred_at is not None), None)
     preferred = next((one for one in revisions if one.preferred_at is not None), None)
     renamed: list[RenamedRevision] = []
 
     if preferred is not None and target_preferred is not None:
         preferred.preferred_at = None
+        preferred.kept_by_app = False
 
     for revision in revisions:
-        if revision.label in labels:
+        if revision.archived_at is None and revision.label.lower() in labels:
             old_label = revision.label
             suffix = f" ({source.name or 'merged'})"
 
-            while revision.label in labels:
+            while revision.label.lower() in labels:
                 revision.label += suffix
 
             renamed.append(RenamedRevision(revision.id, old_label, revision.label))
 
-        labels.add(revision.label)
+        if revision.archived_at is None:
+            labels.add(revision.label.lower())
+
         revision.part_id = target.id
         session.flush()
 

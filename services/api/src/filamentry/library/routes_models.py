@@ -218,7 +218,9 @@ def add_source(
 ) -> SourceSaved:
     def operation() -> SourceSaved:
         already_saved = service.find_source(session, model_id, body.url) is not None
-        link_id = service.add_source(session, OWNER, model_id, body.url, body.label)
+        link_id = service.add_source(
+            session, OWNER, model_id, body.url, body.label, version_text=body.version_text
+        )
 
         return SourceSaved(
             id=link_id,
@@ -245,7 +247,9 @@ def update_source(
         scope=f"library.update_source:{source_id}",
         key=key,
         request=body,
-        operation=lambda: service.update_source(session, OWNER, source_id, body.url, body.label),
+        operation=lambda: service.update_source(
+            session, OWNER, source_id, body.url, body.label, version_text=body.version_text
+        ),
     )
 
     return Done(id=source_id)

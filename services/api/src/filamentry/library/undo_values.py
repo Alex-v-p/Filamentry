@@ -82,3 +82,12 @@ def fit_record_value(fit_record_id: UUID) -> str:
 
 def description_value(model_id: UUID) -> str:
     return model_value(model_id, "description")
+
+
+def related_value(first_id: UUID, second_id: UUID) -> str:
+    """The answer about two models, with the smaller ID first."""
+    return f"models.related:{first_id}:{second_id}"
+
+
+def file_value(model_file_id: UUID, field: str) -> str:
+    return f"file.{field}:{model_file_id}"

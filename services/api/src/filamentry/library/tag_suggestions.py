@@ -45,10 +45,15 @@ def _is_from_ai(origin: str | None) -> bool:
 def suggest_tag(session: Session, suggestion: TagSuggestion) -> bool:
     """Stores a suggestion and returns whether there is something for the owner to decide.
 
-    False means the owner already did: the tag is on the model, or he refused or removed it.
+    False means the owner already did: the tag is on the model, he refused or removed it, or he
+    keeps only his own tags there.
     A suggestion from AI gets its history entry from the AI module, which knows the run behind it.
     """
     model = get_model(session, suggestion.model_id, lock=True)
+
+    if model.own_tags_only:
+        return False
+
     label = clean_label(suggestion.tag, "A tag")
     key = fold(label)
     session.execute(
@@ -251,7 +256,9 @@ def decide_tag(
 
     automatic = actor.type is ActorType.AI
 
-    if automatic and (proposal.accepted is not None or tag.state != TagState.SUGGESTED):
+    if automatic and (
+        model.own_tags_only or proposal.accepted is not None or tag.state != TagState.SUGGESTED
+    ):
         return None
 
     is_logged_here = not (logged_by_ai_module and _is_from_ai(proposal.origin))

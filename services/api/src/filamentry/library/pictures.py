@@ -1,0 +1,76 @@
+"""A photo of a model on the page, large or small (D2, "Files, uploads and links").
+
+The original only ever goes out as a download. What a page shows is drawn anew from its pixels, so
+nothing else that stands in the file reaches the browser, such as the place where it was taken.
+"""
+
+import io
+import warnings
+from uuid import UUID
+
+from fastapi.responses import Response
+from PIL import Image, ImageOps
+from sqlalchemy.orm import Session
+
+from filamentry.core.errors import NotFoundError
+from filamentry.library.downloads import SAFE_HEADERS
+from filamentry.library.files import get_stored_file, stored_file_path
+from filamentry.library.records import get_model_file
+
+# The content decides, never the name. An SVG can hold active content, and HEIC can't be read here.
+_READABLE = ("JPEG", "PNG", "WEBP")
+
+_LARGE_SIDE = 2400
+_SMALL_SIDE = 480
+# More than any camera makes. A small file can claim to be far larger than memory.
+_MOST_PIXELS = 100_000_000
+
+
+def picture(
+    session: Session, model_file_id: UUID, *, small: bool, if_none_match: str | None
+) -> Response:
+    reference = get_model_file(session, model_file_id)
+    stored = get_stored_file(session, reference.stored_file_id)
+    etag = f'"{stored.sha256[:16]}-{"small" if small else "large"}"'
+    headers = {**SAFE_HEADERS, "ETag": etag, "Cache-Control": "private, no-cache"}
+
+    if if_none_match == etag:
+        return Response(status_code=304, headers=headers)
+
+    path = stored_file_path(session, stored.id)
+
+    if not path.is_file():
+        raise NotFoundError("The stored file is not on disk. Restore it from a backup.")
+
+    try:
+        with warnings.catch_warnings():
+            # The limit below decides, not the warning of the library.
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+
+            with Image.open(path, formats=_READABLE) as image:
+                if image.width * image.height > _MOST_PIXELS:
+                    raise _no_picture()
+
+                data = _drawn_anew(image, _SMALL_SIDE if small else _LARGE_SIDE)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+        raise _no_picture() from error
+
+    return Response(data, media_type="image/webp", headers=headers)
+
+
+def _no_picture() -> NotFoundError:
+    return NotFoundError("This file can't be shown as a picture.", code="no_picture")
+
+
+def _drawn_anew(image: Image.Image, longest_side: int) -> bytes:
+    # A camera stores a photo sideways and says how to turn it; that note is left out below.
+    upright = ImageOps.exif_transpose(image)
+    has_alpha = "A" in upright.getbands() or "transparency" in upright.info
+    pixels = upright.convert("RGBA" if has_alpha else "RGB")
+    pixels.thumbnail((longest_side, longest_side))
+    clean = Image.new(pixels.mode, pixels.size)
+    clean.paste(pixels)
+    target = io.BytesIO()
+    clean.save(target, "WEBP", quality=85)
+
+    return target.getvalue()

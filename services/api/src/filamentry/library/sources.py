@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
-from filamentry.library import history_text
+from filamentry.library import history_page_text, history_text
 from filamentry.library.history_text import FieldChange, Words
 from filamentry.library.indexing import reindex
 from filamentry.library.models import Alias, Model, ModelFile, SourceLink
@@ -128,9 +129,21 @@ def find_source(session: Session, model_id: UUID, url: str) -> UUID | None:
     )
 
 
-def save_link(session: Session, model_id: UUID, url: str, label: str | None) -> SourceLink:
+def save_link(
+    session: Session,
+    model_id: UUID,
+    url: str,
+    label: str | None,
+    version_text: str | None = None,
+) -> SourceLink:
     """Stores a link without writing history, for a caller that writes one entry for more."""
-    link = SourceLink(model_id=model_id, url=check_url(url), url_key=url_key(url), label=label)
+    link = SourceLink(
+        model_id=model_id,
+        url=check_url(url),
+        url_key=url_key(url),
+        label=label,
+        version_text=version_text,
+    )
     session.add(link)
     session.flush()
 
@@ -138,7 +151,13 @@ def save_link(session: Session, model_id: UUID, url: str, label: str | None) -> 
 
 
 def add_source(
-    session: Session, actor: Actor, model_id: UUID, url: str, label: str | None = None
+    session: Session,
+    actor: Actor,
+    model_id: UUID,
+    url: str,
+    label: str | None = None,
+    *,
+    version_text: str | None = None,
 ) -> UUID:
     """Saves a link on a model. The same address on the same model is kept once."""
     model = get_model(session, model_id, lock=True)
@@ -149,25 +168,32 @@ def add_source(
 
     before = rows_of(session, [model.id])
     label = text_or_none(label)
-    link = save_link(session, model.id, url, label)
-    _log_source(
-        session,
-        actor,
-        model,
-        link.id,
-        history_text.link_added(model_item(model), link.url),
-        {"url": change(None, link.url), "label": change(None, label)}
-        if label
-        else {"url": change(None, link.url)},
-        before,
-    )
+    version_text = text_or_none(version_text)
+    link = save_link(session, model.id, url, label, version_text)
+    changes = {"url": change(None, link.url)}
+
+    if label:
+        changes["label"] = change(None, label)
+
+    if version_text:
+        changes["version"] = change(None, version_text)
+
+    words = history_text.link_added(model_item(model), link.url)
+    _log_source(session, actor, model, link.id, words, changes, before)
 
     return link.id
 
 
 def update_source(
-    session: Session, actor: Actor, link_id: UUID, url: str, label: str | None
+    session: Session,
+    actor: Actor,
+    link_id: UUID,
+    url: str,
+    label: str | None,
+    *,
+    version_text: str | None = None,
 ) -> None:
+    """Replaces the address, its label and the version of the file on that page."""
     locked = _lock_link(session, link_id)
 
     if locked is None:
@@ -177,8 +203,9 @@ def update_source(
     url = check_url(url)
     label = text_or_none(label)
     old_label = text_or_none(link.label)
+    version_text = text_or_none(version_text)
 
-    if (url, label) == (link.url, old_label):
+    if (url, label, version_text) == (link.url, old_label, link.version_text):
         return
 
     clash = session.scalar(
@@ -195,17 +222,59 @@ def update_source(
     before = rows_of(session, [model.id])
     urls = (link.url, url)
     changes = {"url": change(*urls)} if link.url != url else {}
-    label_change = None
+    details = []
 
     if label != old_label:
         changes["label"] = change(old_label, label)
-        label_change = FieldChange("label", old_label, label)
+        details.append(FieldChange("label", old_label, label))
+
+    if version_text != link.version_text:
+        changes["version"] = change(link.version_text, version_text)
+        details.append(FieldChange("version", link.version_text, version_text))
+
+    if url != link.url:
+        # Whether the new address works is not known yet.
+        link.not_working_since = None
 
     link.url = url
     link.url_key = url_key(url)
     link.label = label
-    words = history_text.link_changed(model_item(model), urls=urls, label=label_change)
+    link.version_text = version_text
+    words = history_text.link_changed(model_item(model), urls=urls, details=details)
     _log_source(session, actor, model, link.id, words, changes, before)
+
+
+def mark_source(session: Session, actor: Actor, link_id: UUID, *, is_working: bool) -> UUID | None:
+    """The owner says whether the address still works. The app never opens it to find out."""
+    locked = _lock_link(session, link_id)
+
+    if locked is None:
+        raise NotFoundError("This link does not exist.")
+
+    model, link = locked
+
+    if is_working == (link.not_working_since is None):
+        return None
+
+    before = rows_of(session, [model.id], tables=("link",))
+    link.not_working_since = None if is_working else utc_now()
+    session.flush()
+    item = model_item(model)
+    words = history_page_text.link_marked(item, link.url, not_working_since=link.not_working_since)
+
+    return log(
+        session,
+        actor,
+        "source.marked",
+        item,
+        words.sentence,
+        words.detail,
+        models=[item],
+        before=before,
+        changes={"is_working": change(not is_working, is_working)},
+        facts={"link_id": str(link.id)},
+        changed_values=[link_value(link.id)],
+    )
 
 
 def remove_source(session: Session, actor: Actor, link_id: UUID) -> None:

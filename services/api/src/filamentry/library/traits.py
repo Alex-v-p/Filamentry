@@ -209,7 +209,7 @@ def load_traits(session: Session) -> list[ModelTraits]:
                 licence_group=licence_group(model.licence, model.origin),
                 filaments=filaments[model.id],
                 longest_mm=longest_of_model(
-                    needed_parts(parts), files[model.id], facts, part_count=len(parts)
+                    model, needed_parts(parts), files[model.id], facts, part_count=len(parts)
                 ),
                 part_count=len(parts),
                 fit=fit_state(parts),

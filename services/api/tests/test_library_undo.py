@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,15 +18,23 @@ from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
 from filamentry.library.contracts import (
     Filament,
+    FileRole,
     FitNote,
     FitResult,
+    FitSave,
+    GeometryFacts,
     LibraryQuery,
+    MeasuredSize,
     NewModel,
+    NewModelFile,
     NewPart,
     NewRevision,
+    RelatedAnswer,
     SizeMm,
+    SizeUnit,
     SuggestionOrigin,
     TagSuggestion,
+    UnitSave,
 )
 from filamentry.library.models import (
     Alias,
@@ -33,7 +42,9 @@ from filamentry.library.models import (
     CollectionMember,
     FitRecord,
     Model,
+    ModelFile,
     Part,
+    RelatedModels,
     Revision,
     SavedSearch,
     SourceLink,
@@ -54,7 +65,9 @@ TABLES = (
     CollectionMember,
     FitRecord,
     Model,
+    ModelFile,
     Part,
+    RelatedModels,
     Revision,
     SavedSearch,
     SourceLink,
@@ -114,6 +127,10 @@ class Shelf:
         self.base_2 = library.add_revision(session, OWNER, NewRevision(self.base, "2"))
         library.set_preferred(session, OWNER, self.lid_1, True)
 
+        self.link_only = library.create_model(session, OWNER, NewModel("Guard")).model_id
+        self.file = self._attach(self.comb_a, b"a")
+        self._attach(self.comb_b, b"b")
+
         self.proposal = uuid4()
         library.suggest_tag(
             session,
@@ -143,6 +160,16 @@ class Shelf:
             one.name: one.id for one in library.list_other_names(session, limit=9, offset=0)[0]
         }
 
+    def _attach(self, revision_id: UUID, content: bytes) -> UUID:
+        stored = library.store_file(self.session, BytesIO(content))
+        file = NewModelFile(self.comb, revision_id, stored.id, "comb.stl", FileRole.MODEL)
+        sides = (Decimal(1), Decimal(2), Decimal(3))
+        library.record_geometry(
+            self.session, stored.id, GeometryFacts(*sides, None, None, 12, component_count=1)
+        )
+
+        return library.attach_file(self.session, OWNER, file)
+
 
 @pytest.fixture
 def shelf(session: Session) -> Shelf:
@@ -171,6 +198,10 @@ def _change_revision(shelf: Shelf) -> None:
         notes="Longer teeth",
         archived=False,
     )
+
+
+def _version(shelf: Shelf, revision_id: UUID) -> int:
+    return shelf.session.get_one(Revision, revision_id).version
 
 
 def both(shelf: Shelf) -> list[UUID]:
@@ -271,6 +302,37 @@ CHANGES: dict[str, Callable[[Shelf], object]] = {
     "filaments": lambda s: library.set_part_filaments(
         s.session, OWNER, s.comb_part, [Filament("PLA", "Red")]
     ),
+    "did it fit": lambda s: library.save_fit(
+        s.session,
+        OWNER,
+        s.comb_b,
+        FitSave(
+            FitResult.FIT_CONFIRMED,
+            _version(s, s.comb_b),
+            note="Clicks",
+            measured=MeasuredSize(x=Decimal("1.5")),
+            use_now=True,
+        ),
+    ),
+    "unit": lambda s: library.set_unit(
+        s.session,
+        OWNER,
+        s.comb_a,
+        UnitSave(_version(s, s.comb_a), SizeUnit.INCH, also_revision_ids=(s.comb_b,)),
+    ),
+    "size of a model": lambda s: library.set_model_size(
+        s.session,
+        OWNER,
+        s.link_only,
+        version=s.session.get_one(Model, s.link_only).version,
+        size=MeasuredSize(z=Decimal(4)),
+    ),
+    "models related": lambda s: library.answer_related(
+        s.session, OWNER, s.comb, s.box, RelatedAnswer.LINKED
+    ),
+    "own tags only": lambda s: library.set_own_tags_only(s.session, OWNER, s.comb, True),
+    "link marked": lambda s: library.mark_source(s.session, OWNER, s.link, is_working=False),
+    "file renamed": lambda s: library.rename_file(s.session, OWNER, s.file, "rake.stl"),
     "measured size": lambda s: library.set_revision_size(
         s.session, OWNER, s.comb_a, SizeMm(Decimal("10.5"), Decimal(20), Decimal(30))
     ),
