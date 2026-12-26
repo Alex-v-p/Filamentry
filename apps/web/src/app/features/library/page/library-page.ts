@@ -40,7 +40,7 @@ import { LibraryStore } from '../data/library-store';
 import { FilterBar } from '../filters/filter-bar';
 import { modelCount } from '../filters/filter-words';
 import { FilterNoMatch } from '../filters/no-match';
-import { removeByStep } from '../filters/remove-by-step';
+import { injectRemoveByStep } from '../filters/remove-by-step';
 import { injectStepFailed } from '../filters/step-failed';
 import { FitsSections } from '../fits/fits-sections';
 import { OfflineAnswers } from '../fits/offline-answers';
@@ -126,6 +126,8 @@ export class LibraryPage {
   private readonly injector = inject(Injector);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  private readonly removeByStep = injectRemoveByStep();
 
   protected readonly links = libraryLinks;
 
@@ -272,8 +274,8 @@ export class LibraryPage {
     );
   }
 
-  protected removeFilter(changes: Partial<LibraryFilters>, event: Event): void {
-    removeByStep(event, () => this.address.set(changes));
+  protected removeFilter(changes: Partial<LibraryFilters>): void {
+    this.removeByStep(this.address.set(changes), 'first-filter');
   }
 
   protected showMore(): void {

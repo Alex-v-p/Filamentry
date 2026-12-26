@@ -44,16 +44,23 @@ function longestSide(model: ModelSummary): number | null {
   return size ? Math.max(Number(size.x), Number(size.y), Number(size.z)) : null;
 }
 
+/**
+ * As the server's filter "Fit" does, from what a model says about itself: a needed part without a
+ * fitting revision counts as bad when any of its revisions failed or fits poorly.
+ *
+ * ASSUMPTION(list-fit-state): the model doesn't carry the server's own answer. `trouble` ends with
+ * a later good print, which the filter doesn't look at, so in that case the two can differ.
+ */
 export function fitChoice(model: ModelSummary): 'fits' | 'poor_or_failed' | 'not_checked' {
   if (model.proven) {
     return 'fits';
   }
 
-  const { parts_failed, parts_poor_fit, failed_unknown_contents } = model.standing;
+  const isBad = model.standing.in_use.some(
+    (part) => part.fit !== 'fit_confirmed' && !!part.trouble,
+  );
 
-  return parts_failed || parts_poor_fit || failed_unknown_contents
-    ? 'poor_or_failed'
-    : 'not_checked';
+  return isBad ? 'poor_or_failed' : 'not_checked';
 }
 
 /** A model without any known filament has an unknown material and colour, as on the server. */

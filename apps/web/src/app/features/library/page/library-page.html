@@ -22,17 +22,7 @@
               <span class="m flex-none">{{ count }}</span>
             }
 
-            @if (listActions.menuName(); as name) {
-              <button
-                #more
-                type="button"
-                class="btn sm quiet icon flex-none"
-                [attr.aria-label]="'More for ' + name"
-                (click)="listActions.openMenu(more)"
-              >
-                <app-icon name="more" />
-              </button>
-            }
+            <ng-container [ngTemplateOutlet]="listMenu" />
           </div>
 
           <div class="row g12 flex-none">
@@ -73,7 +63,9 @@
 
       <!-- On a phone the filter bar holds it. -->
       @if (words() && !viewport.isPhone()) {
-        <app-search-heading />
+        <app-search-heading>
+          <ng-container [ngTemplateOutlet]="listMenu" />
+        </app-search-heading>
       }
 
       @if (store.isOffline() && store.totalKept() > 0 && !store.needsConnection()) {
@@ -109,7 +101,7 @@
         } @else if (store.needsConnection()) {
           @if (store.offlineView()?.missing; as changes) {
             <app-problem-block icon="nolink" heading="This filter needs a connection">
-              <button type="button" class="btn pri" (click)="removeFilter(changes, $event)">
+              <button type="button" class="btn pri" (click)="removeFilter(changes)">
                 Remove filter
               </button>
             </app-problem-block>
@@ -173,6 +165,21 @@
     <app-selection-actions />
   </div>
 </div>
+
+<!-- Beside the title of a collection or saved search, also when it has search words. -->
+<ng-template #listMenu>
+  @if (listActions.menuName(); as name) {
+    <button
+      #more
+      type="button"
+      class="btn sm quiet icon flex-none"
+      [attr.aria-label]="'More for ' + name"
+      (click)="listActions.openMenu(more)"
+    >
+      <app-icon name="more" />
+    </button>
+  }
+</ng-template>
 
 <ng-template #models>
   @if (words()) {

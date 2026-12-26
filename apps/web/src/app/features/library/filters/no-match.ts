@@ -17,7 +17,7 @@ import { LibraryStore } from '../data/library-store';
 import { AppliedFilter, appliedFilters } from './applied-filters';
 import { injectFilterNames } from './filter-names';
 import { modelCount } from './filter-words';
-import { removeByStep } from './remove-by-step';
+import { injectRemoveByStep } from './remove-by-step';
 
 /** How many models a question gives, and the first of them. */
 interface Brought {
@@ -58,7 +58,7 @@ interface Found {
               type="button"
               class="btn sm"
               [attr.aria-label]="removal.title"
-              (click)="remove(removal.filter, $event)"
+              (click)="remove(removal.filter)"
             >
               Remove
             </button>
@@ -68,7 +68,7 @@ interface Found {
     }
 
     <div>
-      <button type="button" class="btn" (click)="clearAll($event)">Clear all filters</button>
+      <button type="button" class="btn" (click)="clearAll()">Clear all filters</button>
     </div>
   `,
 })
@@ -80,6 +80,8 @@ export class FilterNoMatch {
   private readonly api = inject(ApiClient);
 
   private readonly deviceCopy = inject(DeviceCopy);
+
+  private readonly removeByStep = injectRemoveByStep();
 
   private readonly names = injectFilterNames(this.address);
 
@@ -107,19 +109,16 @@ export class FilterNoMatch {
         return [];
       }
 
-      // A chip for one tag has the tag's name as its own; "Tags" alone says nothing.
-      const values = id === 'tag' ? [filter.name] : filter.values;
-
-      return [{ filter, title: `Remove “${values.join(', ')}”`, brings }];
+      return [{ filter, title: `Remove “${filter.values.join(', ')}”`, brings }];
     });
   });
 
-  protected remove(filter: AppliedFilter, event: Event): void {
-    removeByStep(event, () => this.address.set(filter.cleared));
+  protected remove(filter: AppliedFilter): void {
+    this.removeByStep(this.address.set(filter.cleared), 'first-filter');
   }
 
-  protected clearAll(event: Event): void {
-    removeByStep(event, () => this.address.clearFilters());
+  protected clearAll(): void {
+    this.removeByStep(this.address.clearFilters());
   }
 
   private loadRemovals(isOffline: boolean) {

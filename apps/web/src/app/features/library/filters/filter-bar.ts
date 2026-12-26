@@ -22,7 +22,7 @@ import { FilterChips } from './filter-chips';
 import { countWords, matchSentence } from './filter-count';
 import { injectFilterNames } from './filter-names';
 import { FiltersInUse } from './filters-in-use';
-import { removeByStep } from './remove-by-step';
+import { injectRemoveByStep } from './remove-by-step';
 
 @Component({
   selector: 'app-filter-bar',
@@ -46,6 +46,8 @@ export class FilterBar {
   private readonly grams = askGrams(this.address);
 
   private readonly fits = askFits(this.address);
+
+  private readonly removeByStep = injectRemoveByStep();
 
   private readonly names = injectFilterNames(this.address);
 
@@ -149,8 +151,8 @@ export class FilterBar {
     }
   }
 
-  protected restoreSaved(event: Event): void {
-    removeByStep(event, () => this.address.restoreSaved());
+  protected restoreSaved(): void {
+    this.removeByStep(this.address.restoreSaved());
   }
 
   protected saveChanges(): void {

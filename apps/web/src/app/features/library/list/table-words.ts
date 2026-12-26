@@ -24,7 +24,9 @@ function fittingName({ standing }: ModelSummary): string {
     return 'All parts fit';
   }
 
-  const label = standing.in_use[0]?.revision_label;
+  // The owner can use another revision than the one that fits, and the API doesn't name the latter.
+  const [part] = standing.in_use;
+  const label = part?.fit === 'fit_confirmed' ? part.revision_label : null;
 
   return label ? revisionName(label) : 'Fits';
 }
