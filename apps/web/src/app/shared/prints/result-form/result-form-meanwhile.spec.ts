@@ -1,7 +1,9 @@
 /** What comes in between while the form is open: weighings, questions, another device, no answer. */
+import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { WeighPanel } from '../../../features/filament/weigh/weigh-panel';
+import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
 import type { FormLine, ResultFormFacts } from './api-types';
 import {
   PRINT,
@@ -53,12 +55,6 @@ async function saveIntoChange(now: ResultFormFacts): Promise<void> {
 
   const [save] = saves();
 
-  if (!save)
-    throw new Error(
-      element.textContent +
-        JSON.stringify(previews().map((p) => p.request.body)) +
-        element.querySelectorAll('input[type=radio]').length,
-    );
   save.flush(formChanged, refusal);
   await settle();
   await answerFacts(now);
@@ -123,6 +119,20 @@ it('keeps two unknown spools apart', async () => {
 
   expect(gramsField(0).value).toBe('5');
   expect(gramsField(1).value).toBe('');
+});
+
+it('says at the line why two unknown spools can’t be saved with grams', async () => {
+  const unknown = { ...line, spool: null, channel: null, suggested_g: null, estimate_g: null };
+
+  await open(confirm, facts({ lines: [unknown, unknown] }));
+  await typeIn(gramsField(0), '5');
+  element.querySelectorAll<HTMLButtonElement>('[data-unknown]')[1].click();
+  await settle();
+  await press('Confirm print');
+  await answerPreviews();
+
+  expect(element.textContent).toContain('Choose the spool for one of these.');
+  expect(saves()).toEqual([]);
 });
 
 it('takes the focus to the open line, also when it was saved as unknown', async () => {
@@ -224,6 +234,42 @@ it('asks about the next print after "They’re two prints"', async () => {
   // Nothing was typed, so nothing is asked on leaving.
   await press('Later');
   expect(outcomes).toEqual([{ kind: 'later' }]);
+});
+
+/** A question about a second record, on a form with something typed, and "Merge them" pressed. */
+async function mergeAfterTyping(): Promise<void> {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  http.expectOne('/api/v1/printer/attempts/first').flush({ ...attempt, id: 'first', version: 7 });
+  await settle();
+  await type('9');
+  await press('Merge them');
+}
+
+async function answerLeaveQuestion(label: string): Promise<void> {
+  const dialog = TestBed.inject(FakeSurfaces).current!.element;
+
+  expect(dialog.textContent).toContain('Leave without saving?');
+  [...dialog.querySelectorAll('button')].find((one) => one.textContent?.trim() === label)!.click();
+  await settle();
+}
+
+it('asks before a merge closes a form with something typed', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Keep editing');
+
+  http.expectNone(`${PRINT}/merge`);
+  expect(gramsField().value).toBe('9');
+  expect(outcomes).toEqual([]);
+});
+
+it('merges once the typed changes are let go', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Discard changes');
+
+  http.expectOne(`${PRINT}/merge`).flush({ ...attempt, end: 'ended', undo_id: 'undo' });
+  await settle();
+
+  expect(outcomes).toMatchObject([{ kind: 'merged' }]);
 });
 
 it('tells which print is left after merging', async () => {

@@ -20,6 +20,7 @@
           [attempt]="context().attempt!"
           [name]="form.name"
           [error]="form.problems()?.samePrint ?? null"
+          [mayMerge]="mayMerge"
           (keptApart)="keptApart()"
           (merged)="showMerged($event)"
         />

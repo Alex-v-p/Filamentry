@@ -130,7 +130,8 @@ function partStates(context: FormContext, answers: Answers, result: Choice | nul
 }
 
 function lineSources(context: FormContext): LineSource[] {
-  const saved = savedResult(context)?.lines ?? [];
+  const result = savedResult(context);
+  const saved = result?.lines ?? [];
   const suggested = context.attempt?.suggested_lines ?? [];
   const savedKeys = lineKeys(saved.map((line) => ({ ...line, spoolId: line.spool_id })));
   const keys = lineKeys(
@@ -144,6 +145,7 @@ function lineSources(context: FormContext): LineSource[] {
       key: keys[index],
       server,
       saved: saved[savedKeys.indexOf(keys[index])] ?? null,
+      savedAt: result?.saved_at ?? null,
       estimateProvenance: suggested.find((line) => line.spool_id === spoolId)?.provenance ?? null,
     };
   });

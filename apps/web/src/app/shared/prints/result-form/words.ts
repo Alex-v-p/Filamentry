@@ -274,7 +274,12 @@ export function usedAfterLabel(weighedAt: string): string {
 export function leftOutSentence({ grams: typed, after }: { grams: string; after: string | null }) {
   const amount = `You entered ${typed.trim()} g`;
 
-  return after === null
-    ? `${amount} for the whole print.`
+  if (after === null) {
+    return `${amount} for the whole print.`;
+  }
+
+  // ASSUMPTION(earlier-weighing): a saved result doesn't say which weighing it was about.
+  return after === 'earlier'
+    ? `${amount} for after an earlier weighing.`
     : `${amount} for after ${formatTime(after)}.`;
 }

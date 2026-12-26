@@ -18,6 +18,9 @@ export interface LineSource {
   /** What the owner saved for this line before, counted or not. */
   saved: UsageLineView | null;
 
+  /** When that was saved; null when nobody says. */
+  savedAt: string | null;
+
   /** Of the estimate, which the server gives per spool; null when it says nothing. */
   estimateProvenance: Provenance | null;
 }
@@ -49,8 +52,18 @@ export interface LineState {
   /** The field is only for what came off after the weighing. */
   isAfterOnly: boolean;
 
-  /** Typed grams that aren't about what the field asks now, so they are left out of it. */
-  leftOut: { grams: string; after: string | null } | null;
+  /** Typed or saved grams that aren't about what the field asks now, so they are left out of it. */
+  leftOut: LeftOut | null;
+}
+
+export interface LeftOut {
+  grams: string;
+
+  /**
+   * Null: they were for the whole print. Else what came after the weighing of that moment, or after
+   * an 'earlier' one of which only saved grams are left.
+   */
+  after: string | null;
 }
 
 interface PlaceOfLine {
@@ -90,23 +103,32 @@ export function lineState(
   const question = isOtherSpool ? null : (server.question ?? null);
   const answered =
     question && answer.weighed?.weighedAt === question.weighed_at ? answer.weighed.answer : null;
+  // What was saved before this weighing answers nothing about it.
+  const isOldAnswer =
+    !!question && savedAnswer(saved) !== null && !isSavedSince(source.savedAt, question.weighed_at);
   const weighed = question
-    ? (answered ?? savedAnswer(saved) ?? (question.seen_running ? 'no' : null))
+    ? (answered ??
+      (isOldAnswer ? null : savedAnswer(saved)) ??
+      (question.seen_running ? 'no' : null))
     : null;
   const isAfterOnly = weighed === 'no';
 
   // Another weighing, or none any more, can have come in since the grams were typed.
   const asksAfter = isAfterOnly ? question!.weighed_at : null;
   const amount = answer.amount?.after === asksAfter ? answer.amount : undefined;
-  const leftOut =
+  const leftOutTyped =
     answer.amount && !amount && !answer.amount.isUnknown && answer.amount.grams?.trim()
       ? { grams: answer.amount.grams, after: answer.amount.after }
       : null;
+  const isAnsweredAnew = amount?.grams !== undefined || !!amount?.isUnknown;
+  const leftOut = leftOutTyped ?? (isOldAnswer && !isAnsweredAnew ? oldGrams(saved!) : null);
 
-  // An estimate in place of what the owner typed would look like the answer.
-  const filled = leftOut ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
+  // An estimate in place of what the owner typed or saved would look like the answer.
+  const filled =
+    leftOut || isOldAnswer ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
   const grams = amount?.grams ?? filled.grams;
-  const isSavedUnknown = !!saved && saved.grams === null && !isAfterOnly && !leftOut;
+  const isSavedUnknown =
+    !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isOldAnswer;
   const isUnknown = amount?.isUnknown ?? isSavedUnknown;
   const isTyped = amount?.grams !== undefined;
   const note = isTyped ? (grams ? 'Entered by you' : null) : filled.note;
@@ -214,6 +236,22 @@ function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
   }
 
   return toThousandths(saved.after_weigh_in_g) === 0n ? 'yes' : 'no';
+}
+
+function isSavedSince(savedAt: string | null, weighedAt: string): boolean {
+  return savedAt !== null && Date.parse(savedAt) >= Date.parse(weighedAt);
+}
+
+/** What the owner entered then: after "No" only what came after, else the whole print. */
+function oldGrams(saved: UsageLineView): LeftOut | null {
+  const isAfterOnly = savedAnswer(saved) === 'no';
+  const grams = isAfterOnly ? saved.after_weigh_in_g : saved.grams;
+
+  if (grams === null) {
+    return null;
+  }
+
+  return { grams: gramsText(grams), after: isAfterOnly ? 'earlier' : null };
 }
 
 /** The line as it is saved. `source` is null for a line that the owner added. */

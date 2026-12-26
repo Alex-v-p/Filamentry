@@ -33,10 +33,12 @@ import {
   SurfaceFrame,
   SurfaceMain,
   SurfaceOther,
+  Surfaces,
   UnsavedChanges,
 } from '../../ui/surface';
 import type { LogAttemptRequest } from './api-types';
 import type { FormContext, LineEntry } from './form-state';
+import { confirmDiscarding } from './leave-dialog';
 import { draftRequest } from './request';
 import { ResultController, createResultController } from './result-controller';
 import { ResultFields } from './result-fields';
@@ -104,6 +106,8 @@ export class ResultSheet implements OnInit {
   private readonly injector = inject(Injector);
 
   private readonly unsavedChanges = inject(UnsavedChanges);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly surface = inject(OpenSurface, { optional: true });
 
@@ -338,7 +342,16 @@ export class ResultSheet implements OnInit {
     this.reload.emit();
   }
 
+  /** Merging ends the form, so what was typed is let go first (D0's leave question). */
+  protected readonly mayMerge = async (origin: HTMLElement): Promise<boolean> => {
+    const sentence = this.controller()!.unsaved();
+
+    return sentence === null || confirmDiscarding(this.surfaces, sentence, origin);
+  };
+
   protected showMerged({ printId, runs }: Merged): void {
+    // Only now: a merge that fails leaves everything typed where it is.
+    this.controller()!.form.discard();
     this.outcome.emit({ kind: 'merged', printId, runs });
   }
 

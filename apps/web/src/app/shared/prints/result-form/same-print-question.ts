@@ -89,6 +89,9 @@ export class SamePrintQuestion {
 
   readonly error = input<string | null>(null);
 
+  /** Asked before anything else: merging ends this form. */
+  readonly mayMerge = input.required<(origin: HTMLElement) => Promise<boolean>>();
+
   /** "They're two prints": the form reads the print again. */
   readonly keptApart = output<void>();
 
@@ -154,6 +157,7 @@ export class SamePrintQuestion {
   }
 
   protected async merge(event: Event): Promise<void> {
+    const button = event.currentTarget as HTMLElement;
     const attempt = this.attempt();
     const other = this.other.data();
     let keepResult: string | null = null;
@@ -162,8 +166,12 @@ export class SamePrintQuestion {
       return;
     }
 
+    if (!(await this.mayMerge()(button))) {
+      return;
+    }
+
     if (hasResult(attempt) && hasResult(other)) {
-      (event.currentTarget as HTMLElement).focus();
+      button.focus();
       keepResult =
         (await openKeepResultDialog(this.surfaces, { choices: keptChoices(attempt, other) })
           .closed) ?? null;

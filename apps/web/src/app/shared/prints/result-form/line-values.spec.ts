@@ -2,7 +2,11 @@ import type { WeighedAnswer } from './answers';
 import type { FormLine, UsageLineView } from './api-types';
 import { LineSource, lineKeys, lineState, usageLine } from './line-values';
 
-function source(server: Partial<FormLine> = {}, saved: UsageLineView | null = null): LineSource {
+function source(
+  server: Partial<FormLine> = {},
+  saved: UsageLineView | null = null,
+  savedAt: string | null = null,
+): LineSource {
   return {
     key: 'spool-a:1',
     server: {
@@ -23,6 +27,7 @@ function source(server: Partial<FormLine> = {}, saved: UsageLineView | null = nu
       ...server,
     },
     saved,
+    savedAt,
     estimateProvenance: 'simulated',
   };
 }
@@ -173,6 +178,53 @@ it('never makes what came after a weighing the whole print once that weighing is
     grams: '',
     isUnknown: false,
     leftOut: { grams: '6', after: AT_18_40 },
+  });
+});
+
+/** "No, 6 g" on top of 12 g, saved as the whole print. */
+const SAVED_AFTER_ONLY: UsageLineView = {
+  spool_id: 'spool-a',
+  channel: 1,
+  grams: '18',
+  provenance: 'manual',
+  after_weigh_in_g: '6',
+  part_after_unknown: false,
+};
+
+const AT_18_20 = '2026-01-15T17:20:00Z';
+
+it('keeps a saved answer for the weighing that it was saved after', () => {
+  const asked = source({ question: weighed }, SAVED_AFTER_ONLY, AT_18_40);
+
+  expect(lineState(asked, {}, 'good')).toMatchObject({ weighed: 'no', grams: '6' });
+});
+
+it('never counts a saved answer for a weighing that came after it', () => {
+  const asked = source({ question: weighed }, SAVED_AFTER_ONLY, AT_18_20);
+
+  expect(lineState(asked, {}, 'good')).toMatchObject({
+    weighed: null,
+    grams: '',
+    leftOut: { grams: '6', after: 'earlier' },
+  });
+  expect(lineState(asked, { weighed: answered('no') }, 'good').grams).toBe('');
+});
+
+it('leaves the field empty after an old saved answer, also while seen printing', () => {
+  const question = { ...weighed, seen_running: true };
+  const asked = source({ question }, SAVED_AFTER_ONLY, AT_18_20);
+
+  expect(lineState(asked, {}, 'good')).toMatchObject({ weighed: 'no', grams: '' });
+});
+
+it('shows the whole print of an old "Yes" without filling it in', () => {
+  const yes = { ...SAVED_AFTER_ONLY, grams: '21.54', after_weigh_in_g: '0' };
+  const asked = source({ question: weighed }, yes, AT_18_20);
+
+  expect(lineState(asked, {}, 'good')).toMatchObject({
+    weighed: null,
+    grams: '',
+    leftOut: { grams: '21.54', after: null },
   });
 });
 

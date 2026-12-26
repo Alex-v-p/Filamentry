@@ -91,7 +91,34 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
     }
   }
 
+  if (!state.shown.spoolOnly) {
+    addUnknownSpoolProblems(problems, state);
+  }
+
   return problems;
+}
+
+/**
+ * The server takes a spool and slot once, so it refuses a second line with neither, unless both
+ * say nothing and go as one.
+ *
+ * ASSUMPTION(two-unknown-spools): the sentence is ours, D6 has none. Goes once the API takes them.
+ */
+function addUnknownSpoolProblems(problems: Problems, state: FormState): void {
+  const unplaced = state.lines.filter(
+    ({ state: line }) => line.spool === null && line.channel === null,
+  );
+  const withGrams = unplaced.filter(
+    ({ state: line }) => !line.isUnknown && line.grams.trim() !== '',
+  );
+
+  if (unplaced.length < 2) {
+    return;
+  }
+
+  for (const { state: line } of withGrams) {
+    problems.lines[line.key] ??= 'Choose the spool for one of these.';
+  }
 }
 
 function addTimeProblems(
