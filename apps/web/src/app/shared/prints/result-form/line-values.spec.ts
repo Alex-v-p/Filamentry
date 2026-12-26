@@ -228,6 +228,42 @@ it('shows the whole print of an old "Yes" without filling it in', () => {
   });
 });
 
+it('empties grams of the whole print when a question comes in, until the answer asks them again', () => {
+  const asked = source({ question: weighed });
+  const amount = typed('18');
+
+  expect(lineState(asked, { amount }, 'good')).toMatchObject({
+    grams: '',
+    leftOut: { grams: '18', after: null },
+  });
+  expect(lineState(asked, { amount, weighed: answered('yes') }, 'good').grams).toBe('18');
+  expect(lineState(asked, { amount, weighed: answered('unknown') }, 'good').grams).toBe('18');
+  expect(lineState(asked, { amount, weighed: answered('no') }, 'good').grams).toBe('');
+});
+
+it('keeps grams that were typed with the question on the screen', () => {
+  const asked = source({ question: weighed });
+  const amount = { ...typed('18'), asked: AT_18_40 };
+
+  expect(lineState(asked, { amount }, 'good')).toMatchObject({ grams: '18', leftOut: null });
+});
+
+it('empties the line of the typed spool after a swap, and keeps its number under it', () => {
+  const swapped = source({ in_slot_until: AT_18_12 });
+
+  expect(lineState(swapped, { amount: typed('9') }, 'good')).toMatchObject({
+    grams: '',
+    leftOut: { grams: '9', after: null },
+  });
+});
+
+it('fills in an old saved whole print again once the answer asks for that', () => {
+  const yes = { ...SAVED_AFTER_ONLY, grams: '21.54', after_weigh_in_g: '0' };
+  const asked = source({ question: weighed }, yes, AT_18_20);
+
+  expect(lineState(asked, { weighed: answered('yes') }, 'good').grams).toBe('21.54');
+});
+
 it('gives every line a key of its own, the same after reading them again', () => {
   const places = [
     { spoolId: null, channel: null },

@@ -19,6 +19,7 @@ import { shownMoment } from './print-times';
 import { PrintedField } from './printed-field';
 import type { ResultController } from './result-controller';
 import { ResultQuestion } from './result-question';
+import { stayOf } from './line-values';
 import { chooseSpool } from './spool-choice';
 import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
 import { swapNote, wasteNote } from './words';
@@ -217,7 +218,8 @@ export class ResultFields implements FormChecks {
       return;
     }
 
-    const isAboutOther = (answer === 'no') !== state.isAfterOnly || state.leftOut !== null;
+    // Grams that a new question left out are kept: an answer that asks for them brings them back.
+    const isAboutOther = state.leftOut === null && (answer === 'no') !== state.isAfterOnly;
 
     this.changeLine(source.key, {
       weighed: { answer, weighedAt: question.weighed_at },
@@ -237,10 +239,27 @@ export class ResultFields implements FormChecks {
     const after = state.isAfterOnly ? source.server.question!.weighed_at : null;
     const before = this.form().answers().lines[source.key]?.amount;
 
+    if (change.grams !== undefined) {
+      const asked = state.asksWeighing ? source.server.question!.weighed_at : null;
+      const stay = stayOf(source.server);
+
+      this.changeLine(source.key, { amount: { ...change, after, asked, stay } });
+      return;
+    }
+
+    // Grams that stand under the field stay there until something is typed.
+    if (state.leftOut && before?.grams !== undefined) {
+      const amount = { ...before, isUnknown: change.isUnknown, unknownAfter: after };
+
+      this.changeLine(source.key, { amount });
+      return;
+    }
+
     // What was typed about something else doesn't come back with "Don't know yet" either.
     const kept = before?.after === after ? before : undefined;
+    const amount = { ...kept, ...change, after, unknownAfter: undefined };
 
-    this.changeLine(source.key, { amount: { ...kept, ...change, after } });
+    this.changeLine(source.key, { amount: { ...amount, stay: stayOf(source.server) } });
   }
 
   private changeLine(key: string, change: LineAnswer): void {

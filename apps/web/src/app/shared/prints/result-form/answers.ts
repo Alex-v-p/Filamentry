@@ -30,6 +30,15 @@ export interface AmountAnswer {
    * only what came off after that. It never counts for the other one.
    */
   after: string | null;
+
+  /** The weighing that was asked about when the grams were typed; none when left out. */
+  asked?: string | null;
+
+  /** The line's time in its slot when they were typed: a swap changes it. None without a swap. */
+  stay?: string | null;
+
+  /** What "Don't know yet" is about, when it was pressed over grams that don't fit any more. */
+  unknownAfter?: string | null;
 }
 
 export interface LineAnswer {

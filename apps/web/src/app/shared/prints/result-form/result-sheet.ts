@@ -5,6 +5,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   OnInit,
@@ -57,6 +58,15 @@ const MAIN_LABELS = {
   log: 'Save print',
   change: 'Save changes',
 } as const;
+
+interface MergeQuestion {
+  sentence: string;
+
+  answer: (mayDiscard: boolean) => void;
+
+  /** "Merge them", for the focus after "Keep editing". */
+  origin: HTMLElement;
+}
 
 @Component({
   selector: 'app-result-sheet',
@@ -121,6 +131,10 @@ export class ResultSheet implements OnInit {
   protected readonly weighing = signal<string | null | undefined>(undefined);
 
   protected readonly weighWords = { save: 'Use this weight', cancel: 'Cancel' };
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.mergeQuestion()?.answer(false));
+  }
 
   ngOnInit(): void {
     runInInjectionContext(this.injector, () => this.start());
@@ -338,16 +352,69 @@ export class ResultSheet implements OnInit {
   }
 
   protected keptApart(): void {
+    this.mergeQuestion()?.answer(false);
     this.controller()!.keepApart();
     this.reload.emit();
   }
 
+  /** The question about merging, while it stands in place of a drawer's buttons. */
+  protected readonly mergeQuestion = signal<MergeQuestion | null>(null);
+
   /** Merging ends the form, so what was typed is let go first (D0's leave question). */
   protected readonly mayMerge = async (origin: HTMLElement): Promise<boolean> => {
-    const sentence = this.controller()!.unsaved();
+    const controller = this.controller()!;
 
-    return sentence === null || confirmDiscarding(this.surfaces, sentence, origin);
+    if (controller.unsaved() === null) {
+      return true;
+    }
+
+    const sentence = `Your result for ${controller.name} isn’t saved. Merging doesn’t keep it.`;
+
+    // A drawer asks in place of its buttons; the Printer page and a phone in a surface of their own.
+    return this.surface?.form() === 'drawer'
+      ? this.askInButtons(this.surface, sentence, origin)
+      : confirmDiscarding(this.surfaces, sentence, origin);
   };
+
+  private askInButtons(
+    surface: OpenSurface,
+    sentence: string,
+    origin: HTMLElement,
+  ): Promise<boolean> {
+    return new Promise((resolve) => {
+      // Escape and Back mean Keep editing. Anything else that closes is asked by the frame.
+      const stopGuarding = surface.guardClose((reason) => {
+        if (reason === 'outside') {
+          return false;
+        }
+
+        const isKeeping = reason === 'escape' || reason === 'back';
+
+        this.mergeQuestion()?.answer(false);
+
+        if (isKeeping) {
+          origin.focus();
+        }
+
+        return !isKeeping;
+      });
+      const answer = (mayDiscard: boolean) => {
+        stopGuarding();
+        this.mergeQuestion.set(null);
+        resolve(mayDiscard);
+      };
+
+      this.mergeQuestion.set({ sentence, answer, origin });
+      this.focusAfterDrawing('[data-keep-editing]');
+    });
+  }
+
+  protected keepEditing(): void {
+    const question = this.mergeQuestion();
+
+    question?.answer(false);
+    question?.origin.focus();
+  }
 
   protected showMerged({ printId, runs }: Merged): void {
     // Only now: a merge that fails leaves everything typed where it is.

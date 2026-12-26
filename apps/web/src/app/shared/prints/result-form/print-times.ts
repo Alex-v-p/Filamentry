@@ -86,11 +86,11 @@ export function momentProblem({ day, time, isUnreadable }: MomentAnswer): Moment
   }
 
   if (!day) {
-    return { day: 'Choose a day.' };
+    return { day: 'Enter the day.' };
   }
 
   if (!time) {
-    return { time: 'Choose a time.' };
+    return { time: 'Enter the time.' };
   }
 
   const missing = missingTimeProblem(day, time);

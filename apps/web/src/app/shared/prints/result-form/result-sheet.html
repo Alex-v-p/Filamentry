@@ -11,7 +11,11 @@
     }
 
     <!-- Hidden, not removed: everything typed is there again after weighing. -->
-    <div class="col g16" [hidden]="weighing() !== undefined">
+    <div
+      class="col g16"
+      [hidden]="weighing() !== undefined"
+      (input)="mergeQuestion()?.answer(false)"
+    >
       <p class="m">{{ subtitle() }}</p>
 
       @if (samePrint(); as question) {
@@ -86,7 +90,26 @@
       <ng-container [ngTemplateOutlet]="body" />
 
       @if (weighing() === undefined) {
-        @if (confirmedAt() !== null) {
+        @if (mergeQuestion(); as question) {
+          <div surfaceNote class="w-full">
+            <p class="b">Leave without saving?</p>
+            <p class="s">{{ question.sentence }}</p>
+          </div>
+
+          <button surfaceOther type="button" class="btn" (click)="question.answer(true)">
+            Discard changes
+          </button>
+
+          <button
+            surfaceMain
+            type="button"
+            class="btn pri"
+            data-keep-editing
+            (click)="keepEditing()"
+          >
+            Keep editing
+          </button>
+        } @else if (confirmedAt() !== null) {
           <div surfaceMain class="col g8 w-full">
             <ng-container [ngTemplateOutlet]="confirmed" />
 

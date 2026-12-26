@@ -1,5 +1,6 @@
 /** The question on top of the form, answered first (D6, "Merging two records"). */
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -107,6 +108,9 @@ export class SamePrintQuestion {
 
   protected readonly isBusy = signal(false);
 
+  /** Whether what was typed may go is being asked. */
+  private isAsking = false;
+
   private readonly other = createResource({
     params: () => this.question().other_attempt_id,
     load: (attempt_id) =>
@@ -162,11 +166,17 @@ export class SamePrintQuestion {
     const other = this.other.data();
     let keepResult: string | null = null;
 
-    if (this.isBusy() || !other) {
+    if (this.isBusy() || this.isAsking || !other) {
       return;
     }
 
-    if (!(await this.mayMerge()(button))) {
+    this.isAsking = true;
+
+    const mayMerge = await this.mayMerge()(button);
+
+    this.isAsking = false;
+
+    if (!mayMerge) {
       return;
     }
 
@@ -182,7 +192,7 @@ export class SamePrintQuestion {
     }
 
     await this.run({
-      doing: `merging ${this.name()}`,
+      doing: 'merging the two prints',
       notDone: 'The two prints aren’t merged.',
       send: (idempotencyKey) =>
         this.api.post('/api/v1/printer/attempts/{attempt_id}/merge', {
@@ -195,6 +205,14 @@ export class SamePrintQuestion {
           },
           idempotencyKey,
         }),
+      // The stored answer only names the print and what undoes the merge.
+      readStored: (result) => {
+        const { id, undo_id } = result as unknown as { id: string; undo_id: string | null };
+
+        return this.api
+          .get('/api/v1/printer/attempts/{attempt_id}', { path: { attempt_id: id } })
+          .pipe(map((view) => ({ ...view, undo_id })));
+      },
       done: (view) => {
         if (!view) {
           this.keptApart.emit();

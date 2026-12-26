@@ -1,9 +1,12 @@
 import {
+  PRINT,
   attempt,
   button,
   confirm,
   element,
+  facts,
   gramsField,
+  http,
   openInDrawer,
   outcomes,
   press,
@@ -47,6 +50,41 @@ for (const { form, isPhone, back } of [
     expect(outcomes).toEqual([{ kind: 'later' }]);
   });
 }
+
+it('asks about a merge in place of the drawer’s buttons', async () => {
+  const shown = facts({
+    same_print: {
+      kind: 'by_hand',
+      other_attempt_id: 'first',
+      other_name: 'first',
+      other_started_at: null,
+      other_ended_by: null,
+      other_is_counted: false,
+      runs: 'ended',
+    },
+  });
+
+  await openInDrawer(confirm, false, shown);
+  http.expectOne('/api/v1/printer/attempts/first').flush({ ...attempt, id: 'first' });
+  await type('9');
+  await press('Merge them');
+
+  expect(element.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(count('Leave without saving?')).toBe(1);
+  expect(count('Merging doesn’t keep it.')).toBe(1);
+  expect(button('Confirm print')).toBeUndefined();
+
+  await press('Keep editing');
+  expect(button('Confirm print')).toBeDefined();
+  http.expectNone(`${PRINT}/merge`);
+
+  await press('Merge them');
+  await press('Discard changes');
+  http.expectOne(`${PRINT}/merge`).flush({ ...attempt, end: 'ended', undo_id: 'undo' });
+  await settle();
+
+  expect(outcomes).toMatchObject([{ kind: 'merged' }]);
+});
 
 it('closes at once when nothing was changed', async () => {
   await openInDrawer(confirm);

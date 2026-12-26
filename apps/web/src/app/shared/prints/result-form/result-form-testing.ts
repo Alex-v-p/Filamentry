@@ -156,7 +156,11 @@ export async function open(
 }
 
 /** The same form in a drawer, or on a phone in a page. Its outcome goes to `outcomes` too. */
-export async function openInDrawer(input: ResultFormInput, isPhone = false): Promise<void> {
+export async function openInDrawer(
+  input: ResultFormInput,
+  isPhone = false,
+  shown = facts(),
+): Promise<void> {
   const surfaces = TestBed.inject(FakeSurfaces);
 
   surfaces.isPhone.set(isPhone);
@@ -169,7 +173,7 @@ export async function openInDrawer(input: ResultFormInput, isPhone = false): Pro
 
   element = surfaces.current!.element;
   await settle();
-  await answerFacts();
+  await answerFacts(shown);
 }
 
 /** Answers what the form asks to fill itself with, on opening and when it reads that again. */

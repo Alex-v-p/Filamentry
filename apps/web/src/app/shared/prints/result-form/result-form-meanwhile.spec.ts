@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 
 import { WeighPanel } from '../../../features/filament/weigh/weigh-panel';
 import { FakeSurfaces } from '../../ui/forms/fake-surfaces';
+import { ToastQueue } from '../../ui/toast/toast-queue';
 import type { FormLine, ResultFormFacts } from './api-types';
 import {
   PRINT,
@@ -70,6 +71,33 @@ it('never books grams of the whole print as what came after a new weighing', asy
 
   await press('Confirm print');
   expect(saves()).toEqual([]);
+});
+
+/** The radios of the question about a weighing, in their order on screen. */
+async function answerWeighing(place: number): Promise<void> {
+  element.querySelectorAll<HTMLInputElement>('app-filament-line input[type=radio]')[place].click();
+  await settle();
+}
+
+it('keeps the typed number until the answer asks for it again', async () => {
+  await open(confirm);
+  await type('18');
+  await saveIntoChange(weighed());
+
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 18 g for the whole print.');
+
+  element.querySelector<HTMLButtonElement>('[data-unknown]')!.click();
+  await settle();
+  element.querySelector<HTMLButtonElement>('[data-unknown]')!.click();
+  await settle();
+  expect(element.textContent).toContain('You entered 18 g for the whole print.');
+
+  await answerWeighing(1);
+  expect(gramsField().value).toBe('');
+
+  await answerWeighing(0);
+  expect(gramsField().value).toBe('18');
 });
 
 it('asks again when a later weighing takes the place of the answered one', async () => {
@@ -239,16 +267,23 @@ it('asks about the next print after "They’re two prints"', async () => {
 /** A question about a second record, on a form with something typed, and "Merge them" pressed. */
 async function mergeAfterTyping(): Promise<void> {
   await open(confirm, facts({ same_print: samePrint('first') }));
-  http.expectOne('/api/v1/printer/attempts/first').flush({ ...attempt, id: 'first', version: 7 });
+  answerOtherPrint();
   await settle();
   await type('9');
   await press('Merge them');
+}
+
+function answerOtherPrint(): void {
+  http.expectOne('/api/v1/printer/attempts/first').flush({ ...attempt, id: 'first', version: 7 });
 }
 
 async function answerLeaveQuestion(label: string): Promise<void> {
   const dialog = TestBed.inject(FakeSurfaces).current!.element;
 
   expect(dialog.textContent).toContain('Leave without saving?');
+  expect(dialog.textContent).toContain(
+    'Your result for Test clip isn’t saved. Merging doesn’t keep it.',
+  );
   [...dialog.querySelectorAll('button')].find((one) => one.textContent?.trim() === label)!.click();
   await settle();
 }
@@ -266,10 +301,37 @@ it('merges once the typed changes are let go', async () => {
   await mergeAfterTyping();
   await answerLeaveQuestion('Discard changes');
 
+  // Still there until the merge has worked.
+  expect(gramsField().value).toBe('9');
+
   http.expectOne(`${PRINT}/merge`).flush({ ...attempt, end: 'ended', undo_id: 'undo' });
   await settle();
 
   expect(outcomes).toMatchObject([{ kind: 'merged' }]);
+});
+
+it('says that it got no answer about merging, and keeps what was typed', async () => {
+  await mergeAfterTyping();
+  await answerLeaveQuestion('Discard changes');
+  await settle(16_000);
+
+  expect(TestBed.inject(ToastQueue).current()?.text).toBe(
+    'No answer about merging the two prints. It may have worked.',
+  );
+  expect(gramsField().value).toBe('9');
+});
+
+it('keeps what was typed for "They’re two prints", without asking', async () => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  answerOtherPrint();
+  await type('9');
+  await press('They’re two prints');
+  http.expectOne(`${PRINT}/not-the-same`).flush(attempt);
+  await settle();
+  await answerFacts(facts({ basis: 'apart' }));
+
+  expect(TestBed.inject(FakeSurfaces).current).toBeNull();
+  expect(gramsField().value).toBe('9');
 });
 
 it('tells which print is left after merging', async () => {

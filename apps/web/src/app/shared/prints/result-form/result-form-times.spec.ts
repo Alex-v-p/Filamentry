@@ -17,6 +17,7 @@ import {
   settle,
   typeIn,
 } from './result-form-testing';
+import { momentProblem } from './print-times';
 
 setUpResultForm();
 
@@ -180,4 +181,10 @@ it('saves two colours without a known spool as one unknown line', async () => {
   expect(save.request.body.lines).toEqual([
     expect.objectContaining({ spool_id: null, grams: null }),
   ]);
+});
+
+it('asks for the half that is missing, and allows both to be empty', () => {
+  expect(momentProblem({ day: '', time: '18:00' })).toEqual({ day: 'Enter the day.' });
+  expect(momentProblem({ day: '2026-01-15', time: '' })).toEqual({ time: 'Enter the time.' });
+  expect(momentProblem({ day: '', time: '' })).toBeNull();
 });

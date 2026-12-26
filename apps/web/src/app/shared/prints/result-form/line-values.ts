@@ -6,7 +6,7 @@
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
 import { gramsText, parseGrams } from '../../ui/forms';
-import type { AddedLine, Choice, LineAnswer, WeighedAnswer } from './answers';
+import type { AddedLine, AmountAnswer, Choice, LineAnswer, WeighedAnswer } from './answers';
 import type { FormLine, Provenance, SpoolRef, UsageLineRequest, UsageLineView } from './api-types';
 
 /** What the server knows about one line. */
@@ -112,25 +112,27 @@ export function lineState(
       (question.seen_running ? 'no' : null))
     : null;
   const isAfterOnly = weighed === 'no';
-
-  // Another weighing, or none any more, can have come in since the grams were typed.
   const asksAfter = isAfterOnly ? question!.weighed_at : null;
-  const amount = answer.amount?.after === asksAfter ? answer.amount : undefined;
-  const leftOutTyped =
-    answer.amount && !amount && !answer.amount.isUnknown && answer.amount.grams?.trim()
-      ? { grams: answer.amount.grams, after: answer.amount.after }
-      : null;
-  const isAnsweredAnew = amount?.grams !== undefined || !!amount?.isUnknown;
-  const leftOut = leftOutTyped ?? (isOldAnswer && !isAnsweredAnew ? oldGrams(saved!) : null);
+
+  // Old grams of the whole print count again once the answer asks for the whole print.
+  const isAskedAgain =
+    savedAnswer(saved) !== 'no' && (answered === 'yes' || answered === 'unknown');
+  const isStaleSaved = isOldAnswer && !isAskedAgain;
+
+  const typed = answer.amount?.grams;
+  const isFitting =
+    !!answer.amount && isAboutThis(answer.amount, server, question, weighed, asksAfter);
+  const isTyped = typed !== undefined && isFitting;
+  const leftOutTyped = !isFitting ? leftOutOf(answer.amount) : null;
+  const leftOut = leftOutTyped ?? (isStaleSaved && !isTyped ? oldGrams(saved!) : null);
 
   // An estimate in place of what the owner typed or saved would look like the answer.
   const filled =
-    leftOut || isOldAnswer ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
-  const grams = amount?.grams ?? filled.grams;
+    leftOut || isStaleSaved ? NOTHING : filledIn(source, result, isAfterOnly, isOtherSpool);
+  const grams = isTyped ? typed : filled.grams;
   const isSavedUnknown =
-    !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isOldAnswer;
-  const isUnknown = amount?.isUnknown ?? isSavedUnknown;
-  const isTyped = amount?.grams !== undefined;
+    !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isStaleSaved;
+  const isUnknown = chosenUnknown(answer.amount, asksAfter) ?? isSavedUnknown;
   const note = isTyped ? (grams ? 'Entered by you' : null) : filled.note;
 
   return {
@@ -240,6 +242,53 @@ function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
 
 function isSavedSince(savedAt: string | null, weighedAt: string): boolean {
   return savedAt !== null && Date.parse(savedAt) >= Date.parse(weighedAt);
+}
+
+/** Which swap a line is part of; null for a line that had its slot the whole print. */
+export function stayOf({ in_slot_from, in_slot_until }: FormLine): string | null {
+  return in_slot_from || in_slot_until ? `${in_slot_from ?? ''}/${in_slot_until ?? ''}` : null;
+}
+
+/** Whether typed grams answer what the field asks now (D6, "Prints to confirm"). */
+function isAboutThis(
+  amount: AmountAnswer,
+  server: FormLine,
+  question: FormLine['question'] | null,
+  weighed: WeighedAnswer | null,
+  asksAfter: string | null,
+): boolean {
+  if ((amount.stay ?? null) !== stayOf(server) || amount.after !== asksAfter) {
+    return false;
+  }
+
+  // A question that came in after the typing has to be answered first.
+  return !question || weighed !== null || amount.asked === question.weighed_at;
+}
+
+/** The typed grams that stay readable under the field. */
+function leftOutOf(amount: AmountAnswer | undefined): LeftOut | null {
+  // "Don't know yet" that was chosen over these very grams took their place.
+  const isReplaced = amount?.isUnknown && amount.unknownAfter === undefined;
+
+  if (!amount?.grams?.trim() || isReplaced) {
+    return null;
+  }
+
+  return { grams: amount.grams, after: amount.after };
+}
+
+/** Undefined: "Don't know yet" says nothing about what is asked now. */
+function chosenUnknown(
+  amount: AmountAnswer | undefined,
+  asksAfter: string | null,
+): boolean | undefined {
+  if (!amount) {
+    return undefined;
+  }
+
+  const about = amount.unknownAfter !== undefined ? amount.unknownAfter : amount.after;
+
+  return about === asksAfter ? amount.isUnknown : undefined;
 }
 
 /** What the owner entered then: after "No" only what came after, else the whole print. */
