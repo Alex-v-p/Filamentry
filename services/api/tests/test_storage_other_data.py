@@ -270,6 +270,50 @@ def test_from_before_a_restore_goes_before_more_entries(
     ]
 
 
+@with_own_mark
+def test_without_the_restored_backup_there_is_none_since_that_restore(
+    client: TestClient, session_factory: Factory, backups_dir: Path
+) -> None:
+    """The one of 18:00 is left, and the one of 03:00 was removed after its restore (C64)."""
+    add_model(session_factory)
+    restored_at = NOW - timedelta(minutes=30)
+    write_good_backup(backups_dir, "2026-01-15-1800", NOW - timedelta(minutes=35))
+    # Beside it, other data changes nothing.
+    write_good_backup(backups_dir, "2026-01-14-0300", YESTERDAY, mark=OTHER_MARK)
+    assert _read(client)["none_since_restore_at"] is None
+
+    with session_factory() as session, session.begin():
+        session.add(
+            Restore(backup_name=NAME, backup_at=TODAY, ended_at=restored_at, outcome="restored")
+        )
+
+    backups = _read(client)
+
+    assert datetime.fromisoformat(backups["none_since_restore_at"]) == restored_at
+    assert (backups["last_good"], backups["good_count"]) == (None, 2)
+    assert backups["own_models_since"] == 1
+    assert _choices(client) == [
+        ("2026-01-15-1800", "before_restore", False),
+        ("2026-01-14-0300", "other_data", False),
+    ]
+
+    # The next backup is one since then.
+    write_good_backup(backups_dir, "2026-01-15-1900", NOW)
+    assert _read(client)["none_since_restore_at"] is None
+
+
+@with_own_mark
+def test_other_data_alone_is_not_from_before_a_restore(
+    client: TestClient, session_factory: Factory, backups_dir: Path
+) -> None:
+    write_good_backup(backups_dir, "2026-01-15-1800", NOW - timedelta(minutes=35), mark=OTHER_MARK)
+
+    with session_factory() as session, session.begin():
+        session.add(Restore(backup_name=NAME, backup_at=TODAY, ended_at=NOW, outcome="restored"))
+
+    assert _read(client)["none_since_restore_at"] is None
+
+
 # --- What scripts/restore asks --------------------------------------------------------------------
 
 

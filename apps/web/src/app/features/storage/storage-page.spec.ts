@@ -37,6 +37,7 @@ const STORAGE: Storage = {
     is_running: false,
     last_try: null,
     last_good: null,
+    none_since_restore_at: null,
     choices: [],
     own_models_since: 1,
     last_restore: null,
@@ -145,6 +146,39 @@ describe('storage and backup', () => {
 
     expect(document.body.textContent).toContain('./scripts/restore 2026-01-15-0300');
     expect(document.querySelector<HTMLInputElement>('input[type=radio]:checked')).toBeTruthy();
+  });
+
+  it('chooses nothing and warns of nothing when all are from before a restore', async () => {
+    const restoredAt = '2026-01-15T18:05:00+01:00';
+    const left: Choice = {
+      name: '2026-01-15-1800',
+      at: '2026-01-15T18:00:00+01:00',
+      size_bytes: 514_000_000,
+      whose: 'before_restore',
+      changes_since: null,
+      made_before_restore_at: restoredAt,
+      is_suggested: false,
+    };
+    const backups: Storage['backups'] = {
+      ...STORAGE.backups,
+      good_count: 1,
+      good_size_bytes: 514_000_000,
+      none_since_restore_at: restoredAt,
+      choices: [left],
+    };
+    const { text } = await openPage({ ...STORAGE, backups });
+
+    expect(text()).toContain('There is no backup since the restore of');
+    expect(text()).toContain('1 backup on this server takes 514 MB, not counted above.');
+
+    await press(button('How to restore'));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Choose a backup above to see the command.'),
+    );
+
+    expect(document.querySelector('input[type=radio]:checked')).toBeNull();
+    expect(document.body.textContent).not.toContain('Everything since that restore is lost');
+    expect(document.body.textContent).not.toContain('./scripts/restore');
   });
 
   it('clears the previews only after the question', async () => {

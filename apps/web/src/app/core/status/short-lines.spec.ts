@@ -37,6 +37,7 @@ const BACKUPS: Backups = {
     size_bytes: 514_000_000,
     problem: null,
   },
+  none_since_restore_at: null,
   choices: [],
   own_models_since: 0,
   last_restore: null,

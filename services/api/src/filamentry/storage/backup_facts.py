@@ -56,6 +56,9 @@ class BackupFacts:
     last_try: Backup | None
     # The good one that the table and the note go by.
     last_good: Backup | None
+    # Set when there are good ones of this data, but all from before a restore: the time of that
+    # restore, since when nothing is in a backup.
+    none_since_restore_at: datetime | None
     # Per row that a backup holds: whether something came since. Empty without a good one.
     newer_changes: dict[StoredKind, bool]
     choices: tuple[BackupChoice, ...]
@@ -85,6 +88,7 @@ def facts(session: Session) -> BackupFacts:
         is_running=any(backup.state is BackupState.RUNNING for backup in backups),
         last_try=of_this_data[0] if of_this_data else None,
         last_good=last_good,
+        none_since_restore_at=None if last_good else _last_left_behind_at(good, present),
         newer_changes=_newer_changes(session, last_good, present),
         choices=_choices(good, present),
         own_models_since=borrowed.count_own_models(
@@ -109,6 +113,16 @@ def _size_together(backups: Sequence[Backup]) -> int | None:
         total += backup.size_bytes
 
     return total
+
+
+def _last_left_behind_at(good: Sequence[Backup], present: PresentData) -> datetime | None:
+    moments = [
+        left_behind_at(backup, present)
+        for backup in good
+        if whose(backup, present) is Whose.BEFORE_RESTORE
+    ]
+
+    return max((moment for moment in moments if moment is not None), default=None)
 
 
 def _was_tried_after(backups: Sequence[Backup], moment: datetime) -> bool:

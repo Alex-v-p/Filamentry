@@ -4,7 +4,7 @@
  */
 import type { components } from '../../core/api/generated/api';
 import { formatTime, localDay, parseInstant } from '../../core/format/instant';
-import { dayWords, daysAgo, momentText, sizeText } from '../../core/status/words';
+import { dateWords, dayWords, daysAgo, momentText, sizeText } from '../../core/status/words';
 import type { NoteKind } from '../../shared/ui/feedback';
 import type { IconName } from '../../shared/ui/icon/icons';
 
@@ -63,7 +63,7 @@ export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
 
   if (!good) {
     // Demo models alone don't ask for a backup.
-    return backups.own_models_since > 0 ? neverBackedUp(backups) : null;
+    return backups.own_models_since > 0 ? neverBackedUp(backups, nowMs) : null;
   }
 
   const madeAt = parseInstant(good.at);
@@ -105,17 +105,27 @@ export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
   };
 }
 
-function neverBackedUp(backups: Backups): BackupNote {
-  const { good_count: count, other_data_count: others } = backups;
+/** Without a good backup that counts, and with something of your own to lose. */
+function neverBackedUp(backups: Backups, nowMs: number): BackupNote {
+  const { none_since_restore_at: restoredAt, other_data_count: others } = backups;
+
+  if (restoredAt) {
+    return {
+      kind: 'warn',
+      icon: 'warn',
+      heading: `There is no backup since the restore of ${timeOrDate(restoredAt, nowMs)}`,
+      body: 'If this disk breaks, everything since that restore is gone.',
+      offersHowTo: true,
+    };
+  }
 
   let holdsOther = '';
 
-  // Beside one of your own from before a restore, "the backups on this server" would be too many.
-  if (others > 0 && others === count) {
+  if (others > 0) {
     holdsOther =
-      count === 1
+      others === 1
         ? 'The backup on this server holds other data. '
-        : `The ${count} backups on this server hold other data. `;
+        : `The ${others} backups on this server hold other data. `;
   }
 
   return {
@@ -131,7 +141,7 @@ function neverBackedUp(backups: Backups): BackupNote {
 
 function failedNote(
   failed: components['schemas']['BackupOut'],
-  { last_good: good, other_data_count: others }: Backups,
+  backups: Backups,
   nowMs: number,
 ): BackupNote {
   const heading = failed.at
@@ -139,16 +149,26 @@ function failedNote(
     : 'The last backup failed';
   const reason = failed.problem ? BACKUP_PROBLEMS[failed.problem] : 'The reason isn’t known.';
 
-  let before =
-    others > 0 ? 'There is no good backup of this data yet.' : 'There is no good backup yet.';
+  const body = `${reason} ${goodOneBefore(backups, nowMs)}`;
+
+  return { kind: 'bad', icon: 'x', heading, body, offersHowTo: true };
+}
+
+/** What there is to go back to when the last try failed. */
+function goodOneBefore(backups: Backups, nowMs: number): string {
+  const { last_good: good, none_since_restore_at: restoredAt, other_data_count: others } = backups;
 
   if (good) {
-    before = good.at
+    return good.at
       ? `The last good one is from ${momentText(good.at, nowMs)}.`
       : 'When the last good one was made is unknown.';
   }
 
-  return { kind: 'bad', icon: 'x', heading, body: `${reason} ${before}`, offersHowTo: true };
+  if (restoredAt) {
+    return `There is no good backup since the restore of ${timeOrDate(restoredAt, nowMs)}.`;
+  }
+
+  return others > 0 ? 'There is no good backup of this data yet.' : 'There is no good backup yet.';
 }
 
 function addedSince(models: number): string {
@@ -247,9 +267,18 @@ export function stoppedRestoreNote(
 
 /** Only the time on the same day. */
 function timeOrMoment(value: string, nowMs: number): string {
-  const today = localDay(new Date(nowMs).toISOString());
+  return isToday(value, nowMs) ? (formatTime(value) ?? '') : momentText(value, nowMs);
+}
 
-  return localDay(value) === today ? (formatTime(value) ?? '') : momentText(value, nowMs);
+/** "18:05" today, else "15 January, 18:05", also for yesterday. */
+function timeOrDate(value: string, nowMs: number): string {
+  const time = formatTime(value) ?? '';
+
+  return isToday(value, nowMs) ? time : `${dateWords(value, nowMs)}, ${time}`;
+}
+
+function isToday(value: string, nowMs: number): boolean {
+  return localDay(value) === localDay(new Date(nowMs).toISOString());
 }
 
 /** "Today, 03:00" */

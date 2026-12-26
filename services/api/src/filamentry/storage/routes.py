@@ -63,6 +63,7 @@ def _backups_out(facts: backup_facts.BackupFacts) -> BackupsOut:
         is_running=facts.is_running,
         last_try=BackupOut.model_validate(facts.last_try) if facts.last_try else None,
         last_good=BackupOut.model_validate(facts.last_good) if facts.last_good else None,
+        none_since_restore_at=facts.none_since_restore_at,
         choices=[
             BackupChoiceOut(
                 name=choice.backup.name,

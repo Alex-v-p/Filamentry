@@ -30,6 +30,7 @@ function facts(changes: Partial<Backups> = {}): Backups {
     is_running: false,
     last_try: GOOD,
     last_good: GOOD,
+    none_since_restore_at: null,
     choices: [],
     own_models_since: 0,
     last_restore: null,
@@ -84,11 +85,34 @@ describe('the note about backups', () => {
     expect(backupNote(three, NOW)!.body).toContain('The 3 backups on this server hold other data.');
   });
 
-  it('never says that all hold other data beside one from before a restore', () => {
-    const mixed = { ...OTHER, good_count: 2, own_models_since: 1 };
+  it('says that there is none since a restore, and nothing about other data', () => {
+    const none_since_restore_at = '2026-01-15T17:05:00+01:00';
+    const left = { ...OTHER, good_count: 2, own_models_since: 1, none_since_restore_at };
+    const nextDay = NOW + 86_400_000;
 
-    expect(backupNote(mixed, NOW)!.body).toBe(
-      'If this disk breaks, your models and history are gone. It takes about 10 minutes to set up.',
+    expect(backupNote(left, NOW)).toEqual({
+      kind: 'warn',
+      icon: 'warn',
+      heading: 'There is no backup since the restore of 17:05',
+      body: 'If this disk breaks, everything since that restore is gone.',
+      offersHowTo: true,
+    });
+    expect(backupNote(left, nextDay)!.heading).toBe(
+      'There is no backup since the restore of 15 January, 17:05',
+    );
+    expect(backupNote({ ...left, own_models_since: 0 }, NOW)).toBeNull();
+  });
+
+  it('tells a failed try after a restore without a backup since', () => {
+    const failed = { ...GOOD, state: 'failed' as const, problem: 'no_room' as const };
+    const none_since_restore_at = '2026-01-15T17:05:00+01:00';
+    const left = { ...OTHER, last_try: failed, none_since_restore_at };
+
+    expect(backupNote(left, NOW)!.body).toBe(
+      'The backup disk was full. There is no good backup since the restore of 17:05.',
+    );
+    expect(backupNote(left, NOW + 86_400_000)!.body).toBe(
+      'The backup disk was full. There is no good backup since the restore of 15 January, 17:05.',
     );
   });
 

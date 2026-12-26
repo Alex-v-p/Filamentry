@@ -68,6 +68,8 @@ class BackupsOut(BaseModel):
     is_running: bool
     last_try: BackupOut | None
     last_good: BackupOut | None
+    # The time of a restore: there are good ones of this data, but none since then.
+    none_since_restore_at: UtcInstant | None
     # Those of this data first, then those of other data, each newest first.
     choices: list[BackupChoiceOut]
     # Since the last good backup, or at all without one.

@@ -35,7 +35,6 @@ export function daysAgo(value: string, nowMs: number): number | null {
 
 /** "today", "yesterday", "13 January", with the year when it isn't this one. */
 export function dayWords(value: string, nowMs: number): string {
-  const day = localDay(value) ?? '';
   const ago = daysAgo(value, nowMs);
 
   if (ago === 0) {
@@ -46,6 +45,12 @@ export function dayWords(value: string, nowMs: number): string {
     return 'yesterday';
   }
 
+  return dateWords(value, nowMs);
+}
+
+/** "13 January", also for yesterday, with the year when it isn't this one. */
+export function dateWords(value: string, nowMs: number): string {
+  const day = localDay(value) ?? '';
   const thisYear = localDay(new Date(nowMs).toISOString())?.slice(0, 4);
   const year = day.slice(0, 4) === thisYear ? '' : ` ${day.slice(0, 4)}`;
 
