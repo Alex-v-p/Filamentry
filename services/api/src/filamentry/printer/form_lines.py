@@ -31,7 +31,7 @@ from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import saved_form
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SpoolStock, UsageLine
+from filamentry.spools.contracts import SlotKind, SpoolStock, UsageLine
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine
 from filamentry.spools.print_contracts import Measured, NotMeasured, PrintSpool
 
@@ -139,9 +139,14 @@ def _open_form(
 
 
 def _as_place(line: DraftLine) -> PrintSpool:
-    spool_id = None if line.stock is None else line.stock.spool_id
+    """A spool that is guessed from the plate comes from a slot too, so leaving it out is no answer
+    about it."""
+    if line.stock is None:
+        return PrintSpool(None, None, line.channel, None, None)
 
-    return PrintSpool(spool_id, None, line.channel, None, None)
+    kind = SlotKind.EXTERNAL if line.channel is None else SlotKind.FEEDER
+
+    return PrintSpool(line.stock.spool_id, kind, line.channel, None, None)
 
 
 def _place_of(line: UsageLine, in_slots: Sequence[PrintSpool]) -> PrintSpool | None:

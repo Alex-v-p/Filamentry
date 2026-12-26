@@ -84,6 +84,39 @@ def test_a_new_spool_names_the_unknown_one_and_leaves_the_known_one_open() -> No
     )
 
 
+@pytest.mark.parametrize("grams", ["9", None, "0"])
+def test_unknown_spool_in_the_place_of_a_known_one(
+    workshop: Workshop, clip: UUID, grams: str | None
+) -> None:
+    """Black A and Black C are changed to one line "Unknown spool", which can be either of them.
+    0 g on it only says that there was no other spool, so then both still wait for their grams."""
+    workshop.confirm(clip, lines=[workshop.line(None, grams)])
+
+    assert workshop.new_plates("Black A", "Black C") == [0, 0]
+    assert str(clip) in workshop.to_confirm()
+
+
+def test_a_colour_of_the_plate_that_is_left_out_stays_open(workshop: Workshop) -> None:
+    """The printer named no slots, so the form has the loaded spools that fit the plate."""
+    workshop.model("Label")
+    plate_id = workshop.two_colour_plate("Label", "01")
+
+    with workshop.factory.begin() as session:
+        scene = workshop._scene(session)
+        label = scene.start_print("Label", started="18:01", seen="18:40")
+        scene.end(label, "18:40")
+        label_id = label.id
+
+    workshop.link(label_id, plate_id)
+    lines = workshop.form(label_id)["lines"]
+    assert [line["spool"]["label"] for line in lines] == ["Black A", "White"]
+
+    workshop.confirm(label_id, lines=[workshop.line("Black A", "2.1")])
+
+    assert workshop.new_plates("White") == [0]
+    assert str(label_id) in workshop.to_confirm()
+
+
 def test_a_spool_that_is_replaced_on_its_line_is_answered(workshop: Workshop) -> None:
     clip = workshop.observed("Clip", started="18:01", ended="18:40")
 

@@ -33,9 +33,9 @@ class FormPlaces:
         nothing about.
 
         A line with a spool that the form didn't have answers for one that it did: the owner
-        replaced it. One that was saved with 0 g has its answer already (D4, criterion 58). While a
-        print is being logged the owner only says which spool it was, so that is an answer for all
-        of them.
+        replaced it. So does "Unknown spool" in its place, which holds that spool by itself. One
+        that was saved with 0 g has its answer already (D4, criterion 58). While a print is being
+        logged the owner only says which spool it was, so that is an answer for all of them.
         """
         if self.is_draft:
             return []
@@ -48,13 +48,12 @@ class FormPlaces:
         missing = [place for spool_id, place in asked.items() if spool_id not in answered]
         added = [line for line in lines if line.spool_id and line.spool_id not in asked]
         # A new spool names an unknown one first.
-        gaps = [
-            place for place in (*self.in_print, *self._only_saved()) if place.spool_id is None
-        ]
+        gaps = [place for place in (*self.in_print, *self._only_saved()) if place.spool_id is None]
         still_unknown = [line for line in lines if line.spool_id is None]
         named_gaps = len(gaps) - len(self._open_gaps(lines)) - len(still_unknown)
         replaced = max(0, len(added) - max(0, named_gaps))
         channels = {line.channel for line in added}
+        missing = _without_unknown(missing, gaps, lines)
 
         def likely_replaced(place: PrintSpool) -> tuple[bool, bool, bool]:
             """The same slot goes first, then a line that was saved before, with grams."""
@@ -67,7 +66,11 @@ class FormPlaces:
         return [place for place in left if place.slot_kind is not None]
 
     def replaced(self, lines: Sequence[UsageLine]) -> set[UUID]:
-        """The spools of the form that the owner replaced. ``lines``: from ``with_open_lines``."""
+        """The spools of the form that the owner replaced by others. ``lines``: from
+        ``with_open_lines``. None while a line is unknown, because it can be any of them."""
+        if any(line.spool_id is None and line.grams != 0 for line in lines):
+            return set()
+
         asked = {place.spool_id for place in self.in_print} | {one.spool_id for one in self.saved}
         named = {line.spool_id for line in lines}
 
@@ -154,6 +157,35 @@ class FormPlaces:
 
 # A form that asks nothing: the lines are those of an earlier save, exactly as they were.
 NOTHING_ASKED = FormPlaces()
+
+
+def _without_unknown(
+    missing: Sequence[PrintSpool], gaps: Sequence[PrintSpool], lines: Sequence[UsageLine]
+) -> list[PrintSpool]:
+    """The known spools that are left out, without those that the owner changed to "Unknown spool".
+
+    Such a line is about an unknown spool of the form first. 0 g on it says that there was no other
+    spool, so it says nothing about a known one.
+    """
+    numbers = {gap.channel for gap in gaps}
+    unknown = [line for line in lines if line.spool_id is None and line.grams != 0]
+    in_place_of_a_known_one = sorted(unknown, key=lambda line: line.channel not in numbers)
+    left = list(missing)
+
+    for line in in_place_of_a_known_one[len(gaps) :]:
+        changed = next(
+            (
+                one
+                for one in left
+                if None in (one.channel, line.channel) or one.channel == line.channel
+            ),
+            None,
+        )
+
+        if changed is not None:
+            left.remove(changed)
+
+    return left
 
 
 def _unanswered(
