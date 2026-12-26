@@ -109,7 +109,7 @@ def test_without_an_accepted_plan_the_wish_always_counts(rules: Rules) -> None:
 
 @pytest.mark.parametrize("rules", [BOTH_WISHES, WISH_GOES_FIRST])
 def test_plates_stay_on_spools_that_the_label_uses(sample_plan: PlanResult, rules: Rules) -> None:
-    """While it prints, nothing new goes on Black A, and there is no other division without it."""
+    """While it prints, nothing new goes on Black A, and no division without it does better."""
     problem = thursday(accepted=places_of(sample_plan), rules=rules)
 
     for name in ("Black A", "White"):
