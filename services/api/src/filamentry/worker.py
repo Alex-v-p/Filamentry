@@ -10,6 +10,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry import heartbeat
+from filamentry.ai import frames
 from filamentry.core.correlation import correlation
 from filamentry.core.database import get_engine, get_session_factory
 from filamentry.core.jobs import JobRegistry, Lane, LoopTask, run_next_job
@@ -119,6 +120,7 @@ def main() -> None:
         signal.signal(signal_number, lambda *_: stopping.set())
 
     heartbeat.reset()
+    frames.move_out_of_cache()
     factory = get_session_factory()
     registry = build_job_registry()
     threads = [
