@@ -1,11 +1,105 @@
-@if (store.data(); as data) {
-  <h1 class="t1" data-page-title>{{ data.model.name }}</h1>
+@let data = store.data();
 
-  <app-plates-block [modelId]="data.model.id" [revisionId]="data.shown" />
+@if (data) {
+  <nav class="s m mb-4 flex flex-wrap items-center gap-2 max-md:hidden" aria-label="Breadcrumb">
+    <a class="link" routerLink="/">Library</a>
+    <app-icon name="right" [size]="14" />
 
-  @if (data.parts) {
-    <app-model-parts [modelId]="data.model.id" [parts]="data.parts" />
+    @for (collection of data.model.collections.slice(0, 1); track collection.id) {
+      <a class="link" [routerLink]="['/collections', collection.id]">{{ collection.name }}</a>
+      <app-icon name="right" [size]="14" />
+    }
+
+    <span aria-current="page">{{ data.model.name }}</span>
+  </nav>
+
+  @if (data.model.is_archived) {
+    <app-note
+      class="mb-4"
+      heading="This model is archived"
+      body="It isn’t in your library or in search."
+    >
+      <button
+        noteAction
+        appButton
+        small
+        [unavailable]="connection.isOffline()"
+        (click)="putBack($event.currentTarget)"
+      >
+        Put it back
+      </button>
+    </app-note>
   }
 
-  <app-model-files [modelId]="data.model.id" [revisionId]="data.shown" />
+  <!-- From lg on two columns; below that one column in the phone's order. -->
+  <div class="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-10">
+    <div class="contents lg:col-start-1 lg:flex lg:flex-col lg:gap-8">
+      <app-model-viewer class="order-1 block" />
+
+      <app-plates-block
+        class="order-4"
+        [modelId]="data.model.id"
+        [revisionId]="data.shown"
+        (changed)="store.reload()"
+      />
+
+      <app-history-section class="order-5 block" />
+
+      <section class="order-9" aria-labelledby="files-title">
+        <h2 id="files-title" class="t3 mb-2">Files and sources</h2>
+
+        <app-model-files
+          [modelId]="data.model.id"
+          [revisionId]="data.shown"
+          (changed)="store.reload()"
+        />
+
+        <app-source-links />
+      </section>
+    </div>
+
+    <div class="contents lg:col-start-2 lg:row-start-1 lg:flex lg:flex-col lg:gap-8">
+      <app-model-header class="order-2 block" />
+
+      <div class="order-3 col g12">
+        @if (data.parts) {
+          <app-model-parts
+            [modelId]="data.model.id"
+            [parts]="data.parts"
+            (changed)="store.reload()"
+          />
+        }
+
+        <app-revision-list />
+      </div>
+
+      <app-details-list class="order-6 block" />
+
+      <app-tag-section class="order-7 block" />
+
+      <app-model-texts class="order-8 block" />
+    </div>
+  </div>
+} @else if (store.page.problem(); as problem) {
+  @if (problem.status === 404) {
+    <app-problem-block [level]="1" icon="q" heading="We can’t find this model">
+      <a class="btn" routerLink="/">Go to Library</a>
+    </app-problem-block>
+  } @else {
+    <app-problem-block
+      [level]="1"
+      icon="warn"
+      heading="The model didn’t load"
+      text="Your files are safe."
+    >
+      <button appButton (click)="store.page.reload()">Try again</button>
+    </app-problem-block>
+  }
+} @else {
+  <div class="col g16" role="status">
+    <span class="sr-only">Loading</span>
+    <div class="skel h-[360px] w-full" aria-hidden="true"></div>
+    <div class="skel h-8 w-2/3" aria-hidden="true"></div>
+    <div class="skel h-40 w-full" aria-hidden="true"></div>
+  </div>
 }

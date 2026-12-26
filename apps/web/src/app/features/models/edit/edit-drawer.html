@@ -1,0 +1,61 @@
+<app-surface-frame [unsaved]="unsaved()">
+  @if (data()) {
+    <form class="col g16" #editor="appEditForm" [appEditForm]="form">
+      <app-mistake-summary />
+
+      <app-text-field label="Name" [formField]="form.fields.name" />
+
+      <app-text-area-field label="Description" optional [formField]="form.fields.description" />
+
+      <app-name-list label="Also called" [formField]="form.fields.otherNames" />
+
+      <app-name-list label="Collections" [formField]="form.fields.collections" />
+
+      <app-name-list label="Tags" [offered]="knownTags()" [formField]="form.fields.tags" />
+
+      <app-text-field label="Made by" optional [formField]="form.fields.creator" />
+
+      @if (hasSeveralLinks()) {
+        <p class="s m">Change links on the page.</p>
+      } @else {
+        <app-text-field label="Source link" type="url" optional [formField]="form.fields.link" />
+      }
+
+      <app-text-field label="Licence" optional [formField]="form.fields.licence" />
+
+      <app-text-area-field label="Notes" optional [formField]="form.fields.notes" />
+
+      @if (form.question()) {
+        <app-conflict-values [form]="form" />
+      } @else {
+        <app-save-problem [form]="form" what="Your changes" />
+      }
+    </form>
+  } @else {
+    <p class="s m" role="status">Loading</p>
+  }
+
+  @if (data() && form.question()) {
+    <app-conflict-choice surfaceMain [form]="form" what="Your changes" />
+  }
+
+  @if (data() && !form.question()) {
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+    </button>
+  }
+
+  @if (data() && !form.question()) {
+    <button
+      surfaceMain
+      appButton
+      kind="primary"
+      busyText="Saving"
+      [saving]="form.saving()"
+      [unavailable]="!form.changed()"
+      (click)="editor()!.save()"
+    >
+      Save changes
+    </button>
+  }
+</app-surface-frame>

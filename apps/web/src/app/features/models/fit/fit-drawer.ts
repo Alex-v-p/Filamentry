@@ -1,0 +1,301 @@
+/** "Did it fit?" (M16, M18). The fields depend on the answer; changing it never clears one. */
+import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
+import { FormField, validate } from '@angular/forms/signals';
+import { map, of } from 'rxjs';
+
+import { ApiClient } from '../../../core/api/api-client';
+import { Button } from '../../../shared/ui/button/button';
+import {
+  CheckboxField,
+  Choice,
+  ConflictChoice,
+  ConflictValues,
+  DateField,
+  EditFormDirective,
+  MistakeSummary,
+  RadioField,
+  SaveProblem,
+  SegmentedField,
+  TextAreaField,
+  TextField,
+  createEditForm,
+  injectLocalNow,
+  lengthRule,
+} from '../../../shared/ui/forms';
+import { formatWhen } from '../../../shared/ui/numbers';
+import {
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  SurfaceRef,
+  Surfaces,
+  injectSurface,
+} from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
+import { Done, ModelSaves } from '../data/model-saves';
+import type { ModelStore } from '../data/model-store';
+import { historyRows, resultWords } from '../history/history-values';
+import { SIDES, SIDE_NAMES, Side, sideRule } from '../units/measured';
+import {
+  FitValues,
+  Verdict,
+  converted,
+  dayOfPrint,
+  farOff,
+  firstValues,
+  fitBody,
+} from './fit-values';
+
+interface Data {
+  store: ModelStore;
+
+  revisionId: string;
+}
+
+const EMPTY: FitValues = {
+  verdict: null,
+  tooTight: false,
+  tooLoose: false,
+  somethingElse: false,
+  printId: '',
+  date: null,
+  note: '',
+  x: '',
+  y: '',
+  z: '',
+  useNow: false,
+};
+
+const MOST_NOTE_CHARACTERS = 500;
+
+const VERDICTS: readonly Choice<Verdict>[] = [
+  { value: 'fit_confirmed', text: 'Fits' },
+  { value: 'poor_fit', text: 'Poor fit' },
+  { value: 'untested', text: 'Not checked' },
+];
+
+@Component({
+  selector: 'app-fit-drawer',
+  imports: [
+    Button,
+    CheckboxField,
+    ConflictChoice,
+    ConflictValues,
+    DateField,
+    EditFormDirective,
+    FormField,
+    MistakeSummary,
+    RadioField,
+    SaveProblem,
+    SegmentedField,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    TextAreaField,
+    TextField,
+  ],
+  templateUrl: './fit-drawer.html',
+})
+class FitDrawer {
+  protected readonly surface = injectSurface<Data>();
+
+  private readonly store = this.surface.data.store;
+
+  private readonly revisionId = this.surface.data.revisionId;
+
+  private readonly api = inject(ApiClient);
+
+  private readonly saves = inject(ModelSaves);
+
+  private readonly toasts = inject(Toasts);
+
+  private readonly surfaces = inject(Surfaces);
+
+  protected readonly today = injectLocalNow();
+
+  protected readonly verdicts = VERDICTS;
+
+  protected readonly sides = SIDES.map((key) => ({ key, label: `${SIDE_NAMES[key]} in mm` }));
+
+  protected readonly revision = computed(() =>
+    this.store.data()?.revisions.find((one) => one.id === this.revisionId),
+  );
+
+  /** Confirmed prints of this revision, newest first. */
+  private readonly prints = computed(() => {
+    const detail = this.store.detail.data();
+    const label = this.revision()?.label;
+
+    return detail
+      ? historyRows(detail).filter(
+          (row) => row.revisionLabel === label && row.print.attempt_id !== null,
+        )
+      : [];
+  });
+
+  protected readonly printChoices = computed<Choice<string>[]>(() => [
+    ...this.prints().map(({ print }) => ({
+      value: print.attempt_id!,
+      text: `${formatWhen(print.finished_at, Date.now())?.text ?? 'Date unknown'}, ${resultWords(print)}`,
+    })),
+    { value: '', text: 'No print' },
+  ]);
+
+  private readonly fileMm = computed<Record<Side, number> | null>(() => {
+    const size = this.revision()?.size;
+    const file = size?.in_file ?? size?.value;
+
+    return file ? { x: Number(file.x), y: Number(file.y), z: Number(file.z) } : null;
+  });
+
+  protected readonly doubt = computed(() => farOff(this.form.values(), this.fileMm()));
+
+  protected readonly form = createEditForm<FitValues, Done>({
+    id: `fit-${this.surface.data.revisionId}`,
+    item: { noun: 'model', id: this.surface.data.store.modelId()! },
+    record: { values: EMPTY, version: 0 },
+    fields: {
+      verdict: { label: 'Result', noun: 'the result' },
+      tooTight: { label: 'Too tight', noun: 'what was wrong' },
+      tooLoose: { label: 'Too loose', noun: 'what was wrong' },
+      somethingElse: { label: 'Something else', noun: 'what was wrong' },
+      printId: { label: 'Which print did you try?', noun: 'the print' },
+      date: { label: 'Tried on', noun: 'the date' },
+      note: { label: 'Note', noun: 'the note' },
+      x: { label: 'Width', noun: 'the width' },
+      y: { label: 'Depth', noun: 'the depth' },
+      z: { label: 'Height', noun: 'the height' },
+      useNow: { label: 'Use from now on', noun: 'the choice' },
+    },
+    rules: (path) => {
+      lengthRule(path.note, MOST_NOTE_CHARACTERS);
+      sideRule(path.x, 'x');
+      sideRule(path.y, 'y');
+      sideRule(path.z, 'z');
+      validate(path.date, ({ value }) => {
+        const day = value();
+
+        return day && day > this.today().day
+          ? { kind: 'future', message: 'That’s after today. Choose today or earlier.' }
+          : null;
+      });
+    },
+    send: (request) =>
+      this.api.put('/api/v1/library/revisions/{revision_id}/fit', {
+        path: { revision_id: this.revisionId },
+        body: fitBody(request.values, request.version!),
+        idempotencyKey: request.idempotencyKey,
+      }),
+    readStored: (result) => of(result as unknown as Done),
+    readCurrent: () =>
+      this.api
+        .get('/api/v1/catalogue/models/{model_id}/page', {
+          path: { model_id: this.store.modelId()! },
+        })
+        .pipe(
+          map((page) => {
+            const revision = page.revisions.find((one) => one.id === this.revisionId)!;
+
+            return {
+              values: this.valuesOf(revision, page.revisions),
+              version: revision.version,
+              changedAt: null,
+            };
+          }),
+        ),
+    whenClosed: {
+      name: () => `the fit of revision ${this.revision()?.label ?? ''}`,
+      about: 'Fit result',
+      reopen: () => void openFit(this.surfaces, this.surface.data),
+      saved: (done) => this.finish(done),
+    },
+    onSaved: (done) => {
+      this.surface.close();
+      this.finish(done);
+    },
+  });
+
+  protected readonly editor = viewChild<EditFormDirective>('editor');
+
+  protected readonly unsaved = computed(() =>
+    this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved this result.' : null,
+  );
+
+  constructor() {
+    this.fillOnceLoaded();
+    this.keepReasonsApart();
+  }
+
+  protected convert(factor: number): void {
+    for (const side of SIDES) {
+      const field = this.form.fields[side]();
+
+      field.value.set(converted(field.value(), factor));
+    }
+  }
+
+  /** The date follows the print that is chosen. */
+  protected followPrint(printId: string | null): void {
+    const chosen = this.prints().find((row) => row.print.attempt_id === printId);
+    const day = chosen ? dayOfPrint(chosen.print.finished_at) : null;
+
+    if (day) {
+      this.form.fields.date().value.set(day);
+    }
+  }
+
+  private valuesOf(
+    revision: NonNullable<ReturnType<FitDrawer['revision']>>,
+    revisions: readonly { id: string; status: string }[],
+  ): FitValues {
+    const prints = this.prints().map(({ print }) => ({
+      id: print.attempt_id!,
+      day: dayOfPrint(print.finished_at),
+    }));
+    const otherFits = revisions.some((one) => one.id !== revision.id && one.status === 'fits');
+
+    return firstValues(revision, prints, otherFits, this.today().day);
+  }
+
+  private fillOnceLoaded(): void {
+    effect(() => {
+      const revision = this.revision();
+      const data = this.store.data();
+      const detail = this.store.detail.data();
+
+      untracked(() => {
+        if (data && !revision) {
+          this.toasts.success('That revision isn’t there any more');
+          this.surface.close();
+        } else if (revision && detail) {
+          this.form.load({
+            values: this.valuesOf(revision, data!.revisions),
+            version: revision.version,
+          });
+        }
+      });
+    });
+  }
+
+  /** "Too tight" and "Too loose" exclude each other: the one ticked last stays. */
+  private keepReasonsApart(): void {
+    effect(() => {
+      if (this.form.fields.tooTight().value()) {
+        untracked(() => this.form.fields.tooLoose().value.set(false));
+      }
+    });
+    effect(() => {
+      if (this.form.fields.tooLoose().value()) {
+        untracked(() => this.form.fields.tooTight().value.set(false));
+      }
+    });
+  }
+
+  private finish(done: Done): void {
+    this.saves.saved(done, 'Result saved', () => this.store.reload());
+  }
+}
+
+export function openFit(surfaces: Surfaces, data: Data): SurfaceRef<void> {
+  return surfaces.open<FitDrawer, Data>(FitDrawer, { kind: 'drawer', title: 'Did it fit?', data });
+}

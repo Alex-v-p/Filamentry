@@ -9,10 +9,15 @@ import { PrintResultForms } from '../../../shared/prints/result-form/print-resul
 import { SurfaceHistory, SurfaceRef, Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { openAddRevision } from '../adding/open-add-revision';
+import { CompareView } from '../compare-view/compare-view';
 import { ModelDrawer, ModelPageKind, modelAddress } from '../data/model-address';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
+import { openEditModel } from '../edit/edit-drawer';
 import { openAddFiles } from '../files/open-add-files';
+import { openFit } from '../fit/fit-drawer';
+import { HistoryPage } from '../history/history-page';
+import { openOnePrint } from '../history/print-drawer';
 import { openPrintAgain } from '../print-again/open-print-again';
 import { ModelPage } from './model-page';
 
@@ -28,10 +33,23 @@ interface OpenDrawer {
  */
 @Component({
   selector: 'app-model-frame',
-  imports: [ModelPage],
+  imports: [CompareView, HistoryPage, ModelPage],
   providers: [ModelStore],
-  // The history, Compare and the drawers for editing join in the commits that follow.
-  template: '<app-model-page />',
+  template: `
+    @switch (view()) {
+      @case ('history') {
+        <app-history-page />
+      }
+
+      @case ('compare') {
+        <app-compare-view />
+      }
+
+      @default {
+        <app-model-page />
+      }
+    }
+  `,
 })
 export class ModelFrame {
   protected readonly view = signal<ModelPageKind>('model');
@@ -177,9 +195,11 @@ export class ModelFrame {
 
     switch (drawer.kind) {
       case 'edit':
+        return openEditModel(this.surfaces, { store });
       case 'fit':
+        return openFit(this.surfaces, { store, revisionId: drawer.revisionId });
       case 'one-print':
-        return null;
+        return openOnePrint(this.surfaces, { store, printId: drawer.printId });
       case 'add-revision':
         return openAddRevision(this.surfaces, {
           modelId,

@@ -1,0 +1,133 @@
+/** Name, description, star and the buttons Print again, Edit and More (M1, M5). */
+import { Component, computed, inject } from '@angular/core';
+import { Router } from '@angular/router';
+
+import { Connection } from '../../../core/shell/connection';
+import { Viewport } from '../../../core/shell/viewport';
+import { Button } from '../../../shared/ui/button/button';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { DemoMark } from '../../../shared/ui/numbers';
+import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { ADD_REVISION_IS_BUILT } from '../adding/open-add-revision';
+import { modelLinks } from '../data/model-links';
+import { ModelStore } from '../data/model-store';
+import { ARCHIVE_REASONS, PRINT_REASONS, printButtonText } from '../data/model-words';
+import { ADD_FILES_IS_BUILT } from '../files/open-add-files';
+import { PRINT_AGAIN_IS_BUILT } from '../print-again/open-print-again';
+import { ModelActions } from './model-actions';
+
+const NO_CONNECTION = 'No connection.';
+
+@Component({
+  selector: 'app-model-header',
+  imports: [Button, DemoMark, Icon],
+  templateUrl: './model-header.html',
+})
+export class ModelHeader {
+  protected readonly store = inject(ModelStore);
+
+  protected readonly connection = inject(Connection);
+
+  private readonly actions = inject(ModelActions);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly router = inject(Router);
+
+  private readonly viewport = inject(Viewport);
+
+  /** `null` while there is nothing to open: the drawer isn't built, or a model has parts. */
+  protected readonly printText = computed(() => {
+    const data = this.store.data();
+
+    return PRINT_AGAIN_IS_BUILT && data ? printButtonText(data) : null;
+  });
+
+  protected readonly printReason = computed(() => {
+    const reason = this.store.data()?.can['print_again'];
+
+    return reason ? (PRINT_REASONS[reason] ?? null) : null;
+  });
+
+  protected toggleFavourite(origin: EventTarget | null): void {
+    const model = this.store.data()!.model;
+
+    this.actions.setFavourite(model, !model.is_favourite, origin as HTMLElement);
+  }
+
+  protected edit(): void {
+    void this.router.navigate([modelLinks.edit(this.store.modelId()!)]);
+  }
+
+  protected printAgain(): void {
+    void this.router.navigate([modelLinks.printAgain(this.store.modelId()!)]);
+  }
+
+  protected openMore(origin: EventTarget | null): void {
+    openMenu(this.surfaces, {
+      title: `More for ${this.store.data()!.model.name}`,
+      origin: origin as HTMLElement,
+      entries: this.moreEntries(origin as HTMLElement),
+    });
+  }
+
+  private moreEntries(origin: HTMLElement): MenuEntry[] {
+    const data = this.store.data()!;
+    const model = data.model;
+    const offline = this.connection.isOffline() ? NO_CONNECTION : undefined;
+    const hasFiles =
+      (this.store.detail.data()?.files.length ?? 0) > 0 ||
+      data.revisions.some((revision) => revision.has_file);
+    const entries: MenuEntry[] = [];
+
+    if (this.viewport.isPhone()) {
+      entries.push({ text: 'Edit', unavailable: offline, link: modelLinks.edit(model.id) });
+    }
+
+    if (ADD_REVISION_IS_BUILT) {
+      entries.push({
+        text: 'Add a revision',
+        unavailable: offline,
+        link: modelLinks.addRevision(model.id),
+      });
+    }
+
+    if (ADD_FILES_IS_BUILT) {
+      entries.push({
+        text: 'Add files',
+        unavailable: offline,
+        link: modelLinks.addFiles(model.id),
+      });
+    }
+
+    entries.push(
+      {
+        text: 'Log a print by hand',
+        unavailable: offline,
+        run: () => void this.actions.logPrint(model, origin),
+      },
+      'separator',
+      { text: 'Copy link to this page', run: () => void this.actions.copyLink(model) },
+    );
+
+    if (hasFiles) {
+      entries.push({
+        text: 'Download all files',
+        unavailable: offline,
+        run: () => this.actions.download(`/api/v1/library/models/${model.id}/download`),
+      });
+    }
+
+    if (!model.is_archived) {
+      const reason = data.can['archive'];
+
+      entries.push('separator', {
+        text: 'Archive',
+        unavailable: offline ?? (reason ? ARCHIVE_REASONS[reason] : undefined),
+        run: () => this.actions.archive(model, true, origin),
+      });
+    }
+
+    return entries;
+  }
+}

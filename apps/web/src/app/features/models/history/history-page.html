@@ -1,0 +1,72 @@
+<nav class="s m mb-4 max-md:hidden" aria-label="Breadcrumb">
+  <a class="link" [routerLink]="modelLink()">{{ store.data()?.model.name ?? 'Model' }}</a>
+  <span aria-current="page"> / Print history</span>
+</nav>
+
+<h1 class="t1 mb-4" data-page-title>Print history</h1>
+
+@if (store.detail.data()) {
+  <div class="row g8 wrap mb-3" role="group" aria-label="Result">
+    @for (result of resultChoices(); track result) {
+      <button
+        type="button"
+        class="chip"
+        [attr.aria-pressed]="filters().result === result"
+        (click)="filter('result', result)"
+      >
+        {{ resultNames[result] }}
+      </button>
+    }
+  </div>
+
+  <div class="mb-4 flex flex-wrap gap-3">
+    <app-select-field
+      class="w-[200px]"
+      label="Revision"
+      failedText="The revisions didn’t load"
+      [options]="revisionOptions()"
+      [value]="filters().revision ?? ''"
+      (valueChange)="filter('rev', $event)"
+    />
+
+    <app-select-field
+      class="w-[200px]"
+      label="Filament"
+      failedText="The filaments didn’t load"
+      [options]="filamentOptions()"
+      [value]="filters().filament ?? ''"
+      (valueChange)="filter('filament', $event)"
+    />
+
+    <app-select-field
+      class="w-[200px]"
+      label="Year"
+      failedText="The years didn’t load"
+      [options]="yearOptions()"
+      [value]="filters().year ?? ''"
+      (valueChange)="filter('year', $event)"
+    />
+  </div>
+
+  <p class="s m" role="status">{{ summary() }}</p>
+
+  @if (found().length) {
+    <app-history-list [modelId]="store.modelId()!" [rows]="shown()" />
+
+    @if (olderCount() > 0) {
+      <button appButton class="mt-3" (click)="showMore()">
+        Show {{ olderCount() }} older prints
+      </button>
+    }
+  } @else {
+    <p class="m">No prints match.</p>
+
+    <a class="link" [routerLink]="[]">Clear filters</a>
+  }
+} @else if (store.detail.problem()) {
+  <p class="m" role="alert">The print history didn’t load.</p>
+
+  <button appButton (click)="store.detail.reload()">Try again</button>
+} @else {
+  <div class="skel h-40 w-full" role="status" aria-label="Loading"></div>
+}

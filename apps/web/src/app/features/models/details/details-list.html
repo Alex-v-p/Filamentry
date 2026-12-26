@@ -1,0 +1,137 @@
+@if (store.data(); as data) {
+  <section aria-labelledby="details-title">
+    <h2 id="details-title" class="t3 mb-2">Details</h2>
+
+    <dl class="col g8">
+      @if (size(); as words) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Size</dt>
+
+          <dd class="min-w-0 grow">
+            {{ words.value }}
+
+            @if (words.note) {
+              <p class="s m">{{ words.note }}</p>
+            }
+          </dd>
+
+          <button
+            type="button"
+            class="link flex-none"
+            [disabled]="connection.isOffline()"
+            (click)="changeSize($event.currentTarget)"
+          >
+            {{ words.value === 'Unknown' ? 'Enter it' : 'Change' }}
+          </button>
+        </div>
+      }
+
+      @if (inFile(); as text) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">In the file</dt>
+
+          <dd>{{ text }}</dd>
+        </div>
+      }
+
+      <div class="flex gap-3">
+        <dt class="m w-28 flex-none">Material</dt>
+
+        <dd>
+          {{ material() ?? 'Unknown' }}
+
+          @if (materialNote(); as note) {
+            <p class="s m">{{ note }}</p>
+          }
+        </dd>
+      </div>
+
+      @if (showsFigures) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Estimate</dt>
+
+          <dd class="min-w-0 grow">
+            <app-plate-figures
+              [modelId]="data.model.id"
+              [revisionId]="data.shown"
+              (changed)="store.reload()"
+            />
+          </dd>
+        </div>
+      }
+
+      @if (data.model.other_names.length) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Also called</dt>
+
+          <dd class="min-w-0 [overflow-wrap:anywhere]">
+            {{ otherNames() }}
+
+            @if (data.model.other_names.length > 3) {
+              <button type="button" class="link" (click)="isNamesOpen.set(!isNamesOpen())">
+                {{ isNamesOpen() ? 'Show fewer' : 'Show all' }}
+              </button>
+            }
+          </dd>
+        </div>
+      }
+
+      <div class="flex gap-3">
+        <dt class="m w-28 flex-none">
+          {{ data.model.collections.length > 1 ? 'Collections' : 'Collection' }}
+        </dt>
+
+        <dd class="row g8 wrap">
+          @for (collection of data.model.collections; track collection.id) {
+            <a class="link" [routerLink]="['/collections', collection.id]">{{ collection.name }}</a>
+          } @empty {
+            None
+          }
+        </dd>
+      </div>
+
+      @if (data.model.same_file.length) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Same file</dt>
+
+          <dd class="col">
+            @for (same of data.model.same_file; track same.model_id) {
+              <span>
+                <a class="link" [routerLink]="['/models', same.model_id]">{{ same.model_name }}</a>
+                {{ same.collections.join(', ') }}
+              </span>
+            }
+          </dd>
+        </div>
+      }
+
+      <div class="flex gap-3">
+        <dt class="m w-28 flex-none">Made by</dt>
+
+        <dd class="min-w-0 [overflow-wrap:anywhere]">{{ data.model.creator ?? 'Unknown' }}</dd>
+      </div>
+
+      @if (showsLicence()) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Licence</dt>
+
+          <dd class="min-w-0 [overflow-wrap:anywhere]">{{ data.model.licence ?? 'Unknown' }}</dd>
+        </div>
+      }
+
+      @if (data.model.related.length) {
+        <div class="flex gap-3">
+          <dt class="m w-28 flex-none">Related</dt>
+
+          <dd class="col">
+            @for (related of data.model.related; track related.model_id) {
+              <a class="link" [routerLink]="['/models', related.model_id]">
+                {{ related.model_name }}
+              </a>
+            }
+          </dd>
+        </div>
+      }
+    </dl>
+  </section>
+}
