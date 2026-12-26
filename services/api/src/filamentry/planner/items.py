@@ -77,7 +77,8 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     library.lock_models_of_prints(session, model_ids=[item.model_id])
 
     model, part = _model_to_print(session, item)
-    plates = _plates_to_print(session, item)
+    of_model = imports.plates_for_model(session, item.model_id)
+    plates = _plates_to_print(of_model, item)
     is_demo = model.is_demo and printer.source_state(session).kind is SourceKind.DEMO
     choices = _ItemChoices(session, item, is_demo=is_demo)
     # Per plate one list of spools for each set.
@@ -105,7 +106,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     session.flush()
 
     _record_added(session, actor, project, model, plates, before, after, is_new=is_new)
-    _record_approvals(session, actor, project, model, plates, choices)
+    _record_approvals(session, actor, project, model, choices, has_one_plate=len(of_model) == 1)
 
     return PlanItemRef(project.id, tuple(run.id for run in runs))
 
@@ -164,13 +165,11 @@ def _model_to_print(session: Session, item: NewPlanItem) -> tuple[ModelSummary, 
     return model, part
 
 
-def _plates_to_print(session: Session, item: NewPlanItem) -> list[PlateRequirement]:
+def _plates_to_print(
+    of_model: Sequence[PlateRequirement], item: NewPlanItem
+) -> list[PlateRequirement]:
     """In the order of the slicer, whatever the order of the request."""
-    plates = [
-        plate
-        for plate in imports.plates_for_model(session, item.model_id)
-        if plate.plate_id in item.plate_ids
-    ]
+    plates = [plate for plate in of_model if plate.plate_id in item.plate_ids]
     gone = set(item.plate_ids) - {plate.plate_id for plate in plates}
 
     if gone:
@@ -662,8 +661,9 @@ def _record_approvals(
     actor: Actor,
     project: ProjectRow,
     model: ModelSummary,
-    plates: Sequence[PlateRequirement],
     choices: _ItemChoices,
+    *,
+    has_one_plate: bool,
 ) -> None:
     item = _model_item(model.id, model.name)
 
@@ -672,10 +672,9 @@ def _record_approvals(
         assert approved is not None  # noqa: S101 - only approved ones are kept
         spool = choices.stock[one.choice.spool_id]
         old, new = (NamePart(name) for name in _names_apart(one.instead_of, approved))
-        # With one plate the model says it all.
-        is_only_plate = len(plates) == 1
         plate = NamePart(one.plate.name)
-        what = item if is_only_plate else t"{plate} of {item}"
+        # A model with one plate says it all, however many are added now.
+        what = item if has_one_plate else t"{plate} of {item}"
 
         activity.record(
             session,

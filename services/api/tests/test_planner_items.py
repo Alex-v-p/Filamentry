@@ -28,6 +28,7 @@ from filamentry.planner.contracts import ModelInPlan
 from filamentry.planner.models import ProjectPartRow, ProjectRow, RunRow
 from filamentry.spools.models import ReservationRow
 from tests.filament_scene import Scene, empty_scene, follow
+from tests.test_activity_sentences_support import the_entry, written_out
 
 ITEMS = "/api/v1/planner/items"
 BLACK = ("PETG", "Black", "12.50")
@@ -392,6 +393,25 @@ def test_another_colour_needs_the_ok_and_figures_of_its_own(client: TestClient, 
     [approval] = entries(client, "filament.approved")
     assert approval["topic"] == "plans"
     assert white in {one["id"] for one in approval["items"]}
+
+
+@pytest.mark.parametrize(
+    ("plates_of_model", "what"),
+    [(1, "[Two-piece sample]"), (2, "**Plate 1** of [Two-piece sample]")],
+)
+def test_an_approval_names_the_plate_when_the_model_has_several(
+    client: TestClient, shop: Shop, plates_of_model: int, what: str
+) -> None:
+    """D9, "another colour or material". Only one plate is added in both cases."""
+    first, *_ = [shop.plate(BLACK) for _ in range(plates_of_model)]
+    white = shop.spool("White")
+    enter_figures_for(shop, first, ("PETG", "White", "13.30"))
+
+    spools = [chosen(first, white, is_approved=True)]
+    assert add(client, shop, plate_ids=[str(first)], spools=spools).status_code == 201
+
+    entry = the_entry(shop.session, "filament.approved")
+    assert written_out(entry.sentence) == f"Approved **White** instead of **Black** for {what}"
 
 
 def enter_figures_for(
