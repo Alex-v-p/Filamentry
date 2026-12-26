@@ -113,19 +113,21 @@ describe('camera frames', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  function setup() {
+  function setup(clockOffsetMs?: () => number) {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
 
-    const camera = TestBed.runInInjectionContext(() => createCameraFrames(url));
+    const camera = TestBed.runInInjectionContext(() => createCameraFrames(url, clockOffsetMs));
     const http = TestBed.inject(HttpTestingController);
 
     camera.start();
 
     const send = (picture: number) =>
       http.expectOne(url).flush(new Uint8Array([picture]).buffer, {
-        headers: { 'X-Received-At': new Date(Date.now()).toISOString() },
+        headers: {
+          'X-Received-At': new Date(Date.now() + (clockOffsetMs?.() ?? 0)).toISOString(),
+        },
       });
     const refuse = (status: number, code: string) =>
       http
@@ -149,11 +151,11 @@ describe('camera frames', () => {
     send(1);
     expect(camera.status()).toBe('live');
 
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
     send(2);
     expect(revoked).toEqual(['blob:1']);
 
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
 
     const hanging = http.expectOne(url);
 
@@ -163,12 +165,22 @@ describe('camera frames', () => {
     expect(hanging.cancelled).toBe(true);
   });
 
+  it('counts the age on the clock of a recording from another day', () => {
+    const { camera, send } = setup(() => -90 * 86_400_000);
+
+    send(1);
+    expect(camera.status()).toBe('live');
+
+    vi.advanceTimersByTime(12_000);
+    expect(camera.status()).toBe('stalled');
+  });
+
   it('flags a picture that stays identical for 30 s', () => {
     const { camera, send } = setup();
 
-    for (let second = 0; second < 30; second++) {
+    for (let picture = 0; picture < 10; picture++) {
       send(1);
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(3000);
     }
 
     expect(camera.status()).toBe('live');
@@ -182,7 +194,7 @@ describe('camera frames', () => {
     const { camera, send, refuse } = setup();
 
     send(1);
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
     refuse(503, 'camera_unavailable');
 
     expect(camera.status()).toBe('unavailable');
@@ -203,7 +215,7 @@ describe('camera frames', () => {
     const { http, send } = setup();
 
     send(1);
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(3000);
 
     const pending = http.expectOne(url);
 
