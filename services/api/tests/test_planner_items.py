@@ -379,16 +379,7 @@ def test_another_colour_needs_the_ok_and_figures_of_its_own(client: TestClient, 
     # The figures for black are never used for white.
     assert refused(add(client, shop, spools=with_ok)) == "no_estimate_for_filament"
 
-    imports.set_manual_estimate(
-        shop.session,
-        OWNER,
-        plate,
-        channels=channels(("PETG", "White", "13.30")),
-        total_grams=None,
-        duration_s=3240,
-        for_filaments=[FilamentChoice("PETG", "White")],
-    )
-    shop.saved()
+    enter_figures_for(shop, plate, ("PETG", "White", "13.30"))
 
     # Asked again for every item.
     assert refused(add(client, shop, spools=[chosen(plate, white)])) == "filament_not_approved"
@@ -401,6 +392,63 @@ def test_another_colour_needs_the_ok_and_figures_of_its_own(client: TestClient, 
     [approval] = entries(client, "filament.approved")
     assert approval["topic"] == "plans"
     assert white in {one["id"] for one in approval["items"]}
+
+
+def enter_figures_for(
+    shop: Shop, plate_id: UUID, *colours: tuple[str | None, str | None, str | None]
+) -> None:
+    """Typed for these filaments, whatever the plate itself has."""
+    imports.set_manual_estimate(
+        shop.session,
+        OWNER,
+        plate_id,
+        channels=channels(*colours),
+        total_grams=None,
+        duration_s=3240,
+        for_filaments=[FilamentChoice(material, colour) for material, colour, _ in colours],
+    )
+    shop.saved()
+
+
+def test_a_plate_without_its_own_figures_takes_those_for_the_spool(
+    client: TestClient, shop: Shop
+) -> None:
+    """D2: nobody knows what the plate has, so there is no question and the spool fills it in."""
+    plate = shop.plate(duration_s=None)
+    white, black = shop.spool("White"), shop.spool("Black A")
+    shop.saved()
+
+    assert refused(add(client, shop, spools=[chosen(plate, white)])) == "no_estimate"
+
+    enter_figures_for(shop, plate, ("PETG", "White", "13.30"))
+
+    for spools, code in [
+        ([], "no_estimate"),
+        ([chosen(plate, black)], "no_estimate_for_filament"),
+        ([chosen(plate, white, channel=2)], "no_estimate_for_filament"),
+    ]:
+        assert refused(add(client, shop, spools=spools)) == code
+
+    assert add(client, shop, spools=[chosen(plate, white)]).status_code == 201
+    [item] = listed(client)
+    assert item["plates"][0]["prints"][0]["spools"] == [
+        {"channel": 1, "spool_id": white, "approved": None}
+    ]
+    assert entries(client, "filament.approved") == []
+
+
+def test_figures_for_two_colours_are_not_used_with_the_spools_swapped(
+    client: TestClient, shop: Shop
+) -> None:
+    plate = shop.plate(duration_s=None)
+    white, black = shop.spool("White"), shop.spool("Black A")
+    enter_figures_for(shop, plate, ("PETG", "White", "13.30"), ("PETG", "Black", "4"))
+
+    swapped = [chosen(plate, black, channel=1), chosen(plate, white, channel=2)]
+    assert refused(add(client, shop, spools=swapped)) == "no_estimate_for_filament"
+
+    as_entered = [chosen(plate, white, channel=1), chosen(plate, black, channel=2)]
+    assert add(client, shop, spools=as_entered).status_code == 201
 
 
 def test_a_spool_that_cannot_be_used_is_refused(client: TestClient, shop: Shop) -> None:

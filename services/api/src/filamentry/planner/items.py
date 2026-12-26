@@ -25,6 +25,7 @@ from filamentry.imports.contracts import (
     EstimateState,
     FilamentChoice,
     NotPlannable,
+    PlanFigures,
     PlateRequirement,
 )
 from filamentry.library import service as library
@@ -205,7 +206,7 @@ class _ItemChoices:
         }
         # Once per plate, colour and filament.
         self.approvals: dict[tuple[UUID, int, FilamentChoice], _Approval] = {}
-        self._checked: set[tuple[UUID, tuple[FilamentChoice, ...] | None]] = set()
+        self._figures: dict[tuple[UUID, tuple[FilamentChoice, ...] | None], PlanFigures] = {}
 
     def per_set(self, plate: PlateRequirement) -> list[tuple[PlannedSpool, ...]]:
         return [self._for_set(plate, number) for number in range(1, self._item.sets + 1)]
@@ -292,14 +293,23 @@ class _ItemChoices:
         planned: Mapping[int, PlannedSpool],
     ) -> None:
         """Only current and complete figures can be planned, made for these filaments."""
+        # Without figures of its own nobody knows the plate's filament: the spools fill it in (D2).
+        is_told_by_spools = plate.estimate_id is None and bool(planned)
         other = {number: one.approved for number, one in planned.items() if one.approved}
-        filaments = (
-            tuple(other.get(number, own) for number, own in needed.items()) if other else None
-        )
+        filaments: tuple[FilamentChoice, ...] | None = None
 
-        if (plate.plate_id, filaments) not in self._checked:
-            self._check_estimate(plate, filaments)
-            self._checked.add((plate.plate_id, filaments))
+        if is_told_by_spools:
+            filaments = tuple(_filament_on(self.stock[one.spool_id]) for one in planned.values())
+        elif other:
+            filaments = tuple(other.get(number, own) for number, own in needed.items())
+
+        key = (plate.plate_id, filaments)
+
+        if key not in self._figures:
+            self._figures[key] = self._current_figures(plate, filaments)
+
+        if is_told_by_spools:
+            self._check_channels(plate, self._figures[key], planned)
 
         if any(
             None in (own.material, own.colour_name) and number not in planned
@@ -307,9 +317,25 @@ class _ItemChoices:
         ):
             _refuse_plate(ItemRefusal.SPOOL_NEEDED, plate, "has an unknown colour. Choose a spool.")
 
-    def _check_estimate(
-        self, plate: PlateRequirement, filaments: tuple[FilamentChoice, ...] | None
+    def _check_channels(
+        self,
+        plate: PlateRequirement,
+        figures: PlanFigures,
+        planned: Mapping[int, PlannedSpool],
     ) -> None:
+        """Figures are found by their filaments, whatever the order. Each has its own channel."""
+        made_for = _filaments_of(figures)
+        is_same = made_for.keys() == planned.keys() and all(
+            _other_filament(made_for[number], self.stock[one.spool_id]) is None
+            for number, one in planned.items()
+        )
+
+        if not is_same:
+            _refuse_other_filament(plate)
+
+    def _current_figures(
+        self, plate: PlateRequirement, filaments: tuple[FilamentChoice, ...] | None
+    ) -> PlanFigures:
         figures = imports.figures_for_new_plan(
             self._session,
             [plate.plate_id],
@@ -317,12 +343,10 @@ class _ItemChoices:
         )[plate.plate_id]
 
         if isinstance(figures, NotPlannable):
-            if filaments is not None and figures.state is None:
-                _refuse_plate(
-                    ItemRefusal.NO_ESTIMATE_FOR_FILAMENT,
-                    plate,
-                    "has no estimate for this filament yet.",
-                )
+            has_any = plate.estimate_id is not None or bool(plate.beside)
+
+            if filaments is not None and figures.state is None and has_any:
+                _refuse_other_filament(plate)
 
             code = _BY_STATE[figures.state]
             _refuse_plate(code, plate, _ESTIMATE_DETAILS[code])
@@ -336,16 +360,24 @@ class _ItemChoices:
             code = ItemRefusal.INCOMPLETE_ESTIMATE
             _refuse_plate(code, plate, _ESTIMATE_DETAILS[code])
 
+        return figures
 
-def _filaments_of(plate: PlateRequirement) -> dict[int, FilamentChoice]:
-    """The plate's own filaments by channel. One that takes a known 0 g isn't used.
 
-    A plate of which only the total is known has one filament that nobody knows. Without any
-    figures of its own it is empty.
+def _refuse_other_filament(plate: PlateRequirement) -> NoReturn:
+    _refuse_plate(
+        ItemRefusal.NO_ESTIMATE_FOR_FILAMENT, plate, "has no estimate for this filament yet."
+    )
+
+
+def _filaments_of(figures: PlateRequirement | PlanFigures) -> dict[int, FilamentChoice]:
+    """The filaments of a plate's own figures, or of these, by channel. A known 0 g isn't used.
+
+    When only the total is known there is one filament that nobody knows. A plate without any
+    figures of its own has none.
     """
-    used = [channel for channel in plate.channels if channel.grams != 0]
+    used = [channel for channel in figures.channels if channel.grams != 0]
 
-    if not used and plate.total_grams is not None:
+    if not used and figures.total_grams is not None:
         return {1: FilamentChoice(None, None)}
 
     return {channel.channel: _filament(channel) for channel in used}
@@ -357,14 +389,16 @@ def _filament(channel: ChannelRequirement) -> FilamentChoice:
     )
 
 
+def _filament_on(spool: SpoolStock) -> FilamentChoice:
+    return FilamentChoice(spool.material, imports.colour_name(spool.colour_name, spool.colour_hex))
+
+
 def _other_filament(own: FilamentChoice, spool: SpoolStock) -> FilamentChoice | None:
     """The filament of the spool, when it isn't the plate's own.
 
     What isn't known on either side is no difference: the owner's spool fills it in (D2).
     """
-    on_spool = FilamentChoice(
-        spool.material, imports.colour_name(spool.colour_name, spool.colour_hex)
-    )
+    on_spool = _filament_on(spool)
     differs = _is_other_name(own.material, on_spool.material) or _is_other_name(
         own.colour_name, on_spool.colour_name
     )

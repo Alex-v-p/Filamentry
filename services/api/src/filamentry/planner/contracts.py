@@ -342,7 +342,8 @@ class PlannedSpool:
 
     channel: int
     spool_id: UUID
-    # The filament the owner approved in place of the plate's own. None: it is the same one.
+    # The filament the owner approved in place of the plate's own. None: it is the same one, or
+    # the plate has no figures of its own and its figures are those for the filament of this spool.
     approved: FilamentChoice | None = None
 
 
