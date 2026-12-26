@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
+from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -21,14 +22,22 @@ from filamentry.imports.contracts import (
     NewPlate,
     PlateContent,
 )
+from filamentry.imports.figures.facts import ShapeAnswer
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import ModelInPlan
 from filamentry.planner.models import ProjectPartRow, ProjectRow, RunRow
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import ReservationLine
 from filamentry.spools.models import ReservationRow
 from tests.filament_scene import Scene, empty_scene, follow
 from tests.test_activity_sentences_support import the_entry, written_out
+from tests.test_imports_figures_plate_changes import plate_by_hand
+from tests.test_imports_figures_story import Story, gcode, on, stl, story, three_mf
+from tests.test_imports_support import fake_reader, importer, library_notes
+
+__all__ = ["fake_reader", "importer", "library_notes", "story"]
 
 ITEMS = "/api/v1/planner/items"
 BLACK = ("PETG", "Black", "12.50")
@@ -304,14 +313,49 @@ def test_a_plate_with_something_unknown_adds_nothing(
     assert entries(client, "project.started") == []
 
 
-def test_old_figures_are_never_planned(client: TestClient, shop: Shop) -> None:
+def test_figures_of_the_revision_before_are_never_planned(client: TestClient, shop: Shop) -> None:
     shop.plate(BLACK)
     newer = library.add_revision(shop.session, OWNER, NewRevision(shop.part_id, "2"))
     library.set_preferred(shop.session, OWNER, newer, True)
     shop.saved()
 
-    assert refused(add(client, shop)) in ("old_estimate", "couldnt_compare")
+    assert refused(add(client, shop)) == "old_estimate"
     assert refused(add(client, shop, revision_id=str(shop.revision_id))) == "revision_not_in_use"
+
+
+def add_plate_of(client: TestClient, story: Story) -> Any:
+    plate = story.plate
+
+    return client.post(
+        ITEMS, json={"model_id": str(plate.model_id), "plate_ids": [str(plate.plate_id)]}
+    )
+
+
+def test_typed_figures_wait_for_the_question_about_the_shape(
+    client: TestClient, story: Story
+) -> None:
+    """D3, E12: the shape came after the figures, so nobody knows whether they are about it."""
+    revision_id = plate_by_hand(story)
+    story.file("round.stl", stl("round"), revision_id)
+
+    assert refused(add_plate_of(client, story)) == "couldnt_compare"
+
+    [figures] = story.sets
+    story.do(imports.answer_shape, OWNER, figures.summary.estimate_id, ShapeAnswer.YES)
+
+    assert add_plate_of(client, story).status_code == 201
+
+
+def test_a_sliced_file_without_a_shape_waits_for_your_ok(client: TestClient, story: Story) -> None:
+    """D2, criterion 41."""
+    story.file("a.3mf", three_mf(saved=on(10)))
+    story.file("p.gcode", gcode(sliced=on(11)))
+
+    assert refused(add_plate_of(client, story)) == "not_confirmed"
+
+    story.tick("p.gcode")
+
+    assert add_plate_of(client, story).status_code == 201
 
 
 def test_an_archived_model_and_one_with_parts_are_refused(client: TestClient, shop: Shop) -> None:
@@ -473,10 +517,15 @@ def test_figures_for_two_colours_are_not_used_with_the_spools_swapped(
 
 def test_a_spool_that_cannot_be_used_is_refused(client: TestClient, shop: Shop) -> None:
     plate = shop.plate(BLACK)
-    sample = shop.spool("Black A", is_sample=True)
+    sample, empty = shop.spool("Black A", is_sample=True), shop.spool("Black B")
+    spools.retire_spool(shop.session, OWNER, UUID(empty))
     shop.saved()
 
-    for spool_id, code in [(sample, "other_kind_of_spool"), (str(uuid4()), "spool_gone")]:
+    for spool_id, code in [
+        (sample, "other_kind_of_spool"),
+        (empty, "spool_used_up"),
+        (str(uuid4()), "spool_gone"),
+    ]:
         assert refused(add(client, shop, spools=[chosen(plate, spool_id)])) == code
 
     unknown_colour = [chosen(plate, sample, channel=2)]
@@ -537,7 +586,36 @@ def test_copies_added_on_another_device_are_not_taken_off_unseen(
     assert listed(client)[0]["prints_total"] == 2
 
 
-def test_an_item_with_a_print_or_a_reservation_stays(client: TestClient, shop: Shop) -> None:
+def test_an_item_with_filament_reserved_stays(client: TestClient, shop: Shop) -> None:
+    shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    # 12.50 g x 1.08 + 3 g = 16.5 g, rounded up.
+    line = ReservationLine(
+        planned_run_id=run_id,
+        spool_id=UUID(black),
+        channel=1,
+        reserved_g=Decimal(17),
+        estimate_g=Decimal("12.50"),
+        estimate_provenance=Provenance.MANUAL,
+        label="Plate 1",
+    )
+    spools.replace_reservations(shop.session, OWNER, release_runs=[], reserve=[line])
+    shop.saved()
+
+    [item] = listed(client)
+    assert refused(remove(client, item)) == "in_your_plan"
+    assert len(listed(client)) == 1
+
+    spools.replace_reservations(shop.session, OWNER, release_runs=[run_id], reserve=[])
+    shop.saved()
+
+    assert remove(client, item).status_code == 204
+    assert listed(client) == []
+
+
+def test_an_item_with_a_print_stays(client: TestClient, shop: Shop) -> None:
     plate = shop.plate(BLACK)
     shop.spool("Black A")
     shop.saved()
