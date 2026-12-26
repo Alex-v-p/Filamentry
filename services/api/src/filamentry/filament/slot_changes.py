@@ -80,8 +80,8 @@ class _Change:
 
         return None
 
-    def is_earlier_start(self) -> bool:
-        """The same content, but since an earlier moment than is recorded."""
+    def is_other_start(self) -> bool:
+        """The same content, but since another moment than is recorded."""
         current = self._current()
         since = self._request.since
 
@@ -91,7 +91,7 @@ class _Change:
             == (self._request.content, self._request.spool_id)
             and current.since is not None
             and since is not None
-            and since < current.since
+            and since != current.since
         )
 
     def _current(self) -> SlotState | None:
@@ -123,7 +123,11 @@ class _Change:
         )
 
         if request.content is SlotContent.UNKNOWN:
-            return _Applied(changed=spools.clear_slot(self._session, actor, change))
+            staying = spools.charged_to_slot(self._session, change)
+
+            return _Applied(
+                changed=spools.clear_slot(self._session, actor, change), staying=staying
+            )
 
         result = spools.assign_slot(self._session, actor, change)
 
@@ -131,6 +135,8 @@ class _Change:
             changed=result.changed,
             since=result.assignment.loaded_from,
             to_review=result.attempts_to_review,
+            review_to=result.review_to_spool_id,
+            staying=result.attempts_that_stay,
             reopened=result.prints_with_open_lines,
         )
 
@@ -150,6 +156,10 @@ class _Applied:
     changed: bool
     since: datetime | None = None
     to_review: tuple[AttemptToReview, ...] = ()
+    # The spool that the grams of those could move to.
+    review_to: UUID | None = None
+    # Contradicted too, without another spool to move to.
+    staying: tuple[AttemptToReview, ...] = ()
     # Confirmed prints that got a second spool.
     reopened: tuple[UUID, ...] = ()
 
@@ -158,7 +168,8 @@ class _Applied:
 
 
 def preview_slot_change(session: Session, request: SlotChangeRequest) -> SlotPreview:
-    """What the change does to running and unconfirmed prints, and to their spools."""
+    """What the change does to running and unconfirmed prints and to their spools, and which
+    confirmed ones it contradicts without a question after saving."""
     change = _Change(session, request)
     prints = printer.unsettled_prints(session)
     in_use = [one.spool_id for one in spools.list_stock(session)]
@@ -167,7 +178,7 @@ def preview_slot_change(session: Session, request: SlotChangeRequest) -> SlotPre
 
     with leaving_nothing(session):
         # The question whether the spool may leave its other slot is asked beside this.
-        change.apply(OWNER, move=True)
+        applied = change.apply(OWNER, move=True)
         session.flush()
         spools_after = _spools_of(session, prints)
         free_after = spools.free_filament(session, in_use, demo_now=change.age_clock)
@@ -176,6 +187,7 @@ def preview_slot_change(session: Session, request: SlotChangeRequest) -> SlotPre
         leaves=change.leaves(),
         prints=_changed_prints(session, prints, spools_before, spools_after),
         spools=_changed_spools(session, free_before, free_after),
+        confirmed_prints_that_stay=_confirmed(session, applied.staying),
     )
 
 
@@ -268,6 +280,7 @@ def change_slot(session: Session, actor: Actor, request: SlotChangeRequest) -> S
             since=applied.since,
             left=None,
             confirmed_prints=[],
+            grams_can_move_to=None,
             reopened_prints=[],
         )
 
@@ -280,7 +293,10 @@ def change_slot(session: Session, actor: Actor, request: SlotChangeRequest) -> S
         slot=change.slot,
         since=applied.since,
         left=left,
-        confirmed_prints=_to_ask_about(session, applied.to_review),
+        confirmed_prints=_confirmed(session, applied.to_review),
+        grams_can_move_to=None
+        if applied.review_to is None
+        else spool_refs(session, [applied.review_to])[applied.review_to],
         reopened_prints=list(applied.reopened),
     )
 
@@ -289,7 +305,7 @@ def _moved_print(
     session: Session, change: _Change, request: SlotChangeRequest
 ) -> LinkedItem | None:
     """For the history: the print that another start time of the same content moves."""
-    if not change.is_earlier_start():
+    if not change.is_other_start():
         return None
 
     changed = preview_slot_change(session, request).prints
@@ -297,7 +313,7 @@ def _moved_print(
     return LinkedItem("attempt", changed[0].attempt_id, changed[0].name) if changed else None
 
 
-def _to_ask_about(session: Session, found: Collection[AttemptToReview]) -> list[ConfirmedPrint]:
+def _confirmed(session: Session, found: Collection[AttemptToReview]) -> list[ConfirmedPrint]:
     names = printer.print_answers(session, [one.attempt_id for one in found])
     charged = spool_refs(session, [one.charged_spool_id for one in found])
 
@@ -305,6 +321,7 @@ def _to_ask_about(session: Session, found: Collection[AttemptToReview]) -> list[
         ConfirmedPrint(
             attempt_id=one.attempt_id,
             name=names[one.attempt_id].name,
+            started_at=names[one.attempt_id].started_at,
             settlement_number=one.settlement_number,
             from_spool=charged[one.charged_spool_id],
             grams=one.grams,

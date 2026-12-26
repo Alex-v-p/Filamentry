@@ -28,6 +28,7 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import SpoolChange
+from filamentry.spools.reopened_prints import lock_reopened
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.savepoints import leaving_nothing
 from filamentry.spools.stock import lock_spools_in_use
@@ -89,6 +90,9 @@ def _take_back(session: Session, step: UndoStep) -> tuple[UndoOutcome, TakenOut 
 
         if attempt.planned_run_id is not None:
             lock_runs(session, [attempt.planned_run_id])
+
+    if step.original.action == "slot.assigned":
+        lock_reopened(session, step.facts)
 
     slots.lock_slots(session)
     named = {item.id for item in step.original.items if item.kind == "spool"}

@@ -29,6 +29,7 @@ from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
+from filamentry.spools.contracts import PRINTS_WITH_OTHER_LINES_FACT
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.history_contracts import UndoOutcome
 from filamentry.spools.schemas import AdjustmentRequest, AmountOut, SpoolView
@@ -180,6 +181,7 @@ def _read_prints_again(session: Session, entry: ActivityEntry) -> None:
         entry = activity.get_event(session, entry.undoes_event_id)
 
     moved = [entry.target_id] if entry.target_type == "attempt" and entry.target_id else []
+    moved += [UUID(print_id) for print_id in entry.facts.get(PRINTS_WITH_OTHER_LINES_FACT, [])]
     since = (entry.changes.get("since") or {}).get("to")
 
     if entry.target_type == "printer" and since is not None:

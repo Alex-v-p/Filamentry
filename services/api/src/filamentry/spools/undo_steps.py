@@ -39,6 +39,7 @@ from filamentry.spools.models import (
     Tare,
     WeighIn,
 )
+from filamentry.spools.reopened_prints import take_back_reopening
 from filamentry.spools.settlements import as_usage, settle_now
 from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
@@ -254,6 +255,7 @@ def _in_use_again(session: Session, step: UndoStep) -> TakenOut | None:
 
 def _slot_change(session: Session, step: UndoStep) -> None:
     _slot_rows(session, step, only_if_free=False)
+    take_back_reopening(session, step.facts, is_undo=step.is_undo)
 
 
 def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:

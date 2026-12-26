@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import (
     SlotAssignment,
+    SlotChange,
     SlotContent,
     SlotKind,
     SlotState,
@@ -155,6 +156,37 @@ def row_before(session: Session, row: SlotInterval) -> SlotInterval | None:
             SlotInterval.loaded_until == row.loaded_from,
         )
     )
+
+
+def intervals_from(session: Session, change: SlotChange, since: datetime) -> Sequence[SlotInterval]:
+    """What is recorded for this slot from ``since`` on, oldest first."""
+    slot = and_(
+        SlotInterval.printer_id == change.printer_id,
+        SlotInterval.slot_kind == change.slot_kind,
+        SlotInterval.channel.is_not_distinct_from(change.channel),
+    )
+
+    # Several spools can be in unknown slots of one printer; each has its own intervals.
+    if change.slot_kind is SlotKind.UNKNOWN:
+        slot = and_(slot, SlotInterval.spool_id == change.spool_id)
+
+    return session.scalars(
+        select(SlotInterval)
+        .where(slot, reaches(since))
+        .order_by(SlotInterval.loaded_from)
+        .execution_options(populate_existing=True)
+    ).all()
+
+
+def spool_intervals_from(
+    session: Session, spool_id: UUID, since: datetime
+) -> Sequence[SlotInterval]:
+    return session.scalars(
+        select(SlotInterval)
+        .where(SlotInterval.spool_id == spool_id, reaches(since))
+        .order_by(SlotInterval.loaded_from)
+        .execution_options(populate_existing=True)
+    ).all()
 
 
 def reaches(since: datetime) -> ColumnElement[bool]:

@@ -1,7 +1,9 @@
 """Confirmed prints that a slot change contradicts: charged to a spool that was not there."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
@@ -11,48 +13,139 @@ from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
 from filamentry.spools.print_rows import certainly_there_from
 
 
+@dataclass(frozen=True)
+class WrongContent:
+    """What was recorded for a slot until a change contradicted it. ``until`` None: until now."""
+
+    spool_id: UUID | None
+    channel: int | None
+    until: datetime | None
+
+    @classmethod
+    def of(cls, row: SlotInterval) -> WrongContent:
+        return cls(row.spool_id, row.channel, row.loaded_until)
+
+
+@dataclass(frozen=True)
+class ContradictedPrints:
+    """``to_ask``: whether their grams came off ``move_to_spool_id``. ``staying``: there is no
+    other spool to move them to."""
+
+    to_ask: tuple[AttemptToReview, ...]
+    move_to_spool_id: UUID | None
+    staying: tuple[AttemptToReview, ...]
+
+
+def contradicted_by_content(
+    session: Session,
+    wrong_here: Sequence[WrongContent],
+    left_places: Sequence[WrongContent],
+    since: datetime,
+    spool_id: UUID | None,
+) -> ContradictedPrints:
+    """Something else was in the slot since then. ``spool_id`` None: it was empty.
+
+    ``left_places`` are the slots that the spool left. The prints on it from there stay as they are,
+    because there is no other spool to move their grams to (D4).
+    """
+    charged = charged_during(session, wrong_here, since)
+    from_left_places = charged_during(session, left_places, since)
+
+    if spool_id is None:
+        return ContradictedPrints((), None, charged)
+
+    return ContradictedPrints(charged, spool_id if charged else None, from_left_places)
+
+
+def contradicted_by_later_start(
+    session: Session,
+    too_early: SlotInterval,
+    since: datetime,
+    before: SlotInterval | None,
+    stayed_until: datetime,
+) -> ContradictedPrints:
+    """The same spool only went in at ``since``. ``before`` was in the slot until ``stayed_until``;
+    None: nobody knows what was. From then on nobody knows either."""
+    charged = _charged_between(session, too_early, since)
+    move_to = None if before is None else before.spool_id
+    to_ask = tuple(one for one in charged if move_to is not None and one.ended_by <= stayed_until)
+
+    return ContradictedPrints(
+        to_ask, move_to if to_ask else None, tuple(one for one in charged if one not in to_ask)
+    )
+
+
 def charged_during(
     session: Session,
-    intervals: Sequence[SlotInterval],
+    wrong: Sequence[WrongContent],
     since: datetime,
 ) -> tuple[AttemptToReview, ...]:
-    """Settled prints from after ``since`` that were charged as these wrong intervals say.
+    """Settled prints from after ``since`` that were charged as this wrong content says.
 
-    They were charged to the spool of an interval, on its slot, and began before it left. When the
-    interval itself began does not matter: slots are often recorded only after a print, and the
-    owner's change contradicts such a print just the same.
+    They were charged to its spool, on its slot, and began before it left. When the content itself
+    went in does not matter: slots are often recorded only after a print, and the owner's change
+    contradicts such a print just the same.
     """
     ran_from = certainly_there_from()
-    relies_on_interval = [
+    relies_on_it = [
         and_(
-            SettlementLine.spool_id == row.spool_id,
-            _charged_on_slot(row),
+            SettlementLine.spool_id == one.spool_id,
+            _charged_on_slot(one.channel),
             AttemptUsage.effective_at > since,
-            true() if row.loaded_until is None else ran_from < row.loaded_until,
+            true() if one.until is None else ran_from < one.until,
         )
-        for row in intervals
-        if row.spool_id is not None
+        for one in wrong
+        if one.spool_id is not None
     ]
 
-    if not relies_on_interval:
+    if not relies_on_it:
         return ()
 
+    return _settled(session, or_(*relies_on_it), _changed_before_it_began(since))
+
+
+def _charged_between(
+    session: Session, too_early: SlotInterval, since: datetime
+) -> tuple[AttemptToReview, ...]:
+    """Settled prints charged to the spool of this row that were over before it went in after all.
+
+    ``too_early`` says that it was there from its start on, but that was only at ``since``. Prints
+    that had ended before the row began have nothing to do with this change.
+    """
+    if too_early.spool_id is None:
+        return ()
+
+    return _settled(
+        session,
+        SettlementLine.spool_id == too_early.spool_id,
+        _charged_on_slot(too_early.channel),
+        AttemptUsage.effective_at > too_early.loaded_from,
+        AttemptUsage.effective_at <= since,
+    )
+
+
+def _settled(session: Session, *conditions: ColumnElement[bool]) -> tuple[AttemptToReview, ...]:
     rows = session.execute(
         select(SettlementLine, AttemptUsage)
         .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
         .where(
-            or_(*relies_on_interval),
+            *conditions,
             SettlementLine.superseded_by_id.is_(None),
             AttemptUsage.is_voided.is_(False),
-            _changed_before_it_began(since),
         )
         .order_by(AttemptUsage.effective_at, SettlementLine.id)
     )
 
     return tuple(
-        AttemptToReview(line.attempt_id, attempt.settlement_number, line.spool_id, line.grams)
+        AttemptToReview(
+            attempt_id=line.attempt_id,
+            settlement_number=attempt.settlement_number,
+            charged_spool_id=line.spool_id,
+            grams=line.grams,
+            ended_by=attempt.effective_at,
+        )
         for line, attempt in rows
-        if line.spool_id is not None
+        if line.spool_id is not None and attempt.effective_at is not None
     )
 
 
@@ -70,7 +163,7 @@ def _changed_before_it_began(since: datetime) -> ColumnElement[bool]:
     )
 
 
-def _charged_on_slot(interval: SlotInterval) -> ColumnElement[bool]:
-    """Lines that may have used the slot of a wrong interval."""
+def _charged_on_slot(channel: int | None) -> ColumnElement[bool]:
+    """Lines that may have used the slot with this number."""
     # A line without a channel may have used any slot, so it is included.
-    return or_(SettlementLine.channel.is_(None), SettlementLine.channel == interval.channel)
+    return or_(SettlementLine.channel.is_(None), SettlementLine.channel == channel)
