@@ -68,6 +68,11 @@ export function guideSteps(kind: GuideKind, backupName: string | null): GuideSte
             'Open Filamentry and sign in with the password you had then. You don’t have to set ' +
             'it up first.',
         },
+        {
+          text:
+            'Stop using the old server once this one works. Two servers that go on with the same ' +
+            'data can’t be told apart.',
+        },
       ];
   }
 }

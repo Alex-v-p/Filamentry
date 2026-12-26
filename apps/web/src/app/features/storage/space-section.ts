@@ -143,8 +143,15 @@ export class SpaceSection {
 
   readonly clear = output<Clearable>();
 
-  /** Not every row was added up yet. */
-  protected readonly isCounting = computed(() => this.storage().counted_at === null);
+  /**
+   * The first count isn't done yet. The database is only counted together with the rest and can
+   * always be read, so another row without a size beside it is unknown, not still being added up.
+   */
+  protected readonly isCounting = computed(() => {
+    const database = this.storage().rows.find((row) => row.kind === 'database');
+
+    return !database || database.size_bytes === null;
+  });
 
   /** "820 MB used by Filamentry, 182 GB free on the disk" */
   protected readonly summary = computed(() => {

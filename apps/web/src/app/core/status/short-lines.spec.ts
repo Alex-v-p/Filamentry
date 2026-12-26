@@ -27,6 +27,7 @@ const DISK: DiskState = {
 const BACKUPS: Backups = {
   good_count: 1,
   good_size_bytes: 514_000_000,
+  other_data_count: 0,
   is_running: false,
   last_try: null,
   last_good: {
@@ -83,6 +84,13 @@ describe('the short line of storage', () => {
     const health: Health = { ...STOPPED, worker: { ...STOPPED.worker, not_done: ['files'] } };
 
     expect(storageProblemLine({ health })).toBe('Background work stopped');
+  });
+
+  it('counts a backup of other data as none', () => {
+    const backups = { ...never, other_data_count: 1 };
+
+    expect(storageProblemLine({ backups })).toBe('No backup yet');
+    expect(lastBackupLine(backups, NOW)).toBe('');
   });
 
   it('asks for no backup while only demo models are there', () => {

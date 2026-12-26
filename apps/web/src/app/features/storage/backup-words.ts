@@ -56,14 +56,14 @@ const RESTORE_PROBLEMS: Record<components['schemas']['RestoreProblem'], string> 
 /** The one note about backups, the worst thing only. Null: there is nothing to say yet. */
 export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
   if (backups.last_try?.state === 'failed') {
-    return failedNote(backups.last_try, backups.last_good, nowMs);
+    return failedNote(backups.last_try, backups, nowMs);
   }
 
   const good = backups.last_good;
 
   if (!good) {
     // Demo models alone don't ask for a backup.
-    return backups.own_models_since > 0 ? NEVER_BACKED_UP : null;
+    return backups.own_models_since > 0 ? neverBackedUp(backups) : null;
   }
 
   const madeAt = parseInstant(good.at);
@@ -105,18 +105,33 @@ export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
   };
 }
 
-const NEVER_BACKED_UP: BackupNote = {
-  kind: 'warn',
-  icon: 'warn',
-  heading: 'There is no backup yet',
-  body:
-    'If this disk breaks, your models and history are gone. It takes about 10 minutes to set up.',
-  offersHowTo: true,
-};
+function neverBackedUp(backups: Backups): BackupNote {
+  const { good_count: count, other_data_count: others } = backups;
+
+  let holdsOther = '';
+
+  // Beside one of your own from before a restore, "the backups on this server" would be too many.
+  if (others > 0 && others === count) {
+    holdsOther =
+      count === 1
+        ? 'The backup on this server holds other data. '
+        : `The ${count} backups on this server hold other data. `;
+  }
+
+  return {
+    kind: 'warn',
+    icon: 'warn',
+    heading: others > 0 ? 'There is no backup of this data yet' : 'There is no backup yet',
+    body:
+      `If this disk breaks, your models and history are gone. ${holdsOther}` +
+      'It takes about 10 minutes to set up.',
+    offersHowTo: true,
+  };
+}
 
 function failedNote(
   failed: components['schemas']['BackupOut'],
-  good: components['schemas']['BackupOut'] | null,
+  { last_good: good, other_data_count: others }: Backups,
   nowMs: number,
 ): BackupNote {
   const heading = failed.at
@@ -124,7 +139,8 @@ function failedNote(
     : 'The last backup failed';
   const reason = failed.problem ? BACKUP_PROBLEMS[failed.problem] : 'The reason isn’t known.';
 
-  let before = 'There is no good backup yet.';
+  let before =
+    others > 0 ? 'There is no good backup of this data yet.' : 'There is no good backup yet.';
 
   if (good) {
     before = good.at
@@ -164,22 +180,36 @@ export function rowBackupText(row: UsageRow, backups: Backups, nowMs: number): s
 
 /** "3 backups on this server take 1.5 GB, …"; empty without one. */
 export function countLine(backups: Backups): string {
-  const { good_count: count, good_size_bytes: bytes } = backups;
+  const { good_count: count, good_size_bytes: bytes, other_data_count: others } = backups;
 
   if (count === 0) {
     return '';
   }
 
-  // A size that no backup told is no size of 0.
-  const size = bytes > 0 ? sizeText(bytes) : 'an unknown amount of room';
+  const size = bytes === null ? 'an unknown amount of room' : sizeText(bytes);
 
   if (count === 1) {
-    return `1 backup on this server takes ${size}, not counted above.`;
+    const line = `1 backup on this server takes ${size}, not counted above.`;
+
+    return others === 1 ? `${line} It holds other data.` : line;
   }
 
   const counted = `${count} backups on this server take ${size}, not counted above.`;
 
-  return `${counted} Filamentry never removes one.`;
+  return `${counted} Filamentry never removes one.${othersText(others, count)}`;
+}
+
+/** Which of several backups hold other data. */
+function othersText(others: number, count: number): string {
+  if (others === 0) {
+    return '';
+  }
+
+  if (others === count) {
+    return ' They hold other data.';
+  }
+
+  return others === 1 ? ' 1 of them holds other data.' : ` ${others} of them hold other data.`;
 }
 
 /** "Restored from the backup of 15 January, 03:00", for 7 days; null otherwise. */
@@ -230,6 +260,10 @@ export function choiceTitle(choice: BackupChoice, nowMs: number): string {
 }
 
 export function choiceDetail(choice: BackupChoice, nowMs: number): string {
+  if (choice.whose === 'other_data') {
+    return 'Holds other data';
+  }
+
   if (choice.made_before_restore_at) {
     return `Made before the restore of ${timeOrMoment(choice.made_before_restore_at, nowMs)}`;
   }
@@ -247,6 +281,15 @@ export function choiceDetail(choice: BackupChoice, nowMs: number): string {
 
 /** What is lost by going back to this backup. */
 export function restoreWarning(choice: BackupChoice): { heading: string; body: string } {
+  if (choice.whose === 'other_data') {
+    return {
+      heading: 'Everything in Filamentry now is lost',
+      body:
+        'This backup holds other data. You then sign in with the password of that data, and ' +
+        'every device is signed out.',
+    };
+  }
+
   const body = 'The password from then comes back, and every device is signed out.';
 
   if (choice.made_before_restore_at) {

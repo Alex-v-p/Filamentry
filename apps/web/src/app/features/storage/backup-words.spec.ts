@@ -26,6 +26,7 @@ function facts(changes: Partial<Backups> = {}): Backups {
   return {
     good_count: 1,
     good_size_bytes: 514_000_000,
+    other_data_count: 0,
     is_running: false,
     last_try: GOOD,
     last_good: GOOD,
@@ -38,6 +39,9 @@ function facts(changes: Partial<Backups> = {}): Backups {
 }
 
 const NONE = facts({ good_count: 0, good_size_bytes: 0, last_try: null, last_good: null });
+
+/** One good backup on the server, of another Filamentry. */
+const OTHER = facts({ other_data_count: 1, last_try: null, last_good: null });
 
 describe('the note about backups', () => {
   it('names a fine one, what is in it and what is left out', () => {
@@ -64,6 +68,44 @@ describe('the note about backups', () => {
 
   it('says nothing about a missing one while there are only demo models', () => {
     expect(backupNote(NONE, NOW)).toBeNull();
+  });
+
+  it('says that a backup of other data is none of this data', () => {
+    const one = backupNote({ ...OTHER, own_models_since: 1 }, NOW)!;
+    const three = { ...OTHER, good_count: 3, other_data_count: 3, own_models_since: 1 };
+
+    expect(one.kind).toBe('warn');
+    expect(one.offersHowTo).toBe(true);
+    expect(one.heading).toBe('There is no backup of this data yet');
+    expect(one.body).toBe(
+      'If this disk breaks, your models and history are gone. The backup on this server holds ' +
+        'other data. It takes about 10 minutes to set up.',
+    );
+    expect(backupNote(three, NOW)!.body).toContain('The 3 backups on this server hold other data.');
+  });
+
+  it('never says that all hold other data beside one from before a restore', () => {
+    const mixed = { ...OTHER, good_count: 2, own_models_since: 1 };
+
+    expect(backupNote(mixed, NOW)!.body).toBe(
+      'If this disk breaks, your models and history are gone. It takes about 10 minutes to set up.',
+    );
+  });
+
+  it('says nothing about other data while there are only demo models', () => {
+    expect(backupNote(OTHER, NOW)).toBeNull();
+  });
+
+  it('tells a failed first try beside other data', () => {
+    const failed = { ...GOOD, state: 'failed' as const, problem: 'no_room' as const };
+
+    expect(backupNote({ ...OTHER, last_try: failed }, NOW)!.body).toBe(
+      'The backup disk was full. There is no good backup of this data yet.',
+    );
+  });
+
+  it('is fine with one of your own beside other data', () => {
+    expect(backupNote(facts({ good_count: 2, other_data_count: 1 }), NOW)!.kind).toBe('ok');
   });
 
   it('turns amber after 7 times 24 hours and counts calendar days', () => {
@@ -124,6 +166,7 @@ describe('the backup column of the table', () => {
 
   it('says so without a good one', () => {
     expect(rowBackupText(row, NONE, NOW)).toBe('Not in any backup yet');
+    expect(rowBackupText(row, OTHER, NOW)).toBe('Not in any backup yet');
   });
 });
 
@@ -135,6 +178,29 @@ describe('the line about the room the backups take', () => {
   it('counts several', () => {
     expect(countLine(facts({ good_count: 3, good_size_bytes: 1_500_000_000 }))).toBe(
       '3 backups on this server take 1.5 GB, not counted above. Filamentry never removes one.',
+    );
+  });
+
+  it('says that one holds other data', () => {
+    expect(countLine(OTHER)).toBe(
+      '1 backup on this server takes 514 MB, not counted above. It holds other data.',
+    );
+  });
+
+  it.each([
+    [1, '1 of them holds other data.'],
+    [2, '2 of them hold other data.'],
+    [3, 'They hold other data.'],
+  ])('says that %d of 3 hold other data', (other_data_count, end) => {
+    expect(countLine(facts({ good_count: 3, other_data_count }))).toBe(
+      '3 backups on this server take 514 MB, not counted above. ' +
+        `Filamentry never removes one. ${end}`,
+    );
+  });
+
+  it('calls an unknown size unknown', () => {
+    expect(countLine(facts({ good_size_bytes: null }))).toBe(
+      '1 backup on this server takes an unknown amount of room, not counted above.',
     );
   });
 
@@ -184,6 +250,7 @@ describe('a backup to go back to', () => {
     name: GOOD.name,
     at: GOOD.at!,
     size_bytes: 514_000_000,
+    whose: 'yours',
     changes_since: 14,
     made_before_restore_at: null,
     is_suggested: true,
@@ -207,12 +274,26 @@ describe('a backup to go back to', () => {
   it('says that everything since a restore is lost', () => {
     const older = {
       ...choice,
+      whose: 'before_restore' as const,
       changes_since: null,
       made_before_restore_at: '2026-01-15T18:05:00+01:00',
     };
 
     expect(choiceDetail(older, NOW)).toBe('Made before the restore of 18:05');
     expect(restoreWarning(older).heading).toBe('Everything since that restore is lost');
+  });
+
+  it('says that one holds other data, and what restoring it means', () => {
+    const other = { ...choice, whose: 'other_data' as const, changes_since: null };
+
+    expect(choiceTitle(other, NOW)).toBe('Today, 03:00');
+    expect(choiceDetail(other, NOW)).toBe('Holds other data');
+    expect(restoreWarning(other)).toEqual({
+      heading: 'Everything in Filamentry now is lost',
+      body:
+        'This backup holds other data. You then sign in with the password of that data, and ' +
+        'every device is signed out.',
+    });
   });
 
   it('calls an unknown number of changes unknown', () => {

@@ -10,6 +10,8 @@ import { StoragePage } from './storage-page';
 
 type Storage = components['schemas']['StorageOut'];
 
+type Choice = components['schemas']['BackupChoiceOut'];
+
 const STORAGE: Storage = {
   rows: [
     { kind: 'originals', size_bytes: 412_000_000, has_newer_changes: null },
@@ -31,6 +33,7 @@ const STORAGE: Storage = {
   backups: {
     good_count: 0,
     good_size_bytes: 0,
+    other_data_count: 0,
     is_running: false,
     last_try: null,
     last_good: null,
@@ -41,7 +44,7 @@ const STORAGE: Storage = {
   },
 };
 
-async function openPage() {
+async function openPage(storage = STORAGE) {
   TestBed.configureTestingModule({
     providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
   });
@@ -51,7 +54,7 @@ async function openPage() {
   const element = fixture.nativeElement as HTMLElement;
 
   await fixture.whenStable();
-  http.expectOne('/api/v1/storage').flush(STORAGE);
+  http.expectOne('/api/v1/storage').flush(storage);
   await vi.waitFor(() => expect(element.textContent).toContain('Original files'));
 
   const text = () => element.textContent!.replace(/\s+/g, ' ');
@@ -68,11 +71,20 @@ describe('storage and backup', () => {
   it('shows what isn’t known as unknown', async () => {
     const { text } = await openPage();
 
-    expect(text()).toContain('Adding up the space used.');
     expect(text()).toContain('Unknown');
+    expect(text()).toContain('Space used by Filamentry unknown');
+    // One row that can't be read isn't still being added up.
+    expect(text()).not.toContain('Adding up the space used.');
     expect(text()).toContain('free space on the disk unknown');
     expect(text()).toContain('Not in any backup yet');
     expect(text()).not.toContain('Backed up');
+  });
+
+  it('says that it is adding up until the first count is done', async () => {
+    const rows = STORAGE.rows.map((row) => ({ ...row, size_bytes: null }));
+    const { text } = await openPage({ ...STORAGE, rows });
+
+    expect(text()).toContain('Adding up the space used.');
   });
 
   it('has no button that makes, restores or removes a backup', async () => {
@@ -97,6 +109,42 @@ describe('storage and backup', () => {
       expect(document.body.textContent).toContain('Restore on a new server'),
     );
     expect(button('Copy the steps')).toBeTruthy();
+  });
+
+  it('keeps the chosen backup when a new one is made meanwhile', async () => {
+    const other: Choice = {
+      name: '2026-01-15-0300',
+      at: '2026-01-15T03:00:00+01:00',
+      size_bytes: 514_000_000,
+      whose: 'other_data',
+      changes_since: null,
+      made_before_restore_at: null,
+      is_suggested: true,
+    };
+    const own: Choice = { ...other, name: '2026-01-15-1800', whose: 'yours', changes_since: 0 };
+    const withChoices = (...choices: Choice[]): Storage => ({
+      ...STORAGE,
+      backups: { ...STORAGE.backups, good_count: choices.length, other_data_count: 1, choices },
+    });
+    const { http, text } = await openPage(withChoices(other));
+
+    await press(button('How to restore'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Holds other data'));
+    expect(document.body.textContent).toContain('Everything in Filamentry now is lost');
+    expect(document.body.textContent).toContain('./scripts/restore 2026-01-15-0300');
+
+    // Clearing asks for everything again.
+    await press(button('Clear cache'));
+
+    const cleared = http.expectOne('/api/v1/storage/cache/clear');
+    const after = withChoices(own, { ...other, is_suggested: false });
+
+    cleared.flush({ freed_bytes: 0, has_room_for_previews: true });
+    await vi.waitFor(() => http.expectOne('/api/v1/storage').flush(after));
+    await vi.waitFor(() => expect(text()).toContain('2 backups on this server'));
+
+    expect(document.body.textContent).toContain('./scripts/restore 2026-01-15-0300');
+    expect(document.querySelector<HTMLInputElement>('input[type=radio]:checked')).toBeTruthy();
   });
 
   it('clears the previews only after the question', async () => {

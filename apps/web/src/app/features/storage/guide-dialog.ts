@@ -102,7 +102,10 @@ export class GuideDialog {
 
   private readonly list = viewChild.required<ElementRef<HTMLElement>>('list');
 
-  /** The server says which one to choose; one from before a restore is never it. */
+  /**
+   * The server says which one to choose first. After that it is the owner's choice: this window
+   * keeps the list it was opened with, also when a backup is made meanwhile.
+   */
   protected readonly chosenName = signal(
     this.data.choices.find((choice) => choice.is_suggested)?.name ?? null,
   );
