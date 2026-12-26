@@ -56,21 +56,27 @@ def add(
     if record.status in receiving.BEING_READ or is_awaited:
         raise ConflictError("This file is still being read.", code="being_read")
 
+    belongs = subject.draft.belongs_to
+    known_model_id = belongs.model_id if belongs else None
+    file_ids = [record.id, *(one.id for one in subject.partners)]
+    joins_model_id = (
+        known_model_id if belongs is not None and belongs.kind is not Belongs.NEW_MODEL else None
+    )
+    rows_before = None
+
+    if joins_model_id is not None:
+        # Nothing else may change the model until the rows are read again below: the undo would
+        # take that for something that this file did.
+        locked = added_rows.lock(session, joins_model_id, file_ids)
+        rows_before = added_rows.read(session, joins_model_id, locked)
+
     # Worked out again: a file that was added since can look like this one.
     place = review_page.question_about_place(session, subject)
 
     if place is not None:
         check_outcome(review_page.review_with_question(session, subject, place), outcome_key)
 
-    belongs = subject.draft.belongs_to
-    known_model_id = belongs.model_id if belongs else None
     before = settling.model_before(session, known_model_id)
-    file_ids = [record.id, *(one.id for one in subject.partners)]
-    rows_before = (
-        added_rows.read(session, known_model_id, file_ids)
-        if belongs is not None and belongs.kind is not Belongs.NEW_MODEL and known_model_id
-        else None
-    )
     filed = review.file_subject(session, actor, subject, drafts.basis_in(record.draft))
     check_outcome(filed.review, outcome_key)
     model_id = filed.applied.model_id
@@ -90,7 +96,7 @@ def add(
         library_state = library.state_of_new_model(session, model_id)
         record.added_state = f"{library_state}.{removal.plates_state(session, model_id)}"
     else:
-        rows_after = added_rows.read(session, model_id, file_ids)
+        rows_after = added_rows.read(session, model_id, locked)
         record.added_state = rows_after.state
         record.added_before = {
             **added_rows.difference(rows_before, rows_after),
@@ -150,12 +156,15 @@ def take_back(session: Session, actor: Actor, import_id: UUID) -> None:
     ):
         raise ConflictError("This can't be undone any more.", code="cannot_be_undone")
 
-    library.lock_models_of_prints(session, model_ids=[record.model_id])
+    before = record.added_before
+    file_ids = [UUID(one) for one in before["files"]] if before else []
+    # Held from before the check until the end, so nothing that is saved in between gets lost.
+    locked = added_rows.lock(session, record.model_id, file_ids)
 
-    if record.added_before is None:
+    if before is None:
         _remove_new_model(session, actor, record.model_id, record.added_state)
     else:
-        _put_model_back(session, actor, record, record.model_id, record.added_before)
+        _put_model_back(session, actor, record, record.model_id, before, file_ids, locked)
 
 
 def _remove_new_model(session: Session, actor: Actor, model_id: UUID, added_state: str) -> None:
@@ -172,20 +181,25 @@ def _remove_new_model(session: Session, actor: Actor, model_id: UUID, added_stat
 
 
 def _put_model_back(
-    session: Session, actor: Actor, record: ImportRecord, model_id: UUID, before: dict[str, Any]
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    model_id: UUID,
+    before: dict[str, Any],
+    file_ids: Sequence[UUID],
+    locked: added_rows.Locked,
 ) -> None:
-    file_ids = [UUID(one) for one in before["files"]]
     new_items = added_rows.new_items(before)
 
     if new_items:
         _require_unused(session, new_items)
 
-    if added_rows.read(session, model_id, file_ids).state != record.added_state:
+    if added_rows.read(session, model_id, locked).state != record.added_state:
         raise _changed()
 
     words = history_text.file_taken_back(history.model_item(session, model_id), record.file_name)
     _let_wait_again(session, removal.release_imports(session, model_id, only=file_ids))
-    added_rows.put_back(session, model_id, file_ids, before)
+    added_rows.put_back(session, model_id, locked, before)
     history.log(
         session,
         actor,

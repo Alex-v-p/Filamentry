@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
-from filamentry.imports import figure_history, undo_values
+from filamentry.imports import figure_history, figure_store, undo_values
 from filamentry.imports.models import (
     Estimate,
     ImportRecord,
@@ -47,11 +47,53 @@ class RowsThen:
         return ".".join(states)
 
 
-def read(session: Session, model_id: UUID, added: Collection[UUID]) -> RowsThen:
-    """``added``: the imports that are being added, which look after themselves."""
+@dataclass(frozen=True)
+class Locked:
+    """What stays as it is until this transaction ends, besides the model and its own plates.
+
+    Rows of another plate or import that comes to the model meanwhile are not read. So they never
+    count as something that the added file brought, and the next lock finds more than this one:
+    then the undo is refused.
+    """
+
+    other_plate_ids: frozenset[UUID]
+    import_ids: frozenset[UUID]
+
+
+def lock(session: Session, model_id: UUID, added: Collection[UUID] = ()) -> Locked:
+    """Before anything is read that an undo relies on. The order is the one of all of this module:
+    imports, model, plates.
+
+    ``added``: the imports that are being added, which look after themselves.
+    """
+    session.flush()
+    import_ids = session.scalars(
+        select(ImportRecord.id)
+        .where(
+            or_(ImportRecord.model_id == model_id, ImportRecord.target_model_id == model_id),
+            ImportRecord.id.not_in(added),
+        )
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+    library.lock_models_of_prints(session, model_ids=[model_id])
+
+    own = session.scalars(select(Plate.id).where(Plate.model_id == model_id)).all()
+    # A plate of another model can hold a part of this one, and then follows its revision in use.
+    holding = session.scalars(
+        select(PlateContentRow.plate_id).where(
+            PlateContentRow.revision_id.in_(_revisions_of(session, model_id))
+        )
+    ).all()
+    figure_store.lock_plates(session, {*own, *holding})
+
+    return Locked(frozenset(holding) - frozenset(own), frozenset(import_ids))
+
+
+def read(session: Session, model_id: UUID, locked: Locked) -> RowsThen:
     return RowsThen(
         of_library=library.rows_of_model(session, model_id),
-        of_imports=library.read_rows(session, _tables_of(session, model_id, added)),
+        of_imports=library.read_rows(session, _tables_of(session, model_id, locked)),
     )
 
 
@@ -103,11 +145,9 @@ def _values_of_plate(plate_id: UUID) -> list[str]:
     ]
 
 
-def put_back(
-    session: Session, model_id: UUID, added: Collection[UUID], before: dict[str, Any]
-) -> None:
-    """The caller holds the locks, checked the state, and let go of the imports themselves."""
-    tables = _tables_of(session, model_id, added)
+def put_back(session: Session, model_id: UUID, locked: Locked, before: dict[str, Any]) -> None:
+    """The caller checked the state after ``lock``, and let go of the imports themselves."""
+    tables = _tables_of(session, model_id, locked)
     changes = _keep_events(session, before["imports"])
     library.put_rows_back(session, tables, changes)
     _count_on(session, changes)
@@ -151,14 +191,17 @@ def _count_on(session: Session, changes: list[library.RowBefore]) -> None:
     session.expire_all()
 
 
-def _tables_of(
-    session: Session, model_id: UUID, added: Collection[UUID]
-) -> list[library.RowsWanted]:
-    context = library.model_context(session, model_id)
-    revisions = [one.ref.revision_id for part in context.parts for one in part.revisions]
-    # A plate of another model can hold a part of this one, and then follows its revision in use.
-    holding = select(PlateContentRow.plate_id).where(PlateContentRow.revision_id.in_(revisions))
-    plates = select(Plate.id).where(or_(Plate.model_id == model_id, Plate.id.in_(holding)))
+def _revisions_of(session: Session, model_id: UUID) -> list[UUID]:
+    parts = library.model_context(session, model_id).parts
+
+    return [one.ref.revision_id for part in parts for one in part.revisions]
+
+
+def _tables_of(session: Session, model_id: UUID, locked: Locked) -> list[library.RowsWanted]:
+    revisions = _revisions_of(session, model_id)
+    plates = select(Plate.id).where(
+        or_(Plate.model_id == model_id, Plate.id.in_(locked.other_plate_ids))
+    )
     projects = select(SlicerProject.id).where(SlicerProject.model_id == model_id)
     wanted = library.RowsWanted
 
@@ -176,8 +219,7 @@ def _tables_of(
         # The answer about one file can settle the question of another.
         wanted(
             ImportRecord,
-            or_(ImportRecord.model_id == model_id, ImportRecord.target_model_id == model_id)
-            & ImportRecord.id.not_in(added),
+            ImportRecord.id.in_(locked.import_ids),
             not_compared=_OWN_BUSINESS,
         ),
     ]
