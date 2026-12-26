@@ -42,7 +42,7 @@ export class ModelActions {
         notDone: 'The star wasn’t saved.',
         about,
         done: favourite ? 'Added to favourites' : 'Removed from favourites',
-        show: () => this.showFavourite(favourite),
+        show: () => this.store.changeModel({ is_favourite: favourite }),
         send: (idempotencyKey) =>
           this.api.put('/api/v1/library/models/{model_id}/favourite', {
             path: { model_id: model.id },
@@ -52,13 +52,6 @@ export class ModelActions {
       },
       this.reload,
     );
-  }
-
-  private showFavourite(favourite: boolean): void {
-    this.store.page.change((page) => ({
-      ...page,
-      model: { ...page.model, is_favourite: favourite },
-    }));
   }
 
   archive(model: ModelHead, archived: boolean, about: HTMLElement): void {
@@ -76,12 +69,16 @@ export class ModelActions {
       doing,
       notDone: archived ? `${model.name} isn’t archived.` : `${model.name} isn’t put back.`,
       about,
-      send: (idempotencyKey) =>
-        this.api.post('/api/v1/catalogue/archive', {
+      send: (idempotencyKey) => {
+        this.store.changeModel({ is_archived: archived });
+
+        return this.api.post('/api/v1/catalogue/archive', {
           body: { model_ids: [model.id], archived },
           idempotencyKey,
-        }),
+        });
+      },
       readStored: (result) => of(result),
+      refused: this.reload,
       done: (result) => {
         const refusal = readItemAnswers(result)?.failed[0];
 

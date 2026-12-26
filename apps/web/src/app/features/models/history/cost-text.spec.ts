@@ -12,6 +12,11 @@ describe('the cost of a print', () => {
     expect(cost('0.001')).toBe('Less than € 0.01');
   });
 
+  it('never says nothing for a part of a cent, also when another part is missing', () => {
+    expect(cost('0.003', true)).toBe('Unknown');
+    expect(cost('0')).toBe('No cost');
+  });
+
   it('says about, or at least when a part is missing', () => {
     expect(cost('0.279')).toBe('About € 0.28');
     expect(cost('0.20', true)).toBe('At least € 0.20');

@@ -4,6 +4,7 @@ import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } f
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { GoneItems } from '../../../shared/ui/toast';
+import type { ModelHead } from './model-types';
 
 const REFRESH_MS = 60_000;
 
@@ -69,6 +70,11 @@ export class ModelStore {
         untracked(() => this.gone.noteDeleted({ noun: 'model', id }, problem));
       }
     });
+  }
+
+  /** Shows a change of the model at once, before the server answers. A refusal reads it again. */
+  changeModel(change: Partial<ModelHead>): void {
+    this.page.change((page) => ({ ...page, model: { ...page.model, ...change } }));
   }
 
   reload(): void {

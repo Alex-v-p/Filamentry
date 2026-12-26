@@ -7,12 +7,18 @@ import {
   historyRows,
   resultWords,
   revisionChoices,
+  revisionText,
   totals,
   totalsText,
 } from './history-values';
 
+let lastPrint = 0;
+
 function print(change: Partial<HistoryPrint>): HistoryPrint {
+  lastPrint += 1;
+
   return {
+    attempt_id: `p${lastPrint}`,
     outcome: 'success',
     finished_at: '2026-01-10T12:00:00Z',
     copies_good: null,
@@ -28,13 +34,18 @@ const DETAIL = {
     {
       revisions: [
         {
+          id: 'rb',
           label: 'b',
           prints: [
             print({ finished_at: '2026-01-12T12:00:00Z' }),
             print({ finished_at: null, outcome: 'cancelled' }),
           ],
         },
-        { label: 'a', prints: [print({ outcome: 'failed' }), print({ outcome: 'unknown' })] },
+        {
+          id: 'ra',
+          label: 'a',
+          prints: [print({ outcome: 'failed' }), print({ outcome: 'unknown' })],
+        },
       ],
     },
   ],
@@ -74,6 +85,45 @@ describe('the print history of a model', () => {
 
     expect(choices.map((one) => one.value)).toEqual(['f', 'e', 'd', 'c', 'older']);
     expect(revisionChoices(['e', 'd', 'c', 'b', 'a'], [])).toHaveLength(5);
+  });
+
+  describe('one plate with two parts of the model', () => {
+    const both = (first: Partial<HistoryPrint>, second: Partial<HistoryPrint>) =>
+      historyRows({
+        parts: [
+          {
+            revisions: [{ id: 'ra', label: 'a', prints: [print({ attempt_id: 'one', ...first })] }],
+          },
+          {
+            revisions: [
+              { id: 'rb', label: 'b', prints: [print({ attempt_id: 'one', ...second })] },
+            ],
+          },
+        ],
+        prints_with_unknown_contents: [],
+      } as unknown as ModelDetail);
+
+    it('is one print of both revisions', () => {
+      const found = both({ grams: '4.500' }, { grams: '8.200' });
+
+      expect(totals(found)).toEqual({ confirmed: 1, good: 1, failed: 0, cancelled: 0 });
+      expect(revisionText(found[0])).toBe('Revisions a and b');
+      expect(found[0].print.grams).toBe('12.700');
+      expect(filterRows(found, { ...NO_FILTERS, revision: 'b' }, ['b', 'a'])).toHaveLength(1);
+    });
+
+    it('has unknown grams as soon as those of one part are unknown', () => {
+      expect(both({ grams: '4.500' }, { grams: null })[0].print.grams).toBeNull();
+    });
+
+    it('is partly good when one of the two failed', () => {
+      const [row] = both(
+        { outcome: 'failed', copies_good: 1, copies_failed: 0 },
+        { outcome: 'failed', copies_good: 0, copies_failed: 1 },
+      );
+
+      expect(resultWords(row.print)).toBe('Partly good, 1 of 2');
+    });
   });
 
   it('counts a partly good print as good', () => {

@@ -21,3 +21,21 @@ export function tagGroups(tags: readonly TagView[]): TagGroups {
 export function isAddedByAi(tag: TagView): boolean {
   return tag.applied_by === 'automatic';
 }
+
+function isSameTag(first: string, second: string): boolean {
+  return first.trim().toLocaleLowerCase() === second.trim().toLocaleLowerCase();
+}
+
+/** As the owner's own tag. One that is there, also as a suggestion, keeps its place and spelling. */
+export function withTag(tags: readonly TagView[], word: string): TagView[] {
+  const own = { state: 'manual', proposal_id: null, origin: null, applied_by: null } as const;
+  const isThere = tags.some((one) => isSameTag(one.tag, word));
+
+  return isThere
+    ? tags.map((one) => (isSameTag(one.tag, word) ? { ...one, ...own } : one))
+    : [...tags, { tag: word.trim(), ...own }];
+}
+
+export function withoutTag(tags: readonly TagView[], word: string): TagView[] {
+  return tags.filter((one) => !isSameTag(one.tag, word));
+}

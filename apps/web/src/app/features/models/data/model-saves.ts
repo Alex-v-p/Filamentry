@@ -70,6 +70,12 @@ export class ModelSaves {
     });
   }
 
+  /** After "Use the other" in a form: the values of the other device stay. */
+  keptOther(reload: () => void): void {
+    reload();
+    this.toasts.success('Kept the value from the other device');
+  }
+
   private undoOf(result: Done | null, reload: () => void): SaveAction<unknown> | undefined {
     const eventId = result?.event_id;
 

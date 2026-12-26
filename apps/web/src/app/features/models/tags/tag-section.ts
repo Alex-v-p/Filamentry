@@ -12,7 +12,15 @@ import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
 import type { TagView } from '../data/model-types';
-import { FIRST_SHOWN, MORE_PER_STEP, isAddedByAi, tagGroups } from './tag-rules';
+import { openTagDialog } from './tag-dialog';
+import {
+  FIRST_SHOWN,
+  MORE_PER_STEP,
+  isAddedByAi,
+  tagGroups,
+  withTag,
+  withoutTag,
+} from './tag-rules';
 
 @Component({
   selector: 'app-tag-section',
@@ -61,6 +69,10 @@ export class TagSection {
 
   private readonly reload = () => this.store.reload();
 
+  private showTags(change: (tags: readonly TagView[]) => TagView[]): void {
+    this.store.changeModel({ tags: change(this.store.data()?.model.tags ?? []) });
+  }
+
   protected showMore(): void {
     this.shownCount.update((count) => count + MORE_PER_STEP);
   }
@@ -75,6 +87,7 @@ export class TagSection {
         {
           doing: `adding the tag ${word}`,
           notDone: `The tag “${word}” isn’t added.`,
+          show: () => this.showTags((tags) => withTag(tags, word)),
           done: `Added “${word}”`,
           send: (idempotencyKey) =>
             this.api.post('/api/v1/library/models/{model_id}/tags', {
@@ -94,6 +107,7 @@ export class TagSection {
         doing: `removing the tag ${tag.tag}`,
         notDone: 'Couldn’t remove the tag.',
         about: origin as HTMLElement,
+        show: () => this.showTags((tags) => withoutTag(tags, tag.tag)),
         done: `Removed “${tag.tag}”`,
         send: (idempotencyKey) =>
           this.api.post('/api/v1/library/models/{model_id}/tags/remove', {
@@ -112,6 +126,7 @@ export class TagSection {
         doing: `keeping the tag ${tag.tag}`,
         notDone: 'Couldn’t keep the tag.',
         about: origin as HTMLElement,
+        show: () => this.showTags((tags) => withTag(tags, tag.tag)),
         done: `“${tag.tag}” is yours now`,
         send: (idempotencyKey) =>
           this.api.post('/api/v1/library/models/{model_id}/tags/keep', {
@@ -130,6 +145,8 @@ export class TagSection {
         doing: `the suggestion ${tag.tag}`,
         notDone: accept ? 'Couldn’t add the tag.' : 'Couldn’t reject the tag.',
         about: origin as HTMLElement,
+        show: () =>
+          this.showTags((tags) => (accept ? withTag(tags, tag.tag) : withoutTag(tags, tag.tag))),
         done: accept ? `Added “${tag.tag}”` : `Won’t suggest “${tag.tag}” here again`,
         send: (idempotencyKey) =>
           this.api.post('/api/v1/library/tag-proposals/{proposal_id}/decision', {
@@ -147,6 +164,7 @@ export class TagSection {
       {
         doing: 'the tag suggestions',
         notDone: 'Couldn’t change the suggestions.',
+        show: () => this.store.changeModel({ own_tags_only: !isAllowed }),
         done: isAllowed ? 'Suggestions allowed' : 'Keeping your own tags',
         send: (idempotencyKey) =>
           this.api.put('/api/v1/library/models/{model_id}/own-tags', {
@@ -183,6 +201,11 @@ export class TagSection {
         text: 'Show models with this tag',
         unavailable: offline,
         run: () => this.showModelsWith(tag),
+      },
+      {
+        text: 'Change this tag here',
+        unavailable: offline,
+        run: () => openTagDialog(this.surfaces, { store: this.store, tag: tag.tag }, origin),
       },
       {
         text: 'Remove from this model',

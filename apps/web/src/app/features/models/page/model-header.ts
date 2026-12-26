@@ -11,16 +11,19 @@ import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ADD_REVISION_IS_BUILT } from '../adding/open-add-revision';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
+import type { ReasonCode } from '../data/model-types';
 import { ARCHIVE_REASONS, PRINT_REASONS, printButtonText } from '../data/model-words';
+import { FoldedText } from '../details/folded-text';
 import { ADD_FILES_IS_BUILT } from '../files/open-add-files';
 import { PRINT_AGAIN_IS_BUILT } from '../print-again/open-print-again';
+import { askQuestion } from '../states/question-dialog';
 import { ModelActions } from './model-actions';
 
 const NO_CONNECTION = 'No connection.';
 
 @Component({
   selector: 'app-model-header',
-  imports: [Button, DemoMark, Icon],
+  imports: [Button, DemoMark, FoldedText, Icon],
   templateUrl: './model-header.html',
 })
 export class ModelHeader {
@@ -69,6 +72,19 @@ export class ModelHeader {
       origin: origin as HTMLElement,
       entries: this.moreEntries(origin as HTMLElement),
     });
+  }
+
+  private explainArchive(reason: ReasonCode, origin: HTMLElement): void {
+    void askQuestion(
+      this.surfaces,
+      {
+        title: 'Archive isn’t possible now',
+        text: ARCHIVE_REASONS[reason] ?? 'Something still needs this model.',
+        keep: 'Close',
+        confirm: null,
+      },
+      origin,
+    );
   }
 
   private moreEntries(origin: HTMLElement): MenuEntry[] {
@@ -123,8 +139,10 @@ export class ModelHeader {
 
       entries.push('separator', {
         text: 'Archive',
-        unavailable: offline ?? (reason ? ARCHIVE_REASONS[reason] : undefined),
-        run: () => this.actions.archive(model, true, origin),
+        unavailable: offline,
+        // Not greyed for a reason, unlike other items: a window says why (D2, "Archive").
+        run: () =>
+          reason ? this.explainArchive(reason, origin) : this.actions.archive(model, true, origin),
       });
     }
 

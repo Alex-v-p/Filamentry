@@ -20,7 +20,30 @@ export interface EditValues {
   licence: string;
 
   notes: string;
+
+  /**
+   * Not on screen: the fingerprint of the values the form started from. The server refuses a save
+   * from older ones. It stands here so that it is kept, restored and combined with those values.
+   */
+  basis: string;
+
+  /** Not on screen: the link field is left out, so that saving changes none of them. */
+  severalLinks: boolean;
 }
+
+export const EMPTY_EDIT: EditValues = {
+  name: '',
+  description: '',
+  otherNames: [],
+  collections: [],
+  tags: [],
+  creator: '',
+  link: '',
+  licence: '',
+  notes: '',
+  basis: '',
+  severalLinks: false,
+};
 
 /** Two names are the same when they only differ in capitals or spaces around them. */
 export function addName(names: readonly string[], typed: string): readonly string[] {
@@ -36,7 +59,7 @@ export function sameNames(first: readonly string[], second: readonly string[]): 
   return sorted(first) === sorted(second);
 }
 
-export function hasSeveralLinks(model: ModelHead): boolean {
+function hasSeveralLinks(model: ModelHead): boolean {
   return model.links.length > 1;
 }
 
@@ -53,19 +76,16 @@ export function editValues(model: ModelHead): EditValues {
     link: hasSeveralLinks(model) ? '' : (model.links[0]?.url ?? ''),
     licence: model.licence ?? '',
     notes: model.notes ?? '',
+    basis: model.basis,
+    severalLinks: hasSeveralLinks(model),
   };
 }
 
-/** With several links the field is left out, so that saving changes none of them. */
-export function editBody(
-  values: EditValues,
-  basis: string,
-  severalLinks: boolean,
-): components['schemas']['DetailsForm'] {
+export function editBody(values: EditValues): components['schemas']['DetailsForm'] {
   const text = (value: string) => value.trim() || null;
 
   return {
-    basis,
+    basis: values.basis,
     name: values.name.trim(),
     description: text(values.description),
     creator: text(values.creator),
@@ -74,6 +94,6 @@ export function editBody(
     other_names: [...values.otherNames],
     collections: [...values.collections],
     tags: [...values.tags],
-    ...(severalLinks ? {} : { link: values.link.trim() || null }),
+    ...(values.severalLinks ? {} : { link: values.link.trim() || null }),
   };
 }

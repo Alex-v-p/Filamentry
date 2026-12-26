@@ -12,7 +12,7 @@
         type="button"
         class="chip"
         [attr.aria-pressed]="filters().result === result"
-        (click)="filter('result', result)"
+        (click)="showResult(result)"
       >
         {{ resultNames[result] }}
       </button>
@@ -20,32 +20,24 @@
   </div>
 
   <div class="mb-4 flex flex-wrap gap-3">
-    <app-select-field
-      class="w-[200px]"
-      label="Revision"
-      failedText="The revisions didn’t load"
-      [options]="revisionOptions()"
-      [value]="filters().revision ?? ''"
-      (valueChange)="filter('rev', $event)"
-    />
-
-    <app-select-field
-      class="w-[200px]"
-      label="Filament"
-      failedText="The filaments didn’t load"
-      [options]="filamentOptions()"
-      [value]="filters().filament ?? ''"
-      (valueChange)="filter('filament', $event)"
-    />
-
-    <app-select-field
-      class="w-[200px]"
-      label="Year"
-      failedText="The years didn’t load"
-      [options]="yearOptions()"
-      [value]="filters().year ?? ''"
-      (valueChange)="filter('year', $event)"
-    />
+    @if (viewport.isPhone()) {
+      <button
+        type="button"
+        class="chip"
+        aria-haspopup="dialog"
+        [attr.aria-pressed]="filterCount() > 0"
+        (click)="openFilters($event.currentTarget)"
+      >
+        {{ filterCount() > 0 ? 'Filters ' + filterCount() : 'Filters' }}
+      </button>
+    } @else {
+      <app-history-selects
+        class="[&>*]:w-[200px]"
+        [options]="options()"
+        [selected]="filters()"
+        (selectedChange)="select($event)"
+      />
+    }
   </div>
 
   <p class="s m" role="status">{{ summary() }}</p>

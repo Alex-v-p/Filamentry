@@ -3,12 +3,18 @@ import { Component, computed, inject, linkedSignal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { SelectField } from '../../../shared/ui/forms';
+import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
-import { PickOption } from '../../../shared/ui/surface';
+import { PickOption, Surfaces } from '../../../shared/ui/surface';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
 import { HistoryList } from './history-list';
+import {
+  FilterOptions,
+  HistorySelects,
+  SelectedFilters,
+  askHistoryFilters,
+} from './history-selects';
 import {
   FIRST_ON_HISTORY_PAGE,
   HistoryFilters,
@@ -34,13 +40,17 @@ const RESULT_NAMES: Record<ResultFilter, string> = {
 
 @Component({
   selector: 'app-history-page',
-  imports: [Button, HistoryList, RouterLink, SelectField],
+  imports: [Button, HistoryList, HistorySelects, RouterLink],
   templateUrl: './history-page.html',
 })
 export class HistoryPage {
   protected readonly store = inject(ModelStore);
 
+  protected readonly viewport = inject(Viewport);
+
   private readonly router = inject(Router);
+
+  private readonly surfaces = inject(Surfaces);
 
   // The filters stand in the address of the "prints" route below this frame.
   private readonly query = toSignal(inject(ActivatedRoute).queryParamMap, { requireSync: true });
@@ -96,25 +106,50 @@ export class HistoryPage {
     return RESULTS.filter((result) => result !== 'cancelled' || hasCancelled);
   });
 
-  protected readonly revisionOptions = computed(() =>
-    withAll('All revisions', revisionChoices(this.labels(), this.rows())),
-  );
+  protected readonly options = computed<FilterOptions>(() => ({
+    revision: withAll('All revisions', revisionChoices(this.labels(), this.rows())),
+    filament: withAll('All filament', distinct(this.rows().map((row) => filamentOf(row.print)))),
+    year: withAll('All years', distinct(this.rows().map((row) => yearOf(row.print))).reverse()),
+  }));
 
-  protected readonly filamentOptions = computed(() =>
-    withAll('All filament', distinct(this.rows().map((row) => filamentOf(row.print)))),
-  );
+  /** On a phone these three are behind one button. */
+  protected readonly filterCount = computed(() => {
+    const { revision, filament, year } = this.filters();
 
-  protected readonly yearOptions = computed(() =>
-    withAll('All years', distinct(this.rows().map((row) => yearOf(row.print))).reverse()),
-  );
+    return [revision, filament, year].filter((value) => value !== null).length;
+  });
 
   protected showMore(): void {
     this.shownCount.update((count) => count + MORE_PER_STEP);
   }
 
-  protected filter(name: 'result' | 'rev' | 'filament' | 'year', value: string | null): void {
-    const queryParams = { [name]: value === 'all' || value === '' ? null : value };
+  protected showResult(result: ResultFilter): void {
+    this.navigate({ result: result === 'all' ? null : result });
+  }
 
+  protected select({ revision, filament, year }: SelectedFilters): void {
+    this.navigate({ rev: revision, filament, year });
+  }
+
+  protected async openFilters(origin: EventTarget | null): Promise<void> {
+    const filters = this.filters();
+    const chosen = await askHistoryFilters(
+      this.surfaces,
+      {
+        options: this.options(),
+        selected: filters,
+        countWith: (selected) =>
+          filterRows(this.rows(), { ...filters, ...selected }, this.labels()).length,
+      },
+      origin as HTMLElement,
+    );
+
+    if (chosen) {
+      this.select(chosen);
+    }
+  }
+
+  private navigate(queryParams: Record<string, string | null>): void {
     void this.router.navigate([], { queryParams, queryParamsHandling: 'merge', replaceUrl: true });
   }
 }

@@ -1,5 +1,5 @@
 <app-surface-frame [unsaved]="unsaved()">
-  @if (revision(); as revision) {
+  @if (shownRevision(); as revision) {
     <form class="col g16" #editor="appEditForm" [appEditForm]="form">
       <app-mistake-summary />
 
@@ -65,24 +65,29 @@
       @if (form.question()) {
         <app-conflict-values [form]="form" />
       } @else {
+        <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
         <app-save-problem [form]="form" what="The result" />
       }
     </form>
+  } @else if (printsProblem()) {
+    <p class="m" role="alert">The prints of this model didn’t load.</p>
+
+    <button appButton small (click)="loadPrints()">Try again</button>
   } @else {
     <p class="s m" role="status">Loading</p>
   }
 
-  @if (revision() && form.question()) {
+  @if (shownRevision() && form.question()) {
     <app-conflict-choice surfaceMain [form]="form" what="The result" />
   }
 
-  @if (revision() && !form.question()) {
+  @if (shownRevision() && !form.question()) {
     <button surfaceOther appButton (click)="surface.requestClose()">
       {{ form.noAnswer() ? 'Close' : 'Cancel' }}
     </button>
   }
 
-  @if (revision() && !form.question()) {
+  @if (shownRevision() && !form.question()) {
     <button
       surfaceMain
       appButton
@@ -97,7 +102,7 @@
     </button>
   }
 
-  @if (form.values().verdict === null) {
+  @if (shownRevision() && form.values().verdict === null) {
     <p id="fit-reason" class="s m">Choose a result.</p>
   }
 </app-surface-frame>

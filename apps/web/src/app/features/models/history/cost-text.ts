@@ -9,9 +9,18 @@ export function costText(
     return 'Unknown';
   }
 
-  if (record.cost_is_minimum) {
-    return `At least ${amount}`;
+  if (amount === '€ 0.00') {
+    return nearlyNothing(Number(record.cost), record.cost_is_minimum);
   }
 
-  return amount === '€ 0.00' ? 'Less than € 0.01' : `About ${amount}`;
+  return record.cost_is_minimum ? `At least ${amount}` : `About ${amount}`;
+}
+
+function nearlyNothing(euros: number, isMinimum: boolean): string {
+  // The known part says nothing about the whole.
+  if (isMinimum) {
+    return 'Unknown';
+  }
+
+  return euros === 0 ? 'No cost' : 'Less than € 0.01';
 }

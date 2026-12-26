@@ -2,16 +2,25 @@
  * The print history of a model (D2, "Print history and cost"), from the confirmed prints that the
  * library keeps per revision.
  */
+import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { localDay } from '../../../core/format/instant';
 import type { HistoryPrint, ModelDetail } from '../data/model-types';
+import { printsText } from '../data/model-words';
 
 export type ResultFilter = 'all' | 'good' | 'failed' | 'cancelled';
 
+/** One print. The library has a record per revision that was on the plate; here they are one. */
 export interface HistoryRow {
   print: HistoryPrint;
 
-  /** `null`: the revision that was printed isn't known. */
-  revisionLabel: string | null;
+  /** Of this model. Empty: the revision that was printed isn't known. */
+  revisions: readonly PrintedRevision[];
+}
+
+export interface PrintedRevision {
+  id: string;
+
+  label: string;
 }
 
 export interface HistoryFilters {
@@ -44,17 +53,78 @@ export const MORE_PER_STEP = 24;
 const REVISIONS_LISTED = 4;
 
 export function historyRows(detail: ModelDetail): HistoryRow[] {
-  const rows: HistoryRow[] = detail.parts.flatMap((part) =>
-    part.revisions.flatMap((revision) =>
-      revision.prints.map((print) => ({ print, revisionLabel: revision.label })),
+  const known: HistoryRow[] = detail.parts.flatMap((part) =>
+    part.revisions.flatMap(({ id, label, prints }) =>
+      prints.map((print) => ({ print, revisions: [{ id, label }] })),
     ),
   );
+  const unknown = detail.prints_with_unknown_contents.map((print) => ({ print, revisions: [] }));
 
-  rows.push(
-    ...detail.prints_with_unknown_contents.map((print) => ({ print, revisionLabel: null })),
-  );
+  return onePerPrint(known, unknown).sort(latestFirst);
+}
 
-  return rows.sort(latestFirst);
+/** A print that isn't fully known can stand under a revision and under the unknown ones. */
+function onePerPrint(known: readonly HistoryRow[], unknown: readonly HistoryRow[]): HistoryRow[] {
+  const rows: HistoryRow[] = [];
+  const rowOfPrint = new Map<string, number>();
+
+  for (const row of [...known, ...unknown]) {
+    const printId = row.print.attempt_id;
+    const at = printId === null ? undefined : rowOfPrint.get(printId);
+
+    if (at !== undefined) {
+      rows[at] = together(rows[at], row);
+      continue;
+    }
+
+    if (printId !== null) {
+      rowOfPrint.set(printId, rows.length);
+    }
+
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+function together(first: HistoryRow, second: HistoryRow): HistoryRow {
+  return {
+    revisions: [...first.revisions, ...second.revisions],
+    print: {
+      ...first.print,
+      copies: sumOfKnown(first.print.copies, second.print.copies),
+      copies_good: sumOfKnown(first.print.copies_good, second.print.copies_good),
+      copies_failed: sumOfKnown(first.print.copies_failed, second.print.copies_failed),
+      grams: gramsTogether(first.print.grams, second.print.grams),
+    },
+  };
+}
+
+/** One part unknown makes the whole unknown. */
+function sumOfKnown(first: number | null, second: number | null): number | null {
+  return first === null || second === null ? null : first + second;
+}
+
+function gramsTogether(first: string | null, second: string | null): string | null {
+  const [one, other] = [toThousandths(first), toThousandths(second)];
+
+  return one === null || other === null ? null : fromThousandths(one + other, 3);
+}
+
+/** "Revision b", "Revisions a and b" */
+export function revisionText({ revisions }: HistoryRow): string {
+  const labels = revisionLabels(revisions);
+
+  if (labels.length === 0) {
+    return 'Revision unknown';
+  }
+
+  return `${labels.length === 1 ? 'Revision' : 'Revisions'} ${labels.join(' and ')}`;
+}
+
+/** Two parts can both have a revision a. */
+export function revisionLabels(revisions: readonly PrintedRevision[]): string[] {
+  return [...new Set(revisions.map((one) => one.label))].sort();
 }
 
 /** An unconfirmed print stands on top; then the latest end; unknown dates last. */
@@ -123,7 +193,7 @@ export function totalsText({ confirmed, good, failed, cancelled }: HistoryTotals
     parts.push(`${cancelled} cancelled`);
   }
 
-  return `${confirmed} ${confirmed === 1 ? 'print' : 'prints'}: ${parts.join(', ')}`;
+  return `${printsText(confirmed)}: ${parts.join(', ')}`;
 }
 
 /** The four newest revisions one by one, the others together (all of them up to five). */
@@ -139,7 +209,7 @@ export function revisionChoices(
     choices.push({ value: 'older', text: 'Older revisions' });
   }
 
-  if (rows.some((row) => row.revisionLabel === null)) {
+  if (rows.some((row) => row.revisions.length === 0)) {
     choices.push({ value: 'unknown', text: 'Unknown' });
   }
 
@@ -152,16 +222,18 @@ export function filterRows(
   labelsNewestFirst: readonly string[],
 ): HistoryRow[] {
   const newest = labelsNewestFirst.slice(0, REVISIONS_LISTED);
-  const matchesRevision = (label: string | null): boolean => {
+  const matchesRevision = (row: HistoryRow): boolean => {
+    const labels = revisionLabels(row.revisions);
+
     switch (filters.revision) {
       case null:
         return true;
       case 'unknown':
-        return label === null;
+        return labels.length === 0;
       case 'older':
-        return label !== null && !newest.includes(label);
+        return labels.some((label) => !newest.includes(label));
       default:
-        return label === filters.revision;
+        return labels.includes(filters.revision);
     }
   };
 
@@ -169,7 +241,7 @@ export function filterRows(
     (row) =>
       // An unconfirmed print is in none of the other filters.
       (filters.result === 'all' || resultOf(row.print) === filters.result) &&
-      matchesRevision(row.revisionLabel) &&
+      matchesRevision(row) &&
       (filters.filament === null || filamentOf(row.print) === filters.filament) &&
       (filters.year === null || yearOf(row.print) === filters.year),
   );

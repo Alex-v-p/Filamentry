@@ -135,12 +135,24 @@ export class SourceLinks {
     }
   }
 
+  private showLinks(change: (links: readonly SourceView[]) => SourceView[]): void {
+    this.store.changeModel({ links: change(this.store.data()?.model.links ?? []) });
+  }
+
   private mark(link: SourceView, isWorking: boolean, about: HTMLElement): void {
     void this.saves.run(
       {
         doing: 'marking the link',
         notDone: 'Couldn’t mark the link.',
         about,
+        show: () =>
+          this.showLinks((links) =>
+            links.map((one) =>
+              one.id === link.id
+                ? { ...one, not_working_since: isWorking ? null : new Date().toISOString() }
+                : one,
+            ),
+          ),
         done: isWorking ? 'Marked as working' : 'Marked as no longer working',
         send: (idempotencyKey) =>
           this.api.put('/api/v1/library/sources/{source_id}/working', {
@@ -159,6 +171,7 @@ export class SourceLinks {
         doing: 'removing the link',
         notDone: 'Couldn’t remove the link.',
         about,
+        show: () => this.showLinks((links) => links.filter((one) => one.id !== link.id)),
         done: 'Link removed',
         send: (idempotencyKey) =>
           this.api.delete('/api/v1/library/sources/{source_id}', {

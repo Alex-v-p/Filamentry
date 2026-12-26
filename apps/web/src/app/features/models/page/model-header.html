@@ -1,66 +1,71 @@
 @if (store.data(); as data) {
-  <div class="col g12">
-    <div class="flex items-start gap-2">
-      <h1 class="t1 min-w-0 grow [overflow-wrap:anywhere]" data-page-title>
-        {{ data.model.name }}
-      </h1>
+  <!-- On a tablet the buttons stand beside the name, else below it. -->
+  <div class="flex flex-col gap-3 min-[640px]:max-lg:flex-row min-[640px]:max-lg:items-start">
+    <div class="col g12 min-w-0 grow">
+      <div class="flex items-start gap-2">
+        <h1 class="t1 min-w-0 grow [overflow-wrap:anywhere]" data-page-title>
+          {{ data.model.name }}
+        </h1>
 
-      <button
-        appButton
-        icon
-        [attr.aria-label]="data.model.is_favourite ? 'Remove from favourites' : 'Add to favourites'"
-        [attr.aria-pressed]="data.model.is_favourite"
-        [unavailable]="connection.isOffline()"
-        (click)="toggleFavourite($event.currentTarget)"
-      >
-        <app-icon name="star" [class.text-ink]="data.model.is_favourite" />
-      </button>
-    </div>
-
-    <app-demo-mark [demo]="data.model.is_demo" />
-
-    @if (data.model.description) {
-      <p class="line-clamp-4 [overflow-wrap:anywhere] whitespace-pre-line">
-        {{ data.model.description }}
-      </p>
-
-      @if (data.model.description_origin; as origin) {
-        <p class="s m">
-          {{ origin.is_out_of_date ? 'From AI, out of date' : 'From AI, accepted by you' }}
-        </p>
-      }
-    }
-
-    <div class="row g8 wrap">
-      @if (printText(); as text) {
         <button
           appButton
-          kind="primary"
-          [unavailable]="connection.isOffline() || printReason() !== null"
-          [reasonId]="printReason() ? 'print-reason' : null"
-          (click)="printAgain()"
+          icon
+          [attr.aria-label]="
+            data.model.is_favourite ? 'Remove from favourites' : 'Add to favourites'
+          "
+          [attr.aria-pressed]="data.model.is_favourite"
+          [unavailable]="connection.isOffline()"
+          (click)="toggleFavourite($event.currentTarget)"
         >
-          {{ text }}
+          <app-icon name="star" [class.text-ink]="data.model.is_favourite" />
         </button>
+      </div>
+
+      <app-demo-mark [demo]="data.model.is_demo" />
+
+      @if (data.model.description) {
+        <app-folded-text name="description" [text]="data.model.description" />
+
+        @if (data.model.description_origin; as origin) {
+          <p class="s m">
+            {{ origin.is_out_of_date ? 'From AI, out of date' : 'From AI, accepted by you' }}
+          </p>
+        }
       }
-
-      <button
-        appButton
-        class="max-sm:hidden"
-        [unavailable]="connection.isOffline()"
-        (click)="edit()"
-      >
-        Edit
-      </button>
-
-      <button appButton aria-haspopup="menu" (click)="openMore($event.currentTarget)">
-        <app-icon name="more" />
-        More
-      </button>
     </div>
 
-    @if (printText() && printReason(); as reason) {
-      <p id="print-reason" class="s m">{{ reason }}</p>
-    }
+    <div class="col g8 min-[640px]:max-lg:flex-none">
+      <div class="row g8 wrap">
+        @if (printText(); as text) {
+          <button
+            appButton
+            kind="primary"
+            [unavailable]="connection.isOffline() || printReason() !== null"
+            [reasonId]="printReason() ? 'print-reason' : null"
+            (click)="printAgain()"
+          >
+            {{ text }}
+          </button>
+        }
+
+        <button
+          appButton
+          class="max-sm:hidden"
+          [unavailable]="connection.isOffline()"
+          (click)="edit()"
+        >
+          Edit
+        </button>
+
+        <button appButton aria-haspopup="menu" (click)="openMore($event.currentTarget)">
+          <app-icon name="more" />
+          More
+        </button>
+      </div>
+
+      @if (printText() && printReason(); as reason) {
+        <p id="print-reason" class="s m">{{ reason }}</p>
+      }
+    </div>
   </div>
 }

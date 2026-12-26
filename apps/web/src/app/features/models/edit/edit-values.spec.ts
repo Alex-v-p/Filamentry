@@ -17,6 +17,7 @@ function model(links: string[]): ModelHead {
     creator: null,
     licence: null,
     notes: null,
+    basis: 'basis',
   } as unknown as ModelHead;
 }
 
@@ -28,11 +29,11 @@ describe('the form "Edit"', () => {
   it('leaves the link out when the model has several', () => {
     const values = editValues(model(['https://a.example', 'https://b.example']));
 
-    expect('link' in editBody(values, 'basis', true)).toBe(false);
+    expect('link' in editBody(values)).toBe(false);
   });
 
   it('removes the one link when the field is emptied, and sends unknown as nothing', () => {
-    const body = editBody({ ...editValues(model([])), link: ' ' }, 'basis', false);
+    const body = editBody({ ...editValues(model([])), link: ' ' });
 
     expect(body.link).toBeNull();
     expect(body.description).toBeNull();

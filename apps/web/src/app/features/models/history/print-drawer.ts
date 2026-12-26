@@ -7,6 +7,7 @@ import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  DemoMark,
   formatGramsAmount,
   formatMoney,
   formatPrintTime,
@@ -24,7 +25,8 @@ import { Toasts } from '../../../shared/ui/toast';
 import { modelLinks } from '../data/model-links';
 import type { ModelStore } from '../data/model-store';
 import { costText } from './cost-text';
-import { filamentOf, historyRows, resultWords } from './history-values';
+import { filamentOf, historyRows, resultWords, revisionLabels } from './history-values';
+import { PrintActions, canRemove } from './print-actions';
 
 interface Data {
   store: ModelStore;
@@ -34,10 +36,12 @@ interface Data {
 
 @Component({
   selector: 'app-one-print',
-  imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, DemoMark, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
       @if (facts(); as facts) {
+        <app-demo-mark class="mb-2" [demo]="row()?.print?.simulated ?? false" />
+
         <dl class="col g8">
           @for (fact of facts; track fact.name) {
             <div class="flex gap-3">
@@ -47,15 +51,44 @@ interface Data {
             </div>
           }
         </dl>
+
+        @if (photoUrl(); as url) {
+          <img class="mt-4 w-full rounded-m" alt="Photo of this print" [src]="url" />
+        }
+
+        @if (mayRemove()) {
+          <button
+            appButton
+            small
+            kind="quiet"
+            class="mt-4"
+            [unavailable]="isOffline()"
+            (click)="remove($event.currentTarget)"
+          >
+            Remove from history
+          </button>
+        }
+      } @else if (hasFailed()) {
+        <p class="m" role="alert">The print didn’t load.</p>
+
+        <button appButton small (click)="loadAgain()">Try again</button>
       } @else {
         <p class="s m" role="status">Loading</p>
       }
 
       <button surfaceOther appButton (click)="surface.requestClose()">Close</button>
 
-      <button surfaceMain appButton kind="primary" [unavailable]="isOffline()" (click)="change()">
-        Change
-      </button>
+      @if (facts()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          [unavailable]="isOffline()"
+          (click)="change($event.currentTarget)"
+        >
+          {{ isUnconfirmed() ? 'Confirm the print' : 'Change' }}
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -73,6 +106,8 @@ class OnePrint {
   private readonly toasts = inject(Toasts);
 
   private readonly connection = inject(Connection);
+
+  private readonly actions = inject(PrintActions);
 
   protected readonly isOffline = this.connection.isOffline;
 
@@ -95,7 +130,7 @@ class OnePrint {
       return null;
     }
 
-    const { print, revisionLabel } = row;
+    const { print, revisions } = row;
     const record = this.record.data();
     const cost = record
       ? costText(record, formatMoney)
@@ -105,7 +140,7 @@ class OnePrint {
 
     return [
       { name: 'Result', value: resultWords(print) },
-      { name: 'Revision', value: revisionLabel ?? 'Unknown' },
+      { name: 'Revision', value: revisionLabels(revisions).join(' and ') || 'Unknown' },
       { name: 'Ended', value: formatWhen(print.finished_at, Date.now())?.full ?? 'Unknown' },
       { name: 'Print time', value: formatPrintTime(print.duration_s) ?? 'Unknown' },
       { name: 'Filament', value: filamentOf(print) ?? 'Unknown' },
@@ -113,6 +148,22 @@ class OnePrint {
       { name: 'Cost', value: cost },
       { name: 'Note', value: print.notes ?? 'None' },
     ];
+  });
+
+  protected readonly hasFailed = computed(
+    () => !this.store.detail.data() && this.store.detail.problem() !== null,
+  );
+
+  protected readonly isUnconfirmed = computed(() => this.row()?.print.outcome === 'unknown');
+
+  protected readonly photoUrl = computed(() =>
+    this.record.data()?.attempt.has_photo ? `/api/v1/printer/attempts/${this.printId}/photo` : null,
+  );
+
+  protected readonly mayRemove = computed(() => {
+    const record = this.record.data();
+
+    return record ? canRemove(record.attempt) : false;
   });
 
   constructor() {
@@ -127,8 +178,21 @@ class OnePrint {
     });
   }
 
-  protected change(): void {
+  protected loadAgain(): void {
+    this.store.detail.reload();
+  }
+
+  protected change(origin: EventTarget | null): void {
+    if (this.isUnconfirmed()) {
+      void this.actions.confirm(this.store, this.printId, origin as HTMLElement);
+      return;
+    }
+
     void this.router.navigate([modelLinks.printEdit(this.store.modelId()!, this.printId)]);
+  }
+
+  protected remove(origin: EventTarget | null): void {
+    void this.actions.remove(this.store, this.row()!, origin as HTMLElement);
   }
 }
 

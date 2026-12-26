@@ -6,6 +6,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ChangedElsewhereNote,
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
@@ -44,6 +45,7 @@ const MOST_NOTE_CHARACTERS = 500;
   selector: 'app-rename-revision',
   imports: [
     Button,
+    ChangedElsewhereNote,
     ConflictChoice,
     ConflictValues,
     EditFormDirective,
@@ -65,6 +67,7 @@ const MOST_NOTE_CHARACTERS = 500;
         @if (form.question()) {
           <app-conflict-values [form]="form" />
         } @else {
+          <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
           <app-save-problem [form]="form" [what]="what" />
         }
       </form>
@@ -166,6 +169,10 @@ class RenameRevision {
       this.surface.close();
       this.finish(done);
     },
+    onKeptOther: () => {
+      this.surface.close();
+      this.saves.keptOther(() => this.store.reload());
+    },
   });
 
   protected readonly unsaved = computed(() =>
@@ -179,10 +186,12 @@ class RenameRevision {
       const revision = this.revision();
 
       if (revision) {
+        // Changed fields stay as they are.
         untracked(() =>
-          this.form.load({
+          this.form.refresh({
             values: { label: revision.label, note: revision.note ?? '' },
             version: revision.version,
+            changedAt: null,
           }),
         );
       }

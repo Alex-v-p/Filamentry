@@ -20,4 +20,6 @@ export type ModelDetail = Schemas['ModelDetail'];
 
 export type HistoryPrint = Schemas['PrintOut'];
 
+export type FitAnswer = Schemas['FitAnswer'];
+
 export type ReasonCode = Schemas['filamentry__catalogue__schemas_model__ReasonCode'];

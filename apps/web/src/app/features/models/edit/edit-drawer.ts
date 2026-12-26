@@ -1,12 +1,13 @@
 /** "Edit" (M6, M9): one save for the whole form, one Undo, one question about differences. */
 import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
-import { map, of, tap } from 'rxjs';
+import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ChangedElsewhereNote,
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
@@ -29,7 +30,8 @@ import {
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
 import { webAddressRule } from '../sources/link-rules';
-import { EditValues, editBody, editValues, hasSeveralLinks, sameNames } from './edit-values';
+import { EMPTY_EDIT, EditValues, editBody, editValues, sameNames } from './edit-values';
+import { LicenceField } from './licence-field';
 import { NameList } from './name-list';
 
 interface Data {
@@ -40,17 +42,8 @@ const MOST_DESCRIPTION_CHARACTERS = 500;
 
 const MOST_SHORT_CHARACTERS = 120;
 
-const EMPTY: EditValues = {
-  name: '',
-  description: '',
-  otherNames: [],
-  collections: [],
-  tags: [],
-  creator: '',
-  link: '',
-  licence: '',
-  notes: '',
-};
+/** Kept with the values it belongs to. It is never a change of the owner, and never in question. */
+const hiddenField = (label: string) => ({ label, noun: label, same: () => true });
 
 const listField = (label: string, noun: string) => ({
   label,
@@ -64,10 +57,12 @@ const listField = (label: string, noun: string) => ({
   selector: 'app-edit-model',
   imports: [
     Button,
+    ChangedElsewhereNote,
     ConflictChoice,
     ConflictValues,
     EditFormDirective,
     FormField,
+    LicenceField,
     MistakeSummary,
     NameList,
     SaveProblem,
@@ -94,18 +89,7 @@ class EditModel {
 
   protected readonly editor = viewChild<EditFormDirective>('editor');
 
-  /** The fingerprint of the values the form holds; the server refuses a save from older ones. */
-  private basis = '';
-
-  private severalLinks = false;
-
   protected readonly data = computed(() => this.store.data());
-
-  protected readonly hasSeveralLinks = computed(() => {
-    const data = this.data();
-
-    return data ? hasSeveralLinks(data.model) : false;
-  });
 
   private readonly tagList = createResource({
     params: () => true,
@@ -119,7 +103,7 @@ class EditModel {
   protected readonly form = createEditForm<EditValues, Done>({
     id: `edit-model-${this.surface.data.store.modelId()}`,
     item: { noun: 'model', id: this.surface.data.store.modelId()! },
-    record: { values: EMPTY, version: 0 },
+    record: { values: EMPTY_EDIT, version: 0 },
     fields: {
       name: { label: 'Name', noun: 'the name' },
       description: { label: 'Description', noun: 'the description' },
@@ -130,6 +114,8 @@ class EditModel {
       link: { label: 'Source link', noun: 'the link' },
       licence: { label: 'Licence', noun: 'the licence' },
       notes: { label: 'Notes', noun: 'the notes' },
+      basis: hiddenField('Basis'),
+      severalLinks: hiddenField('Several links'),
     },
     rules: (path) => {
       nameRule(path.name, 'Give the model a name.');
@@ -142,7 +128,7 @@ class EditModel {
     send: (request) =>
       this.api.put('/api/v1/library/models/{model_id}/details', {
         path: { model_id: this.modelId },
-        body: editBody(request.values, this.basis, this.severalLinks),
+        body: editBody(request.values),
         idempotencyKey: request.idempotencyKey,
       }),
     readStored: (result) => of(result as unknown as Done),
@@ -150,7 +136,6 @@ class EditModel {
       this.api
         .get('/api/v1/catalogue/models/{model_id}/page', { path: { model_id: this.modelId } })
         .pipe(
-          tap((page) => this.remember(page.model)),
           map((page) => ({
             values: editValues(page.model),
             version: page.model.version,
@@ -167,6 +152,10 @@ class EditModel {
       this.surface.close();
       this.finish(done);
     },
+    onKeptOther: () => {
+      this.surface.close();
+      this.saves.keptOther(() => this.store.reload());
+    },
   });
 
   protected readonly unsaved = computed(() =>
@@ -174,25 +163,20 @@ class EditModel {
   );
 
   constructor() {
-    let isFilled = false;
-
-    // Filled once: a refresh of the page never touches an open form.
     effect(() => {
-      const data = this.data();
+      const model = this.data()?.model;
 
-      if (data && !isFilled) {
-        isFilled = true;
-        untracked(() => {
-          this.remember(data.model);
-          this.form.load({ values: editValues(data.model), version: data.model.version });
-        });
+      if (model) {
+        // Changed or restored fields stay as they are.
+        untracked(() =>
+          this.form.refresh({
+            values: editValues(model),
+            version: model.version,
+            changedAt: null,
+          }),
+        );
       }
     });
-  }
-
-  private remember(model: { basis: string; links: unknown[] }): void {
-    this.basis = model.basis;
-    this.severalLinks = model.links.length > 1;
   }
 
   private finish(done: Done): void {

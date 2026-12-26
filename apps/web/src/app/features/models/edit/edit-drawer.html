@@ -15,19 +15,20 @@
 
       <app-text-field label="Made by" optional [formField]="form.fields.creator" />
 
-      @if (hasSeveralLinks()) {
+      @if (form.values().severalLinks) {
         <p class="s m">Change links on the page.</p>
       } @else {
         <app-text-field label="Source link" type="url" optional [formField]="form.fields.link" />
       }
 
-      <app-text-field label="Licence" optional [formField]="form.fields.licence" />
+      <app-licence-field label="Licence" [formField]="form.fields.licence" />
 
       <app-text-area-field label="Notes" optional [formField]="form.fields.notes" />
 
       @if (form.question()) {
         <app-conflict-values [form]="form" />
       } @else {
+        <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
         <app-save-problem [form]="form" what="Your changes" />
       }
     </form>

@@ -1,5 +1,5 @@
 /**
- * "Which unit is this file in?" (M30), and the size of a model that has no file yet (M31.6).
+ * "Which unit is this file in?" (M30), and the owner's own size where there is no unit to ask (M31.6).
  * The unit changes what is shown and searched; it never changes a file or an estimate.
  */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
@@ -9,10 +9,12 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ChangedElsewhereNote,
   CheckboxField,
   Choice,
   ConflictChoice,
   ConflictValues,
+  CurrentRecord,
   EditFormDirective,
   RadioField,
   SaveProblem,
@@ -28,35 +30,38 @@ import {
 } from '../../../shared/ui/surface';
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
+import type { ModelPageView } from '../data/model-types';
 import { sidesOf } from '../data/model-words';
 import { SIDES, SIDE_NAMES, measuredBody, sideRule } from './measured';
-import { UnitChoice, sizeInUnit } from './unit-values';
+import {
+  NO_UNIT_VALUES,
+  UNIT_FIELDS,
+  UNIT_GROUPS,
+  UnitChoice,
+  UnitValues,
+  questionAbout,
+  sizeFor,
+  sizeInUnit,
+  storedUnit,
+} from './unit-values';
+
+const NO_SIDES = { x: null, y: null, z: null };
+
+/** The part of `ModelStore` that the dialog needs; Compare gives that of another model. */
+export type UnitPage = Pick<ModelStore, 'modelId' | 'data' | 'reload'>;
 
 interface Data {
-  store: ModelStore;
+  store: UnitPage;
 
   /** `null`: the model has no revision, so the size belongs to the model. */
   revisionId: string | null;
 }
 
-interface Values {
-  choice: UnitChoice | null;
-
-  x: string;
-
-  y: string;
-
-  z: string;
-
-  also: boolean;
-}
-
-const NOTHING: Values = { choice: null, x: '', y: '', z: '', also: true };
-
 @Component({
   selector: 'app-unit-dialog',
   imports: [
     Button,
+    ChangedElsewhereNote,
     CheckboxField,
     ConflictChoice,
     ConflictValues,
@@ -72,7 +77,9 @@ const NOTHING: Values = { choice: null, x: '', y: '', z: '', also: true };
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-radio-field label="Unit" [choices]="choices()" [formField]="form.fields.choice" />
+        @if (question() !== 'own_size') {
+          <app-radio-field label="Unit" [choices]="choices()" [formField]="form.fields.choice" />
+        }
 
         @if (form.values().choice === 'measured') {
           @for (side of sides; track side.key) {
@@ -84,19 +91,20 @@ const NOTHING: Values = { choice: null, x: '', y: '', z: '', also: true };
           }
         }
 
-        @if (others().length) {
-          <app-checkbox-field [label]="alsoLabel()" [formField]="form.fields.also" />
+        @if (alsoLabel(); as label) {
+          <app-checkbox-field [label]="label" [formField]="form.fields.also" />
         }
 
         @if (form.question()) {
           <app-conflict-values [form]="form" />
         } @else {
-          <app-save-problem [form]="form" what="The unit" />
+          <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
+          <app-save-problem [form]="form" [what]="what()" />
         }
       </form>
 
       @if (form.question()) {
-        <app-conflict-choice surfaceMain [form]="form" what="The unit" />
+        <app-conflict-choice surfaceMain [form]="form" [what]="what()" />
       }
 
       @if (!form.question()) {
@@ -115,7 +123,7 @@ const NOTHING: Values = { choice: null, x: '', y: '', z: '', also: true };
           [unavailable]="!canSave()"
           (click)="editor.save()"
         >
-          Save unit
+          {{ question() === 'unit' ? 'Save unit' : 'Save size' }}
         </button>
       }
     </app-surface-frame>
@@ -136,15 +144,18 @@ class UnitDialog {
 
   protected readonly sides = SIDES.map((key) => ({ key, label: `${SIDE_NAMES[key]} in mm` }));
 
-  private readonly revision = computed(() =>
-    this.store.data()?.revisions.find((one) => one.id === this.revisionId),
+  private readonly size = computed(() => {
+    const page = this.store.data();
+
+    return page ? sizeFor(page, this.revisionId) : null;
+  });
+
+  protected readonly question = computed(() =>
+    questionAbout(this.size(), this.revisionId !== null),
   );
 
-  private readonly size = computed(() =>
-    this.revisionId ? this.revision()?.size : this.store.data()?.size,
-  );
+  protected readonly what = computed(() => (this.question() === 'unit' ? 'The unit' : 'The size'));
 
-  /** A file that states its unit, and a model without a file, can only be measured. */
   protected readonly choices = computed<Choice<UnitChoice>[]>(() => {
     const size = this.size();
     const numbers = size?.file_numbers ? sidesOf(size.file_numbers) : null;
@@ -153,7 +164,7 @@ class UnitDialog {
       { value: 'unknown', text: 'I don’t know' },
     ];
 
-    if (!this.revisionId || size?.file_has_unit) {
+    if (this.question() !== 'unit') {
       return rest;
     }
 
@@ -172,36 +183,22 @@ class UnitDialog {
     ];
   });
 
-  /** The other revisions that have no unit; the line isn't there for a measured or unknown one. */
-  protected readonly others = computed(() => {
-    const choice = this.form.values().choice;
-
-    if (!this.revisionId || choice === 'unknown' || choice === null || choice === 'measured') {
-      return [];
-    }
-
-    return (this.store.data()?.revisions ?? []).filter(
-      (one) => one.id !== this.revisionId && one.size.origin === 'assumed_mm',
-    );
-  });
-
+  /** "Also for revision a"; the line isn't there for a measured or unknown one. */
   protected readonly alsoLabel = computed(() => {
-    const names = this.others().map((one) => one.label);
+    const { choice, others } = this.form.values();
+    const isUnit = choice !== null && choice !== 'measured' && choice !== 'unknown';
 
-    return `Also for revision ${names.join(' and ')}`;
+    return isUnit && others.length > 0
+      ? `Also for revision ${others.map((one) => one.label).join(' and ')}`
+      : null;
   });
 
-  protected readonly form = createEditForm<Values, Done>({
+  protected readonly form = createEditForm<UnitValues, Done>({
     id: `unit-${this.surface.data.revisionId ?? this.surface.data.store.modelId()}`,
     item: { noun: 'model', id: this.surface.data.store.modelId()! },
-    record: { values: NOTHING, version: 0 },
-    fields: {
-      choice: { label: 'Unit', noun: 'the unit' },
-      x: { label: 'Width', noun: 'the width' },
-      y: { label: 'Depth', noun: 'the depth' },
-      z: { label: 'Height', noun: 'the height' },
-      also: { label: 'Other revisions', noun: 'the other revisions' },
-    },
+    record: { values: NO_UNIT_VALUES, version: 0 },
+    fields: UNIT_FIELDS,
+    groups: UNIT_GROUPS,
     rules: (path) => {
       required(path.choice, { message: 'Choose a unit, or enter what you measured.' });
       sideRule(path.x, 'x');
@@ -215,20 +212,10 @@ class UnitDialog {
         .get('/api/v1/catalogue/models/{model_id}/page', {
           path: { model_id: this.store.modelId()! },
         })
-        .pipe(
-          map((page) => {
-            const revision = page.revisions.find((one) => one.id === this.revisionId);
-
-            return {
-              values: NOTHING,
-              version: revision?.version ?? page.model.version,
-              changedAt: null,
-            };
-          }),
-        ),
+        .pipe(map((page) => this.recordOf(page))),
     whenClosed: {
-      name: () => 'the unit',
-      about: 'Unit',
+      name: () => (this.question() === 'unit' ? 'the unit' : 'the size'),
+      about: 'Size',
       reopen: () =>
         openUnitDialog(this.surfaces, this.surface.data, document.activeElement as HTMLElement),
       saved: (done) => this.finish(done),
@@ -237,10 +224,19 @@ class UnitDialog {
       this.surface.close();
       this.finish(done);
     },
+    onKeptOther: () => {
+      this.surface.close();
+      this.saves.keptOther(() => this.store.reload());
+    },
   });
 
   protected readonly canSave = computed(() => {
     const values = this.form.values();
+
+    // Here emptying the sides is a change too: it takes the owner's own size away again.
+    if (this.question() === 'own_size') {
+      return this.form.changed();
+    }
 
     if (values.choice === 'measured') {
       return measuredBody(values) !== null;
@@ -250,21 +246,33 @@ class UnitDialog {
   });
 
   protected readonly unsaved = computed(() =>
-    this.form.changed() && !this.form.noAnswer() ? 'The unit isn’t saved.' : null,
+    this.form.changed() && !this.form.noAnswer() ? `${this.what()} isn’t saved.` : null,
   );
 
   constructor() {
     effect(() => {
-      const version = this.revisionId ? this.revision()?.version : this.store.data()?.model.version;
+      const page = this.store.data();
 
-      if (version !== undefined) {
-        untracked(() => this.form.load({ values: NOTHING, version }));
+      if (page) {
+        // Changed fields stay as they are.
+        untracked(() => this.form.refresh(this.recordOf(page)));
       }
     });
   }
 
-  private send(values: Values, version: number, idempotencyKey: string) {
-    const measured = values.choice === 'measured' ? measuredBody(values) : null;
+  private recordOf(page: ModelPageView): CurrentRecord<UnitValues> {
+    const revision = page.revisions.find((one) => one.id === this.revisionId);
+
+    return {
+      values: storedUnit(page, this.revisionId),
+      version: revision?.version ?? page.model.version,
+      changedAt: null,
+    };
+  }
+
+  private send(values: UnitValues, version: number, idempotencyKey: string) {
+    const unit = values.choice === 'measured' ? null : values.choice;
+    const measured = unit === null ? measuredBody(values) : null;
 
     if (!this.revisionId) {
       return this.api.put('/api/v1/library/models/{model_id}/size', {
@@ -274,14 +282,16 @@ class UnitDialog {
       });
     }
 
-    const also = values.also ? this.others().map((one) => one.id) : [];
+    const isKnownUnit = unit !== null && unit !== 'unknown';
+    const also = isKnownUnit && values.also ? values.others.map((one) => one.id) : [];
 
     return this.api.put('/api/v1/library/revisions/{revision_id}/unit', {
       path: { revision_id: this.revisionId },
       body: {
         version,
-        choice: values.choice === 'measured' ? null : values.choice,
-        measured_mm: measured,
+        choice: unit,
+        // Three empty sides take the owner's own size away.
+        measured_mm: unit === null ? (measured ?? NO_SIDES) : null,
         also_revision_ids: also,
       },
       idempotencyKey,
@@ -289,14 +299,20 @@ class UnitDialog {
   }
 
   private finish(done: Done): void {
-    this.saves.saved(done, 'Unit saved', () => this.store.reload());
+    this.saves.saved(done, `${this.question() === 'unit' ? 'Unit' : 'Size'} saved`, () =>
+      this.store.reload(),
+    );
   }
 }
 
 export function openUnitDialog(surfaces: Surfaces, data: Data, origin: HTMLElement): void {
+  const page = data.store.data();
+  const size = page ? sizeFor(page, data.revisionId) : null;
+  const isUnit = questionAbout(size, data.revisionId !== null) === 'unit';
+
   surfaces.open<UnitDialog, Data>(UnitDialog, {
     kind: 'dialog',
-    title: data.revisionId ? 'Which unit is this file in?' : 'Size',
+    title: isUnit ? 'Which unit is this file in?' : 'Size',
     data,
     origin,
   });

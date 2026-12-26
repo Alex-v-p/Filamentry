@@ -31,21 +31,24 @@
     </app-note>
   }
 
-  <!-- From lg on two columns; below that one column in the phone's order. -->
-  <div class="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-10">
+  <!-- From lg on a main and a side column; from 640 px the pairs of board G2; below that the phone's
+    order in one column. -->
+  <div
+    class="flex flex-col gap-6 min-[640px]:max-lg:grid min-[640px]:max-lg:grid-cols-2 min-[640px]:max-lg:items-start lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-10"
+  >
     <div class="contents lg:col-start-1 lg:flex lg:flex-col lg:gap-8">
-      <app-model-viewer class="order-1 block" />
+      <app-model-viewer class="order-1 block min-[640px]:max-lg:col-span-2" />
 
       <app-plates-block
-        class="order-4"
+        class="order-4 min-[640px]:max-lg:order-3 min-[640px]:max-lg:col-span-2"
         [modelId]="data.model.id"
         [revisionId]="data.shown"
         (changed)="store.reload()"
       />
 
-      <app-history-section class="order-5 block" />
+      <app-history-section class="order-5 block min-[640px]:max-lg:order-6" />
 
-      <section class="order-9" aria-labelledby="files-title">
+      <section class="order-9 min-[640px]:max-lg:order-7" aria-labelledby="files-title">
         <h2 id="files-title" class="t3 mb-2">Files and sources</h2>
 
         <app-model-files
@@ -59,9 +62,9 @@
     </div>
 
     <div class="contents lg:col-start-2 lg:row-start-1 lg:flex lg:flex-col lg:gap-8">
-      <app-model-header class="order-2 block" />
+      <app-model-header class="order-2 block min-[640px]:max-lg:col-span-2" />
 
-      <div class="order-3 col g12">
+      <div class="order-3 col g12 min-[640px]:max-lg:order-4">
         @if (data.parts) {
           <app-model-parts
             [modelId]="data.model.id"
@@ -73,11 +76,11 @@
         <app-revision-list />
       </div>
 
-      <app-details-list class="order-6 block" />
+      <app-details-list class="order-6 block min-[640px]:max-lg:order-5" />
 
-      <app-tag-section class="order-7 block" />
+      <app-tag-section class="order-7 block min-[640px]:max-lg:order-8" />
 
-      <app-model-texts class="order-8 block" />
+      <app-model-texts class="order-8 block min-[640px]:max-lg:order-9" />
     </div>
   </div>
 } @else if (store.page.problem(); as problem) {

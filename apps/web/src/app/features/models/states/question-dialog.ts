@@ -17,7 +17,8 @@ export interface Question {
 
   keep: string;
 
-  confirm: string;
+  /** `null`: it only says why something isn't possible. */
+  confirm: string | null;
 }
 
 @Component({
@@ -29,9 +30,11 @@ export interface Question {
 
       <button surfaceOther appButton (click)="surface.close(false)">{{ question.keep }}</button>
 
-      <button surfaceMain appButton kind="primary" (click)="surface.close(true)">
-        {{ question.confirm }}
-      </button>
+      @if (question.confirm) {
+        <button surfaceMain appButton kind="primary" (click)="surface.close(true)">
+          {{ question.confirm }}
+        </button>
+      }
     </app-surface-frame>
   `,
 })

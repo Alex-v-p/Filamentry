@@ -1,5 +1,5 @@
 /** Loads what is compared, keeps the choices in the address and does what the page asks. */
-import { Component, computed, effect, inject, untracked } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -13,7 +13,7 @@ import type { CompareRequest, CompareShown, CompareAction } from '../compare/com
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
 import { RevisionActions } from '../revisions/revision-actions';
-import { openUnitDialog } from '../units/unit-dialog';
+import { UnitPage, openUnitDialog } from '../units/unit-dialog';
 import { comparisonOf, defaultSides, revisionChoices } from './compare-data';
 
 const SHOWN: readonly CompareShown[] = ['side', 'overlay', 'a', 'b'];
@@ -94,17 +94,38 @@ export class CompareView {
     return defaults ? { a: defaults[0], b: defaults[1], otherModel: null } : null;
   });
 
+  /** `readAt`: read again whenever the page was, so also after a save, an Undo or a minute. */
   protected readonly answer = createResource({
-    params: () => this.sides() ?? undefined,
+    params: () => {
+      const sides = this.sides();
+
+      return sides ? { ...sides, readAt: this.store.page.updatedAt() } : undefined;
+    },
     load: ({ a, b }) => this.api.get('/api/v1/catalogue/compare', { query: { a, b } }),
     keepPrevious: true,
   });
 
   private readonly otherPage = createResource({
-    params: () => this.sides()?.otherModel ?? undefined,
-    load: (id) =>
+    params: () => {
+      const id = this.sides()?.otherModel;
+
+      return id ? { id, readAt: this.store.page.updatedAt() } : undefined;
+    },
+    load: ({ id }) =>
       this.api.get('/api/v1/catalogue/models/{model_id}/page', { path: { model_id: id } }),
+    keepPrevious: true,
   });
+
+  /** Only the answer about the model that is on the right now. */
+  private readonly otherModel: UnitPage = {
+    modelId: linkedSignal(() => this.sides()?.otherModel ?? undefined),
+    data: computed(() => {
+      const page = this.otherPage.data();
+
+      return page && page.model.id === this.sides()?.otherModel ? page : undefined;
+    }),
+    reload: () => this.store.reload(),
+  };
 
   protected readonly comparison = computed(() => {
     const answer = this.answer.data();
@@ -119,7 +140,7 @@ export class CompareView {
   });
 
   protected readonly rightChoices = computed(() => {
-    const other = this.sides()?.otherModel ? this.otherPage.data() : this.store.data();
+    const other = this.sides()?.otherModel ? this.otherModel.data() : this.store.data();
 
     return other ? revisionChoices(other) : [];
   });
@@ -154,20 +175,19 @@ export class CompareView {
     this.change({ view });
   }
 
-  protected ask(request: CompareRequest): void {
-    const data = this.store.data()!;
-    const revision = data.revisions.find((one) => one.id === request.revisionId);
+  protected ask({ action, revisionId }: CompareRequest): void {
+    const holds = (page: UnitPage) => page.data()?.revisions.find((one) => one.id === revisionId);
+    const origin = document.activeElement as HTMLElement;
+    const ownRevision = holds(this.store);
 
-    if (!revision) {
-      return;
+    if (action === 'use' && ownRevision) {
+      void this.revisionActions.use(ownRevision, origin);
     }
 
-    const origin = document.activeElement as HTMLElement;
+    if (action === 'set_unit' && (ownRevision || holds(this.otherModel))) {
+      const store = ownRevision ? this.store : this.otherModel;
 
-    if (request.action === 'use') {
-      void this.revisionActions.use(revision, origin).then(() => this.answer.reload());
-    } else if (request.action === 'set_unit') {
-      openUnitDialog(this.surfaces, { store: this.store, revisionId: revision.id }, origin);
+      openUnitDialog(this.surfaces, { store, revisionId }, origin);
     }
   }
 

@@ -6,6 +6,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { Button } from '../../../shared/ui/button/button';
 import {
+  ChangedElsewhereNote,
   CheckboxField,
   Choice,
   ConflictChoice,
@@ -78,6 +79,7 @@ const VERDICTS: readonly Choice<Verdict>[] = [
   selector: 'app-fit-drawer',
   imports: [
     Button,
+    ChangedElsewhereNote,
     CheckboxField,
     ConflictChoice,
     ConflictValues,
@@ -121,14 +123,22 @@ class FitDrawer {
     this.store.data()?.revisions.find((one) => one.id === this.revisionId),
   );
 
+  /** The first values need the prints as well, so nothing can be typed before they are there. */
+  protected readonly shownRevision = computed(() =>
+    this.store.detail.data() ? this.revision() : undefined,
+  );
+
+  protected readonly printsProblem = this.store.detail.problem;
+
   /** Confirmed prints of this revision, newest first. */
   private readonly prints = computed(() => {
     const detail = this.store.detail.data();
-    const label = this.revision()?.label;
 
     return detail
       ? historyRows(detail).filter(
-          (row) => row.revisionLabel === label && row.print.attempt_id !== null,
+          (row) =>
+            row.print.attempt_id !== null &&
+            row.revisions.some((revision) => revision.id === this.revisionId),
         )
       : [];
   });
@@ -213,6 +223,10 @@ class FitDrawer {
       this.surface.close();
       this.finish(done);
     },
+    onKeptOther: () => {
+      this.surface.close();
+      this.saves.keptOther(() => this.store.reload());
+    },
   });
 
   protected readonly editor = viewChild<EditFormDirective>('editor');
@@ -222,8 +236,12 @@ class FitDrawer {
   );
 
   constructor() {
-    this.fillOnceLoaded();
+    this.fill();
     this.keepReasonsApart();
+  }
+
+  protected loadPrints(): void {
+    this.store.detail.reload();
   }
 
   protected convert(factor: number): void {
@@ -257,7 +275,8 @@ class FitDrawer {
     return firstValues(revision, prints, otherFits, this.today().day);
   }
 
-  private fillOnceLoaded(): void {
+  /** An answer of the page never replaces what is typed: `refresh` leaves changed fields alone. */
+  private fill(): void {
     effect(() => {
       const revision = this.revision();
       const data = this.store.data();
@@ -268,9 +287,10 @@ class FitDrawer {
           this.toasts.success('That revision isn’t there any more');
           this.surface.close();
         } else if (revision && detail) {
-          this.form.load({
+          this.form.refresh({
             values: this.valuesOf(revision, data!.revisions),
             version: revision.version,
+            changedAt: null,
           });
         }
       });
