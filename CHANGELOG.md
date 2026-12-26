@@ -35,6 +35,11 @@ First version in progress. The library has its pages; the other parts below work
 - **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
+- **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.
+- **A slot that was unknown:** when you name its spool later, Filamentry asks what was used after a weighing, and other spools stay held until you say whether they were used.
+- **Filament previews** come from the server: what is left while adding a spool, after an empty weight, threw away, added or a changed slot. A used up spool can be deleted for good.
+- **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
+- **Refused undo of hours:** the server says what is in the way.
 - **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.

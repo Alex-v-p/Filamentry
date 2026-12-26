@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from filamentry.spools.contracts import AttemptToReview, SlotKind
+from filamentry.spools.contracts import AttemptToReview
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
 from filamentry.spools.print_rows import certainly_there_from
 
@@ -15,7 +15,6 @@ def charged_during(
     session: Session,
     intervals: Sequence[SlotInterval],
     since: datetime,
-    new_channel: int | None,
 ) -> tuple[AttemptToReview, ...]:
     """Settled prints from after ``since`` that were charged as these wrong intervals say.
 
@@ -27,7 +26,7 @@ def charged_during(
     relies_on_interval = [
         and_(
             SettlementLine.spool_id == row.spool_id,
-            _charged_on_slot(row, new_channel),
+            _charged_on_slot(row),
             AttemptUsage.effective_at > since,
             true() if row.loaded_until is None else ran_from < row.loaded_until,
         )
@@ -71,13 +70,7 @@ def _changed_before_it_began(since: datetime) -> ColumnElement[bool]:
     )
 
 
-def _charged_on_slot(interval: SlotInterval, new_channel: int | None) -> ColumnElement[bool]:
+def _charged_on_slot(interval: SlotInterval) -> ColumnElement[bool]:
     """Lines that may have used the slot of a wrong interval."""
-    # In an unknown slot the spool may have fed any channel. Only the new one is right after all.
-    if interval.slot_kind == SlotKind.UNKNOWN:
-        on_wrong_channel = SettlementLine.channel.is_distinct_from(new_channel)
-    else:
-        on_wrong_channel = SettlementLine.channel == interval.channel
-
     # A line without a channel may have used any slot, so it is included.
-    return or_(SettlementLine.channel.is_(None), on_wrong_channel)
+    return or_(SettlementLine.channel.is_(None), SettlementLine.channel == interval.channel)

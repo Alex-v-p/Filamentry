@@ -179,7 +179,8 @@ def test_c11_a_spool_is_in_one_slot_at_most(scene: Scene) -> None:
     moved = change(scene, 3, "Black A", move=True)
     assert moved.left is not None and moved.left.channel == 1
     found = show(scene)
-    assert slot(found, 3).spool is not None and slot(found, 1).spool is None
+    assert slot(found, 3).spool is not None
+    assert (slot(found, 1).content, slot(found, 1).since) == (SlotContent.EMPTY, moved.since)
 
 
 def test_c28_loading_the_holder_empties_the_slot(scene: Scene) -> None:
@@ -245,10 +246,14 @@ def test_emptying_a_slot_from_before_the_print_makes_it_ask(scene: Scene) -> Non
 
 
 def test_a_slot_can_be_set_to_unknown_and_twice_changes_nothing(scene: Scene) -> None:
+    scene.report_slots({"channel": 1}, {"channel": 2})
     first = change(scene, 1, content=SlotContent.UNKNOWN)
     again = change(scene, 1, content=SlotContent.UNKNOWN)
 
     assert (first.changed, again.changed, again.event_id) == (True, False, None)
+    # Its time tells it from a slot that nobody ever set.
+    assert slot(show(scene), 1).content is SlotContent.UNKNOWN
+    assert slot(show(scene), 1).since is not None
     assert slot(show(scene), 2).content is SlotContent.SPOOL
 
 
