@@ -58,12 +58,14 @@ class UseOfSpools:
     """``has_gap``: for a part of the print, nobody knows which spool it was.
 
     ``gap_began_at`` is when the first such part began: with the print, whose start can be unknown
-    (None), or later. A spool that may be the one can't have joined before it.
+    (None), or later. A spool that may be the one can't have joined before it. ``has_gap_since``: a
+    slot became unknown after the print had begun.
     """
 
     spools: tuple[SpoolInPrint, ...]
     has_gap: bool
     gap_began_at: datetime | None = None
+    has_gap_since: bool = False
 
 
 def uses_with_swaps(
@@ -246,7 +248,10 @@ def _in_slot(
     is_from_the_start = gaps[0] <= looked_from
 
     return UseOfSpools(
-        spools, has_gap=True, gap_began_at=stretch.began_at if is_from_the_start else gaps[0]
+        spools,
+        has_gap=True,
+        gap_began_at=stretch.began_at if is_from_the_start else gaps[0],
+        has_gap_since=any(began > looked_from for began in gaps),
     )
 
 

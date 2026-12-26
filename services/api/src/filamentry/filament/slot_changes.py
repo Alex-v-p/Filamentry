@@ -124,10 +124,11 @@ class _Change:
 
         if request.content is SlotContent.UNKNOWN:
             staying = spools.charged_to_slot(self._session, change)
+            open_before = spools.prints_with_open_lines(self._session)
+            changed = spools.clear_slot(self._session, actor, change)
+            opened = spools.prints_with_open_lines(self._session) - open_before
 
-            return _Applied(
-                changed=spools.clear_slot(self._session, actor, change), staying=staying
-            )
+            return _Applied(changed=changed, staying=staying, reopened=tuple(sorted(opened)))
 
         result = spools.assign_slot(self._session, actor, change)
 
@@ -160,7 +161,7 @@ class _Applied:
     review_to: UUID | None = None
     # Contradicted too, without another spool to move to.
     staying: tuple[AttemptToReview, ...] = ()
-    # Confirmed prints that got a second spool.
+    # Confirmed prints that got a second spool, or an unknown one.
     reopened: tuple[UUID, ...] = ()
 
 

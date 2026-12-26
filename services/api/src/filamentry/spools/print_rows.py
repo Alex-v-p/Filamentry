@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from filamentry.spools.forms_shown import since_taken_back
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -82,6 +83,7 @@ def certainly_there_from() -> ColumnElement[datetime | None]:
 class PrintRows:
     """``lines`` are the current ones and ``entries`` what they took off, by the ID of the line.
 
+    ``settlements`` are those since everything was last taken back, with the forms of the owner.
     ``ended_before`` has the spool and colour of every line whose grams were known before a
     correction made them unknown: the reservation that ended then doesn't come back.
     """
@@ -90,6 +92,7 @@ class PrintRows:
     lines: dict[UUID, list[SettlementLine]]
     entries: dict[UUID, list[LedgerEntry]]
     ended_before: set[tuple[UUID, UUID | None, int | None]]
+    settlements: dict[UUID, list[SettlementRow]]
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
@@ -104,15 +107,15 @@ class PrintRows:
             for found in uses_with_swaps(use, stretch, slots, stock)
         )
 
-    def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
-        """A demo print uses sample spools only, and any other print the owner's own."""
-        return [spool for spool in self.stock if spool.simulated == attempt.simulated]
     def slots_of(self, attempt: AttemptUsage) -> list[SlotInterval]:
         return [] if attempt.printer_id is None else self.slots.get(attempt.printer_id, [])
 
+    def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
+        """A demo print uses sample spools only, and any other print the owner's own."""
+        return [spool for spool in self.stock if spool.simulated == attempt.simulated]
 
 
-def open_or_unclear() -> object:
+def open_or_unclear() -> ColumnElement[bool]:
     """Prints that may hold a spool they have no line for."""
     line = SettlementLine
     has_open_line = exists().where(
@@ -120,13 +123,17 @@ def open_or_unclear() -> object:
         line.superseded_by_id.is_(None),
         or_(line.grams.is_(None), and_(line.spool_id.is_(None), line.grams > 0)),
     )
-    # A spool that was put in a slot of its printer while it ran.
+    # While it ran, a spool was put in a slot of its printer, or taken out of one.
     was_swapped = exists().where(
         SlotInterval.printer_id == AttemptUsage.printer_id,
         SlotInterval.voided_at.is_(None),
         SlotInterval.spool_id.is_not(None),
-        SlotInterval.loaded_from > certainly_there_from(),
-        SlotInterval.loaded_from < AttemptUsage.effective_at,
+        or_(
+            *(
+                and_(moment > certainly_there_from(), moment < AttemptUsage.effective_at)
+                for moment in (SlotInterval.loaded_from, SlotInterval.loaded_until)
+            )
+        ),
     )
     is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
 
@@ -159,6 +166,7 @@ def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
         lines=lines,
         entries=_entries(session, found_lines),
         ended_before=_ended_before(session, found_lines),
+        settlements=_settlements(session, attempts),
         slots=_slots(session, attempts.values()),
         stock=session.scalars(select(Spool).order_by(Spool.code)).all() if attempts else [],
     )
@@ -194,6 +202,22 @@ def _entries(session: Session, lines: Sequence[SettlementLine]) -> dict[UUID, li
         entries[entry.settlement_line_id].append(entry)
 
     return entries
+
+
+def _settlements(
+    session: Session, attempt_ids: Collection[UUID]
+) -> dict[UUID, list[SettlementRow]]:
+    settlements: dict[UUID, list[SettlementRow]] = defaultdict(list)
+
+    for row in session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.attempt_id.in_(attempt_ids))
+        .order_by(SettlementRow.number)
+        .execution_options(populate_existing=True)
+    ):
+        settlements[row.attempt_id].append(row)
+
+    return {attempt_id: since_taken_back(of_print) for attempt_id, of_print in settlements.items()}
 
 
 def _ended_before(

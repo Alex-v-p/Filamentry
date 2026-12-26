@@ -9,6 +9,7 @@ from uuid import UUID
 from filamentry.core.signals import Provenance
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import ReservationState
+from filamentry.spools.forms_shown import is_gap_answered
 from filamentry.spools.free_filament_types import LinkedEstimate, PrintOnSpool, UsedStretch
 from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.margin import with_margin
@@ -89,10 +90,36 @@ def _joined_later(
     ]
 
 
+def open_gaps(rows: PrintRows, attempt: AttemptUsage) -> list[PrintUse]:
+    """The filaments of a confirmed print whose slot turned out to have become unknown during it.
+
+    Like a spool that joined later, but nobody can name it. Not when a line is about that unknown
+    spool, or when a form of the owner had an answer for it (D4, "Slots"; D6, routes 37 and 44).
+    """
+    if attempt.uses is None or attempt.is_removed or not attempt.is_settled:
+        return []
+
+    lines = rows.lines.get(attempt.attempt_id, [])
+    named = {line.channel for line in lines if line.spool_id is None}
+    settlements = rows.settlements.get(attempt.attempt_id, [])
+    stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
+
+    return [
+        use
+        for use in rows.uses_of(attempt)
+        if use.slot_kind is not None
+        and use.chosen_spool_id is None
+        and not named & {None, use.channel}
+        and certain_spools(use, stretch, slots, stock).has_gap_since
+        and not is_gap_answered(settlements, (use.slot_kind, use.channel))
+    ]
+
+
 def _for_unknown_spools(
     rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
 ) -> list[OpenUse]:
-    """Confirmed without knowing the spool: each that it may be stays held.
+    """Confirmed without knowing the spool, or its slot became unknown: each that it may be stays
+    held.
 
     Also every spool that was in the slot during the print, whatever its colour and wherever it is
     by now (D4, "Slots").
@@ -100,28 +127,29 @@ def _for_unknown_spools(
     named = {line.spool_id for line in lines if line.spool_id is not None}
     uses = rows.uses_of(attempt)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-    found: list[SpoolInPrint] = []
+    unknown = open_gaps(rows, attempt)
 
     for line in lines:
-        if line.spool_id is not None or line.grams == 0:
-            continue
+        if line.spool_id is None and line.grams != 0:
+            # Without the slot of this line, it may be any of the filaments.
+            of_line = [use for use in uses if line.channel is None or use.channel == line.channel]
+            unknown += of_line or [PrintUse()]
 
-        # Without the slot of this line, it may be any of the filaments.
-        of_channel = [use for use in uses if line.channel is None or use.channel == line.channel]
+    found: list[SpoolInPrint] = []
 
-        for use in of_channel or [PrintUse()]:
-            of_use = certain_spools(use, stretch, slots, stock)
-            were_in_slot = [
-                replace(spool, is_certain=False, estimate_g=None)
-                for spool in of_use.spools
-                if spool.spool_id not in named
-            ]
-            besides = named | {spool.spool_id for spool in were_in_slot}
-            began_at = of_use.gap_began_at if of_use.has_gap else stretch.began_at
-            found += [
-                *were_in_slot,
-                *possible_spools(use, stretch, slots, stock, besides, began_at=began_at),
-            ]
+    for use in unknown:
+        of_use = certain_spools(use, stretch, slots, stock)
+        were_in_slot = [
+            replace(spool, is_certain=False, estimate_g=None)
+            for spool in of_use.spools
+            if spool.spool_id not in named
+        ]
+        besides = named | {spool.spool_id for spool in were_in_slot}
+        began_at = of_use.gap_began_at if of_use.has_gap else stretch.began_at
+        found += [
+            *were_in_slot,
+            *possible_spools(use, stretch, slots, stock, besides, began_at=began_at),
+        ]
 
     return [OpenUse(spool) for spool in found]
 

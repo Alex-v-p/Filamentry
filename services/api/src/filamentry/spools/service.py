@@ -37,6 +37,7 @@ from filamentry.spools.reports import report_print
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
 from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
 from filamentry.spools.run_outcomes import await_settlement
+from filamentry.spools.settlement_result import prints_with_open_lines
 from filamentry.spools.settlements import settle_attempt
 from filamentry.spools.slot_answers import end_slots, keep_slot_spool, slot_colour_answers
 from filamentry.spools.slot_reading import (
@@ -80,8 +81,8 @@ __all__ = [
     "charged_to_slot",
     "clear_slot",
     "contents_since",
-    "delete_spool",
     "correct_tare",
+    "delete_spool",
     "end_slots",
     "explain_balance",
     "find_by_code",
@@ -101,6 +102,7 @@ __all__ = [
     "move_usage",
     "preview_tare_correction",
     "preview_undo",
+    "prints_with_open_lines",
     "record_reading",
     "replace_reservations",
     "report_print",
