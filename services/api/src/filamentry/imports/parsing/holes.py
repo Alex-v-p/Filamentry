@@ -2,7 +2,6 @@
 lines that show them in the preview.
 """
 
-from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -135,13 +134,10 @@ def find_holes(
         replace(node, extras={**node.extras, "hole_count": counts.get(id(one.mesh))})
         for one, node in zip(instances, nodes, strict=True)
     ]
-    # Stopgap until the viewer matches lines to their shape by ``extras.shape``. Now it takes the
-    # first shape of the copy, so lines of an item with several shapes could show on the wrong one.
-    shapes_in_item = Counter(one.group for one in instances)
     outlined = [
         (one, node)
         for one, node in zip(instances, nodes, strict=True)
-        if len(edges.get(id(one.mesh), ())) and shapes_in_item[one.group] == 1
+        if len(edges.get(id(one.mesh), ()))
     ]
     drawn = sum(len(edges[id(one.mesh)]) for one, _ in outlined)
     outlines: list[PreviewNode] = []
