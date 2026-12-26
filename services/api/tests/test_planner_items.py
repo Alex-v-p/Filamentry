@@ -25,7 +25,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import ModelInPlan
-from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectRow, RunRow
 from filamentry.spools.models import ReservationRow
 from tests.filament_scene import Scene, empty_scene, follow
 
@@ -195,6 +195,26 @@ def test_adding_again_gives_more_copies_in_the_open_project(client: TestClient, 
     assert item["version"] > version
     [changed] = entries(client, "project.changed")
     assert changed["changes"]["prints"] == {"from": 1, "to": 5}
+
+
+def test_more_copies_keep_what_the_project_was_made_with(
+    client: TestClient, shop: Shop, session: Session
+) -> None:
+    """Whether the copies printed before still count is the owner's answer, not this one's."""
+    first_revision = shop.revision_id
+    first = shop.plate(BLACK)
+    shop.saved()
+    assert add(client, shop, plate_ids=[str(first)]).status_code == 201
+
+    library.update_part(session, OWNER, shop.part_id, quantity=2)
+    shop.revision_id = library.add_revision(session, OWNER, NewRevision(shop.part_id, "2"))
+    library.set_preferred(session, OWNER, shop.revision_id, True)
+    second = shop.plate(BLACK)
+    shop.saved()
+    assert add(client, shop, plate_ids=[str(second)]).status_code == 201
+
+    [part] = session.scalars(select(ProjectPartRow))
+    assert (part.revision_id, part.needed, part.kind) == (first_revision, 1, "needed")
 
 
 def test_two_devices_at_once_fill_one_project(client: TestClient, shop: Shop) -> None:

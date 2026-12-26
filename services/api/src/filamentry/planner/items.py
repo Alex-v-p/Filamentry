@@ -399,6 +399,10 @@ def _copies_of(session: Session, project_id: UUID) -> dict[UUID, int]:
 
 
 def _write_part(session: Session, project_id: UUID, part: PartInfo) -> None:
+    """Only once: more copies never change what the project is made with.
+
+    Whether it goes on with a revision that came into use since is the owner's answer.
+    """
     assert part.best_revision is not None  # noqa: S101 - checked before anything is stored
     row = session.scalars(
         select(ProjectPartRow).where(
@@ -407,12 +411,15 @@ def _write_part(session: Session, project_id: UUID, part: PartInfo) -> None:
     ).one_or_none()
 
     if row is None:
-        row = ProjectPartRow(project_id=project_id, part_id=part.part_id)
-        session.add(row)
-
-    row.revision_id = part.best_revision.revision_id
-    row.needed = part.quantity
-    row.kind = part.kind.value
+        session.add(
+            ProjectPartRow(
+                project_id=project_id,
+                part_id=part.part_id,
+                revision_id=part.best_revision.revision_id,
+                needed=part.quantity,
+                kind=part.kind.value,
+            )
+        )
 
 
 def _add_runs(
