@@ -43,9 +43,12 @@ from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.observer import Observation, sync_printers
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
+    AttemptCost,
+    AttemptUsageReport,
     LineEffect,
     ReservationNote,
     SettledLine,
+    SettledUsageLine,
     Settlement,
     SettlementResult,
     SlotAssignment,
@@ -321,6 +324,39 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
 
         return SettlementResult(len(fake.settlements), True, complete, lines)
 
+    def usage(session: Session, attempt_id: UUID) -> AttemptUsageReport:
+        """What the last settlement of this print said."""
+        number, last = next(
+            (number, one)
+            for number, one in reversed(list(enumerate(fake.settlements, start=1)))
+            if one.attempt_id == attempt_id
+        )
+        complete = all(line.grams is not None and line.spool_id for line in last.lines)
+
+        return AttemptUsageReport(
+            attempt_id=attempt_id,
+            planned_run_id=last.planned_run_id,
+            settlement_number=number,
+            simulated=last.simulated,
+            complete=complete,
+            lines=tuple(
+                SettledUsageLine(
+                    number,
+                    START,
+                    None,
+                    line.spool_id,
+                    line.channel,
+                    line.grams,
+                    line.provenance,
+                    line.after_weigh_in_g,
+                    line.part_after_unknown,
+                )
+                for line in last.lines
+            ),
+            history=(),
+            cost=AttemptCost(known_cost=None, complete=False),
+        )
+
     def unlink(session: Session, attempt: UUID, run: UUID, reservation: Any) -> ReservationNote:
         fake.unlinked.append((attempt, run))
 
@@ -350,6 +386,7 @@ def others(monkeypatch: pytest.MonkeyPatch) -> Others:
     monkeypatch.setattr(imports, "match_candidates", lambda session, hint: fake.candidates)
     monkeypatch.setattr(spools, "slots_at", slots_at)
     monkeypatch.setattr(spools, "settle_attempt", settle)
+    monkeypatch.setattr(spools, "attempt_usage", usage)
     monkeypatch.setattr(spools, "lock_for_settlements", lambda session, runs, spool_ids: None)
     monkeypatch.setattr(
         spools, "await_settlement", lambda session, run, times: fake.awaiting.append(run)
