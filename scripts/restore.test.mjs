@@ -67,6 +67,10 @@ for (const [when, extra] of [
   ['the owner stops it while it copies', { FAKE_STOP_AT: 'put-back-files' }],
   ['the databases cannot be swapped', { FAKE_FAIL: SWAP }],
   ['the owner stops it right after the switch', { FAKE_STOP_AT: SWAP }],
+  ['the owner stops it during the switch', { FAKE_STOP_DURING: SWAP }],
+  ['the owner stops it while the copy is being made', { FAKE_STOP_DURING: '--set about=' }],
+  ['the owner stops it while the worker stops', { FAKE_STOP_DURING: '^stop .* 30 worker$' }],
+  ['the owner stops it while Filamentry stops', { FAKE_STOP_DURING: '^stop .* worker api$' }],
   ['Filamentry does not start with the backup', { FAKE_NOT_READY_WITH: 'backup' }],
   ['another database is in use than expected', { FAKE_FAIL: 'is-in-use' }],
   ['the last step fails', { FAKE_FAIL: MAKE_FINAL }],
@@ -95,6 +99,16 @@ test('without an answer of the database nobody claims to know which data is in u
     assert.doesNotMatch(failed.output, RUNS_WITH_OLD_DATA)
     assert.deepEqual(databasesOf(folder), SWITCHED)
     assert.doesNotMatch(calls(folder), /started .*worker/)
+  })
+})
+
+test('a closed terminal does not keep the present data from coming back', () => {
+  return withFolder((folder) => {
+    assert.equal(restore(folder, { isUnread: true, FAKE_STOP_AT: SWAP }).status, 1)
+
+    assert.deepEqual(databasesOf(folder), PRESENT)
+    assert.deepEqual(runningIn(folder), ALL)
+    assert.match(calls(folder), /restore-stopped/)
   })
 })
 

@@ -2,7 +2,17 @@
 // run them in. Holds no tests itself.
 
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +26,8 @@ const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78
 // app), with what it holds. "running/" has one file per running container.
 //   FAKE_FAIL       a call that matches fails
 //   FAKE_STOP_AT    a call that matches is done, and then everybody gets the signal of a closed terminal
+//   FAKE_STOP_DURING  the same signal comes while the first call that matches is under way. Its work
+//                   isn't done yet, and goes on without the command that asked for it
 //   FAKE_AWAY_AT    a call that matches is done, but PostgreSQL goes away before it answers
 //   FAKE_AWAY_FOR   after so many questions PostgreSQL is back; without it, it stays away
 const FAKE_DOCKER = `#!/usr/bin/env bash
@@ -55,7 +67,11 @@ query() {
       [[ -e "$databases/$(value_of coming)" ]] || exit 3
       rename own "$(value_of leaving)" && rename "$(value_of coming)" own || exit 3
       ;;
-    *'DROP DATABASE IF EXISTS'*) rm -f "$databases/$(value_of suffix)" ;;
+    *'DROP DATABASE IF EXISTS'*)
+      # It waits for a rename that is under way, but doesn't see a database that is still being made.
+      while grep -qs 'leaving=' "$FAKE_FOLDER/under-way"; do sleep 0.05; done
+      rm -f "$databases/$(value_of suffix)"
+      ;;
     *'CREATE DATABASE'*) echo backup >"$databases/_restoring" ;;
     *shobj_description*) echo '${NAME} 2026-01-15T02:00:00+00:00' ;;
     *"AS old_name"*)
@@ -66,8 +82,30 @@ query() {
   esac
 }
 
+# To the script and what it started, as from a terminal. Not to what has a session of its own.
+send_stop() {
+  kill -HUP -- "-$FAKE_TERMINAL"
+}
+
 if matches "\${FAKE_FAIL:-}"; then
   exit 1
+fi
+
+if matches "\${FAKE_STOP_DURING:-}" && [[ ! -e "$FAKE_FOLDER/stopped" ]]; then
+  : >"$FAKE_FOLDER/stopped"
+  [[ "$arguments" != *--interactive* ]] || input="$(cat)"
+
+  FAKE_STOP_DURING='' setsid bash -c \\
+    'echo "$*" >"$FAKE_FOLDER/under-way"; sleep 1; "$0" "$@"; status=$?; rm "$FAKE_FOLDER/under-way"; exit "$status"' \\
+    "$0" "$@" <<<"$input" &
+  work=$!
+
+  until [[ -e "$FAKE_FOLDER/under-way" ]]; do sleep 0.05; done
+
+  send_stop
+  # Only a command that the signal didn't end comes here.
+  wait "$work"
+  exit
 fi
 
 case "$arguments" in
@@ -118,7 +156,7 @@ if matches "\${FAKE_AWAY_AT:-}" && [[ ! -e "$FAKE_FOLDER/away" ]]; then
 fi
 
 if matches "\${FAKE_STOP_AT:-}"; then
-  kill -HUP 0
+  send_stop
 fi
 
 exit "$status"
@@ -158,16 +196,25 @@ function environment(folder, extra = {}) {
   return { PATH, HOME: folder, FAKE_FOLDER: folder, FILAMENTRY_START_TIMEOUT_S: '2', ...extra }
 }
 
-export function runScript(folder, name, args = [], { input = '', ...extra } = {}) {
+/** With isUnread nothing that the script writes arrives, as after its terminal was closed. */
+export function runScript(folder, name, args = [], { input = '', isUnread = false, ...extra } = {}) {
   // In a session of its own, so that a signal to all of it doesn't reach the tests.
-  const result = spawnSync('setsid', ['--wait', join(folder, 'scripts', name), ...args], {
+  const inOwnTerminal = 'export FAKE_TERMINAL=$$; exec "$0" "$@"'
+  const command = ['--wait', 'bash', '-c', inOwnTerminal, join(folder, 'scripts', name), ...args]
+  const closed = isUnread ? openSync('/dev/full', 'w') : null
+  const output = closed ?? 'pipe'
+
+  const result = spawnSync('setsid', command, {
     encoding: 'utf8',
     timeout: 60_000,
     env: environment(folder, extra),
     input,
+    stdio: ['pipe', output, output],
   })
 
-  return { status: result.status, output: `${result.stdout}${result.stderr}` }
+  if (closed !== null) closeSync(closed)
+
+  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
 }
 
 export const calls = (folder) => readFileSync(join(folder, 'calls'), 'utf8')
