@@ -11,41 +11,52 @@ NOT_WRITABLE = "folder_not_writable"
 
 # Half-written files, and the links that a running backup holds.
 HIDDEN_PREFIX = "."
+# Linux makes it at the top of a disk, closed to everybody. Never a folder of Filamentry.
+FOLDER_OF_THE_DISK = "lost+found"
 
 
-def files_below(root: Path, *, skip: Callable[[Path], bool] = lambda _: False) -> Iterator[Path]:
+def files_below(
+    root: Path, *, skip: Callable[[Path], bool] = lambda _: False, must_read_all: bool = False
+) -> Iterator[Path]:
     """Every file and link below ``root``. A link is given as itself, never followed.
 
-    ``skip`` leaves out a file, or a folder with everything in it. What disappears meanwhile, or
-    can't be read, is left out as well.
+    ``skip`` leaves out a file, or a folder with everything in it. What disappears meanwhile is left
+    out as well. So is a folder that can't be read, unless ``must_read_all``: then it's an
+    ``OSError``.
     """
     try:
         entries = sorted(os.scandir(root), key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return
     except OSError:
+        if must_read_all:
+            raise
+
         return
 
     for entry in entries:
         path = Path(entry.path)
 
-        if skip(path):
+        if entry.name == FOLDER_OF_THE_DISK or skip(path):
             continue
 
         if entry.is_dir(follow_symlinks=False):
-            yield from files_below(path, skip=skip)
+            yield from files_below(path, skip=skip, must_read_all=must_read_all)
         else:
             yield path
 
 
 def size_of(path: Path) -> int:
-    """0 when it is gone meanwhile. For a link its own few bytes."""
+    """0 when it is gone meanwhile. For a link its own few bytes. ``OSError`` when it is unknown."""
     try:
         return path.lstat().st_size
-    except OSError:
+    except FileNotFoundError:
         return 0
 
 
 def total_size(root: Path, *, skip: Callable[[Path], bool] = lambda _: False) -> int:
-    return sum(size_of(path) for path in files_below(root, skip=skip))
+    """``OSError`` when a part of it can't be read: the rest alone would pass for everything."""
+    return sum(size_of(path) for path in files_below(root, skip=skip, must_read_all=True))
 
 
 def empty_folder(root: Path, *, skip: Callable[[Path], bool] = lambda _: False) -> int:
@@ -58,9 +69,8 @@ def empty_folder(root: Path, *, skip: Callable[[Path], bool] = lambda _: False) 
     refused = False
 
     for path in files_below(root, skip=skip):
-        size = size_of(path)
-
         try:
+            size = size_of(path)
             path.unlink()
         except FileNotFoundError:
             continue

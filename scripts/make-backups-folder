@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Makes the folder for backups, before the first start: ./scripts/make-backups-folder
+# When it is missing, Docker makes it, and then it belongs to root and ./scripts/backup can't write.
+#
+# Takes the folder that holds compose.yaml and .env; without one, that of this script. Of .env only
+# the line FILAMENTRY_BACKUPS_PATH is used, and it is never shown. Safe to repeat.
+set -euo pipefail
+
+cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}"
+
+complain() {
+  printf '%s\n' "$*" >&2
+}
+
+# The value as Compose takes it: the last line counts, quotes and a comment behind it don't.
+path_in_env_file() {
+  local value
+
+  value="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}FILAMENTRY_BACKUPS_PATH[[:space:]]*=[[:space:]]*//p' .env \
+    | tail -n 1 | tr -d '\r')"
+
+  case "$value" in
+    '"'*) value="${value#\"}" && value="${value%%\"*}" ;;
+    "'"*) value="${value#\'}" && value="${value%%\'*}" ;;
+    '#'*) value='' ;;
+    *) value="$(sed 's/[[:space:]]\{1,\}#.*$//; s/[[:space:]]*$//' <<<"$value")" ;;
+  esac
+
+  printf '%s' "$value"
+}
+
+# As with Compose, a variable of the shell goes before .env.
+if [[ -n "${FILAMENTRY_BACKUPS_PATH+set}" ]]; then
+  path="$FILAMENTRY_BACKUPS_PATH"
+elif [[ -f .env ]]; then
+  path="$(path_in_env_file)"
+else
+  path=''
+fi
+
+path="${path:-./backups}"
+
+case "$path" in
+  *'$'*)
+    complain "FILAMENTRY_BACKUPS_PATH holds a variable. Make that folder yourself before the first start."
+    exit 1
+    ;;
+  '~' | '~/'*) path="$HOME${path#\~}" ;;
+  . | .. | ./* | ../* | /*) ;;
+  *)
+    # Compose takes a bare name for a volume, which scripts/backup can't use.
+    complain "FILAMENTRY_BACKUPS_PATH must be a folder: begin it with ./ or /"
+    exit 1
+    ;;
+esac
+
+if [[ -d "$path" ]]; then
+  exit 0
+fi
+
+# The app, which is another user, must be able to look into it.
+umask 022
+
+if ! mkdir -p -- "$path" 2>/dev/null; then
+  complain "The folder of FILAMENTRY_BACKUPS_PATH can't be made. Make it yourself before the first start,"
+  complain "and see to it that you can write in it. Otherwise it will belong to root."
+  exit 1
+fi

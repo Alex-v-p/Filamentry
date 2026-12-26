@@ -103,8 +103,11 @@ def _read(folder: Path, *, may_be_running: bool) -> Backup:
 
 
 def _is_complete(result: _Result) -> bool:
-    """A good backup knows all of this; without it nothing true can be said about it."""
-    return None not in (result.at, result.size_bytes, result.entries, result.originals)
+    """A good backup knows all of this; without it nothing true can be said about it.
+
+    Not its size: a backup without that is as good, and ``scripts/restore`` puts it back too.
+    """
+    return None not in (result.at, result.entries, result.originals)
 
 
 def _result_of(folder: Path) -> _Result | None:

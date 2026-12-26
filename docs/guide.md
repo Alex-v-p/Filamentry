@@ -14,6 +14,13 @@ docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
 `compose.lan.yaml` makes the app reachable on your home network, on port 4600 unless you set
 `WEB_PORT`. Use `compose.dev.yaml` in its place to reach it on the server itself only.
 
+Before the very first start, make the folder for backups. Otherwise Docker makes it, and then you
+can't write in it:
+
+```
+./scripts/make-backups-folder
+```
+
 <!-- section: https -->
 ## The secure address (https)
 
@@ -136,7 +143,7 @@ For this you need a backup on another disk and your copy of the installation set
 1. Install Filamentry on the new server, the same version or a newer one.
 2. Put your copy of the installation settings in place, as `.env` in the Filamentry folder. Without a
    copy, fill them in again as at a first installation: nothing in your library depends on them.
-3. Start Filamentry with the command at the top of this guide.
+3. Start Filamentry with the commands at the top of this guide.
 4. Copy the folder of your backup into `backups`.
 5. Run the command below, with the name of that folder.
 6. Open Filamentry and sign in with the password you had then. You don't have to set it up first.

@@ -39,7 +39,8 @@ class BackupChoice:
 @dataclass(frozen=True)
 class BackupFacts:
     good_count: int
-    good_size_bytes: int
+    # Of all good ones together. None: at least one doesn't tell its size.
+    good_size_bytes: int | None
     is_running: bool
     # Also when it failed, or still runs.
     last_try: Backup | None
@@ -71,7 +72,7 @@ def facts(session: Session) -> BackupFacts:
 
     return BackupFacts(
         good_count=len(good),
-        good_size_bytes=sum(backup.size_bytes or 0 for backup in good),
+        good_size_bytes=_size_together(good),
         is_running=any(backup.state is BackupState.RUNNING for backup in backups),
         last_try=backups[0] if backups else None,
         last_good=last_good,
@@ -87,6 +88,18 @@ def facts(session: Session) -> BackupFacts:
             and not _was_tried_after(backups, last_restore.ended_at)
         ),
     )
+
+
+def _size_together(backups: Sequence[Backup]) -> int | None:
+    total = 0
+
+    for backup in backups:
+        if backup.size_bytes is None:
+            return None
+
+        total += backup.size_bytes
+
+    return total
 
 
 def _restores(session: Session) -> list[Restore]:

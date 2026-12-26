@@ -23,7 +23,7 @@ class _FromFacts(BaseModel):
 
 class UsageRow(BaseModel):
     kind: StoredKind
-    # None: not added up yet ("Adding up the space used.").
+    # None: not added up yet ("Adding up the space used."), or a part of it can't be read.
     size_bytes: int | None
     # Whether something came since the last good backup. None: not in a backup, or there is none.
     has_newer_changes: bool | None
@@ -42,7 +42,7 @@ class BackupChoiceOut(BaseModel):
 
     name: str
     at: UtcInstant
-    size_bytes: int
+    size_bytes: int | None
     changes_since: int | None
     made_before_restore_at: UtcInstant | None
     is_suggested: bool
@@ -58,7 +58,8 @@ class RestoreOut(_FromFacts):
 
 class BackupsOut(BaseModel):
     good_count: int
-    good_size_bytes: int
+    # None: at least one of them doesn't tell its size.
+    good_size_bytes: int | None
     is_running: bool
     last_try: BackupOut | None
     last_good: BackupOut | None
@@ -81,7 +82,7 @@ class DiskStateOut(_FromFacts):
 
 class StorageOut(BaseModel):
     rows: list[UsageRow]
-    # The oldest count of the rows. None: not every row was added up yet.
+    # The oldest count of the rows. None: not every row has a size.
     counted_at: UtcInstant | None
     disk: DiskStateOut
     backups: BackupsOut
