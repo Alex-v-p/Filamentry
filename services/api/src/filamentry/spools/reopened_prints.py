@@ -44,8 +44,14 @@ from filamentry.spools.forms_shown import (
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
 from filamentry.spools.open_uses import names_its_spool
-from filamentry.spools.print_rows import certainly_there_from, load_prints, stretch_of
-from filamentry.spools.print_spools import certain_spools
+from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.print_rows import (
+    PrintRows,
+    certainly_there_from,
+    load_prints,
+    stretch_of,
+)
+from filamentry.spools.print_spools import certain_spools, overlaps
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage, settle_now
 
@@ -427,7 +433,10 @@ def _in_slot(
     found: dict[UUID, set[UUID | None]] = {}
 
     for attempt_id, attempt in rows.attempts.items():
-        for use in rows.uses_of(attempt):
+        uses = rows.uses_of(attempt)
+        named_in_slot = _named_in_slot(rows, attempt, uses, slot)
+
+        for use in uses:
             if (use.slot_kind, use.channel) != slot or use.chosen_spool_id is not None:
                 continue
 
@@ -436,11 +445,33 @@ def _in_slot(
             )
             contents = found.setdefault(attempt_id, set())
             contents |= {spool.spool_id for spool in of_use.spools}
+            contents |= named_in_slot
 
             if of_use.has_gap and not names_its_spool(attempt, use):
                 contents.add(None)
 
     return found
+
+
+def _named_in_slot(
+    rows: PrintRows, attempt: AttemptUsage, uses: Sequence[PrintUse], slot: tuple[str, int | None]
+) -> set[UUID]:
+    """The spools that the owner named for a print logged by hand, and that went in this slot during
+    it. They are told apart from the slot (``logged_uses``)."""
+    named = {use.chosen_spool_id for use in uses}
+    stretch = stretch_of(attempt)
+
+    if stretch.looked_from is None:
+        return set()
+
+    return {
+        row.spool_id
+        for row in rows.slots_of(attempt)
+        if row.spool_id is not None
+        and row.spool_id in named
+        and (row.slot_kind, row.channel) == slot
+        and overlaps(row, stretch.looked_from, stretch.ended_by)
+    }
 
 
 def _beside_in(

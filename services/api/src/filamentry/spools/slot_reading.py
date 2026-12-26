@@ -74,7 +74,9 @@ def contents_since(session: Session, printer_id: UUID, start: datetime) -> list[
     ]
     began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
     found = {
-        KnownContent(one.slot_kind, one.channel, one.spool_id, one.loaded_from)
+        KnownContent(
+            one.slot_kind, one.channel, one.spool_id, one.loaded_from, until=one.loaded_until
+        )
         for one in rows
         if one.spool_id is not None
     }

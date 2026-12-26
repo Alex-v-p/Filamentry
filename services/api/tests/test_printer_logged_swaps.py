@@ -92,6 +92,9 @@ class Case:
             [entry], _ = activity.list_events(session, wanted, limit=1)
             spools.undo(session, OWNER, entry.id)
 
+        # What Filament does after it. This reads the ledger, and reports nothing about the print.
+        self.workshop.read_usage_again(UUID(self.print_id))
+
     def a_minute_later(self) -> None:
         filament_use.report_every_minute(self.workshop.factory)
 
@@ -237,6 +240,63 @@ def test_a_known_spool_that_is_put_in_again_afterwards_is_held(
 
     if not is_ended:
         case.finish()
+
+    case.check(is_held=True)
+
+
+@pytest.mark.parametrize("is_ended", [True, False], ids=["ended", "still printing"])
+@pytest.mark.parametrize("start", ["17:30", "18:10"])
+def test_the_spool_from_before_is_held_when_it_turns_out_to_have_stayed_longer(
+    case: Case, start: str, *, is_ended: bool
+) -> None:
+    """D4, '"Since when" corrected to a later moment': Black C was in the slot until 18:20, longer
+    than anybody knew when Black A was named. With the correction undone it wasn't."""
+    case.set_slot(1, "Black C", "17:00")
+    case.set_slot(1, "Black A", start)
+    log = case.log_ended if is_ended else case.log_running
+    log("Black A")
+    assert case.workshop.new_plates("Black C") == [14]
+
+    case.set_slot(1, "Black A", "18:20")
+    assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
+
+    case.undo_slot()
+    assert case.workshop.new_plates("Black C") == [14]
+    assert "Black C" not in case.asks_about()
+
+    case.set_slot(1, "Black A", "18:20")
+
+    if not is_ended:
+        case.finish()
+
+    case.check(is_held=True)
+
+
+@pytest.mark.parametrize(("left", "is_held"), [("18:20", True), ("18:50", False)])
+def test_an_undone_swap_right_after_saving_makes_the_spool_before_it_stay_longer(
+    case: Case, left: str, *, is_held: bool
+) -> None:
+    """The print ended at 18:40, so only what the slot had until then matters."""
+    case.set_slot(1, "Black C", "18:10")
+    case.set_slot(1, "White", left)
+    case.log_ended("Black A")
+    assert case.workshop.new_plates("Black C") == [14]
+
+    case.undo_slot()
+
+    assert case.workshop.new_plates("Black C") == [0 if is_held else 14]
+    case.a_minute_later()
+    case.check(is_held=is_held)
+
+
+def test_a_swap_after_logging_without_a_spool_stays_open(case: Case) -> None:
+    case.log_ended(NOTHING)
+    case.swap(["Black C"])
+    assert case.workshop.new_plates("Black C") == [0]
+    assert "Black C" in case.asks_about()
+
+    case.finish()
 
     case.check(is_held=True)
 
@@ -396,6 +456,30 @@ def test_a_slot_that_becomes_unknown_after_confirming_holds_nothing(case: Case) 
 
     case.check(is_held=False)
     assert case.workshop.to_confirm() == {}
+
+
+def test_every_named_spool_stays_held_when_nobody_knows_the_start(case: Case) -> None:
+    """Black A was in no slot. White takes the place of Black C, which has a line of its own."""
+    workshop = case.workshop
+    case.set_slot(1, "Black C", "17:00")
+    names = ("Black A", "Black C")
+    lines = [workshop.line(name, None, channel=None) for name in names]
+    case.print_id = workshop.log(
+        result=None,
+        name="Clip",
+        status="started",
+        printer_id=str(workshop.printer_id),
+        lines=lines,
+    )["id"]
+
+    with workshop.factory.begin() as session:
+        change = SlotChange(
+            workshop.printer_id, SlotKind.FEEDER, 1, workshop.spools["White"], None, move=True
+        )
+        spools.assign_slot(session, OWNER, change)
+
+    assert workshop.new_plates(*names, "White") == [0, 0, 0]
+    assert case.asks_about() == {*names, "White"}
 
 
 def test_a_swap_counts_from_the_logging_when_nobody_knows_the_start(case: Case) -> None:

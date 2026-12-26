@@ -20,13 +20,16 @@ class KnownContent:
     """One change of a slot that the owner had entered: from ``since`` on, this spool was in it.
     ``spool_id`` None: from then on nobody knows what was in it.
 
-    The same spool that is put in again later is another change.
+    The same spool that is put in again later is another change. ``until`` is when it had left
+    again, as far as was said then; None: not yet. When the slot turns out to have had it longer,
+    that is news too.
     """
 
     slot_kind: SlotKind
     channel: int | None
     spool_id: UUID | None
     since: datetime
+    until: datetime | None = None
 
 
 @dataclass(frozen=True)

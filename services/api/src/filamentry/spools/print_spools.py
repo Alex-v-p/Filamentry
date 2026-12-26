@@ -17,7 +17,7 @@ from uuid import UUID
 from filamentry.core.colours import colour_name
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.models import SlotInterval, Spool
-from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.print_contracts import KnownContent, PrintUse
 
 
 @dataclass(frozen=True)
@@ -106,14 +106,15 @@ def _in_slot(
     gaps: list[datetime] = []
     was_emptied = False
     is_named = use.known_when_named is not None
-    known = {
-        (one.spool_id, one.since)
+    known = [
+        one
         for one in use.known_when_named or ()
         if (one.slot_kind, one.channel) == (use.slot_kind, use.channel)
-    }
+    ]
 
     def add_gap(began: datetime) -> None:
-        is_answered = is_named and (began <= looked_from or (None, began) in known)
+        was_known = any(one.spool_id is None and one.since == began for one in known)
+        is_answered = is_named and (began <= looked_from or was_known)
 
         if not is_answered:
             gaps.append(began)
@@ -136,7 +137,7 @@ def _in_slot(
                 add_gap(row.loaded_from)
 
             was_emptied = True
-        elif (row.spool_id, row.loaded_from) in known:
+        elif any(_was_known(row, one, stretch.ended_by) for one in known):
             # The owner knew this when naming the spool of the print.
             pass
         elif row.spool_id not in stock:
@@ -236,6 +237,21 @@ def possible_spools(
 
 def _is_slot(row: SlotInterval, use: PrintUse) -> bool:
     return (row.slot_kind, row.channel) == (use.slot_kind, use.channel)
+
+
+def _was_known(row: SlotInterval, known: KnownContent, ended_by: datetime | None) -> bool:
+    """Whether this says no more about the print than what was known. Not when the spool turns out
+    to have been in the slot for longer."""
+    if (row.spool_id, row.loaded_from) != (known.spool_id, known.since):
+        return False
+
+    if known.until is None:
+        return True
+
+    # What happened to the slot after the print doesn't matter.
+    ends = [moment for moment in (row.loaded_until, ended_by) if moment is not None]
+
+    return bool(ends) and min(ends) <= known.until
 
 
 def overlaps(row: SlotInterval, start: datetime, end: datetime | None) -> bool:

@@ -9,6 +9,7 @@ change and its undo count at once.
 from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime
+from uuid import UUID
 
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.models import SlotInterval, Spool
@@ -27,8 +28,7 @@ def with_slots(
     """These filaments, each with the slot of its spool, and one more for every slot from which
     another spool joined. Those of a print that wasn't logged by hand stay as they are.
 
-    Every spool comes once: one that was put in a slot which another filament has already comes with
-    that one.
+    Every spool comes once: one that comes with the slot of another filament isn't told again.
     """
     if stretch.looked_from is None:
         return tuple(uses)
@@ -39,6 +39,7 @@ def with_slots(
     taken: set[tuple[SlotKind | None, int | None]] = {
         (use.slot_kind, use.channel) for use in placed if use.slot_kind is not None
     }
+    named = {use.chosen_spool_id for use in uses if use.chosen_spool_id is not None}
     found: list[PrintUse] = []
 
     for use in placed:
@@ -46,14 +47,14 @@ def with_slots(
             found.append(use)
             continue
 
-        of_spool = [_place(row) for row in during if row.spool_id == use.chosen_spool_id]
+        in_a_slot = [one for one in (*placed, *found) if one.slot_kind is not None]
 
-        if use.chosen_spool_id is not None and of_spool and of_spool[0] in taken:
+        if any(_tells_of(one, use, stretch, slots, stock) for one in in_a_slot):
             continue
 
         joining = [
             in_slot
-            for in_slot in _joining(use, stretch.looked_from, during)
+            for in_slot in _joining(use, named, stretch.looked_from, during)
             if _brings_a_spool(in_slot, stretch, slots, stock)
         ]
         # An estimate is for the whole print, so it says nothing once the spool was changed.
@@ -90,21 +91,27 @@ def _in_slot_at_start(
 
 
 def _joining(
-    use: PrintUse, looked_from: datetime, during: Sequence[SlotInterval]
+    use: PrintUse,
+    named: Collection[UUID],
+    looked_from: datetime,
+    during: Sequence[SlotInterval],
 ) -> list[PrintUse]:
     """The slots from which another spool can have joined this filament.
 
     The one in which its own spool was put during the print. Without one, a swap in any slot may be
-    of this print (D4, "Spool changed in the middle of a print").
+    of this print (D4, "Spool changed in the middle of a print"), but a slot that had another one of
+    the ``named`` spools goes with that spool.
     """
     of_spool = {
         _place(row)
         for row in during
         if row.spool_id is not None and row.spool_id == use.chosen_spool_id
     }
+    of_others = {_place(row) for row in during if row.spool_id in named}
+    places = of_spool or {_place(row) for row in during} - of_others
     joining = []
 
-    for kind, channel in sorted(of_spool or {_place(row) for row in during}, key=str):
+    for kind, channel in sorted(places, key=str):
         rows = [row for row in during if _place(row) == (kind, channel)]
         known = {
             KnownContent(kind, channel, row.spool_id, row.loaded_from)
@@ -138,6 +145,22 @@ def _joining(
         )
 
     return joining
+
+
+def _tells_of(
+    in_slot: PrintUse,
+    use: PrintUse,
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+    stock: Collection[Spool],
+) -> bool:
+    """Whether the spool that the owner named for ``use`` comes with this slot already."""
+    if use.chosen_spool_id is None:
+        return False
+
+    found = certain_spools(in_slot, stretch, slots, stock)
+
+    return any(spool.spool_id == use.chosen_spool_id for spool in found.spools)
 
 
 def _brings_a_spool(
