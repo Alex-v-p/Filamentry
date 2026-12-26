@@ -40,10 +40,17 @@ class Row:
     neither: str
 
 
+def _figures(incoming: Incoming, model_id: str, number: str = "1") -> list[dict[str, Any]]:
+    """Every set of figures of the plate."""
+    plate_id = incoming.plates(model_id)[number]["plate_id"]
+    sets: list[dict[str, Any]] = incoming.client.get(f"{API}/plates/{plate_id}/figures").json()
+
+    return sets
+
+
 def _verdict(incoming: Incoming, model_id: str, grams: str, number: str = "1") -> _Verdict:
     """What the library says about the figures with this total."""
-    plate_id = incoming.plates(model_id)[number]["plate_id"]
-    sets = incoming.client.get(f"{API}/plates/{plate_id}/figures").json()
+    sets = _figures(incoming, model_id, number)
     [found] = [one["verdict"] for one in sets if one["total_grams"] == grams]
     verdict: _Verdict = found
 
@@ -238,6 +245,27 @@ def _shape_for_a_model_without(incoming: Incoming, here: str | None, there: str 
     return _verdict(incoming, model_id, "20")
 
 
+def _shape_question_on_the_model_page(
+    incoming: Incoming, here: str | None, there: str | None
+) -> _Verdict:
+    """ "I don't know" while adding the shape, and "Yes" later on the page of the model."""
+    model_id = incoming.new_model("rail.gcode", a_gcode(there))
+    page = _answered(incoming, incoming.one("rail.3mf", a_project(here)), "shape_for_model")
+    incoming.added(incoming.say(page, shape_sliced="unknown"))
+    # E12: another infill does that too, whatever the answer is.
+    assert _verdict(incoming, model_id, "20")["state"] == OLD
+
+    [known] = _figures(incoming, model_id)
+    answered = incoming.client.post(
+        f"{API}/figures/{known['summary']['estimate_id']}/shape-answer",
+        json={"answer": "yes"},
+        headers=incoming.key(),
+    )
+    assert answered.status_code == 200, answered.text
+
+    return _verdict(incoming, model_id, "20")
+
+
 def _project_after_a_ticked_gcode(
     incoming: Incoming, here: str | None, there: str | None
 ) -> _Verdict:
@@ -301,6 +329,9 @@ ROWS = {
     "27 a 3mf where a gcode was": Row(
         _project_after_a_ticked_gcode, OLD, NOT_CONFIRMED, NOT_CONFIRMED
     ),
+    "33 the shape question on the model page": Row(
+        _shape_question_on_the_model_page, OLD, NOT_CONFIRMED, NOT_CONFIRMED
+    ),
     "29 typed on another page": Row(_typed_elsewhere, OLD, COULDNT_COMPARE, CURRENT),
     "32 an equal plate": Row(_equal_plate, OLD, NOT_CONFIRMED, NOT_CONFIRMED),
 }
@@ -339,6 +370,26 @@ def test_34_the_project_question_answered_later(
     incoming: Incoming, there: str | None, state: str
 ) -> None:
     assert _project_answered_later(incoming, "15", there)["state"] == state
+
+
+@pytest.mark.parametrize(("there", "state"), [("25", OLD), ("15", NOT_CONFIRMED)])
+def test_33_only_current_figures_can_be_chosen_on_the_model_page(
+    incoming: Incoming, there: str, state: str
+) -> None:
+    model_id = incoming.new_model("rail.3mf", a_project("15", grams="21"))
+    plate_id = incoming.plates(model_id)["1"]["plate_id"]
+    belongs = {"kind": "plate", "model_id": model_id, "plate_id": plate_id}
+    page = incoming.one("rail.gcode", a_gcode(there))
+    incoming.added(incoming.say(page, belongs_to=belongs))
+    [beside] = [one for one in _figures(incoming, model_id) if one["total_grams"] == "20"]
+    assert beside["verdict"]["state"] == state
+
+    refused = incoming.client.post(
+        f"{API}/figures/{beside['summary']['estimate_id']}/use", headers=incoming.key()
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "not_current")
+    assert incoming.plates(model_id)["1"]["total_grams"] == "21"
 
 
 # --- Rows with a new revision, and one where nothing is compared ----------------------------------

@@ -97,6 +97,34 @@ def test_a_late_failure_says_nothing_about_the_next_file(
 # --- A file that comes in while its bytes are removed ---------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("is_discarded", "status"), [(False, ImportStatus.DUPLICATE), (True, ImportStatus.QUEUED)]
+)
+def test_a_discarded_file_is_no_first_copy_for_the_old_upload(
+    incoming: Incoming, is_discarded: bool, status: ImportStatus
+) -> None:
+    """Its undo can still be open. Its bytes then stay for the new import."""
+    page = incoming.one("hinge.stl", one_part("s1"))
+    content = incoming.contents["hinge.stl"]
+
+    if is_discarded:
+        answer = incoming.client.post(
+            f"{API}/files/discard", json={"ids": [page["id"]]}, headers=incoming.key()
+        )
+        assert answer.status_code == 200, answer.text
+
+    sent = incoming.client.post(
+        f"{API}/uploads",
+        files={"files": ("hinge.stl", io.BytesIO(content))},
+        headers=incoming.key(),
+    )
+    assert sent.status_code == 201, sent.text
+    record = incoming.record(sent.json()["records"][0]["id"])
+
+    assert record.status == status
+    assert record.duplicate_of_id == (None if is_discarded else UUID(page["id"]))
+
+
 def test_the_old_upload_keeps_bytes_that_are_being_removed(incoming: Incoming) -> None:
     """It has no hold on its file, and is stored while the clean-up waits for it."""
     page = incoming.one("hinge.stl", one_part("s1"))
