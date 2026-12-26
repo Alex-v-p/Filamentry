@@ -41,7 +41,7 @@ import { openFilterSheet } from './filter-sheet';
     <app-activity-search
       class="w-full min-[900px]:w-90"
       [words]="view().q"
-      (searched)="change.emit({ q: $event })"
+      (searched)="changed.emit({ q: $event })"
       (itemChosen)="chooseItem($event)"
     />
 
@@ -69,28 +69,28 @@ import { openFilterSheet } from './filter-sheet';
         label="Any time"
         [values]="whenValues()"
         (open)="openWhen($event)"
-        (remove)="change.emit({ when: '', from: '', to: '' })"
+        (remove)="changed.emit({ when: '', from: '', to: '' })"
       />
 
       <app-filter-chip
         label="Who"
         [values]="whoValues()"
         (open)="openWho($event)"
-        (remove)="change.emit({ who: [] })"
+        (remove)="changed.emit({ who: [] })"
       />
 
       <app-filter-chip
         label="About"
         [values]="aboutValues()"
         (open)="openAbout($event)"
-        (remove)="change.emit({ about: [] })"
+        (remove)="changed.emit({ about: [] })"
       />
 
       <app-filter-chip
         label="Result"
         [values]="resultValues()"
         (open)="openResult($event)"
-        (remove)="change.emit({ result: [] })"
+        (remove)="changed.emit({ result: [] })"
       />
     }
 
@@ -98,7 +98,7 @@ import { openFilterSheet } from './filter-sheet';
       <app-filter-chip
         label="One item"
         [values]="[itemName() || 'One item']"
-        (remove)="change.emit({ item: '' })"
+        (remove)="changed.emit({ item: '' })"
       />
     }
 
@@ -112,7 +112,7 @@ export class ActivityFilterBar {
 
   readonly itemName = input.required<string>();
 
-  readonly change = output<Partial<ActivityView>>();
+  readonly changed = output<Partial<ActivityView>>();
 
   readonly cleared = output<void>();
 
@@ -160,19 +160,19 @@ export class ActivityFilterBar {
   });
 
   protected chooseItem(item: KnownItem): void {
-    this.change.emit({ item: item.id, q: '' });
+    this.changed.emit({ item: item.id, q: '' });
   }
 
   protected toggleResult(result: Result, isOn: boolean): void {
     const others = this.view().result.filter((one) => one !== result);
 
-    this.change.emit({ result: isOn ? [...others, result] : others });
+    this.changed.emit({ result: isOn ? [...others, result] : others });
   }
 
   protected toggleAi(isOn: boolean): void {
     const others = this.view().who.filter((one) => one !== 'ai');
 
-    this.change.emit({ who: isOn ? [...others, 'ai'] : others });
+    this.changed.emit({ who: isOn ? [...others, 'ai'] : others });
   }
 
   protected openWhen(origin: HTMLElement): void {
@@ -180,7 +180,7 @@ export class ActivityFilterBar {
     const periods: MenuEntry[] = PERIODS.map((period: Period) => ({
       text: PERIOD_NAMES[period],
       chosen: when === period && !from && !to,
-      run: () => this.change.emit({ when: period, from: '', to: '' }),
+      run: () => this.changed.emit({ when: period, from: '', to: '' }),
     }));
     const dates: MenuEntry = {
       text: 'Choose dates',
@@ -197,7 +197,7 @@ export class ActivityFilterBar {
       choices: ACTORS.map((value) => ({ value, name: ACTOR_NAMES[value] })),
       chosen: computed(() => this.view().who),
       counts: this.counts,
-      apply: (who) => this.change.emit({ who: who as ActorType[] }),
+      apply: (who) => this.changed.emit({ who: who as ActorType[] }),
     });
   }
 
@@ -206,7 +206,7 @@ export class ActivityFilterBar {
       title: 'About',
       choices: TOPICS.map((value) => ({ value, name: TOPIC_NAMES[value] })),
       chosen: computed(() => this.view().about),
-      apply: (about) => this.change.emit({ about: about as Topic[] }),
+      apply: (about) => this.changed.emit({ about: about as Topic[] }),
     });
   }
 
@@ -215,7 +215,7 @@ export class ActivityFilterBar {
       title: 'Result',
       choices: RESULTS.map((value) => ({ value, name: RESULT_NAMES[value] })),
       chosen: computed(() => this.view().result),
-      apply: (result) => this.change.emit({ result: result as Result[] }),
+      apply: (result) => this.changed.emit({ result: result as Result[] }),
     });
   }
 
@@ -224,7 +224,7 @@ export class ActivityFilterBar {
 
     void openFilterSheet(this.surfaces, origin, this.view()).closed.then((view) => {
       if (view) {
-        this.change.emit(view);
+        this.changed.emit(view);
       }
     });
   }
@@ -235,7 +235,7 @@ export class ActivityFilterBar {
     const chosen = await chooseDates(this.surfaces, origin, this.now().day, range);
 
     if (chosen) {
-      this.change.emit({
+      this.changed.emit({
         when: '',
         from: chosen.range?.from ?? '',
         to: chosen.range?.to ?? '',

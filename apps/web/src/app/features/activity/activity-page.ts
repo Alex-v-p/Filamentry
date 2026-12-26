@@ -74,7 +74,7 @@ const COUNT_WORDS = { one: 'entry', many: 'entries' };
     <app-activity-filter-bar
       [view]="view()"
       [itemName]="itemName()"
-      (change)="change($event)"
+      (changed)="change($event)"
       (cleared)="clear()"
     />
 

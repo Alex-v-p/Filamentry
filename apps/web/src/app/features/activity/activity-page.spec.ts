@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { forgetKeptSaves } from '../../core/saves/save-testing';
 import { activityRoutes } from './activity.routes';
 import { daysAnswer, entry, group, undo } from './data/test-entries';
 
@@ -21,6 +22,8 @@ const sample = group([
 ]);
 
 describe('the Activity page', () => {
+  afterEach(() => forgetKeptSaves());
+
   async function open(url: string) {
     TestBed.configureTestingModule({
       providers: [
