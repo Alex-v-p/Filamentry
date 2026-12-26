@@ -371,7 +371,6 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
             simulated=attempt.simulated,
             record_event=False,
         ),
-        is_answer=False,
     )
 
 

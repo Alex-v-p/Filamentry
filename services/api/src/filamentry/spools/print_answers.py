@@ -1,13 +1,12 @@
 """What the result form of a print asks: its spools, and what the weighings say about it."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.spools.attempts import active_lines
-from filamentry.spools.contracts import UsageLine
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
@@ -21,16 +20,13 @@ from filamentry.spools.print_contracts import (
 from filamentry.spools.print_facts import last_seen_running, open_uses
 from filamentry.spools.print_rows import load_prints, merged_records, stretch_of, uses_of
 from filamentry.spools.print_spools import certain_spools
-from filamentry.spools.unanswered import unanswered_uses
 
 
-def spools_of_print(
-    session: Session, attempt_id: UUID, answers: Sequence[UsageLine] = ()
-) -> tuple[PrintSpool, ...]:
+def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...]:
     """Per filament, the spools that were in its slot during the print, in the order they joined.
 
     A line without a spool follows them when nobody knows what was in the slot for a part of the
-    print, unless one of the ``answers`` is about it. Empty for a print that was never reported.
+    print. Empty for a print that was never reported.
     """
     rows = load_prints(session, [AttemptUsage.attempt_id == attempt_id])
     attempt = rows.attempts.get(attempt_id)
@@ -38,14 +34,12 @@ def spools_of_print(
     if attempt is None or attempt.uses is None:
         return ()
 
-    slots, stock = rows.slots_of(attempt), rows.stock_for(attempt)
-    uses = [
-        (use, certain_spools(use, stretch_of(attempt), slots, stock)) for use in uses_of(attempt)
-    ]
-    unanswered = unanswered_uses(uses, answers)
     found: list[PrintSpool] = []
 
-    for place, (use, of_use) in enumerate(uses):
+    for use in uses_of(attempt):
+        of_use = certain_spools(
+            use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
+        )
         found += [
             PrintSpool(
                 spool_id=spool.spool_id,
@@ -59,7 +53,7 @@ def spools_of_print(
             for spool in of_use.spools
         ]
 
-        if place in unanswered:
+        if of_use.has_gap:
             found.append(PrintSpool(None, use.slot_kind, use.channel, None, None))
 
     return tuple(found)

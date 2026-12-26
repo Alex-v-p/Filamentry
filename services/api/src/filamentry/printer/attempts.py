@@ -32,6 +32,7 @@ from filamentry.printer import (
 from filamentry.printer.answers import answers_of
 from filamentry.printer.contents import known_plate, replace_contents, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, SourceKind
+from filamentry.printer.form_lines import places_of_form
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
@@ -247,6 +248,8 @@ def _save_form(
     if new.form is None:
         return
 
+    places = places_of_form(session, attempt, is_draft=True)
+
     if new.state is not AttemptState.RUNNING:
         completion.confirm(
             session,
@@ -255,7 +258,7 @@ def _save_form(
             new.form,
             request_key,
             record_event=False,
-            lines_are_whole=True,
+            places=places,
         )
         return
 
@@ -266,7 +269,7 @@ def _save_form(
     if new.form.lines:
         lines = tuple(
             UsageLine(line.spool_id, line.channel, None, Provenance.MANUAL)
-            for line in new.form.lines
+            for line in places.with_open_lines(new.form.lines)
         )
         keep_form(attempt, WaitingForm(result=None, lines=lines), because=None)
         filament_use.report(session, attempt)

@@ -14,16 +14,18 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.errors import ConflictError
+from filamentry.printer.form_places import FormPlaces
 from filamentry.spools import service as spools
 from filamentry.spools.administration import WeighedWhen
-from filamentry.spools.contracts import SlotChange, SlotKind, UsageLine
+from filamentry.spools.attempts import active_lines
+from filamentry.spools.contracts import SettlementResult, SlotChange, SlotKind, UsageLine
 from filamentry.spools.models import SlotInterval
 from filamentry.spools.print_contracts import PrintReport, PrintUse
+from filamentry.spools.settlements import as_usage
 from tests.test_spools_shelf_support import (
     PRINTER,
     WEIGHED_DURING,
     at,
-    confirm,
     free,
     from_slot,
     load,
@@ -34,6 +36,7 @@ from tests.test_spools_shelf_support import (
     tell,
     weigh_scale,
 )
+from tests.test_spools_shelf_support import confirm as settle_print
 from tests.test_spools_support import used
 
 pytestmark = pytest.mark.postgres
@@ -68,6 +71,18 @@ def finish(session: Session, report: PrintReport) -> PrintReport:
 
 def set_unknown(session: Session, since: datetime) -> None:
     spools.clear_slot(session, OWNER, SlotChange(PRINTER, SlotKind.FEEDER, 1, None, since))
+
+
+def confirm(
+    session: Session, report: PrintReport, *lines: UsageLine, corrects: int | None = None
+) -> SettlementResult:
+    """As the form of the print does it: the ledger gets what the owner left open too."""
+    places = FormPlaces(
+        spools.spools_of_print(session, report.attempt_id),
+        tuple(as_usage(line) for line in active_lines(session, report.attempt_id)),
+    )
+
+    return settle_print(session, report, *places.with_open_lines(lines), corrects=corrects)
 
 
 def amount(session: Session, spool_id: UUID) -> tuple[object, bool]:
