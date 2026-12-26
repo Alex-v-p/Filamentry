@@ -1,8 +1,6 @@
 """Models themselves: creating, editing, collections, favourites and archiving."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,8 +17,6 @@ from filamentry.library.indexing import reindex
 from filamentry.library.memberships import (
     collections_of,
     join_collection,
-    leave_collection,
-    not_in,
 )
 from filamentry.library.models import Alias, Model, Part
 from filamentry.library.recent_searches import remember_opened
@@ -40,24 +36,9 @@ from filamentry.library.text import clean_label, fold, text_or_none
 from filamentry.library.undo_rows import MODEL_ROWS, rows_of, set_quietly
 from filamentry.library.undo_values import (
     collection_unused,
-    collection_value,
     model_value,
     tag_unused,
 )
-
-
-@dataclass(frozen=True)
-class ModelDetails:
-    """The values an edit replaces."""
-
-    name: str
-    description: str | None
-    creator: str | None
-    origin: str | None
-    licence: str | None
-    attribution: str | None
-    notes: str | None
-
 
 # As many as fit on a page about one model (D1, "Names").
 MAX_NAMES = 50
@@ -75,12 +56,12 @@ def alias_labels(session: Session, model_id: UUID) -> list[str]:
     )
 
 
-def _clean_aliases(labels: Sequence[str]) -> dict[str, str]:
+def clean_aliases(labels: Sequence[str]) -> dict[str, str]:
     """Each name once, however it is written, by its key."""
     return {fold(label): clean_label(label, "An alias") for label in labels}
 
 
-def _replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]) -> None:
+def replace_aliases(session: Session, model_id: UUID, wanted: Mapping[str, str]) -> None:
     """A name that stays keeps its ID, because the page about names refers to it."""
     present = {
         alias.key: alias
@@ -141,7 +122,7 @@ def create_model(
     part = Part(model_id=model.id, name=None, quantity=1, kind=PartKind.NEEDED, position=0)
     session.add(part)
     session.flush()
-    _replace_aliases(session, model.id, _clean_aliases(new.aliases))
+    replace_aliases(session, model.id, clean_aliases(new.aliases))
 
     for name in new.collections:
         join_collection(session, model.id, name)
@@ -217,109 +198,18 @@ def _record_added(
     )
 
 
-def _change_collections(session: Session, model_id: UUID, names: Sequence[str]) -> None:
-    wanted = {fold(name) for name in names}
-
-    for collection in collections_of(session, model_id):
-        if collection.key not in wanted:
-            leave_collection(session, model_id, collection.name)
-
-    for name in names:
-        join_collection(session, model_id, name)
-
-
-def update_model(
+def set_description(
     session: Session,
     actor: Actor,
     model_id: UUID,
+    description: str,
     *,
-    version: int,
-    details: ModelDetails,
-    aliases: Sequence[str],
-    collections: Sequence[str],
-) -> UUID | None:
-    model = get_model(session, model_id, lock=True)
-    model.check_version(version)
-    before = rows_of(session, [model.id], tables=("model", "alias", "member"))
-    changes: dict[str, dict[str, Any]] = {}
-    values = {field: text_or_none(value) for field, value in asdict(details).items()}
-    values["name"] = clean_label(details.name, "A model name")
-
-    for field, value in values.items():
-        old_value = text_or_none(getattr(model, field))
-
-        if value != old_value:
-            changes[field] = change(old_value, value)
-            setattr(model, field, value)
-
-    old_aliases = alias_labels(session, model.id)
-    wanted_aliases = _clean_aliases(aliases)
-
-    if len(wanted_aliases) > max(MAX_NAMES, len(old_aliases)):
-        raise too_many_names()
-
-    if sorted(wanted_aliases.values()) != sorted(old_aliases):
-        _replace_aliases(session, model.id, wanted_aliases)
-        changes["aliases"] = change(old_aliases, alias_labels(session, model.id))
-
-    old_collections = collections_of(session, model.id)
-    _change_collections(session, model.id, collections)
-    new_collections = collections_of(session, model.id)
-    joined = not_in(new_collections, old_collections)
-    left = not_in(old_collections, new_collections)
-
-    if joined or left:
-        changes["collections"] = change(
-            [collection.name for collection in old_collections],
-            [collection.name for collection in new_collections],
-        )
-
-    if not changes:
-        return None
-
-    # Aliases and collections live in other tables; the model's version still has to move.
-    model.updated_at = utc_now()
-    item = model_item(model)
-    joined_items = [collection_item(collection) for collection in joined]
-    left_items = [collection_item(collection) for collection in left]
-    in_words = [history_text.field_change(field, values) for field, values in changes.items()]
-
-    if len(changes) > 1:
-        words = history_text.model_details_changed(item, in_words)
-    elif "name" in changes:
-        words = history_text.model_renamed(item, changes["name"]["from"])
-    elif "collections" in changes:
-        words = history_text.collections_changed(item, joined_items, left_items, in_words[0])
-    else:
-        words = history_text.model_field_changed(item, in_words[0])
-
-    event_id = log(
-        session,
-        actor,
-        "model.updated",
-        item,
-        words.sentence,
-        words.detail,
-        in_model=words.in_model,
-        models=[item],
-        before=before,
-        items=[*joined_items, *left_items],
-        changes=changes,
-        changed_values=[
-            *[model_value(model.id, field) for field in changes if field != "collections"],
-            *[collection_value(model.id, collection.id) for collection in (*joined, *left)],
-        ],
-        ends_undo={collection_unused(one.id): CHANGED_SINCE for one in joined},
-    )
-    reindex(session, model.id)
-
-    return event_id
-
-
-def set_description(
-    session: Session, actor: Actor, model_id: UUID, description: str, *, based_on: str | None
+    based_on: str | None,
+    proposal_id: UUID | None = None,
 ) -> None:
     """Writes an accepted suggestion, unless the description it was based on has changed.
+
+    The model remembers that it came from this suggestion until the owner edits the text.
 
     Accepting it is one entry in the history, which the AI module writes: it knows the run.
     """
@@ -335,6 +225,8 @@ def set_description(
         )
 
     model.description = description
+    model.description_proposal_id = proposal_id
+    model.description_accepted_at = utc_now()
     reindex(session, model.id)
 
 

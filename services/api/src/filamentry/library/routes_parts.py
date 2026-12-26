@@ -111,7 +111,9 @@ def add_revision(
     def operation() -> Done:
         new = NewRevision(part_id=part_id, **body.model_dump())
 
-        return Done(id=service.add_revision(session, OWNER, new))
+        added = service.add_revision_with_entry(session, OWNER, new)
+
+        return Done(id=added.revision_id, event_id=added.event_id)
 
     return run_once(
         session,
@@ -132,7 +134,7 @@ def update_revision(
         scope=f"library.update_revision:{revision_id}",
         key=key,
         request=body,
-        operation=lambda: service.update_revision(session, OWNER, revision_id, **body.model_dump()),
+        operation=lambda: service.save_revision(session, OWNER, revision_id, **body.model_dump()),
     )
 
     return Done(id=revision_id)
@@ -142,15 +144,19 @@ def update_revision(
 def set_preferred(
     session: SessionDep, revision_id: UUID, body: PreferredState, key: IdempotencyKey
 ) -> Done:
-    change_once(
+    def operation() -> Done:
+        event_id = service.set_preferred(session, OWNER, revision_id, body.preferred)
+
+        return Done(id=revision_id, event_id=event_id)
+
+    return run_once(
         session,
         scope=f"library.preferred:{revision_id}",
         key=key,
         request=body,
-        operation=lambda: service.set_preferred(session, OWNER, revision_id, body.preferred),
+        result_type=Done,
+        operation=operation,
     )
-
-    return Done(id=revision_id)
 
 
 @router.post("/revisions/{revision_id}/fit", status_code=201)

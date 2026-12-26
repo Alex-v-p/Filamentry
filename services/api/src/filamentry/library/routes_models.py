@@ -218,7 +218,9 @@ def add_source(
 ) -> SourceSaved:
     def operation() -> SourceSaved:
         already_saved = service.find_source(session, model_id, body.url) is not None
-        link_id = service.add_source(session, OWNER, model_id, body.url, body.label)
+        link_id = service.add_source(
+            session, OWNER, model_id, body.url, body.label, version_text=body.version_text
+        )
 
         return SourceSaved(
             id=link_id,
@@ -240,25 +242,33 @@ def add_source(
 def update_source(
     session: SessionDep, source_id: UUID, body: SourceWrite, key: IdempotencyKey
 ) -> Done:
-    change_once(
+    def operation() -> Done:
+        event_id = service.update_source(
+            session, OWNER, source_id, body.url, body.label, version_text=body.version_text
+        )
+
+        return Done(id=source_id, event_id=event_id)
+
+    return run_once(
         session,
         scope=f"library.update_source:{source_id}",
         key=key,
         request=body,
-        operation=lambda: service.update_source(session, OWNER, source_id, body.url, body.label),
+        result_type=Done,
+        operation=operation,
     )
-
-    return Done(id=source_id)
 
 
 @router.delete("/sources/{source_id}")
 def remove_source(session: SessionDep, source_id: UUID, key: IdempotencyKey) -> Done:
-    change_once(
+    def operation() -> Done:
+        return Done(id=source_id, event_id=service.remove_source(session, OWNER, source_id))
+
+    return run_once(
         session,
         scope=f"library.remove_source:{source_id}",
         key=key,
         request={},
-        operation=lambda: service.remove_source(session, OWNER, source_id),
+        result_type=Done,
+        operation=operation,
     )
-
-    return Done(id=source_id)

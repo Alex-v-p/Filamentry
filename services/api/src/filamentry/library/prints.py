@@ -231,14 +231,21 @@ def record_prints(
         session, model_ids={model_id for model_id, _ in known.keys() | wanted.keys()}
     )
 
-    for record in records:
-        session.delete(record)
+    revision_ids = {revision_id for _, revision_id in known.keys() | wanted.keys() if revision_id}
+    part_ids = session.scalars(
+        select(Revision.part_id).where(Revision.id.in_(revision_ids)).distinct()
+    ).all()
 
-    session.flush()
-    session.add_all(
-        PrintRecord(**{**asdict(report), "model_id": model_id})
-        for (model_id, _), report in wanted.items()
-    )
+    with in_use.keep_in_use(session, *part_ids):
+        for record in records:
+            session.delete(record)
+
+        session.flush()
+        session.add_all(
+            PrintRecord(**{**asdict(report), "model_id": model_id})
+            for (model_id, _), report in wanted.items()
+        )
+
     changed = [key for key in known.keys() | wanted.keys() if known.get(key) != wanted.get(key)]
 
     # A fixed order, so two reports cannot wait for each other's model locks.
@@ -261,12 +268,14 @@ def record_imported_print(session: Session, imported: ImportedPrint) -> None:
     if session.scalar(same.limit(1)) is not None:
         return
 
-    session.add(
-        PrintRecord(
-            **values,
-            model_id=model.id,
-            grams_provenance=None if imported.grams is None else Provenance.HISTORICAL,
+    with in_use.keep_in_use(session, revision.part_id):
+        session.add(
+            PrintRecord(
+                **values,
+                model_id=model.id,
+                grams_provenance=None if imported.grams is None else Provenance.HISTORICAL,
+            )
         )
-    )
+
     _log_imported(session, revision.id, imported)
     reindex(session, model.id)

@@ -197,6 +197,7 @@ def test_8_a_bad_piece_in_a_partly_good_print_is_a_failure(session: Session) -> 
 def test_8_a_failure_of_a_revision_that_is_not_in_use_does_not_count(session: Session) -> None:
     case = Design(session, "Lid", "Base", revisions=("1", "2"))
     case.fits("Lid", FitResult.FIT_CONFIRMED, "1")
+    library.set_preferred(session, OWNER, case.revisions["Lid", "1"], True)
     case.printed("Lid", FAILED, on(2), revision="2")
 
     assert case.standing.in_use[0].revision_label == "1"

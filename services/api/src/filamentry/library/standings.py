@@ -30,7 +30,8 @@ class CopyCounts:
 @dataclass
 class RevisionStanding:
     revision: Revision
-    fit_records: list[FitRecord] = field(default_factory=list)  # oldest first
+    # Oldest first, without the ones that a later answer replaced.
+    fit_records: list[FitRecord] = field(default_factory=list)
     prints: list[PrintRecord] = field(default_factory=list)  # oldest first, undated first
     # Those of the whole model, see ``load_unknown_contents``.
     unknown_contents: Sequence[PrintRecord] = ()
@@ -97,14 +98,19 @@ class PartStanding:
 
     @property
     def best(self) -> RevisionStanding | None:
-        """The revision in use (D2): the owner's choice, else the newest that fits, else the newest
-        that hasn't failed, else the newest."""
+        """The revision in use (D2): the stored choice, else what the rule says."""
+        return self.chosen or self.by_rule
+
+    @property
+    def chosen(self) -> RevisionStanding | None:
+        return next(
+            (item for item in self.live_revisions if item.revision.preferred_at is not None), None
+        )
+
+    @property
+    def by_rule(self) -> RevisionStanding | None:
+        """The newest that fits, else the newest that hasn't failed, else the newest."""
         live = self.live_revisions
-        preferred = [item for item in live if item.revision.preferred_at is not None]
-
-        if preferred:
-            return preferred[0]
-
         confirmed = [item for item in live if item.fit is FitResult.FIT_CONFIRMED]
 
         if confirmed:
@@ -171,13 +177,16 @@ def load_unknown_contents(
     return by_model
 
 
-def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[PartStanding]]:
-    """The parts in use of each model, with their revisions, verdicts and prints."""
-    parts = session.scalars(
-        select(Part)
-        .where(Part.model_id.in_(model_ids), Part.archived_at.is_(None))
-        .order_by(Part.position, Part.id)
-    ).all()
+def load_standings(
+    session: Session, model_ids: Sequence[UUID], *, with_removed_parts: bool = False
+) -> dict[UUID, list[PartStanding]]:
+    """The parts of each model, with their revisions, verdicts and prints."""
+    wanted_parts = select(Part).where(Part.model_id.in_(model_ids))
+
+    if not with_removed_parts:
+        wanted_parts = wanted_parts.where(Part.archived_at.is_(None))
+
+    parts = session.scalars(wanted_parts.order_by(Part.position, Part.id)).all()
     by_part = {part.id: PartStanding(part) for part in parts}
     revisions = session.scalars(
         select(Revision)
@@ -202,7 +211,7 @@ def load_standings(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, li
 
     for record in session.scalars(
         select(FitRecord)
-        .where(FitRecord.revision_id.in_(by_revision))
+        .where(FitRecord.revision_id.in_(by_revision), FitRecord.replaced_at.is_(None))
         .order_by(FitRecord.noted_on, FitRecord.created_at, FitRecord.id)
     ):
         by_revision[record.revision_id].fit_records.append(record)
