@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
 from filamentry.imports.contracts_adding import ShapeMatch
-from filamentry.imports.models import Shape
+from filamentry.imports.models import ImportRecord, Shape
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParsedFile, ParsedObject
 from filamentry.library import service as library
@@ -129,17 +129,43 @@ def candidates(
         found[entry.fingerprint] = [
             Candidate(row.fingerprint, path)
             for row in rows
-            if row.stored_file_id and (path := _path_of(session, row.stored_file_id))
+            if (path := _path_of_shape(session, row, except_file=stored_file_id))
         ]
 
     return {fingerprint: known for fingerprint, known in found.items() if known}
+
+
+def _path_of_shape(session: Session, shape: Shape, *, except_file: UUID) -> Path | None:
+    """A file that holds the shape. The noted one can be gone, such as a copy that was discarded,
+    while a model still has another file with the shape."""
+    if shape.stored_file_id is not None and (path := _path_of(session, shape.stored_file_id)):
+        return path
+
+    others = session.execute(
+        select(ImportRecord.stored_file_id, ImportRecord.file_name)
+        .where(
+            ImportRecord.found.contains({"objects": [{"fingerprint": shape.fingerprint}]}),
+            ImportRecord.stored_file_id != except_file,
+        )
+        # A file of the library stays longer than one that waits.
+        .order_by(ImportRecord.model_id.is_(None), ImportRecord.id.desc())
+    ).all()
+
+    for stored_file_id, file_name in others:
+        if path := _path_of(session, stored_file_id):
+            shape.stored_file_id = stored_file_id
+            shape.file_name = file_name
+
+            return path
+
+    # Nobody can compare it any more, so nothing is called the same.
+    return None
 
 
 def _path_of(session: Session, stored_file_id: UUID) -> Path | None:
     try:
         return library.stored_file_path(session, stored_file_id)
     except NotFoundError:
-        # The file was removed since. Then nobody can compare, and nothing is called the same.
         return None
 
 

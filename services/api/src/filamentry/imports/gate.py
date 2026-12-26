@@ -154,11 +154,31 @@ def _look(stream: BinaryIO) -> _Content:
     size = stream.seek(0, os.SEEK_END)
     stream.seek(0)
     head = stream.read(_HEAD_BYTES)
-    stream.seek(max(size - _TAIL_BYTES, 0))
-    tail = stream.read(_TAIL_BYTES)
+    tail = _last_text(stream, size)
     stream.seek(0)
 
     return _Content(head, tail, size)
+
+
+def _last_text(stream: BinaryIO, size: int) -> bytes:
+    """The end of the file without the white space after it, however much of that there is."""
+    end = size
+
+    while end > 0:
+        start = max(end - _TAIL_BYTES, 0)
+        stream.seek(start)
+        text = stream.read(end - start).rstrip()
+
+        if text:
+            end = start + len(text)
+            break
+
+        end = start
+
+    start = max(end - _TAIL_BYTES, 0)
+    stream.seek(start)
+
+    return stream.read(end - start)
 
 
 def _is_something_else(head: bytes) -> bool:
@@ -168,9 +188,9 @@ def _is_something_else(head: bytes) -> bool:
 def _check_stl(content: _Content) -> None:
     """A binary STL that is larger than its header says is damaged, so it is kept."""
     if looks_ascii(content.head):
-        last_line = content.tail.strip().splitlines()[-1].strip().lower()
+        lines = content.tail.splitlines()
 
-        if not last_line.startswith(b"endsolid"):
+        if not lines or not lines[-1].strip().lower().startswith(b"endsolid"):
             raise Refused(RefusalCode.CUT_OFF)
 
         return

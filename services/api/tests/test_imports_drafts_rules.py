@@ -353,7 +353,10 @@ def test_equal_plates_leave_the_choice_open(incoming: Incoming) -> None:
 def test_a_sliced_export_finds_the_plates_of_its_project(incoming: Incoming) -> None:
     model_id = add_enclosure(incoming)
     sliced = export(
-        *(plate(str(n), f"Plate {n}", grams="10", has_slice=True) for n in (1, 2)),
+        *(
+            plate(str(n), f"Plate {n}", grams="10", has_slice=True, objects=[name])
+            for n, name in ((1, "rail"), (2, "hood"))
+        ),
         container=FileContainer.SLICED_3MF,
     )
     page = incoming.one("sliced.gcode.3mf", sliced)

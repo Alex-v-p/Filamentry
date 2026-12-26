@@ -33,6 +33,7 @@ TEXT_STL = b"solid a\nfacet normal 0 0 1\nendfacet\nendsolid a\n"
         ("binary.gcode", b"G1\0\0", RefusalCode.TYPE),
         ("cut.stl", binary_stl(24, 18), RefusalCode.CUT_OFF),
         ("cut.stl", TEXT_STL.replace(b"endsolid a\n", b""), RefusalCode.CUT_OFF),
+        ("cut.stl", TEXT_STL.replace(b"endsolid a\n", b"") + b"\n" * 5000, RefusalCode.CUT_OFF),
         ("tiny.stl", b"\1\2\3", RefusalCode.CUT_OFF),
     ],
 )
@@ -50,6 +51,8 @@ def test_four_reasons_to_turn_a_file_down(name: str, content: bytes, code: Refus
         # The first letters say nothing when the size fits the header.
         ("part.stl", binary_stl(4, 4, header=b"solid part"), FileRole.MODEL),
         ("part.STL", TEXT_STL, FileRole.MODEL),
+        # However much white space follows.
+        ("part.stl", TEXT_STL + b" \n" * 2500, FileRole.MODEL),
         # Larger than its header says is damaged, not cut off: it is kept.
         ("damaged.stl", binary_stl(4, 90), FileRole.MODEL),
         # A real zip without a model in it is kept, and not read.

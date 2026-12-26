@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.errors import NotFoundError
 from filamentry.imports import belonging, drafts, filled_in, incoming_list, pairing, receiving
 from filamentry.imports import review as reviews
+from filamentry.imports.applied import Subject
 from filamentry.imports.contracts_adding import WaitingFor
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.schemas_adding import ImportDetailOut, QuestionOut, ReviewOut
@@ -46,23 +47,31 @@ def _review(session: Session, record: ImportRecord) -> tuple[ReviewOut | None, Q
         return None, None
 
     subject = drafts.subject_of(session, record)
-    place = (
-        belonging.question_about_place(session, record)
-        if subject.draft.belongs_to is None
-        else None
-    )
+    place = question_about_place(session, subject)
 
-    # The page shows what the suggested answer does, before it is given.
-    if place is not None and place.suggested is not None:
-        subject = replace(
-            subject, draft=subject.draft.model_copy(update={"belongs_to": place.suggested})
-        )
+    if place is not None:
+        return review_with_question(session, subject, place), place
 
     review, _ = reviews.look_ahead(session, subject, drafts.basis_in(record.draft))
 
-    if place is None:
-        return review, incoming_list.first_open(review, subject.draft)
+    return review, incoming_list.first_open(review, subject.draft)
 
+
+def question_about_place(session: Session, subject: Subject) -> QuestionOut | None:
+    """None: the owner said where the file belongs, or nothing in the library looks like it."""
+    if subject.draft.belongs_to is not None:
+        return None
+
+    return belonging.question_about_place(session, subject.record)
+
+
+def review_with_question(session: Session, subject: Subject, place: QuestionOut) -> ReviewOut:
+    """The page shows what the suggested answer does, before it is given."""
+    if place.suggested is not None:
+        draft = subject.draft.model_copy(update={"belongs_to": place.suggested})
+        subject = replace(subject, draft=draft)
+
+    review, _ = reviews.look_ahead(session, subject, drafts.basis_in(subject.record.draft))
     waiting_for = sorted({*review.waiting_for, WaitingFor.ANSWER})
     review = review.model_copy(
         update={
@@ -72,4 +81,4 @@ def _review(session: Session, record: ImportRecord) -> tuple[ReviewOut | None, Q
         }
     )
 
-    return reviews.with_key(review), place
+    return reviews.with_key(review)

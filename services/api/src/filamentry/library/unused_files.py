@@ -1,5 +1,6 @@
 """Letting go of stored bytes, and removing the ones that nothing uses any more."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
@@ -17,8 +18,15 @@ def release_file(session: Session, holder_type: str, holder_id: UUID) -> None:
     )
 
 
-def remove_unused(session: Session, stored_file_id: UUID) -> bool:
+def remove_unused(
+    session: Session,
+    stored_file_id: UUID,
+    *,
+    is_needed: Callable[[Session, UUID], bool] = lambda session, stored_file_id: False,
+) -> bool:
     """Deletes the file unless a model or a hold uses it. Returns whether it did.
+
+    ``is_needed`` is asked under the lock, for records of the caller that have no hold.
 
     The lock is the one that ``store_file`` shares until its transaction ends. So either that upload
     is stored first, with its own hold, and the file stays; or it waits for this transaction and
@@ -33,7 +41,7 @@ def remove_unused(session: Session, stored_file_id: UUID) -> bool:
     session.flush()
     session.execute(select(func.pg_advisory_xact_lock(_lock_id(sha256))))
 
-    if _is_used(session, stored_file_id):
+    if _is_used(session, stored_file_id) or is_needed(session, stored_file_id):
         return False
 
     derived = session.scalars(

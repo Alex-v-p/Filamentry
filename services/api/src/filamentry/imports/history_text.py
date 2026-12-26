@@ -149,6 +149,17 @@ def file_left_out(file_name: str) -> Words:
     return Words(sentence=t"Left out {NamePart(file_name)}", detail="Nothing was added.")
 
 
+def file_taken_back(model: LinkedItem, file_name: str) -> Words:
+    """The undo of adding a file to a model that was there."""
+    file = NamePart(file_name)
+
+    return Words(
+        sentence=t"Took {file} back out of {model}",
+        detail="The model is as it was before. The file waits in All imports.",
+        items=(model,),
+    )
+
+
 _SAME_FILE = "They have the same file."
 
 

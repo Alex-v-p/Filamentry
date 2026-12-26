@@ -113,8 +113,11 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     # The first file after "Replace the file", until its undo has passed.
     replaced_file: Mapped[dict[str, Any] | None]
     added_at: Mapped[datetime | None]
-    # What the new model looked like when it was added, for its undo.
+    # What the model looked like right after it was added, for its undo.
     added_state: Mapped[str | None]
+    # The rows that it changed, as they were, when it joined a model that was there. Kept until its
+    # undo has passed, see ``added_rows.py``.
+    added_before: Mapped[dict[str, Any] | None]
     gone_at: Mapped[datetime | None]  # discarded or cancelled
 
 

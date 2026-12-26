@@ -42,6 +42,22 @@ Tag = Annotated[VisibleName, Field(max_length=40)]
 # A half-typed value is saved too, so these may be empty.
 Typed = Annotated[StorableText, Field(max_length=500)]
 Copies = Annotated[int, Field(ge=0, le=99)]
+Channel = Annotated[int, Field(ge=1, le=64)]
+
+# What the page sends back as it got it. A slicer decides how long a name or number is.
+PlateNumber = Annotated[StorableText, Field(max_length=200)]
+PlateKey = Annotated[StorableText, Field(max_length=200)]
+ObjectKey = Annotated[StorableText, Field(max_length=1000)]
+OutcomeKey = Annotated[StorableText, Field(max_length=100)]
+
+# More plates, files or shapes than any real project has.
+_MAX_PLATES = 500
+_MAX_FILES = 200
+_MAX_SHAPES = 1000
+_MAX_OBJECTS = 10_000
+_MAX_FILAMENTS = 64
+
+PlateKeys = Annotated[list[PlateKey], Field(max_length=_MAX_PLATES)]
 
 
 class Strict(BaseModel):
@@ -73,7 +89,7 @@ class BelongsTo(Strict):
 class ShapeRoleIn(Strict):
     """What one shape is. ``object_keys`` are those of its row in the question."""
 
-    object_keys: Annotated[list[str], Field(min_length=1, max_length=10_000)]
+    object_keys: Annotated[list[ObjectKey], Field(min_length=1, max_length=_MAX_OBJECTS)]
     role: ShapeRole
     part_id: UUID | None = None
     name: ShortName | None = None
@@ -81,15 +97,21 @@ class ShapeRoleIn(Strict):
     quantity: Annotated[int, Field(ge=1, le=10_000)] | None = None
 
 
+class DraftPartIn(PartChoiceIn):
+    """One part of the parts step."""
+
+    object_keys: Annotated[list[ObjectKey], Field(max_length=_MAX_OBJECTS)]
+
+
 class FileForPlateIn(Strict):
     """The plate of one sliced file, or of one plate in it."""
 
     import_id: UUID
     # Of the sliced file; left out for a .gcode, which has one plate and doesn't name it.
-    sliced_plate: str | None = None
+    sliced_plate: PlateNumber | None = None
     role: FileRoleHere
     # The number of the plate in the project.
-    plate: str | None = None
+    plate: PlateNumber | None = None
     # What is on a new plate, for a model with several parts.
     contents: Annotated[list[PlateCopiesIn], Field(max_length=200)] = []
 
@@ -97,9 +119,9 @@ class FileForPlateIn(Strict):
 class TypedEstimateIn(Strict):
     """ "Enter estimates" for one plate, by its number in the file."""
 
-    plate: str
-    channels: Annotated[list[ChannelIn], Field(max_length=64)] = []
-    not_used: list[int] = []
+    plate: PlateKey
+    channels: Annotated[list[ChannelIn], Field(max_length=_MAX_FILAMENTS)] = []
+    not_used: Annotated[list[Channel], Field(max_length=_MAX_FILAMENTS)] = []
     duration_s: Annotated[Seconds, Field(gt=0)] | None = None
     grams_include_waste: bool | None = None
 
@@ -129,26 +151,26 @@ class ImportDraft(Strict):
     # The unit of an STL, which names none.
     unit: Literal["mm", "inch", "m"] | None = None
     # Files that were dropped with this one and stay behind.
-    left_out_files: list[UUID] = []
+    left_out_files: Annotated[list[UUID], Field(max_length=_MAX_FILES)] = []
 
     belongs_to: BelongsTo | None = None
     revision: RevisionWords | None = None
     # The parts step, for a new model.
-    parts: list[PartChoiceIn] = []
+    parts: Annotated[list[DraftPartIn], Field(max_length=_MAX_SHAPES)] = []
     one_part: bool = False
     # Per shape, for a model that is there.
-    shapes: list[ShapeRoleIn] = []
-    files: list[FileForPlateIn] = []
+    shapes: Annotated[list[ShapeRoleIn], Field(max_length=_MAX_SHAPES)] = []
+    files: Annotated[list[FileForPlateIn], Field(max_length=_MAX_PLATES)] = []
 
     which_project: ProjectChoice | None = None
     shape_sliced: ShapeAnswer | None = None
-    estimates: Annotated[list[TypedEstimateIn], Field(max_length=500)] = []
+    estimates: Annotated[list[TypedEstimateIn], Field(max_length=_MAX_PLATES)] = []
     # Plates (``PlateOutcomeOut.key``) for which the figures of the file are chosen, or the ones
     # that are there. A plate in neither follows the rule of the figures.
-    use_new_figures: list[str] = []
-    keep_figures: list[str] = []
+    use_new_figures: PlateKeys = []
+    keep_figures: PlateKeys = []
     # Plates for which the owner said "I sliced the plate as it is now".
-    ticks: list[str] = []
+    ticks: PlateKeys = []
 
 
 class DraftChangeIn(BaseModel):
@@ -156,7 +178,7 @@ class DraftChangeIn(BaseModel):
 
     version: int
     changes: ImportDraft
-    clear: list[str] = []
+    clear: Annotated[list[str], Field(max_length=50)] = []
 
 
 # --- Questions and outcomes -----------------------------------------------------------------------
@@ -344,7 +366,7 @@ class ImportDetailOut(ImportRowOut):
 
 class AddIn(BaseModel):
     version: int
-    outcome_key: str
+    outcome_key: OutcomeKey
 
 
 class AddedOut(BaseModel):
@@ -371,7 +393,7 @@ class NewModelDraftIn(BaseModel):
     purpose: DraftPurpose
     revision_id: UUID | None = None
     plate_id: UUID | None = None
-    for_filament: list[FilamentChoiceModel] | None = None
+    for_filament: Annotated[list[FilamentChoiceModel], Field(max_length=16)] | None = None
 
 
 class DraftFileOut(BaseModel):
@@ -402,7 +424,7 @@ class ModelDraftOut(BaseModel):
 
 class SaveModelDraftIn(BaseModel):
     version: int
-    outcome_key: str
+    outcome_key: OutcomeKey
     revision: RevisionWords | None = None
 
 

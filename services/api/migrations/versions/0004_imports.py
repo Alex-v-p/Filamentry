@@ -342,6 +342,11 @@ def upgrade() -> None:
         sa.Column("replaced_file", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("added_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("added_state", sa.String(), nullable=True),
+        sa.Column(
+            "added_before",
+            postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
+            nullable=True,
+        ),
         sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),

@@ -334,6 +334,7 @@ def _look_ahead(
 
 
 def save(session: Session, actor: Actor, draft_id: UUID, choice: SaveModelDraftIn) -> SavedDraftOut:
+    adding.one_at_a_time(session)
     draft = _open(session, draft_id)
     draft.check_version(choice.version)
     records = _records(session, draft)

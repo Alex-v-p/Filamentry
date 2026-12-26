@@ -147,7 +147,10 @@ def _new_record(
         select(ImportRecord)
         .where(
             ImportRecord.stored_file_id == file.stored.id,
-            ImportRecord.status.not_in([ImportStatus.CANCELLED, ImportStatus.DUPLICATE]),
+            # The bytes of a discarded file are about to go.
+            ImportRecord.status.not_in(
+                [ImportStatus.CANCELLED, ImportStatus.DISCARDED, ImportStatus.DUPLICATE]
+            ),
         )
         .order_by(ImportRecord.id)
         .limit(1)

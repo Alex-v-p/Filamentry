@@ -277,6 +277,10 @@ def _which_plate(asked: _Asked) -> QuestionOut | None:
             choice = _of_model(model, Belongs.PROJECT, reasons=["same_plates"])
             choices.append((False, choice))
             suggested.append(choice)
+        elif not fits.plates:
+            # Only its name is in the file name, so the owner has to say so.
+            choice = _of_model(model, Belongs.PROJECT, reasons=["name_in_file_name"])
+            choices.append((True, choice))
         elif fits.only is not None:
             suggested.append(next(c for _, c in choices if c.plate_id == fits.only))
 

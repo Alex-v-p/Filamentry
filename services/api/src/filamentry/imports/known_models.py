@@ -32,6 +32,8 @@ class KnownModel:
     plates: tuple[PlateRequirement, ...]
     # Every shape of its files, each with the revision that it is.
     shapes: Mapping[str, RevisionRef] = field(default_factory=dict)
+    # Per plate how the objects and parts on it are called, comparable. Not there: nobody knows.
+    names_on_plate: Mapping[UUID, frozenset[str]] = field(default_factory=dict)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -72,6 +74,8 @@ def load_models(session: Session, model_ids: Sequence[UUID] | None = None) -> li
     for plate in load_requirements(session, Plate.model_id.in_(model_ids)):
         plates[plate.model_id].append(plate)
 
+    names_on_plate = _names_on_plates(session, [one for found in plates.values() for one in found])
+
     found = [
         KnownModel(
             model_id=summary.id,
@@ -83,6 +87,11 @@ def load_models(session: Session, model_ids: Sequence[UUID] | None = None) -> li
             file_names=tuple(files[summary.id]),
             plates=tuple(plates[summary.id]),
             shapes=shapes.get(summary.id, {}),
+            names_on_plate={
+                plate.plate_id: names_on_plate[plate.plate_id]
+                for plate in plates[summary.id]
+                if names_on_plate.get(plate.plate_id)
+            },
         )
         for summary in summaries
     ]
@@ -102,6 +111,40 @@ def _file_names(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[
             names[model_id].append(name)
 
     return names
+
+
+def _names_on_plates(
+    session: Session, plates: Sequence[PlateRequirement]
+) -> dict[UUID, frozenset[str]]:
+    """An object can have another name than the part that it is, and a sliced file has either."""
+    names: defaultdict[UUID, set[str]] = defaultdict(set)
+    refs = library.revision_refs(
+        session, list({one.revision_id for plate in plates for one in plate.contents})
+    )
+
+    for plate in plates:
+        names[plate.plate_id].update(plate.unassigned_objects)
+
+        for one in plate.contents:
+            ref = refs[one.revision_id]
+            names[plate.plate_id].add(ref.part_name or ref.model_name)
+
+    rows = session.execute(
+        select(Plate.id, ProjectObject.name)
+        .join(ProjectObject, ProjectObject.project_id == Plate.project_id)
+        .where(
+            Plate.id.in_([plate.plate_id for plate in plates]),
+            Plate.objects.has_key(ProjectObject.key),
+        )
+    )
+
+    for plate_id, name in rows:
+        names[plate_id].add(name)
+
+    return {
+        plate_id: frozenset(gcode_names.comparable(one) for one in found)
+        for plate_id, found in names.items()
+    }
 
 
 def _shapes(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, dict[str, RevisionRef]]:

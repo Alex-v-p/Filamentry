@@ -142,13 +142,13 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
         if refusal.code in RETRIED_REFUSALS and context.attempt < MAX_ATTEMPTS:
             raise
 
-        _fail(context.session_factory, record_id, refusal.code, refusal.message)
+        _fail(context, record_id, refusal.code, refusal.message)
     except Exception as error:
         if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
             raise
 
         logger.exception("Import %s could not be read", record_id)
-        _fail(context.session_factory, record_id, "unreadable", UNREADABLE)
+        _fail(context, record_id, "unreadable", UNREADABLE)
 
 
 def _parse_and_file(context: JobContext, record_id: UUID) -> None:
@@ -367,11 +367,15 @@ def _record_no_thumbnail(
     )
 
 
-def _fail(factory: sessionmaker[Session], record_id: UUID, code: str, message: str) -> None:
-    with unit_of_work(factory) as session:
+def _fail(context: JobContext, record_id: UUID, code: str, message: str) -> None:
+    with unit_of_work(context.session_factory) as session:
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
         if record is None or record.status not in (ImportStatus.QUEUED, ImportStatus.PARSING):
+            return
+
+        # It got another file meanwhile, which a job of its own reads.
+        if record.job_id != context.job_id:
             return
 
         fail_record(session, record, code, message)

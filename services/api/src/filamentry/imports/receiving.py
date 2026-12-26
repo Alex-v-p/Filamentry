@@ -13,7 +13,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import gate, pipeline
+from filamentry.imports import gate, pipeline, stored_bytes
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.contracts_adding import Device
 from filamentry.imports.gate import RefusalCode, Refused
@@ -226,6 +226,7 @@ def replace_file(session: Session, import_id: UUID, stream: BinaryIO, found: Loo
     if stored.id == record.stored_file_id:
         return
 
+    earlier = _replaced_file_of(record)
     # The first file stays until its undo has passed, see ``discarding.clean_up``.
     library.hold_file(session, record.stored_file_id, REPLACED_HOLDER, record.id)
     record.replaced_file = {
@@ -234,6 +235,14 @@ def replace_file(session: Session, import_id: UUID, stream: BinaryIO, found: Loo
         "at": utc_now().isoformat(),
     }
     _take_file(session, record, stored, found.name, role)
+
+    # Replaced twice in a row: only the last one can come back.
+    if earlier is not None:
+        stored_bytes.remove_unused(session, [earlier])
+
+
+def _replaced_file_of(record: ImportRecord) -> UUID | None:
+    return UUID(record.replaced_file["stored_file_id"]) if record.replaced_file else None
 
 
 def undo_replacing(session: Session, import_id: UUID) -> None:
@@ -246,9 +255,11 @@ def undo_replacing(session: Session, import_id: UUID) -> None:
 
     stored = library.stored_file_path(session, UUID(earlier["stored_file_id"]))
     info = StoredFileInfo(UUID(earlier["stored_file_id"]), stored.name, stored.stat().st_size)
+    replacement = record.stored_file_id
     record.replaced_file = None
     _take_file(session, record, info, earlier["file_name"], FileRole.MODEL)
     library.release_file(session, REPLACED_HOLDER, record.id)
+    stored_bytes.remove_unused(session, [replacement])
 
 
 def _take_file(

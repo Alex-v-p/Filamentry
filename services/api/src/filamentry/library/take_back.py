@@ -1,34 +1,65 @@
-"""Undoing "Add to library": the new model goes again, while nothing else changed it."""
+"""Undoing "Add to library", while nothing else changed the model.
+
+A model that was made for the file goes again. A model that was there gets back every row that the
+file changed: ``read_rows`` before and after, ``changed_rows`` in between, ``put_rows_back`` later.
+``imports`` uses the same three for its own tables.
+"""
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, inspect, select
+from sqlalchemy import (
+    ColumnElement,
+    Table,
+    Text,
+    and_,
+    cast,
+    delete,
+    func,
+    inspect,
+    literal,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
+from filamentry.core.clock import utc_now
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.library.deletion import delete_model
+from filamentry.library.indexing import reindex
 from filamentry.library.models import (
     Alias,
     CollectionMember,
     FitRecord,
     Model,
+    ModelFilament,
     ModelFile,
     Part,
     PrintRecord,
     Revision,
     SourceLink,
     Tag,
+    TagProposal,
+    UndoRow,
 )
 from filamentry.library.records import get_model
 from filamentry.library.undo_rows import set_quietly
 
 # Looking at the model is no change.
 _NOT_COMPARED = {"last_opened_at"}
+# Moves on with every save, also when what it is about is the same again.
+_BOOKKEEPING = frozenset({"version", "updated_at", *_NOT_COMPARED})
+
+
+# --- A model that was made for the file -----------------------------------------------------------
 
 
 def state_of_new_model(session: Session, model_id: UUID) -> str:
@@ -88,3 +119,200 @@ def _changed() -> ConflictError:
         "This model was changed after it was added, so adding it can't be undone.",
         code="changed_since_added",
     )
+
+
+# --- Rows as they were ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RowsWanted:
+    """Some rows of one table."""
+
+    table: type[Base]
+    condition: ColumnElement[bool]
+    # Columns that say nothing about the model, besides the bookkeeping.
+    not_compared: frozenset[str] = frozenset()
+    # Values that only one row may have at a time: every row lets go of them first.
+    given_up_first: Mapping[str, Any] = field(default_factory=dict)
+
+
+# The key of a row, as JSON, to the row itself and to the part of it that is compared.
+type _Row = tuple[str, str]
+type Rows = dict[str, dict[str, _Row]]
+
+
+def read_rows(session: Session, wanted: Sequence[RowsWanted]) -> Rows:
+    """By the name of the table. PostgreSQL writes the rows, so that no number is rounded."""
+    session.flush()
+    found: Rows = {}
+
+    for one in wanted:
+        table = _table_of(one.table)
+        whole = func.to_jsonb(table.table_valued())
+        ignored = cast(literal(sorted(_BOOKKEEPING | one.not_compared), ARRAY(Text)), ARRAY(Text))
+        rows = session.execute(
+            select(
+                *(cast(column, Text) for column in table.primary_key),
+                cast(whole, Text),
+                cast(whole.op("-")(ignored), Text),
+            ).where(one.condition)
+        )
+        found[one.table.__tablename__] = {
+            json.dumps(list(row[:-2])): (row[-2], row[-1]) for row in rows
+        }
+
+    return found
+
+
+def state_of_rows(rows: Rows) -> str:
+    """A fingerprint of what the rows say."""
+    compared = {
+        table: {key: compared for key, (_, compared) in found.items()}
+        for table, found in rows.items()
+    }
+
+    return hashlib.sha256(json.dumps(compared, sort_keys=True).encode()).hexdigest()
+
+
+# The name of a table, the key of a row, and the row as it was. None: it was not there.
+type RowBefore = tuple[str, list[str], str | None]
+
+
+def changed_rows(before: Rows, after: Rows) -> list[RowBefore]:
+    changes: list[RowBefore] = []
+
+    for table, rows in after.items():
+        old = before[table]
+        changes += [(table, json.loads(key), None) for key in rows.keys() - old.keys()]
+        changes += [
+            (table, json.loads(key), whole)
+            for key, (whole, compared) in old.items()
+            if key not in rows or rows[key][1] != compared
+        ]
+
+    return changes
+
+
+def put_rows_back(
+    session: Session, wanted: Sequence[RowsWanted], changes: Sequence[RowBefore]
+) -> None:
+    """``wanted``: the tables, with the ones that others refer to first.
+
+    The caller holds the locks, and knows that nothing changed the rows since.
+    """
+    session.flush()
+
+    for one in reversed(wanted):
+        for table, key, before in changes:
+            if table == one.table.__tablename__ and before is None:
+                session.execute(_at(delete(one.table), one.table, key))
+
+    for one in wanted:
+        old = [
+            (key, before)
+            for table, key, before in changes
+            if table == one.table.__tablename__ and before is not None
+        ]
+
+        if one.given_up_first:
+            for key, _ in old:
+                session.execute(_at(update(one.table), one.table, key).values(**one.given_up_first))
+
+        for _, before in old:
+            session.execute(_put_back_statement(one), {"row": before, "now": utc_now()})
+
+    session.expire_all()
+
+
+def _table_of(row: type[Base]) -> Table:
+    table = row.__table__
+
+    if not isinstance(table, Table):
+        raise TypeError("Only for rows of a table.")
+
+    return table
+
+
+def _at(statement: Any, table: type[Base], key: Sequence[str]) -> Any:
+    """The row with this key."""
+    columns = _table_of(table).primary_key
+
+    return statement.where(
+        and_(
+            *(
+                column == column.type.python_type(value)
+                for column, value in zip(columns, key, strict=True)
+            )
+        )
+    )
+
+
+def _put_back_statement(one: RowsWanted) -> Any:
+    """Writes the whole row, also when it is gone by now. A version only ever goes up, so that a
+    form that was open in between is still out of date."""
+    table = _table_of(one.table)
+    keys = ", ".join(f'"{column.name}"' for column in table.primary_key)
+    values = []
+
+    for column in table.columns:
+        name = column.name
+
+        if name == "version":
+            values.append(f'"version" = "{table.name}"."version" + 1')
+        elif name == "updated_at":
+            values.append('"updated_at" = :now')
+        elif not column.primary_key and name not in _BOOKKEEPING | one.not_compared:
+            values.append(f'"{name}" = excluded."{name}"')
+
+    # Only names from the table definitions; the row itself is a parameter.
+    return text(
+        f'INSERT INTO "{table.name}" '  # noqa: S608
+        f'SELECT * FROM jsonb_populate_record(NULL::"{table.name}", CAST(:row AS jsonb)) '
+        f"ON CONFLICT ({keys}) DO " + (f"UPDATE SET {', '.join(values)}" if values else "NOTHING")
+    )
+
+
+# --- A model that was there -----------------------------------------------------------------------
+
+
+def rows_of_model(session: Session, model_id: UUID) -> Rows:
+    """Everything the library knows about the model."""
+    return read_rows(session, _tables_of(model_id))
+
+
+def put_model_back(session: Session, model_id: UUID, changes: Sequence[RowBefore]) -> None:
+    """The model as it was before a file joined it.
+
+    The caller checked with ``state_of_rows`` that nothing else changed since, and holds the lock
+    on the model. The bytes of the file stay as long as somebody holds them.
+    """
+    put_rows_back(session, _tables_of(model_id), changes)
+    reindex(session, model_id)
+
+
+def _tables_of(model_id: UUID) -> list[RowsWanted]:
+    parts = select(Part.id).where(Part.model_id == model_id)
+    revisions = select(Revision.id).where(Revision.part_id.in_(parts))
+    of_model = [
+        RowsWanted(table, table.model_id == model_id)
+        for table in (
+            Alias,
+            CollectionMember,
+            ModelFilament,
+            PrintRecord,
+            SourceLink,
+            Tag,
+            TagProposal,
+            # Of the entries that adding the file wrote: those can't be undone one by one then.
+            UndoRow,
+        )
+    ]
+
+    return [
+        RowsWanted(Model, Model.id == model_id),
+        RowsWanted(Part, Part.model_id == model_id),
+        RowsWanted(Revision, Revision.part_id.in_(parts), given_up_first={"preferred_at": None}),
+        RowsWanted(FitRecord, FitRecord.revision_id.in_(revisions)),
+        RowsWanted(ModelFile, ModelFile.model_id == model_id, given_up_first={"is_cover": False}),
+        *of_model,
+    ]

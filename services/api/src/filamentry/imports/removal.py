@@ -1,10 +1,10 @@
 """Taking away what this module holds about a model that is deleted for good."""
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
@@ -12,6 +12,7 @@ from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.models import (
     Estimate,
     ImportRecord,
+    ModelDraft,
     Plate,
     PlateContentRow,
     PlateEvent,
@@ -82,11 +83,17 @@ def plates_state(session: Session, model_id: UUID) -> str:
     return hashlib.sha256(repr(shown).encode()).hexdigest()
 
 
-def release_imports(session: Session, model_id: UUID) -> list[ImportRecord]:
-    """The files of a model that is taken back wait for the owner again, with their drafts."""
+def release_imports(
+    session: Session, model_id: UUID, *, only: Collection[UUID] | None = None
+) -> list[ImportRecord]:
+    """Files that are taken back out of a model wait for the owner again, with their drafts.
+
+    ``only``: these files, for a model that stays.
+    """
+    is_released = ImportRecord.id.in_(only) if only is not None else true()
     records = session.scalars(
         select(ImportRecord)
-        .where(ImportRecord.model_id == model_id, ImportRecord.waits_for_owner)
+        .where(ImportRecord.model_id == model_id, ImportRecord.waits_for_owner, is_released)
         .order_by(ImportRecord.id)
         .with_for_update()
     ).all()
@@ -102,6 +109,9 @@ def release_imports(session: Session, model_id: UUID) -> list[ImportRecord]:
         one.parts_not_in_file = None
         one.added_at = None
         one.added_state = None
+        one.added_before = None
+        # Taken out of the list in between: it has to be found there again.
+        one.gone_at = None
 
     session.flush()
 
@@ -139,6 +149,13 @@ def _remove_imports(session: Session, model_id: UUID) -> None:
     )
     session.execute(
         delete(ImportRecord).where(_of_model(model_id)).execution_options(synchronize_session=False)
+    )
+    # Kept until now for the files that were added through them.
+    is_empty = ~select(ImportRecord.id).where(ImportRecord.model_draft_id == ModelDraft.id).exists()
+    session.execute(
+        delete(ModelDraft)
+        .where(ModelDraft.model_id == model_id, ModelDraft.saved_at.is_not(None), is_empty)
+        .execution_options(synchronize_session=False)
     )
 
 

@@ -67,6 +67,10 @@ def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
         if record.model_file_id is not None:
             history_changes.record_file_answer(session, actor, record, before)
 
+    # Its figures or its photo would be left behind without a word.
+    if any(is_awaited(partner, subject.draft) for partner in subject.partners):
+        result.waiting_for.add(WaitingFor.READING)
+
     if result.model_id is not None and record.model_file_id is not None:
         result.filed.append(record)
         file_partners(session, actor, subject, parsed, result)
@@ -83,6 +87,11 @@ def apply(session: Session, actor: Actor, subject: Subject) -> Applied:
     session.flush()
 
     return result
+
+
+def is_awaited(partner: ImportRecord, draft: ImportDraft) -> bool:
+    """Whether a file that goes along still has to be read."""
+    return partner.status in receiving.BEING_READ and partner.id not in draft.left_out_files
 
 
 def _with_unit(parsed: ParsedFile | None, draft: ImportDraft) -> ParsedFile | None:

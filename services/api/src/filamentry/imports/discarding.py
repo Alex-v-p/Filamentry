@@ -16,7 +16,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.jobs import request_cancel
-from filamentry.imports import history, history_text, receiving
+from filamentry.imports import adding, history, history_text, receiving, stored_bytes
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.models import ImportRecord, ModelDraft, TurnedDownFile
 from filamentry.imports.schemas_adding import DiscardedOut
@@ -141,6 +141,9 @@ def clean_up(factory: sessionmaker[Session]) -> None:
         _forget_replaced(session, now - timedelta(seconds=KEEP_DISCARDED_S))
 
     with unit_of_work(factory) as session:
+        adding.forget_undo(session)
+
+    with unit_of_work(factory) as session:
         _end_old_rows(session, now)
 
     with unit_of_work(factory) as session:
@@ -184,25 +187,7 @@ def remove_records(session: Session, records: Sequence[ImportRecord]) -> None:
         session.execute(update(ImportRecord).where(column.in_(ids)).values({column: None}))
 
     session.execute(delete(ImportRecord).where(ImportRecord.id.in_(ids)))
-    session.flush()
-    _remove_bytes(session, stored)
-
-
-def _remove_bytes(session: Session, stored_file_ids: Iterable[UUID]) -> None:
-    # In one order, so that two clean-ups never wait for each other in a circle.
-    for stored_file_id in sorted(set(stored_file_ids)):
-        is_needed = session.scalar(
-            select(ImportRecord.id)
-            .where(
-                ImportRecord.stored_file_id == stored_file_id,
-                ImportRecord.status.not_in([ImportStatus.DONE]),
-            )
-            .limit(1)
-        )
-
-        # An import from a watched folder has no hold.
-        if is_needed is None:
-            library.remove_unused(session, stored_file_id)
+    stored_bytes.remove_unused(session, stored)
 
 
 def _forget_replaced(session: Session, before: datetime) -> None:
@@ -223,8 +208,7 @@ def _forget_replaced(session: Session, before: datetime) -> None:
         record.replaced_file = None
         library.release_file(session, receiving.REPLACED_HOLDER, record.id)
 
-    session.flush()
-    _remove_bytes(session, stored)
+    stored_bytes.remove_unused(session, stored)
 
 
 def _end_old_rows(session: Session, now: datetime) -> None:
@@ -253,15 +237,34 @@ def _end_old_rows(session: Session, now: datetime) -> None:
         )
     ).all()
 
-    for record in _locked(session, old):
-        record.gone_at = now
-        record.status = ImportStatus.DISCARDED
+    records = _locked(session, old)
+    # Whoever had them locked can have added or changed them.
+    still_old = {
+        record.id
+        for record in records
+        if record.status in receiving.WAITING
+        and record.gone_at is None
+        and record.goes_with_id is None
+        and record.updated_at < now - KEEP_WAITING
+    }
+
+    for record in records:
+        if (record.goes_with_id or record.id) in still_old:
+            record.gone_at = now
+            record.status = ImportStatus.DISCARDED
 
 
 def _drop_old_model_drafts(session: Session, before: datetime) -> None:
+    left_behind = (
+        select(ImportRecord.id)
+        .where(
+            ImportRecord.model_draft_id == ModelDraft.id, ImportRecord.status != ImportStatus.DONE
+        )
+        .exists()
+    )
     drafts = session.scalars(
         select(ModelDraft)
-        .where(ModelDraft.updated_at < before)
+        .where(ModelDraft.updated_at < before, or_(ModelDraft.saved_at.is_(None), left_behind))
         .order_by(ModelDraft.id)
         .limit(_BATCH)
         .with_for_update(skip_locked=True)
@@ -272,18 +275,15 @@ def _drop_old_model_drafts(session: Session, before: datetime) -> None:
 
 
 def drop_model_draft(session: Session, draft: ModelDraft) -> None:
-    """The form was closed or forgotten. Files that were saved stay with their model."""
+    """The form was closed or forgotten. Files that were saved stay with their model, and so does
+    a saved draft: it is what keeps them out of "All imports"."""
     records = session.scalars(
         select(ImportRecord)
-        .where(ImportRecord.model_draft_id == draft.id)
+        .where(ImportRecord.model_draft_id == draft.id, ImportRecord.status != ImportStatus.DONE)
         .order_by(ImportRecord.id)
         .with_for_update()
     ).all()
-    remove_records(session, [one for one in records if one.status != ImportStatus.DONE])
+    remove_records(session, records)
 
-    for one in records:
-        if one.status == ImportStatus.DONE:
-            one.model_draft_id = None
-
-    session.flush()
-    session.delete(draft)
+    if draft.saved_at is None:
+        session.delete(draft)
