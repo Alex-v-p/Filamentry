@@ -215,6 +215,9 @@ class ConnectionDetails(BaseModel):
     support: dict[str, CapabilitySupport]
 
 
+# --- Which model is this? -------------------------------------------------------------------------
+
+
 class CandidateFact(StrEnum):
     MATCHES = "matches"
     DIFFERS = "differs"
@@ -228,8 +231,16 @@ class ModelCandidate(BaseModel):
     plate_name: str
     model_id: UUID
     model_name: str
+    # With more than one the owner chooses the plate too.
+    plate_count: int
     name: CandidateFact
     colours: CandidateFact
     time: CandidateFact
     file: CandidateFact
     already_printed: bool
+
+
+class ModelCandidates(BaseModel):
+    items: list[ModelCandidate]
+    # Without candidates: whether it helps to show the models in the same colours.
+    models_with_same_colours: int

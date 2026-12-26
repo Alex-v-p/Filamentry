@@ -15,8 +15,6 @@ from filamentry.activity.contracts import (
     ActivityOutcome,
     ActorType,
 )
-from filamentry.imports import service as imports
-from filamentry.imports.contracts import MatchCandidate
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
 from tests.test_printer_fixes_support import ATTEMPTS, black_b, line, plates
@@ -131,11 +129,7 @@ def test_an_end_nobody_saw_stands_at_the_first_report_after_it(
     assert (entry.occurred_at, entry.outcome) == (look(1200).observed_at, ActivityOutcome.SEEN)
 
 
-def test_an_identical_file_is_not_linked_by_the_app(
-    bench: Bench, sample_comb: Comb, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    candidate = MatchCandidate(sample_comb.plate, None, (sample_comb.revision,), 1, True, ())
-    monkeypatch.setattr(imports, "match_candidates", lambda session, hint: [candidate])
+def test_the_start_of_a_print_that_already_ran_says_so(bench: Bench, sample_comb: Comb) -> None:
     bench.printer.simulated = True
     bench.see(look(0, progress=40, label=None))
     bench.see(look(60, PrinterStatus.FINISHED, progress=100, label=None))

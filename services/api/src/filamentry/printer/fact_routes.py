@@ -13,10 +13,11 @@ from filamentry.core.database import SessionDep
 from filamentry.core.errors import DomainError
 from filamentry.core.idempotency import IdempotencyKey, change_once
 from filamentry.core.pagination import Limit, Offset, Page
-from filamentry.printer import attempts, page, print_list, print_page, stretches
+from filamentry.printer import attempts, candidates, page, print_list, print_page, stretches
 from filamentry.printer.contracts import OwnerResult
 from filamentry.printer.fact_schemas import (
     ConnectionDetails,
+    ModelCandidates,
     PrinterPage,
     PrintOrder,
     PrintPage,
@@ -72,6 +73,14 @@ def list_prints(
 @router.get("/prints/{attempt_id}", response_model=PrintPage)
 def get_print(session: SessionDep, attempt_id: UUID) -> PrintPage:
     return print_page.print_page(session, attempt_id)
+
+
+@router.get("/attempts/{attempt_id}/candidates", response_model=ModelCandidates)
+def list_model_candidates(
+    session: SessionDep, attempt_id: UUID, model_id: UUID | None = None
+) -> ModelCandidates:
+    """Which models this print may be of. ``model_id``: only that one, which the owner looked up."""
+    return candidates.candidates_for(session, attempt_id, model_id)
 
 
 @router.get("/attempts/{attempt_id}/timeline", response_model=Page[StretchView])

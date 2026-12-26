@@ -17,7 +17,6 @@ from filamentry.printer import (
     attempts,
     estimates,
     form_facts,
-    matching,
     merging,
     print_acts,
     print_edits,
@@ -33,7 +32,6 @@ from filamentry.printer.schemas import (
     ConfirmRequest,
     ContentsRequest,
     LogAttemptRequest,
-    MatchCandidateView,
     MatchRequest,
     MergeRequest,
     SkippedAttempt,
@@ -118,24 +116,6 @@ def log_attempt(
 @router.get("/attempts/{attempt_id}", response_model=AttemptView)
 def get_attempt(session: SessionDep, attempt_id: UUID) -> AttemptView:
     return view_of(session, attempt_id)
-
-
-@router.get("/attempts/{attempt_id}/candidates", response_model=list[MatchCandidateView])
-def list_match_candidates(session: SessionDep, attempt_id: UUID) -> list[MatchCandidateView]:
-    attempt = attempts.get_attempt(session, attempt_id)
-    found = matching.candidates(session, attempt)
-    names = views.plate_names(session, [candidate.plate_id for candidate in found])
-
-    return [
-        MatchCandidateView(
-            plate_id=candidate.plate_id,
-            plate_name=names.get(candidate.plate_id),
-            score=candidate.score,
-            exact=candidate.exact,
-            reasons=list(candidate.reasons),
-        )
-        for candidate in found
-    ]
 
 
 @router.put("/attempts/{attempt_id}/match", response_model=AttemptView)

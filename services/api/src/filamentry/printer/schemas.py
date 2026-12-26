@@ -254,16 +254,6 @@ class AttemptView(BaseModel):
     undo_id: UUID | None = None
 
 
-class MatchCandidateView(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    plate_id: UUID
-    plate_name: str | None
-    score: float
-    exact: bool
-    reasons: list[str]
-
-
 class UsageLineRequest(BaseModel):
     spool_id: UUID | None = None
     channel: Channel | None = None

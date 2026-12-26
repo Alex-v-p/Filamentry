@@ -13,8 +13,7 @@ from filamentry.activity.contracts import APP, NO_UNDO, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
-from filamentry.imports import service as imports
-from filamentry.imports.contracts import ExternalJobHint, MatchCandidate, PlateRequirement
+from filamentry.imports.contracts import PlateRequirement
 from filamentry.printer import (
     facts,
     filament_use,
@@ -31,7 +30,7 @@ from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations, ReservedFilament
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import PrintSubject, subject_of
-from filamentry.printer.models import Attempt, Job, Match
+from filamentry.printer.models import Attempt, Match
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationNote
 from filamentry.spools.print_contracts import ReturnReservation
@@ -54,17 +53,6 @@ def active_match(session: Session, attempt_id: UUID) -> Match | None:
     return session.scalars(
         select(Match).where(Match.attempt_id == attempt_id, Match.undone_at.is_(None))
     ).one_or_none()
-
-
-def candidates(session: Session, attempt: Attempt) -> list[MatchCandidate]:
-    job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
-    hint = ExternalJobHint(
-        label=attempt.label,
-        payload_sha256=job.payload_sha256 if job else None,
-        duration_s=job.nominal_duration_s if job else attempt.elapsed_s,
-    )
-
-    return imports.match_candidates(session, hint)
 
 
 def is_free_run(session: Session, attempt: Attempt, planned_run_id: UUID | None) -> bool:
