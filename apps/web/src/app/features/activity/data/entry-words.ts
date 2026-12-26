@@ -1,5 +1,5 @@
 /** What the page itself adds to an entry: the time, the day, the result word and the undo part. */
-import { formatTime, localDay } from '../../../core/format/instant';
+import { localDay } from '../../../core/format/instant';
 import type { StatusKind } from '../../../shared/ui/feedback/status';
 import { MONTHS } from '../../../shared/ui/forms/values/date-text';
 import { LocalDay, addDays, weekday } from '../../../shared/ui/forms/values/local-time';
@@ -121,31 +121,3 @@ export const FIELD_NAMES: Record<string, string> = {
   favourite: 'Favourite',
   quantity: 'Quantity',
 };
-
-/**
- * "Can’t be undone: …", only with the reasons that D9 has words for. Null: nothing is said about
- * it, as for a kind that has no undo.
- */
-export function cannotUndoText(entry: Entry): string | null {
-  const { availability, reason, by_occurred_at, newer_changes } = entry.undo;
-
-  if (availability !== 'impossible') {
-    return null;
-  }
-
-  switch (reason) {
-    case 'sample_entry':
-      return 'Can’t be undone: this is a sample entry.';
-    case 'pictures_deleted':
-      return 'Can’t be undone: the pictures are gone.';
-    case 'changed_since': {
-      const field = FIELD_NAMES[Object.keys(newer_changes)[0]];
-      const what = field ? `the ${field.toLowerCase()} was` : 'it was';
-      const at = by_occurred_at ? ` at ${formatTime(by_occurred_at)}` : '';
-
-      return `Can’t be undone: ${what} changed again${at}.`;
-    }
-    default:
-      return null;
-  }
-}

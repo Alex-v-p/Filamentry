@@ -5,6 +5,9 @@ type Schemas = components['schemas'];
 
 export type Entry = Schemas['ActivityEventOut'];
 
+/** `by_measured_at` is spelled out until the generated client has it. */
+export type UndoState = Entry['undo'] & { by_measured_at?: string | null };
+
 export type Group = Schemas['ActivityGroupOut'];
 
 export type Day = Schemas['ActivityDayOut'];

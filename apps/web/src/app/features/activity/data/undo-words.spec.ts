@@ -1,6 +1,9 @@
 import { ApiProblem } from '../../../core/api/problem';
-import { refusalOf, stillText, undoneText, windowWords } from './undo-words';
 import { entry } from './test-entries';
+import { asPlainText } from './undo-reasons';
+import { kindNowText, refusalOf, stillText, undoneText, windowWords } from './undo-words';
+
+const TODAY = '2026-01-15';
 
 const correction = entry({
   action: 'spool.tare_corrected',
@@ -34,6 +37,19 @@ const refused = (context: Record<string, unknown>) =>
     context,
   });
 
+const textOf = (context: Record<string, unknown>) =>
+  asPlainText(refusalOf(entry(), refused(context), TODAY).reason);
+
+/** How the kind stays after an undo that would have muted it again. */
+const kindNow = (changes: Record<string, unknown> = {}) => ({
+  muted: true,
+  muted_until: null,
+  until_attempt_id: null,
+  // 18:35 on 15 January.
+  now: '2026-01-15T17:35:00Z',
+  ...changes,
+});
+
 describe('the words of the undo window', () => {
   it('asks about a corrected weight as board F12.1', () => {
     expect(windowWords(correction, preview)).toMatchObject({
@@ -54,18 +70,81 @@ describe('the words of the undo window', () => {
   });
 
   it('gives D9’s reason for hours that can’t come back', () => {
-    expect(refusalOf(entry(), refused({ reason: 'swap_hours_in_sleep', day: 4 })).text).toBe(
+    expect(textOf({ reason: 'swap_hours_in_sleep', day: 4 })).toBe(
       'Can’t be undone: your swap hours on Friday would be in these sleep hours.',
     );
-    expect(
-      refusalOf(entry(), refused({ reason: 'overlaps_day_at_home', date: '2026-01-24' })).text,
-    ).toBe('Can’t be undone: these hours overlap a day at home, 24 Jan.');
+    expect(textOf({ reason: 'overlaps_day_at_home', date: '2026-01-24' })).toBe(
+      'Can’t be undone: these hours overlap a day at home, 24 Jan.',
+    );
   });
 
   it('says that the spool was weighed again', () => {
-    const refusal = refusalOf(correction, refused({ reason: 'newer_weighing', by_event_id: 'e2' }));
+    const refusal = refusalOf(
+      correction,
+      refused({ reason: 'newer_weighing', by_event_id: 'e2' }),
+      TODAY,
+    );
 
     expect(refusal.title).toBe('White was weighed again');
     expect(refusal.newerEventId).toBe('e2');
+  });
+
+  it('says what the newer value is', () => {
+    const text = textOf({
+      reason: 'changed_since',
+      by_occurred_at: '2026-01-15T16:55:00Z',
+      newer_changes: { name: { from: 'Cable comb', to: 'Comb' } },
+    });
+
+    expect(text).toContain('You changed this name again on 15 Jan 2026, 17:55, to “Comb”.');
+  });
+
+  it.each(['mute_ended', 'mute_end_passed', 'print_already_ended', 'print_not_running'])(
+    'leads from “%s” to the page where a kind is muted',
+    (reason) => {
+      expect(refusalOf(entry({ topic: 'alerts' }), refused({ reason }), TODAY).open).toEqual({
+        words: 'Which alerts you get',
+        page: '/alerts/settings',
+      });
+    },
+  );
+
+  it('adds how the kind is now, only when an undo would mute it again', () => {
+    const nowOf = (context: Record<string, unknown>) =>
+      refusalOf(entry(), refused(context), TODAY).now;
+
+    expect(nowOf({ reason: 'mute_end_passed', kind_now: kindNow({ muted: false }) })).toBe(
+      'You can mute it again there.',
+    );
+    expect(nowOf({ reason: 'mute_ended' })).toBeNull();
+  });
+
+  it('says until when a kind stays muted', () => {
+    const until = (muted_until: string) => kindNowText(kindNow({ muted_until }));
+
+    expect(kindNowText(kindNow({ muted: false }))).toBe('You can mute it again there.');
+    expect(until('2026-01-15T19:00:00Z')).toBe('It stays muted until 20:00.');
+    expect(until('2026-01-16T06:00:00Z')).toBe('It stays muted until tomorrow 07:00.');
+    expect(until('2026-01-18T06:00:00Z')).toBe('It stays muted until 18 January, 07:00.');
+    expect(kindNowText(kindNow({ until_attempt_id: 'print-1' }))).toBe(
+      'It stays muted until this print ends.',
+    );
+    expect(kindNowText(kindNow())).toBe('It stays muted.');
+  });
+
+  it('still says plainly that it can’t be undone for a reason it doesn’t know', () => {
+    expect(textOf({ reason: 'something_new' })).toBe('Can’t be undone.');
+  });
+
+  it('keeps the sentence of the server for another answer', () => {
+    const undone = new ApiProblem({
+      kind: 'problem',
+      status: 409,
+      code: 'already_undone',
+      detail: 'This was already undone.',
+      context: { by_event_id: 'e2' },
+    });
+
+    expect(asPlainText(refusalOf(entry(), undone, TODAY).reason)).toBe('This was already undone.');
   });
 });

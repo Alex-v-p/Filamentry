@@ -1,5 +1,5 @@
-import { dayHeading, everythingText, cannotUndoText, groupLook, shownDays } from './entry-words';
-import { entry, group, undo } from './test-entries';
+import { dayHeading, everythingText, groupLook, shownDays } from './entry-words';
+import { entry, group } from './test-entries';
 
 const TODAY = '2026-01-15';
 
@@ -16,27 +16,6 @@ describe('the words around an entry', () => {
     expect(everythingText('2025-12-02T10:00:00Z', TODAY)).toBe(
       'That’s everything, back to 2 December 2025.',
     );
-  });
-
-  it('gives the reason why an entry can’t be undone', () => {
-    const sample = entry({ undo: undo({ availability: 'impossible', reason: 'sample_entry' }) });
-    const renamed = entry({
-      undo: undo({
-        availability: 'impossible',
-        reason: 'changed_since',
-        by_occurred_at: '2026-01-15T16:55:00Z',
-        newer_changes: { name: { from: 'Cable comb', to: 'Comb' } },
-      }),
-    });
-
-    expect(cannotUndoText(sample)).toBe('Can’t be undone: this is a sample entry.');
-    expect(cannotUndoText(renamed)).toBe('Can’t be undone: the name was changed again at 17:55.');
-  });
-
-  it('says nothing where no undo is offered', () => {
-    const none = entry({ undo: undo({ availability: 'impossible', reason: 'not_offered' }) });
-
-    expect(cannotUndoText(none)).toBeNull();
   });
 
   it('never gives a group with a failed step the word of the others', () => {

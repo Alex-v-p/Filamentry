@@ -1,12 +1,13 @@
 /** Synthetic entries for the specs of the Activity page. */
-import type { DaysAnswer, Entry, Group } from './activity-types';
+import type { DaysAnswer, Entry, Group, UndoState } from './activity-types';
 
-export function undo(changes: Partial<Entry['undo']> = {}): Entry['undo'] {
+export function undo(changes: Partial<UndoState> = {}): UndoState {
   return {
     availability: 'possible',
     reason: null,
     by_event_id: null,
     by_occurred_at: null,
+    by_measured_at: null,
     newer_changes: {},
     ...changes,
   };

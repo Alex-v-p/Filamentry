@@ -2,7 +2,7 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { formatTime } from '../../../core/format/instant';
+import { formatTime, localDay } from '../../../core/format/instant';
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback/status';
@@ -10,9 +10,11 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { printerLinks } from '../../printer/printer-links';
 import type { Entry, Group } from '../data/activity-types';
-import { ACTOR_ICONS, cannotUndoText, groupLook, resultLook } from '../data/entry-words';
+import { ACTOR_ICONS, groupLook, resultLook } from '../data/entry-words';
 import { groupKey } from '../data/feed-merge';
 import { ACTOR_NAMES } from '../data/filter-words';
+import { rowReason } from '../data/undo-reasons';
+import { Reason } from './reason';
 import { Sentence } from './sentence';
 
 export interface UndoAsked {
@@ -23,7 +25,7 @@ export interface UndoAsked {
 
 @Component({
   selector: 'li[appActivityRow]',
-  imports: [Button, DemoMark, Icon, RouterLink, Sentence, Status],
+  imports: [Button, DemoMark, Icon, Reason, RouterLink, Sentence, Status],
   host: {
     class:
       'grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-line px-4 py-4 not-first:border-t min-[900px]:grid-cols-[56px_116px_minmax(0,1fr)_150px_116px] min-[900px]:px-5',
@@ -91,7 +93,7 @@ export interface UndoAsked {
           <app-sentence [parts]="first().detail" />
 
           @if (cannotUndo(); as reason) {
-            <span> {{ reason }}</span>
+            <app-reason class="ml-1" [reason]="reason" (openEntry)="showEntry.emit($event)" />
           }
 
           @if (first().undo.availability === 'undone' && first().undo.by_occurred_at; as at) {
@@ -138,7 +140,7 @@ export class ActivityRow {
 
   readonly undo = output<UndoAsked>();
 
-  /** "Undone at 18:02" leads to the entry that did it. */
+  /** "Undone at 18:02" and "corrected at 18:05" lead to the entry that did it. */
   readonly showEntry = output<string>();
 
   protected readonly connection = inject(Connection);
@@ -164,7 +166,9 @@ export class ActivityRow {
     this.hasSteps() ? groupLook(this.group()) : resultLook(this.first()),
   );
 
-  protected readonly cannotUndo = computed(() => cannotUndoText(this.first()));
+  protected readonly cannotUndo = computed(() =>
+    rowReason(this.first(), localDay(new Date().toISOString())!),
+  );
 
   /** "Review" for an alert and "Say how it went" for a print, while it waits for the owner. */
   protected readonly answer = computed(() => {

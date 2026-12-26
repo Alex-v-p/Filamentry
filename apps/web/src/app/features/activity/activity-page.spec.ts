@@ -116,6 +116,70 @@ describe('the Activity page', () => {
     expect(document.body.textContent).toContain('Keep it');
   });
 
+  it('leads from the time of a correction to that entry', async () => {
+    const corrected = group([
+      entry({
+        id: 'weighing',
+        undo: undo({
+          availability: 'impossible',
+          reason: 'corrected',
+          by_event_id: 'rename',
+          by_occurred_at: '2026-01-15T17:05:00Z',
+        }),
+      }),
+    ]);
+    const { answer, page } = await open('/activity');
+
+    await answer(DAYS, daysAnswer([renamed, corrected]));
+
+    const time = page().querySelector<HTMLElement>('[data-reason-entry]')!;
+
+    expect(time.textContent).toBe('18:05');
+    time.click();
+    expect(document.activeElement?.textContent).toContain('Renamed Desk grommet');
+  });
+
+  it('says why a mute can’t come back, and where to mute the kind again', async () => {
+    const turnedOn = group([entry({ id: 'turned-on', topic: 'alerts' })]);
+    const { button, answer, harness } = await open('/activity');
+    const http = TestBed.inject(HttpTestingController);
+
+    await answer(DAYS, daysAnswer([turnedOn]));
+    button('Undo')!.click();
+    harness.detectChanges();
+
+    const preview = await vi.waitFor(() =>
+      http.expectOne((sent) => sent.url === '/api/v1/activity/turned-on/undo'),
+    );
+
+    preview.flush(
+      {
+        title: 'This conflicts with the current state',
+        status: 409,
+        code: 'cannot_be_undone',
+        detail: 'This can’t be undone any more.',
+        context: {
+          reason: 'mute_end_passed',
+          kind_now: {
+            muted: false,
+            muted_until: null,
+            until_attempt_id: null,
+            now: '2026-01-15T17:35:00Z',
+          },
+        },
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        'Can’t be undone: the time it was muted for has passed.',
+      ),
+    );
+    expect(document.body.textContent).toContain('You can mute it again there.');
+    expect(document.body.textContent).toContain('Which alerts you get');
+  });
+
   it('never sends an undo again that got no answer', async () => {
     const { answer, button, harness } = await open('/activity');
     const http = TestBed.inject(HttpTestingController);

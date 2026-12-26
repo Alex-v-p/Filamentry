@@ -1,11 +1,14 @@
 /** The words of the undo window (docs/design/D9.md, "Undo", boards F12). */
 import type { ApiProblem } from '../../../core/api/problem';
-import { formatDate, formatTime } from '../../../core/format/instant';
+import { formatDate, formatTime, localDay } from '../../../core/format/instant';
 import { WEEKDAYS } from '../../../shared/ui/forms/values/date-text';
+import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
+import { printerLinks } from '../../printer/printer-links';
 import type { Entry, UndoPreview } from './activity-types';
-import { FIELD_NAMES } from './entry-words';
+import { FIELD_NAMES, dayAndMonth } from './entry-words';
 import { itemPage } from './item-pages';
 import { spoolAmounts, spoolName } from './preview-rows';
+import { InTheWay, NO_REASON, ReasonText, knownReason } from './undo-reasons';
 
 export interface WindowWords {
   title: string;
@@ -84,7 +87,10 @@ export function stillText(entry: Entry, preview: UndoPreview | null): string {
 export interface Refusal {
   title: string;
 
-  text: string;
+  reason: ReasonText;
+
+  /** How it is now, such as "It stays muted until tomorrow 07:00." */
+  now: string | null;
 
   /** The entry in the way, when its own sentence says what happened. */
   newerEventId: string | null;
@@ -92,22 +98,55 @@ export interface Refusal {
   open: { words: string; page: string } | null;
 }
 
+/** The kind of alert after the refusal, as `alerts/mutes.py` gives it. */
+interface KindNow {
+  muted: boolean;
+
+  muted_until: string | null;
+
+  until_attempt_id: string | null;
+
+  /** The time by which `muted_until` counts: that of the recording for the demo. */
+  now: string;
+}
+
+interface RefusalFacts extends InTheWay {
+  kind_now?: KindNow;
+
+  day?: number;
+
+  date?: string;
+}
+
+const ABOUT_A_MUTE = new Set([
+  'mute_ended',
+  'mute_end_passed',
+  'print_already_ended',
+  'print_not_running',
+]);
+
 /** Why the server says no, with D9's words where it has them for the reason. */
-export function refusalOf(entry: Entry, problem: ApiProblem): Refusal {
-  const { reason, by_event_id, by_occurred_at, newer_changes, day, date } = problem.context as {
-    reason?: string;
-    by_event_id?: string | null;
-    by_occurred_at?: string | null;
-    newer_changes?: Record<string, { to?: unknown }>;
-    day?: number;
-    date?: string;
-  };
+export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): Refusal {
+  const facts = problem.context as RefusalFacts;
+  const { reason, by_event_id, by_occurred_at, newer_changes, day, date } = facts;
+  // Any other answer, such as "This was already undone.", has its own sentence.
+  const otherwise = problem.code === 'cannot_be_undone' ? NO_REASON : problem.detail;
   const refusal: Refusal = {
     title: 'This can’t be undone any more',
-    text: problem.detail,
+    reason: knownReason(entry, facts, today) ?? asReason(otherwise),
+    now: null,
     newerEventId: null,
     open: openOf(entry),
   };
+
+  if (reason && ABOUT_A_MUTE.has(reason)) {
+    return {
+      ...refusal,
+      now: facts.kind_now ? kindNowText(facts.kind_now) : null,
+      // The page where a kind is muted, never the settings page that only summarises it.
+      open: { words: 'Which alerts you get', page: `${printerLinks.alerts}/settings` },
+    };
+  }
 
   if (reason === 'newer_weighing') {
     const item = entry.items.find((one) => one.kind === 'spool');
@@ -115,7 +154,7 @@ export function refusalOf(entry: Entry, problem: ApiProblem): Refusal {
     return {
       ...refusal,
       title: `${item?.name ?? 'The spool'} was weighed again`,
-      text: 'Undoing the old correction has no effect on it.',
+      reason: asReason('Undoing the old correction has no effect on it.'),
       newerEventId: by_event_id ?? null,
     };
   }
@@ -123,22 +162,57 @@ export function refusalOf(entry: Entry, problem: ApiProblem): Refusal {
   const obstacle = obstacleText(reason, day, date);
 
   if (obstacle) {
-    return { ...refusal, text: obstacle };
+    return { ...refusal, reason: asReason(obstacle) };
   }
 
   const [field, change] = Object.entries(newer_changes ?? {})[0] ?? [];
+  const newValue = (change as { to?: unknown } | undefined)?.to;
+  const name = reason === 'changed_since' ? FIELD_NAMES[field ?? '']?.toLowerCase() : null;
 
-  if (field && FIELD_NAMES[field] && typeof change.to === 'string' && by_occurred_at) {
-    const name = FIELD_NAMES[field].toLowerCase();
+  if (name && typeof newValue === 'string' && by_occurred_at) {
     const when = `${formatDate(by_occurred_at)}, ${formatTime(by_occurred_at)}`;
 
     return {
       ...refusal,
-      text: `You changed this ${name} again on ${when}, to “${change.to}”. Undoing the older change would lose that.`,
+      reason: asReason(
+        `You changed this ${name} again on ${when}, to “${newValue}”. Undoing the older change would lose that.`,
+      ),
     };
   }
 
   return refusal;
+}
+
+function asReason(text: string): ReasonText {
+  return { before: text, link: null, after: '' };
+}
+
+/** "It stays muted until tomorrow 07:00." */
+export function kindNowText(kind: KindNow): string {
+  if (!kind.muted) {
+    return 'You can mute it again there.';
+  }
+
+  if (kind.until_attempt_id) {
+    return 'It stays muted until this print ends.';
+  }
+
+  const day = localDay(kind.muted_until);
+  const today = localDay(kind.now);
+
+  if (!day || !today) {
+    return 'It stays muted.';
+  }
+
+  const time = formatTime(kind.muted_until);
+
+  if (day === today) {
+    return `It stays muted until ${time}.`;
+  }
+
+  return day === addDays(today, 1)
+    ? `It stays muted until tomorrow ${time}.`
+    : `It stays muted until ${dayAndMonth(day, today)}, ${time}.`;
 }
 
 /** D9, "Hours that can't come back". */

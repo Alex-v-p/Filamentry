@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
+import { localDay } from '../../../core/format/instant';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import type { SaveEnd } from '../../../core/saves/tracked-save';
@@ -22,6 +23,7 @@ import { Toasts } from '../../../shared/ui/toast';
 import type { Entry, UndoPreview, UndoneEntry } from '../data/activity-types';
 import { previewRows } from '../data/preview-rows';
 import { Refusal, refusalOf, stillText, undoneText, windowWords } from '../data/undo-words';
+import { Reason } from '../list/reason';
 import { Sentence } from '../list/sentence';
 import { ActivityUndo, UndoSave } from './activity-undo';
 
@@ -36,7 +38,7 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
 
 @Component({
   selector: 'app-undo-dialog',
-  imports: [Button, Icon, Sentence, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, Icon, Reason, Sentence, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [heading]="heading()">
       @switch (view()) {
@@ -97,7 +99,11 @@ type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'f
               <p class="s m"><app-sentence [parts]="newer.detail" /></p>
             }
 
-            <p>{{ refusal.text }}</p>
+            <p><app-reason [reason]="refusal.reason" (openEntry)="leaveForEntry($event)" /></p>
+
+            @if (refusal.now) {
+              <p class="s m">{{ refusal.now }}</p>
+            }
           }
         }
 
@@ -272,6 +278,12 @@ export class UndoDialog {
     await this.router.navigateByUrl(page);
   }
 
+  protected async leaveForEntry(eventId: string): Promise<void> {
+    this.surface.close();
+    await this.surface.closed;
+    this.surface.data.openEntry(eventId);
+  }
+
   /** The result is known, at once or by a look-up; the window may be closed by now. */
   private settle(end: SaveEnd<UndoneEntry | null>): void {
     if (end.kind === 'done' || end.kind === 'removed') {
@@ -313,7 +325,7 @@ export class UndoDialog {
       return;
     }
 
-    const refusal = refusalOf(this.entry, problem);
+    const refusal = refusalOf(this.entry, problem, localDay(new Date().toISOString())!);
 
     this.refusal.set(refusal);
     this.view.set('refused');
