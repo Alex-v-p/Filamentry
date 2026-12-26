@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# Makes a backup of Filamentry in the folder "backups": ./scripts/backup
+#
+# In it: the database, your original files and the pictures of alerts, trials and prints.
+# Not in it: the installation settings (.env), sessions, previews and the cache.
+# Filamentry goes on meanwhile. What you change after the start is in the next backup.
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/backup-tools.sh"
+
+if (($# > 0)); then
+  complain "Usage: ./scripts/backup"
+  exit 2
+fi
+
+umask 077
+
+# Room that must stay free on the backup disk.
+SPARE_BYTES=50000000
+
+declare -A facts=()
+folder=''
+is_done=false
+# Why it failed, if it stops now: a BackupProblem of the app.
+problem=database_copy
+
+# ---------------------------------------------------------------- how it went
+
+write_result() {
+  local state="$1"
+  local lines=("  \"format\": 1" "  \"state\": \"$state\"")
+  local key
+
+  for key in at finished_at revision version problem checksums_sha256; do
+    if [[ -n "${facts[$key]:-}" ]]; then
+      lines+=("  \"$key\": \"${facts[$key]}\"")
+    fi
+  done
+
+  for key in entries originals database_bytes file_bytes size_bytes; do
+    if [[ -n "${facts[$key]:-}" ]]; then
+      lines+=("  \"$key\": ${facts[$key]}")
+    fi
+  done
+
+  {
+    printf '{\n'
+    printf '%s,\n' "${lines[@]:0:${#lines[@]}-1}"
+    printf '%s\n}\n' "${lines[-1]}"
+  } >"$folder/.result"
+
+  # The app reads this file, and nothing else in the folder.
+  chmod 644 "$folder/.result"
+  mv "$folder/.result" "$folder/result.json"
+}
+
+finish() {
+  local status=$?
+  trap - EXIT INT TERM HUP
+  show_that_it_ended
+
+  if [[ "$is_done" == true ]]; then
+    exit "$status"
+  fi
+
+  if [[ -n "$folder" ]]; then
+    facts[problem]="$problem"
+    facts[finished_at]="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
+    # On a full disk not even this fits. Without an end the app shows the backup as failed too.
+    write_result failed 2>/dev/null || true
+    app_step backup-failed "$(basename "$folder")" "$problem" >/dev/null 2>&1 || true
+    complain "The backup failed ($problem). Your data is as it was, and older backups are still there."
+  fi
+
+  exit 1
+}
+
+stopped() {
+  problem=stopped
+  exit 1
+}
+
+fail() {
+  problem="$1"
+  exit 1
+}
+
+free_bytes() {
+  df --block-size=1 --output=avail "$backups_dir" | tail -n 1 | tr -d ' '
+}
+
+# A copy that broke off on a full disk failed for that reason, whatever step it was.
+fail_copy() {
+  if (($(free_bytes) < SPARE_BYTES / 10)); then
+    fail no_room
+  fi
+
+  fail "$1"
+}
+
+# ---------------------------------------------------------------- the steps
+
+make_folder() {
+  local name="${facts[name]}"
+  local number=1
+
+  [[ "$name" =~ $BACKUP_NAME ]] || fail database_copy
+  folder="$backups_dir/$name"
+
+  until mkdir "$folder" 2>/dev/null; do
+    number=$((number + 1))
+
+    if ((number > 99)); then
+      folder=''
+      complain "The folder for this backup can't be made."
+      exit 1
+    fi
+
+    folder="$backups_dir/$name-$number"
+  done
+
+  # Others may pass through to result.json, and see nothing else.
+  chmod 711 "$folder"
+}
+
+# Opens the snapshot, which stays open until close_snapshot, and reads what belongs in the backup.
+open_snapshot() {
+  local key value sha256 path
+
+  coproc APP { exec docker exec --interactive "$api" python -m filamentry.storage.backup_copy; }
+  # Own copies: bash drops APP as soon as the command ends.
+  exec {from_app}<&"${APP[0]}" {to_app}>&"${APP[1]}"
+  exec {APP[1]}>&-
+  app_pid="$APP_PID"
+
+  while read -r key value <&"$from_app"; do
+    case "$key" in
+      ready)
+        return
+        ;;
+      failed)
+        fail "$value"
+        ;;
+      file)
+        read -r sha256 _ path <<<"$value"
+        printf '%s\n' "$path" >>"$folder/.paths"
+        printf '%s  files/%s\n' "$sha256" "${path/#pictures\/.backup\//pictures/}" >>"$folder/checksums"
+        ;;
+      *)
+        facts[$key]="$value"
+
+        if [[ "$key" == at ]]; then
+          make_folder
+          write_result running
+          : >"$folder/.paths"
+          : >"$folder/checksums"
+          say "Making the backup $(basename "$folder")."
+        fi
+        ;;
+    esac
+  done
+
+  # It ended without a word.
+  fail database_copy
+}
+
+close_snapshot() {
+  exec {to_app}>&-
+  wait "$app_pid" 2>/dev/null || true
+}
+
+check_room() {
+  local needed=$((facts[database_bytes] + facts[file_bytes] + SPARE_BYTES))
+
+  if (($(free_bytes) < needed)); then
+    complain "There isn't enough room in the folder for backups: it needs $(size_text "$needed")."
+    fail no_room
+  fi
+}
+
+copy_database() {
+  # The sessions and waiting times stay out: nobody is signed in after a restore.
+  # shellcheck disable=SC2016 # expanded inside the container
+  docker exec "$postgres" sh -c \
+    'exec pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --format custom --no-owner --snapshot "$1" --exclude-table-data auth_sessions --exclude-table-data auth_throttle' \
+    pg_dump "${facts[snapshot]}" >"$folder/database.dump" || fail_copy database_copy
+
+  # Readable from its beginning to its end.
+  docker exec --interactive "$postgres" pg_restore --list <"$folder/database.dump" >/dev/null \
+    || fail_copy database_copy
+
+  (cd "$folder" && sha256sum database.dump) >>"$folder/checksums"
+}
+
+copy_files() {
+  mkdir "$folder/files"
+
+  if ! docker exec --interactive "$api" tar --create --file - --directory /data --files-from - \
+    --transform 's,^pictures/\.backup/,pictures/,' <"$folder/.paths" \
+    | tar --extract --file - --directory "$folder/files" --no-same-owner --no-same-permissions; then
+    find_missing_file
+    fail_copy file_copy
+  fi
+
+  rm "$folder/.paths"
+}
+
+# A file can be deleted while the backup runs, for example with its model.
+find_missing_file() {
+  local path
+
+  while read -r path; do
+    if ! docker exec "$api" test -e "/data/$path"; then
+      fail file_missing
+    fi
+  done < <(cd "$folder" && sed -n 's/^[0-9a-f]*  files\/\(originals\/.*\)$/\1/p' checksums \
+    | while read -r path; do [[ -e "files/$path" ]] || printf '%s\n' "$path"; done | head -n 1)
+}
+
+check_copies() {
+  (cd "$folder" && sha256sum --check --quiet --strict checksums) || fail_copy file_damaged
+
+  facts[checksums_sha256]="$(sha256sum "$folder/checksums" | cut -d ' ' -f 1)"
+  facts[size_bytes]="$(du --summarize --bytes "$folder" | cut -f 1)"
+  # On the disk itself, before anything says that it is good.
+  sync --file-system "$folder" || fail_copy file_copy
+}
+
+# The data that a restore replaced was kept for this moment.
+drop_replaced_databases() {
+  local name
+
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    server_sql name="$name" <<<'DROP DATABASE :"name"' && say "Removed the data from before the last restore ($name)."
+  done < <(server_sql <<<"SELECT datname FROM pg_database WHERE starts_with(datname, :'db' || '_before_') AND substr(datname, length(:'db') + 1) ~ '^_before_[0-9]{8}_[0-9]{6}\$'")
+}
+
+# ---------------------------------------------------------------- one backup
+
+find_filamentry
+say "Filamentry: $project"
+
+if ! is_running "$api" || ! is_running "$postgres"; then
+  complain "Filamentry isn't running. Start it first."
+  exit 1
+fi
+
+take_lock
+trap finish EXIT
+
+case "$(restore_state)" in
+  nothing) ;;
+  unknown)
+    complain "The database of Filamentry doesn't answer. Try again in a moment."
+    exit 1
+    ;;
+  *)
+    complain "A restore was stopped halfway. Run ./scripts/restore first, to finish it or go back."
+    exit 1
+    ;;
+esac
+
+trap stopped INT TERM HUP
+
+open_snapshot
+check_room
+problem=database_copy
+copy_database
+problem=file_copy
+copy_files
+close_snapshot
+problem=file_damaged
+check_copies
+
+facts[finished_at]="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
+write_result good
+sync --file-system "$folder" || true
+is_done=true
+
+name="$(basename "$folder")"
+app_step backup-finished "$name" "${facts[size_bytes]}" >/dev/null \
+  || complain "The backup is good, but it isn't in the history of Filamentry."
+drop_replaced_databases || complain "The data from before the last restore is still there."
+
+say "Done: $folder ($(size_text "${facts[size_bytes]}"))."
+say "In it: the database, your original files and the pictures of alerts, trials and prints."
+say "Not in it: the installation settings (.env), sessions, previews and the cache."
+say "Copy this folder to another disk, with a copy of your .env."
