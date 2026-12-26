@@ -41,9 +41,11 @@ class Seen:
     is_camera_good: bool | None
     # Nothing prints and nobody looks, so no picture is asked for.
     is_camera_idle: bool
-    # The last good ones before this look, or when watching began if that was later. None: never.
+    # The last good ones before this look. None: there was none, or it isn't known any more.
     last_status_at: datetime | None
     last_picture_at: datetime | None
+    # Before it nobody looked, so nothing was missing then.
+    watched_since: datetime
     # Only with a good status.
     status: PrinterStatus | None = None
     error_code: str | None = None
@@ -65,7 +67,8 @@ def note_look(session: Session, printer: Printer, seen: Seen, settings: PrinterS
             StretchKind.STATUS_GAP,
             seen.at,
             is_good=seen.is_status_good,
-            last_good_at=seen.last_status_at,
+            # Without any status there is nothing that got lost.
+            last_good_at=seen.last_status_at and max(seen.last_status_at, seen.watched_since),
             limit=status_limit,
         )
 
@@ -77,7 +80,7 @@ def note_look(session: Session, printer: Printer, seen: Seen, settings: PrinterS
             StretchKind.CAMERA_GAP,
             seen.at,
             is_good=seen.is_camera_good,
-            last_good_at=seen.last_picture_at,
+            last_good_at=seen.last_picture_at or seen.watched_since,
             limit=timedelta(seconds=settings.camera_unavailable_s),
         )
 
@@ -123,7 +126,8 @@ def _follow_gap(
 
 
 def _last_certain_moment(printer: Printer, seen: Seen, limit: timedelta) -> datetime:
-    """Until when something that is over by now certainly lasted. During a gap nobody knows."""
+    """Until when something that is over by now certainly lasted. Nobody knows about a gap, or about
+    a time in which nobody looked."""
     if printer.has_recording_clock or seen.last_status_at is None:
         return seen.at
 

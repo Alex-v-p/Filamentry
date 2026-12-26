@@ -213,6 +213,21 @@ def test_a_pause_that_ended_during_a_gap_lasts_only_as_long_as_it_was_seen(
     assert _rows(bench.factory, StretchKind.PAUSED) == [("paused", 0, 20)]
 
 
+def test_a_pause_at_the_printer_is_not_stretched_over_a_time_nobody_looked(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    bench.see(look(0))
+    bench.see(look(10, PrinterStatus.PAUSED))
+    bench.see(look(20, PrinterStatus.PAUSED))
+    [printer] = client.get("/api/v1/printer/printers").json()["items"]
+    url = f"/api/v1/printer/printers/{printer['id']}/monitoring"
+    client.put(url, json={"paused": True})
+    client.put(url, json={"paused": False})
+    bench.see(look(600))
+
+    assert _rows(bench.factory, StretchKind.PAUSED) == [("paused", 10, 20)]
+
+
 def test_an_error_code_stands_as_it_was_sent_until_the_printer_stops_sending_it(
     client: TestClient, bench: Bench, others: Others
 ) -> None:

@@ -310,7 +310,6 @@ def _seen(
     # A picture that nobody needs isn't missing.
     is_camera_silent = has_camera(printer) and look.camera_rest is None and not says_nothing_new
     tells_about_camera = is_camera_good or is_camera_silent
-    watched_since = printer.watch_started_at or at
     is_status_good = (
         stored is not None and printer.signals["status"]["reported"] == SignalState.FRESH
     )
@@ -320,8 +319,9 @@ def _seen(
         is_status_good=None if says_nothing_new else is_status_good,
         is_camera_good=is_camera_good if tells_about_camera else None,
         is_camera_idle=look.camera_rest is CameraRest.IDLE,
-        last_status_at=None if last_status_at is None else max(last_status_at, watched_since),
-        last_picture_at=printer.camera_good_at or watched_since,
+        last_status_at=last_status_at,
+        last_picture_at=printer.camera_good_at,
+        watched_since=printer.watch_started_at or at,
         status=stored.observation.status.value if stored and is_status_good else None,
         error_code=stored.observation.error_code if stored and is_status_good else None,
     )
