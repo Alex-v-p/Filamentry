@@ -221,7 +221,11 @@ export function kindNowText(kind: KindNow): string {
 }
 
 /** D9, "Hours that can't come back". */
-function obstacleText(reason: string | undefined, day?: number, date?: string): string | null {
+function obstacleText(
+  reason: string | null | undefined,
+  day?: number,
+  date?: string,
+): string | null {
   switch (reason) {
     case 'no_swap_time_left':
       return 'Can’t be undone: no time in the week would be left for a swap.';
