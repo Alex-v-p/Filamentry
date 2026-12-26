@@ -146,9 +146,10 @@ describe('the printer status from the API', () => {
   });
 
   it('reads the end of a pause on the real clock, not on that of the recording', () => {
+    // Before setup, because the clock of the page is read as soon as the source exists.
+    vi.setSystemTime(new Date('2026-12-24T17:00:00Z'));
     const { answer, lines } = setup();
 
-    vi.setSystemTime(new Date('2026-12-24T17:00:00Z'));
     answer(headerStatus({ watching_paused: true, watching_paused_until: '2026-12-24T18:20:00Z' }));
 
     expect(lines()).toEqual(['Not watching', 'paused until 19:20']);
