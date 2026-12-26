@@ -1,8 +1,6 @@
 """Shared by the tests of the storage module. Holds no tests itself."""
 
 import json
-import shutil
-from collections import namedtuple
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +13,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core import disk
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
@@ -24,7 +23,6 @@ Factory = sessionmaker[Session]
 SetFree = Callable[[int], None]
 
 MB = 1_000_000
-Usage = namedtuple("Usage", "total used free")
 
 
 @pytest.fixture
@@ -32,7 +30,7 @@ def set_free(monkeypatch: pytest.MonkeyPatch) -> SetFree:
     """How many bytes every disk has free, without filling one."""
 
     def set_to(free: int) -> None:
-        monkeypatch.setattr(shutil, "disk_usage", lambda _: Usage(10**12, 10**12 - free, free))
+        monkeypatch.setattr(disk, "free_in", lambda _: free)
 
     return set_to
 

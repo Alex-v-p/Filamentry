@@ -8,7 +8,6 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 import sys
 import tarfile
 from collections.abc import Sequence
@@ -23,7 +22,7 @@ from sqlalchemy import make_url, select, text
 from sqlalchemy.orm import Session
 
 from filamentry.activity.sentences import moment
-from filamentry.core import database
+from filamentry.core import database, disk
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
@@ -74,7 +73,7 @@ def has_room(lines: IO[str], database_bytes: int) -> bool:
         if not _target_of(path).exists():
             needed += int(size)
 
-    return shutil.disk_usage(get_settings().originals_dir).free >= needed
+    return disk.free_in(get_settings().originals_dir) >= needed
 
 
 # --- The files ------------------------------------------------------------------------------------

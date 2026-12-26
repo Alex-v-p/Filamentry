@@ -1,12 +1,13 @@
 """Room on the disk: asked before something is stored that takes real space."""
 
-import shutil
+import os
 from enum import StrEnum
+from pathlib import Path
 
 from filamentry.core.errors import DiskFullError
 from filamentry.core.settings import get_settings
 
-__all__ = ["DiskFullError", "SpaceFor", "free_bytes", "has_space", "require_space"]
+__all__ = ["DiskFullError", "SpaceFor", "free_bytes", "free_in", "has_space", "require_space"]
 
 MB = 1_000_000
 GB = 1000 * MB
@@ -21,6 +22,19 @@ class SpaceFor(StrEnum):
 
 # docs/design/D9.md, "Disk".
 LEAST_FREE_BYTES = {SpaceFor.FILES: 100 * MB, SpaceFor.PREVIEWS: 1 * GB}
+
+
+def free_in(folder: Path) -> int:
+    """What this process may still write on the disk of ``folder``. ``OSError`` when it is away."""
+    # Of the opened folder, not by its path: the tests of the watched folder replace ``os.statvfs``.
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+
+    try:
+        disk = os.fstatvfs(descriptor)
+    finally:
+        os.close(descriptor)
+
+    return disk.f_bavail * disk.f_frsize
 
 
 def free_bytes() -> int | None:
@@ -39,7 +53,7 @@ def free_bytes() -> int | None:
         settings.cache_dir,
     ):
         try:
-            free.append(shutil.disk_usage(folder).free)
+            free.append(free_in(folder))
         except OSError:
             # Out of reach is another problem than full, with its own message.
             continue
