@@ -255,10 +255,16 @@ class Story:
         self.do(library.set_preferred, OWNER, revision_id, True)
 
     def last_entry(self, action: str) -> UUID:
-        with self.factory() as session:
-            entries, _ = activity.list_events(session, ActivityFilter(actions=(action,)), limit=1)
+        return self.last_entries(action, 1)[0]
 
-        return entries[0].id
+    def last_entries(self, action: str, number: int) -> list[UUID]:
+        """The newest first."""
+        filters = ActivityFilter(actions=(action,))
+
+        with self.factory() as session:
+            entries, _ = activity.list_events(session, filters, limit=number)
+
+        return [one.id for one in entries]
 
     def undo_last(self, action: str) -> UUID:
         undone: UUID = self.do(service.undo_event, OWNER, self.last_entry(action))

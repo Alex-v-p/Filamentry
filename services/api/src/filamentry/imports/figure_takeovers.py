@@ -1,41 +1,63 @@
 """A file that became the project of a plate by itself, as its entry in the history keeps it."""
 
-from dataclasses import dataclass, field
-from typing import Any, Self
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from pydantic import TypeAdapter
 
-from filamentry.imports.figures.facts import Moment
-from filamentry.imports.models import Plate
-
-
-@dataclass(frozen=True)
-class PlateLayout:
-    """The objects that the project of the plate has on it, and the ones that are no part yet."""
-
-    objects: dict[str, int] = field(default_factory=dict)
-    unassigned: list[str] = field(default_factory=list)
-
-    @classmethod
-    def of(cls, plate: Plate) -> Self:
-        return cls(dict(plate.objects), list(plate.unassigned_objects))
+from filamentry.imports.figures.facts import Moment, is_before
+from filamentry.imports.figures.plate_state import PlateState, ProjectHere
+from filamentry.imports.figures.which_project import ProjectReason
 
 
 @dataclass(frozen=True)
 class Takeover:
-    """What the undo needs: the file from before, and what the plate looked like with each."""
+    """What the undo needs: which file took the place of which one."""
 
     plate_id: UUID
     old_file_id: UUID
     new_file_id: UUID
-    layout_before: PlateLayout
-    layout_after: PlateLayout
     # Of the new file, when it was saved later than the old one.
     saved_later_on: Moment | None = None
 
-    def layout_with(self, *, is_new_project: bool) -> PlateLayout:
-        return self.layout_after if is_new_project else self.layout_before
+
+def between(
+    before: Mapping[UUID, ProjectHere | None], after: Mapping[UUID, PlateState]
+) -> tuple[Takeover, ...]:
+    """The plates that got another project by itself, whichever file brought that about.
+
+    An open question can be decided by a later file, or by a date that is found when a file is read
+    again.
+    """
+    return tuple(
+        _takeover(plate_id, earlier, here)
+        for plate_id, state in after.items()
+        if (earlier := before.get(plate_id)) is not None
+        and (here := state.project) is not None
+        and _has_taken_over(here, earlier)
+    )
+
+
+def _has_taken_over(here: ProjectHere, earlier: ProjectHere) -> bool:
+    """Not when it is only the first project of a revision that came into use, or when the owner
+    said so: that has an entry of its own."""
+    is_by_itself = here.reason not in (ProjectReason.ONLY, ProjectReason.ANSWER)
+
+    return here.file.file != earlier.file.file and is_by_itself
+
+
+def _takeover(plate_id: UUID, earlier: ProjectHere, here: ProjectHere) -> Takeover:
+    old, new = earlier.file.saved_at, here.file.saved_at
+    is_saved_later = old is not None and new is not None and is_before(old, new)
+
+    return Takeover(
+        plate_id,
+        UUID(earlier.file.file),
+        UUID(here.file.file),
+        saved_later_on=new if is_saved_later else None,
+    )
 
 
 _TAKEOVERS = TypeAdapter(tuple[Takeover, ...])

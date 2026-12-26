@@ -1,12 +1,14 @@
 """The events that change the plate: its parts, their shapes, its project and its settings."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 
 from filamentry.imports.figures.by_date import ChangeHere, ShapeSource
 from filamentry.imports.figures.compare import compare, pair_filaments
+from filamentry.imports.figures.contents import as_contents
 from filamentry.imports.figures.events import (
     ContentsSet,
+    PartsLinked,
     PlateChanged,
     RevisionInUse,
     ShapeGiven,
@@ -26,14 +28,16 @@ from filamentry.imports.figures.fill_in import (
     fill_in,
     in_all_facts,
     in_all_figures,
-    link_objects,
+    linked_to,
 )
 from filamentry.imports.figures.plate_state import (
-    Changes,
+    Combination,
     PlateState,
+    ProjectHere,
+    ProjectQuestion,
     RevisionShape,
     RevisionShapes,
-    as_contents,
+    told,
 )
 
 type Applied = tuple[PlateState, str | None]
@@ -45,7 +49,7 @@ type Applied = tuple[PlateState, str | None]
 def shape_given(state: PlateState, event: ShapeGiven, number: int) -> Applied:
     before = state.revisions.get(event.revision, RevisionShapes(event.part))
     before = replace(before, given=before.given | {event.key})
-    state = replace(state, part_of={**state.part_of, event.revision: event.part})
+    state = replace(state, parts=state.parts.with_revisions({event.revision: event.part}))
     source = ShapeSource(event.file, event.added_at, event.drop, event.has_save_date)
 
     if event.is_accepted_beside:
@@ -144,109 +148,145 @@ def _placed_like(entry: PlateObject, renamed: Mapping[str, PlateObject]) -> tupl
 
 
 def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
-    parts = {
-        one.revision: one.part
-        for one in (*event.objects, *event.links)
-        if one.revision and one.part
-    }
-    contents = as_contents(event.objects)
+    named = {one.revision: one.part for one in event.objects if one.revision and one.part}
+    before = state
 
     if event.is_entered:
-        changes = _without_copies_of(state.changes, event)
-    else:
-        contents, changes = _with_copies_set_here(state, contents)
+        # What was set earlier makes way for the number that the owner enters now.
+        copies_set = state.parts.without_copies_of(state.told, frozenset(named.values()))
+        state = replace(state, parts=replace(state.parts, copies_set=copies_set))
 
-    changed = replace(
-        state,
-        changes=changes,
-        contents=contents,
-        # Parts can be merged or split, and then a revision belongs to another part.
-        revisions={
-            revision: replace(shapes, part=parts.get(revision, shapes.part))
-            for revision, shapes in state.revisions.items()
-        },
-        part_of={**state.part_of, **parts},
-    )
+    changed = told(with_parts(state, named), event.objects, is_other_file=False)
+
+    if event.is_entered:
+        changed = _with_numbers_entered(changed, event)
 
     if event.is_change:
-        return _logged(state, changed, event.at), None
+        return _logged(before, changed, event.at), None
 
-    # The parts were linked, or are known now: that fills in both sides.
-    linked = in_all_facts(changed, link_objects(event.links or event.objects))
+    linked = in_all_facts(changed, linked_to(event.objects))
+    linked = _projects_moved_along(before, linked)
 
-    if not state.contents:
-        now = linked.now().facts
-        linked = contents_filled_in(linked, now, with_shapes=event.is_entered)
-
-    return _projects_moved_along(state, linked), None
+    return _filled_in(before, linked, with_shapes=event.is_entered), None
 
 
-def _without_copies_of(changes: Changes, event: ContentsSet) -> Changes:
-    """What was set earlier makes way for the number that the owner enters now."""
-    entered = {one.part for one in event.objects}
-    copies = {part: number for part, number in changes.copies.items() if part not in entered}
-
-    return replace(changes, copies=copies)
-
-
-def _with_copies_set_here(
-    state: PlateState, contents: tuple[PlateObject, ...]
-) -> tuple[tuple[PlateObject, ...], Changes]:
-    """The copies that the owner set stay, whatever the objects of a file add up to.
-
-    They were set for a part as it was then. After merging or splitting, its pieces belong to
-    another part, and the number goes along with them.
-    """
-    copies = state.changes.copies
-    part_before = {one.revision: one.part for one in state.contents}
-    pieces_of: dict[str | None, list[PlateObject]] = {}
-
-    for one in contents:
-        pieces_of.setdefault(part_before.get(one.revision, one.part), []).append(one)
-
-    kept: list[PlateObject] = []
-    parts_set_here: set[str | None] = set()
-
-    for part, pieces in pieces_of.items():
-        if part is not None and part in copies:
-            pieces = _together(pieces, copies[part])
-            parts_set_here |= {one.part for one in pieces}
-
-        kept += pieces
-
-    # A part that isn't on the plate at the moment keeps its number.
-    new_copies = {part: number for part, number in copies.items() if part not in pieces_of}
-    new_copies |= {
-        part: sum(one.copies for one in kept if one.part == part)
-        for part in parts_set_here
-        if part is not None
+def _with_numbers_entered(state: PlateState, event: ContentsSet) -> PlateState:
+    """Over the ones of a project, as any other number that is set here."""
+    here = {one.part: one.copies for one in state.contents}
+    entered = {one.part: one.copies for one in as_contents(event.objects)}
+    differing = {
+        part: copies
+        for part, copies in entered.items()
+        if part is not None and here.get(part, copies) != copies
     }
 
-    return tuple(kept), replace(state.changes, copies=new_copies)
+    return _with_copies(state, differing) if differing else state
 
 
-def _together(pieces: list[PlateObject], copies: int) -> list[PlateObject]:
-    """Several revisions of one part share its number: they become the one in use anyway."""
-    if sum(one.copies for one in pieces) == copies:
-        return pieces
+def _with_copies(state: PlateState, copies: Mapping[str, int]) -> PlateState:
+    copies_set = state.parts.with_copies_set(state.told, copies)
 
-    return [replace(pieces[0], placements=(Placement(copies),))]
+    return replace(state, parts=replace(state.parts, copies_set=copies_set))
+
+
+def parts_linked(state: PlateState, event: PartsLinked, number: int) -> Applied:
+    of_links = {one.revision: one.part for one in event.links if one.revision and one.part}
+    parts_split = {state.part_of.get(one) for one in event.split_off}
+    linked = with_parts(_as_printed_now(state, parts_split), {**of_links, **event.parts})
+    linked = in_all_facts(linked, linked_to(event.links, event.parts))
+    linked = _projects_with_links(state, linked)
+
+    return _filled_in(state, linked, with_shapes=False), None
+
+
+def _as_printed_now(state: PlateState, parts: Collection[str | None]) -> PlateState:
+    """The plate goes on printing the revisions that it has of these parts, whichever of them is
+    split off."""
+    now = [one for one in state.contents if one.part in parts]
+
+    if not now:
+        return state
+
+    of_others = [
+        one for one in state.told if state.part_of.get(one.revision or "", one.part) not in parts
+    ]
+    numbers = {part: copies for part, copies in state.changes.copies.items() if part in parts}
+    state = _with_copies(state, numbers) if numbers else state
+
+    return replace(state, told=(*of_others, *now))
+
+
+def _projects_with_links(before: PlateState, after: PlateState) -> PlateState:
+    """Each project under the combination that its own objects are by now.
+
+    Not under that of the plate: merging parts can take a revision off the plate, and then the
+    project isn't that of the revisions that are left.
+    """
+    on_plate = before.project
+    moved: dict[Combination, Combination] = {}
+    others = list(after.projects)
+
+    for old, new in zip(before.projects, after.projects, strict=True):
+        combination = _with_new_links(after, old, new)
+        taken_by = after.project_at(combination)
+
+        if combination == old.combination:
+            continue
+
+        if taken_by is not None:
+            # The project of the plate became that in place of any earlier one.
+            if old is not on_plate:
+                continue
+
+            others.remove(taken_by)
+
+        moved[old.combination] = combination
+
+    def place[Entry: (ProjectHere, ProjectQuestion)](one: Entry) -> Entry:
+        return replace(one, combination=moved.get(one.combination, one.combination))
+
+    return replace(
+        after,
+        projects=tuple(place(one) for one in others),
+        questions=tuple(place(one) for one in after.questions),
+    )
+
+
+def _with_new_links(state: PlateState, old: ProjectHere, new: ProjectHere) -> Combination:
+    revisions_then, revisions_now = (
+        {one.revision for one in here.file.facts.objects or ()} for here in (old, new)
+    )
+    left = {one for one in old.combination if one[0] not in revisions_then - revisions_now}
+    added = [one for one in new.file.facts.objects or () if one.revision not in revisions_then]
+
+    return state.combination(tuple(added)) | left
+
+
+def _filled_in(before: PlateState, after: PlateState, *, with_shapes: bool) -> PlateState:
+    """What is on the plate is known for the first time: that fills in both sides."""
+    if before.contents or not after.contents:
+        return after
+
+    return contents_filled_in(after, after.now().facts, with_shapes=with_shapes)
+
+
+def with_parts(state: PlateState, parts: Mapping[str, str]) -> PlateState:
+    """The part of each of these revisions, which can be another one than before."""
+    revisions = {
+        revision: replace(shapes, part=parts.get(revision, shapes.part))
+        for revision, shapes in state.revisions.items()
+    }
+
+    return replace(state, revisions=revisions, parts=state.parts.with_revisions(parts))
 
 
 def revision_in_use(state: PlateState, event: RevisionInUse, number: int) -> Applied:
-    # After merging parts two entries can become the same one, with the copies of both.
-    contents = as_contents(
-        [
-            replace(one, revision=event.revision) if one.part == event.part else one
-            for one in state.contents
-        ]
-    )
+    known = with_parts(state, {event.revision: event.part})
+    in_use = {**known.parts.in_use, event.part: event.revision}
+    changed = replace(known, parts=replace(known.parts, in_use=in_use))
 
-    if contents == state.contents:
+    if changed.contents == state.contents:
         return state, None
-
-    part_of = {**state.part_of, event.revision: event.part}
-    changed = replace(state, contents=contents, part_of=part_of)
 
     return _logged(state, changed, event.at, frozenset({event.revision}), event.drop), None
 
@@ -264,20 +304,15 @@ def _logged(
 
 
 def plate_changed(state: PlateState, event: PlateChanged, number: int) -> Applied:
-    old = state.changes
-    changes = Changes(
-        filaments=event.filaments if event.filaments is not None else old.filaments,
-        settings={**old.settings, **event.settings},
-        copies={**old.copies, **event.copies},
-    )
-    contents = tuple(
-        replace(one, placements=(replace(one.placements[0], copies=event.copies[one.part]),))
-        if one.part and one.part in event.copies and one.placements
-        else one
-        for one in state.contents
-    )
     before = state.now().facts
-    changed = replace(state, changes=changes, contents=contents, replaced=())
+    filaments = event.filaments if event.filaments is not None else state.filaments_here
+    changed = replace(
+        state,
+        filaments_here=filaments,
+        settings_here={**state.settings_here, **event.settings},
+        replaced=(),
+    )
+    changed = _with_copies(changed, event.copies) if event.copies else changed
     after = changed.now().facts
 
     # What was never known isn't changed but filled in, on both sides (E11).

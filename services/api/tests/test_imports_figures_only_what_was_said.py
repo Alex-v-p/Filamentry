@@ -281,9 +281,8 @@ def test_yes_about_two_objects_of_a_project_hides_no_change_of_copies(
         thing(shape, copies=copies)
         for shape, copies in zip(("round", "square"), copies_now, strict=True)
     )
-    contents = PlateObject((Placement(sum(copies_now)),), part="a", revision="a1")
     known = PlateObject((Placement(copies_then),), part="a", revision="a1")
-    filled = with_shape_of(PlateFacts(objects=now), (contents,))(PlateFacts(objects=(known,)))
+    filled = with_shape_of(PlateFacts(objects=now))(PlateFacts(objects=(known,)))
     has_other_copies = any(
         one.row in (Row.COPIES, Row.SHAPE)
         for one in compare(PlateFacts(objects=now), filled).differences

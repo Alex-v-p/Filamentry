@@ -156,6 +156,7 @@ class PlateStory:
 
     def __init__(self, shape: str | None = "round", *, is_project: bool = True) -> None:
         self.events: list[Numbered] = []
+        self.last_number = 0
         self.add(ContentsSet((PlateObject(part="a", revision="a1", name="a"),), on(1)))
         # An own file gave the revision its shape, on a day before all of the chains.
         self.has_shape = shape is not None
@@ -164,10 +165,11 @@ class PlateStory:
             self.shape("a1", shape, "first.stl", day=1)
 
     def add(self, event: Event) -> int:
-        number = len(self.events) + 1
-        self.events.append(Numbered(number, event))
+        # An event that was undone keeps its number.
+        self.last_number += 1
+        self.events.append(Numbered(self.last_number, event))
 
-        return number
+        return self.last_number
 
     def undo(self, number: int) -> None:
         self.events = [entry for entry in self.events if entry.number != number]

@@ -12,15 +12,12 @@ from filamentry.imports import (
     figure_events,
     figure_history,
     figure_store,
+    figure_takeovers,
     plates,
     shapes,
 )
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figure_facts import JoiningFile, PartLink
-from filamentry.imports.figure_takeovers import PlateLayout, Takeover
-from filamentry.imports.figures.facts import is_before
-from filamentry.imports.figures.plate_state import ProjectHere
-from filamentry.imports.figures.which_project import ProjectReason
 from filamentry.imports.linking import LinkRules
 from filamentry.imports.models import ImportRecord, Plate, ProjectObject, SlicerProject
 from filamentry.imports.objects import objects_on_plate, refresh_plate
@@ -44,9 +41,9 @@ def store_plates(
     model_plates = session.scalars(select(Plate.id).where(Plate.model_id == project.model_id))
     before = {
         plate_id: state.project
-        for plate_id, state in figure_store.read_states(session, model_plates.all()).items()
+        for plate_id, state in figure_catch_up.present_states(session, model_plates.all()).items()
     }
-    takeovers: list[Takeover] = []
+    joined = {}
 
     for parsed_plate in file.parsed.plates:
         if chosen is None:
@@ -64,7 +61,6 @@ def store_plates(
         # A plate that has a layout only gets another one from the file that is its project.
         plate.objects = plate.objects or on_plate
         _refresh_contents(session, plate, rows, rules, derived_plate_ids)
-        layout_before = PlateLayout.of(plate)
 
         if parsed_plate.has_slice or parsed_plate.payload_sha256:
             plates.add_slice(
@@ -76,42 +72,19 @@ def store_plates(
                 stored_file_id=file.stored_file_id,
             )
 
-        here = figure_events.join_plate(session, actor, plate, file, parsed_plate, task).project
+        state = figure_events.join_plate(session, actor, plate, file, parsed_plate, task)
+        joined[plate.id] = state
+        here = state.project
 
-        if here is not None and here.file.file == str(file.model_file_id):
-            if on_plate:
-                plate.objects = on_plate
-                _refresh_contents(session, plate, rows, rules, derived_plate_ids)
-
-            earlier = before.get(plate.id)
-
-            if earlier is not None and _has_taken_over(here, earlier):
-                takeovers.append(_takeover(plate, here, earlier, layout_before))
+        if on_plate and here is not None and here.file.file == str(file.model_file_id):
+            plate.objects = on_plate
+            _refresh_contents(session, plate, rows, rules, derived_plate_ids)
 
         figure_store.follow_slice(session, plate.id)
 
     figure_catch_up.catch_up_model(session, project.model_id)
-    figure_history.record_projects_replaced(session, project.model_id, takeovers)
-
-
-def _has_taken_over(here: ProjectHere, earlier: ProjectHere) -> bool:
-    """Not when it is only the first project of a revision that came into use."""
-    return here.file.file != earlier.file.file and here.reason is not ProjectReason.ONLY
-
-
-def _takeover(
-    plate: Plate, here: ProjectHere, earlier: ProjectHere, layout_before: PlateLayout
-) -> Takeover:
-    old, new = earlier.file.saved_at, here.file.saved_at
-    is_saved_later = old is not None and new is not None and is_before(old, new)
-
-    return Takeover(
-        plate.id,
-        UUID(earlier.file.file),
-        UUID(here.file.file),
-        layout_before,
-        PlateLayout.of(plate),
-        saved_later_on=new if is_saved_later else None,
+    figure_history.record_projects_replaced(
+        session, project.model_id, figure_takeovers.between(before, joined)
     )
 
 

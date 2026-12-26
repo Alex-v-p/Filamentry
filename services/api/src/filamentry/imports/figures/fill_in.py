@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
+from filamentry.imports.figures.contents import spread
 from filamentry.imports.figures.facts import (
     FigureSet,
     Line,
@@ -11,7 +12,6 @@ from filamentry.imports.figures.facts import (
     PlateFacts,
     PlateFilament,
     PlateObject,
-    copies_of,
 )
 from filamentry.imports.figures.plate_state import PlateState
 
@@ -43,7 +43,7 @@ def in_figures(figures: FigureSet, change: Change) -> FigureSet:
 
 
 def in_all_facts(state: PlateState, change: Change) -> PlateState:
-    """As ``in_all_figures``, and also in the projects, versions and earlier changes."""
+    """As ``in_all_figures``, and in all else that a file or the owner said about the plate."""
     state = in_all_figures(state, change)
     sets = {
         set_id: replace(
@@ -53,8 +53,11 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
         for set_id, entry in state.sets.items()
     }
 
+    told = change(PlateFacts(objects=state.told)).objects or ()
+
     return replace(
         state,
+        told=told,
         sets=sets,
         projects=tuple(
             replace(here, file=replace(here.file, facts=change(here.file.facts)))
@@ -72,44 +75,55 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
     )
 
 
-def link_objects(contents: Sequence[PlateObject]) -> Change:
-    """Gives the objects of a file the part and revision that they turned out to be."""
-    by_name = {one.name: one for one in contents if one.name}
+def linked_to(links: Sequence[PlateObject], parts: Mapping[str, str] | None = None) -> Change:
+    """Gives the objects of a file the part and revision that they turned out to be.
+
+    ``parts``: the part of each revision that is about another one now.
+    """
+    by_name = {one.name: one for one in links if one.name}
+    parts = parts or {}
+
+    def link(one: PlateObject) -> PlateObject:
+        known = by_name.get(one.name or "")
+        part = parts.get(one.revision or "", one.part)
+
+        # Never another revision of the same part: that is a change, and not a link.
+        if known is None or known.part == part or _is_known_as_another(one, known):
+            return one if part == one.part else replace(one, part=part)
+
+        return replace(one, part=known.part, revision=known.revision)
 
     def linked(facts: PlateFacts) -> PlateFacts:
         if facts.objects is None:
             return facts
 
-        objects = tuple(
-            replace(one, part=known.part, revision=known.revision)
-            # Never another revision of the same part: that is a change, and not a link.
-            if (known := by_name.get(one.name or "")) is not None and known.part != one.part
-            else one
-            for one in facts.objects
-        )
-
-        return replace(facts, objects=objects)
+        return replace(facts, objects=tuple(link(one) for one in facts.objects))
 
     return linked
 
 
-def with_shape_of(now: PlateFacts, contents: Sequence[PlateObject]) -> Change:
+def _is_known_as_another(one: PlateObject, known: PlateObject) -> bool:
+    """An older version of a file can have another shape under the same name."""
+    shapes = {place.placed_shape for place in one.placements if place.placed_shape}
+    shapes_known = {place.placed_shape for place in known.placements if place.placed_shape}
+
+    return bool(shapes and shapes_known) and not shapes & shapes_known
+
+
+def with_shape_of(now: PlateFacts, shapes: Sequence[PlateObject] = ()) -> Change:
     """The shape of the plate now, for objects that had none.
 
     Only the shape and how it lies: another number of copies or another revision stays a
-    difference, and paint that nobody knew stays unknown. ``contents`` are the parts on the plate
-    now, with their copies.
+    difference, and paint that nobody knew stays unknown. ``shapes``: the objects as their file has
+    them, for a number of copies that doesn't divide over them now.
     """
+    shapes = shapes or now.objects or ()
 
     def with_shape(facts: PlateFacts) -> PlateFacts:
         if not facts.objects:
             objects = [_only_shape(one) for one in now.objects or ()]
         else:
-            objects = [
-                found
-                for one in facts.objects
-                for found in _shape_filled_in(one, now.objects or (), contents)
-            ]
+            objects = [found for one in facts.objects for found in _shape_filled_in(one, shapes)]
 
         return replace(facts, objects=tuple(objects) or None)
 
@@ -127,56 +141,19 @@ def _only_shape(one: PlateObject) -> PlateObject:
     )
 
 
-def _shape_filled_in(
-    known: PlateObject, now: Sequence[PlateObject], contents: Sequence[PlateObject]
-) -> list[PlateObject]:
-    """One entry for each shape that its revision has."""
+def _shape_filled_in(known: PlateObject, shapes: Sequence[PlateObject]) -> list[PlateObject]:
+    """One entry for each shape that its revision has, together in the number of then."""
     if known.shape or known.unread_in or known.part is None:
         return [known]
 
-    of_revision = [one for one in now if _is_same_revision(one, known)]
-    copies_now = sum(one.copies for one in contents if _is_same_revision(one, known))
-
-    # Together they are as many as before, so they lie as they do now.
-    if known.copies != copies_now:
-        of_revision = _with_as_many_copies(of_revision, known.copies, copies_now)
+    of_revision = [
+        one for one in shapes if (one.part, one.revision) == (known.part, known.revision)
+    ]
 
     return [
         replace(known, shape=one.shape, unread_in=one.unread_in, placements=one.placements)
-        for one in of_revision
+        for one in spread(of_revision, known.copies)
     ] or [known]
-
-
-def _is_same_revision(one: PlateObject, other: PlateObject) -> bool:
-    return (one.part, one.revision) == (other.part, other.revision)
-
-
-def _with_as_many_copies(
-    shapes: Sequence[PlateObject], copies_then: int, copies_now: int
-) -> list[PlateObject]:
-    """The shapes in the number of then.
-
-    A file counts the objects of a part together in the contents of the plate, and the shapes of an
-    STL each have that number. So each shape keeps its share of it. Empty when that gives no whole
-    number: nobody knows how many there were of each.
-    """
-    placements: dict[tuple[str | None, str | None], tuple[Placement, ...]] = {}
-
-    for one in shapes:
-        key = (one.shape, one.unread_in)
-        placements[key] = placements.get(key, ()) + one.placements
-
-    found = []
-
-    for (shape, unread_in), of_shape in placements.items():
-        copies = sum(one.copies for one in of_shape) * copies_then
-
-        if not copies_now or copies % copies_now:
-            return []
-
-        found.append(PlateObject(copies_of(of_shape, copies // copies_now), shape, unread_in))
-
-    return found
 
 
 def contents_filled_in(state: PlateState, now: PlateFacts, *, with_shapes: bool) -> PlateState:

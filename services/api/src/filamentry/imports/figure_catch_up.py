@@ -5,9 +5,9 @@ that is about one plate. ``missing_events`` compares what a plate knows with how
 is missed whoever changed it. A read applies the result without storing it.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -18,14 +18,18 @@ from filamentry.core.clock import local_timezone, utc_now
 from filamentry.imports import figure_store, shapes
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figure_facts import moment_at
-from filamentry.imports.figures.events import ContentsSet, Event, RevisionInUse
+from filamentry.imports.figures.events import ContentsSet, Event, PartsLinked, RevisionInUse
 from filamentry.imports.figures.facts import Moment, Placement, PlateFacts, PlateObject
+from filamentry.imports.figures.fill_in import linked_to
 from filamentry.imports.figures.fold import apply
-from filamentry.imports.figures.plate_state import PlateState, as_contents
+from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import Plate, PlateContentRow, ProjectObject, RevisionShapeRow
 from filamentry.imports.plates import content_of
 from filamentry.library import service as library
 from filamentry.library.in_use import RevisionInUse as RevisionInUseNow
+
+# Object key to the revision that it is, with the shape that it has in the last file.
+type _Links = Mapping[str, tuple[UUID, str | None]]
 
 
 @dataclass(frozen=True)
@@ -36,7 +40,7 @@ class _Around:
     part_of: Mapping[UUID, UUID]  # per revision
     in_use: Mapping[UUID, UUID]  # per part
     shapes: Mapping[UUID, Sequence[RevisionShapeRow]]  # per revision
-    links: Mapping[UUID, Mapping[str, UUID]]  # per plate, object key to revision
+    links: Mapping[UUID, _Links]  # per plate
     now: Moment
 
 
@@ -76,17 +80,18 @@ def catch_up(
     figure_store.lock_plates(session, plate_ids)
     states = figure_store.read_states(session, plate_ids)
     around = _read_around(session, plate_ids, states, revision_ids)
+    caught_up = {}
 
-    return {
-        plate_id: figure_store.append(
-            session,
-            APP,
-            plate_id,
-            missing_events(plate_id, states.get(plate_id, PlateState()), around, revision_ids),
-            task,
-        )
-        for plate_id in sorted(plate_ids)
-    }
+    for plate_id in sorted(plate_ids):
+        state = states.get(plate_id, PlateState())
+        events = missing_events(plate_id, state, around, revision_ids)
+        caught_up[plate_id] = figure_store.append(session, APP, plate_id, events, task)
+
+        # Reading the objects of a file again writes its own numbers, without what was set here.
+        if not events and _is_told_otherwise(state, around.contents.get(plate_id, ())):
+            figure_store.store_what_is_on_it(session, plate_id, state)
+
+    return caught_up
 
 
 def catch_up_model(session: Session, model_id: UUID) -> None:
@@ -138,7 +143,11 @@ def missing_events(
     around: _Around,
     also: Collection[UUID] = (),
 ) -> list[Event]:
-    """Shapes first, then the parts, then which revision of them is in use."""
+    """Shapes first, then the parts, then which revision of them is in use.
+
+    Links and parts are told as such, never as a new number of copies: that one would stay behind
+    when what it follows from is undone.
+    """
     contents = around.contents.get(plate_id, ())
     revision_ids = {one.revision_id for one in contents} | set(also)
     revision_ids |= {UUID(revision) for revision in state.revisions}
@@ -156,19 +165,87 @@ def missing_events(
             rows = around.shapes.get(revision_id, ())
             events += shapes.events_of(rows, revision_id, part_id, known)
 
+    linked = _parts_linked(state, around.links.get(plate_id, {}), around)
+
+    if linked is not None:
+        events.append(linked)
+
+    present = state
+
+    for event in events:
+        present = apply(present, event, 0)
+
     wanted = tuple(_content(one, around) for one in contents)
-    links = _links(around.links.get(plate_id, {}), around)
 
-    if _differs(state, wanted) or _has_unlinked(state, links):
-        events.append(ContentsSet(wanted, around.now, links=tuple(links.values())))
+    if _is_told_otherwise(state, contents) and not _follows_from(present, wanted):
+        event = ContentsSet(wanted, around.now)
+        events.append(event)
+        present = apply(present, event, 0)
 
-    for one in wanted:
-        in_use = around.in_use.get(UUID(one.part)) if one.part else None
+    # Taking a revision into use can put it on the plate in place of another one of its part.
+    in_table = {one.part: one.revision for one in wanted}
 
-        if in_use is not None and str(in_use) != one.revision:
-            events.append(RevisionInUse(one.part or "", str(in_use), around.now))
+    for one in present.contents:
+        part = one.part or ""
+        in_use = around.in_use.get(UUID(part)) if part else None
+        revision = str(in_use) if in_use is not None else in_table.get(part)
+
+        if revision is not None and revision != one.revision:
+            events.append(RevisionInUse(part, revision, around.now))
 
     return events
+
+
+def _is_told_otherwise(state: PlateState, contents: Sequence[PlateContent]) -> bool:
+    """Whether somebody wrote what is on the plate since its state was stored."""
+    stored: Counter[str | None] = Counter()
+
+    for one in state.contents:
+        stored[one.revision] += one.copies
+
+    return stored != {str(one.revision_id): one.copies for one in contents}
+
+
+def _follows_from(state: PlateState, wanted: Sequence[PlateObject]) -> bool:
+    """Whether that is only what the plate knows already: from its project, or as it was told."""
+    project = state.project
+
+    if project is not None and any(one.revision for one in project.file.facts.objects or ()):
+        return True
+
+    copies = _copies_per_part(wanted)
+    as_told = replace(state.parts, copies_set=()).contents(state.told)
+
+    return copies in (_copies_per_part(as_told), _copies_per_part(state.contents))
+
+
+def _copies_per_part(contents: Sequence[PlateObject]) -> Counter[str | None]:
+    copies: Counter[str | None] = Counter()
+
+    for one in contents:
+        copies[one.part] += one.copies
+
+    return copies
+
+
+def _parts_linked(state: PlateState, of_plate: _Links, around: _Around) -> PartsLinked | None:
+    """None: every object and revision that the plate knows is of the part that it is now."""
+    parts = {
+        revision: str(part_id)
+        for revision, part in state.part_of.items()
+        if (part_id := around.part_of.get(UUID(revision))) is not None and str(part_id) != part
+    }
+    links = _links(of_plate, around)
+    link = linked_to(links, parts)
+    is_linked = all(link(facts) == facts for facts in _facts_in(state))
+
+    if is_linked and not parts:
+        return None
+
+    # IDs rise with time, so a part that is newer than its revision was split off with it.
+    split_off = frozenset(one for one, part in parts.items() if UUID(part) > UUID(one))
+
+    return PartsLinked(parts, split_off, links)
 
 
 def _content(one: PlateContent, around: _Around) -> PlateObject:
@@ -181,32 +258,22 @@ def _content(one: PlateContent, around: _Around) -> PlateObject:
     )
 
 
-def _links(of_plate: Mapping[str, UUID], around: _Around) -> dict[str, PlateObject]:
-    """What the objects of its file are; without copies, because those are in the contents."""
-    return {
-        key: PlateObject(
-            (), name=key, part=str(around.part_of[revision_id]), revision=str(revision_id)
+def _links(of_plate: _Links, around: _Around) -> tuple[PlateObject, ...]:
+    """What the objects of its file are; without copies, because the file says those itself."""
+    return tuple(
+        PlateObject(
+            (Placement(0, placed_shape=fingerprint),),
+            name=key,
+            part=str(around.part_of[revision_id]),
+            revision=str(revision_id),
         )
-        for key, revision_id in of_plate.items()
+        for key, (revision_id, fingerprint) in of_plate.items()
         if revision_id in around.part_of
-    }
-
-
-def _differs(state: PlateState, wanted: Sequence[PlateObject]) -> bool:
-    return set(as_contents(wanted)) != set(state.contents)
-
-
-def _has_unlinked(state: PlateState, links: Mapping[str, PlateObject]) -> bool:
-    """Whether a file on this plate has an object that is linked to another part by now."""
-    return any(
-        one.name in links and one.part != links[one.name].part
-        for facts in _facts_in(state)
-        for one in facts.objects or ()
-        if one.name is not None
     )
 
 
 def _facts_in(state: PlateState) -> Iterator[PlateFacts]:
+    yield PlateFacts(objects=state.told)
     yield from (here.file.facts for here in state.projects)
     yield from (question.new.facts for question in state.questions)
     yield from (entry.figures.made_for for entry in state.sets.values())
@@ -233,8 +300,10 @@ def _read_around(
     links = _read_links(session, plate_ids)
     revision_ids = {one.revision_id for on_plate in contents.values() for one in on_plate}
     revision_ids |= set(also)
-    revision_ids |= {UUID(one) for state in states.values() for one in state.revisions}
-    revision_ids |= {one for of_plate in links.values() for one in of_plate.values()}
+    revision_ids |= {
+        UUID(one) for state in states.values() for one in (*state.revisions, *state.part_of)
+    }
+    revision_ids |= {one for of_plate in links.values() for one, _ in of_plate.values()}
     refs = library.revision_refs(session, list(revision_ids))
     parts = library.parts_of_models(session, {ref.model_id for ref in refs.values()})
     in_use = {
@@ -256,16 +325,16 @@ def _read_around(
     )
 
 
-def _read_links(session: Session, plate_ids: Collection[UUID]) -> dict[UUID, dict[str, UUID]]:
+def _read_links(session: Session, plate_ids: Collection[UUID]) -> dict[UUID, _Links]:
     rows = session.execute(
-        select(Plate.id, ProjectObject.key, ProjectObject.revision_id)
+        select(Plate.id, ProjectObject.key, ProjectObject.revision_id, ProjectObject.fingerprint)
         .join(ProjectObject, ProjectObject.project_id == Plate.project_id)
         .where(Plate.id.in_(plate_ids), ProjectObject.revision_id.is_not(None))
     )
-    links: defaultdict[UUID, dict[str, UUID]] = defaultdict(dict)
+    links: defaultdict[UUID, dict[str, tuple[UUID, str | None]]] = defaultdict(dict)
 
-    for plate_id, key, revision_id in rows:
+    for plate_id, key, revision_id, fingerprint in rows:
         if revision_id is not None:
-            links[plate_id][key] = revision_id
+            links[plate_id][key] = (revision_id, fingerprint)
 
-    return links
+    return dict(links)

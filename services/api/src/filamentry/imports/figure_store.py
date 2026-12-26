@@ -22,7 +22,14 @@ from filamentry.imports.figures import events as event_types
 from filamentry.imports.figures.events import Event, Numbered, ProjectKept
 from filamentry.imports.figures.fold import apply, fold
 from filamentry.imports.figures.plate_state import PlateState
-from filamentry.imports.models import Estimate, Plate, PlateEvent, PlateStateRow, Slice
+from filamentry.imports.models import (
+    Estimate,
+    Plate,
+    PlateEvent,
+    PlateStateRow,
+    ProjectObject,
+    Slice,
+)
 
 _STATE: TypeAdapter[PlateState] = TypeAdapter(PlateState)
 
@@ -31,6 +38,7 @@ _EVENTS: dict[str, TypeAdapter[Event]] = {
     for kind in (
         event_types.ShapeGiven,
         event_types.ContentsSet,
+        event_types.PartsLinked,
         event_types.FileJoined,
         event_types.FiguresTyped,
         event_types.LastPrintRecorded,
@@ -226,7 +234,7 @@ def _save(session: Session, plate_id: UUID, state: PlateState, last_number: int)
 
     session.flush()
     _store_places(session, plate_id, state)
-    _store_contents(session, plate_id, state)
+    store_what_is_on_it(session, plate_id, state)
 
 
 def _store_places(session: Session, plate_id: UUID, state: PlateState) -> None:
@@ -278,6 +286,52 @@ def follow_slice(session: Session, plate_id: UUID) -> None:
     if current is not None:
         current.is_current = True
         session.flush()
+
+
+def store_what_is_on_it(session: Session, plate_id: UUID, state: PlateState) -> None:
+    _store_contents(session, plate_id, state)
+    _store_objects(session, plate_id, state)
+
+
+def _store_objects(session: Session, plate_id: UUID, state: PlateState) -> None:
+    """The objects that the project has on the plate, and the ones that are no part yet."""
+    here = state.project
+    objects = here.file.facts.objects if here else None
+
+    # A file that only names its objects can't be asked, so its plate keeps what was read.
+    if not objects:
+        return
+
+    plate = session.get_one(Plate, plate_id)
+    copies: Counter[str] = Counter()
+    unassigned: Counter[str] = Counter()
+
+    for one in objects:
+        key = one.name or ""
+        copies[key] += one.copies
+
+        if one.revision is None:
+            unassigned[key] += one.copies
+
+    names = _names_of_objects(session, plate, unassigned.keys())
+    plate.objects = dict(copies)
+    plate.unassigned_objects = sorted(
+        name for key, number in unassigned.items() for name in [names.get(key, key)] * number
+    )
+    session.flush()
+
+
+def _names_of_objects(session: Session, plate: Plate, keys: Collection[str]) -> dict[str, str]:
+    if not keys:
+        return {}
+
+    rows = session.execute(
+        select(ProjectObject.key, ProjectObject.name).where(
+            ProjectObject.project_id == plate.project_id, ProjectObject.key.in_(keys)
+        )
+    )
+
+    return {row.key: row.name for row in rows}
 
 
 def _store_contents(session: Session, plate_id: UUID, state: PlateState) -> None:

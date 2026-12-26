@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.imports import figure_history, figure_store, shapes
+from filamentry.imports import figure_history, figure_store, figure_takeovers, shapes
 from filamentry.imports.figure_catch_up import catch_up, plates_with
 from filamentry.imports.figure_events import join_plate
 from filamentry.imports.figure_facts import JoiningFile, PartLink
@@ -107,10 +107,14 @@ def file_moved(
     states = catch_up(session, candidates, revision_ids=[to_id], task=task)
     targets = [plate_id for plate_id in candidates if len(states[plate_id].contents) == 1]
     joined = []
+    takeovers: tuple[figure_takeovers.Takeover, ...] = ()
 
     if len(targets) == 1 and len(file.parsed.plates) == 1:
         plate = session.get_one(Plate, targets[0])
-        join_plate(session, actor, plate, file, file.parsed.plates[0], task, is_moved=True)
+        after = join_plate(session, actor, plate, file, file.parsed.plates[0], task, is_moved=True)
+        takeovers = figure_takeovers.between(
+            {plate.id: states[plate.id].project}, {plate.id: after}
+        )
         joined = targets
 
     added = shapes.revisions_of_file(session, model_file_id).keys() - known_before.keys()
@@ -124,6 +128,9 @@ def file_moved(
         sorted({*plate_ids, *candidates}),
         move.as_facts(),
     )
+
+    if record.model_id is not None:
+        figure_history.record_projects_replaced(session, record.model_id, takeovers)
 
     return joined
 

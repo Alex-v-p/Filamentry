@@ -55,7 +55,19 @@ class ContentsSet:
     is_change: bool = False
     # The owner entered them here: these copies count, and the shapes were known all along.
     is_entered: bool = False
-    # Which part each object of the files is, by its name; the copies don't count here.
+
+
+@dataclass(frozen=True)
+class PartsLinked:
+    """Objects were linked to a part, or parts were merged or split. The copies stay what they are:
+    those follow from the project and from what was set here."""
+
+    # The part of each revision that is about another one now.
+    parts: Mapping[str, str] = field(default_factory=dict)
+    # The ones among them that were split off to a new part. A merge that is undone gives a revision
+    # back to its own part, and then the plate prints again what it did before the merge.
+    split_off: frozenset[str] = frozenset()
+    # Which part and revision the objects of the files are, by their name.
     links: tuple[PlateObject, ...] = ()
 
 
@@ -181,9 +193,10 @@ class ProjectAnswered:
 
 @dataclass(frozen=True)
 class ProjectKept:
-    """The owner undid that ``instead_of`` became the project by itself: ``file`` stays it.
+    """The owner undid that ``instead_of`` became the project by itself in place of ``file``.
 
-    It counts from the moment that the later file joined, so the plate is worked out again.
+    While this stands ``instead_of`` is a file that lost, whichever file is the project. It counts
+    from the moment that this file joined, so the plate is worked out again.
     """
 
     file: str
@@ -201,6 +214,7 @@ class UnitChanged:
 type Event = (
     ShapeGiven
     | ContentsSet
+    | PartsLinked
     | FileJoined
     | FiguresTyped
     | LastPrintRecorded

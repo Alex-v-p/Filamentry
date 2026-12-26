@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.quantities import format_decimal
-from filamentry.imports import figure_history, figure_moves, figure_store
+from filamentry.imports import figure_history, figure_moves, figure_store, figure_takeovers
 from filamentry.imports.contracts import EstimateState
 from filamentry.imports.estimate_state import outcome_key
 from filamentry.imports.figure_catch_up import catch_up
@@ -22,7 +22,9 @@ from filamentry.imports.figures.events import (
     ShapeAnswered,
 )
 from filamentry.imports.figures.facts import Line, ShapeAnswer
+from filamentry.imports.figures.plate_state import ProjectHere
 from filamentry.imports.figures.state import State
+from filamentry.imports.figures.which_project import ProjectReason
 from filamentry.imports.models import Estimate, Plate, PlateStateRow
 from filamentry.imports.values import conflicts_from_json, open_conflicts
 
@@ -203,10 +205,12 @@ def answer_project(
 
     task = figure_store.new_task()
     here = states[asked[0]].project
-
-    for one in sorted(asked):
-        event = ProjectAnswered(new_file, is_new_file)
-        figure_store.append(session, actor, one, [event], task)
+    answered = {
+        one: figure_store.append(
+            session, actor, one, [ProjectAnswered(new_file, is_new_file)], task
+        )
+        for one in sorted(asked)
+    }
 
     catch_up(session, asked)
     new_item = figure_history.file_item(session, new_file_id)
@@ -215,6 +219,16 @@ def answer_project(
     was = here_item if is_new_file else None
     plates = session.scalars(select(Plate).where(Plate.id.in_(asked)).order_by(Plate.position))
     figure_history.record_project_chosen(session, actor, model_id, plates.all(), chosen, was, task)
+
+    # The other open questions are asked again against the chosen file, and a date can decide them.
+    chosen_projects = {
+        one: ProjectHere(question.combination, question.new, ProjectReason.ANSWER)
+        for one in asked
+        for question in states[one].questions
+        if is_new_file and question.new.file == new_file
+    }
+    takeovers = figure_takeovers.between(chosen_projects, answered)
+    figure_history.record_projects_replaced(session, model_id, takeovers)
 
 
 def answer_shape(session: Session, actor: Actor, estimate_id: UUID, answer: ShapeAnswer) -> None:
@@ -236,11 +250,8 @@ def answer_shape(session: Session, actor: Actor, estimate_id: UUID, answer: Shap
     task = figure_store.new_task()
     event = ShapeAnswered(str(row.id), answer)
     after = figure_store.append(session, actor, plate.id, [event], task)
-    set_id = str(row.id)
     # Until the answer the shape was only open, also for figures that couldn't be compared by it.
-    is_old_now = (
-        after.verdict(set_id).state is State.OLD and state.verdict(set_id).state is not State.OLD
-    )
+    is_old_now = after.state_in_use is State.OLD and state.state_in_use not in (None, State.OLD)
     figure_history.record_shape_answer(
         session, actor, plate, answer, row, task, is_old_now=is_old_now
     )
@@ -291,10 +302,3 @@ def _undo_takeovers(session: Session, actor: Actor, act: figure_history.Undoable
         else:
             event = ProjectKept(str(one.old_file_id), str(one.new_file_id))
             figure_store.keep_project(session, actor, one.plate_id, event, act.task)
-
-        plate = session.get_one(Plate, one.plate_id)
-        layout = one.layout_with(is_new_project=act.is_put_back)
-        plate.objects = layout.objects
-        plate.unassigned_objects = layout.unassigned
-
-    session.flush()

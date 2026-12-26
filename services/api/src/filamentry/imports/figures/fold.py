@@ -19,6 +19,7 @@ from filamentry.imports.figures.events import (
     FileReadAgain,
     LastPrintRecorded,
     Numbered,
+    PartsLinked,
     PlateChanged,
     ProjectAnswered,
     ProjectKept,
@@ -35,13 +36,9 @@ def fold(events: Iterable[Numbered], state: PlateState | None = None) -> PlateSt
     """``state``: what earlier events added up to, to go on from there."""
     events = list(events)
     state = state or PlateState()
-    # These count from the moment that the other file joined, which was earlier.
-    kept = {
-        (entry.event.file, entry.event.instead_of)
-        for entry in events
-        if isinstance(entry.event, ProjectKept)
-    }
-    state = replace(state, kept=state.kept | kept)
+    # These count from the moment that the file joined, which was earlier.
+    rejected = {entry.event.instead_of for entry in events if isinstance(entry.event, ProjectKept)}
+    state = replace(state, rejected=state.rejected | rejected)
 
     for entry in events:
         state = apply(state, entry.event, entry.number)
@@ -89,6 +86,7 @@ def _is_open(there: str, new: str, state: PlateState, sets: Mapping[str, SetStat
 _HANDLERS: Mapping[type, Callable[..., tuple[PlateState, str | None]]] = {
     ShapeGiven: fold_plate.shape_given,
     ContentsSet: fold_plate.contents_set,
+    PartsLinked: fold_plate.parts_linked,
     RevisionInUse: fold_plate.revision_in_use,
     PlateChanged: fold_plate.plate_changed,
     ProjectAnswered: fold_project.project_answered,

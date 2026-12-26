@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import local_timezone, utc_now
-from filamentry.imports import figure_facts, figure_store, shapes
+from filamentry.imports import figure_facts, figure_history, figure_store, figure_takeovers, shapes
 from filamentry.imports.figure_catch_up import catch_up, plates_with
 from filamentry.imports.figure_facts import JoiningFile, PartLink
 from filamentry.imports.figures.events import (
@@ -85,7 +85,8 @@ def read_again(session: Session, actor: Actor, model_file_id: UUID) -> None:
 
     file = joining_again(session, record, model_file_id)
     plate_ids = plates_that_know(session, model_file_id)
-    catch_up(session, plate_ids)
+    before = {plate_id: state.project for plate_id, state in catch_up(session, plate_ids).items()}
+    after = {}
     task = figure_store.new_task()
     plates = session.scalars(select(Plate).where(Plate.id.in_(plate_ids)).order_by(Plate.id))
 
@@ -115,7 +116,12 @@ def read_again(session: Session, actor: Actor, model_file_id: UUID) -> None:
             saved_at=figure_facts.save_date_of(file.parsed, local_timezone(), utc_now()),
             sliced_at=figure_facts.moment_of(found.sliced_at, local_timezone()),
         )
-        figure_store.append(session, actor, plate.id, [event], task)
+        after[plate.id] = figure_store.append(session, actor, plate.id, [event], task)
+
+    if record.model_id is not None:
+        # A save date that was found can decide an open question.
+        takeovers = figure_takeovers.between(before, after)
+        figure_history.record_projects_replaced(session, record.model_id, takeovers)
 
 
 def shape_given(

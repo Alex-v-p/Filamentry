@@ -105,16 +105,10 @@ def _change_settings(
 
 def _estimate_became_old(before: PlateState, after: PlateState) -> bool:
     """Other figures can take over that do count, and then the estimate of the plate isn't old."""
-    in_use_before = before.in_use()
-    in_use_after = after.in_use()
-
-    if in_use_before is None or in_use_after is None:
+    if before.state_in_use is None or after.state_in_use is None:
         return False
 
-    return has_become_old(
-        before.verdict(in_use_before.figures.id).state,
-        after.verdict(in_use_after.figures.id).state,
-    )
+    return has_become_old(before.state_in_use, after.state_in_use)
 
 
 def _printer_names(session: Session, plate: Plate, chosen: str | None) -> dict[str, str]:
@@ -191,7 +185,7 @@ def _change_copies(
     after = figure_store.append(session, actor, plate.id, [event], task)
     plate.updated_at = utc_now()
     names = _part_names(session, before)
-    old, new = (_copies_in_words(one.now().facts, names) for one in (before, after))
+    old, new = (_copies_in_words(one, names) for one in (before, after))
     figure_history.record_plate_copies(session, actor, plate, old, new, task)
 
 
@@ -202,11 +196,11 @@ def _part_names(session: Session, state: PlateState) -> dict[str, str]:
     return {str(ref.part_id): ref.part_name or ref.model_name for ref in refs.values()}
 
 
-def _copies_in_words(facts: PlateFacts, names: Mapping[str, str]) -> str:
+def _copies_in_words(state: PlateState, names: Mapping[str, str]) -> str:
     """``2 copies``, or per part when there are several: ``2 × Frame and 3 × Rail``."""
     copies: Counter[str] = Counter()
 
-    for one in facts.objects or ():
+    for one in state.contents:
         copies[names.get(one.part or "", "other shape")] += one.copies
 
     if len(copies) > 1:

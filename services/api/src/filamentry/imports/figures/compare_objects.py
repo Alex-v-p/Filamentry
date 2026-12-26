@@ -34,7 +34,8 @@ def compare_objects(
 
         return ShapeReading.READ
 
-    pairs, extra_now, extra_made_for = _paired(now.objects, made_for.objects)
+    objects_now, objects_then = _without_undivided(findings, now.objects, made_for.objects)
+    pairs, extra_now, extra_made_for = _paired(objects_now, objects_then)
     unread_here = False
     unread_there = False
 
@@ -43,7 +44,7 @@ def compare_objects(
             _compare_placed(findings, pair)
             continue
 
-        if pair.now.shape is not None and pair.made_for.shape is not None:
+        if (pair.now.shape and pair.made_for.shape) or _is_other_shape(pair.now, pair.made_for):
             findings.differences.append(Difference(Row.SHAPE))
         elif _are_other_revisions(pair):
             # Without shapes to compare, another revision is another shape.
@@ -79,6 +80,69 @@ def same_shape(now: PlateObject, made_for: PlateObject) -> bool:
     placed_then = {one.placed_shape for one in made_for.placements if one.placed_shape}
 
     return bool(placed_then & (placed_now | now.accepted))
+
+
+def _without_undivided(
+    findings: Findings, now: Sequence[PlateObject], made_for: Sequence[PlateObject]
+) -> tuple[list[PlateObject], list[PlateObject]]:
+    """Compares each part of which one side only knows the total, and leaves it out of the rest.
+
+    How many there are of each shape isn't known then, so only another total is a difference.
+    """
+    objects_now, objects_then = _by_part(now), _by_part(made_for)
+    compared = set()
+
+    for key in objects_now.keys() & objects_then.keys():
+        here, there = objects_now[key], objects_then[key]
+
+        if not _is_undivided(here, there) and not _is_undivided(there, here):
+            continue
+
+        compared.add(key)
+        copies = [sum(one.copies for one in side) for side in (here, there)]
+
+        if any(_is_other_shape(one, other) for one in here for other in there):
+            findings.differences.append(Difference(Row.SHAPE))
+        else:
+            _note_missing(findings, Row.SHAPE, here[0].shape, there[0].shape)
+
+        if copies[0] != copies[1]:
+            findings.differences.append(Difference(Row.COPIES, str(copies[0]), str(copies[1])))
+
+    return (
+        [one for one in now if (one.part, one.revision) not in compared],
+        [one for one in made_for if (one.part, one.revision) not in compared],
+    )
+
+
+def _by_part(
+    objects: Sequence[PlateObject],
+) -> dict[tuple[str | None, str | None], list[PlateObject]]:
+    by_part: dict[tuple[str | None, str | None], list[PlateObject]] = {}
+
+    for one in objects:
+        if one.revision is not None:
+            by_part.setdefault((one.part, one.revision), []).append(one)
+
+    return by_part
+
+
+def _is_undivided(total: Sequence[PlateObject], objects: Sequence[PlateObject]) -> bool:
+    is_total = len(total) == 1 and total[0].shape is None and total[0].unread_in is None
+
+    return is_total and len(objects) > 1 and all(one.shape is not None for one in objects)
+
+
+def _is_other_shape(one: PlateObject, other: PlateObject) -> bool:
+    """A total knows which shapes it is about, and one of these isn't among them."""
+    total, known = (one, other) if one.shape is None else (other, one)
+
+    if total.shape or total.unread_in or not total.accepted or known.shape is None:
+        return False
+
+    placed = {place.placed_shape for place in known.placements}
+
+    return not {known.shape, *placed, *known.accepted} & total.accepted
 
 
 def _are_other_revisions(pair: _Pair) -> bool:

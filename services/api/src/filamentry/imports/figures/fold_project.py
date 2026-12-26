@@ -10,15 +10,15 @@ from filamentry.imports.figures.events import (
     ProjectAnswered,
     ProjectKept,
 )
-from filamentry.imports.figures.fill_in import link_objects
+from filamentry.imports.figures.facts import PlateObject
+from filamentry.imports.figures.fill_in import linked_to
 from filamentry.imports.figures.plate_state import (
-    Changes,
     Combination,
     PlateState,
     ProjectHere,
     ProjectQuestion,
     RevisionShapes,
-    as_contents,
+    told,
 )
 from filamentry.imports.figures.which_project import (
     Decision,
@@ -46,7 +46,8 @@ def join_project(state: PlateState, question: ProjectQuestion) -> PlateState:
     here = state.project_at(asked_at)
     decision = which_is_project(here.file if here else None, new)
 
-    if here is not None and (here.file.file, new.file) in state.kept:
+    # A file that lost stays lost. It is still the project where only it can be.
+    if here is not None and new.file in state.rejected:
         decision = Decision(False)
 
     if decision.becomes and decision.reason is not None:
@@ -79,10 +80,13 @@ def _combination_of(state: PlateState, file: ProjectFile) -> Combination | None:
 def _has_revisions_in_use(state: PlateState, file: ProjectFile) -> bool:
     in_use = {one.part: one.revision for one in state.contents}
 
-    return all(
-        one.part not in in_use or in_use[one.part] == one.revision
-        for one in file.facts.objects or ()
-    )
+    def is_in_use(one: PlateObject) -> bool:
+        # The file can call it a part that was merged into another one.
+        part = state.part_of.get(one.revision or "", one.part)
+
+        return part not in in_use or in_use[part] == one.revision
+
+    return all(is_in_use(one) for one in file.facts.objects or ())
 
 
 def _asked_within_drop(state: PlateState, question: ProjectQuestion) -> PlateState:
@@ -95,9 +99,6 @@ def _asked_within_drop(state: PlateState, question: ProjectQuestion) -> PlateSta
             continue
 
         among = which_is_project(other.new, question.new)
-
-        if (other.new.file, question.new.file) in state.kept:
-            among = Decision(False)
 
         if among.becomes is False:
             return state
@@ -134,17 +135,17 @@ def _becomes_project(
 
     # A new version of the project says what is on the plate, also when nobody linked it yet.
     if objects and _has_revisions_in_use(state, file):
-        contents = as_contents(objects)
+        is_linked = any(one.revision for one in objects)
 
-        if contents or question.is_same_project_again:
-            changed = replace(changed, contents=contents)
+        if is_linked or question.is_same_project_again or not state.contents:
+            changed = told(changed, objects)
 
     is_on_plate = combination == changed.combination(changed.contents)
 
     if question.is_whole_project and is_on_plate:
         # The file counts, and the page names what it replaces (B34.22).
         replaced = () if state.changes.is_empty else compare(file.facts, before).differences
-        changed = replace(changed, changes=Changes(), replaced=replaced)
+        changed = replace(changed.without_changes(), replaced=replaced)
 
     return _asked_again(changed, combination)
 
@@ -238,7 +239,7 @@ def file_read_again(state: PlateState, event: FileReadAgain, number: int) -> App
         if file.file != event.file:
             return file
 
-        facts = link_objects(file.facts.objects or ())(event.facts)
+        facts = linked_to(file.facts.objects or ())(event.facts)
 
         return replace(file, facts=facts, saved_at=event.saved_at or file.saved_at)
 
@@ -248,7 +249,7 @@ def file_read_again(state: PlateState, event: FileReadAgain, number: int) -> App
         versions=tuple(
             replace(
                 one,
-                facts=link_objects(one.facts.objects or ())(event.facts),
+                facts=linked_to(one.facts.objects or ())(event.facts),
                 saved_at=event.saved_at or one.saved_at,
             )
             if one.file == event.file
@@ -261,7 +262,7 @@ def file_read_again(state: PlateState, event: FileReadAgain, number: int) -> App
                 one,
                 figures=replace(
                     one.figures,
-                    made_for=link_objects(one.figures.made_for.objects or ())(
+                    made_for=linked_to(one.figures.made_for.objects or ())(
                         event.made_for or event.facts
                     ),
                     sliced_at=event.sliced_at or one.figures.sliced_at,

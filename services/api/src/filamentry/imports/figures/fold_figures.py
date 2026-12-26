@@ -42,7 +42,7 @@ from filamentry.imports.figures.which_project import other_filaments
 
 def file_joined(state: PlateState, event: FileJoined, number: int) -> Applied:
     figures = event.figures
-    state = replace(state, part_of={**state.part_of, **event.part_of})
+    state = replace(state, parts=state.parts.with_revisions(event.part_of))
     for_filaments = None if event.is_whole_project else _for_other_filament(state, event)
 
     if event.project is not None and for_filaments is None:
@@ -312,8 +312,8 @@ def shape_answered(state: PlateState, event: ShapeAnswered, number: int) -> Appl
 
     if event.answer is ShapeAnswer.YES:
         # Only the shape is filled in, so the state stays what it was.
-        contents = state.contents_with(state.compared_with(entry))
-        figures = in_figures(figures, with_shape_of(now, contents))
+        shapes = state.objects_as_told(state.compared_with(entry))
+        figures = in_figures(figures, with_shape_of(now, shapes or ()))
     else:
         figures = replace(figures, refused_number=number)
 
