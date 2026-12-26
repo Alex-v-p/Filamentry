@@ -1,30 +1,25 @@
-"""Writing plates, their contents, slices and estimates. Slices and estimates are append-only."""
+"""Writing plates, their contents and slices. Slices are append-only."""
 
 from collections.abc import Sequence
-from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance
 from filamentry.core.text import visible_text
-from filamentry.imports.contracts import ChannelRequirement, PlateContent
+from filamentry.imports.contracts import PlateContent
 from filamentry.imports.models import Estimate, Plate, PlateContentRow, Slice, SlicerProject
 from filamentry.imports.parsing.types import ParsedFile, ParsedPlate
 from filamentry.imports.values import (
     channel_from_json,
-    channel_to_json,
+    has_figures,
     normalised_name,
     plate_key,
-    total_conflict,
 )
 from filamentry.library import service as library
 from filamentry.library.contracts import Filament
-
-# Estimates from these sources count as soon as they exist; the others wait for the owner.
-ACCEPTED_ON_ARRIVAL = (Provenance.SLICER, Provenance.MANUAL)
 
 
 def project_plates(session: Session, project_id: UUID) -> list[Plate]:
@@ -151,6 +146,12 @@ def current_slice(session: Session, plate_id: UUID) -> Slice | None:
     return session.scalar(select(Slice).where(Slice.plate_id == plate_id, Slice.is_current))
 
 
+def slice_of_file(session: Session, plate_id: UUID, model_file_id: UUID) -> Slice | None:
+    return session.scalar(
+        select(Slice).where(Slice.plate_id == plate_id, Slice.model_file_id == model_file_id)
+    )
+
+
 def add_slice(
     session: Session,
     plate: Plate,
@@ -160,21 +161,20 @@ def add_slice(
     model_file_id: UUID,
     stored_file_id: UUID,
 ) -> Slice:
-    """A new current slice for the plate. The same file reference never adds a second one."""
-    existing = session.scalar(
-        select(Slice).where(Slice.plate_id == plate.id, Slice.model_file_id == model_file_id)
-    )
+    """What a sliced file says about the plate. The same file reference never adds a second one.
+
+    Which slice is the current one follows from the figures in use (``figure_store.py``).
+    """
+    existing = slice_of_file(session, plate.id, model_file_id)
 
     if existing is not None:
         return existing
 
-    previous = current_slice(session, plate.id)
-    session.execute(update(Slice).where(Slice.plate_id == plate.id).values(is_current=False))
     new_slice = Slice(
         plate_id=plate.id,
         model_file_id=model_file_id,
         stored_file_id=stored_file_id,
-        is_current=True,
+        is_current=False,
         has_printable_payload=parsed_plate.has_printable_payload,
         payload_sha256=parsed_plate.payload_sha256,
         printer_model=parsed.printer_model,
@@ -187,13 +187,6 @@ def add_slice(
     )
     session.add(new_slice)
     session.flush()
-
-    if previous is not None and (
-        (previous.printer_model, previous.nozzle_mm)
-        != (new_slice.printer_model, new_slice.nozzle_mm)
-    ):
-        # The new slice's own estimate is added after this, so only older ones are flagged.
-        mark_stale(session, plate.id, "Sliced again for another printer or nozzle.")
 
     return new_slice
 
@@ -213,113 +206,37 @@ def snapshot(contents: Sequence[PlateContent]) -> list[dict[str, object]] | None
     ]
 
 
-def mark_stale(
-    session: Session,
-    plate_id: UUID,
-    reason: str,
-    *,
-    keep_source: Provenance | None = None,
-    only_source: Provenance | None = None,
-) -> None:
-    """Flags the plate's estimates as outdated. They stay usable, but visibly stale."""
-    statement = update(Estimate).where(
-        Estimate.plate_id == plate_id, Estimate.superseded_by_id.is_(None)
-    )
-
-    if keep_source is not None:
-        statement = statement.where(Estimate.source != keep_source)
-
-    if only_source is not None:
-        statement = statement.where(Estimate.source == only_source)
-
-    session.execute(statement.values(stale_reason=reason))
-
-
 def current_estimate(session: Session, plate_id: UUID) -> Estimate | None:
-    """The newest accepted estimate that nothing replaced."""
-    return session.scalar(
-        select(Estimate)
-        .where(
-            Estimate.plate_id == plate_id,
-            Estimate.superseded_by_id.is_(None),
-            Estimate.accepted_at.is_not(None),
-        )
-        .order_by(Estimate.accepted_at.desc(), Estimate.id.desc())
-        .limit(1)
-    )
+    """The figures in use on the plate, whether they count or not."""
+    return session.scalar(select(Estimate).where(Estimate.plate_id == plate_id, Estimate.is_in_use))
 
 
-def add_estimate(
-    session: Session,
-    plate_id: UUID,
-    *,
-    source: Provenance,
-    channels: Sequence[ChannelRequirement],
-    total_grams: Decimal | None,
-    duration_s: int | None,
-    grams_include_waste: bool | None = None,
-    conflicts: Sequence[str] = (),
-    slice_id: UUID | None = None,
-) -> Estimate:
-    """Adds an estimate and replaces the previous one of the same source only."""
-    channel_data = [channel_to_json(channel) for channel in channels]
-    previous = session.scalar(
-        select(Estimate).where(
-            Estimate.plate_id == plate_id,
-            Estimate.source == source,
-            Estimate.superseded_by_id.is_(None),
-        )
-    )
-    mismatch = total_conflict(total_grams, channels)
-    estimate = Estimate(
-        plate_id=plate_id,
-        slice_id=slice_id,
-        source=source,
-        channels=channel_data,
-        total_grams=total_grams,
-        duration_s=duration_s,
-        grams_include_waste=grams_include_waste,
-        conflicts=[*conflicts, *([mismatch] if mismatch else [])],
-        accepted_at=utc_now() if source in ACCEPTED_ON_ARRIVAL else None,
-    )
-    session.add(estimate)
-    session.flush()
-
-    if previous is not None:
-        previous.superseded_by_id = estimate.id
-        session.flush()
-
-        if _materials(previous.channels) != _materials(channel_data):
-            mark_stale(session, plate_id, "The material changed.", keep_source=source)
-
-    if source is Provenance.SLICER:
-        _report_filaments(session, plate_id)
-
-    return estimate
-
-
-def _report_filaments(session: Session, plate_id: UUID) -> None:
+def report_filaments(session: Session, model_id: UUID) -> None:
     """Tells the library what the slicer files of the model say it is printed in, in slicer order.
 
     The filters for material and colour go by that (D1), and the library can't ask for it.
     """
-    model_id = session.scalars(select(Plate.model_id).where(Plate.id == plate_id)).one()
-    of_model = session.scalars(
-        select(Estimate.channels)
+    of_model = session.execute(
+        select(Estimate.plate_id, Estimate.channels)
         .join(Plate, Plate.id == Estimate.plate_id)
         .where(
             Plate.model_id == model_id,
             Plate.archived_at.is_(None),
             Estimate.source == Provenance.SLICER,
-            Estimate.superseded_by_id.is_(None),
+            Estimate.place.is_not(None),
         )
-        .order_by(Plate.position, Plate.id)
+        # Per plate the ones in use, else the newest.
+        .order_by(Plate.position, Plate.id, Estimate.is_in_use.desc(), Estimate.id.desc())
     )
-    channels = [channel_from_json(data) for estimate in of_model for data in estimate]
+    per_plate: dict[UUID, list[dict[str, Any]]] = {}
 
+    for plate_id, channels in of_model:
+        per_plate.setdefault(plate_id, channels)
+
+    known = [channel_from_json(data) for channels in per_plate.values() for data in channels]
     used = [
         Filament(channel.material, channel.colour_name, channel.colour_hex)
-        for channel in channels
+        for channel in known
         # A known 0 g isn't used.
         if channel.grams != 0
     ]
@@ -330,79 +247,6 @@ def _report_filaments(session: Session, plate_id: UUID) -> None:
     )
 
 
-def _materials(channels: list[dict[str, str]]) -> set[str]:
-    return {
-        material for data in channels if (material := channel_from_json(data).material) is not None
-    }
-
-
-def has_figures(plate: ParsedPlate) -> bool:
-    return (
-        plate.total_grams is not None
-        or plate.duration_s is not None
-        or any(channel.grams is not None for channel in plate.channels)
-    )
-
-
 def is_only_listed(plate: ParsedPlate) -> bool:
     """A sliced export names every plate of its project, also the ones it holds nothing about."""
     return not (plate.has_slice or plate.payload_sha256 or has_figures(plate))
-
-
-def apply_slice_data(
-    session: Session,
-    parsed: ParsedFile,
-    parsed_plate: ParsedPlate,
-    plate: Plate,
-    *,
-    model_file_id: UUID,
-    stored_file_id: UUID,
-) -> None:
-    """Records the slice and estimate one file holds for a plate.
-
-    A plate the file only lists (no slice, no figures) keeps everything it already had.
-    """
-    new_slice = None
-
-    if parsed_plate.has_slice or parsed_plate.payload_sha256:
-        new_slice = add_slice(
-            session,
-            plate,
-            parsed,
-            parsed_plate,
-            model_file_id=model_file_id,
-            stored_file_id=stored_file_id,
-        )
-
-    if not has_figures(parsed_plate):
-        if new_slice is not None:
-            # The old figures belong to another slice; this one's are unknown.
-            mark_stale(
-                session,
-                plate.id,
-                "Sliced again; the new file has no grams or print time.",
-                only_source=Provenance.SLICER,
-            )
-
-        return
-
-    add_estimate(
-        session,
-        plate.id,
-        source=Provenance.SLICER,
-        channels=[
-            ChannelRequirement(
-                channel=channel.channel,
-                material=channel.material,
-                colour_name=None,
-                colour_hex=channel.colour_hex,
-                grams=channel.grams,
-            )
-            for channel in parsed_plate.channels
-        ],
-        total_grams=parsed_plate.total_grams,
-        duration_s=parsed_plate.duration_s,
-        grams_include_waste=parsed_plate.grams_include_waste,
-        conflicts=parsed_plate.conflicts,
-        slice_id=None if new_slice is None else new_slice.id,
-    )

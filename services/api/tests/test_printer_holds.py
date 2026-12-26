@@ -357,7 +357,7 @@ def black_plate(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> UUID:
 def _set_estimate(
     monkeypatch: pytest.MonkeyPatch, plate_id: UUID, state: EstimateState | None
 ) -> None:
-    monkeypatch.setattr(imports, "estimate_states", lambda session, ids: {plate_id: state})
+    monkeypatch.setattr(imports, "states_of_known_grams", lambda session, ids: {plate_id: state})
 
 
 def test_c10_only_the_linked_estimate_is_held(bench: Bench, black_plate: UUID) -> None:

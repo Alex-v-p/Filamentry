@@ -216,9 +216,10 @@ def test_a_changed_object_gets_a_new_revision_of_its_part_only(
 
     plates = service.plates_for_model(session, first.model_id)
 
-    # Plate 2 is in the new file; plates 3 to 5 are not and still hold the older rail.
-    assert revisions_per_plate(session, first.model_id)[1] == {rail.revision_id}
-    assert [plate.holds_older_version for plate in plates] == [False, False, True, True, True]
+    # D3, E9: every plate with a rail holds the revision in use, also those not in the new file.
+    # "Older version" is about the figures, and these plates have none.
+    assert revisions_per_plate(session, first.model_id)[1:] == [{rail.revision_id}] * 4
+    assert not any(plate.holds_older_version for plate in plates)
     assert importer.record(changed.id).question is None
 
 

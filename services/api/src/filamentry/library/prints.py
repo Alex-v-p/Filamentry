@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import APP
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.signals import Provenance
-from filamentry.library import history_text
+from filamentry.library import history_text, in_use
 from filamentry.library.contracts import (
     ImportedPrint,
     PrintFact,
@@ -188,6 +188,7 @@ def lock_models_of_prints(
     ).all()
 
 
+@in_use.announced(in_use.of_prints)
 def record_prints(
     session: Session,
     attempt_id: UUID,
@@ -245,6 +246,7 @@ def record_prints(
         reindex(session, model_id)
 
 
+@in_use.announced(in_use.of_imported_print)
 def record_imported_print(session: Session, imported: ImportedPrint) -> None:
     """Adds history that has no attempt. The same facts twice are the same print."""
     revision = get_revision(session, imported.revision_id)

@@ -21,6 +21,11 @@ def plate_estimate(plate_id: UUID) -> str:
     return f"plate.estimate:{plate_id}"
 
 
+def plate_setting(plate_id: UUID, field: str) -> str:
+    """The colour, material, printer or nozzle that the owner set on the plate."""
+    return f"plate.{field}:{plate_id}"
+
+
 def plate_unused(plate_id: UUID) -> str:
     """A plate added by hand can be taken back until a file, a plan or a print uses it."""
     return f"plate.unused:{plate_id}"
@@ -39,6 +44,11 @@ def same_file(record_id: UUID) -> str:
 def file_place(model_file_id: UUID) -> str:
     """Where in the watched folder a file of the library is, and whether it is looked for."""
     return f"file.place:{model_file_id}"
+
+
+def file_revision(model_file_id: UUID) -> str:
+    """Which revision a file of the library is with, or that it was deleted."""
+    return f"file.revision:{model_file_id}"
 
 
 def folder_models(acceptance_id: str) -> str:

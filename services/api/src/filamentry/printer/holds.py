@@ -58,7 +58,7 @@ class _Around:
 
     stock: Sequence[SpoolStock]
     plates: Mapping[UUID, PlateRequirement]
-    estimate_states: Mapping[UUID, EstimateState | None]
+    states_of_grams: Mapping[UUID, EstimateState | None]
     revisions: Mapping[UUID, tuple[UUID, ...]]
 
 
@@ -74,7 +74,7 @@ def unsettled_prints(session: Session) -> list[UnsettledPrint]:
     around = _Around(
         stock=spools.list_stock(session),
         plates=imports.plate_requirements(session, plate_ids) if plate_ids else {},
-        estimate_states=imports.estimate_states(session, plate_ids) if plate_ids else {},
+        states_of_grams=imports.states_of_known_grams(session, plate_ids) if plate_ids else {},
         revisions=_revisions(session, attempt_ids),
     )
 
@@ -183,9 +183,9 @@ class _SpoolSearch:
         plate = around.plates.get(attempt.plate_id) if attempt.plate_id else None
         # The filaments of the linked plate. Empty: no plate, or one that doesn't say.
         self._needed = [] if plate is None else used_channels(plate)
-        self._has_current_estimate = (
+        self._has_current_grams = (
             attempt.plate_id is not None
-            and around.estimate_states.get(attempt.plate_id) is EstimateState.CURRENT
+            and around.states_of_grams.get(attempt.plate_id) is EstimateState.CURRENT
         )
         # A demo print uses sample spools only, and any other print the owner's own.
         self._stock = {
@@ -349,7 +349,7 @@ class _SpoolSearch:
         Which filament of the plate a slot has is known by its material and colour only. Two of
         the same kind, or another number of slots than filaments, leave that open.
         """
-        if len(found) != 1 or slots_used != len(self._needed) or not self._has_current_estimate:
+        if len(found) != 1 or slots_used != len(self._needed) or not self._has_current_grams:
             return None
 
         stock = self._stock[found[0].spool_id]

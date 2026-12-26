@@ -14,8 +14,15 @@ from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.imports import filament_names, views
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.imports.contracts import (
+    ChannelRequirement,
+    EstimateState,
+    NewPlate,
+    PlateContent,
+)
 from filamentry.imports.models import Estimate
+from filamentry.library import service as library
+from filamentry.library.contracts import NewRevision
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import CannotJudgeCode, GramsSource, MaterialState
 from tests.test_catalogue_support import MadeLibrary, made_library
@@ -57,20 +64,22 @@ def test_the_colour_is_added_and_the_figures_stay_the_slicers(
     box: tuple[UUID, UUID], session: Session
 ) -> None:
     model_id, plate_id = box
-    before = current(session, plate_id)
-    stale = before.stale_reason = "The shape changed."
-    session.flush()
+    [part] = library.parts_of(session, model_id)
+    assert part.best_revision is not None
+    # Another revision comes into use, so the figures are old (D3, E9).
+    library.add_revision(session, OWNER, NewRevision(part.part_id, "2"))
 
     filament_names.set_filament_names(session, OWNER, plate_id, [black()])
     estimate = current(session, plate_id)
 
-    assert (estimate.source, estimate.stale_reason) == (Provenance.SLICER, stale)
+    assert estimate.source == Provenance.SLICER
+    [facts] = imports.model_facts(session, [model_id])[model_id].plates
+    assert facts.estimate_state is EstimateState.OLD
     assert estimate.channels[0]["colour_name"] == "Black"
     assert estimate.channels[0]["grams"] == "12.5"
     assert estimate.channels[0]["entered"] == ["colour_name"]
 
-    estimate.stale_reason = None
-    session.flush()
+    library.set_preferred(session, OWNER, part.best_revision.revision_id, True)
     verdict = planner.check_models(session, [model_id], loaded_only=False)[model_id]
     plate = planner.model_needs(session, [model_id])[model_id].plates[0]
 

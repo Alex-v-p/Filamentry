@@ -17,6 +17,8 @@ from filamentry.core.settings import get_settings
 from filamentry.core.text import VisibleName
 from filamentry.imports import (
     decisions,
+    figure_events,
+    figure_routes,
     filament_names,
     intake,
     manual,
@@ -26,6 +28,7 @@ from filamentry.imports import (
 )
 from filamentry.imports.contracts import (
     ChannelRequirement,
+    FilamentChoice,
     ImportProgress,
     ImportTarget,
     ImportTargetKind,
@@ -38,10 +41,10 @@ from filamentry.imports.schemas import (
     BelongsToIn,
     ChannelIn,
     CreatedId,
-    EstimateIn,
     EstimateOut,
     FilamentNamesIn,
     ImportOut,
+    ManualEstimateIn,
     ModelPlatesOut,
     PartChoiceIn,
     PartsAnswerIn,
@@ -300,8 +303,13 @@ def link_project_parts(
         scope=f"imports.link_parts:{project_id}",
         key=key,
         request=change,
-        operation=lambda: link_project(session, OWNER, project, _part_choices(change.parts)),
+        operation=lambda: _link_later(session, project, _part_choices(change.parts)),
     )
+
+
+def _link_later(session: Session, project: SlicerProject, choices: list[PartChoice]) -> None:
+    link_project(session, OWNER, project, choices)
+    figure_events.follow_links(session, project.model_id)
 
 
 def _channels(channels: Sequence[ChannelIn]) -> tuple[ChannelRequirement, ...]:
@@ -386,7 +394,7 @@ def list_estimates(
 
 @router.post("/plates/{plate_id}/estimates", status_code=201)
 def add_manual_estimate(
-    session: SessionDep, plate_id: UUID, key: IdempotencyKey, estimate: EstimateIn
+    session: SessionDep, plate_id: UUID, key: IdempotencyKey, estimate: ManualEstimateIn
 ) -> PlateOut:
     def add() -> CreatedId:
         estimate_id = manual.set_manual_estimate(
@@ -396,6 +404,13 @@ def add_manual_estimate(
             channels=_channels(estimate.channels),
             total_grams=estimate.total_grams,
             duration_s=estimate.duration_s,
+            not_used=estimate.not_used,
+            for_filaments=(
+                None
+                if estimate.for_filaments is None
+                else [FilamentChoice(**one.model_dump()) for one in estimate.for_filaments]
+            ),
+            grams_include_waste=estimate.grams_include_waste,
         )
 
         return CreatedId(id=estimate_id)
@@ -450,4 +465,5 @@ def accept_estimate(session: SessionDep, key: IdempotencyKey, estimate_id: UUID)
     return views.one_plate(session, plate.id)
 
 
+router.include_router(figure_routes.router)
 router.include_router(watched_routes.router)

@@ -1411,6 +1411,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/figures/{estimate_id}/choose-value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Figure Value
+         * @description One of two totals or print times that the file gives.
+         */
+        post: operations["imports_choose_figure_value"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Figures
+         * @description "I sliced the plate as it is now". 409 `outcome_changed` when the page is out of date.
+         */
+        post: operations["imports_confirm_figures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/shape-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Shape Question
+         * @description "Is this the shape you sliced?"
+         */
+        post: operations["imports_answer_shape_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figures/{estimate_id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Figures
+         * @description "Use these figures". Only current ones can be used.
+         */
+        post: operations["imports_use_figures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/models/{model_id}/plates": {
         parameters: {
             query?: never;
@@ -1500,6 +1580,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/plates/{plate_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plate Figures
+         * @description Every set of figures of the plate: the ones in use first, then the newest.
+         */
+        get: operations["imports_list_plate_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/plates/{plate_id}/filament-names": {
         parameters: {
             query?: never;
@@ -1514,6 +1614,26 @@ export interface paths {
          * @description "Set colour" and "Set material": only the names change, the figures stay whose they are.
          */
         post: operations["imports_set_filament_names"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/plates/{plate_id}/project-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Project Question
+         * @description "Which one is your project now?", for all plates that both files have.
+         */
+        post: operations["imports_answer_project_question"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5085,6 +5205,19 @@ export interface components {
             /** Verdicts */
             verdicts: components["schemas"]["MaterialVerdict"][];
         };
+        /** ChooseValueIn */
+        ChooseValueIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "plate_total" | "duration";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "slice_results" | "gcode" | "filament_sum";
+        };
         /**
          * ClosedBy
          * @enum {string}
@@ -5164,6 +5297,17 @@ export interface components {
             revision_id: string;
             size_mm: components["schemas"]["Size"] | null;
         };
+        /** ComparedValueOut */
+        ComparedValueOut: {
+            /** Key */
+            key: string | null;
+            /** Made For */
+            made_for: string | null;
+            /** Now */
+            now: string | null;
+            /** Row */
+            row: string;
+        };
         /**
          * Confidence
          * @enum {string}
@@ -5188,6 +5332,16 @@ export interface components {
             settlement_number: number;
             /** Started At */
             started_at: string | null;
+        };
+        /** ConfirmFiguresIn */
+        ConfirmFiguresIn: {
+            /**
+             * Also
+             * @default []
+             */
+            also: string[];
+            /** Outcome Key */
+            outcome_key: string;
         };
         /** ConfirmRequest */
         ConfirmRequest: {
@@ -5218,6 +5372,13 @@ export interface components {
             times?: components["schemas"]["TimesRequest"] | null;
             /** Version */
             version: number;
+        };
+        /** ConflictValueOut */
+        ConflictValueOut: {
+            /** Amount */
+            amount: string;
+            /** Origin */
+            origin: string;
         };
         /** ConnectionDetails */
         ConnectionDetails: {
@@ -5441,11 +5602,28 @@ export interface components {
             /** Watched Until */
             watched_until: string | null;
         };
+        /** DateInFileOut */
+        DateInFileOut: {
+            /** At */
+            at: string | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
         /**
          * DateKind
          * @enum {string}
          */
         DateKind: "away" | "home";
+        /** DateNoteOut */
+        DateNoteOut: {
+            /** Code */
+            code: string;
+            /** Moments */
+            moments: components["schemas"]["DateInFileOut"][];
+        };
         /** DatesChange */
         DatesChange: {
             /**
@@ -5707,26 +5885,24 @@ export interface components {
          * @enum {string}
          */
         EstimateChoice: "slicer" | "entered" | "none";
-        /** EstimateIn */
-        EstimateIn: {
+        /** EstimateConflictOut */
+        EstimateConflictOut: {
             /**
-             * Channels
-             * @default []
+             * Kind
+             * @enum {string}
              */
-            channels: components["schemas"]["ChannelIn"][];
-            /** Duration S */
-            duration_s?: number | null;
-            /** Total Grams */
-            total_grams?: string | null;
+            kind: "plate_total" | "duration";
+            /** Values */
+            values: components["schemas"]["ConflictValueOut"][];
         };
+        /** @enum {string} */
+        EstimateOrigin: "project_3mf" | "sliced_3mf" | "gcode" | "typed" | "last_print";
         /** EstimateOut */
         EstimateOut: {
-            /** Accepted */
-            accepted: boolean;
             /** Channels */
             channels: components["schemas"]["ChannelOut"][];
             /** Conflicts */
-            conflicts: string[];
+            conflicts: components["schemas"]["EstimateConflictOut"][];
             /**
              * Created At
              * Format: date-time
@@ -5741,20 +5917,40 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Replaced */
-            replaced: boolean;
+            place: components["schemas"]["FiguresPlace"] | null;
             source: components["schemas"]["Provenance"];
-            /** Stale Reason */
-            stale_reason: string | null;
+            state: components["schemas"]["EstimateState"] | null;
             /** Total Grams */
             total_grams: string | null;
         };
         /**
          * EstimateState
-         * @description Whether an estimate may be used for a plan. Only a current one ever counts as fitting.
+         * @description Worked out at every read. Only a current estimate is planned, reserved or added up.
          * @enum {string}
          */
-        EstimateState: "current" | "old" | "not_confirmed";
+        EstimateState: "current" | "old" | "not_confirmed" | "couldnt_compare" | "incomplete";
+        /**
+         * EstimateVerdictOut
+         * @description The state of figures, and why. Rows are codes, in the order of "What is compared".
+         */
+        EstimateVerdictOut: {
+            by_date: components["schemas"]["DateNoteOut"] | null;
+            /** Differences */
+            differences: components["schemas"]["ComparedValueOut"][];
+            /** Has Project */
+            has_project: boolean;
+            /** Missing In Both */
+            missing_in_both: string[];
+            /** Not Checked */
+            not_checked: string[];
+            /** Not Compared */
+            not_compared: string[];
+            /** Reason */
+            reason: string | null;
+            /** Shape Reading */
+            shape_reading: string;
+            state: components["schemas"]["EstimateState"];
+        };
         /** FactGroup[FilamentFacts] */
         FactGroup_FilamentFacts_: {
             state: components["schemas"]["FactState"];
@@ -5797,6 +5993,83 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** FigureChannelOut */
+        FigureChannelOut: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Material */
+            material: string | null;
+        };
+        /** FiguresChoiceOut */
+        FiguresChoiceOut: {
+            /**
+             * New Id
+             * Format: uuid
+             */
+            new_id: string;
+            /** Reason */
+            reason: string;
+            /**
+             * There Id
+             * Format: uuid
+             */
+            there_id: string;
+        };
+        /**
+         * FigureSetOut
+         * @description One set of figures of a plate, whether it counts or not.
+         */
+        FigureSetOut: {
+            /** Asks Shape */
+            asks_shape: boolean;
+            /** Channels */
+            channels: components["schemas"]["FigureChannelOut"][];
+            /** Colour Change Waste */
+            colour_change_waste: "probably_missing" | null;
+            /** Conflicts */
+            conflicts: components["schemas"]["EstimateConflictOut"][];
+            /** Duration S */
+            duration_s: number | null;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** More File Ids */
+            more_file_ids: string[];
+            /** Not Used */
+            not_used: number[];
+            /** Outcome Key */
+            outcome_key: string;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            summary: components["schemas"]["FigureSummaryOut"];
+            /** Total Grams */
+            total_grams: string | null;
+            verdict: components["schemas"]["EstimateVerdictOut"];
+        };
+        /** @enum {string} */
+        FiguresPlace: "in_use" | "beside" | "history";
+        /** FigureSummaryOut */
+        FigureSummaryOut: {
+            /**
+             * Estimate Id
+             * Format: uuid
+             */
+            estimate_id: string;
+            /** For Filaments */
+            for_filaments: components["schemas"]["FilamentChoiceModel"][] | null;
+            /** Model File Id */
+            model_file_id: string | null;
+            origin: components["schemas"]["EstimateOrigin"];
+            place: components["schemas"]["FiguresPlace"];
+            state: components["schemas"]["EstimateState"];
+            /** Waits For Revision Id */
+            waits_for_revision_id: string | null;
+        };
         /**
          * Filament
          * @description A filament that a part or a model needs. A value that nobody knows is None.
@@ -5808,6 +6081,13 @@ export interface components {
             colour_name: string | null;
             /** Material */
             material: string | null;
+        };
+        /** FilamentChoiceModel */
+        FilamentChoiceModel: {
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Material */
+            material?: string | null;
         };
         /** FilamentFacts */
         FilamentFacts: {
@@ -6304,19 +6584,15 @@ export interface components {
         };
         /**
          * FoundOut
-         * @description What the file held. Unknown figures are counted, never added as zero.
+         * @description What the file held. Unknown figures are counted, never added as zero. Null: none is known.
          */
         FoundOut: {
             /** Kind */
             kind: string;
             /** Known Duration S */
-            known_duration_s: number;
-            /**
-             * Known Grams
-             * Format: decimal
-             * @example 12.5
-             */
-            known_grams: string;
+            known_duration_s: number | null;
+            /** Known Grams */
+            known_grams: string | null;
             /** Metadata */
             metadata: {
                 [key: string]: string;
@@ -7121,6 +7397,27 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** ManualEstimateIn */
+        ManualEstimateIn: {
+            /**
+             * Channels
+             * @default []
+             */
+            channels: components["schemas"]["ChannelIn"][];
+            /** Duration S */
+            duration_s?: number | null;
+            /** For Filaments */
+            for_filaments?: components["schemas"]["FilamentChoiceModel"][] | null;
+            /** Grams Include Waste */
+            grams_include_waste?: boolean | null;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: number[];
+            /** Total Grams */
+            total_grams?: string | null;
         };
         /** MatchRequest */
         MatchRequest: {
@@ -8519,10 +8816,16 @@ export interface components {
         };
         /** PlateOut */
         PlateOut: {
+            /** Beside */
+            beside: components["schemas"]["FigureSummaryOut"][];
             /** Channels */
             channels: components["schemas"]["ChannelOut"][];
+            /** Choices */
+            choices: components["schemas"]["FiguresChoiceOut"][];
+            /** Colour Change Waste */
+            colour_change_waste: "probably_missing" | null;
             /** Conflicts */
-            conflicts: string[];
+            conflicts: components["schemas"]["EstimateConflictOut"][];
             /** Contents */
             contents: components["schemas"]["PlateContentModel"][];
             /** Contents Known */
@@ -8531,6 +8834,7 @@ export interface components {
             duration_s: number | null;
             /** Estimate Id */
             estimate_id: string | null;
+            estimate_origin: components["schemas"]["EstimateOrigin"] | null;
             estimate_provenance: components["schemas"]["Provenance"] | null;
             /** Estimate Stale */
             estimate_stale: boolean;
@@ -8556,19 +8860,41 @@ export interface components {
             plate_id: string;
             /** Printer Model */
             printer_model: string | null;
+            project: components["schemas"]["PlateProjectOut"] | null;
+            /** Project Questions */
+            project_questions: components["schemas"]["ProjectQuestionOut"][];
             readiness: components["schemas"]["PlateReadiness"];
+            /** Replaced Changes */
+            replaced_changes: components["schemas"]["ComparedValueOut"][];
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            slice_first: components["schemas"]["SliceFirstOut"] | null;
             /** Slice Id */
             slice_id: string | null;
             /** Slicer Plate Id */
             slicer_plate_id: string;
             /** Slicer Project Id */
             slicer_project_id: string | null;
+            state: components["schemas"]["EstimateVerdictOut"] | null;
             /** Total Grams */
             total_grams: string | null;
             /** Unassigned Objects */
             unassigned_objects: string[];
             /** Version */
             version: number;
+        };
+        /** PlateProjectOut */
+        PlateProjectOut: {
+            /** Gone */
+            gone: ("deleted" | "moved") | null;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /** Reason */
+            reason: string;
+            saved_at: components["schemas"]["DateInFileOut"] | null;
         };
         /**
          * PlateReadiness
@@ -9021,6 +9347,16 @@ export interface components {
              */
             type: string;
         };
+        /** ProjectAnswerIn */
+        ProjectAnswerIn: {
+            /** Is New File */
+            is_new_file: boolean;
+            /**
+             * New File Id
+             * Format: uuid
+             */
+            new_file_id: string;
+        };
         /** ProjectCandidateOut */
         ProjectCandidateOut: {
             /** Display Name */
@@ -9044,6 +9380,21 @@ export interface components {
         ProjectPartsIn: {
             /** Parts */
             parts: components["schemas"]["PartChoiceIn"][];
+        };
+        /** ProjectQuestionOut */
+        ProjectQuestionOut: {
+            /** Here File Id */
+            here_file_id: string | null;
+            /**
+             * New File Id
+             * Format: uuid
+             */
+            new_file_id: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
         };
         /**
          * ProposalKind
@@ -10210,6 +10561,16 @@ export interface components {
          */
         Severity: "info" | "warning" | "critical";
         /**
+         * ShapeAnswer
+         * @description To "Is this the shape you sliced?".
+         * @enum {string}
+         */
+        ShapeAnswer: "yes" | "no" | "unknown";
+        /** ShapeAnswerIn */
+        ShapeAnswerIn: {
+            answer: components["schemas"]["ShapeAnswer"];
+        };
+        /**
          * SignalState
          * @description Why a live value is, or is not, shown. Only ``fresh`` may look live.
          * @enum {string}
@@ -10276,6 +10637,18 @@ export interface components {
             attempt_id: string;
             /** Reason */
             reason: string;
+        };
+        /** SliceFirstOut */
+        SliceFirstOut: {
+            /** Gone File Id */
+            gone_file_id: string | null;
+            /** Model File Id */
+            model_file_id: string | null;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "project" | "newest_project" | "stl" | "none";
         };
         /**
          * SlotAssignmentView
@@ -11193,18 +11566,17 @@ export interface components {
             /** Started At */
             started_at: string | null;
         };
-        /** TotalsOut */
+        /**
+         * TotalsOut
+         * @description Figures that don't count are unknown. Null: nothing is known.
+         */
         TotalsOut: {
             /** Complete */
             complete: boolean;
             /** Known Duration S */
-            known_duration_s: number;
-            /**
-             * Known Grams
-             * Format: decimal
-             * @example 12.5
-             */
-            known_grams: string;
+            known_duration_s: number | null;
+            /** Known Grams */
+            known_grams: string | null;
             /** Plates Without Duration */
             plates_without_duration: number;
             /** Plates Without Grams */
@@ -14441,6 +14813,150 @@ export interface operations {
             };
         };
     };
+    imports_choose_figure_value: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseValueIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_confirm_figures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmFiguresIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_shape_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShapeAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_use_figures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                estimate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_list_model_plates: {
         parameters: {
             query?: never;
@@ -14622,7 +15138,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EstimateIn"];
+                "application/json": components["schemas"]["ManualEstimateIn"];
             };
         };
         responses: {
@@ -14633,6 +15149,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_plate_figures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureSetOut"][];
                 };
             };
             /** @description Any failure */
@@ -14660,6 +15207,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FilamentNamesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_project_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAnswerIn"];
             };
         };
         responses: {

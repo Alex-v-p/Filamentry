@@ -61,6 +61,7 @@ from filamentry.library.other_names import (
 from filamentry.library.part_moves import merge_parts, split_part
 from filamentry.library.parts import (
     add_part,
+    parts_merged_into,
     parts_of,
     parts_of_models,
     rename_part,
@@ -190,6 +191,7 @@ __all__ = [
     "name_offer",
     "near_misses",
     "open_suggestions",
+    "parts_merged_into",
     "parts_of",
     "parts_of_models",
     "ranked_models",

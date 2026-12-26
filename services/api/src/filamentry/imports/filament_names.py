@@ -16,17 +16,20 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.core.clock import utc_now
 from filamentry.core.colours import colour_name
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.signals import Provenance
-from filamentry.imports import history, history_text, plates, undo_values
+from filamentry.imports import figure_store, history, history_text, plates, undo_values
 from filamentry.imports.contracts import ChannelRequirement
+from filamentry.imports.figure_catch_up import catch_up
+from filamentry.imports.figure_events import as_lines
+from filamentry.imports.figures.events import FiguresCompleted
 from filamentry.imports.manual import load_plate
 from filamentry.imports.models import Estimate, Plate
-from filamentry.imports.values import channel_from_json, channel_to_json, total_conflict
+from filamentry.imports.values import channel_from_json, channel_to_json, open_conflicts
 
 _ENTERED = "entered"
+_NOT_USED = "not_used"
 _NAMES = ("material", "colour_name")
 _COLOUR = "colour_name"
 
@@ -51,10 +54,10 @@ def set_filament_names(
     if after == before:
         return current.id
 
-    estimate = _copy_with(session, current, after)
-    _record(session, actor, plate, current, estimate, before, after)
+    _name(session, actor, current, after)
+    _record(session, actor, plate, current, before, after)
 
-    return estimate.id
+    return current.id
 
 
 def _names_of_the_file(estimate: Estimate) -> set[tuple[int, str]]:
@@ -147,29 +150,21 @@ def _hex_after(old: ChannelRequirement, chosen: ChannelRequirement) -> str | Non
     return old.colour_hex
 
 
-def _copy_with(
-    session: Session, current: Estimate, channels: Sequence[ChannelRequirement]
-) -> Estimate:
-    """The same estimate with these names, in place of the present one."""
-    mismatch = total_conflict(current.total_grams, channels)
-    estimate = plates.add_estimate(
-        session,
-        current.plate_id,
-        source=Provenance(current.source),
-        channels=channels,
-        total_grams=current.total_grams,
-        duration_s=current.duration_s,
-        grams_include_waste=current.grams_include_waste,
-        # ``add_estimate`` adds the mismatch of the total itself.
-        conflicts=[one for one in current.conflicts if one != mismatch],
-        slice_id=current.slice_id,
+def _name(
+    session: Session, actor: Actor, current: Estimate, channels: Sequence[ChannelRequirement]
+) -> None:
+    """The same figures with these names. What nobody knew is filled in on both sides (E11), so
+    they count as before."""
+    current.channels = _marked(current.channels, channels)
+    event = FiguresCompleted(
+        str(current.id),
+        as_lines(channels, [one["channel"] for one in current.channels if one.get(_NOT_USED)]),
+        current.total_grams,
+        current.duration_s,
+        **open_conflicts(current),
     )
-    estimate.accepted_at = current.accepted_at or utc_now()
-    estimate.stale_reason = current.stale_reason
-    estimate.channels = _marked(current.channels, channels)
-    session.flush()
-
-    return estimate
+    catch_up(session, [current.plate_id])
+    figure_store.append(session, actor, current.plate_id, [event], figure_store.new_task())
 
 
 def _marked(
@@ -187,6 +182,9 @@ def _marked(
 
         if entered:
             data[_ENTERED] = sorted(entered)
+
+        if was.get(_NOT_USED):
+            data[_NOT_USED] = True
 
         marked.append(data)
 
@@ -211,8 +209,7 @@ def _record(
     session: Session,
     actor: Actor,
     plate: Plate,
-    before: Estimate,
-    after: Estimate,
+    estimate: Estimate,
     old: Sequence[ChannelRequirement],
     new: Sequence[ChannelRequirement],
 ) -> None:
@@ -239,9 +236,9 @@ def _record(
         words.sentence,
         words.detail,
         target=history.plate_item(plate),
-        items=[*words.items, *history.estimate_files(session, [after])],
-        changes={"estimate": {"from": str(before.id), "to": str(after.id)}},
-        facts={"source": after.source},
+        items=[*words.items, *history.estimate_files(session, [estimate])],
+        changes={"estimate": {"from": str(estimate.id), "to": str(estimate.id)}},
+        facts={"source": estimate.source},
         changed_values=[undo_values.plate_estimate(plate.id)],
         can_undo=True,
     )

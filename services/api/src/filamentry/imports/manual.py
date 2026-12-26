@@ -1,6 +1,7 @@
 """What the owner enters by hand: plates without a file, their contents and estimates."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -14,12 +15,30 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.signals import Provenance
-from filamentry.imports import history, history_changes, history_text, plates, undo_values
-from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.imports import (
+    figure_answers,
+    figure_catch_up,
+    figure_events,
+    figure_history,
+    figure_store,
+    history,
+    history_changes,
+    history_text,
+    plates,
+    undo_values,
+)
+from filamentry.imports.contracts import (
+    ChannelRequirement,
+    EstimateState,
+    FilamentChoice,
+    NewPlate,
+    PlateContent,
+)
+from filamentry.imports.estimate_state import judge_plates
+from filamentry.imports.figure_catch_up import present_states
 from filamentry.imports.history_format import figures, part_item, pieces, sentence_case
 from filamentry.imports.history_text import PlateChange, Words
 from filamentry.imports.models import Estimate, Plate
-from filamentry.imports.values import channel_to_json
 from filamentry.library import service as library
 
 # The column is a 32-bit integer.
@@ -113,19 +132,24 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
         return winner
 
     plates.set_contents(session, plate_id, new.contents)
+    plate = session.get_one(Plate, plate_id)
+    task = figure_store.new_task()
+    figure_catch_up.catch_up(session, [plate_id])
     estimate = None
 
     if new.channels or new.total_grams is not None or new.duration_s is not None:
-        estimate = plates.add_estimate(
+        estimate = figure_events.type_figures(
             session,
-            plate_id,
-            source=new.provenance,
+            actor,
+            plate,
+            task,
             channels=new.channels,
             total_grams=new.total_grams,
             duration_s=new.duration_s,
+            provenance=new.provenance,
         )
 
-    _record_added(session, actor, session.get_one(Plate, plate_id), estimate)
+    _record_added(session, actor, plate, estimate)
 
     return plate_id
 
@@ -144,18 +168,40 @@ def set_plate_contents(
         raise ConflictError("This plate comes from a file, which decides what is on it.")
 
     before = plates.contents_of(session, plate_id)
-    wanted = plates.merged_contents(contents)
+    # A plate prints the revision in use of each part (D3, E9), also when an older one was named.
+    wanted = plates.merged_contents(_with_revisions_in_use(session, contents))
 
     if wanted == before:
         return
 
     plate.check_version(version)
     _check_contents(session, contents)
-    plates.set_contents(session, plate_id, wanted)
-    plates.mark_stale(session, plate_id, "What the plate prints changed.")
+    figure_events.change_contents(session, actor, plate, wanted)
     # The contents are rows of their own, so the plate is touched to move its version.
     plate.updated_at = utc_now()
     _record_contents(session, actor, plate, before, wanted)
+
+
+def _with_revisions_in_use(
+    session: Session, contents: Sequence[PlateContent]
+) -> list[PlateContent]:
+    refs = library.revision_refs(session, [content.revision_id for content in contents])
+    parts = library.parts_of_models(session, {ref.model_id for ref in refs.values()})
+    in_use = {
+        part.part_id: part.best_revision.revision_id
+        for of_model in parts.values()
+        for part in of_model
+        if part.best_revision is not None
+    }
+
+    return [
+        replace(
+            content, revision_id=in_use.get(refs[content.revision_id].part_id, content.revision_id)
+        )
+        if content.revision_id in refs
+        else content
+        for content in contents
+    ]
 
 
 def set_manual_estimate(
@@ -166,10 +212,16 @@ def set_manual_estimate(
     channels: Sequence[ChannelRequirement],
     total_grams: Decimal | None,
     duration_s: int | None,
+    not_used: Collection[int] = (),
+    for_filaments: Sequence[FilamentChoice] | None = None,
+    grams_include_waste: bool | None = None,
 ) -> UUID:
-    """Stands beside the slicer's estimate and becomes the current one.
+    """Becomes the estimate in use, made for the plate as it is now. The one before stays.
 
-    Figures that already count change nothing. When those were outdated, this confirms them.
+    Figures that already count change nothing. When those didn't count any more, this confirms them.
+    ``not_used``: channels that the owner left out, which is not the same as unknown.
+    ``for_filaments``: they are for another filament than the plate has.
+    ``grams_include_waste``: the answer about filament flushed between colours.
     """
     # Locked, so that of two equal requests at once the second one sees the first.
     plate = load_plate(session, plate_id, lock=True)
@@ -178,24 +230,44 @@ def set_manual_estimate(
     if total_grams is None and duration_s is None and all(c.grams is None for c in channels):
         raise InvalidInputError("Enter the grams or the print time.")
 
-    before = plates.current_estimate(session, plate_id)
+    states = present_states(session, [plate_id])
+    judged = judge_plates(session, [plate_id], states).get(plate_id)
+    before = judged.estimate if judged else None
+    # What the owner left out is unknown, and stored as such.
+    filaments = figure_events.filaments_for(
+        states[plate_id], figure_events.as_filaments(for_filaments)
+    )
+    channels = figure_events.with_every_filament(filaments, channels)
     is_same = (
         before is not None
+        and for_filaments is None
         and before.source == Provenance.MANUAL
-        and before.channels == [channel_to_json(channel) for channel in channels]
+        and before.channels == figure_events.typed_channels(channels, not_used)
         and (before.total_grams, before.duration_s) == (total_grams, duration_s)
+        and before.grams_include_waste == grams_include_waste
     )
 
-    if before is not None and is_same and before.stale_reason is None:
+    # Old figures, or ones that couldn't be compared, count again once the owner enters them again.
+    is_settled = judged is not None and judged.state in (
+        EstimateState.CURRENT,
+        EstimateState.INCOMPLETE,
+    )
+
+    if before is not None and is_same and is_settled:
         return before.id
 
-    estimate = plates.add_estimate(
+    task = figure_store.new_task()
+    estimate = figure_events.type_figures(
         session,
-        plate_id,
-        source=Provenance.MANUAL,
+        actor,
+        plate,
+        task,
         channels=channels,
         total_grams=total_grams,
         duration_s=duration_s,
+        not_used=not_used,
+        for_filaments=for_filaments,
+        grams_include_waste=grams_include_waste,
     )
     model = history.model_item(session, plate.model_id)
 
@@ -208,36 +280,35 @@ def set_manual_estimate(
             actor, model, _figures_changed(plate, before, estimate)
         )
 
-    _record_estimate(session, actor, "estimate.set", words, plate, before, estimate)
+    _record_estimate(session, actor, "estimate.set", words, plate, before, estimate, task)
 
     return estimate.id
 
 
 def accept_estimate(session: Session, actor: Actor, estimate_id: UUID) -> UUID:
-    """Makes this estimate the current one. Returns its plate."""
-    estimate = session.get(Estimate, estimate_id, with_for_update=True)
+    """ "Use these figures": puts them in use, which only current ones can be. Returns the plate."""
+    plate_id = session.scalar(select(Estimate.plate_id).where(Estimate.id == estimate_id))
 
-    if estimate is None:
+    if plate_id is None:
         raise NotFoundError("This estimate does not exist.")
 
-    plate = load_plate(session, estimate.plate_id)
+    # The plate goes first, as everywhere: two acts on one plate never wait for each other.
+    plate = load_plate(session, plate_id, lock=True)
+    estimate = session.get_one(Estimate, estimate_id, populate_existing=True)
 
-    if estimate.superseded_by_id is not None:
-        raise ConflictError("A newer estimate replaced this one.")
-
+    task = figure_store.new_task()
     current = plates.current_estimate(session, plate.id)
 
-    if current is not None and current.id == estimate.id:
+    if not figure_answers.choose(session, actor, plate, estimate, task):
         return plate.id
 
-    estimate.accepted_at = utc_now()
     words = history_text.estimate_chosen(
         actor,
         history.model_item(session, plate.model_id),
         _figures_changed(plate, current, estimate),
         Provenance(estimate.source),
     )
-    _record_estimate(session, actor, "estimate.accepted", words, plate, current, estimate)
+    _record_estimate(session, actor, "estimate.accepted", words, plate, current, estimate, task)
 
     return plate.id
 
@@ -326,6 +397,7 @@ def _record_estimate(
     plate: Plate,
     before: Estimate | None,
     after: Estimate,
+    task: UUID,
 ) -> None:
     history.log(
         session,
@@ -336,7 +408,7 @@ def _record_estimate(
         target=history.plate_item(plate),
         items=[*words.items, *history.estimate_files(session, [before, after])],
         changes={"estimate": change(str(before.id) if before else None, str(after.id))},
-        facts={"source": after.source},
+        facts={"source": after.source, figure_history.TASK: str(task)},
         changed_values=[undo_values.plate_estimate(plate.id)],
         can_undo=True,
     )

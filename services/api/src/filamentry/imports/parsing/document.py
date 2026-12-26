@@ -32,6 +32,7 @@ from filamentry.imports.parsing.threemf import (
 )
 from filamentry.imports.parsing.thumbnail import render, save_embedded
 from filamentry.imports.parsing.types import (
+    FileContainer,
     ImportKind,
     ParsedFile,
     ParseLimits,
@@ -62,7 +63,7 @@ def parse_document(
     name = original_name.lower()
 
     if head.startswith(b"PK"):
-        return _three_mf(path, output_dir, limits)
+        return _three_mf(path, original_name, output_dir, limits)
 
     if len(head) >= HEADER_BYTES and _is_binary_stl(head, size, name):
         return _stl(path, original_name, output_dir, limits, binary_triangle_count(head))
@@ -107,11 +108,11 @@ def _looks_like_gcode(head: bytes, name: str) -> bool:
     )
 
 
-def _three_mf(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
+def _three_mf(path: Path, original_name: str, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     archive = Archive(path, limits)
 
     try:
-        content = read_3mf(archive, limits)
+        content = read_3mf(archive, limits, original_name)
     finally:
         archive.close()
 
@@ -154,7 +155,11 @@ def _stl(
         problems = (ParseProblem(code="no_shape", message="The file holds no triangles."),)
 
     parsed = ParsedFile(
-        kind=ImportKind.PLAIN_MESH, geometry=geometry, objects=objects, problems=problems
+        kind=ImportKind.PLAIN_MESH,
+        container=FileContainer.STL,
+        geometry=geometry,
+        objects=objects,
+        problems=problems,
     )
 
     return _with_pictures(parsed, instances, [], output_dir, limits)
@@ -167,6 +172,7 @@ def _gcode(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     plate = build_plate(PlateSources("1", gcode=summary), ProjectSettings(), group_objects([]))
     parsed = ParsedFile(
         kind=ImportKind.GCODE,
+        container=FileContainer.GCODE,
         plates=(plate,),
         printer_model=summary.printer_model,
         nozzle_mm=summary.nozzle_mm,
