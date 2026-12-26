@@ -37,6 +37,7 @@ from filamentry.spools.contracts import (
     UsageLine,
 )
 from filamentry.spools.forms_shown import (
+    answers_about,
     has_form,
     note_opened,
     opened_when_booked_again,
@@ -54,6 +55,11 @@ from filamentry.spools.print_rows import (
 from filamentry.spools.print_spools import overlaps
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.undone_slots import (
+    SlotsBefore,
+    ids_of_confirmed_since,
+    prints_joined_by,
+)
 
 _OPENED_FACT = "opened_lines"
 _CLOSED_FACT = "closed_lines"
@@ -156,12 +162,22 @@ def with_open_lines(
     the slot can have been corrected in the meantime.
     """
     charged = {line.spool_id for line in lines if line.spool_id is not None}
+    ended_at = attempt.effective_at
+    assert ended_at is not None  # noqa: S101 - set at the first settlement
+    start = attempt.started_at or attempt.first_seen_at or ended_at
     rows = session.scalars(
         select(SlotInterval)
         .where(
             SlotInterval.printer_id == attempt.printer_id,
-            SlotInterval.spool_id.in_(charged),
+            SlotInterval.spool_id.is_not(None),
             SlotInterval.voided_at.is_(None),
+            or_(
+                SlotInterval.spool_id.in_(charged),
+                and_(
+                    SlotInterval.loaded_from < ended_at,
+                    or_(SlotInterval.loaded_until.is_(None), SlotInterval.loaded_until > start),
+                ),
+            ),
         )
         .order_by(SlotInterval.loaded_from, SlotInterval.id)
     ).all()
@@ -169,7 +185,10 @@ def with_open_lines(
 
     for row in rows:
         for line in lines_opened_by(session, row):
-            if line.attempt_id == attempt.attempt_id and not line.is_said_in(found):
+            # The other lines belong beside the spool of the row, its own one to the print.
+            belongs = row.spool_id in charged or line.spool_id == row.spool_id
+
+            if belongs and line.attempt_id == attempt.attempt_id and not line.is_said_in(found):
                 found.append(_as_usage(line))
 
     return tuple(found)
@@ -191,18 +210,28 @@ def take_back_reopening(session: Session, facts: Mapping[str, Any], *, is_undo: 
     beside = session.get_one(SlotInterval, UUID(facts["interval_id"])).spool_id
     assert beside is not None  # noqa: S101 - see above
 
+    joined_in = _joined_in((*opened, *closed), beside)
+
     if is_undo:
-        _book(session, beside, close=opened, open_=closed)
+        _book(session, beside, close=opened, open_=closed, joined_in=joined_in)
     else:
-        _book(session, beside, close=closed, open_=opened)
+        _book(session, beside, close=closed, open_=opened, joined_in=joined_in)
 
 
-def open_after_undo(session: Session, facts: Mapping[str, Any]) -> dict[str, Any]:
+def slots_before(session: Session, facts: Mapping[str, Any]) -> SlotsBefore:
+    """Call it before the undo of this change, for ``open_after_undo``."""
+    return SlotsBefore(_rows_of(session, facts))
+
+
+def open_after_undo(
+    session: Session, facts: Mapping[str, Any], before: SlotsBefore | None
+) -> dict[str, Any]:
     """After the undo of a slot change, or putting it back: a print can have been confirmed while
     another answer counted, so without a spool that the slot has again. Returns the facts for the
-    entry of the undo. ``facts``: of the change."""
+    entry of the undo. ``facts``: of the change. ``before`` None: it was put back."""
     opened: list[dict[str, Any]] = []
     prints: set[UUID] = set()
+    confirmed = [] if before is None else ids_of_confirmed_since(session, facts)
 
     for row in _rows_of(session, facts):
         if row.voided_at is not None or row.spool_id is None:
@@ -212,6 +241,12 @@ def open_after_undo(session: Session, facts: Mapping[str, Any]) -> dict[str, Any
         booked = _open_unasked(session, row, row.spool_id, during)
         opened += _facts_of_row(booked, row)
         prints |= booked.booked_in
+
+        if before is not None:
+            joining = prints_joined_by(session, row, before, confirmed)
+            booked = _open_joined(session, row, row.spool_id, joining)
+            opened += _facts_of_row(booked, row)
+            prints |= booked.booked_in
 
     if not opened:
         return {}
@@ -271,6 +306,40 @@ def _open_unasked(
     return _book(session, spool_id, close=(), open_=lines)
 
 
+def _open_joined(
+    session: Session, row: SlotInterval, spool_id: UUID, attempt_ids: Collection[UUID]
+) -> ReopenedPrints:
+    """The spool of this row joined these prints by an undo. Who chose the spool that they are
+    confirmed on makes no difference. The line is about the row's own spool, so another start of it
+    can take the line away again (``PrintsAtStart``)."""
+    slot = (row.slot_kind, row.channel)
+    lines = [
+        OpenLine(attempt_id, spool_id, row.channel)
+        for attempt_id in attempt_ids
+        if not was_answered(session, attempt_id, slot, spool_id, beside=None)
+    ]
+    booked = _book(session, None, close=(), open_=lines)
+    waiting = [
+        line
+        for line in lines
+        if line not in booked.opened and _is_only_moved_to(session, line.attempt_id, spool_id)
+    ]
+
+    return replace(booked, opened=(*booked.opened, *waiting))
+
+
+def _is_only_moved_to(session: Session, attempt_id: UUID, spool_id: UUID) -> bool:
+    """Whether the print has a line for this spool because its grams were moved there (H33.7). That
+    is no answer about the spool: its open line comes when the move is undone."""
+    answers = answers_about(session, attempt_id, spool_id)
+    has_grams = any(
+        line.spool_id == spool_id and line.grams is not None
+        for line in active_lines(session, attempt_id)
+    )
+
+    return True not in answers and (has_grams or not answers)
+
+
 def _facts_of_row(booked: ReopenedPrints, row: SlotInterval) -> list[dict[str, Any]]:
     return [{**line.as_fact(), "interval_id": str(row.id)} for line in booked.opened]
 
@@ -293,6 +362,8 @@ def lock_reopened(session: Session, facts: Mapping[str, Any]) -> None:
 
     for row in _rows_of(session, facts):
         prints |= set(_confirmed_during(session, row.printer_id, (row.loaded_from,)))
+
+    prints |= set(ids_of_confirmed_since(session, facts))
 
     _lock(session, sorted(prints))
 
@@ -394,7 +465,8 @@ class PrintsAtStart:
         )
 
     def follow(self, open_so_far: Sequence[OpenLine], *, since_unknown: bool) -> ReopenedPrints:
-        """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start.
+        """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start,
+        also those of its own spool, which joined by an undo.
 
         "I don't know" since when takes no spool out of a print, so every open line stays.
         """
@@ -402,7 +474,8 @@ class PrintsAtStart:
             return ReopenedPrints(kept=tuple(open_so_far))
 
         self._session.flush()
-        now = _in_slot(self._session, self._attempt_ids, self._slot)
+        with_line = {line.attempt_id for line in open_so_far}
+        now = _in_slot(self._session, {*self._attempt_ids, *with_line}, self._slot)
         kept = [line for line in open_so_far if self._is_beside(line, now)]
         closed = [line for line in open_so_far if line not in kept]
         opened = [
@@ -411,7 +484,13 @@ class PrintsAtStart:
             if line not in kept and not self._was_asked_about(line)
         ]
 
-        booked = _book(self._session, self._spool_id, close=closed, open_=opened)
+        booked = _book(
+            self._session,
+            self._spool_id,
+            close=closed,
+            open_=opened,
+            joined_in=_joined_in(open_so_far, self._spool_id),
+        )
 
         return replace(booked, kept=tuple(kept))
 
@@ -494,10 +573,22 @@ def _was_asked_about(
 # --- Booking --------------------------------------------------------------------------------------
 
 
+def _joined_in(lines: Iterable[OpenLine], spool_id: UUID) -> frozenset[UUID]:
+    """The prints in which this spool has an open line because it joined by an undo."""
+    return frozenset(line.attempt_id for line in lines if line.spool_id == spool_id)
+
+
 def _book(
-    session: Session, beside: UUID, *, close: Sequence[OpenLine], open_: Sequence[OpenLine]
+    session: Session,
+    beside: UUID | None,
+    *,
+    close: Sequence[OpenLine],
+    open_: Sequence[OpenLine],
+    joined_in: Collection[UUID] = (),
 ) -> ReopenedPrints:
     """Of prints that are charged to ``beside``; returns what was really opened and closed there.
+    None: whatever they are charged to. An open line of ``beside`` itself in the prints of
+    ``joined_in`` charges nothing to it, and is opened and closed whatever else they have.
 
     A print that isn't charged to it, because its grams moved to another spool, stays as it is. Its
     lines are returned as they were given, for when that move is undone.
@@ -513,15 +604,20 @@ def _book(
             continue
 
         lines = [as_usage(line) for line in active_lines(session, attempt_id)]
+        wanted_open = [line for line in open_ if line.attempt_id == attempt_id]
+        wanted_close = [line for line in close if line.attempt_id == attempt_id]
+        is_charged = beside is None or any(
+            line.spool_id == beside and (line.grams is not None or attempt_id not in joined_in)
+            for line in lines
+        )
 
-        if all(line.spool_id != beside for line in lines):
-            opened += [line for line in open_ if line.attempt_id == attempt_id]
-            closed += [line for line in close if line.attempt_id == attempt_id]
-            continue
+        if not is_charged:
+            opened += [line for line in wanted_open if line.spool_id != beside]
+            closed += [line for line in wanted_close if line.spool_id != beside]
+            wanted_open = [line for line in wanted_open if line.spool_id == beside]
+            wanted_close = [line for line in wanted_close if line.spool_id == beside]
 
-        to_close = {
-            (line.spool_id, line.channel): line for line in close if line.attempt_id == attempt_id
-        }
+        to_close = {(line.spool_id, line.channel): line for line in wanted_close}
         kept = [
             line
             for line in lines
@@ -529,9 +625,7 @@ def _book(
             or line.after_weigh_in_g is not None
             or (line.spool_id, line.channel) not in to_close
         ]
-        to_open = [
-            line for line in open_ if line.attempt_id == attempt_id and not line.is_said_in(kept)
-        ]
+        to_open = [line for line in wanted_open if not line.is_said_in(kept)]
         booked = [*kept, *(_as_usage(line) for line in to_open)]
 
         if not booked or set(booked) == set(lines):

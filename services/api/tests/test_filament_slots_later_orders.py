@@ -108,8 +108,9 @@ class Steps:
         # Black A went in after the print.
         ("12:00", ["Black C"], ONLY_A),
         ("12:00, move, undo move", ["Black C"], ONLY_A),
-        ("12:00, move, 10:30, undo move, undo slot", ["Black C"], ONLY_A),
-        ("12:00, move, 10:30, undo slot, undo move", ["Black C"], ONLY_A),
+        # An undo gave Black C the whole print, for longer than the slot said before it (D4).
+        ("12:00, move, 10:30, undo move, undo slot", ["Black C"], A_AND_OPEN_C),
+        ("12:00, move, 10:30, undo slot, undo move", ["Black C"], A_AND_OPEN_C),
         ("10:30, 12:00, undo slot, put back slot", ["Black C"], ONLY_A),
         ("10:30, 12:00, move, undo move", ["Black C"], ONLY_A),
         ("12:00, move, 10:30, 12:30, undo move", ["Black C"], ONLY_A),
@@ -241,9 +242,10 @@ def test_a_print_confirmed_during_i_dont_know_asks_for_the_spool_from_before(sce
     assert not print_.settlement_complete
     assert scene.free("Black C").new_plates_g == 0
 
+    # Without the correction Black C was in the slot for the whole print.
     put_back = undo(scene, changed.event_id)
-    assert booked(scene, print_) == ONLY_A
-    assert scene.free("Black C").new_plates_g == 176
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert scene.free("Black C").new_plates_g == 0
 
     undo(scene, *put_back)
     assert booked(scene, print_) == A_AND_OPEN_C
@@ -327,7 +329,8 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         ("unknown, confirm", ONLY_A),
         ("unknown, confirm, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, 10:45", A_AND_OPEN_C),
-        ("unknown, confirm, 10:40, undo slot", ONLY_A),
+        # Before the undo Black C was there until 10:40, and after it for the whole print.
+        ("unknown, confirm, 10:40, undo slot", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, undo slot, 10:45", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, undo slot, put back slot, undo slot, 10:45", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, unknown, 12:00", ONLY_A),

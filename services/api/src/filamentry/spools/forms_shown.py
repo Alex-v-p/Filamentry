@@ -105,9 +105,10 @@ def was_answered(
     slot: tuple[str, int | None],
     spool_id: UUID | None,
     *,
-    beside: UUID,
+    beside: UUID | None,
 ) -> bool:
     """Whether the owner had their say about this spool in a print that also used ``beside``.
+    None: beside any other spool of the slot.
 
     Only forms from after everything was last taken back count.
     """
@@ -115,10 +116,27 @@ def was_answered(
         form for row in since_taken_back(_rows(session, attempt_id)) for form in row.forms_shown
     ]
 
-    return any(
-        _has_answer(form, slot, spool_id) and any(_read(one).spool_id == beside for one in form)
-        for form in forms
-    )
+    def has_other(form: Sequence[dict[str, Any]]) -> bool:
+        shown = [_read(one) for one in form]
+
+        if beside is not None:
+            return any(one.spool_id == beside for one in shown)
+
+        return any(one.spool_id != spool_id and _is_of_slot(one, slot) for one in shown)
+
+    return any(_has_answer(form, slot, spool_id) and has_other(form) for form in forms)
+
+
+def answers_about(session: Session, attempt_id: UUID, spool_id: UUID) -> set[bool]:
+    """Of every form that had this spool, whether it had grams for it. Empty: no form had it, so a
+    line about it can only come from the app."""
+    return {
+        shown.is_answered
+        for row in since_taken_back(_rows(session, attempt_id))
+        for form in row.forms_shown
+        for shown in map(_read, form)
+        if shown.spool_id == spool_id
+    }
 
 
 def is_gap_answered(rows: Iterable[SettlementRow], slot: tuple[str, int | None]) -> bool:
