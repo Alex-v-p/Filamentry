@@ -124,7 +124,7 @@ def test_a_move_says_where_the_spool_came_from(session: Session, white: UUID) ->
     check_entry(
         moved,
         reads="Put [White W-01] in slot 1",
-        under="Slot 1: unknown to [White W-01]. Spool holder: [White W-01] to unknown.",
+        under="Slot 1: unknown to [White W-01]. Spool holder: [White W-01] to empty.",
         own={white: ("You put it in slot 1", "")},
     )
 

@@ -59,6 +59,8 @@ _CHANGES = {
 # The Filament pages write down what the owner says about spools and slots. Which spool is in a
 # slot is his word about it: nothing of this is sent to a printer, or can load, unload or feed one.
 _FILAMENT_CHANGES = {
+    # Deletes the app's own record of a used up spool, which is in no slot any more.
+    ("DELETE", "/api/v1/filament/spools/{spool_id}"),
     ("POST", "/api/v1/filament/labels/printed"),
     ("PUT", "/api/v1/filament/slots"),
     ("PUT", "/api/v1/filament/slots/colour-answer"),

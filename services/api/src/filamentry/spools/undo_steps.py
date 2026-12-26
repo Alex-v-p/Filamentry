@@ -4,7 +4,7 @@ Every function handles both directions: ``UndoStep.is_undo`` says which one.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -27,6 +27,7 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
+from filamentry.spools.left_slots import emptied_after
 from filamentry.spools.measuring import counted_readings
 from filamentry.spools.models import (
     LedgerEntry,
@@ -39,6 +40,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 from filamentry.spools.stock import current_tares, mark_stock_changed, refuse_retired
 from filamentry.spools.used_up import TakenOut, take_out_of_use
 
@@ -46,15 +48,18 @@ from filamentry.spools.used_up import TakenOut, take_out_of_use
 @dataclass(frozen=True)
 class UndoStep:
     """One undo. ``original`` is the entry that everything started from, ``is_undo`` False puts
-    back what an earlier undo took away. ``demo_now`` is the clock of the recorded demo."""
+    back what an earlier undo took away. ``demo_now`` is the clock of the recorded demo.
+    ``newer_facts``: of the step that is undone now, when it did something else than ``original``:
+    a spool that was marked as used up again can have left another slot."""
 
     original: ActivityEntry
     is_undo: bool
     demo_now: datetime | None = None
+    newer_facts: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def facts(self) -> Mapping[str, Any]:
-        return self.original.facts
+        return {**self.original.facts, **self.newer_facts}
 
 
 def _weigh_in(session: Session, step: UndoStep) -> None:
@@ -260,6 +265,21 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
     now = utc_now()
     added_id = step.facts.get("interval_id")
     added = None if added_id is None else session.get_one(SlotInterval, UUID(added_id))
+    # Entries from before moves emptied the other slot don't have this fact.
+    emptied = [
+        session.get_one(SlotInterval, UUID(row_id))
+        for row_id in step.facts.get(EMPTIED_INTERVALS_FACT, [])
+    ]
+    recorded = emptied if added is None else [added, *emptied]
+
+    if only_if_free:
+        # Something else was said about the other slots since, and that stays.
+        recorded = [row for row in emptied if row.voided_at is None and row.loaded_until is None]
+
+    changed_places = {_place(row) for row in emptied if only_if_free and row not in recorded}
+
+    # The spool can have left the slot since because an undo marked it as used up again.
+    left_empty = None if added is None else emptied_after(session, added)
 
     if (
         not step.is_undo
@@ -269,9 +289,13 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
         refuse_retired(session.get_one(Spool, added.spool_id))
 
     # First what must go, so that two rows of one slot never overlap.
-    if step.is_undo and added is not None:
-        added.voided_at = now
-    elif not step.is_undo:
+    if step.is_undo:
+        for row in recorded:
+            row.voided_at = now
+
+        if left_empty is not None and left_empty.voided_at is None:
+            left_empty.voided_at = now
+    else:
         for row_id in step.facts["voided_intervals"]:
             session.get_one(SlotInterval, UUID(row_id)).voided_at = now
 
@@ -282,7 +306,9 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
 
         if not step.is_undo:
             row.loaded_until = datetime.fromisoformat(ended["ended_at"])
-        elif not only_if_free or _is_free_since(session, row):
+        elif not only_if_free or (
+            _place(row) not in changed_places and _is_free_since(session, row, row.loaded_until)
+        ):
             until = None if ended["until"] is None else datetime.fromisoformat(ended["until"])
 
             if not _would_hold_used_up(session, row, until):
@@ -294,13 +320,26 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
         for row_id in step.facts["voided_intervals"]:
             row = session.get_one(SlotInterval, UUID(row_id))
 
+            if only_if_free and (
+                _place(row) in changed_places or not _is_free_since(session, row, row.loaded_from)
+            ):
+                continue
+
             if not _would_hold_used_up(session, row, row.loaded_until):
                 row.voided_at = None
 
     session.flush()
 
-    if not step.is_undo and added is not None:
-        added.voided_at = None
+    if not step.is_undo:
+        for row in recorded:
+            row.voided_at = None
+
+        if left_empty is not None and added is not None and added.loaded_until is not None:
+            left_empty.voided_at = None
+
+
+def _place(row: SlotInterval) -> tuple[UUID, str, int | None]:
+    return row.printer_id, row.slot_kind, row.channel
 
 
 def _would_hold_used_up(session: Session, row: SlotInterval, until: datetime | None) -> bool:
@@ -311,12 +350,12 @@ def _would_hold_used_up(session: Session, row: SlotInterval, until: datetime | N
     return session.get_one(Spool, row.spool_id).retired_at is not None
 
 
-def _is_free_since(session: Session, row: SlotInterval) -> bool:
-    """Whether nobody said anything else about this slot, or this spool, after it."""
+def _is_free_since(session: Session, row: SlotInterval, since: datetime | None) -> bool:
+    """Whether nobody said anything else about this slot, or this spool, from ``since`` on."""
     later = select(SlotInterval.id).where(
         SlotInterval.voided_at.is_(None),
         SlotInterval.id != row.id,
-        SlotInterval.loaded_from >= row.loaded_until,
+        SlotInterval.loaded_from >= since,
         (
             (SlotInterval.printer_id == row.printer_id)
             & (SlotInterval.slot_kind == row.slot_kind)
