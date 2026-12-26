@@ -1,0 +1,11 @@
+@if (store.data(); as data) {
+  <h1 class="t1" data-page-title>{{ data.model.name }}</h1>
+
+  <app-plates-block [modelId]="data.model.id" [revisionId]="data.shown" />
+
+  @if (data.parts) {
+    <app-model-parts [modelId]="data.model.id" [parts]="data.parts" />
+  }
+
+  <app-model-files [modelId]="data.model.id" [revisionId]="data.shown" />
+}
