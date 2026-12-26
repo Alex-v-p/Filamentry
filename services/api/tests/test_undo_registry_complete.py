@@ -21,7 +21,6 @@ from tests.test_activity_sentences_source import (
 )
 
 _AI_TAG = "library: no public function gives a tag back as added by AI, which Put back needs (D8)"
-_LIBRARY = "catalogue: the library can take it back, but it isn't registered yet"
 _PRINTS = "printer: undone from its message only, by POST /printer/undo"
 _IMPORTS = "imports: has no handlers yet"
 
@@ -57,15 +56,6 @@ STILL_MISSING = {
     "plate.project_chosen": _IMPORTS,
     "plate.project_replaced": _IMPORTS,
     "plate.settings_changed": _IMPORTS,
-    # --- library, registered by catalogue ---
-    "file.renamed": _LIBRARY,
-    "model.measured": _LIBRARY,
-    "model.own_tags_only": _LIBRARY,
-    "models.kept_apart": _LIBRARY,
-    "models.linked": _LIBRARY,
-    "revision.unit_set": _LIBRARY,
-    "source.marked": _LIBRARY,
-    "tag.kept": _LIBRARY,
 }
 
 # How a rule that allows no undo is written.
