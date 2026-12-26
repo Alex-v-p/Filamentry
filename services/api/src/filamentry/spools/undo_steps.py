@@ -307,16 +307,14 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
         row = session.get_one(SlotInterval, UUID(row_id))
 
         if not step.is_undo:
-            row.loaded_until = datetime.fromisoformat(ended["ended_at"])
-            row.came_back = False
+            row.end_at(datetime.fromisoformat(ended["ended_at"]))
         elif not only_if_free or (
             _place(row) not in changed_places and _is_free_since(session, row, row.loaded_until)
         ):
             until = None if ended["until"] is None else datetime.fromisoformat(ended["until"])
 
             if not _would_hold_used_up(session, row, until):
-                row.came_back = row.came_back or _is_longer(until, row.loaded_until)
-                row.loaded_until = until
+                row.give_back(until)
 
     session.flush()
 
@@ -330,8 +328,7 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
                 continue
 
             if not _would_hold_used_up(session, row, row.loaded_until):
-                row.voided_at = None
-                row.came_back = True
+                row.give_back_whole()
 
     session.flush()
 
@@ -341,11 +338,6 @@ def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:
 
         if left_empty is not None and added is not None and added.loaded_until is not None:
             left_empty.voided_at = None
-
-
-def _is_longer(until: datetime | None, than: datetime | None) -> bool:
-    """None: it is still there."""
-    return than is not None and (until is None or until > than)
 
 
 def _place(row: SlotInterval) -> tuple[UUID, str, int | None]:

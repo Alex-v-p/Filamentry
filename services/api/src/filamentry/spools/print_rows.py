@@ -146,8 +146,7 @@ def open_or_unclear() -> ColumnElement[bool]:
     came_back = exists().where(
         SlotInterval.printer_id == AttemptUsage.printer_id,
         SlotInterval.voided_at.is_(None),
-        SlotInterval.came_back.is_(True),
-        SlotInterval.loaded_from < AttemptUsage.effective_at,
+        SlotInterval.came_back_from < AttemptUsage.effective_at,
         or_(
             SlotInterval.loaded_until.is_(None),
             SlotInterval.loaded_until > certainly_there_from(),

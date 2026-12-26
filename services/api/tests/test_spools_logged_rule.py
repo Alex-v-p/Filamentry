@@ -3,7 +3,8 @@
 The table is made from the parts below. What it expects comes from ``is_held_by``, which looks at
 the print minute by minute: a spool is free only when it was surely in no slot that the print may
 have used, or when the owner knew that and left it out, or when the print is confirmed and the slot
-didn't change during it. It uses nothing of the code it checks. Needs no database.
+didn't change during it. While Black A was in no slot, only a spool that went in one during the
+print counts (criterion 62). It uses nothing of the code it checks. Needs no database.
 
 The print of Black A ends at 18:40, or still runs. It is logged at 18:45. Two white spools were in
 slots 1 and 3 since 16:30. Then at most one thing happens to Black A, and one to a slot.
@@ -50,7 +51,7 @@ class Stay:
     spool: str
     since: int
     until: int | None = None
-    came_back: bool = False
+    came_back_from: int | None = None
 
 
 type Slots = tuple[Stay, ...]
@@ -168,18 +169,33 @@ def _row(stay: Stay) -> SlotInterval:
         spool_id=IDS[stay.spool],
         loaded_from=since,
         loaded_until=until,
-        came_back=stay.came_back,
+        came_back_from=None if stay.came_back_from is None else moment(stay.came_back_from),
     )
 
 
 # --- What it should be ----------------------------------------------------------------------------
 
 
+def surely_printing(case: Case) -> range:
+    last = (case.end or NOW) - 1
+
+    return range(case.start if case.start is not None else min(LOGGED, last), last + 1)
+
+
+def black_a_had_a_slot(case: Case) -> bool:
+    """While it surely printed, by what is known now or by what was known at the logging."""
+    return any(
+        content(slots, slot, minute) == "Black A"
+        for slots in (case.slots, case.known)
+        for slot in (1, 3)
+        for minute in surely_printing(case)
+    )
+
+
 def may_use(case: Case, slot: int, minute: int) -> bool:
     """Black A was in the printer while it surely printed: then from its slot, and from another one
     only before Black A went in. Black A was in no slot: then from any."""
-    last = (case.end or NOW) - 1
-    surely = range(case.start if case.start is not None else min(LOGGED, last), last + 1)
+    surely = surely_printing(case)
     stays = [
         stay
         for stay in case.slots
@@ -215,7 +231,15 @@ def is_held(case: Case, spool: str) -> bool:
         for minute in minutes[1:]
     )
 
-    return is_news and (is_reopened or not case.is_confirmed)
+    went_in = case.start is None or any(
+        content(case.slots, slot, minute) == spool
+        and content(case.slots, slot, minute - 1) != spool
+        for slot in (1, 3)
+        for minute in minutes[1:]
+    )
+    can_join = went_in or black_a_had_a_slot(case)
+
+    return is_news and can_join and (is_reopened or not case.is_confirmed)
 
 
 def is_unknown_spool_asked(case: Case) -> bool:
@@ -314,13 +338,17 @@ def test_the_table_has_both_answers_for_every_state() -> None:
 
 
 def stay(
-    slot: int, spool: str, since: str, until: str | None = None, *, back: bool = False
+    slot: int, spool: str, since: str, until: str | None = None, *, back: str | None = None
 ) -> Stay:
-    return Stay(slot, spool, clock(since), None if until is None else clock(until), back)
+    """``back``: from when an undo gave it back."""
+    ended = None if until is None else clock(until)
+
+    return Stay(slot, spool, clock(since), ended, None if back is None else clock(back))
 
 
 START, END = clock("18:01"), clock("18:40")
 ONLY_A = (stay(1, "Black A", "17:00"),)
+C_THEN_WHITE = (stay(1, "Black C", "17:00", "17:30"), stay(1, "White", "17:30"))
 C_THEN_A = (stay(1, "Black C", "17:00", "18:10"), stay(1, "Black A", "18:10"))
 
 
@@ -362,12 +390,12 @@ C_THEN_A = (stay(1, "Black C", "17:00", "18:10"), stay(1, "Black A", "18:10"))
             set(),
         ),
         # Criterion 60: the change to Black A is undone, and that is undone too.
-        (C_THEN_A, (stay(1, "Black C", "17:00", back=True),), END, True, {"Black C"}),
+        (C_THEN_A, (stay(1, "Black C", "17:00", back="18:10"),), END, True, {"Black C"}),
         (C_THEN_A, C_THEN_A, END, True, set()),
         # Black A was in slot 3.
         (
             C_THEN_A,
-            (stay(1, "Black C", "17:00", back=True), stay(3, "Black A", "17:00")),
+            (stay(1, "Black C", "17:00", back="18:10"), stay(3, "Black A", "17:00")),
             END,
             True,
             set(),
@@ -387,6 +415,42 @@ C_THEN_A = (stay(1, "Black C", "17:00", "18:10"), stay(1, "Black A", "18:10"))
             END,
             True,
             set(),
+        ),
+        # After that undo another spool goes in when the print is over.
+        (
+            C_THEN_A,
+            (stay(1, "Black C", "17:00", "19:30", back="18:10"), stay(1, "White", "19:30")),
+            END,
+            True,
+            {"Black C"},
+        ),
+        # "Leave it", and then something from after the print is undone.
+        (
+            ONLY_A,
+            (stay(1, "Black A", "17:00", "17:30"), stay(1, "Black C", "17:30", back="19:30")),
+            END,
+            True,
+            set(),
+        ),
+        # Criterion 62: Black A was in no slot, now or when the print was logged.
+        ((), (stay(1, "Black C", "17:00"),), END, True, set()),
+        ((), (stay(1, "Black C", "17:00"),), None, False, set()),
+        ((), (stay(1, "Black C", "18:10"),), END, True, {"Black C"}),
+        (C_THEN_WHITE, (stay(1, "Black C", "17:00", back="17:30"),), END, True, set()),
+        (C_THEN_WHITE, (stay(1, "Black C", "17:00", back="17:30"),), None, False, set()),
+        (
+            (stay(1, "Black C", "17:00", "18:10"), stay(1, "White", "18:10")),
+            (stay(1, "Black C", "17:00", back="18:10"),),
+            END,
+            True,
+            set(),
+        ),
+        (
+            (stay(1, "Black C", "18:10", "18:20"), stay(1, "White", "18:20")),
+            (stay(1, "Black C", "18:10", back="18:20"),),
+            END,
+            True,
+            {"Black C"},
         ),
         # Black C turns out to have been there for less time than was known.
         (
@@ -421,6 +485,15 @@ def test_what_design_writes_out(
     known: Slots, slots: Slots, end: int | None, expected: set[str], *, is_confirmed: bool
 ) -> None:
     assert held(Case(known, slots, START, end, is_confirmed)) - {"White", "White 3"} == expected
+
+
+@pytest.mark.parametrize("is_confirmed", [True, False])
+def test_c62_without_a_start_a_spool_from_long_before_can_have_gone_in_during_it(
+    *, is_confirmed: bool
+) -> None:
+    now = (stay(1, "Black C", "17:00"),)
+
+    assert held(Case((), now, None, END, is_confirmed)) == {"Black C"}
 
 
 @pytest.mark.parametrize("is_confirmed", [True, False])

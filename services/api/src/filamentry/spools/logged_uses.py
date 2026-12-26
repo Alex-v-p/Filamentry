@@ -41,7 +41,9 @@ def spools_of_logged(
     1. *May use.* When a named spool was in a slot while the print was certainly going on, the print
        used that slot, and any other slot only before that spool went in it. A named spool that was
        in no slot then says nothing about the slots, so any of them may be used the whole time. So
-       does a filament without a named spool.
+       does a filament without a named spool. But when that spool was in no slot during the print
+       when it was named either, it stays the answer for whatever was there since before the start:
+       then only a spool that went in during the print can be a swap of it (D4, criterion 62).
     2. *During the print.* From its start until its end. With the start unknown, any time before the
        end: the content can lie on both sides of the start.
     3. *News.* What the slot says now, for that time, and what the owner didn't know when naming the
@@ -54,8 +56,9 @@ def spools_of_logged(
     What the owner answers comes on top of this, in ``open_uses`` for every kind of print. A line of
     a confirmed print is the answer about its spool. The spools on those lines are its answer for
     the whole print too, so it is only opened again (``joined_during``) by news that begins or ends
-    inside the print, and by content that the undo of a change brought back
-    (``SlotInterval.came_back``). Any other content for the whole print is the question of H33.7.
+    inside the print, and by content that the undo of a change brought back for a part of it
+    (``SlotInterval.came_back_from``). Any other content for the whole print is the question of
+    H33.7.
 
     One spool comes once. A slot has one filament, with the named spools that were in it at the
     start or that took the place of another named one.
@@ -104,7 +107,8 @@ class _Named:
     on it used no other one; None: its spool was in no slot, so that never holds.
 
     ``place``: the slot that its line is about. ``joined``: the row with which its spool took the
-    place of another named one there.
+    place of another named one there. ``has_no_slot``: its spool was in no slot during the print, by
+    what is known now and by what was known when it was named.
     """
 
     use: PrintUse
@@ -113,6 +117,7 @@ class _Named:
     place: _Place | None = None
     joined: SlotInterval | None = None
     was_emptied: bool = False
+    has_no_slot: bool = False
 
     @classmethod
     def of(
@@ -135,7 +140,15 @@ class _Named:
         ]
 
         if not own:
-            return cls(use, frozenset(), None)
+            had_a_slot = any(
+                one.spool_id == use.chosen_spool_id
+                and one.slot_kind is not SlotKind.UNKNOWN
+                and (stretch.ended_by is None or one.since < stretch.ended_by)
+                and (one.until is None or one.until > stretch.looked_from)
+                for one in use.known_when_named or ()
+            )
+
+            return cls(use, frozenset(), None, has_no_slot=not had_a_slot)
 
         began_at, first = stretch.began_at, own[0]
         places = frozenset(_place(row) for row in own)
@@ -208,6 +221,7 @@ def _news(
                 row.spool_id is None
                 or row.spool_id in named
                 or during is None
+                or not _can_join(row, during[0], place, filaments, stretch)
                 or _is_known(row, during, here, known_here)
             ):
                 continue
@@ -237,6 +251,22 @@ def _news(
             found[place] = _News(tuple(new_rows), tuple(sorted(gaps)), began)
 
     return found
+
+
+def _can_join(
+    row: SlotInterval,
+    began: datetime,
+    place: _Place,
+    filaments: Sequence[_Named],
+    stretch: PrintStretch,
+) -> bool:
+    """Whether one of the filaments can have come from this spool. ``began``: when the part of the
+    row in the print did."""
+    went_in_during = stretch.began_at is None or row.loaded_from > stretch.began_at
+
+    return any(
+        one.may_use(place, began) and (went_in_during or not one.has_no_slot) for one in filaments
+    )
 
 
 def _is_known(
@@ -370,13 +400,17 @@ def _joined(
     began_at = stretch.began_at
     went_in_during = began_at is None or row.loaded_from > began_at
     left_at = left_during(row, stretch)
+    came_back_from = row.came_back_from
+    came_back_during = came_back_from is not None and (
+        stretch.ended_by is None or came_back_from < stretch.ended_by
+    )
 
     return SpoolInPrint(
         spool_id,
         in_slot,
         is_certain=True,
         began_at=_earliest_start(row, in_slot, stretch, slots) if went_in_during else began_at,
-        joined_during=went_in_during or left_at is not None or bool(row.came_back),
+        joined_during=went_in_during or left_at is not None or came_back_during,
         in_slot_from=row.loaded_from if went_in_during else None,
         in_slot_until=left_at,
     )

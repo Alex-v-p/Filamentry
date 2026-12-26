@@ -335,6 +335,116 @@ def test_c60_an_answer_with_grams_outlives_the_undo_of_the_undo(case: Case) -> N
     assert workshop.to_confirm() == {}
 
 
+@pytest.mark.parametrize(
+    "later",
+    [
+        # White goes in after the print, that is undone, and put back.
+        ["White 19:30", "undo", "put back"],
+        # Black A goes in after the print, and then turns out to be in it since 19:00.
+        ["Black A 18:50", "Black A 19:00"],
+    ],
+    ids=["put back", "since when"],
+)
+def test_a_change_after_the_print_keeps_what_an_undo_brought_back(
+    case: Case, later: list[str]
+) -> None:
+    """Black C has 14 g free, and nothing for new plates from the undo on."""
+    case.set_slot(1, "Black C", "17:00")
+    case.set_slot(1, "Black A", "18:10")
+    case.log_ended("Black A")
+    case.undo_slot()
+    case.check(is_held=True)
+
+    for step in later:
+        if step == "undo":
+            case.undo_slot()
+        elif step == "put back":
+            case.undo_last("slot.undone")
+        else:
+            content, since = step.rsplit(" ", 1)
+            case.set_slot(1, content, since)
+
+        case.check(is_held=True)
+
+    assert case.workshop.net("Black A") == 174
+
+
+def test_an_undo_after_the_print_asks_nothing_about_a_question_that_was_left(case: Case) -> None:
+    """Black A was in the slot when it was logged, and H33.7 about Black C got "Leave it"."""
+    case.log_ended("Black A")
+    case.set_slot(1, "Black C", "17:30")
+    case.check(is_held=False)
+
+    case.set_slot(1, "White", "19:30")
+    case.undo_slot()
+
+    case.check(is_held=False)
+    assert case.workshop.net("Black A") == 174
+
+
+@pytest.mark.parametrize("is_ended", [True, False], ids=["ended", "still printing"])
+@pytest.mark.parametrize(("since", "is_held"), [("17:00", False), ("18:10", True)])
+def test_c62_a_spool_entered_beside_one_in_no_slot(
+    case: Case, since: str, *, is_held: bool, is_ended: bool
+) -> None:
+    """D4, criterion 62: slot 1 is Unknown and Black A in no slot."""
+    case.set_slot(1, "unknown", "17:00")
+    log = case.log_ended if is_ended else case.log_running
+    log("Black A")
+
+    case.set_slot(1, "Black C", since)
+
+    assert case.workshop.new_plates("Black C") == [0 if is_held else 14]
+    assert ("Black C" in case.asks_about()) == is_held
+
+    if not is_ended:
+        case.finish()
+
+    case.check(is_held=is_held)
+    assert case.workshop.net("Black A") == 174
+
+
+@pytest.mark.parametrize("is_ended", [True, False], ids=["ended", "still printing"])
+@pytest.mark.parametrize(
+    ("black_c", "white", "is_held"),
+    [("17:00", "17:30", False), ("17:00", "18:10", False), ("18:10", "18:20", True)],
+)
+def test_c62_an_undo_beside_a_spool_in_no_slot(
+    case: Case, black_c: str, white: str, *, is_held: bool, is_ended: bool
+) -> None:
+    case.set_slot(1, "Black C", black_c)
+    case.set_slot(1, "White", white)
+    log = case.log_ended if is_ended else case.log_running
+    log("Black A")
+    assert case.workshop.new_plates("Black C") == [14]
+
+    case.undo_slot()
+
+    assert case.workshop.new_plates("Black C") == [0 if is_held else 14]
+
+    if not is_ended:
+        case.finish()
+
+    case.check(is_held=is_held)
+
+
+def test_c62_without_a_start_a_confirmed_print_asks_about_a_spool_from_long_before(
+    case: Case,
+) -> None:
+    workshop = case.workshop
+    case.set_slot(1, "unknown", "17:00")
+    case.print_id = workshop.log(
+        name="Clip",
+        printer_id=str(workshop.printer_id),
+        ended_at="18:40",
+        lines=[workshop.line("Black A", "9", channel=None)],
+    )["id"]
+
+    case.set_slot(1, "Black C", "17:00")
+
+    case.check(is_held=True)
+
+
 def test_c59_a_slot_that_is_unknown_again_since_a_known_moment_adds_nothing(case: Case) -> None:
     case.set_slot(1, "unknown", "18:05")
     case.set_slot(1, "Black A", "18:10")
