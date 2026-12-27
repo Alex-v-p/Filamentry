@@ -6,6 +6,7 @@ from json import dumps
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
+from filamentry.core.plan_port import plan
 from filamentry.library import service as library
 from filamentry.library.contracts import FitResult
 from filamentry.printer import same_print
@@ -120,9 +121,14 @@ def end_view(attempt: Attempt) -> EndView:
 def _parts(session: Session, attempt: Attempt) -> list[PartLine]:
     rows = contents_of(session, attempt.id)
     refs = library.revision_refs(session, [row.revision_id for row in rows]) if rows else {}
-    # ASSUMPTION(fit-per-part): with several parts the question waits for the planner's API (B7),
-    # which knows the plates that wait for a fit.
-    asks_fit = len(rows) == 1 and rows[0].copies == 1 and attempt.contents_known
+    # One part and one piece: always. More: only while plates of the plan wait for the fit.
+    asks_fit = attempt.contents_known and (
+        (len(rows) == 1 and rows[0].copies == 1)
+        or (
+            attempt.planned_run_id is not None
+            and bool(plan().waiting_for_fit(session, attempt.planned_run_id))
+        )
+    )
     parts = []
 
     for row in rows:

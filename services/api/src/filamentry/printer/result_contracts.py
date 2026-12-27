@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from filamentry.core.plan_schemas import PlanEffectOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, PrintEnd
@@ -191,8 +192,8 @@ class ResultEffect(BaseModel):
     spools: list[SpoolEffect]
     is_saved_as: SavedAs
     held_unknown_spool: bool
-    # ASSUMPTION(plan-effect): the planner fills this in when its API is there (B7).
-    plan: None = None
+    # Null: no plan is accepted, or this print and its spools aren't in it.
+    plan: PlanEffectOut | None
 
 
 # --- Prints to confirm ----------------------------------------------------------------------------

@@ -9,6 +9,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import plan
+from filamentry.core.plan_schemas import PlannedPrintOut
 from filamentry.core.signals import SignalState
 from filamentry.printer import service, signals, views
 from filamentry.printer.completion import to_confirm
@@ -54,6 +56,10 @@ _ENDED_UNSEEN = {
     PrinterStatus.CANCELLED: PageState.CANCELLED,
     PrinterStatus.FINISHED: PageState.FINISHED,
 }
+
+
+# Nothing prints, as far as the printer says.
+_NOTHING_PRINTS = {PageState.IDLE, *_ENDED.values()}
 
 
 def followed(session: Session) -> Printer | None:
@@ -170,8 +176,15 @@ def _page(
         needs_you=len(waiting),
         needs_you_print=seen[only_one.id] if only_one else None,
         needs_you_spools=_open_spools(session, only_one),
+        next_in_plan=_next_in_plan(session) if state in _NOTHING_PRINTS else None,
         earlier=[seen[one.id] for one in earlier],
     )
+
+
+def _next_in_plan(session: Session) -> PlannedPrintOut | None:
+    found = plan().next_planned(session)
+
+    return None if found is None else PlannedPrintOut.model_validate(found)
 
 
 def _still_needs_you(session: Session, headline: Attempt | None) -> Sequence[Attempt]:
