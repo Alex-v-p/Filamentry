@@ -7,6 +7,23 @@ describe('the steps to restore', () => {
     expect(steps.map((step) => step.text)).toContain('Choose a backup above to see the command.');
     expect(steps.some((step) => step.command?.includes('restore'))).toBe(false);
   });
+
+  it.each([
+    ['yours', 'Sign in with the password you had then. Previews are made again by themselves.'],
+    [
+      'before_restore',
+      'Sign in with the password you had then. Previews are made again by themselves.',
+    ],
+    [
+      'other_data',
+      'Sign in with the password of that data. Previews are made again by themselves.',
+    ],
+  ] as const)('end with the password that belongs to the choice: %s', (whose, text) => {
+    const steps = guideSteps('restore', { name: '2026-01-15-0300', whose });
+
+    expect(steps[3].text).toBe(text);
+    expect(steps[2].command).toBe('./scripts/restore 2026-01-15-0300');
+  });
 });
 
 describe('the steps for a new or broken server', () => {

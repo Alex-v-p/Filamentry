@@ -110,11 +110,11 @@ export class GuideDialog {
     this.data.choices.find((choice) => choice.is_suggested)?.name ?? null,
   );
 
-  private readonly chosen = computed(() =>
-    this.data.choices.find((choice) => choice.name === this.chosenName()),
+  private readonly chosen = computed(
+    () => this.data.choices.find((choice) => choice.name === this.chosenName()) ?? null,
   );
 
-  protected readonly steps = computed(() => guideSteps(this.data.kind, this.chosenName()));
+  protected readonly steps = computed(() => guideSteps(this.data.kind, this.chosen()));
 
   protected readonly warning = computed(() => {
     const choice = this.chosen();

@@ -2,6 +2,8 @@
  * The numbered steps of "How to back up" and "How to restore" (boards F26.5, F26.6 and F26.21).
  * The commands are text to copy: the page runs none of them.
  */
+import type { BackupChoice } from './backup-words';
+
 export type GuideKind = 'backup' | 'restore' | 'new-server';
 
 export interface GuideStep {
@@ -15,8 +17,11 @@ const EXAMPLE_BACKUP = '2026-01-15-0300';
 
 const OPEN_TERMINAL = 'Open a terminal on the server, in the Filamentry folder.';
 
-/** `backupName` is the folder of the chosen backup; null while none is chosen. */
-export function guideSteps(kind: GuideKind, backupName: string | null): GuideStep[] {
+/** `chosen` is the backup to go back to; null while none is chosen. */
+export function guideSteps(
+  kind: GuideKind,
+  chosen: Pick<BackupChoice, 'name' | 'whose'> | null,
+): GuideStep[] {
   switch (kind) {
     case 'backup':
       return [
@@ -40,16 +45,19 @@ export function guideSteps(kind: GuideKind, backupName: string | null): GuideSte
       return [
         { text: OPEN_TERMINAL },
         { text: 'To keep today’s changes, back up first:', command: './scripts/backup' },
-        backupName
+        chosen
           ? {
               text:
                 'Run this. It checks the backup, and only replaces your data when everything ' +
                 'in it works:',
-              command: `./scripts/restore ${backupName}`,
+              command: `./scripts/restore ${chosen.name}`,
             }
           : { text: 'Choose a backup above to see the command.' },
         {
-          text: 'Sign in with the password you had then. Previews are made again by themselves.',
+          text:
+            chosen?.whose === 'other_data'
+              ? 'Sign in with the password of that data. Previews are made again by themselves.'
+              : 'Sign in with the password you had then. Previews are made again by themselves.',
         },
       ];
 
