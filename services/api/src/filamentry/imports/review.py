@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -10,10 +10,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, Actor
 from filamentry.core.errors import DomainError
+from filamentry.core.plan_port import plan
+from filamentry.core.plan_schemas import FiguresEffectOut
 from filamentry.imports import applying, settling
 from filamentry.imports.applied import Applied, Subject
 from filamentry.imports.contracts_adding import WaitingFor
-from filamentry.imports.schemas_adding import ImportDraft, ReviewOut
+from filamentry.imports.schemas_adding import ImportDraft, PlateOutcomeOut, ReviewOut
 from filamentry.imports.settling import ModelBefore
 
 
@@ -64,14 +66,29 @@ def outcome(
         waiting_for=waiting_for,
         outcome_key="",
         ticks_cleared=settled.ticks_cleared,
+        plan=_of_plan(session, settled.plates),
     )
 
     return Filed(applied, with_key(review), settled.tick_basis)
 
 
+def _of_plan(session: Session, plates: Sequence[PlateOutcomeOut]) -> list[FiguresEffectOut]:
+    """Read before the filing is taken back, so by the figures that the plates would have."""
+    changed = [one.plate_id for one in plates if one.is_in_file and one.plate_id is not None]
+    effects = plan().effects_of_figures(session, changed)
+
+    return [
+        FiguresEffectOut.model_validate(effects[plate_id])
+        for plate_id in changed
+        if plate_id in effects
+    ]
+
+
 def with_key(review: ReviewOut) -> ReviewOut:
     """A fingerprint of everything the page shows. IDs of what is new aren't in it."""
-    shown = json.dumps(review.model_dump(mode="json", exclude={"outcome_key"}), sort_keys=True)
+    shown = json.dumps(
+        review.model_dump(mode="json", exclude={"outcome_key", "plan"}), sort_keys=True
+    )
 
     return review.model_copy(
         update={"outcome_key": hashlib.sha256(shown.encode()).hexdigest()[:32]}
