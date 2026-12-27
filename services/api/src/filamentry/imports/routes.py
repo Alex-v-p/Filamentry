@@ -22,6 +22,8 @@ from filamentry.imports import (
     filament_names,
     intake,
     manual,
+    routes_incoming,
+    routes_model_drafts,
     service,
     views,
     watched_routes,
@@ -35,6 +37,7 @@ from filamentry.imports.contracts import (
     NewPlate,
     PlateContent,
 )
+from filamentry.imports.folders import routes as folder_routes
 from filamentry.imports.linking import PartChoice, link_project
 from filamentry.imports.models import ImportRecord, SlicerProject
 from filamentry.imports.schemas import (
@@ -465,5 +468,8 @@ def accept_estimate(session: SessionDep, key: IdempotencyKey, estimate_id: UUID)
     return views.one_plate(session, plate.id)
 
 
+router.include_router(routes_incoming.router)
+router.include_router(routes_model_drafts.router)
+router.include_router(folder_routes.router)
 router.include_router(figure_routes.router)
 router.include_router(watched_routes.router)

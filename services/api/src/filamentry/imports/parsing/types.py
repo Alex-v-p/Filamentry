@@ -41,7 +41,8 @@ class ParseLimits(BaseModel):
     max_unique_triangles: int = 10_000_000
     max_placed_triangles: int = 30_000_000
     max_component_depth: int = 10
-    max_preview_triangles: int = 200_000
+    # What a phone can show (D2, "The 3D view"); a model above it gets a light preview.
+    max_preview_triangles: int = 300_000
     max_thumbnail_pixels: int = 16_000_000
     max_xml_depth: int = 64
     max_compression_ratio: int = 200

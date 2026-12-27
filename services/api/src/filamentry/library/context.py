@@ -17,13 +17,14 @@ from filamentry.library.contracts import (
 from filamentry.library.files import file_facts
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.memberships import collection_names
-from filamentry.library.models import FileFacts, ModelFile, SourceLink, Tag
+from filamentry.library.models import FileFacts, ModelFile, Revision, SourceLink, Tag
 from filamentry.library.prints import imported_print, print_fact, unknown_contents_print
 from filamentry.library.records import get_model
+from filamentry.library.sizes import unit_of
 from filamentry.library.standings import load_standings, load_unknown_contents, revision_ref
 
 
-def _geometry(facts: FileFacts) -> GeometryFacts | None:
+def _geometry(facts: FileFacts, revision: Revision) -> GeometryFacts | None:
     """None for a file that was never measured."""
     if (
         facts.size_x is None
@@ -33,12 +34,14 @@ def _geometry(facts: FileFacts) -> GeometryFacts | None:
     ):
         return None
 
+    unit, provenance = unit_of(facts, revision)
+
     return GeometryFacts(
         size_x=facts.size_x,
         size_y=facts.size_y,
         size_z=facts.size_z,
-        unit=facts.unit,
-        unit_provenance=Provenance(facts.unit_provenance) if facts.unit_provenance else None,
+        unit=unit,
+        unit_provenance=Provenance(provenance) if provenance else None,
         triangle_count=facts.triangle_count,
         component_count=facts.component_count,
         is_closed=facts.is_closed,
@@ -67,7 +70,7 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
                 geometry
                 for ref in own
                 if ref.stored_file_id in facts
-                and (geometry := _geometry(facts[ref.stored_file_id])) is not None
+                and (geometry := _geometry(facts[ref.stored_file_id], item.revision)) is not None
             ]
             revisions.append(
                 RevisionContext(

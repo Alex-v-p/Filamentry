@@ -6,7 +6,7 @@ Files are told apart by their bytes, so a test declares what the reader "finds" 
 import io
 import itertools
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -109,7 +109,7 @@ def project(*plates: ParsedPlate, shape: str = "shape-1", **details: Any) -> Par
     return ParsedFile(kind=ImportKind.PROJECT, geometry=geometry, plates=plates, **details)
 
 
-def described(*plates: dict[str, tuple[str, str | None]], shape: str = "shape-1") -> ParsedFile:
+def described(*plates: Mapping[str, tuple[str, str | None]], shape: str = "shape-1") -> ParsedFile:
     """A project whose plates hold objects, given per plate as key -> (name, shape).
 
     A key may end in ``*N`` for N copies on that plate.

@@ -1,5 +1,6 @@
 """Storing what a read file holds under a model: project, objects, plates and slices."""
 
+from collections.abc import Mapping
 from enum import StrEnum
 from uuid import UUID
 
@@ -34,7 +35,7 @@ from filamentry.imports.objects import (
     object_rows,
     store_objects,
 )
-from filamentry.imports.open_questions import lock_questions, settle_others
+from filamentry.imports.open_questions import lock_model_to_file, settle_others
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.references import attach_reference
 from filamentry.imports.tags import suggest_tags
@@ -82,14 +83,16 @@ def attach(
     *,
     project: SlicerProject | None = None,
     plate: Plate | None = None,
+    plate_map: Mapping[str, Plate] | None = None,
     rules: LinkRules | None = None,
     actor: Actor = APP,
 ) -> SlicerProject:
     """Stores what the file holds under this model, in ``project`` when it re-slices one.
 
     ``plate`` is the plate a plain G-code file was matched to, whatever number it claims.
+    ``plate_map``: the same for every plate of the file, by the number that the file gives it.
     """
-    lock_questions(session, model_id, record)
+    lock_model_to_file(session, model_id, record)
     rules = rules or LinkRules(target_revision_id=record.target_revision_id)
     seen = file_objects(parsed, record.file_name)
     project_id = project.id if project else None
@@ -131,7 +134,9 @@ def attach(
         model_file_id,
         is_same_project_again=project_id is not None,
     )
-    store_plates(session, project, file, rows, rules, actor, plate, derived_plate_ids)
+    store_plates(
+        session, project, file, rows, rules, actor, plate, derived_plate_ids, plate_map or {}
+    )
 
     if not links.complete:
         proposed = suggest_answered_part(groups, links)
@@ -162,7 +167,10 @@ def attach(
     }
     settle_others(session, project, decided, record)
     _note_parts_not_in_file(session, record, parsed, model_id, groups)
-    suggest_tags(session, model_id, parsed.geometry)
+
+    # The review shows these tags, and only the ones that the owner took are saved.
+    if not record.waits_for_owner:
+        suggest_tags(session, model_id, parsed.geometry)
 
     return project
 

@@ -139,6 +139,7 @@ def _figures_in(
         file=str(file.model_file_id),
         drop=str(file.batch_id) if file.batch_id else None,
         given_to=frozenset(str(one) for one in file.given_to),
+        for_filaments=as_filaments(file.for_filaments),
     )
 
 
@@ -163,6 +164,11 @@ def _row_of_file(
         grams_include_waste=parsed_plate.grams_include_waste,
         conflicts=[_conflict_to_json(one) for one in parsed_plate.conflicts],
         colour_change_waste=parsed_plate.colour_change_waste,
+        for_filaments=(
+            None
+            if file.for_filaments is None
+            else [list(one.key) for one in as_filaments(file.for_filaments) or ()]
+        ),
     )
     session.add(row)
     session.flush()

@@ -16,6 +16,7 @@ from filamentry.core.database import SessionDep
 from filamentry.core.disk import SpaceFor, has_space
 from filamentry.core.errors import database_disk_is_full, is_database_disk_full
 from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.imports import service as imports
 from filamentry.storage import backup_facts, clearing, health, state, usage
 from filamentry.storage.backups import time_of
 from filamentry.storage.contracts import StoredKind
@@ -92,12 +93,14 @@ def get_disk_state(session: SessionDep) -> DiskStateOut:
 
 @router.post("/previews/clear")
 def clear_previews(session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> ClearedOut:
+    kept = imports.folders_of_open_imports(session)
+
     return _clear(
         session,
         actor,
         key,
         scope="storage.clear_previews",
-        delete_files=clearing.delete_preview_files,
+        delete_files=lambda: clearing.delete_preview_files(kept),
         note=clearing.note_cleared_previews,
     )
 

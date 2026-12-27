@@ -5,10 +5,12 @@ about a plate, a spool or a print belongs to the module that owns it.
 """
 
 from filamentry.catalogue.browsing import choices, contents, list_models
+from filamentry.catalogue.previews import preview, thumbnail
 from filamentry.catalogue.removal import (
     archive,
     delete_model,
     deletion_of,
+    take_back_file,
     undo,
     undo_several,
 )
@@ -28,7 +30,10 @@ __all__ = [
     "grams",
     "list_models",
     "loaded_spools",
+    "preview",
     "suggest",
+    "take_back_file",
+    "thumbnail",
     "undo",
     "undo_several",
 ]

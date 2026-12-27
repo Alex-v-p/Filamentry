@@ -36,6 +36,7 @@ from filamentry.imports.open_questions import (
     files_stored_after,
     keys_decided_later,
     later_revisions,
+    lock_model_to_file,
     lock_questions,
     objects_of,
     settle_others,
@@ -73,7 +74,14 @@ def _load_to_answer(
 
     asked_model_id = (record.question or {}).get("model_id")
     model_id = chosen_model_id or record.model_id
-    lock_questions(session, model_id or (UUID(asked_model_id) if asked_model_id else None), record)
+    model_id = model_id or (UUID(asked_model_id) if asked_model_id else None)
+
+    if model_id is None:
+        lock_questions(session, None, record)
+    else:
+        lock_model_to_file(session, model_id, record)
+        # What was looked up to find the model can be gone by now.
+        session.expire_all()
 
     return record
 
@@ -308,8 +316,25 @@ def confirm_parts(
         return record
 
     project = session.get_one(SlicerProject, record.project_id)
-    asked = _asked_about(session, record, question)
     before = history_changes.state_of(session, project.model_id)
+    apply_parts(session, actor, record, project, choices, one_part=one_part)
+    _close(session, actor, record)
+    history_changes.record_parts_answer(session, actor, project, before)
+
+    return record
+
+
+def apply_parts(
+    session: Session,
+    actor: Actor,
+    record: ImportRecord,
+    project: SlicerProject,
+    choices: Sequence[PartChoice],
+    *,
+    one_part: bool,
+) -> None:
+    """Answers the open parts question of the record, without an entry in the history."""
+    asked = _asked_about(session, record, record.question or {})
 
     if one_part:
         revision_id = parts.single_part_revision(session, actor, project.model_id)
@@ -329,10 +354,6 @@ def confirm_parts(
     figure_events.follow_links(session, project.model_id)
     record.question = None
     record.reason = None
-    _close(session, actor, record)
-    history_changes.record_parts_answer(session, actor, project, before)
-
-    return record
 
 
 def _asked_about(session: Session, record: ImportRecord, question: dict[str, Any]) -> AskedAbout:

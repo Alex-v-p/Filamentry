@@ -182,6 +182,8 @@ class FileRole(StrEnum):
 class DerivativeKind(StrEnum):
     THUMBNAIL = "thumbnail"  # small image for browsing
     PREVIEW_MESH = "preview_mesh"  # light mesh for the viewer
+    # Every triangle, made when it is asked for. After a failure its path names no file.
+    PREVIEW_FULL = "preview_full"
     COMPONENT_LIST = "component_list"
     # A read that ended without a picture. Its path names no file.
     NO_THUMBNAIL = "no_thumbnail"
@@ -311,6 +313,8 @@ class RevisionRef:
     revision_id: UUID
     revision_label: str
     fit: FitResult
+    # The owner deleted it, or removed its part. It can come back, and older things still name it.
+    is_deleted: bool = False
 
     @property
     def is_proven(self) -> bool:

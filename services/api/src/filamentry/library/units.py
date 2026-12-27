@@ -1,10 +1,11 @@
 """ "Which unit is this file in?", and sizes that the owner typed (D2, "Size and units").
 
-Nothing here changes a file, an estimate or a plan. ``imports`` has to hear that a unit changed;
-the caller tells it.
+Nothing here changes a file, an estimate or a plan. ``imports`` hears that a unit changed through
+``core/listeners.py``.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.listeners import announce
 from filamentry.library import history_page_text, history_text
 from filamentry.library.contracts import MeasuredSize, SizeMm, SizeOrigin, SizeUnit, UnitSave
 from filamentry.library.files import file_facts
@@ -22,6 +24,7 @@ from filamentry.library.records import (
     active_parts,
     check_is_there,
     get_model,
+    get_revision,
     lock_revision,
     log,
     model_item,
@@ -105,6 +108,8 @@ def set_unit(session: Session, actor: Actor, revision_id: UUID, save: UnitSave) 
     if "size" in changes:
         changed_values.append(revision_value(revision.id, "size"))
 
+    announce_units(session, actor, [one.id for one in changed])
+
     return log(
         session,
         actor,
@@ -121,6 +126,34 @@ def set_unit(session: Session, actor: Actor, revision_id: UUID, save: UnitSave) 
         changes=changes,
         changed_values=changed_values,
     )
+
+
+@dataclass(frozen=True)
+class UnitsChanged:
+    """Announced when the owner said, or took back, what the numbers of these revisions mean."""
+
+    revision_ids: tuple[UUID, ...]
+    actor: Actor
+
+
+def announce_units(session: Session, actor: Actor, revision_ids: Collection[UUID]) -> None:
+    if revision_ids:
+        session.flush()
+        announce(session, UnitsChanged(tuple(sorted(revision_ids)), actor))
+
+
+def note_unit(session: Session, actor: Actor, revision_id: UUID, unit: SizeUnit) -> None:
+    """The unit that the owner named while he added the file of this revision.
+
+    What he said about a revision that was there already stays: only its page changes that. Without
+    an entry of its own: it is a part of adding the file. The caller locked the model.
+    """
+    revision = get_revision(session, revision_id)
+
+    if revision.unit_choice is None:
+        revision.unit_choice = unit
+        revision.unit_set_at = utc_now()
+        announce_units(session, actor, [revision_id])
 
 
 def _save_own(

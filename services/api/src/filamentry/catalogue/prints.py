@@ -28,10 +28,14 @@ def models_of_prints(session: Session, prints: Sequence[UnsettledPrint]) -> dict
     }
 
 
+def running_prints(session: Session) -> list[UnsettledPrint]:
+    """Also those of which the status is not known for a moment."""
+    return [one for one in printer.unsettled_prints(session) if one.end is not PrintEnd.ENDED]
+
+
 def printing_now(session: Session, model_ids: Collection[UUID]) -> set[UUID]:
-    """The models of which a print runs, also when its status is not known for a moment."""
-    running = [one for one in printer.unsettled_prints(session) if one.end is not PrintEnd.ENDED]
-    models = models_of_prints(session, running)
+    """The models of which a print runs."""
+    models = models_of_prints(session, running_prints(session))
 
     return set().union(*models.values()) & set(model_ids)
 

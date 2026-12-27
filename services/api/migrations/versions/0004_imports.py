@@ -19,6 +19,140 @@ depends_on = None
 
 def upgrade() -> None:
     op.create_table(
+        "imports_folders",
+        sa.Column("path", sa.Text(), nullable=False),
+        sa.Column("name", sa.String(), nullable=False),
+        sa.Column("interval", sa.String(), nullable=False),
+        sa.Column("collection", sa.String(), nullable=True),
+        sa.Column("is_paused", sa.Boolean(), nullable=False),
+        sa.Column("skips", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("is_demo", sa.Boolean(), nullable=False),
+        sa.Column("state", sa.String(), nullable=False),
+        sa.Column("state_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("root_identity", sa.String(), nullable=True),
+        sa.Column("other_identity", sa.String(), nullable=True),
+        sa.Column("disk_question_id", sa.Uuid(), nullable=True),
+        sa.Column("is_empty_confirmed", sa.Boolean(), nullable=False),
+        sa.Column("loss_recorded", sa.Boolean(), nullable=False),
+        sa.Column("lost_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("lost_reason", sa.String(), nullable=True),
+        sa.Column("reason_since", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("alerted_reason", sa.String(), nullable=True),
+        sa.Column("skipped_links", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("other_files", sa.Integer(), nullable=False),
+        sa.Column("next_check_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_check_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_good_check_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("check_started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("files_checked", sa.Integer(), nullable=True),
+        sa.Column("files_to_check", sa.Integer(), nullable=True),
+        sa.Column("is_check_ending", sa.Boolean(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_folders")),
+        sa.UniqueConstraint("path", name=op.f("uq_imports_folders_path")),
+    )
+    op.create_index(
+        op.f("ix_imports_folders_next_check_at"), "imports_folders", ["next_check_at"], unique=False
+    )
+    op.create_table(
+        "imports_first_looks",
+        sa.Column("folder_id", sa.Uuid(), nullable=False),
+        sa.Column("state", sa.String(), nullable=False),
+        sa.Column("files_read", sa.Integer(), nullable=False),
+        sa.Column("files_total", sa.Integer(), nullable=True),
+        sa.Column("groups", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("choices", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["folder_id"], ["imports_folders.id"], name=op.f("fk_imports_first_looks_folder_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_first_looks")),
+        sa.UniqueConstraint("folder_id", name=op.f("uq_imports_first_looks_folder_id")),
+    )
+    op.create_table(
+        "imports_left_out",
+        sa.Column("folder_id", sa.Uuid(), nullable=False),
+        sa.Column("sha256", sa.String(), nullable=True),
+        sa.Column("path", sa.Text(), nullable=False),
+        sa.Column("size_bytes", sa.BigInteger(), nullable=False),
+        sa.Column("mtime_ns", sa.BigInteger(), nullable=False),
+        sa.Column("reason", sa.String(), nullable=False),
+        sa.Column("is_gone", sa.Boolean(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["folder_id"], ["imports_folders.id"], name=op.f("fk_imports_left_out_folder_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_left_out")),
+    )
+    op.create_index(
+        op.f("ix_imports_left_out_folder_id"), "imports_left_out", ["folder_id"], unique=False
+    )
+    op.create_index(
+        "uq_imports_left_out_content",
+        "imports_left_out",
+        ["folder_id", "sha256"],
+        unique=True,
+        postgresql_where=sa.text("sha256 IS NOT NULL"),
+    )
+    op.create_index(
+        "uq_imports_left_out_place",
+        "imports_left_out",
+        ["folder_id", "path"],
+        unique=True,
+        postgresql_where=sa.text("sha256 IS NULL"),
+    )
+    op.create_table(
+        "imports_turned_down",
+        sa.Column("drop_id", sa.Uuid(), nullable=True),
+        sa.Column("file_name", sa.String(), nullable=False),
+        sa.Column("code", sa.String(), nullable=False),
+        sa.Column("limit", sa.BigInteger(), nullable=True),
+        sa.Column("measured", sa.BigInteger(), nullable=True),
+        sa.Column("device", sa.String(), nullable=True),
+        sa.Column("folder_id", sa.Uuid(), nullable=True),
+        sa.Column("is_demo", sa.Boolean(), nullable=False),
+        sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_turned_down")),
+    )
+    op.create_index(
+        op.f("ix_imports_turned_down_folder_id"), "imports_turned_down", ["folder_id"], unique=False
+    )
+    op.create_table(
+        "imports_checker",
+        sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
+        sa.Column("seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint("id = 1", name=op.f("ck_imports_checker_one_row")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_checker")),
+    )
+    op.create_table(
+        "imports_model_drafts",
+        sa.Column("model_id", sa.Uuid(), nullable=False),
+        sa.Column("purpose", sa.String(), nullable=False),
+        sa.Column("revision_id", sa.Uuid(), nullable=True),
+        sa.Column("plate_id", sa.Uuid(), nullable=True),
+        sa.Column("for_filaments", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("draft", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("saved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_model_drafts")),
+    )
+    op.create_index(
+        op.f("ix_imports_model_drafts_model_id"), "imports_model_drafts", ["model_id"], unique=False
+    )
+    op.create_table(
         "imports_projects",
         sa.Column("model_id", sa.Uuid(), nullable=False),
         sa.Column("revision_id", sa.Uuid(), nullable=True),
@@ -45,6 +179,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "imports_watched_files",
+        sa.Column("folder_id", sa.Uuid(), nullable=True),
         sa.Column("path", sa.Text(), nullable=False),
         sa.Column("size_bytes", sa.BigInteger(), nullable=False),
         sa.Column("mtime_ns", sa.BigInteger(), nullable=False),
@@ -68,14 +203,18 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["folder_id"], ["imports_folders.id"], name=op.f("fk_imports_watched_files_folder_id")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_files")),
     )
     op.create_index(
         "uq_imports_watched_files_path",
         "imports_watched_files",
-        ["path"],
+        ["folder_id", "path"],
         unique=True,
         postgresql_where=sa.text("NOT is_displaced"),
+        postgresql_nulls_not_distinct=True,
     )
     op.create_index(
         op.f("ix_imports_watched_files_sha256"), "imports_watched_files", ["sha256"], unique=False
@@ -101,6 +240,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "imports_watched_subfolders",
+        sa.Column("folder_id", sa.Uuid(), nullable=True),
         sa.Column("path", sa.String(), nullable=False),
         sa.Column("disk", sa.String(), nullable=True),
         sa.Column("other_disk", sa.String(), nullable=True),
@@ -113,8 +253,18 @@ def upgrade() -> None:
         sa.Column("is_empty_confirmed", sa.Boolean(), nullable=False),
         sa.Column("is_gone_confirmed", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["folder_id"],
+            ["imports_folders.id"],
+            name=op.f("fk_imports_watched_subfolders_folder_id"),
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_watched_subfolders")),
-        sa.UniqueConstraint("path", name=op.f("uq_imports_watched_subfolders_path")),
+        sa.UniqueConstraint(
+            "folder_id",
+            "path",
+            name=op.f("uq_imports_watched_subfolders_folder_id_path"),
+            postgresql_nulls_not_distinct=True,
+        ),
     )
     op.create_table(
         "imports_plates",
@@ -177,6 +327,27 @@ def upgrade() -> None:
         sa.Column("displaced_file_id", sa.Uuid(), nullable=True),
         sa.Column("parts_not_in_file", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("waits_for_owner", sa.Boolean(), nullable=False),
+        sa.Column("drop_id", sa.Uuid(), nullable=True),
+        sa.Column("goes_with_id", sa.Uuid(), nullable=True),
+        sa.Column("kept_apart", sa.Boolean(), nullable=False),
+        sa.Column("draft", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("model_draft_id", sa.Uuid(), nullable=True),
+        sa.Column("device", sa.String(), nullable=True),
+        sa.Column("folder_id", sa.Uuid(), nullable=True),
+        sa.Column("is_demo", sa.Boolean(), nullable=False),
+        sa.Column("problem_limit", sa.BigInteger(), nullable=True),
+        sa.Column("problem_measured", sa.BigInteger(), nullable=True),
+        sa.Column("shape_matches", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("replaced_file", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("added_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("added_state", sa.String(), nullable=True),
+        sa.Column(
+            "added_before",
+            postgresql.JSONB(none_as_null=True, astext_type=sa.Text()),
+            nullable=True,
+        ),
+        sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -188,6 +359,17 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["project_id"], ["imports_projects.id"], name=op.f("fk_imports_records_project_id")
+        ),
+        sa.ForeignKeyConstraint(
+            ["goes_with_id"], ["imports_records.id"], name=op.f("fk_imports_records_goes_with_id")
+        ),
+        sa.ForeignKeyConstraint(
+            ["model_draft_id"],
+            ["imports_model_drafts.id"],
+            name=op.f("fk_imports_records_model_draft_id"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["folder_id"], ["imports_folders.id"], name=op.f("fk_imports_records_folder_id")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_imports_records")),
     )
@@ -202,6 +384,21 @@ def upgrade() -> None:
         op.f("ix_imports_records_stored_file_id"),
         "imports_records",
         ["stored_file_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_imports_records_drop_id"), "imports_records", ["drop_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_imports_records_folder_id"), "imports_records", ["folder_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_imports_records_goes_with_id"), "imports_records", ["goes_with_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_imports_records_model_draft_id"),
+        "imports_records",
+        ["model_draft_id"],
         unique=False,
     )
     op.create_table(
@@ -355,10 +552,23 @@ def upgrade() -> None:
         "imports_shapes",
         sa.Column("fingerprint", sa.String(), nullable=False),
         sa.Column("same_as", sa.String(), nullable=True),
+        sa.Column("triangle_count", sa.Integer(), nullable=True),
+        sa.Column("shortest_mm", sa.Numeric(precision=14, scale=4), nullable=True),
+        sa.Column("middle_mm", sa.Numeric(precision=14, scale=4), nullable=True),
+        sa.Column("longest_mm", sa.Numeric(precision=14, scale=4), nullable=True),
+        sa.Column("stored_file_id", sa.Uuid(), nullable=True),
+        sa.Column("file_name", sa.String(), nullable=True),
+        sa.Column("object_key", sa.String(), nullable=True),
         sa.ForeignKeyConstraint(
             ["same_as"], ["imports_shapes.fingerprint"], name=op.f("fk_imports_shapes_same_as")
         ),
         sa.PrimaryKeyConstraint("fingerprint", name=op.f("pk_imports_shapes")),
+    )
+    op.create_index(
+        op.f("ix_imports_shapes_longest_mm"), "imports_shapes", ["longest_mm"], unique=False
+    )
+    op.create_index(
+        op.f("ix_imports_shapes_triangle_count"), "imports_shapes", ["triangle_count"], unique=False
     )
     op.create_table(
         "imports_revision_shapes",
@@ -401,6 +611,8 @@ def downgrade() -> None:
         op.f("ix_imports_revision_shapes_revision_id"), table_name="imports_revision_shapes"
     )
     op.drop_table("imports_revision_shapes")
+    op.drop_index(op.f("ix_imports_shapes_triangle_count"), table_name="imports_shapes")
+    op.drop_index(op.f("ix_imports_shapes_longest_mm"), table_name="imports_shapes")
     op.drop_table("imports_shapes")
     op.drop_index(
         op.f("ix_imports_plate_states_has_open_question"), table_name="imports_plate_states"
@@ -432,6 +644,10 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_imports_records_status"), table_name="imports_records")
     op.drop_index(op.f("ix_imports_records_model_id"), table_name="imports_records")
     op.drop_index(op.f("ix_imports_records_batch_id"), table_name="imports_records")
+    op.drop_index(op.f("ix_imports_records_model_draft_id"), table_name="imports_records")
+    op.drop_index(op.f("ix_imports_records_goes_with_id"), table_name="imports_records")
+    op.drop_index(op.f("ix_imports_records_folder_id"), table_name="imports_records")
+    op.drop_index(op.f("ix_imports_records_drop_id"), table_name="imports_records")
     op.drop_table("imports_records")
     op.drop_index(op.f("ix_imports_plates_model_id"), table_name="imports_plates")
     op.drop_table("imports_plates")
@@ -443,3 +659,23 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_imports_projects_model_id"), table_name="imports_projects")
     op.drop_index(op.f("ix_imports_projects_fingerprint"), table_name="imports_projects")
     op.drop_table("imports_projects")
+    op.drop_index(op.f("ix_imports_model_drafts_model_id"), table_name="imports_model_drafts")
+    op.drop_table("imports_model_drafts")
+    op.drop_table("imports_checker")
+    op.drop_index(op.f("ix_imports_turned_down_folder_id"), table_name="imports_turned_down")
+    op.drop_table("imports_turned_down")
+    op.drop_index(
+        "uq_imports_left_out_place",
+        table_name="imports_left_out",
+        postgresql_where=sa.text("sha256 IS NULL"),
+    )
+    op.drop_index(
+        "uq_imports_left_out_content",
+        table_name="imports_left_out",
+        postgresql_where=sa.text("sha256 IS NOT NULL"),
+    )
+    op.drop_index(op.f("ix_imports_left_out_folder_id"), table_name="imports_left_out")
+    op.drop_table("imports_left_out")
+    op.drop_table("imports_first_looks")
+    op.drop_index(op.f("ix_imports_folders_next_check_at"), table_name="imports_folders")
+    op.drop_table("imports_folders")

@@ -22,14 +22,25 @@ from filamentry.core.jobs import (
     is_lost_run,
 )
 from filamentry.core.settings import get_settings
-from filamentry.imports import attaching, filing, history, history_changes, history_text, references
+from filamentry.imports import (
+    attaching,
+    filing,
+    history,
+    history_changes,
+    history_text,
+    locks,
+    pairing,
+    references,
+    shape_matches,
+)
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.history_format import found_in
 from filamentry.imports.models import ImportRecord
+from filamentry.imports.open_questions import lock_model_to_file
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
 from filamentry.library import service as library
-from filamentry.library.contracts import DerivativeKind
+from filamentry.library.contracts import DerivativeKind, FileRole
 
 logger = logging.getLogger(__name__)
 
@@ -133,13 +144,13 @@ def parse_job(context: JobContext, payload: dict[str, Any]) -> None:
         if refusal.code in RETRIED_REFUSALS and context.attempt < MAX_ATTEMPTS:
             raise
 
-        _fail(context.session_factory, record_id, refusal.code, refusal.message)
+        _fail(context, record_id, refusal.code, refusal.message)
     except Exception as error:
         if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
             raise
 
         logger.exception("Import %s could not be read", record_id)
-        _fail(context.session_factory, record_id, "unreadable", UNREADABLE)
+        _fail(context, record_id, "unreadable", UNREADABLE)
 
 
 def _parse_and_file(context: JobContext, record_id: UUID) -> None:
@@ -155,22 +166,104 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         file_name = record.file_name
         stored_file_id = record.stored_file_id
 
+        is_photo = record.role == FileRole.IMAGE
+
+    if is_photo:
+        _draw_photo(context, record_id, stored_file_id, path)
+        return
+
     parsed = _read(context, stored_file_id, path, file_name)
 
     with unit_of_work(context.session_factory) as session:
+        shape_matches.note_shapes(session, parsed, stored_file_id, file_name)
+        to_compare = shape_matches.candidates(session, parsed, stored_file_id)
+
+    # Outside a transaction, because it takes a while.
+    matches = shape_matches.compare(path, to_compare, while_waiting=context.report_progress)
+
+    with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
-        if record is None or record.status != ImportStatus.PARSING:
+        # Discarded, or given another file, while it was read: the result is thrown away.
+        if (
+            record is None
+            or record.status != ImportStatus.PARSING
+            or record.stored_file_id != stored_file_id
+        ):
             return
 
         record.found = parsed.model_dump(mode="json")
+        record.shape_matches = shape_matches.to_json(matches)
+        shape_matches.link_same(session, matches)
         _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
-        before = history_changes.state_of(session, _known_model_id(session, record))
+
+        if record.waits_for_owner:
+            _wait_for_owner(session, record, ImportStatus.READY)
+            _record_read(session, record, found_in(parsed))
+            return
+
+        model_id = _known_model_id(session, record)
+
+        if model_id is not None:
+            lock_model_to_file(session, model_id, record)
+
+        before = history_changes.state_of(session, model_id)
         filing.file_parsed(session, record, parsed)
         record.finished_at = utc_now()
         actor = attaching.handed_in_by(record)
         attaching.finish_record(session, record, actor)
         _record_filed(session, record, found_in(parsed), before)
+
+
+def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path: Path) -> None:
+    """The small copy of a photo. A photo that can't be used is still kept."""
+    output_dir = get_settings().derived_dir / _folder(stored_file_id)
+
+    try:
+        is_drawn = reader.draw_photo(path, output_dir, while_waiting=context.report_progress)
+    except ParseRefused:
+        is_drawn = False
+
+    with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
+        record = session.get(ImportRecord, record_id, with_for_update=True)
+
+        if (
+            record is None
+            or record.status != ImportStatus.PARSING
+            or record.stored_file_id != stored_file_id
+        ):
+            return
+
+        folder = _folder(stored_file_id)
+
+        if is_drawn:
+            library.record_derivative(
+                session,
+                stored_file_id,
+                DerivativeKind.THUMBNAIL,
+                f"{folder}/{reader.THUMBNAIL_NAME}",
+                "image/webp",
+            )
+        else:
+            _record_no_thumbnail(session, stored_file_id, folder, failed=True)
+
+        _wait_for_owner(session, record, ImportStatus.READY)
+
+
+def _wait_for_owner(session: Session, record: ImportRecord, status: ImportStatus) -> None:
+    """The file was read, or can't be. Nothing of it joins the library before the owner says so."""
+    record.status = status
+    record.finished_at = utc_now()
+    after_reading(session, record)
+
+
+def after_reading(session: Session, record: ImportRecord) -> None:
+    session.flush()
+
+    if record.model_draft_id is None:
+        pairing.pair(session, record)
 
 
 def _record_filed(
@@ -283,11 +376,16 @@ def _record_no_thumbnail(
     )
 
 
-def _fail(factory: sessionmaker[Session], record_id: UUID, code: str, message: str) -> None:
-    with unit_of_work(factory) as session:
+def _fail(context: JobContext, record_id: UUID, code: str, message: str) -> None:
+    with unit_of_work(context.session_factory) as session:
+        locks.lock_drop(session, record_id)
         record = session.get(ImportRecord, record_id, with_for_update=True)
 
         if record is None or record.status not in (ImportStatus.QUEUED, ImportStatus.PARSING):
+            return
+
+        # It got another file meanwhile, which a job of its own reads.
+        if record.job_id != context.job_id:
             return
 
         fail_record(session, record, code, message)
@@ -299,6 +397,14 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     record.reason_code = code
     record.reason = message
     record.finished_at = utc_now()
+
+    if record.waits_for_owner:
+        record.problem_limit = _limit_of(code)
+        library.record_parse_problem(session, record.stored_file_id, message)
+        _wait_for_owner(session, record, ImportStatus.FAILED)
+        _record_read(session, record, _reason_in_words(message), outcome=ActivityOutcome.FAILED)
+        return
+
     actor = attaching.handed_in_by(record)
 
     if record.target_kind == ImportTargetKind.REVISION and record.target_revision_id:
@@ -314,9 +420,25 @@ def fail_record(session: Session, record: ImportRecord, code: str, message: str)
     if record.model_id is not None:
         attaching.attach_waiting(session, record.batch_id, record.model_id, actor)
 
-    # The sentence already says that it couldn't be read.
-    reason = message.removeprefix("Couldn't read this file. ")
-    _record_read(session, record, reason, outcome=ActivityOutcome.FAILED)
+    _record_read(session, record, _reason_in_words(message), outcome=ActivityOutcome.FAILED)
+
+
+def _reason_in_words(message: str) -> str:
+    """The sentence already says that it couldn't be read."""
+    return message.removeprefix("Couldn't read this file. ")
+
+
+def _limit_of(code: str) -> int | None:
+    """The limit of this installation that stopped the reading. What the file needs isn't known:
+    more than this."""
+    limits = ParseLimits()
+
+    return {
+        "too_large_unpacked": limits.max_total_bytes,
+        "too_many_parts": limits.max_entries,
+        "took_too_long": limits.timeout_s,
+        "out_of_memory": limits.memory_bytes,
+    }.get(code)
 
 
 def fail_abandoned(factory: sessionmaker[Session]) -> None:

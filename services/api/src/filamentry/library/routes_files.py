@@ -1,18 +1,18 @@
-"""Routes that send files: originals as downloads, previews and thumbnails as pictures."""
+"""Routes that send files as downloads.
+
+The 3D view and the thumbnail are in ``catalogue``, because ``imports`` can still have to make them.
+"""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse, StreamingResponse
 
 from filamentry.core.database import SessionDep
-from filamentry.library.contracts import DerivativeKind
-from filamentry.library.downloads import derived_file, files_as_zip, original_download
+from filamentry.library.downloads import files_as_zip, original_download
 
 router = APIRouter()
-
-IfNoneMatch = Annotated[str | None, Header()]
 
 
 @router.get("/files/{model_file_id}/download", response_class=FileResponse)
@@ -26,17 +26,3 @@ def download_model_files(
 ) -> StreamingResponse:
     """The files of a model as one zip: all of them, or the chosen ones."""
     return files_as_zip(session, model_id, file_id)
-
-
-@router.get("/files/{stored_file_id}/preview", response_class=Response)
-def get_preview(
-    session: SessionDep, stored_file_id: UUID, if_none_match: IfNoneMatch = None
-) -> Response:
-    return derived_file(session, stored_file_id, DerivativeKind.PREVIEW_MESH, if_none_match)
-
-
-@router.get("/files/{stored_file_id}/thumbnail", response_class=Response)
-def get_thumbnail(
-    session: SessionDep, stored_file_id: UUID, if_none_match: IfNoneMatch = None
-) -> Response:
-    return derived_file(session, stored_file_id, DerivativeKind.THUMBNAIL, if_none_match)
