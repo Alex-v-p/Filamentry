@@ -29,11 +29,12 @@ from filamentry.planner.builds.wanted import (
     plates_for_parts,
 )
 from filamentry.planner.contracts import ItemRefusal
-from filamentry.planner.items import MOST_COPIES, PROJECT
+from filamentry.planner.items import MOST_COPIES
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow
 from filamentry.planner.needs import model_needs
 from filamentry.planner.plan_contracts import LinkKind
 from filamentry.planner.plan_models import PlateLinkRow
+from filamentry.planner.projects import PROJECT
 from filamentry.planner.schemas_builds import ModelsAdded, NewProject, OlderPiecesView
 from filamentry.planner.schemas_draft import AcceptedFilament, PartChoice
 from filamentry.printer import service as printer

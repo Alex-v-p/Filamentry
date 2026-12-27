@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
+    OWNER,
     ActivityEntry,
     ActivityEvent,
     Actor,
@@ -21,7 +22,15 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
-from filamentry.planner import history_text, preferences, stored_dates
+from filamentry.planner import (
+    history_text,
+    marks,
+    plan_store,
+    plan_undoing,
+    preferences,
+    stored_dates,
+)
+from filamentry.planner.builds import undoing as builds_undoing
 from filamentry.planner.contracts import (
     DateKind,
     HoursOwner,
@@ -63,6 +72,17 @@ def register(registry: UndoRegistry) -> None:
             undo=lambda session, actor, event_id: _effect(undo(session, actor, event_id)),
         ),
     )
+    registry.add(
+        (*builds_undoing.ACTIONS, *marks.MARKS),
+        UndoHandler(
+            preview=lambda session, event_id: _short_effect(preview_undo(session, event_id)),
+            undo=lambda session, actor, event_id: _short_effect(undo(session, actor, event_id)),
+        ),
+    )
+
+
+def _short_effect(done: PlannerUndo) -> UndoEffect:
+    return UndoEffect(done.event_id, done.changes, {"detail": done.detail} if done.detail else {})
 
 
 def _newer_detail(newer_changes: Mapping[str, Any]) -> str:
@@ -134,6 +154,17 @@ def preview_undo(session: Session, event_id: UUID) -> PlannerUndo:
 
     Writes nothing, and leaves the settings unlocked: a save never waits for it.
     """
+    if plan_undoing.is_about_a_plan(session, event_id):
+        return plan_undoing.preview_undo_accepting(session, event_id)
+
+    action = _first_action(session, event_id)
+
+    if action in builds_undoing.ACTIONS:
+        return builds_undoing.preview_undo(session, OWNER, event_id)
+
+    if not _is_undone_here(action):
+        return _preview_mark(session, event_id)
+
     _, plan = _plan(session, preferences.read_settings(session), event_id, will_apply=False)
 
     return plan.result(None)
@@ -145,7 +176,20 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     Raises ConflictError: ``already_undone``, ``cannot_be_undone`` with the reason, or
     ``not_undone_here`` for an entry of another module.
     """
-    # The same lock order as a save: the settings row first.
+    if plan_undoing.is_about_a_plan(session, event_id):
+        return plan_undoing.undo_accepting(session, actor, event_id)
+
+    action = _first_action(session, event_id)
+
+    if action in builds_undoing.ACTIONS:
+        return builds_undoing.undo(session, actor, event_id)
+
+    if not _is_undone_here(action):
+        return _undo_mark(session, actor, event_id)
+
+    # The planner's own lock before the settings row, as accepting takes them. A save only takes
+    # the settings row.
+    plan_store.lock_planner(session)
     step, plan = _plan(session, preferences.lock_settings(session), event_id, will_apply=True)
     plan.apply(actor)
     words = activity.undo_text(session, event_id, change=plan.detail)
@@ -172,6 +216,41 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     )
 
     return plan.result(recorded)
+
+
+def _first_action(session: Session, event_id: UUID) -> str:
+    """The kind of entry that a chain of undos started with."""
+    entry = activity.get_event(session, event_id)
+
+    while entry.undoes_event_id is not None:
+        entry = activity.get_event(session, entry.undoes_event_id)
+
+    return entry.action
+
+
+def _is_undone_here(action: str) -> bool:
+    return action in (*_ABOUT_SETTINGS, *_ABOUT_DATES, *_ABOUT_PLATES)
+
+
+def _undo_mark(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
+    recorded = marks.undo_mark(session, actor, event_id)
+
+    if recorded is None:
+        raise ConflictError("This can't be undone here.", code="not_undone_here")
+
+    return PlannerUndo(event_id=recorded, changes={}, detail="")
+
+
+def _preview_mark(session: Session, event_id: UUID) -> PlannerUndo:
+    """The undo itself, taken back again."""
+    tried = session.begin_nested()
+
+    try:
+        _undo_mark(session, OWNER, event_id)
+    finally:
+        tried.rollback()
+
+    return PlannerUndo(event_id=None, changes={}, detail="")
 
 
 def _plan(

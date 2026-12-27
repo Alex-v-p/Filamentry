@@ -138,9 +138,12 @@ def _do(session: Session, actor: Actor, event_id: UUID) -> tuple[_Step, _Done]:
         raise _refusal(CHANGED_SINCE)
 
     step = _Step(root, undone, is_undo, plan)
+    kept = plan_rows.kept(session, plan.plan_id)
+    comes_back = {line.planned_run_id for line in holding.read_lines(kept.get("held", ()))}
+    # Also locks the planned prints, so that none of them starts halfway. Only then it is sure that
+    # none has started.
+    hold_all(session, plan, also_runs=comes_back)
     _refuse_when_started(session, plan)
-    # Also locks the prints, so that nothing starts printing halfway.
-    hold_all(session, plan)
 
     before_g = holding.total_g(_held_now(session))
     facts, items = (_take_back if is_undo else _put_back)(session, actor, step)

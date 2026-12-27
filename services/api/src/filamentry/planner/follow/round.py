@@ -4,7 +4,6 @@ Every step has its own transaction and looks again at what is there, so it can r
 twice changes nothing. The accepted plan never changes here.
 """
 
-from collections.abc import Callable
 from pathlib import PurePath
 
 from sqlalchemy import select
@@ -16,6 +15,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.planner import plan_alerts, plan_store, reminders
 from filamentry.planner.accepting.finishing import finish_if_done
+from filamentry.planner.builds.following import follow_prints
 from filamentry.planner.calculating.requests import start_calculation
 from filamentry.planner.follow import print_log
 from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun, read_plan_now
@@ -24,7 +24,6 @@ from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.panels import needs_second_try
 from filamentry.planner.follow.risk import is_noted, next_run
 from filamentry.planner.models import RunRow
-from filamentry.planner.not_built import NotBuiltYetError
 from filamentry.planner.plan_contracts import CauseCode, FitAnswer, SeenNote
 from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
@@ -35,25 +34,20 @@ _CALCULATED = "calculated_for"
 
 
 def follow_plan(factory: sessionmaker[Session]) -> None:
-    """The plan after a failure or a new slice, a plan that is finished, reminders and alerts."""
+    """Projects that are complete, the plan after a failure or a new slice, a plan that is finished,
+    reminders and alerts."""
     for step in (
         _link_the_next_plate,
+        # Before the plan: whether that is finished depends on the projects.
+        follow_prints,
         _finish_plan,
         _calculate_after_failure,
         _calculate_after_new_slice,
         _tell_alerts,
         _follow_reminders,
     ):
-        _run(factory, step)
-
-
-def _run(factory: sessionmaker[Session], step: Callable[[Session], None]) -> None:
-    try:
         with unit_of_work(factory) as session:
             step(session)
-    except NotBuiltYetError:
-        # Another part of the planner isn't there yet. Nothing was saved, so it is done later.
-        return
 
 
 # --- Prints ---------------------------------------------------------------------------------------

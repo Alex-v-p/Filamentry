@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
+    ActivityEntry,
     ActivityEvent,
     Actor,
     LinkedItem,
@@ -48,6 +49,10 @@ from filamentry.planner.schemas_follow import (
 )
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
+
+# The entries of what the owner said here. The start and the link of a print are entries of the
+# print itself.
+MARKS = ("attempt.left_outside_plan", "attempt.end_said", "planned_run.kept_out")
 
 # Between two devices the clocks differ a little.
 _AHEAD = timedelta(minutes=5)
@@ -298,6 +303,8 @@ def leave_outside(session: Session, actor: Actor, attempt_id: UUID) -> UUID | No
 def say_when_it_ends(
     session: Session, actor: Actor, attempt_id: UUID, ends_at: datetime | None
 ) -> UUID | None:
+    # Two devices can say it at the same moment, and only one end can be kept.
+    plan_store.lock_planner(session)
     called, items = print_log.called(session, attempt_id)
     answer = printer.print_answers(session, [attempt_id]).get(attempt_id)
 
@@ -436,51 +443,61 @@ def keep_short_spool(
 # --- Undo -----------------------------------------------------------------------------------------
 
 
+def is_mark(action: str) -> bool:
+    """Whether ``undo_mark`` can undo an entry of this kind, besides those of a print."""
+    return action in MARKS
+
+
 def undo_mark(session: Session, actor: Actor, event_id: UUID) -> UUID | None:
-    """Takes back one of the marks above by its entry, and returns the entry of that. None: it is
-    not an entry of a mark. ``planner.undoing`` calls it for entries it doesn't know."""
-    entry = activity.get_event(session, event_id)
+    """Takes back one of the marks above by its entry, and returns the entry of that. Undoing an
+    undo puts it back. None: it is not an entry of a mark. ``planner.undoing`` calls it for entries
+    it doesn't know."""
+    plan_store.lock_planner(session)
+    root = activity.get_event(session, event_id)
+    is_undo = True
 
-    if entry is None or entry.target_id is None:
-        return None
+    while root.undoes_event_id is not None:
+        root = activity.get_event(session, root.undoes_event_id)
+        is_undo = not is_undo
 
-    target_id = entry.target_id
+    if not is_mark(root.action):
+        return event_id if print_log.undo_act(session, actor, event_id) else None
 
-    if entry.action == "attempt.left_outside_plan":
-        activity.require_undoable(session, event_id)
-        _forget(session, SeenNote.PRINT_OUTSIDE, str(target_id))
-    elif entry.action == "attempt.end_said":
-        activity.require_undoable(session, event_id)
-        stored = entry.changes["ends_at"]["from"]
-        before = None if stored is None else datetime.fromisoformat(stored)
-        keep_moment(session, SaidMoment.ENDS, target_id, before)
-    elif entry.action == "planned_run.kept_out":
-        activity.require_undoable(session, event_id)
-        row = session.get(RunRow, target_id, with_for_update=True, populate_existing=True)
-
-        if row is not None:
-            row.is_left_out = False
-
-        _forget(session, SeenNote.ROOM_IN_PLAN, entry.facts["plate_id"])
-    elif print_log.undo_act(session, actor, event_id):
-        return event_id
-    else:
-        return None
-
+    activity.require_undoable(session, event_id)
+    assert root.target_id is not None  # noqa: S101 - each of them names its print
+    _set_mark(session, root, root.target_id, is_undo=is_undo)
     words = activity.undo_text(session, event_id)
 
     return activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action=f"{entry.action}_undone",
-            target_type=entry.target_type,
-            target_id=target_id,
+            action=f"{root.action}_{'undone' if is_undo else 'put_back'}",
+            target_type=root.target_type,
+            target_id=root.target_id,
             sentence=words.sentence,
             detail=words.detail,
             undoes_event_id=event_id,
         ),
     )
+
+
+def _set_mark(session: Session, root: ActivityEntry, target_id: UUID, *, is_undo: bool) -> None:
+    match root.action:
+        case "attempt.left_outside_plan":
+            _set_note(session, SeenNote.PRINT_OUTSIDE, str(target_id), is_there=not is_undo)
+        case "attempt.end_said":
+            stored = root.changes["ends_at"]["from" if is_undo else "to"]
+            said = None if stored is None else datetime.fromisoformat(stored)
+            keep_moment(session, SaidMoment.ENDS, target_id, said)
+        case "planned_run.kept_out":
+            row = session.get(RunRow, target_id, with_for_update=True, populate_existing=True)
+
+            if row is not None:
+                row.is_left_out = not is_undo
+
+            plate_id = root.facts["plate_id"]
+            _set_note(session, SeenNote.ROOM_IN_PLAN, plate_id, is_there=not is_undo)
 
 
 # --- Notes ----------------------------------------------------------------------------------------
@@ -499,6 +516,13 @@ def _note(session: Session, note: SeenNote, key: str) -> bool:
     )
 
     return added is not None
+
+
+def _set_note(session: Session, note: SeenNote, key: str, *, is_there: bool) -> None:
+    if is_there:
+        _note(session, note, key)
+    else:
+        _forget(session, note, key)
 
 
 def _forget(session: Session, note: SeenNote, key: str) -> None:

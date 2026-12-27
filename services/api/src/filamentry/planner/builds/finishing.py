@@ -15,9 +15,9 @@ from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.planner.builds.progress import standing_of
 from filamentry.planner.builds.stored import FINISHED, OPEN, item_of, lock_projects, model_names
-from filamentry.planner.items import PROJECT
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import BuildProgress
+from filamentry.planner.projects import PROJECT
 
 _FINISHED = "project.finished"
 _OPENED_AGAIN = "project.opened_again"

@@ -23,6 +23,7 @@ from filamentry.planner.accepting import holding, rules
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import ChangedInput, NewPlan, PlanRefusal, PlanRun
 from filamentry.planner.plan_models import DraftChangeRow
+from filamentry.planner.problem.added_prints import add_missing_prints
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationLine, ReservationNote
@@ -46,11 +47,15 @@ class Applied:
     changed_switches: list[str]
 
 
-def hold_all(session: Session, plan: NewPlan) -> dict[UUID, int]:
-    """Locks the projects and prints that matter, and returns the stock number of every spool.
+def hold_all(
+    session: Session, plan: NewPlan, *, also_runs: Collection[UUID] = ()
+) -> dict[UUID, int]:
+    """Locks everything that accepting or undoing this plan can change, in the order of the
+    architecture, and returns the stock number of every spool. ``also_runs``: planned prints of
+    neither plan that get filament back.
 
-    Read before anything is compared: a spool that changes after this is refused when the filament
-    is reserved, one that changed before it by the comparison.
+    Taken before anything is compared, so what is compared is what is reserved on, and no print of
+    the plan starts in between.
     """
     accepted = plan_store.accepted_plan(session)
     runs = [*plan.runs, *(accepted.runs if accepted else ())]
@@ -62,9 +67,17 @@ def hold_all(session: Session, plan: NewPlan) -> dict[UUID, int]:
         .with_for_update()
     ).all()
 
-    run_ids = sorted({run.run_id for run in runs} | holding.held_without_a_print(session).keys())
+    run_ids = sorted(
+        {
+            *(run.run_id for run in runs),
+            *holding.held_without_a_print(session),
+            *also_runs,
+        }
+    )
     printer.report_open_prints(
-        session, {one.attempt_id for one in printer.attempts_for_runs(session, run_ids)}
+        session,
+        {one.attempt_id for one in printer.attempts_for_runs(session, run_ids)},
+        planned_run_ids=run_ids,
     )
     stock = spools.stock_for_plan(session, planned_runs=run_ids)
 
@@ -103,6 +116,7 @@ def apply(
     from_the_draft = _from_the_draft(session, plan)
     # The record of a second try has to be there already, because the draft can be about it. Those
     # of added copies are made by the draft, so that Undo takes them away with it.
+    add_missing_prints(session, [run for run in plan.runs if run.try_number > 1])
     draft_before = draft.store_in_projects(session, plan.draft) if plan.draft else {}
     _refuse_without_a_record(session, plan.runs)
     rules_before = rules.save(session, actor, plan)

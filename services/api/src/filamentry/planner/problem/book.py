@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from itertools import pairwise
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,8 +20,10 @@ from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.library import service as library
 from filamentry.library.contracts import PartKind
+from filamentry.planner.builds import part_choice
+from filamentry.planner.builds.counted import good_piece_rows
+from filamentry.planner.builds.runs import run_id_of
 from filamentry.planner.contracts import PlannedSpool
-from filamentry.planner.engine.parts import PartCopies, PartNeed, PlateOffer, choose_plates
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitAnswer, LinkKind
@@ -158,12 +160,6 @@ def _started_key(run: RunInBook) -> tuple[bool, float, str]:
     )
 
 
-def run_id_of(project_id: UUID, plate_id: UUID, copy_number: int, try_number: int) -> UUID:
-    """The identifier of a planned print that a calculation adds. The same question gives the same
-    one, so nothing has to be stored to ask it twice."""
-    return uuid5(project_id, f"{plate_id}:{copy_number}:{try_number}")
-
-
 # --- Reading --------------------------------------------------------------------------------------
 
 
@@ -271,7 +267,7 @@ class BookReader:
             model.id: model.name
             for model in library.model_summaries(session, list({row.model_id for row in rows}))
         }
-        self._pieces = session.scalars(select(PieceRow)).all()
+        self._pieces = good_piece_rows(session)
         self._load_plates(rows, run_rows)
 
     def _load_plates(self, rows: Sequence[ProjectRow], run_rows: Sequence[RunRow]) -> None:
@@ -280,12 +276,9 @@ class BookReader:
         self._book.plates = imports.plate_requirements(self._session, sorted(plate_ids))
 
         # Other parts can ask for plates that the project doesn't have yet.
-        self._model_plates: dict[UUID, list[PlateRequirement]] = {}
-
         for row in rows:
             if self._wishes.get(PartsChange, row.id) is not None:
                 found = imports.plates_for_model(self._session, row.model_id)
-                self._model_plates[row.id] = found
                 self._book.plates |= {plate.plate_id: plate for plate in found}
 
         revision_ids = {
@@ -326,7 +319,7 @@ class BookReader:
                 if answer.may_be_printed
             ),
         )
-        plates = self._wanted_plates(row, parts)
+        plates = self._wanted_plates(row)
         runs = self._runs_of_project(row, plates, parts)
 
         for run in runs:
@@ -372,9 +365,15 @@ class BookReader:
 
         return parts
 
-    def _wanted_plates(self, row: ProjectRow, parts: list[_WantedPart]) -> list[_WantedPlate]:
+    def _wanted_plates(self, row: ProjectRow) -> list[_WantedPlate]:
         plates: list[_WantedPlate] = []
-        by_parts = self._copies_by_parts(row, parts)
+        # "Parts and colours" was changed: as accepting stores it. 0: out of the project.
+        parts_change = self._wishes.get(PartsChange, row.id)
+        by_parts = (
+            None
+            if parts_change is None
+            else dict(part_choice.choose(self._session, row, parts_change).copies)
+        )
 
         for plate in self._plates_of[row.id]:
             about = (row.id, plate.plate_id)
@@ -384,14 +383,18 @@ class BookReader:
             needed = self._wishes.get(NeededChange, *about)
             overnight = self._wishes.get(OvernightChange, *about)
             copies = plate.copies
+            is_removed = plate.is_removed
 
             if by_parts is not None:
                 copies = by_parts.pop(plate.plate_id, 0)
+                is_removed = copies == 0
 
             if copies_change is not None:
                 copies = copies_change.copies
 
-            is_removed = plate.is_removed if removed is None else removed.is_removed
+            if removed is not None:
+                is_removed = removed.is_removed
+
             plates.append(
                 _WantedPlate(
                     link_id=plate.id,
@@ -408,32 +411,6 @@ class BookReader:
             plates.append(_WantedPlate(link_id=None, plate_id=plate_id, copies=copies))
 
         return plates
-
-    def _copies_by_parts(self, row: ProjectRow, parts: list[_WantedPart]) -> dict[UUID, int] | None:
-        """How often each plate is printed when "Parts and colours" was changed. None: it wasn't."""
-        if self._wishes.get(PartsChange, row.id) is None:
-            return None
-
-        offers = [
-            PlateOffer(
-                plate_id=str(plate.plate_id),
-                contents=tuple(
-                    PartCopies(str(self._book.part_of.get(one.revision_id)), one.copies)
-                    for one in plate.contents
-                ),
-                duration_s=plate.duration_s,
-                contents_known=plate.contents_known,
-            )
-            for plate in self._model_plates[row.id]
-        ]
-        # Parts, not revisions: which revision counts is decided per print.
-        needs = [
-            PartNeed(str(part.part_id), part.pieces, part.kind)
-            for part in parts
-            if part.is_included
-        ]
-
-        return {UUID(one.plate_id): one.runs for one in choose_plates(needs, offers).runs}
 
     # --- Its prints ----------------------------------------------------------------------------
 

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import LinkedItem, NamePart
 from filamentry.core.errors import NotFoundError
 from filamentry.library import service as library
+from filamentry.planner import plan_store
 from filamentry.planner.contracts import ProjectState
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.printer.contracts import UnsettledPrint
@@ -32,25 +33,36 @@ def find_project(session: Session, project_id: UUID) -> ProjectRow:
     return project
 
 
-def lock_model(session: Session, model_id: UUID) -> None:
+def lock_model(session: Session, model_id: UUID, *, also_runs: Collection[UUID] = ()) -> None:
     """Before a change of the model's projects: so adding, stopping and deleting take turns.
 
-    The planned prints and their spools go first, in the lock order of the architecture. A print
-    is linked under the lock of its planned print, so whoever has this sees every link.
+    The planner's own lock goes first, then the planned prints and their spools, and the model
+    last, in the lock order of the architecture. A print is linked under the lock of its planned
+    print, so whoever has this sees every link. ``also_runs``: other planned prints of which the
+    caller moves the filament afterwards.
     """
+    plan_store.lock_planner(session)
     run_ids = session.scalars(
         select(RunRow.id)
         .join(ProjectRow, ProjectRow.id == RunRow.project_id)
         .where(ProjectRow.model_id == model_id, ProjectRow.state == ProjectState.OPEN)
     ).all()
-    spools.lock_for_settlements(session, run_ids, [])
+    spools.lock_for_settlements(session, {*run_ids, *also_runs}, [])
     library.lock_models_of_prints(session, model_ids=[model_id])
 
 
-def lock_project(session: Session, project_id: UUID) -> ProjectRow:
-    lock_model(session, find_project(session, project_id).model_id)
+def lock_project(
+    session: Session, project_id: UUID, *, also_runs: Collection[UUID] = ()
+) -> ProjectRow:
+    plan_store.lock_planner(session)
+    project = session.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
 
-    return session.get_one(ProjectRow, project_id, with_for_update=True, populate_existing=True)
+    if project is None:
+        raise NotFoundError("This project does not exist.")
+
+    lock_model(session, project.model_id, also_runs={*run_ids_of(session, project_id), *also_runs})
+
+    return project
 
 
 def run_ids_of(session: Session, project_id: UUID, plate_id: UUID | None = None) -> list[UUID]:

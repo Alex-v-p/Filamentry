@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlanFigures
-from filamentry.planner.follow.spoken_ends import ends_said
+from filamentry.planner.follow.spoken_ends import SaidMoment, moments_said
 from filamentry.planner.plan_contracts import EndKnownFrom
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd, SourceKind, SourceState, UnsettledPrint
@@ -69,7 +69,7 @@ def look_at_bed(session: Session, now: datetime, source: SourceState) -> Bed:
         and (one.attempt_id not in seen or seen[one.attempt_id].printer_id == source.printer_id)
     ]
     durations = _durations(session, going_on)
-    said = ends_said(session, [one.attempt_id for one in going_on])
+    said = moments_said(session, SaidMoment.ENDS, [one.attempt_id for one in going_on])
     running: list[RunningPrint] = []
     ended: set[UUID] = set()
 

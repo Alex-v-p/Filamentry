@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Index, Text, and_, case, exists, or_, select, text, update
+from sqlalchemy import Index, Text, and_, case, delete, exists, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, aliased, mapped_column, sessionmaker
@@ -201,6 +201,15 @@ class JobRegistry:
 
     def loop(self, task: LoopTask) -> None:
         self.loops.append(task)
+
+
+def forget_done(session: Session, kind: str, *, before: datetime) -> None:
+    """For a kind that comes back all the time and that nobody looks at again. Failed ones stay."""
+    session.execute(
+        delete(Job).where(
+            Job.kind == kind, Job.status == JobStatus.SUCCEEDED, Job.finished_at < before
+        )
+    )
 
 
 def enqueue(

@@ -40,17 +40,20 @@ from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
 from filamentry.imports import undoing as imports_undoing
+from filamentry.imports.figure_store import FiguresChanged
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
+from filamentry.library.part_edits import PartsEdited
 from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.library.units import UnitsChanged
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import listening as planner_listening
 from filamentry.planner import models as planner_models
 from filamentry.planner import plan_models as planner_plan_models
+from filamentry.planner import plan_undoing as planner_plan_undoing
 from filamentry.planner import port as planner_port
 from filamentry.planner import routes as planner_routes
 from filamentry.planner import routes_accept as planner_routes_accept
@@ -88,6 +91,12 @@ subscribe(GivenUpAsked, planner_stopping.answer_given_up)
 subscribe(PrintChanged, planner_listening.follow_later)
 subscribe(StockChanged, planner_listening.follow_later)
 subscribe(RevisionInUse, planner_listening.follow_later)
+subscribe(FiguresChanged, planner_listening.follow_later)
+
+# Open projects go on with another revision in use, and with the edits of their parts. A job of the
+# planner does that, because whoever announces them holds locks that go after those of a project.
+subscribe(RevisionInUse, planner_listening.follow_revision)
+subscribe(PartsEdited, planner_listening.follow_parts)
 
 # ``printer`` and ``imports`` ask what a change means for the plan; they may not call ``planner``.
 plan_port.connect(planner_port.PlannerPort())
@@ -152,6 +161,7 @@ _UNDO_MODULES = [
     imports_undoing,
     # Only what the history asks about the things of the library, not the undo itself.
     library_undoing,
+    planner_plan_undoing,
     planner_undoing,
 ]
 

@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.planner.models import ProjectPlateRow, RunRow
-from filamentry.planner.plan_contracts import LeftOutBy, PlanRun
 from filamentry.printer import service as printer
 
 
@@ -82,37 +81,3 @@ def match_copies(session: Session, plate: ProjectPlateRow, *, is_demo: bool) -> 
         for number in range(following, following + plate.copies - len(by_copy))
     )
     session.flush()
-
-
-def store_planned(session: Session, runs: Sequence[PlanRun]) -> None:
-    """For accepting, before the draft is stored: the planned prints that a calculation added, such
-    as a second try, become rows. Doing it again changes nothing."""
-    known = set(
-        session.scalars(select(RunRow.id).where(RunRow.id.in_([run.run_id for run in runs])))
-    )
-
-    for run in sorted(runs, key=lambda one: one.try_number):
-        if run.run_id in known or run.project_id is None:
-            continue
-
-        before = session.scalar(
-            select(RunRow.id).where(
-                RunRow.project_id == run.project_id,
-                RunRow.plate_id == run.plate_id,
-                RunRow.copy_number == run.copy_number,
-                RunRow.try_number == run.try_number - 1,
-            )
-        )
-        session.add(
-            RunRow(
-                id=run.run_id,
-                project_id=run.project_id,
-                plate_id=run.plate_id,
-                copy_number=run.copy_number,
-                try_number=run.try_number,
-                retry_of_id=before,
-                is_demo=run.is_demo,
-                is_left_out=run.left_out is not None and run.left_out.by is LeftOutBy.OWNER,
-            )
-        )
-        session.flush()

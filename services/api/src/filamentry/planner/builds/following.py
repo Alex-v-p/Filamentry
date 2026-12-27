@@ -2,8 +2,8 @@
 
 A finished or stopped project keeps its own copy of parts, numbers and purposes. An edit made while
 it was closed never reaches it; an edit made after it was opened again does (D10, "Behaviour").
-The functions about parts are for whoever changes a part, in the same transaction. They lock only
-rows of projects, because the caller can hold the locks of prints and spools.
+The functions about parts are for jobs of the planner (``listening.py``), right after the change:
+they lock rows of projects, and whoever changes a part can hold locks that go after those.
 """
 
 from collections.abc import Collection
@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
-from filamentry.library.in_use import RevisionInUse
+from filamentry.library.part_edits import PartsEdited
+from filamentry.planner import plan_store
 from filamentry.planner.builds import snapshots
 from filamentry.planner.builds.finishing import (
     FinishingEdit,
@@ -34,15 +35,49 @@ def follow_prints(session: Session) -> None:
     settle_all(session)
 
 
-def revision_in_use(session: Session, event: RevisionInUse) -> None:
-    """A listener. Open projects go on with this revision; whether pieces of the one before still
+def follow_revision(session: Session, part_id: UUID) -> None:
+    """The revision that is in use now, which can be a later one than when the job was made."""
+    plan_store.lock_planner(session)
+    model_ids = session.scalars(
+        select(ProjectRow.model_id)
+        .join(ProjectPartRow, ProjectPartRow.project_id == ProjectRow.id)
+        .where(ProjectPartRow.part_id == part_id, ProjectRow.state == OPEN)
+        .distinct()
+    ).all()
+
+    for parts in library.parts_of_models(session, model_ids).values():
+        for part in parts:
+            if part.part_id == part_id and part.best_revision is not None:
+                revision_in_use(session, part_id, part.best_revision.revision_id)
+
+
+def follow_edit(session: Session, edited: PartsEdited) -> None:
+    """Every part of one edit, or of its undo."""
+    plan_store.lock_planner(session)
+
+    # A model that was deleted since has no parts to go by.
+    if edited.model_id not in library.parts_of_models(session, [edited.model_id]):
+        return
+
+    for part_id in edited.part_ids:
+        part_edited(
+            session,
+            edited.model_id,
+            part_id,
+            edit_id=edited.edit_id,
+            undoes_id=edited.undoes_id,
+        )
+
+
+def revision_in_use(session: Session, part_id: UUID, revision_id: UUID) -> None:
+    """Open projects go on with this revision; whether pieces of the one before still
     count is a question for the owner (``revisions.set_counts``)."""
     project_ids = session.scalars(
         select(ProjectPartRow.project_id)
         .join(ProjectRow, ProjectRow.id == ProjectPartRow.project_id)
         .where(
-            ProjectPartRow.part_id == event.part_id,
-            ProjectPartRow.revision_id != event.revision_id,
+            ProjectPartRow.part_id == part_id,
+            ProjectPartRow.revision_id != revision_id,
             ProjectRow.state == OPEN,
         )
     ).all()
@@ -52,8 +87,8 @@ def revision_in_use(session: Session, event: RevisionInUse) -> None:
 
     lock_projects(session, project_ids)
 
-    for row in _rows_of(session, project_ids, event.part_id):
-        row.revision_id = event.revision_id
+    for row in _rows_of(session, project_ids, part_id):
+        row.revision_id = revision_id
 
     session.flush()
     settle_projects(session, project_ids)

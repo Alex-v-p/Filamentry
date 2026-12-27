@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal
-from importlib.util import find_spec
 from uuid import UUID, uuid4
 
 import pytest
@@ -345,13 +344,6 @@ def test_nothing_is_reserved_for_a_print_without_a_record(
     assert desk.reserved() == NOTHING
 
 
-# Only while that part isn't here. Once it is, this fails until apply() makes the call.
-@pytest.mark.xfail(
-    find_spec("filamentry.planner.problem.added_prints") is None,
-    strict=True,
-    raises=ConflictError,
-    reason="plan-accept issue 1: apply() has to call add_missing_prints of plan-calculate",
-)
 def test_a_new_second_try_is_freed_when_the_plan_is_removed(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:

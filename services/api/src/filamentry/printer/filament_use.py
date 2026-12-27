@@ -153,15 +153,25 @@ def report_same_prints(session: Session, same_ids: Collection[UUID]) -> None:
         report(session, session.get_one(Attempt, same_id, with_for_update=True))
 
 
-def report_open_prints(session: Session, also_hold: Collection[UUID] = ()) -> None:
+def report_open_prints(
+    session: Session,
+    also_hold: Collection[UUID] = (),
+    *,
+    planned_run_ids: Collection[UUID] | None = None,
+) -> None:
     """Every print that runs or waits for its grams, in one transaction.
 
     For whoever is about to rely on what is free: a new plan, a weighing. One that is refused keeps
     what was told about it before, and never stops what the owner is doing. ``also_hold``: prints
-    that the caller changes afterwards, locked together with these.
+    that the caller changes afterwards, locked together with these. ``planned_run_ids``: for a
+    caller that then changes what these hold. They and every spool are locked before the first
+    report, which can lock a spool itself.
     """
     open_ids = _open_print_ids(session)
     hold_prints(session, {*open_ids, *also_hold})
+
+    if planned_run_ids is not None:
+        lock_spools(session, *planned_run_ids)
 
     for attempt_id in open_ids:
         attempt = session.get_one(Attempt, attempt_id, with_for_update=True)

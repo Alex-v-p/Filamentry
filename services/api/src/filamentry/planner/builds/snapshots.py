@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from filamentry.core.database import UtcDateTime
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_models import ApprovalRow, PlateLinkRow
 from filamentry.printer import service as printer
@@ -159,9 +160,10 @@ def _load(row: type[Any], name: str, value: Any) -> Any:
     if value is None:
         return None
 
-    kind = row.__table__.columns[name].type.python_type
+    column_type = row.__table__.columns[name].type
 
-    if kind is UUID:
-        return UUID(value)
+    # It has no ``python_type`` of its own.
+    if isinstance(column_type, UtcDateTime):
+        return datetime.fromisoformat(value)
 
-    return datetime.fromisoformat(value) if kind is datetime else value
+    return UUID(value) if column_type.python_type is UUID else value

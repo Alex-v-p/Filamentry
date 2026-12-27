@@ -18,7 +18,7 @@ from filamentry.planner import fit_checks, plan_store
 from filamentry.planner.accepting import history, plan_rows
 from filamentry.planner.accepting.applying import Applied, apply, hold_all, refuse_changed
 from filamentry.planner.builds import pieces
-from filamentry.planner.not_built import not_built
+from filamentry.planner.calculating.previews import plan_of_offer
 from filamentry.planner.plan_contracts import (
     AcceptedPlan,
     NewPlan,
@@ -88,6 +88,9 @@ def accept_change(
     if basis.basis_now(session).fingerprint != plan.basis.fingerprint:
         raise refuse_changed([], {})
 
+    # An offer has no place for the answers, so a first build goes through its proposal.
+    _take_printed_before(session, plan, ())
+
     if fit is not None:
         # After the comparison: the preview was made while these answers weren't saved.
         fit_checks.save_answers(session, actor, fit)
@@ -97,14 +100,6 @@ def accept_change(
     plan_id = plan_rows.store_and_accept(session, plan, utc_now())
 
     return _record(session, actor, plan_id, previous, applied, saved_fit=fit is not None)
-
-
-def plan_of_offer(session: Session, offer: str) -> NewPlan:
-    """The same plan as the preview with this offer, or ``plan_changed``.
-
-    ``calculating`` has to answer this: only that part knows what an offer names.
-    """
-    not_built()
 
 
 # --- Refusing -------------------------------------------------------------------------------------
@@ -140,9 +135,7 @@ def _refuse_without_plates(plan: NewPlan) -> None:
         )
 
 
-def _take_printed_before(
-    session: Session, plan: StoredPlan, answers: Sequence[PrintedBefore]
-) -> None:
+def _take_printed_before(session: Session, plan: NewPlan, answers: Sequence[PrintedBefore]) -> None:
     """The first build of a model asks once whether older pieces count. Nothing is assumed."""
     project_ids = sorted({run.project_id for run in plan.runs if run.project_id is not None})
     answered = {(one.project_id, one.revision_id) for one in answers}

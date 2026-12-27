@@ -241,7 +241,7 @@ def _apply_to_run(session: Session, change: DraftChange) -> None:
 
     run = session.get(RunRow, change.run_id, populate_existing=True)
 
-    # A second try that no accepted plan has yet. ``runs.store_planned`` makes it when one has.
+    # A second try that no accepted plan has yet. ``added_prints`` makes it when one has.
     if run is None:
         return
 

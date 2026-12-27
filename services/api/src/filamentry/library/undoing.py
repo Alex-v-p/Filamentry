@@ -30,6 +30,7 @@ from filamentry.library.indexing import VISIBLE_TAG_STATES, reindex, reindex_tag
 from filamentry.library.models import Collection as ModelCollection
 from filamentry.library.models import Model, Part, Revision, Tag, TagName
 from filamentry.library.naming import keep_tag_name
+from filamentry.library.part_edits import announce_part_edits
 from filamentry.library.records import lock_models
 from filamentry.library.tag_suggestions import (
     SuggestionOutcome,
@@ -132,7 +133,9 @@ def undo(
             undoes_event_id=event_id,
         ),
     )
-    keep(session, undone_id, [one.reversed for one in changes])
+    taken_back = [one.reversed for one in changes]
+    keep(session, undone_id, taken_back)
+    announce_part_edits(session, undone_id, taken_back, undoes_id=event_id)
     _follow(session, changes, models)
     announce_units(session, actor, _with_another_unit(changes))
 

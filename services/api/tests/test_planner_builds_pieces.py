@@ -13,7 +13,6 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
-from filamentry.library.in_use import RevisionInUse
 from filamentry.planner.builds import following, pieces, undoing
 from filamentry.planner.builds.counted import PieceKey, good_piece_rows
 from filamentry.planner.builds.progress import progress_of
@@ -113,23 +112,11 @@ def new_revision(scene: PartsScene, part: str) -> UUID:
 
 
 def follow_revision(scene: PartsScene, part: str) -> UUID:
-    """As ``modules.py`` will let the planner hear it."""
+    """As the job that ``modules.py`` lets the library ask for."""
     revision_id = new_revision(scene, part)
-    following.revision_in_use(
-        scene.session,
-        library_event(scene, part, revision_id),
-    )
+    following.follow_revision(scene.session, scene.parts[part])
 
     return revision_id
-
-
-def library_event(scene: PartsScene, part: str, revision_id: UUID) -> RevisionInUse:
-    return RevisionInUse(
-        scene.parts[part],
-        revision_id,
-        (scene.revisions[part], revision_id),
-        scene.base.printer.clock_at,  # type: ignore[arg-type]
-    )
 
 
 def test_print_again_and_print_anyway(scene: PartsScene) -> None:

@@ -18,9 +18,9 @@ from filamentry.planner.builds.finishing import settle_projects
 from filamentry.planner.builds.printed_before import is_given_elsewhere
 from filamentry.planner.builds.progress import ProjectStanding, standing_of
 from filamentry.planner.builds.stored import item_of, lock_projects, require_open
-from filamentry.planner.items import PROJECT
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_models import ProjectRevisionRow
+from filamentry.planner.projects import PROJECT
 from filamentry.planner.schemas_builds import ProgressChanged, ProgressView
 
 REVISION_ANSWERED = "project.revision_answered"

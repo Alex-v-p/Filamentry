@@ -12,11 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
+from filamentry.planner import plan_store, removing
+from filamentry.planner.accepting import history, holding
 from filamentry.planner.contracts import (
     ItemRefusal,
     KeptPrint,
@@ -54,12 +56,15 @@ def stop_project(
     session: Session, actor: Actor, project_id: UUID, *, version: int
 ) -> StoppedProject:
     """Takes the project off the planning list, with everything it has kept as it is."""
-    project = lock_project(session, project_id)
+    plan_store.lock_planner(session)
+    # A plan that ends with this project also frees what the plates hold that the owner left out.
+    waiting = holding.held_without_a_print(session).keys()
+    project = lock_project(session, project_id, also_runs=waiting)
     _require_open(project)
     project.check_version(version)
 
     done = _preview(session, project)
-    _free_what_has_not_started(session, actor, project)
+    was_in_the_plan = removing.take_out_of_plan(session, actor, run_ids_of(session, project.id))
 
     project.state = ProjectState.STOPPED
     project.stopped_at = utc_now()
@@ -81,6 +86,7 @@ def stop_project(
                 "freed_g": str(done.freed_g),
                 "kept_g": str(done.kept_g),
             },
+            ends_undo={history.PLAN_VALUE: CHANGED_SINCE} if was_in_the_plan else {},
         ),
     )
 
@@ -187,17 +193,3 @@ def _kept_prints(session: Session, prints: Sequence[UnsettledPrint]) -> tuple[Ke
         )
         for one in prints
     )
-
-
-def _free_what_has_not_started(session: Session, actor: Actor, project: ProjectRow) -> None:
-    """The one place where a stopped project leaves the accepted plan.
-
-    There are no plans yet, so only the filament comes free here. The slices that build the plan
-    also take these prints out of it here, and finish a plan that has none left.
-    """
-    run_ids = run_ids_of(session, project.id)
-    started = {one.planned_run_id for one in printer.attempts_for_runs(session, run_ids)}
-    waiting = [run_id for run_id in run_ids if run_id not in started]
-
-    if waiting:
-        spools.replace_reservations(session, actor, release_runs=waiting, reserve=[])

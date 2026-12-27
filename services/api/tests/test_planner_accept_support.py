@@ -1,40 +1,29 @@
-"""Proposals of the enclosure to accept, and what the other parts of the planner have to answer.
+"""Proposals of the enclosure to accept. Holds no tests."""
 
-Holds no tests. Calculating, the draft, pieces and the pages are built beside accepting. What isn't
-built yet has a small stand-in here; once it is, the tests use the real one by themselves.
-"""
-
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from types import ModuleType
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter
-from filamentry.core.idempotency import fingerprint
-from filamentry.imports import service as imports
-from filamentry.planner import draft, plan_store, preferences
+from filamentry.planner import draft, plan_store
 from filamentry.planner.accepting import accept as accepting
-from filamentry.planner.builds import pieces
-from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import (
     AcceptedPlan,
-    ChangedInput,
     DraftKind,
     NewPlan,
-    PlanBasis,
     PlanRun,
-    StoredPlan,
 )
 from filamentry.planner.plan_models import DRAFT_ID, DraftChangeRow, DraftRow
 from filamentry.planner.problem import basis
-from filamentry.planner.schemas_draft import CopiesChange, DraftChange, LeftOutChange, field_of
+from filamentry.planner.schemas_draft import CopiesChange, LeftOutChange
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState
@@ -42,75 +31,6 @@ from tests.planner_scene import PlannerScene, open_project
 
 BLACKS = ("Black A", "Black B", "Black C", "Black D")
 SPOOLS = (*BLACKS, "White")
-
-
-# --- What isn't built yet -------------------------------------------------------------------------
-
-
-def stand_in(monkeypatch: pytest.MonkeyPatch, module: ModuleType, **functions: Any) -> None:
-    """Only for functions that still answer "not built yet"."""
-    for name, function in functions.items():
-        if "not_built" in getattr(module, name).__code__.co_names:
-            monkeypatch.setattr(module, name, function)
-
-
-def fill_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    stand_in(monkeypatch, basis, basis_now=_basis_now, changed_since=_changed_since)
-    stand_in(
-        monkeypatch,
-        draft,
-        change_draft=_change_draft,
-        store_in_projects=_store_in_projects,
-        put_back=_put_back,
-    )
-    stand_in(
-        monkeypatch,
-        pieces,
-        printed_before=lambda session, project_ids: [],
-        take_printed_before=lambda session, answers: None,
-    )
-
-
-def _basis_now(session: Session) -> PlanBasis:
-    accepted = plan_store.accepted_plan(session)
-    runs = session.scalars(select(RunRow).order_by(RunRow.id)).all()
-    figures = imports.plate_requirements(session, sorted({run.plate_id for run in runs}))
-    parts: dict[str, Any] = {
-        ChangedInput.DRAFT: draft_version(session),
-        ChangedInput.WEIGHT: {
-            str(spool_id): stock.revision
-            for spool_id, stock in spools.stock_for_plan(session, planned_runs=[]).items()
-        },
-        ChangedInput.ESTIMATE: {
-            str(plate_id): [str(plate.estimate_id), plate.estimate_stale]
-            for plate_id, plate in figures.items()
-        },
-        ChangedInput.RULES: preferences.read_settings(session).version,
-        ChangedInput.PROJECT: [
-            None if accepted is None else str(accepted.plan_id),
-            *(
-                f"{one.id}:{one.state}"
-                for one in session.scalars(select(ProjectRow).order_by(ProjectRow.id))
-            ),
-        ],
-        ChangedInput.PRINT: [
-            f"{one.attempt_id}:{one.state}:{one.usage_confirmed}"
-            for one in printer.attempts_for_runs(session, [run.id for run in runs])
-        ],
-    }
-
-    return PlanBasis(fingerprint(parts), {str(name): value for name, value in parts.items()})
-
-
-def _changed_since(session: Session, plan: StoredPlan) -> tuple[ChangedInput, ...]:
-    now = _basis_now(session).parts
-    changed = [ChangedInput(name) for name in now if now[name] != plan.basis.parts.get(name)]
-    starts = [run.starts_at for run in plan.runs if run.starts_at and not run.had_started]
-
-    if any(start < printer.source_state(session).now for start in starts):
-        changed.append(ChangedInput.FIRST_START_PASSED)
-
-    return tuple(changed)
 
 
 def draft_version(session: Session) -> int:
@@ -121,99 +41,6 @@ def draft_version(session: Session) -> int:
 
 def draft_fields(session: Session) -> dict[str, Any]:
     return {row.field: row.value for row in session.scalars(select(DraftChangeRow))}
-
-
-def _touch_draft(session: Session) -> None:
-    row = session.get(DraftRow, DRAFT_ID, populate_existing=True)
-
-    if row is None:
-        session.add(DraftRow(id=DRAFT_ID))
-    else:
-        row.version = row.version + 1
-
-    session.flush()
-
-
-def _change_draft(session: Session, changes: Sequence[DraftChange]) -> None:
-    plan_store.lock_planner(session)
-
-    for change in changes:
-        row = session.get(DraftChangeRow, field_of(change))
-
-        if row is not None:
-            session.delete(row)
-            session.flush()
-
-        session.add(
-            DraftChangeRow(
-                field=field_of(change), kind=change.kind, value=change.model_dump(mode="json")
-            )
-        )
-
-    _touch_draft(session)
-
-
-def _store_in_projects(session: Session, stored: dict[str, Any]) -> dict[str, Any]:
-    """Knows "Leave out" and copies; the others are just taken out of the draft."""
-    before: dict[str, Any] = {}
-
-    for name, value in stored.items():
-        if value["kind"] == DraftKind.LEFT_OUT:
-            run = session.get_one(RunRow, UUID(value["run_id"]))
-            before[name] = {**value, "is_left_out": run.is_left_out}
-            run.is_left_out = value["is_left_out"]
-        elif value["kind"] == DraftKind.COPIES:
-            before[name] = {**value, "copies": _set_copies(session, value)}
-
-    session.execute(delete(DraftChangeRow).where(DraftChangeRow.field.in_(stored)))
-    _touch_draft(session)
-
-    return before
-
-
-def _set_copies(session: Session, value: Mapping[str, Any]) -> int:
-    """Makes and drops planned prints as well, and returns how many copies there were."""
-    project_id, plate_id = UUID(value["project_id"]), UUID(value["plate_id"])
-    plate = session.scalars(
-        select(ProjectPlateRow).where(
-            ProjectPlateRow.project_id == project_id, ProjectPlateRow.plate_id == plate_id
-        )
-    ).one()
-    before, plate.copies = plate.copies, value["copies"]
-    session.execute(
-        delete(RunRow).where(
-            RunRow.project_id == project_id,
-            RunRow.plate_id == plate_id,
-            RunRow.copy_number > plate.copies,
-        )
-    )
-    session.add_all(
-        RunRow(
-            id=added_print_id(project_id, plate_id, copy_number=number),
-            project_id=project_id,
-            plate_id=plate_id,
-            copy_number=number,
-            is_demo=True,
-        )
-        for number in range(before + 1, plate.copies + 1)
-    )
-    session.flush()
-
-    return before
-
-
-def _put_back(session: Session, before: dict[str, Any], stored: dict[str, Any]) -> None:
-    for value in before.values():
-        if value["kind"] == DraftKind.COPIES:
-            _set_copies(session, value)
-        else:
-            session.get_one(RunRow, UUID(value["run_id"])).is_left_out = value["is_left_out"]
-
-    for name, value in stored.items():
-        if session.get(DraftChangeRow, name) is None:
-            session.add(DraftChangeRow(field=name, kind=value["kind"], value=value))
-
-    _touch_draft(session)
 
 
 def added_print_id(
@@ -358,7 +185,6 @@ NOTHING = dict.fromkeys(SPOOLS, 0)
 
 def new_desk(session: Session, monkeypatch: pytest.MonkeyPatch) -> Desk:
     """Thursday 18:00, before the label: nothing is planned."""
-    fill_in(monkeypatch)
     scene = open_project(session, monkeypatch)
     scene.set_clock("2026-01-15 18:00")
 

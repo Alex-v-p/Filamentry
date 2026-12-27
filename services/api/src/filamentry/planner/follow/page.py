@@ -28,11 +28,9 @@ from filamentry.planner.follow.times import (
     visit_views,
 )
 from filamentry.planner.models import ProjectRow
-from filamentry.planner.not_built import NotBuiltYetError
 from filamentry.planner.plan_contracts import (
     BUSY_STATES,
     CalculationKind,
-    CauseCode,
     Forecast,
     PlanRun,
     PlanState,
@@ -58,10 +56,6 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
 
 # Until ``explain`` writes the whole title of a version.
-_TITLES = {
-    CauseCode.FIRST_PLAN: "First plan",
-    CauseCode.CALCULATED_AGAIN: "Calculated again",
-}
 
 
 def read_page(session: Session) -> PageView:
@@ -125,22 +119,7 @@ def _finished_plan(session: Session) -> StoredPlan | None:
 
 
 def summary_of(session: Session, plan: StoredPlan) -> PlanSummaryView:
-    try:
-        return plan_views.summary_of(session, plan)
-    except NotBuiltYetError:
-        code = plan.causes[0].code if plan.causes else CauseCode.CALCULATED_AGAIN
-
-        return PlanSummaryView(
-            plan_id=plan.plan_id,
-            number=plan.number,
-            title=_TITLES.get(code, _TITLES[CauseCode.CALCULATED_AGAIN]),
-            state=plan.state,
-            made_at=plan.made_at,
-            accepted_at=plan.accepted_at,
-            closed_at=plan.closed_at,
-            totals=TotalsView.model_validate(plan.totals),
-            is_demo=plan.is_demo,
-        )
+    return plan_views.summary_of(session, plan)
 
 
 def _title(now: PlanNow) -> str:

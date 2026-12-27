@@ -15,7 +15,6 @@ from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.planner import removing, versions
 from filamentry.planner.accepting.undo import undo_accepting
 from filamentry.planner.calculating import requests
-from filamentry.planner.explain import plan_views
 from filamentry.planner.models import ProjectPlateRow
 from filamentry.planner.plan_contracts import (
     CalculationKind,
@@ -24,40 +23,16 @@ from filamentry.planner.plan_contracts import (
     LeftOut,
     LeftOutBy,
     SeenNote,
-    StoredPlan,
 )
 from filamentry.planner.plan_models import SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest, CalculationView
-from filamentry.planner.schemas_plan import PlanSummaryView, TotalsView
-from tests.test_planner_accept_support import Desk, draft_fields, new_desk, stand_in
+from tests.test_planner_accept_support import Desk, draft_fields, new_desk
 
 pytestmark = pytest.mark.postgres
 
 
-def _summary(session: Session, plan: StoredPlan) -> PlanSummaryView:
-    return PlanSummaryView(
-        plan_id=plan.plan_id,
-        number=plan.number,
-        title="First plan",
-        state=plan.state,
-        made_at=plan.made_at,
-        accepted_at=plan.accepted_at,
-        closed_at=plan.closed_at,
-        totals=TotalsView.model_validate(plan.totals),
-        is_demo=plan.is_demo,
-    )
-
-
 @pytest.fixture
 def desk(session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[Desk]:
-    stand_in(
-        monkeypatch,
-        plan_views,
-        summary_of=_summary,
-        rows_of=lambda session, plan: [],
-        days_of=lambda session, plan: [],
-        moves_between=lambda session, before, now: [],
-    )
     yield new_desk(session, monkeypatch)
 
 

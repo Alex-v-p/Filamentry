@@ -118,27 +118,7 @@ def test_without_a_plan_the_other_modules_hear_that_there_is_none() -> None:
     assert plan.effect_of_figures(session, uuid4()) is None
 
 
-# --- Routes that aren't built yet -----------------------------------------------------------------
-
-NOT_BUILT: list[tuple[str, str, dict[str, Any] | None]] = [
-    ("POST", "/plan/accept-change", {"offer": "seen"}),
-]
-
-
-@pytest.mark.postgres
-def test_a_route_that_isnt_built_says_so_and_invents_nothing(client: TestClient) -> None:
-    """A slice takes its routes off this list when it builds them."""
-    answers = {}
-
-    for method, path, body in NOT_BUILT:
-        key = str(uuid4())
-        response = client.request(
-            method, f"{PLANNER}{path}", json=body, headers={"Idempotency-Key": key}
-        )
-        problem = response.json()
-        answers[f"{method} {path}"] = (response.status_code, problem["code"], problem["about_key"])
-
-    assert answers == dict.fromkeys(answers, (501, "not_built_yet", False))
+# --- Requests -------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("about", [{}, {"run_id": ONE, "attempt_id": THREE}])

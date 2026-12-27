@@ -22,10 +22,10 @@ from filamentry.planner.builds.links import Links
 from filamentry.planner.builds.plate_names import PlateNames
 from filamentry.planner.builds.stored import OPEN, find_project, item_of, lock_projects
 from filamentry.planner.follow.forecast import forecast
-from filamentry.planner.items import PROJECT
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitAnswer, ForecastRun
 from filamentry.planner.plan_models import FitAnswerRow
+from filamentry.planner.projects import PROJECT
 from filamentry.planner.schemas_builds import (
     FitAnswers,
     FitPartView,

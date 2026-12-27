@@ -89,13 +89,13 @@ def remove_plan(session: Session, actor: Actor, plan_id: UUID) -> PlanRemovedVie
     )
 
 
-def take_out_of_plan(session: Session, actor: Actor, run_ids: Collection[UUID]) -> None:
+def take_out_of_plan(session: Session, actor: Actor, run_ids: Collection[UUID]) -> bool:
     """For a project that is stopped (``stopping.py``): its prints leave the accepted plan and what
     hasn't started is freed. A plan with nothing left in it is finished.
 
     Requires ``plan_store.lock_planner``, taken before the row of the project. A print that
     started goes on outside the plan, linked to its plate, and keeps its hold. The caller writes
-    the entry in the history.
+    the entry in the history. Returns whether the plan had one of them.
     """
     freed = holding.held_without_a_print(session).keys() & set(run_ids)
 
@@ -104,8 +104,12 @@ def take_out_of_plan(session: Session, actor: Actor, run_ids: Collection[UUID]) 
 
     plan = plan_store.accepted_plan(session)
 
-    if plan is not None and plan_rows.take_out(session, plan.plan_id, run_ids):
-        finishing.finish_if_done(session, utc_now())
+    if plan is None or not plan_rows.take_out(session, plan.plan_id, run_ids):
+        return False
+
+    finishing.finish_if_done(session, utc_now())
+
+    return True
 
 
 # --- What it would do -----------------------------------------------------------------------------

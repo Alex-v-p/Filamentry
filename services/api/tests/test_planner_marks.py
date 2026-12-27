@@ -23,7 +23,6 @@ from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.follow.page import read_page
 from filamentry.planner.follow.reminded_prints import prints_waited_for
 from filamentry.planner.models import ProjectRow, RunRow
-from filamentry.planner.not_built import not_built
 from filamentry.planner.plan_contracts import PlanLine, PlanRun
 from filamentry.planner.plan_models import ReminderRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
@@ -489,8 +488,14 @@ def test_without_the_calculation_nothing_is_forgotten(
 
     plate_06_failed(session, monkeypatch)
     session.commit()
-    monkeypatch.setattr(follow_round, "start_calculation", lambda *_: not_built())
-    follow_round.follow_plan(session_factory)
+
+    def goes_wrong(*_: object) -> None:
+        raise RuntimeError("not now")
+
+    monkeypatch.setattr(follow_round, "start_calculation", goes_wrong)
+
+    with pytest.raises(RuntimeError):
+        follow_round.follow_plan(session_factory)
 
     assert session.scalar(select(func.count()).select_from(SeenNoteRow)) == 0
 
