@@ -17,7 +17,7 @@ from filamentry.imports.contracts import ChannelRequirement, LastPrint, PlateCon
 from filamentry.imports.figure_catch_up import catch_up
 from filamentry.imports.figure_events import as_lines, with_every_filament
 from filamentry.imports.figures.compare import pair_filaments
-from filamentry.imports.figures.events import LastPrintRecorded
+from filamentry.imports.figures.events import LastPrintRecorded, PrintSaid
 from filamentry.imports.figures.facts import (
     FigureSet,
     Origin,
@@ -36,8 +36,8 @@ _RECORDED = TypeAdapter(LastPrintRecorded)
 def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> None:
     """E6: a print of this plate was confirmed Good, with its grams and time.
 
-    The same print twice changes nothing; with other grams or another time it replaces what it
-    said before. Its figures only count while nothing else is current.
+    The same print twice changes nothing; one that was corrected replaces what it said before.
+    Its figures only count while nothing else is current.
     """
     plate = session.get(Plate, plate_id)
     file = f"print:{print_.attempt_id}"
@@ -47,10 +47,11 @@ def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> No
 
     catch_up(session, [plate_id])
 
+    said = _said_by(print_)
     known = _event_of(session, plate_id, file)
 
     if known is not None:
-        if _says_the_same(known, print_):
+        if _RECORDED.validate_python(known.payload).said == said:
             return
 
         figure_store.take_back(session, plate_id, known.task)
@@ -81,7 +82,7 @@ def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> No
         duration_s=print_.duration_s,
         file=file,
     )
-    event = LastPrintRecorded(figures)
+    event = LastPrintRecorded(figures, said)
     figure_store.append(session, APP, plate_id, [event], figure_store.new_task())
 
 
@@ -116,13 +117,17 @@ def _event_of(session: Session, plate_id: UUID, file: str) -> PlateEvent | None:
     return session.scalars(_events_of(file).where(PlateEvent.plate_id == plate_id)).first()
 
 
-def _says_the_same(known: PlateEvent, print_: LastPrint) -> bool:
-    figures = _RECORDED.validate_python(known.payload).figures
-    grams = {line.channel: line.grams for line in figures.lines if line.grams is not None}
+def _said_by(print_: LastPrint) -> PrintSaid:
+    contents = print_.contents
 
-    return figures.duration_s == print_.duration_s and grams == {
-        one.channel: one.grams for one in print_.channels if one.grams is not None
-    }
+    return PrintSaid(
+        as_lines(print_.channels),
+        print_.duration_s,
+        print_.started_at,
+        None
+        if contents is None
+        else tuple(sorted((str(one.revision_id), one.copies) for one in contents)),
+    )
 
 
 def _plate_at_start(session: Session, plate_id: UUID, print_: LastPrint) -> PlateFacts:

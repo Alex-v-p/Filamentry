@@ -10,6 +10,7 @@ it carry the plate of their moment: ``fold.recorded`` adds it once, when they ha
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 
 from filamentry.imports.figures.facts import (
@@ -115,10 +116,23 @@ class FiguresTyped:
 
 
 @dataclass(frozen=True)
+class PrintSaid:
+    """All that was known of a print when its figures were made."""
+
+    lines: tuple[Line, ...]
+    duration_s: int
+    started_at: datetime | None = None
+    # The copies of each revision, in the order of their IDs. None: not known.
+    contents: tuple[tuple[str, int], ...] | None = None
+
+
+@dataclass(frozen=True)
 class LastPrintRecorded:
     """E6. ``figures.made_for`` is the plate at the start of that print."""
 
     figures: FigureSet
+    # A correction of any of this makes other figures, also with the same grams and time.
+    said: PrintSaid | None = None
 
 
 @dataclass(frozen=True)

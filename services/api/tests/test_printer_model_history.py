@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.imports.contracts import ChannelRequirement, EstimateState, NewPlate, PlateContent
 from filamentry.library import service as library
 from filamentry.library.contracts import ImportedPrint, NewPart, NewRevision, PrintOutcome
 from filamentry.library.models import Part
-from filamentry.printer import completion
+from filamentry.printer import completion, print_edits
 from filamentry.printer.completion import Confirmation
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.models import Attempt, AttemptContentRow
@@ -217,6 +217,18 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
     assert confirm(OwnerResult.FAILED, "9") == []
     assert confirm(OwnerResult.GOOD, None) == []
     assert confirm(OwnerResult.GOOD, "12.7") == [Decimal("12.7")]
+
+    # Two sleeves were on it, for the same grams and time.
+    [as_logged] = imports.figure_sets(session, [plate_id])[plate_id]
+    corrected = attempts["12.7"]
+    revision_id = prints.sleeve.revisions["b"]
+    print_edits.edit_contents(
+        session, OWNER, corrected.id, corrected.version, {revision_id: 2}, is_everything=True
+    )
+    [as_corrected] = imports.figure_sets(session, [plate_id])[plate_id]
+    assert last_prints() == [Decimal("12.7")]
+    assert as_corrected.summary.estimate_id != as_logged.summary.estimate_id
+    assert as_corrected.summary.state is EstimateState.OLD
 
     # It wasn't good after all.
     failed = Confirmation(result=OwnerResult.FAILED)

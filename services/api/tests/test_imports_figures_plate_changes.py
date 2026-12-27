@@ -1,6 +1,7 @@
 """What is on a plate and what its figures were made for, through the service functions."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -379,6 +380,37 @@ def test_a_last_print_was_made_with_its_own_spools(
     assert plate.state is None
     assert story.plate.state is not None
     assert [one.row for one in story.plate.state.differences] == rows
+
+
+def test_a_corrected_last_print_is_compared_as_it_really_was(story: Story) -> None:
+    """The grams and the time stay the same, but not what they were for."""
+    story.file("a.3mf", three_mf(saved=on(10)))
+    plate = story.plate
+    [on_it] = plate.contents
+    spool = ChannelRequirement(1, "PETG", "Black", None, Decimal("12.7"))
+    printed = LastPrint(
+        uuid4(), (spool,), 3600, started_at=datetime.now(UTC), contents=plate.contents
+    )
+    other_contents = replace(printed, contents=(replace(on_it, copies=on_it.copies + 1),))
+    other_spool = replace(printed, channels=(replace(spool, material="PLA"),))
+    unknown_start = replace(printed, started_at=None)
+    expected = [
+        (printed, CURRENT),
+        (other_contents, OLD),
+        (printed, CURRENT),
+        (other_spool, OLD),
+        (printed, CURRENT),
+        (unknown_start, COULDNT_COMPARE),
+    ]
+
+    for corrected, state in expected:
+        story.do(service.record_last_print, plate.plate_id, corrected)
+        [figures] = story.sets
+        assert story.state is state
+
+        # The same print twice changes nothing.
+        story.do(service.record_last_print, plate.plate_id, corrected)
+        assert story.sets == [figures]
 
 
 # --- Another filament (chain 81, with one part) ---------------------------------------------------
