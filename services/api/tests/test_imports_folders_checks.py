@@ -2,13 +2,17 @@
 
 import shutil
 from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 from sqlalchemy import select, update
 
+from filamentry.activity.models import ActivityRecord
 from filamentry.core.clock import utc_now
-from filamentry.imports import watched
+from filamentry.core.jobs import JobRegistry
+from filamentry.imports import folder_reading, jobs, watched
+from filamentry.imports.folder_reading import Listing
 from filamentry.imports.folders import checking, service, tree
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
@@ -380,8 +384,46 @@ def test_a_place_that_is_watched_already_is_refused(watcher: Watcher) -> None:
         assert watcher.send("POST", "", {"path": path}).status_code == 409
 
 
+def use_the_whole_location(watcher: Watcher) -> None:
+    """As from before there could be several folders: its first look was accepted."""
+    with watcher.factory() as session, session.begin():
+        watched.lock_folder(session).preview_accepted_at = utc_now()
+
+
+def test_a_new_installation_reads_nothing_until_a_folder_is_chosen(
+    watcher: Watcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watcher.write("private/diary.stl")
+    reads: list[Path] = []
+    read_root = folder_reading.read_root
+
+    def noted(location: Path) -> Listing | None:
+        reads.append(location)
+
+        return read_root(location)
+
+    monkeypatch.setattr(watched, "read_root", noted)
+    registry = JobRegistry()
+    jobs.register(registry)
+    [regular_check] = [task for task in registry.loops if task.name == "imports.watched_scan"]
+
+    regular_check.run(watcher.factory)
+    # "Check now" for every folder, while there is none.
+    watcher.send("POST", "/check", {}, 204)
+    watcher.work()
+
+    assert reads == []
+    assert watcher.count(WatchedFile) == 0
+
+    with watcher.factory() as session:
+        actions = session.scalars(select(ActivityRecord.action)).all()
+
+    assert "scan.completed" not in actions
+
+
 def test_the_location_as_one_folder_rests_once_a_folder_is_chosen(watcher: Watcher) -> None:
     watcher.write("share/knob.stl")
+    use_the_whole_location(watcher)
     assert watched.scan(watcher.factory).did_run
     folder_id = watcher.added("share")
 
@@ -393,6 +435,7 @@ def test_the_location_as_one_folder_rests_once_a_folder_is_chosen(watcher: Watch
 def test_nothing_is_read_after_the_last_folder_is_stopped(watcher: Watcher) -> None:
     watcher.write("share/knob.stl")
     watcher.write("private/diary.stl")
+    use_the_whole_location(watcher)
     assert watched.scan(watcher.factory).did_run
     folder_id = watcher.added("share")
     watcher.send("DELETE", f"/{folder_id}", status=204)

@@ -109,13 +109,20 @@ def scan(
     now: datetime | None = None,
     between_files: Callable[[], None] = lambda: None,
 ) -> ScanSummary:
-    """The whole location as one folder, until the owner chooses a folder in it. Then never again,
-    also when he stops watching the last one: he didn't ask to watch everything."""
+    """The whole location as one folder, only when the owner used it like that: he accepted its
+    first look. Never again once he chooses a folder in it, also when he stops watching the last
+    one. Without either, nothing is read: he didn't ask to watch everything."""
     with unit_of_work(factory) as session:
-        if has_chosen_folders(session):
+        if not _uses_whole_location(session) or has_chosen_folders(session):
             return ScanSummary(did_run=False)
 
     return check(factory, None, now, between_files)
+
+
+def _uses_whole_location(session: Session) -> bool:
+    location = session.get(WatchedFolder, 1)
+
+    return location is not None and location.preview_accepted_at is not None
 
 
 def check(
