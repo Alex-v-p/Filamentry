@@ -1,0 +1,244 @@
+<p class="mb-4">
+  <a class="link" [routerLink]="planner">Back to the plan</a>
+</p>
+
+<app-load-state
+  [resource]="check"
+  failedTitle="The fit check didn’t load"
+  safeText="Your answers so far are safe."
+  what="Loading the fit check"
+>
+  <ng-template appLoadSkeleton>
+    <app-skeleton-rows [count]="3" />
+  </ng-template>
+
+  <ng-template appLoadContent let-view>
+    @if (view.plates.length === 0) {
+      <h1 class="t1" data-page-title>No fit check is waiting</h1>
+
+      <p class="mt-6">
+        <a class="btn" [routerLink]="planner">Back to the plan</a>
+      </p>
+    } @else {
+      <div class="col g8 mb-4 max-w-[860px]">
+        <h1 class="t1" [class.sr]="viewport.isPhone()" data-page-title>Do the test prints fit?</h1>
+
+        <p class="m">
+          {{ view.waiting.length }}
+          {{ view.waiting.length === 1 ? 'plate waits' : 'plates wait' }} for your answer.
+        </p>
+      </div>
+
+      @for (one of view.plates; track one.plate.run_id) {
+        <section class="col g16 border-t border-line py-6" [attr.aria-label]="plateName(one.plate)">
+          <div>
+            <h2 class="t2">{{ plateName(one.plate) }}</h2>
+
+            <p class="m">
+              @if (one.can_answer) {
+                Printed{{ one.is_confirmed ? '' : ', not confirmed yet' }}
+              } @else {
+                Ends {{ when(one.times.ends_at, one.times.end_is_tentative) }}
+              }
+            </p>
+          </div>
+
+          @if (one.can_answer) {
+            @for (part of one.parts; track part.part_id) {
+              <div class="col g8">
+                <p class="b">{{ part.name ?? 'Unknown part' }}</p>
+
+                <div
+                  class="row g8 wrap"
+                  role="group"
+                  [attr.aria-label]="'Does ' + (part.name ?? 'this part') + ' fit?'"
+                >
+                  @for (choice of answerChoices; track choice.value) {
+                    <button
+                      type="button"
+                      class="chip"
+                      [attr.aria-pressed]="answerOf(one, part.part_id) === choice.value"
+                      (click)="choose(one, part.part_id, choice.value)"
+                    >
+                      {{ choice.words }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (misfitParts(one).length > 0) {
+              <div class="col g8" data-reason>
+                <p class="b">What’s wrong?</p>
+
+                <div class="row g8 wrap" role="group" aria-label="What’s wrong?">
+                  @for (reason of reasons; track reason.value) {
+                    <button
+                      type="button"
+                      class="chip"
+                      [attr.aria-pressed]="reasonOf(one) === reason.value"
+                      (click)="change(one, { reason: reason.value })"
+                    >
+                      {{ reason.words }}
+                    </button>
+                  }
+                </div>
+
+                @if (missingReason() && reasonOf(one) === null) {
+                  <p class="s st bad" role="alert">Choose what’s wrong.</p>
+                }
+              </div>
+
+              <div class="col g8 max-w-[420px]">
+                <p class="b">New version ready by</p>
+
+                <app-date-time-fields [field]="ready" />
+              </div>
+            }
+
+            <label class="col g8 max-w-[520px]">
+              <span class="b">Note (optional)</span>
+
+              <textarea
+                class="input min-h-20"
+                maxlength="2000"
+                [value]="noteOf(one)"
+                (input)="change(one, { note: typed($event) })"
+              ></textarea>
+            </label>
+          }
+        </section>
+      }
+
+      @if (openPlates().length > 0) {
+        @if (showsMoves()) {
+          <section class="col g16 border-t border-line pt-8" aria-live="polite">
+            <h2 class="t2">What then moves</h2>
+
+            @if (moves(); as state) {
+              @if (state.kind === 'busy') {
+                <p>Calculating</p>
+              } @else if (state.kind === 'changed') {
+                <p>Something changed since. Calculate again to see what moves now.</p>
+              } @else if (state.kind === 'failed') {
+                <p>This can’t be calculated now. Your answer can still be saved.</p>
+              } @else if (state.kind === 'found') {
+                @if (state.view.took_too_long) {
+                  <p>This takes longer. Save the answer and see the new plan later.</p>
+                } @else {
+                  @if (state.view.headline; as headline) {
+                    <p>{{ headline }}</p>
+                  }
+
+                  @if (isTentative()) {
+                    <p class="m">
+                      Every time after the second test is tentative until the new slice is in.
+                    </p>
+                  }
+
+                  <app-day-timeline
+                    [bars]="bars(state.view.rows)"
+                    [hours]="[]"
+                    [description]="movesWords(state.view)"
+                  />
+
+                  @if (state.view.moves.length > 0) {
+                    <ul class="col g8">
+                      @for (move of state.view.moves; track move.plate.run_id) {
+                        <li class="panel p-3">
+                          <b>{{ plateName(move.plate) }}</b>
+
+                          <span class="block">
+                            {{ when(move.starts_now_at) }}, was {{ when(move.starts_before_at) }}
+                          </span>
+
+                          @if (move.spools_now.length > 0) {
+                            <span class="s m block">
+                              @for (spool of move.spools_now; track spool.spool_id) {
+                                {{ spool.label }}
+                              }
+                            </span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  }
+                }
+              }
+            }
+
+            <p class="m">
+              Nothing changes until you accept. Your answer about the fit is saved either way.
+            </p>
+          </section>
+        }
+
+        @if (hasSeveralMisfits()) {
+          <p class="mt-6">
+            With more than one test that doesn’t fit, the new plan can’t be shown first. Save your
+            answers, then calculate again on the planner.
+          </p>
+        }
+
+        <div class="row g12 wrap mt-6">
+          @if (allFit()) {
+            <button
+              appButton
+              kind="primary"
+              [saving]="saving()"
+              [unavailable]="connection.isOffline()"
+              (click)="save()"
+            >
+              {{ openPlates().length === 1 ? 'Save, it fits' : 'Save, both fit' }}
+            </button>
+          } @else if (showsMoves()) {
+            @if (moves().kind === 'changed') {
+              <button
+                appButton
+                kind="primary"
+                [unavailable]="connection.isOffline()"
+                (click)="calculateAgain()"
+              >
+                Calculate again
+              </button>
+            } @else {
+              <button
+                appButton
+                kind="primary"
+                [saving]="saving()"
+                [unavailable]="connection.isOffline() || !canAccept()"
+                (click)="accept()"
+              >
+                Accept new plan
+              </button>
+            }
+
+            <button appButton [unavailable]="connection.isOffline() || saving()" (click)="save()">
+              Save the answer only
+            </button>
+          } @else if (hasSeveralMisfits()) {
+            <button
+              appButton
+              kind="primary"
+              [saving]="saving()"
+              [unavailable]="connection.isOffline()"
+              (click)="save()"
+            >
+              Save the answer only
+            </button>
+          } @else {
+            <button
+              appButton
+              kind="primary"
+              [saving]="saving()"
+              [unavailable]="connection.isOffline() || !isDirty()"
+              (click)="save()"
+            >
+              Save answers
+            </button>
+          }
+        </div>
+      }
+    }
+  </ng-template>
+</app-load-state>

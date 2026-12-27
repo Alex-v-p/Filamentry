@@ -1,0 +1,92 @@
+<p class="mb-4">
+  <a class="link" [routerLink]="planner">Back to the plan</a>
+</p>
+
+<div class="col g8 mb-7">
+  <h1 class="t1" [class.sr]="viewport.isPhone()" data-page-title>Fastest or quieter nights?</h1>
+
+  <p class="m">
+    Three plans for the same plates and spools. Choosing one shows it first, nothing is reserved
+    yet.
+  </p>
+</div>
+
+@if (isUnsaved) {
+  <p class="note warn mb-6">
+    These use rules you haven’t saved.
+    <a class="link" [routerLink]="rules">Back to your rules</a> to save them, then compare again.
+  </p>
+}
+
+<app-calculation-outcome />
+
+@if (nights(); as found) {
+  <p class="t2 mb-6">{{ found.headline }}</p>
+
+  <div class="grid items-start gap-6 min-[1100px]:grid-cols-3">
+    @for (plan of found.plans; track plan.choice) {
+      <section class="panel col g16 min-w-0 p-6" [attr.aria-label]="columns[plan.choice].title">
+        <div class="col g8">
+          <div class="row sp g8 wrap">
+            <h2 class="t2">{{ columns[plan.choice].title }}</h2>
+
+            @if (plan.is_accepted_plan) {
+              <app-status kind="ok" icon="check" words="Your plan" pill />
+            }
+          </div>
+
+          <p class="m">{{ columns[plan.choice].text }}</p>
+
+          @if (plan.exceptions.length > 0) {
+            <p class="s">May print at night: {{ exceptions(plan) }}.</p>
+          }
+        </div>
+
+        @if (plan.totals; as totals) {
+          <p class="t2">Ends {{ when(totals.last_print_ends_at) }}</p>
+
+          <dl class="kv">
+            <dt>Off the bed</dt>
+            <dd>{{ when(totals.off_bed_at) }}</dd>
+
+            <dt>Visits</dt>
+            <dd>{{ totals.visits ?? 'Unknown' }}</dd>
+
+            <dt>End at night</dt>
+            <dd>{{ totals.night_ends ?? 'Unknown' }}</dd>
+
+            <dt>Nights it prints</dt>
+            <dd>{{ plan.nights_printing ?? 'Unknown' }}</dd>
+          </dl>
+
+          @if (plan.time_was_up) {
+            <p class="s m">A plan that works, maybe not the best.</p>
+          }
+
+          @if (plan.is_accepted_plan) {
+            <a class="btn" [routerLink]="planner">Keep this plan</a>
+          } @else {
+            <button
+              appButton
+              [kind]="plan.choice === 'no_ends_at_night' ? 'primary' : 'normal'"
+              [unavailable]="busy() || isUnsaved"
+              (click)="choose(plan)"
+            >
+              See this plan
+            </button>
+          }
+
+          <app-day-timeline
+            [bars]="bars(plan.rows)"
+            [hours]="hours(plan.days)"
+            [description]="words(plan)"
+          />
+        } @else if (plan.no_plan; as noPlan) {
+          <p class="b">{{ noPlanWords(noPlan.broken).title }}</p>
+
+          <p>{{ noPlanWords(noPlan.broken).text }}</p>
+        }
+      </section>
+    }
+  </div>
+}
