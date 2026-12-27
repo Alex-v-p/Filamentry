@@ -9,28 +9,43 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.imports.grouping import ObjectGroup
 from filamentry.imports.known_parts import linked_objects
+from filamentry.imports.parsing.types import ParsedPlate
+from filamentry.imports.part_purpose import NEEDED, NewPart, suggest_purposes
 from filamentry.imports.values import object_stem
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision, PartInfo, PartKind
 
 
 def proposal(
-    session: Session, model_id: UUID, groups: Sequence[ObjectGroup]
+    session: Session,
+    model_id: UUID,
+    groups: Sequence[ObjectGroup],
+    plates: Sequence[ParsedPlate] = (),
 ) -> list[dict[str, Any]]:
     """The proposal as it is stored with the question.
 
     A part the model already has keeps its quantity and kind: a file can hold only a few of them.
+    A new one gets a purpose suggested from its name, or from that of its plate in ``plates``.
     """
     existing = {part.part_id: part for part in library.parts_of(session, model_id) if part.name}
     known = [
         existing.get(group.existing_part_id) if group.existing_part_id else None for group in groups
     ]
+    new = [group for group, part in zip(groups, known, strict=True) if part is None]
+    suggested = suggest_purposes(
+        [NewPart(group.name, group.object_keys) for group in new],
+        plates,
+        has_needed_part=any(part.kind is PartKind.NEEDED for part in existing.values()),
+    )
+    purpose_of = {group.object_keys: purpose for group, purpose in zip(new, suggested, strict=True)}
 
     return [
         {
             "name": group.name,
             "quantity": part.quantity if part else group.copies,
-            "kind": part.kind if part else PartKind.NEEDED,
+            "kind": part.kind if part else purpose_of[group.object_keys].kind,
+            # Where a suggested purpose came from. None: nothing was suggested.
+            "kind_from": purpose_of.get(group.object_keys, NEEDED).source,
             "object_keys": list(group.object_keys),
             "object_names": list(group.object_names),
             "existing_part_id": str(group.existing_part_id) if group.existing_part_id else None,

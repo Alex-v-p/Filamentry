@@ -25,6 +25,7 @@ from filamentry.imports import (
     routes_incoming,
     routes_model_drafts,
     routes_model_page,
+    routes_plate_contents,
     service,
     views,
     watched_routes,
@@ -473,5 +474,6 @@ router.include_router(routes_incoming.router)
 router.include_router(routes_model_drafts.router)
 router.include_router(folder_routes.router)
 router.include_router(figure_routes.router)
+router.include_router(routes_plate_contents.router)
 router.include_router(watched_routes.router)
 router.include_router(routes_model_page.router)

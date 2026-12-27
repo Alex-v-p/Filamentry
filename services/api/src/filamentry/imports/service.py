@@ -25,6 +25,8 @@ from filamentry.imports import (
     matching,
     open_files,
     pipeline,
+    placed_shapes,
+    plate_contents,
     queries,
     removal,
     review_page,
@@ -103,6 +105,13 @@ is_as_printed = as_printed.is_as_printed
 # The shape of a revision, for merging parts and for the 3D view.
 shapes_of = shapes.shapes_of
 shape_file = shapes.shape_file
+
+# Editing parts: which ones have the same shape, and what their plates hold (D10).
+shape_keys = placed_shapes.shape_keys
+PartCopies = plate_contents.PartCopies
+say_contents = plate_contents.say_contents
+refuse_shared_objects = plate_contents.refuse_shared_objects
+give_own_revisions = plate_contents.give_own_revisions
 
 # Which version of the 3D view answers a request, and since when a missing one is waited for.
 kind_to_serve = full_preview.kind_to_serve
