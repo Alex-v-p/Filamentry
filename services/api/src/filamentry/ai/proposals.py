@@ -340,6 +340,15 @@ def undo(session: Session, actor: Actor, proposal_id: UUID) -> Proposal:
     assert proposal.model_id is not None  # noqa: S101 - every tag is for a model
     tag = proposal.accepted_value["tag"] if proposal.accepted_value else proposal.value["tag"]
 
+    decided = library_port.decided_tags(session, [_library_id(proposal)]).get(_library_id(proposal))
+
+    if (
+        decided is not None
+        and decided.outcome is SuggestionOutcome.ACCEPTED
+        and not library.is_same_tag(decided.label, tag)
+    ):
+        raise _renamed_since()
+
     with correlation(proposal.correlation_id):
         before = library.model_context(session, proposal.model_id)
         was_as_accepted = library.is_as_accepted(session, _library_id(proposal))
@@ -683,6 +692,10 @@ def _not_undoable(detail: str) -> ConflictError:
     return ConflictError(detail, code="not_undoable")
 
 
+def _renamed_since() -> ConflictError:
+    return _not_undoable("You renamed this tag since. Change it on the model.")
+
+
 def _undo_acceptance(session: Session, actor: Actor, row: Suggestion) -> None:
     if row.existing_tag is not None:
         raise _not_undoable("This suggestion added nothing. Change the tag on the model.")
@@ -694,6 +707,10 @@ def _undo_acceptance(session: Session, actor: Actor, row: Suggestion) -> None:
     before = library.model_context(session, row.model_id)
     library_id = _library_id_of(row)
     label = library_port.decided_tags(session, [library_id])[library_id].label
+
+    if not library.is_same_tag(label, row.tag):
+        raise _renamed_since()
+
     was_as_accepted = library.is_as_accepted(session, library_id)
     library.decide_tag(session, actor, library_id, accept=False)
 

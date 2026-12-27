@@ -69,6 +69,18 @@ def test_accepting_twice_adds_once_and_undo_opens_it_again(
     assert tag in node.own_tags(rail)
 
 
+def test_undo_leaves_an_accepted_tag_that_he_renamed(node: TagNode, rail: UUID) -> None:
+    waiting = node.listed()["bracket"]
+    node.decide(waiting, "accept")
+
+    with unit_of_work(node.factory) as session:
+        tag = next(one for one in library.list_tags(session).tags if one.name == "bracket")
+        library.rename_tag(session, OWNER, tag.id, "drive bracket", version=tag.version)
+
+    assert node.decide(waiting, "undo")["error_code"] == "not_undoable"
+    assert node.own_tags(rail) == ["drive bracket", "fit test"]
+
+
 def _reject(node: TagNode, model_id: UUID, tag: str) -> None:
     node.decide(node.listed()[tag], "reject")
 

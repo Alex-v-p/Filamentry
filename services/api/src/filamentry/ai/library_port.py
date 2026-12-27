@@ -1,7 +1,7 @@
 """What this module reads from the library beyond single calls."""
 
 import unicodedata
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
@@ -40,6 +40,7 @@ __all__ = [
     "all_models",
     "decided_tags",
     "live_models",
+    "locked_tags",
     "model_facts",
     "newest_first",
     "open_tags",
@@ -77,6 +78,17 @@ def decided_tags(session: Session, proposal_ids: Sequence[UUID]) -> dict[UUID, D
     return library.decided_suggestions(session, proposal_ids)
 
 
+def locked_tags(session: Session, model_id: UUID) -> set[UUID]:
+    """The suggestions whose tag the owner locked on the model."""
+    tags = library.model_page(session, model_id).model.tags
+
+    return {
+        tag.proposal_id
+        for tag in tags
+        if tag.state == TagState.LOCKED and tag.proposal_id is not None
+    }
+
+
 # ── One model, as the suggestions see it ────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class ModelFacts:
@@ -92,6 +104,8 @@ class ModelFacts:
     tags: tuple[str, ...]
     # Those that didn't come from a suggestion: typed or renamed by the owner, or from a file.
     own_tags: tuple[str, ...]
+    # How a tag is written now, by the suggestion that it came from. Also those that still wait.
+    tags_by_suggestion: Mapping[UUID, str]
     # Of every part the newest revision, with its size when that is known.
     newest_revisions: tuple[str, ...]
     rules: TagFacts
@@ -102,7 +116,8 @@ class ModelFacts:
         ``own_tags`` is left to the caller, who knows which of them came from a suggestion.
 
         ASSUMPTION(tag-basis): "spool amounts and plan" (D8) are the material, colours and plates
-        here. No rule and no model gets grams on a spool or a plan to look at.
+        here. No rule and no tag of AI is based on grams or a plan. A description can say grams, so
+        ``descriptions`` adds what it offers.
         """
         used = {
             "name": self.name,
@@ -155,6 +170,9 @@ def _facts(session: Session, summary: ModelSummary) -> ModelFacts:
         other_names=tuple(head.other_names),
         tags=tuple(tag.tag for tag in visible),
         own_tags=tuple(tag.tag for tag in visible if tag.proposal_id is None),
+        tags_by_suggestion={
+            tag.proposal_id: tag.tag for tag in head.tags if tag.proposal_id is not None
+        },
         newest_revisions=tuple(_as_text(card) for card in newest),
         rules=TagFacts(
             parts=tuple(_part_size(card) for card in newest),

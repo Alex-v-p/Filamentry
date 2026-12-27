@@ -224,16 +224,32 @@ def keep_in_step(session: Session, model_ids: Collection[UUID]) -> None:
     library_ids = [row.library_proposal_id for row in rows if row.library_proposal_id]
     decided = library_port.decided_tags(session, library_ids)
     waiting = set(library_port.open_tags(session))
+    # Only the mark "Added by AI" depends on the lock.
+    models_with_mark = {
+        row.model_id for row in rows if row.is_automatic and row.library_proposal_id in decided
+    }
+    locked = {
+        library_id
+        for model_id in models_with_mark
+        for library_id in library_port.locked_tags(session, model_id)
+    }
 
     for row in rows:
         if row.library_proposal_id is not None:
             library_id = row.library_proposal_id
-            _follow(row, decided.get(library_id), is_waiting=library_id in waiting)
+            _follow(
+                row,
+                decided.get(library_id),
+                is_waiting=library_id in waiting,
+                is_locked=library_id in locked,
+            )
 
     session.flush()
 
 
-def _follow(row: Suggestion, decided: DecidedSuggestion | None, *, is_waiting: bool) -> None:
+def _follow(
+    row: Suggestion, decided: DecidedSuggestion | None, *, is_waiting: bool, is_locked: bool
+) -> None:
     if decided is None:
         # He undid his decision in the library.
         if is_waiting and row.state != SuggestionState.OPEN:
@@ -259,9 +275,10 @@ def _follow(row: Suggestion, decided: DecidedSuggestion | None, *, is_waiting: b
             row.decided_at = utc_now()
             note(row, **{REMOVED_BY_HAND: None})
 
-        row.is_kept = False
+        # Renamed, merged into another tag or locked: it is his own now. Undoing that ends it.
+        row.is_kept = is_locked or not library.is_same_tag(decided.label, row.tag)
     elif row.state == SuggestionState.ACCEPTED:
-        # "Keep as mine", or he changed the tag himself: it is his own now.
+        # "Keep as mine", or he typed the tag himself: it is his own now.
         row.is_kept = True
     elif row.state == SuggestionState.OPEN:
         # He typed it himself. It stays remembered, also in another spelling.

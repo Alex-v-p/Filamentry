@@ -16,10 +16,19 @@ from filamentry.library import service as library
 from filamentry.library.contracts import PrintOutcome
 from tests.test_activity_sentences_support import the_entry, written_out
 from tests.test_ai_tags_support import TagNode, node
+from tests.test_imports_support import (
+    Importer,
+    fake_reader,
+    importer,
+    into_model,
+    library_notes,
+    plate,
+    project,
+)
 from tests.test_library_page_support import Sleeve
 
 pytestmark = pytest.mark.postgres
-__all__ = ["node"]
+__all__ = ["fake_reader", "importer", "library_notes", "node"]
 
 PLACES = "A holder of {longest_side} for a cable. It was printed {good_prints} times in {material}."
 FILLED = "A holder of 27 mm for a cable. It was printed 2 times in PETG."
@@ -178,6 +187,50 @@ def test_a_print_makes_it_out_of_date(node: TagNode) -> None:
     assert _decide(node, waiting, "drop").status_code == 200
     assert _of_model(node, model.id)["description"] is None
     assert _written(_ask(node, model.id, "It holds a cable in the wall.")["description"])
+
+
+def _refused_as_older_data(node: TagNode, model_id: UUID, waiting: Any, changed: str) -> None:
+    assert _of_model(node, model_id)["description"]["changed_since"] == changed
+    refused = _decide(node, waiting, "accept")
+    assert (refused.status_code, refused.json()["code"]) == (409, "changed_since_suggested")
+    assert _text_of(node, model_id)["description"] is None
+
+
+def test_a_slice_with_other_grams_makes_it_out_of_date(node: TagNode, importer: Importer) -> None:
+    """The same shape, material, colours and plates: only the grams are others."""
+
+    def sliced(grams: str) -> Any:
+        return project(plate("1", grams=grams, objects=["a"], has_slice=True))
+
+    model_id = importer.one("a.3mf", b"one", sliced("12.7")).model_id
+    waiting = _ask(node, model_id, "It holds a cable and takes {grams}.")["description"]
+    assert (waiting["changed_since"], _written(waiting)) == (
+        None,
+        "It holds a cable and takes 12.7.",
+    )
+
+    importer.one("a.3mf", b"two", sliced("14.2"), into_model(model_id))
+
+    _refused_as_older_data(node, model_id, waiting, "filament_or_plan")
+    again = _ask(node, model_id, "It holds a cable and takes {grams}.")["description"]
+    assert (again["changed_since"], _written(again)) == (None, "It holds a cable and takes 14.2.")
+
+
+def test_a_corrected_print_result_makes_it_out_of_date(node: TagNode) -> None:
+    """The number of prints stays 2, but only one of them came out well."""
+    with unit_of_work(node.factory) as session:
+        model = Sleeve(session, "a", name="Wall sleeve")
+        model.printed("a")
+        attempt_id = model.printed("a")
+
+    waiting = _ask(node, model.id, "It was printed {good_prints} times.")["description"]
+    assert (waiting["changed_since"], _written(waiting)) == (None, "It was printed 2 times.")
+
+    with unit_of_work(node.factory) as session:
+        model.session = session
+        model.printed("a", PrintOutcome.FAILED, attempt_id=attempt_id)
+
+    _refused_as_older_data(node, model.id, waiting, "prints")
 
 
 def test_a_text_that_the_owner_changed_meanwhile_stays(node: TagNode) -> None:

@@ -163,14 +163,36 @@ def present_fingerprint(facts: ModelFacts, rows: Sequence[Suggestion]) -> dict[s
     """What a suggestion made now is based on. ``rows`` are all suggestions of this model.
 
     A tag that came from a suggestion is no change of the model (D8, "Older data"); one that the
-    owner took off again himself is.
+    owner renamed, merged or took off again himself is.
     """
-    from_suggestions = {
-        tag_key(row.changed_to or row.tag)
-        for row in rows
-        if row.existing_tag is None
-        and row.state in (SuggestionState.ACCEPTED, SuggestionState.CHANGED)
-    }
+    from_suggestions = set()
+    renamed = set()
+    gone = set()
+    present = {tag_key(tag) for tag in facts.tags}
+
+    for row in rows:
+        if row.existing_tag is not None:
+            continue
+
+        if row.state == SuggestionState.CHANGED:
+            from_suggestions.add(tag_key(row.changed_to or row.tag))
+        elif row.state == SuggestionState.ACCEPTED:
+            label = (
+                facts.tags_by_suggestion.get(row.library_proposal_id)
+                if row.library_proposal_id
+                else None
+            )
+
+            if label is not None and not library.is_same_tag(label, row.tag):
+                renamed.add(tag_key(label))
+                continue
+
+            from_suggestions.add(row.normalised)
+
+            # Merged into a tag that the model had too, or removed.
+            if label is None and row.normalised not in present:
+                gone.add(f"removed {row.normalised}")
+
     typed = {tag_key(tag) for tag in facts.own_tags} - from_suggestions
     removed = {
         f"removed {row.normalised}"
@@ -178,7 +200,7 @@ def present_fingerprint(facts: ModelFacts, rows: Sequence[Suggestion]) -> dict[s
         if tag_closing.notes_of(row).get(tag_closing.REMOVED_BY_HAND)
     }
 
-    return facts.fingerprint(typed | removed)
+    return facts.fingerprint(typed | renamed | removed | gone)
 
 
 @dataclass(frozen=True)

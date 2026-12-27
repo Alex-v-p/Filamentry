@@ -192,6 +192,101 @@ def test_what_the_owner_does_to_the_tag_himself_ends_the_mark(
     assert ("cable" in node.listed("rejected")) is is_rejected
 
 
+def _tag_named(node: TagNode, name: str) -> Any:
+    with node.factory() as session:
+        return next(one for one in library.list_tags(session).tags if one.name == name)
+
+
+def _rename(node: TagNode, model_id: UUID) -> UUID | None:
+    tag = _tag_named(node, "cable")
+
+    with unit_of_work(node.factory) as session:
+        return library.rename_tag(
+            session, OWNER, tag.id, "cable management", version=tag.version
+        ).event_id
+
+
+def _merge(node: TagNode, model_id: UUID) -> UUID | None:
+    """Into a tag that this model doesn't have yet."""
+    node.add("Tray", tags=("cable management",))
+    tag, into = _tag_named(node, "cable"), _tag_named(node, "cable management")
+
+    with unit_of_work(node.factory) as session:
+        return library.merge_tags(session, OWNER, tag.id, into.id).event_id
+
+
+def _merge_into_own(node: TagNode, model_id: UUID) -> UUID | None:
+    tag, into = _tag_named(node, "cable"), _tag_named(node, "mine")
+
+    with unit_of_work(node.factory) as session:
+        return library.merge_tags(session, OWNER, tag.id, into.id).event_id
+
+
+def _lock(node: TagNode, model_id: UUID) -> UUID | None:
+    with unit_of_work(node.factory) as session:
+        return library.set_tag_lock(session, OWNER, model_id, "cable", True)
+
+
+@pytest.mark.parametrize(
+    ("change", "own"),
+    [
+        (_rename, ["cable management", "mine"]),
+        (_merge, ["cable management", "mine"]),
+        (_merge_into_own, ["mine"]),
+        (_lock, ["cable", "mine"]),
+    ],
+)
+@pytest.mark.parametrize("is_listed_first", [True, False])
+def test_a_tag_that_he_renamed_merged_or_locked_is_never_undone(
+    node: TagNode,
+    comb: UUID,
+    change: Callable[[TagNode, UUID], UUID | None],
+    own: list[str],
+    is_listed_first: bool,
+) -> None:
+    added = node.listed("added")
+    event_id = change(node, comb)
+
+    if is_listed_first:
+        assert node.listed("added").keys() == {"desk"}
+
+    assert _change(node, "undo", added["cable"])["changed"] == 0
+    # "Undo all" of a page that still showed both.
+    assert _change(node, "undo", *added.values())["changed"] == 1
+    assert node.own_tags(comb) == own
+    assert _change(node, "put-back", *added.values())["changed"] == 1
+    assert node.own_tags(comb) == sorted([*own, "desk"])
+    assert node.listed("added").keys() == {"desk"}
+
+    # Taking his change back makes it "Added by AI" again.
+    assert event_id is not None
+
+    with unit_of_work(node.factory) as session:
+        library.undo(session, OWNER, event_id)
+
+    assert node.listed("added").keys() == {"cable", "desk"}
+
+
+@pytest.mark.parametrize("change", [_rename, _merge, _merge_into_own])
+def test_renaming_a_tag_of_ai_makes_what_waits_older_data(
+    node: TagNode, comb: UUID, change: Callable[[TagNode, UUID], UUID | None]
+) -> None:
+    """D8, "Older data": a tag that he renames by hand counts, one that AI added doesn't."""
+    node.set_controls(auto_accept_tags=False)
+    node.tags = {"Comb": ["holder"]}
+    node.ask(comb)
+    assert node.listed()["holder"]["changed_since"] is None
+
+    change(node, comb)
+    waiting = node.listed()["holder"]
+    assert waiting["changed_since"] == "tags"
+    assert node.decide(waiting, "accept")["error_code"] == "changed_since_suggested"
+
+    # "Look again" is based on the tags of now.
+    node.ask(comb)
+    assert node.listed()["holder"]["changed_since"] is None
+
+
 def test_the_history_can_undo_it_and_put_it_back(node: TagNode, comb: UUID) -> None:
     """What ``ai/undoing.py`` registers for these entries."""
     with node.factory() as session:

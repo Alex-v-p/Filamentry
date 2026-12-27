@@ -176,25 +176,46 @@ def _parts(checked: CheckedText, places: Mapping[str, _Offered]) -> list[AnswerP
     ]
 
 
+# What changed when the app would fill in something else at a place.
+_CHANGED_WITH = {
+    "name": ChangedSince.NAME,
+    "longest_side": ChangedSince.REVISION,
+    "grams": ChangedSince.FILAMENT_OR_PLAN,
+    "plates": ChangedSince.FILAMENT_OR_PLAN,
+    "material": ChangedSince.FILAMENT_OR_PLAN,
+    "colours": ChangedSince.FILAMENT_OR_PLAN,
+    "good_prints": ChangedSince.PRINTS,
+    "last_printed": ChangedSince.PRINTS,
+}
+
+
 def _present_fingerprint(
-    session: Session, facts: ModelFacts, context: ModelContext
+    session: Session, facts: ModelFacts, context: ModelContext, places: Mapping[str, _Offered]
 ) -> dict[str, str]:
+    """Holds every value at a place, so a text never waits with one that isn't true any more."""
     rows = new_proposals.suggestions_of(session, [facts.model_id])[facts.model_id]
     tried = [
         (
             str(revision.ref.revision_id),
             str(revision.ref.fit),
-            len(revision.prints) + len(revision.imported_prints),
+            sorted(
+                [str(one.outcome) for one in revision.prints]
+                + [str(one.outcome) for one in revision.imported_prints]
+            ),
         )
         for part in context.parts
         for revision in part.revisions
     ]
-    prints = [sorted(tried), len(context.prints_with_unknown_contents)]
-
-    return {
+    unknown = sorted(str(one.outcome) for one in context.prints_with_unknown_contents)
+    found: dict[str, str] = {
         **new_proposals.present_fingerprint(facts, rows),
-        ChangedSince.PRINTS: sha256(repr(prints).encode()).hexdigest()[:32],
+        ChangedSince.PRINTS: repr([sorted(tried), unknown]),
     }
+
+    for name, one in sorted(places.items()):
+        found[_CHANGED_WITH[name]] += f"\n{name}: {written(one.value)}"
+
+    return {thing: sha256(value.encode()).hexdigest()[:32] for thing, value in found.items()}
 
 
 # ── The run ─────────────────────────────────────────────────────────────────────────────────────
@@ -305,7 +326,7 @@ def _prepare(job: JobContext, run_id: UUID) -> _Work | None:
             },
             places=places,
             name=facts.name,
-            fingerprint=_present_fingerprint(session, facts, context),
+            fingerprint=_present_fingerprint(session, facts, context, places),
             text_before=facts.description,
         )
 
@@ -460,7 +481,8 @@ def _changed_since(session: Session, proposal: Proposal) -> ChangedSince | None:
         return None
 
     context = library.model_context(session, proposal.model_id)
-    present = _present_fingerprint(session, facts, context)
+    places = _places(session, facts, context)
+    present = _present_fingerprint(session, facts, context, places)
 
     return next((one for one in ChangedSince if made_with.get(one) != present[one]), None)
 
