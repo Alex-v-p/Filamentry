@@ -1,6 +1,7 @@
 """What this module's history entries share: the values an undo depends on, and earlier entries."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -87,6 +88,14 @@ _LOOK_BACK = 50
 _MANY = 1000
 
 
+@dataclass(frozen=True)
+class SlotStep:
+    """A change of a slot, its undo, or putting it back. ``change``: the entry of the change."""
+
+    change: ActivityEntry
+    is_undo: bool
+
+
 def entry_of_reading(session: Session, reading: WeighIn) -> ActivityEntry | None:
     """None for the first amount, which has no entry beside that of the spool itself."""
     return _entry_with(
@@ -118,30 +127,23 @@ def undone_slot_changes(session: Session, spool_id: UUID) -> list[ActivityEntry]
     return [entry for entry in entries if entry.undo.availability is not UndoAvailability.UNDONE]
 
 
-def slot_changes_undone_since(
-    session: Session, printer_id: UUID, since: datetime
-) -> list[ActivityEntry]:
-    """The changes of a slot of this printer that counted at that moment and are undone now."""
-    wanted = ActivityFilter(since=since, target_types=("printer",), actions=("slot.undone",))
+def slot_steps_since(session: Session, since: datetime) -> list[SlotStep]:
+    """Everything that was said about slots since that moment, newest first. Of every printer: a
+    spool can come from the slot of another one."""
+    changes = ("slot.assigned", "slot.cleared")
+    wanted = ActivityFilter(since=since, actions=(*changes, "slot.undone", "slot.put_back"))
     entries, _ = activity.list_events(session, wanted, limit=_MANY)
     found = []
 
     for entry in entries:
-        if entry.target_id != printer_id or entry.undo.availability is UndoAvailability.UNDONE:
-            continue
+        change = entry
 
-        step = entry
-        # Undone and put back in turns: the last step until then says whether it counted.
-        said_then: ActivityEntry | None = None
+        while change.undoes_event_id is not None:
+            change = activity.get_event(session, change.undoes_event_id)
 
-        while step.undoes_event_id is not None:
-            step = activity.get_event(session, step.undoes_event_id)
-
-            if said_then is None and step.recorded_at <= since:
-                said_then = step
-
-        if said_then is not None and said_then.action != "slot.undone":
-            found.append(step)
+        # An answer about the colour of a slot is undone in the same way.
+        if change.action in changes:
+            found.append(SlotStep(change, is_undo=entry.action == "slot.undone"))
 
     return found
 
