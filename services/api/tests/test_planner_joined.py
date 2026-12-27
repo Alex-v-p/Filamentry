@@ -13,7 +13,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.planner import draft, plan_store
 from filamentry.planner.accepting import accept as accepting
-from filamentry.planner.builds import pieces
+from filamentry.planner.builds import pieces, runs
 from filamentry.planner.models import ProjectPlateRow, RunRow
 from filamentry.planner.plan_contracts import PrintedBefore
 from filamentry.planner.problem.build import ask, planner_now
@@ -73,6 +73,32 @@ def test_other_parts_are_calculated_with_the_copies_that_accepting_stores(
     # The copies of a plate that went out are kept aside, and aren't planned either.
     assert calculated == planned_copies(scene, project_id)
     assert calculated.keys() <= set(stored)
+
+
+def test_a_copy_that_got_another_number_keeps_its_id_to_itself(scene: PartsScene) -> None:
+    """The third copy was made with the ID of copy 3 and is the first one now."""
+    project_id = scene.build()
+    row = scene.session.scalars(
+        select(ProjectPlateRow).where(
+            ProjectPlateRow.project_id == project_id,
+            ProjectPlateRow.plate_id == scene.plates["04"],
+        )
+    ).one()
+    [first] = runs.runs_of(scene.session, project_id, row.plate_id)
+    first.id = runs.run_id_of(project_id, row.plate_id, 3, 1)
+    row.copies = 3
+    scene.session.flush()
+    calculated = {
+        run.run_id
+        for run in ask(scene.session, planner_now(scene.session)).book.open_runs
+        if run.plate_id == row.plate_id
+    }
+
+    runs.match_copies(scene.session, row, is_demo=True)
+    stored = {run.id for run in runs.runs_of(scene.session, project_id, row.plate_id)}
+
+    assert len(stored) == 3
+    assert calculated == stored
 
 
 def test_an_older_piece_that_failed_is_planned_again(scene: PartsScene) -> None:

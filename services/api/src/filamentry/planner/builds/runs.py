@@ -1,7 +1,7 @@
 """The planned prints of a project: one row per copy and try, with an ID that never changes."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
@@ -15,6 +15,19 @@ def run_id_of(project_id: UUID, plate_id: UUID, copy_number: int, try_number: in
     """The ID of a planned print that isn't stored yet. The same print always gets the same one, so
     a proposal can name it before it exists."""
     return uuid5(project_id, f"{plate_id}:{copy_number}:{try_number}")
+
+
+def new_run_id(
+    project_id: UUID, plate_id: UUID, copy_number: int, try_number: int, taken: Collection[UUID]
+) -> UUID:
+    """``run_id_of`` for one that has to be made. ``taken``: the IDs of the stored planned prints of
+    this plate. A copy keeps its ID when it gets another number, so the usual one can be in use."""
+    run_id = run_id_of(project_id, plate_id, copy_number, try_number)
+
+    while run_id in taken:
+        run_id = uuid5(run_id, "again")
+
+    return run_id
 
 
 def runs_of(session: Session, project_id: UUID, plate_id: UUID) -> list[RunRow]:
@@ -70,9 +83,10 @@ def match_copies(session: Session, plate: ProjectPlateRow, *, is_demo: bool) -> 
             session.delete(run)
 
     following = max(by_copy, default=0) + 1
+    taken = {run.id for run in runs}
     session.add_all(
         RunRow(
-            id=run_id_of(plate.project_id, plate.plate_id, number, 1),
+            id=new_run_id(plate.project_id, plate.plate_id, number, 1, taken),
             project_id=plate.project_id,
             plate_id=plate.plate_id,
             copy_number=number,

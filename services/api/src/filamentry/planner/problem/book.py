@@ -22,7 +22,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import PartKind
 from filamentry.planner.builds import part_choice
 from filamentry.planner.builds.counted import good_piece_rows
-from filamentry.planner.builds.runs import run_id_of
+from filamentry.planner.builds.runs import new_run_id, run_id_of
 from filamentry.planner.contracts import PlannedSpool
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
@@ -477,6 +477,7 @@ class BookReader:
         # What was printed stays, also when fewer copies are wanted now.
         wanted = max(plate.copies + plate.again, len(started))
         chosen = copies[:wanted]
+        taken = {row.id for row in rows}
         following = max(by_copy, default=0) + 1
         tries = [
             [
@@ -496,7 +497,7 @@ class BookReader:
         tries += [
             [
                 _Try(
-                    run_id=run_id_of(project_id, plate.plate_id, number, 1),
+                    run_id=new_run_id(project_id, plate.plate_id, number, 1, taken),
                     copy_number=number,
                     try_number=1,
                     is_demo=is_demo,
@@ -613,7 +614,8 @@ class BookReader:
     def _retry(self, plate: _WantedPlate, run: RunInBook) -> RunInBook:
         assert run.project_id is not None  # noqa: S101 - only prints of a project are tried again
         number = run.try_number + 1
-        run_id = run_id_of(run.project_id, run.plate_id, run.copy_number, number)
+        taken = {row.id for row in self._runs_of[run.project_id] if row.plate_id == run.plate_id}
+        run_id = new_run_id(run.project_id, run.plate_id, run.copy_number, number, taken)
         left_out = self._wishes.get(LeftOutChange, run_id)
         waits_for_slice, not_before = self._waiting(run.run_id, run.plate_id)
 
