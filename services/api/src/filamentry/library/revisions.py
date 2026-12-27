@@ -511,6 +511,8 @@ def revision_refs(session: Session, revision_ids: Sequence[UUID]) -> dict[UUID, 
         .join(Model, Model.id == Part.model_id)
         .outerjoin(kept, kept.id == Revision.merged_into_id)
         .where(Revision.id.in_(revision_ids))
+        # The history names the parts in this order, so it is the one of the model page.
+        .order_by(Model.id, Part.position, Revision.id)
     ).all()
 
     return {
