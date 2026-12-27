@@ -1,15 +1,22 @@
-"""The AI switches, limits and health. Other parts of this module build on these."""
+"""The AI switches, limits and health. Other parts of this module build on these.
+
+Whether a request may leave at all is decided here: ``provider_for`` for the features, and
+``check_health`` and ``node_to_test`` for the node itself. With "Use AI" off none of them gives a
+provider.
+"""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
-from filamentry.ai import history, history_text
+from filamentry.ai import history, history_text, sample_scope
 from filamentry.ai.contracts import (
     AiState,
     Feature,
@@ -18,14 +25,19 @@ from filamentry.ai.contracts import (
     SampleStatus,
     Sensitivity,
 )
+from filamentry.ai.demo_removal import count_demo, remove_demo
 from filamentry.ai.models import Controls, DetectionSample, Health, Run
-from filamentry.ai.providers import get_provider
-from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest
+from filamentry.ai.providers import get_provider, is_node_set_up
+from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest, NotConfigured
+from filamentry.ai.providers.sample import SampleProvider
 from filamentry.ai.replies import ConnectionTestReply, ask_model
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ServiceUnavailableError
+from filamentry.core.database import unit_of_work
+from filamentry.core.errors import ConflictError, ServiceUnavailableError
 from filamentry.core.jobs import Lane
 from filamentry.core.settings import get_settings
+
+__all__ = ["count_demo", "remove_demo"]
 
 SINGLE_ROW = 1
 
@@ -33,16 +45,37 @@ DEFAULT_CONTROLS: dict[str, Any] = {
     "enabled": True,
     "ask_enabled": True,
     "tags_enabled": True,
-    "summaries_enabled": True,
+    "summaries_enabled": False,
     # The owner switches the camera detector on himself.
     "detection_enabled": False,
     "auto_generate": False,
     "auto_accept_tags": False,
     "queue_limit": 50,
-    "run_timeout_s": 120,
+    "run_timeout_s": 60,
     "background_expiry_s": 24 * 3600,
     "detection_sensitivity": Sensitivity.NORMAL,
     "detection_persistence_s": 30,
+    "meaning_on": True,
+    # Only the owner turns it on, and only beside demo data.
+    "sample_ai_on": False,
+}
+
+# The switch of each feature. By the text of ``Run.feature``, which also has "meaning".
+SWITCHES = {
+    "ask": "ask_enabled",
+    "tags": "tags_enabled",
+    "summaries": "summaries_enabled",
+    "detection": "detection_enabled",
+    "meaning": "meaning_on",
+}
+
+# The step of the connection test that a feature can't do without. Suggested tags go on with names
+# and notes when the model for pictures fails.
+NEEDED_STEP = {
+    "ask": "text",
+    "summaries": "text",
+    "detection": "pictures",
+    "meaning": "meaning",
 }
 
 
@@ -62,9 +95,24 @@ def controls(session: Session, *, lock: bool = False) -> Controls:
     return session.get_one(Controls, SINGLE_ROW, with_for_update=lock)
 
 
+@dataclass(frozen=True)
+class SavedControls:
+    row: Controls
+    # name -> its old and new value. Empty: nothing changed, and there is no entry either.
+    changes: dict[str, dict[str, Any]]
+    event_id: UUID | None
+
+
 def change_controls(
     session: Session, actor: Actor, version_read: int, values: dict[str, Any]
 ) -> Controls:
+    """Only the values. ``runs.save_settings`` also cancels the work that a switch stops."""
+    return save_controls(session, actor, version_read, values).row
+
+
+def save_controls(
+    session: Session, actor: Actor, version_read: int, values: dict[str, Any]
+) -> SavedControls:
     row = controls(session, lock=True)
     changes = {
         name: {"from": getattr(row, name), "to": value}
@@ -74,9 +122,15 @@ def change_controls(
 
     # Sending the current values again is a repeat, also with an older version number.
     if not changes:
-        return row
+        return SavedControls(row, {}, None)
 
     row.check_version(version_read)
+
+    if changes.get("sample_ai_on", {}).get("to") and not sample_scope.exists():
+        raise ConflictError(
+            "The sample AI is only there with demo data and without an AI node.",
+            code="no_sample_ai",
+        )
 
     for name, change in changes.items():
         setattr(row, name, change["to"])
@@ -84,7 +138,7 @@ def change_controls(
     session.flush()
     words = history_text.settings_changed(changes)
     changed_values = [history.setting_value(name) for name in changes]
-    activity.record(
+    event_id = activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -99,38 +153,89 @@ def change_controls(
         ),
     )
 
-    return row
+    return SavedControls(row, changes, event_id)
 
 
-def feature_is_on(row: Controls, feature: Feature) -> bool:
-    return row.enabled and bool(getattr(row, f"{feature}_enabled"))
+def feature_is_on(row: Controls, feature: str) -> bool:
+    return row.enabled and bool(getattr(row, SWITCHES[feature]))
+
+
+# ── Which provider answers ──────────────────────────────────────────────────────────────────────
+def uses_node(session: Session) -> bool:
+    """Whether requests go to the owner's node at present."""
+    return controls(session).enabled and is_node_set_up()
 
 
 def provider_for(session: Session, feature: Feature) -> AiProvider:
     """The provider, or a ``ServiceUnavailableError`` that says why AI cannot be used."""
-    if not feature_is_on(controls(session), feature):
+    row = controls(session)
+
+    if not feature_is_on(row, feature):
         raise _switched_off("This AI feature is switched off.")
 
-    return _configured_provider()
+    if failed_step(session, feature):
+        raise ServiceUnavailableError(
+            "The last connection test failed for this. Test the connection again.",
+            code="ai_test_failed",
+        )
+
+    provider = _provider(row)
+
+    # Prints and pictures: it recognises nothing, and the findings of the recording are its own.
+    if feature is Feature.DETECTION and sample_scope.is_limited(provider):
+        raise _sample_only()
+
+    return provider
 
 
 def provider_for_trial(session: Session) -> AiProvider:
     """A trial only needs AI as a whole: it is how the owner judges the detector before use."""
-    if not controls(session).enabled:
+    row = controls(session)
+
+    if not row.enabled:
         raise _switched_off("AI is switched off.")
 
-    return _configured_provider()
+    provider = _provider(row)
+
+    if sample_scope.is_limited(provider):
+        raise _sample_only()
+
+    return provider
 
 
 def _switched_off(detail: str) -> ServiceUnavailableError:
     return ServiceUnavailableError(detail, code="ai_switched_off")
 
 
-def _configured_provider() -> AiProvider:
+def _sample_only() -> ServiceUnavailableError:
+    return ServiceUnavailableError(
+        "The sample AI can't check your own pictures.", code=sample_scope.SAMPLE_ONLY
+    )
+
+
+def _provider(row: Controls) -> AiProvider:
+    """The node, or the sample AI where there is none. Never one after the other failed."""
+    if sample_scope.is_on(row):
+        return SampleProvider()
+
     try:
         return get_provider()
     except AiError as error:
         raise ServiceUnavailableError(error.detail, code=error.code) from error
+
+
+def failed_step(session: Session, feature: str) -> bool:
+    """Whether the last connection test says that this can't work. A test is about the node."""
+    health = session.get(Health, SINGLE_ROW)
+    needed = NEEDED_STEP.get(feature)
+
+    if health is None or not health.test_steps or needed is None or not is_node_set_up():
+        return False
+
+    return any(
+        step["step"] == needed and step["outcome"] == "failed"
+        for step in health.test_steps["steps"]
+    )
 
 
 # ── Health ──────────────────────────────────────────────────────────────────────────────────────
@@ -140,16 +245,29 @@ def store_health(
     detail: str | None,
     capabilities: dict[str, Any] | None = None,
 ) -> None:
-    values: dict[str, Any] = {"state": state, "detail": detail, "checked_at": utc_now()}
+    now = utc_now()
+    values: dict[str, Any] = {"state": state, "detail": detail, "checked_at": now}
 
     if capabilities is not None:
         values["capabilities"] = capabilities
 
+    # "Doesn't answer since 18:24": the first check that found it so.
+    since = case((Health.state == state, func.coalesce(Health.state_since, now)), else_=now)
     session.execute(
         insert(Health)
-        .values(id=SINGLE_ROW, **values)
-        .on_conflict_do_update(index_elements=[Health.id], set_=values)
+        .values(id=SINGLE_ROW, state_since=now, **values)
+        .on_conflict_do_update(index_elements=[Health.id], set_={**values, "state_since": since})
     )
+    # What this session read before is older.
+    session.get(Health, SINGLE_ROW, populate_existing=True)
+
+
+def store_test(session: Session, steps: list[dict[str, Any]], tested_at: datetime) -> None:
+    """After ``store_health``: the row is there."""
+    health = session.get_one(Health, SINGLE_ROW, with_for_update=True)
+    health.test_steps = {"steps": steps}
+    health.tested_at = tested_at
+    session.flush()
 
 
 def is_ready(session: Session) -> bool:
@@ -165,16 +283,36 @@ def note_failure(session: Session, error: AiError) -> None:
         store_health(session, error.state, error.detail)
 
 
+def node_to_test(session: Session) -> AiProvider:
+    """The owner's node, or why there is none to ask."""
+    if not controls(session).enabled:
+        raise _switched_off("AI is switched off.")
+
+    try:
+        return get_provider()
+    except AiError as error:
+        raise ServiceUnavailableError(error.detail, code=error.code) from error
+
+
 def check_health(*, test_reply: bool = False) -> tuple[AiState, str | None, dict[str, Any] | None]:
-    """Asks the provider how it is. Holds no transaction while waiting.
+    """Asks the node how it is, unless AI is off. Holds no transaction while waiting.
 
     With ``test_reply`` it also records whether the model manages a schema-checked JSON reply.
     """
+    with unit_of_work() as session:
+        row = controls(session)
+        is_enabled, has_sample = row.enabled, sample_scope.is_on(row)
+
+    if not is_enabled:
+        return AiState.SWITCHED_OFF, "AI is switched off.", None
+
+    if has_sample:
+        return AiState.READY, None, None
+
     try:
         provider = get_provider()
-    except AiError as error:
-        off = ProviderKind(get_settings().ai_provider) is ProviderKind.OFF
-        return (AiState.SWITCHED_OFF if off else error.state), error.detail, None
+    except NotConfigured as error:
+        return AiState.SWITCHED_OFF, error.detail, None
 
     report = provider.health()
     capabilities = None
@@ -205,7 +343,7 @@ class Status:
     sample: bool
     state: AiState
     detail: str | None
-    checked_at: Any
+    checked_at: datetime | None
     capabilities: dict[str, Any] | None
     queued: dict[str, int]
     last_run: Run | None
@@ -235,22 +373,37 @@ def _queued_per_lane(session: Session) -> dict[str, int]:
 
 def status(session: Session) -> Status:
     settings = get_settings()
-    kind = ProviderKind(settings.ai_provider)
+    row = controls(session)
     health = session.get(Health, SINGLE_ROW)
     state = AiState(health.state) if health else AiState.UNKNOWN
+    is_real = (
+        ProviderKind(settings.ai_provider) is ProviderKind.OPENAI_COMPATIBLE and is_node_set_up()
+    )
+    has_sample_ai = sample_scope.is_on(row)
+    sample = has_sample_ai or (is_node_set_up() and not is_real)
+    kind = ProviderKind.OFF
 
-    if kind is ProviderKind.OFF or not controls(session).enabled:
+    if is_real:
+        kind = ProviderKind.OPENAI_COMPATIBLE
+    elif sample:
+        kind = ProviderKind.FAKE
+
+    if has_sample_ai:
+        state = AiState.READY
+    elif state is AiState.SWITCHED_OFF:
+        # From before it was turned on again.
+        state = AiState.UNKNOWN
+
+    if kind is ProviderKind.OFF or not row.enabled:
         state = AiState.SWITCHED_OFF
 
-    sample = kind is ProviderKind.FAKE
-    real = kind is ProviderKind.OPENAI_COMPATIBLE
     newest = select(Run).order_by(Run.created_at.desc(), Run.id.desc()).limit(1)
 
     return Status(
         name="Sample AI" if sample else settings.ai_display_name,
         provider_kind=kind,
-        text_model=settings.ai_text_model if real else None,
-        vision_model=settings.ai_vision_model if real else None,
+        text_model=settings.ai_text_model if is_real else None,
+        vision_model=settings.ai_vision_model if is_real else None,
         sample=sample,
         state=state,
         detail=health.detail if health else None,

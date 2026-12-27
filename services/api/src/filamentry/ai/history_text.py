@@ -264,6 +264,8 @@ SETTINGS = {
     "background_expiry_s": "Drop after",
     "detection_sensitivity": "Sensitivity",
     "detection_persistence_s": "How long it must last",
+    "meaning_on": "Search by meaning",
+    "sample_ai_on": "Sample AI",
 }
 
 _SENSITIVITY = {

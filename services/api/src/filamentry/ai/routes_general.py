@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from filamentry.ai import runs, service
+from filamentry.ai import node_test, run_details, runs, service
 from filamentry.ai.contracts import RunStatus
 from filamentry.ai.schemas import (
     AiSettingsPage,
@@ -21,7 +21,6 @@ from filamentry.ai.schemas import (
     RunsPutBackRequest,
     StatusOut,
 )
-from filamentry.alerts.contracts import not_built_yet
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep, unit_of_work
 from filamentry.core.idempotency import IdempotencyKey, run_once
@@ -32,20 +31,32 @@ router = APIRouter()
 
 @router.get("/settings")
 def get_ai_settings(session: SessionDep) -> AiSettingsPage:
-    not_built_yet()
+    return run_details.settings_page(session)
 
 
 @router.put("/settings")
 def update_ai_settings(
     body: AiSettingsUpdate, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> AiSettingsSaved:
+    def save() -> AiSettingsSaved:
+        values = {
+            column: getattr(body, name) for name, column in run_details.SETTING_COLUMNS.items()
+        }
+        saved = runs.save_settings(session, actor, body.version, values)
+
+        return AiSettingsSaved(
+            settings=run_details.settings_page(session),
+            cancelled_runs=len(saved.cancelled),
+            event_id=saved.event_id,
+        )
+
     return run_once(
         session,
         scope="ai.settings",
         key=key,
         request=body,
         result_type=AiSettingsSaved,
-        operation=not_built_yet,
+        operation=save,
     )
 
 
@@ -58,18 +69,18 @@ def test_connection(session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -
         key=key,
         request={},
         result_type=ConnectionTest,
-        operation=not_built_yet,
+        operation=lambda: node_test.test_connection(session),
     )
 
 
 @router.get("/latest-runs")
 def get_latest_runs(session: SessionDep, all_waiting: bool = False) -> LatestRuns:
-    not_built_yet()
+    return run_details.latest_runs(session, all_waiting=all_waiting)
 
 
 @router.get("/runs/{run_id}/details")
 def get_run_details(run_id: UUID, session: SessionDep) -> RunDetails:
-    not_built_yet()
+    return run_details.details(session, run_id)
 
 
 @router.post("/runs/{run_id}/continue")
@@ -81,7 +92,7 @@ def continue_run(run_id: UUID, session: SessionDep, actor: OwnerDep, key: Idempo
         key=key,
         request={},
         result_type=RunRow,
-        operation=not_built_yet,
+        operation=lambda: run_details.row_of(session, runs.go_on(session, actor, run_id)),
     )
 
 
@@ -96,7 +107,7 @@ def put_back_runs(
         key=key,
         request=body,
         result_type=RunsPutBack,
-        operation=not_built_yet,
+        operation=lambda: RunsPutBack(put_back=runs.put_back(session, body.run_ids)),
     )
 
 
@@ -127,9 +138,9 @@ def update_controls(
 ) -> ControlsOut:
     def change() -> ControlsOut:
         values = body.model_dump(exclude={"version"})
-        row = service.change_controls(session, actor, body.version, values)
+        saved = runs.save_settings(session, actor, body.version, values)
 
-        return ControlsOut.model_validate(row)
+        return ControlsOut.model_validate(saved.row)
 
     return run_once(
         session,

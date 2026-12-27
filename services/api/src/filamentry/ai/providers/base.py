@@ -41,6 +41,12 @@ class InvalidReply(AiError):
     code = "ai_invalid_reply"
 
 
+class ModelMissing(NotConfigured):
+    """The server answers, but doesn't have the model that was chosen at installation."""
+
+    code = "ai_model_missing"
+
+
 @dataclass(frozen=True)
 class Picture:
     media_type: str
@@ -63,6 +69,8 @@ class ChatRequest:
 class HealthReport:
     state: AiState
     detail: str | None = None
+    # The code of what is wrong. None: ready.
+    code: str | None = None
 
 
 class AiProvider(Protocol):

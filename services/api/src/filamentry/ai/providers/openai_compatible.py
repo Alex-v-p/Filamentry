@@ -6,6 +6,7 @@ and nothing about the request is logged.
 
 import base64
 import json
+import math
 import time
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -20,6 +21,7 @@ from filamentry.ai.providers.base import (
     ChatRequest,
     HealthReport,
     InvalidReply,
+    ModelMissing,
     NotConfigured,
     Refused,
     TimedOut,
@@ -31,6 +33,8 @@ CONNECT_TIMEOUT_S = 3.0
 # Name lookup, connect and read together stay within the 5 s before plain search takes over.
 HEALTH_TIMEOUT_S = 2.0
 MAX_REPLY_BYTES = 1_000_000
+# A vector is long: about 20 kB of JSON per text.
+MAX_VECTORS_BYTES = 16_000_000
 
 
 class OpenAiCompatibleProvider:
@@ -44,10 +48,13 @@ class OpenAiCompatibleProvider:
         return self.settings.ai_vision_model if vision else self.settings.ai_text_model
 
     def _checked_model(self, *, vision: bool) -> str:
-        model = self.model_name(vision=vision)
+        kind = "vision" if vision else "text"
 
+        return self._allowed_model(self.model_name(vision=vision), kind)
+
+    @staticmethod
+    def _allowed_model(model: str | None, kind: str) -> str:
         if not model:
-            kind = "vision" if vision else "text"
             raise NotConfigured(f"No {kind} model is configured.")
 
         # Ollama serves hosted models under names such as "gpt-oss:120b-cloud".
@@ -92,6 +99,7 @@ class OpenAiCompatibleProvider:
         timeout_s: float,
         checkpoint: Callable[[], None] = lambda: None,
         body: dict[str, Any] | None = None,
+        max_bytes: int = MAX_REPLY_BYTES,
     ) -> Any:
         # Also renews the job's lease and notices a cancel before the model starts working.
         checkpoint()
@@ -125,7 +133,7 @@ class OpenAiCompatibleProvider:
                     if time.monotonic() > deadline:
                         raise TimedOut("The AI took too long to answer.")
 
-                    if len(received) > MAX_REPLY_BYTES:
+                    if len(received) > max_bytes:
                         raise InvalidReply("The AI reply was too large.")
         except httpx.ConnectError as error:
             raise Unreachable("The AI server is not reachable. It may be asleep.") from error
@@ -197,21 +205,62 @@ class OpenAiCompatibleProvider:
     def embeddings(
         self, texts: Sequence[str], *, timeout_s: float, checkpoint: Callable[[], None]
     ) -> list[list[float]]:
-        # Not built yet, so also not set up when a model is configured.
-        raise NotConfigured("Search by meaning is not set up.")
+        """Checked like every other call: the same address, no cloud model and no redirect."""
+        model = self._allowed_model(self.embedding_model_name(), "embedding")
+        reply = self._request(
+            "POST",
+            "/embeddings",
+            timeout_s=timeout_s,
+            checkpoint=checkpoint,
+            body={"model": model, "input": list(texts), "encoding_format": "float"},
+            max_bytes=MAX_VECTORS_BYTES,
+        )
+
+        return _vectors(reply, len(texts))
 
     def health(self) -> HealthReport:
+        """Only asks the address which models it has; no model starts working for it."""
+        # The address can be of use for pictures or search by meaning alone.
+        model = self.model_name()
+
         try:
-            model = self._checked_model(vision=False)
+            if model:
+                self._allowed_model(model, "text")
+
             listing = self._request("GET", "/models", timeout_s=HEALTH_TIMEOUT_S)
             names = {str(entry["id"]) for entry in listing["data"]}
         except AiError as error:
-            return HealthReport(error.state, error.detail)
+            return HealthReport(error.state, error.detail, error.code)
         except KeyError, TypeError:
-            return HealthReport(AiState.UNKNOWN, "The server's model list could not be read.")
+            return HealthReport(
+                AiState.UNKNOWN,
+                "The server's model list could not be read.",
+                InvalidReply.code,
+            )
 
         # Ollama lists "llama3" as "llama3:latest".
-        if model not in names and f"{model}:latest" not in names:
-            return HealthReport(AiState.NOT_CONFIGURED, f"The server does not have “{model}”.")
+        if model and model not in names and f"{model}:latest" not in names:
+            return HealthReport(
+                ModelMissing.state, f"The server does not have “{model}”.", ModelMissing.code
+            )
 
         return HealthReport(AiState.READY)
+
+
+def _vectors(reply: Any, expected: int) -> list[list[float]]:
+    """In the order of the texts, whatever the order of the reply."""
+    try:
+        entries = sorted(reply["data"], key=lambda entry: int(entry["index"]))
+        positions = [int(entry["index"]) for entry in entries]
+        vectors = [[float(value) for value in entry["embedding"]] for entry in entries]
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        raise InvalidReply("The AI server's answer had no vectors.") from error
+
+    is_complete = positions == list(range(expected))
+    lengths = {len(vector) for vector in vectors}
+    is_finite = all(math.isfinite(value) for vector in vectors for value in vector)
+
+    if not is_complete or len(lengths) > 1 or 0 in lengths or not is_finite:
+        raise InvalidReply("The AI server's vectors were not usable.")
+
+    return vectors
