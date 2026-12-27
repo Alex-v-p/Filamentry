@@ -6,10 +6,11 @@ from fastapi import APIRouter
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
+from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings as app_settings
 from filamentry.planner import service
+from filamentry.planner.contracts import ProjectsShown
 from filamentry.planner.schemas import (
     DatesChange,
     DatesRemoved,
@@ -17,13 +18,17 @@ from filamentry.planner.schemas import (
     DatesSaved,
     DatesView,
     ItemAdded,
-    ItemRemoval,
     ItemRequest,
     PlanItemView,
+    PlateRemoved,
+    ProjectChange,
+    ProjectOpened,
+    ProjectStopped,
     SaveResult,
     SettingsRequest,
     SettingsSaved,
     SettingsView,
+    StopPreviewView,
     UndoView,
 )
 
@@ -140,9 +145,14 @@ def remove_dates(session: SessionDep, key: IdempotencyKey, date_id: UUID) -> Dat
 
 
 @router.get("/items")
-def list_items(session: SessionDep, limit: Limit = 24, offset: Offset = 0) -> Page[PlanItemView]:
-    """The open projects, newest first."""
-    found, total = service.list_items(session, limit=limit, offset=offset)
+def list_items(
+    session: SessionDep,
+    show: ProjectsShown = ProjectsShown.OPEN,
+    limit: Limit = 24,
+    offset: Offset = 0,
+) -> Page[PlanItemView]:
+    """The open projects, or the finished and stopped ones, newest first."""
+    found, total = service.list_items(session, shown=show, limit=limit, offset=offset)
 
     return Page(
         items=[PlanItemView.of(item) for item in found], total=total, limit=limit, offset=offset
@@ -164,17 +174,64 @@ def add_item(session: SessionDep, key: IdempotencyKey, request: ItemRequest) -> 
     )
 
 
-@router.post("/items/{project_id}/remove", status_code=204)
-def remove_item(
-    session: SessionDep, key: IdempotencyKey, project_id: UUID, request: ItemRemoval
-) -> None:
-    """Takes the whole item off the list, while none of its prints started or has filament."""
-    change_once(
+@router.get("/items/{project_id}/stop")
+def preview_stop(session: SessionDep, project_id: UUID) -> StopPreviewView:
+    """What stopping it would free and leave alone. Changes nothing."""
+    return StopPreviewView.of(service.preview_stop(session, project_id))
+
+
+@router.post("/items/{project_id}/stop")
+def stop_project(
+    session: SessionDep, key: IdempotencyKey, project_id: UUID, request: ProjectChange
+) -> ProjectStopped:
+    """Takes the project off the planning list. Never stops a print."""
+    return run_once(
         session,
-        scope=f"planner.items.remove:{project_id}",
+        scope=f"planner.items.stop:{project_id}",
         key=key,
         request=request,
-        operation=lambda: service.remove_item(session, OWNER, project_id, version=request.version),
+        result_type=ProjectStopped,
+        operation=lambda: ProjectStopped.of(
+            service.stop_project(session, OWNER, project_id, version=request.version)
+        ),
+    )
+
+
+@router.post("/items/{project_id}/open")
+def open_project_again(
+    session: SessionDep, key: IdempotencyKey, project_id: UUID, request: ProjectChange
+) -> ProjectOpened:
+    """Opens a stopped project again, not planned. Also the Undo of stopping it."""
+    return run_once(
+        session,
+        scope=f"planner.items.open:{project_id}",
+        key=key,
+        request=request,
+        result_type=ProjectOpened,
+        operation=lambda: ProjectOpened(
+            version=service.open_project_again(session, OWNER, project_id, version=request.version)
+        ),
+    )
+
+
+@router.post("/items/{project_id}/plates/{plate_id}/remove")
+def remove_plate(
+    session: SessionDep,
+    key: IdempotencyKey,
+    project_id: UUID,
+    plate_id: UUID,
+    request: ProjectChange,
+) -> PlateRemoved:
+    """Takes a plate out of the project, unless it started or is the only one."""
+    return run_once(
+        session,
+        scope=f"planner.items.remove_plate:{project_id}:{plate_id}",
+        key=key,
+        request=request,
+        result_type=PlateRemoved,
+        operation=lambda: PlateRemoved.model_validate(
+            service.remove_plate(session, OWNER, project_id, plate_id, version=request.version)
+        ),
     )
 
 

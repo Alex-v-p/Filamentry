@@ -304,7 +304,7 @@ class PlanItemRef:
 
 
 class ItemRefusal(StrEnum):
-    """Why a print can't be added to or taken off the planning list. The page has the words.
+    """Why the planning list can't be changed like this. The page has the words.
 
     About a plate, the context has ``plate_id`` and ``plate_name``.
     """
@@ -331,9 +331,66 @@ class ItemRefusal(StrEnum):
     # Approved, but no figures were made for that filament.
     NO_ESTIMATE_FOR_FILAMENT = "no_estimate_for_filament"
 
-    # Taking it off the list.
+    # Taking a plate out of a project.
     HAS_PRINTS = "has_prints"
-    IN_YOUR_PLAN = "in_your_plan"
+    ONLY_PLATE = "only_plate"
+
+    # Stopping a project and opening it again. Another device can have been first.
+    NOT_OPEN = "not_open"
+    NOT_STOPPED = "not_stopped"
+    MODEL_GONE = "model_gone"
+
+
+class ProjectState(StrEnum):
+    OPEN = "open"
+    # By the owner. It can be opened again.
+    STOPPED = "stopped"
+    # By itself, once all needed pieces are ready.
+    FINISHED = "finished"
+
+
+class ProjectsShown(StrEnum):
+    OPEN = "open"
+    # Finished and stopped ones.
+    FINISHED = "finished"
+
+
+@dataclass(frozen=True)
+class KeptPrint:
+    """A print that stopping its project leaves alone: it runs, or waits to be confirmed."""
+
+    plate_name: str | None  # else the name of the print. None: it has neither
+    is_printing: bool
+
+
+@dataclass(frozen=True)
+class StopPreview:
+    """What stopping a project does to its filament and prints."""
+
+    version: int  # of the project, for the stop itself
+    prints_freed: int  # planned prints whose filament comes free
+    freed_g: Grams
+    # Stays reserved for ``kept`` until those are confirmed.
+    kept_g: Grams
+    kept: tuple[KeptPrint, ...]
+    has_prints: bool  # any print of it started, whatever became of it
+
+    @property
+    def can_undo(self) -> bool:
+        """Later the grams can be in use by another plate."""
+        return not self.has_prints and self.freed_g == 0
+
+
+@dataclass(frozen=True)
+class StoppedProject:
+    version: int  # after stopping, for opening it again
+    done: StopPreview
+
+
+@dataclass(frozen=True)
+class RemovedPlate:
+    version: int
+    event_id: UUID  # for Undo
 
 
 @dataclass(frozen=True)
@@ -368,7 +425,7 @@ class ListedPlate:
 
 @dataclass(frozen=True)
 class PlanItem:
-    """An open project on the planning list."""
+    """A project: on the planning list while it is open."""
 
     project_id: UUID
     version: int
@@ -376,6 +433,8 @@ class PlanItem:
     model_name: str | None  # None: the model doesn't exist any more
     sets: int
     added_at: UtcInstant
+    state: ProjectState
+    closed_at: UtcInstant | None  # when it was stopped or finished
     plates: tuple[ListedPlate, ...]
 
     @property

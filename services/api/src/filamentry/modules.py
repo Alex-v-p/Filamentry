@@ -158,7 +158,13 @@ def _register_planner_undo(registry: UndoRegistry) -> None:
         )
 
     registry.add(
-        ("settings.changed", "dates.added", "dates.changed", "dates.removed"),
+        (
+            "settings.changed",
+            "dates.added",
+            "dates.changed",
+            "dates.removed",
+            "project.plate_removed",
+        ),
         UndoHandler(
             preview=lambda session, event_id: effect(
                 planner_service.preview_undo(session, event_id)

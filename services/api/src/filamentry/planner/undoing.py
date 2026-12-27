@@ -1,4 +1,5 @@
-"""Undoing a save of the hours, settings or dates, and putting it back (D9, "Undo").
+"""Undoing a save of the hours, settings or dates, or a removed plate, and putting it back
+(D9, "Undo").
 
 A preview works out the same change as the undo and stores nothing.
 """
@@ -29,6 +30,14 @@ from filamentry.planner.contracts import (
 )
 from filamentry.planner.history_text import SWAP_HOURS
 from filamentry.planner.models import DateRow, SettingsRow
+from filamentry.planner.plate_removal import (
+    check_removable,
+    find_plate,
+    plate_changes,
+    plate_detail,
+    write_removed,
+)
+from filamentry.planner.projects import PROJECT, find_project, lock_project
 from filamentry.planner.setting_rules import check_values, has_swap_hours
 
 
@@ -66,7 +75,7 @@ def preview_undo(session: Session, event_id: UUID) -> PlannerUndo:
 
     Writes nothing, and leaves the settings unlocked: a save never waits for it.
     """
-    _, plan = _plan(session, preferences.read_settings(session), event_id)
+    _, plan = _plan(session, preferences.read_settings(session), event_id, will_apply=False)
 
     return plan.result(None)
 
@@ -78,11 +87,15 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     ``not_undone_here`` for an entry of another module.
     """
     # The same lock order as a save: the settings row first.
-    step, plan = _plan(session, preferences.lock_settings(session), event_id)
+    step, plan = _plan(session, preferences.lock_settings(session), event_id, will_apply=True)
     plan.apply(actor)
     words = activity.undo_text(session, event_id, change=plan.detail)
     entry = step.root
-    subject = "dates" if entry.target_type == stored_dates.DATE_TARGET else "settings"
+
+    if entry.target_type == PROJECT:
+        subject = "project.plate_removal"
+    else:
+        subject = "dates" if entry.target_type == stored_dates.DATE_TARGET else "settings"
 
     recorded = activity.record(
         session,
@@ -102,7 +115,9 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     return plan.result(recorded)
 
 
-def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _Plan]:
+def _plan(
+    session: Session, row: SettingsRow, event_id: UUID, *, will_apply: bool
+) -> tuple[_Step, _Plan]:
     undone = entry = activity.require_undoable(session, event_id)
     is_undo = True
 
@@ -117,6 +132,9 @@ def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _P
 
     if entry.action in ("dates.added", "dates.changed", "dates.removed"):
         return step, _dates_plan(session, row, step)
+
+    if entry.action == "project.plate_removed":
+        return step, _plate_plan(session, step, will_apply=will_apply)
 
     raise ConflictError("This can't be undone here.", code="not_undone_here")
 
@@ -373,4 +391,30 @@ def _dates_plan(session: Session, settings: SettingsRow, step: _Step) -> _Plan:
         detail="Removed." if wanted is None else history_text.dates_detail(wanted),
         changes={"dates": change(now, target)},
         sample_dates_removed=sample_is_gone,
+    )
+
+
+# --- A removed plate ------------------------------------------------------------------------------
+
+
+def _plate_plan(session: Session, step: _Step, *, will_apply: bool) -> _Plan:
+    """Also while the project is stopped: the plate is back once that is opened again."""
+    project_id = step.root.target_id
+    assert project_id is not None  # noqa: S101 - an entry about a project names it
+    plate_id = UUID(step.root.facts["plate_id"])
+    project = (lock_project if will_apply else find_project)(session, project_id)
+    row = find_plate(session, project_id, plate_id)
+
+    if row is None or row.is_removed != step.is_undo:
+        raise _changed_refusal()
+
+    if not step.is_undo:
+        check_removable(session, project_id, plate_id)
+
+    is_removed = not step.is_undo
+
+    return _Plan(
+        apply=lambda _: write_removed(session, project, row, is_removed=is_removed),
+        detail=plate_detail(row, is_removed=is_removed),
+        changes=plate_changes(row, is_removed=is_removed),
     )

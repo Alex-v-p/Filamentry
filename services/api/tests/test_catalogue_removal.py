@@ -19,7 +19,6 @@ from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import NewPlanItem, PlanFacts
-from filamentry.planner.models import ProjectRow
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
@@ -239,8 +238,8 @@ def on_the_planning_list(session: Session, model: MadeModel) -> UUID:
 
 
 def stop_project(session: Session, project_id: UUID) -> None:
-    """As stopping it will do: there is no function for that yet."""
-    session.get_one(ProjectRow, project_id).state = "stopped"
+    version = planner.preview_stop(session, project_id).version
+    planner.stop_project(session, OWNER, project_id, version=version)
 
 
 def test_a_model_in_an_open_project_is_not_deleted_until_that_is_stopped(

@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
@@ -15,6 +15,8 @@ from filamentry.planner.contracts import (
     ModelInPlan,
     PlanFacts,
     PlanItem,
+    ProjectsShown,
+    ProjectState,
 )
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
@@ -32,13 +34,18 @@ def plan_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PlanFa
 # --- The planning list ----------------------------------------------------------------------------
 
 
-def list_items(session: Session, *, limit: int, offset: int) -> tuple[list[PlanItem], int]:
-    """The open projects, newest first, and how many there are."""
-    total = session.scalar(select(func.count()).select_from(ProjectRow).where(_IS_OPEN)) or 0
+def list_items(
+    session: Session, *, shown: ProjectsShown = ProjectsShown.OPEN, limit: int, offset: int
+) -> tuple[list[PlanItem], int]:
+    """The open or the finished and stopped projects, newest first, and how many there are."""
+    is_shown = _IS_OPEN if shown is ProjectsShown.OPEN else ~_IS_OPEN
+    closed_at = func.coalesce(ProjectRow.finished_at, ProjectRow.stopped_at)
+    newest = ProjectRow.created_at if shown is ProjectsShown.OPEN else closed_at
+    total = session.scalar(select(func.count()).select_from(ProjectRow).where(is_shown)) or 0
     projects = session.scalars(
         select(ProjectRow)
-        .where(_IS_OPEN)
-        .order_by(ProjectRow.created_at.desc(), ProjectRow.id.desc())
+        .where(is_shown)
+        .order_by(newest.desc(), ProjectRow.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
@@ -60,6 +67,8 @@ def list_items(session: Session, *, limit: int, offset: int) -> tuple[list[PlanI
             model_name=names.get(project.model_id),
             sets=project.sets,
             added_at=project.created_at,
+            state=ProjectState(project.state),
+            closed_at=project.finished_at or project.stopped_at,
             plates=tuple(plates[project.id]),
         )
         for project in projects
@@ -160,7 +169,18 @@ def _waiting_per_model(session: Session, model_ids: Collection[UUID]) -> dict[UU
     rows = session.execute(
         select(RunRow.id, ProjectRow.model_id)
         .join(ProjectRow, ProjectRow.id == RunRow.project_id)
-        .where(_IS_OPEN, ProjectRow.model_id.in_(model_ids))
+        .join(
+            ProjectPlateRow,
+            and_(
+                ProjectPlateRow.project_id == RunRow.project_id,
+                ProjectPlateRow.plate_id == RunRow.plate_id,
+            ),
+        )
+        .where(
+            _IS_OPEN,
+            ProjectPlateRow.is_removed.is_(False),
+            ProjectRow.model_id.in_(model_ids),
+        )
     ).all()
     started = _started(session, [run_id for run_id, _ in rows])
     waiting: defaultdict[UUID, int] = defaultdict(int)

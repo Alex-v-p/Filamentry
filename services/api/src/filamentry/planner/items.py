@@ -1,4 +1,4 @@
-"""Adding prints to the planning list and taking them off. Nothing is reserved.
+"""Adding prints to the planning list. Nothing is reserved.
 
 One item is a project of a model with one part, or more copies in its open project. Both change the
 model's projects, so both lock the model first. Whatever is about spools and figures belongs to
@@ -11,11 +11,17 @@ from dataclasses import asdict, dataclass
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, NamePart
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    ActivityEvent,
+    Actor,
+    LinkedItem,
+    NamePart,
+)
 from filamentry.activity.sentences import change, counted
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
@@ -39,14 +45,13 @@ from filamentry.planner.contracts import (
     PlannedSpool,
 )
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.projects import PROJECT, model_item, plate_value, run_ids_of
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState, SpoolStock
 
 MOST_COPIES = 99
-# What the history calls a project of the planner.
-PROJECT = "print_project"
 
 _BY_STATE = {
     None: ItemRefusal.NO_ESTIMATE,
@@ -93,6 +98,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
         session.flush()
 
     before = _copies_of(session, project.id)
+    put_back = _clear_removed_plates(session, project.id, item.plate_ids)
     _write_part(session, project.id, part)
     runs = _add_runs(session, project.id, plates, chosen, is_demo=is_demo)
     after = _copies_of(session, project.id)
@@ -105,7 +111,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     project.updated_at = utc_now()
     session.flush()
 
-    _record_added(session, actor, project, model, plates, before, after, is_new=is_new)
+    _record_added(session, actor, project, model, plates, before, after, put_back, is_new=is_new)
     _record_approvals(session, actor, project, model, choices, has_one_plate=len(of_model) == 1)
 
     return PlanItemRef(project.id, tuple(run.id for run in runs))
@@ -434,6 +440,43 @@ def _copies_of(session: Session, project_id: UUID) -> dict[UUID, int]:
     return {row.plate_id: row.copies for row in rows}
 
 
+def _clear_removed_plates(
+    session: Session, project_id: UUID, plate_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Those of these plates that were removed from the project. They start again.
+
+    Their planned prints were only kept for Undo. One that holds filament or has a print stays,
+    because other modules refer to it.
+    """
+    removed = session.scalars(
+        select(ProjectPlateRow).where(
+            ProjectPlateRow.project_id == project_id,
+            ProjectPlateRow.plate_id.in_(plate_ids),
+            ProjectPlateRow.is_removed,
+        )
+    ).all()
+
+    for row in removed:
+        run_ids = run_ids_of(session, project_id, row.plate_id)
+        in_use = {one.planned_run_id for one in printer.attempts_for_runs(session, run_ids)} | {
+            run_id
+            for run_id, held in spools.reservations_for_runs(session, run_ids).items()
+            if any(one.state is not ReservationState.RELEASED for one in held)
+        }
+        unused = [run_id for run_id in run_ids if run_id not in in_use]
+        session.execute(delete(RunRow).where(RunRow.id.in_(unused)))
+
+        if in_use:
+            row.copies = len(in_use)
+            row.is_removed = False
+        else:
+            session.delete(row)
+
+    session.flush()
+
+    return [row.plate_id for row in removed]
+
+
 def _write_part(session: Session, project_id: UUID, part: PartInfo) -> None:
     """Only once: more copies never change what the project is made with.
 
@@ -498,7 +541,6 @@ def _add_runs(
             )
         else:
             row.copies = already + added
-            row.is_removed = False
 
     runs = [
         RunRow(
@@ -547,68 +589,7 @@ def read_spool(stored: Mapping[str, Any]) -> PlannedSpool:
     )
 
 
-# --- Taking an item off the list ------------------------------------------------------------------
-
-
-def remove_item(session: Session, actor: Actor, project_id: UUID, *, version: int) -> None:
-    """Takes the whole item off the list, as if it was never added.
-
-    Only while nothing refers to its prints: once one started or has filament reserved, the
-    project stays and is stopped instead.
-    """
-    model_id = session.scalar(select(ProjectRow.model_id).where(ProjectRow.id == project_id))
-
-    if model_id is not None:
-        # The model first, as when adding.
-        library.lock_models_of_prints(session, model_ids=[model_id])
-
-    project = session.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
-
-    if project is None or project.state != "open":
-        raise NotFoundError("This isn't on your planning list any more.")
-
-    project.check_version(version)
-    run_ids = list(session.scalars(select(RunRow.id).where(RunRow.project_id == project_id)))
-
-    if printer.attempts_for_runs(session, run_ids):
-        _refuse(ItemRefusal.HAS_PRINTS, "Some of it is printing or printed, so it stays.")
-
-    reserved = spools.reservations_for_runs(session, run_ids)
-
-    is_reserved = any(
-        one.state is not ReservationState.RELEASED for of_run in reserved.values() for one in of_run
-    )
-
-    if is_reserved:
-        _refuse(ItemRefusal.IN_YOUR_PLAN, "It's in your plan. Take it out first.")
-
-    copies = _copies_of(session, project_id)
-    found = library.model_summaries(session, [project.model_id])
-    name = found[0].name if found else None
-    session.delete(project)
-    session.flush()
-
-    # A model that is gone has no name to link to.
-    what = NamePart("a deleted model") if name is None else _model_item(project.model_id, name)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="project.removed",
-            target_type=PROJECT,
-            target_id=project_id,
-            sentence=t"Removed {what} from the planning list",
-            changes={"prints": change(sum(copies.values()), 0)},
-            facts={"model_id": str(project.model_id)},
-        ),
-    )
-
-
 # --- History --------------------------------------------------------------------------------------
-
-
-def _model_item(model_id: UUID, name: str) -> LinkedItem:
-    return LinkedItem("model", model_id, name)
 
 
 def _record_added(
@@ -619,10 +600,11 @@ def _record_added(
     plates: Sequence[PlateRequirement],
     before: Mapping[UUID, int],
     after: Mapping[UUID, int],
+    put_back: Sequence[UUID],
     *,
     is_new: bool,
 ) -> None:
-    item = _model_item(model.id, model.name)
+    item = model_item(model.id, model.name)
     prints = counted(sum(after.values()), "print")
 
     if is_new:
@@ -652,6 +634,8 @@ def _record_added(
                     for plate in plates
                 },
             },
+            # A plate that was removed and is added anew can't come back a second time by Undo.
+            ends_undo={plate_value(project.id, one): CHANGED_SINCE for one in put_back},
         ),
     )
 
@@ -665,7 +649,7 @@ def _record_approvals(
     *,
     has_one_plate: bool,
 ) -> None:
-    item = _model_item(model.id, model.name)
+    item = model_item(model.id, model.name)
 
     for one in choices.approvals.values():
         approved = one.choice.approved
