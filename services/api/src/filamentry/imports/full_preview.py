@@ -10,9 +10,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from fastapi.responses import Response
@@ -33,6 +32,7 @@ from filamentry.core.jobs import (
     is_lost_run,
 )
 from filamentry.core.settings import get_settings
+from filamentry.imports.contracts import PreviewVersion
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing import preview, reader
 from filamentry.imports.parsing.types import ParseLimits, ParseRefused
@@ -43,8 +43,6 @@ from filamentry.library.contracts import DerivativeKind
 logger = logging.getLogger(__name__)
 
 FULL_PREVIEW_JOB = "imports.full_preview"
-# Stopgap until ``DerivativeKind`` has ``PREVIEW_FULL``; the column is plain text.
-FULL_PREVIEW_KIND = cast("DerivativeKind", "preview_full")
 MAX_ATTEMPTS = 2
 # How long a failure counts that may not be the fault of the file.
 RETRY_AFTER = timedelta(hours=1)
@@ -54,11 +52,6 @@ _DOUBTFUL_REFUSALS = ("reader_crashed", "took_too_long", "out_of_memory")
 
 _NOT_READY = "preview_not_ready"
 _FAILED = "preview_failed"
-
-
-class PreviewVersion(StrEnum):
-    LIGHT = "light"
-    FULL = "full"
 
 
 @dataclass(frozen=True)
@@ -91,7 +84,7 @@ def kind_to_serve(
     if version is PreviewVersion.LIGHT or light is None or not _is_simplified(light.details):
         return DerivativeKind.PREVIEW_MESH
 
-    full = library.get_derivative(session, stored_file_id, FULL_PREVIEW_KIND)
+    full = library.get_derivative(session, stored_file_id, DerivativeKind.PREVIEW_FULL)
 
     if full is not None and _failure_counts(full.details, full.updated_at, light.updated_at):
         raise NotFoundError(
@@ -101,8 +94,8 @@ def kind_to_serve(
         )
 
     # A file that is gone, for example after a restore without derived files, is made again.
-    if _derived_path(session, stored_file_id, FULL_PREVIEW_KIND) is not None:
-        return FULL_PREVIEW_KIND
+    if _derived_path(session, stored_file_id, DerivativeKind.PREVIEW_FULL) is not None:
+        return DerivativeKind.PREVIEW_FULL
 
     return _not_ready(_queued_since(session, stored_file_id))
 
@@ -134,7 +127,7 @@ def preview_facts(session: Session, stored_file_id: UUID) -> PreviewFacts:
     if light_file is None or not _is_simplified(light_file.details):
         return PreviewFacts(light, light, holes)
 
-    full_path = _derived_path(session, stored_file_id, FULL_PREVIEW_KIND)
+    full_path = _derived_path(session, stored_file_id, DerivativeKind.PREVIEW_FULL)
 
     if full_path is not None:
         return PreviewFacts(light, _facts_of(full_path), holes)
@@ -149,6 +142,9 @@ def full_preview_job(context: JobContext, payload: dict[str, Any]) -> None:
         _make(context, stored_file_id, payload["file_name"])
     except JobCancelled, JobReleased:
         raise
+    except NotFoundError:
+        # Discarded, or its model was deleted, since the preview was asked for.
+        return
     except ParseRefused as refusal:
         is_doubtful = refusal.code in _DOUBTFUL_REFUSALS
 
@@ -204,7 +200,7 @@ def _record_failure(
 def _record(context: JobContext, stored_file_id: UUID, path: str, details: dict[str, Any]) -> None:
     with unit_of_work(context.session_factory) as session:
         library.record_derivative(
-            session, stored_file_id, FULL_PREVIEW_KIND, path, "model/gltf-binary", details
+            session, stored_file_id, DerivativeKind.PREVIEW_FULL, path, "model/gltf-binary", details
         )
 
 

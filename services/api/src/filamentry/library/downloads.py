@@ -128,9 +128,17 @@ def _free_name(name: str, taken: Collection[str]) -> str:
 
 
 def derived_file(
-    session: Session, stored_file_id: UUID, kind: DerivativeKind, if_none_match: str | None
+    session: Session,
+    stored_file_id: UUID,
+    kind: DerivativeKind,
+    if_none_match: str | None,
+    *,
+    is_awaited: bool = False,
 ) -> Response:
-    """A preview or thumbnail, or a 404 that says whether it can still appear."""
+    """A preview or thumbnail, or a 404 that says whether it can still appear.
+
+    ``is_awaited``: the caller knows that it is still to come, for a file that is in no model yet.
+    """
     stored = get_stored_file(session, stored_file_id)
     derivative = get_derivative(session, stored.id, kind)
 
@@ -151,7 +159,7 @@ def derived_file(
     if facts is not None and facts.problem is not None:
         raise NotFoundError("No preview could be made of this file.", code="preview_failed")
 
-    if not is_previewable(session, stored.id):
+    if not is_awaited and not is_previewable(session, stored.id):
         raise NotFoundError("This kind of file has no preview.")
 
     raise NotFoundError("The preview is not ready yet.", code="preview_not_ready")

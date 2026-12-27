@@ -122,6 +122,10 @@ def accept_files(
     keep_duplicates: bool = False,
 ) -> list[ImportRecord]:
     """One batch: files handed in together are matched with each other."""
+    if target.model_id is not None:
+        # The undo of a new model, or its deletion, is done first or sees these files.
+        library.lock_models_of_prints(session, model_ids=[target.model_id])
+
     check_target(session, target)
     batch_id = new_id()
     records = [_new_record(session, batch_id, file, target, keep_duplicates) for file in files]
@@ -147,7 +151,10 @@ def _new_record(
         select(ImportRecord)
         .where(
             ImportRecord.stored_file_id == file.stored.id,
-            ImportRecord.status.not_in([ImportStatus.CANCELLED, ImportStatus.DUPLICATE]),
+            # The bytes of a discarded file are about to go.
+            ImportRecord.status.not_in(
+                [ImportStatus.CANCELLED, ImportStatus.DISCARDED, ImportStatus.DUPLICATE]
+            ),
         )
         .order_by(ImportRecord.id)
         .limit(1)

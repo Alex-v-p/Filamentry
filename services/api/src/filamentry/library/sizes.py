@@ -33,10 +33,12 @@ _SMALL_UP_TO = Decimal(50)
 _MEDIUM_UP_TO = Decimal(100)
 
 # In the order in which a measurement is compared with them.
+_MEASURED_IN = (SizeUnit.MM, SizeUnit.INCH, SizeUnit.CM)
 _MM_PER_UNIT = {
     SizeUnit.MM: Decimal(1),
     SizeUnit.INCH: Decimal("25.4"),
     SizeUnit.CM: Decimal(10),
+    SizeUnit.METRE: Decimal(1000),
 }
 
 type Facts = Mapping[UUID, FileFacts]
@@ -114,14 +116,22 @@ def file_has_unit(facts: FileFacts) -> bool:
     return facts.unit in MILLIMETRES and facts.unit_provenance != Provenance.MANUAL
 
 
+def unit_of(facts: FileFacts, revision: Revision | None) -> tuple[str | None, str | None]:
+    """The unit of the numbers in a file, and who says it. As in ``size_of``: the file itself goes
+    first, then the owner. Nobody said anything: what was typed in with the sample data, if any."""
+    if revision is None or revision.unit_choice is None or file_has_unit(facts):
+        return facts.unit, facts.unit_provenance
+
+    if revision.unit_choice == SizeUnit.UNKNOWN:
+        return None, None
+
+    return revision.unit_choice, Provenance.MANUAL
+
+
 def unit_that_fits(measured: MeasuredSize, numbers: SizeMm) -> SizeUnit | None:
     """The unit in which the numbers of a file agree with what the owner measured."""
     return next(
-        (
-            unit
-            for unit, mm_per_unit in _MM_PER_UNIT.items()
-            if is_close(measured, _scaled(numbers, mm_per_unit))
-        ),
+        (unit for unit in _MEASURED_IN if is_close(measured, _scaled(numbers, _MM_PER_UNIT[unit]))),
         None,
     )
 

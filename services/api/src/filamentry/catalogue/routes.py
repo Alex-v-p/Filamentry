@@ -3,7 +3,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
+from fastapi.responses import Response
 
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.catalogue import service
@@ -30,7 +31,10 @@ from filamentry.catalogue.schemas import (
     UndoSeveral,
 )
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import PreviewVersion
+from filamentry.imports.schemas_adding import ImportDetailOut
 from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH
 from filamentry.library.schemas import Done
@@ -39,6 +43,8 @@ from filamentry.library.schemas_names import BulkAnswer
 catalogue_router = APIRouter(prefix="/catalogue", tags=["catalogue"])
 # Routes of the library that need what only the catalogue can see. The web finds them there.
 library_router = APIRouter(prefix="/library", tags=["library"])
+# And one of the imports, for the same reason.
+imports_router = APIRouter(prefix="/imports", tags=["imports"])
 
 ViewDep = Annotated[CatalogueView, Query()]
 
@@ -156,6 +162,27 @@ def delete_model(
     )
 
 
+@library_router.get("/files/{stored_file_id}/thumbnail", response_class=Response)
+def get_thumbnail(
+    session: SessionDep,
+    stored_file_id: UUID,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    return service.thumbnail(session, stored_file_id, if_none_match)
+
+
+@library_router.get("/files/{stored_file_id}/preview", response_class=Response)
+def get_preview(
+    session: SessionDep,
+    stored_file_id: UUID,
+    version: PreviewVersion = PreviewVersion.LIGHT,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    """The 3D view. `full` has every triangle; a 404 `preview_not_ready` says since when it is being
+    made."""
+    return service.preview(session, stored_file_id, version, if_none_match)
+
+
 @library_router.post("/undo/{event_id}")
 def undo(session: SessionDep, actor: OwnerDep, event_id: UUID, key: IdempotencyKey) -> Done:
     """Undoes one entry of the library, or an undo. The answer has the new entry, to put it back.
@@ -189,9 +216,27 @@ def undo_several(
     )
 
 
+@imports_router.post("/files/{import_id}/take-back")
+def take_back_import(
+    session: SessionDep, actor: OwnerDep, key: IdempotencyKey, import_id: UUID
+) -> ImportDetailOut:
+    """ "Undo" of adding: the file waits for the owner again."""
+    change_once(
+        session,
+        scope=f"imports.take_back:{import_id}",
+        key=key,
+        request={},
+        operation=lambda: service.take_back_file(session, actor, import_id),
+    )
+    session.flush()
+
+    return imports.import_detail(session, import_id)
+
+
 for sub_router in (model_router, print_again_router, parts_router):
     catalogue_router.include_router(sub_router)
 
 router = APIRouter()
 router.include_router(catalogue_router)
 router.include_router(library_router)
+router.include_router(imports_router)

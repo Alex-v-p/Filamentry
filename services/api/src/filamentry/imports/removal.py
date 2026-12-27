@@ -1,9 +1,10 @@
 """Taking away what this module holds about a model that is deleted for good."""
 
-from collections.abc import Sequence
+import hashlib
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
@@ -11,6 +12,7 @@ from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.models import (
     Estimate,
     ImportRecord,
+    ModelDraft,
     Plate,
     PlateContentRow,
     PlateEvent,
@@ -68,6 +70,71 @@ def remove_model(session: Session, model_id: UUID, revision_ids: Sequence[UUID])
     session.expire_all()
 
 
+def plates_state(session: Session, model_id: UUID) -> str:
+    """Changes when anything happened to the plates of the model. Reading changes nothing."""
+    rows = session.execute(
+        select(Plate.id, Plate.version, PlateStateRow.last_number)
+        .outerjoin(PlateStateRow, PlateStateRow.plate_id == Plate.id)
+        .where(Plate.model_id == model_id)
+        .order_by(Plate.id)
+    )
+    shown = [(str(plate_id), version, number) for plate_id, version, number in rows]
+
+    return hashlib.sha256(repr(shown).encode()).hexdigest()
+
+
+def has_files_on_their_way(session: Session, model_id: UUID) -> bool:
+    """Whether a file was sent to this model that isn't part of it yet, such as a second copy that
+    waits for a choice. ``remove_model`` would throw it away."""
+    is_dropped = ImportRecord.status.in_((ImportStatus.CANCELLED, ImportStatus.DISCARDED))
+    found = session.scalar(
+        select(ImportRecord.id)
+        .where(
+            ImportRecord.model_id.is_(None),
+            ImportRecord.target_model_id == model_id,
+            ~is_dropped,
+        )
+        .limit(1)
+    )
+
+    return found is not None
+
+
+def release_imports(
+    session: Session, model_id: UUID, *, only: Collection[UUID] | None = None
+) -> list[ImportRecord]:
+    """Files that are taken back out of a model wait for the owner again, with their drafts.
+
+    ``only``: these files, for a model that stays.
+    """
+    is_released = ImportRecord.id.in_(only) if only is not None else true()
+    records = session.scalars(
+        select(ImportRecord)
+        .where(ImportRecord.model_id == model_id, ImportRecord.waits_for_owner, is_released)
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+    for one in records:
+        is_unread = one.found is None and one.reason_code is not None
+        one.status = ImportStatus.FAILED if is_unread else ImportStatus.READY
+        one.model_id = None
+        one.revision_id = None
+        one.model_file_id = None
+        one.project_id = None
+        one.starts_model = False
+        one.parts_not_in_file = None
+        one.added_at = None
+        one.added_state = None
+        one.added_before = None
+        # Taken out of the list in between: it has to be found there again.
+        one.gone_at = None
+
+    session.flush()
+
+    return list(records)
+
+
 def _of_model(model_id: UUID) -> ColumnElement[bool]:
     """Imports that ended in this model, or were on their way to it."""
     return or_(
@@ -99,6 +166,13 @@ def _remove_imports(session: Session, model_id: UUID) -> None:
     )
     session.execute(
         delete(ImportRecord).where(_of_model(model_id)).execution_options(synchronize_session=False)
+    )
+    # Kept until now for the files that were added through them.
+    is_empty = ~select(ImportRecord.id).where(ImportRecord.model_draft_id == ModelDraft.id).exists()
+    session.execute(
+        delete(ModelDraft)
+        .where(ModelDraft.model_id == model_id, ModelDraft.saved_at.is_not(None), is_empty)
+        .execution_options(synchronize_session=False)
     )
 
 

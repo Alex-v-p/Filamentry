@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-First version in progress. The library has its pages; the other parts below work through the API and the worker.
+First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
 - **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
 - **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
@@ -14,9 +14,12 @@ First version in progress. The library has its pages; the other parts below work
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
-- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. The destinations other than the library still say that they aren't built yet.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so, among them adding a file, the planner, alerts and AI.
 - **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
+- **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why.
+- **Model page:** one model with its 3D view, revisions to compare, files, sources, details and print history. Changes made on another device are shown before yours are saved.
+- **Prints pages:** all prints, prints to confirm, one print with its result and filament, linking a print to a model and logging one by hand.
 - **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
 - **Watched folder:** says when it is out of reach or looks like another disk, and then changes nothing until you confirm. A moved or renamed file is followed only when there is one possible answer; otherwise you say where it is now, or to stop looking for it. Files with names that can't be read are listed instead of stopping the check, and files on a part that is offline are kept.
@@ -26,12 +29,14 @@ First version in progress. The library has its pages; the other parts below work
 - **Sample previews:** the demo's files get their pictures and 3D previews from the worker (load the demo again for one that was loaded earlier), and a file without a picture no longer says that one is being made.
 - **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
+- **Storage and backup:** what takes room, whether everything works, and how the last backup went. `./scripts/backup` and `./scripts/restore` run on the server. A backup that fails always says why, in the terminal, in the history and on the page, and the page tells when a restore was stopped halfway or a backup holds other data.
 - **Search title:** what a search found now stands above the filters.
 - **Filters without a connection:** the choices can still be opened and used.
 - **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.
 - **A clear match** lists the revisions to avoid.
 - **The kept library** appears quickly when the server can't be reached.
 - **Weighing:** it goes through one route, and a "Yes" can still be undone after a newer weighing.
+- **Moving a print to another spool:** can always be undone, also with unknown grams, and grams that were confirmed stay: "at least" so much when the rest is unknown.
 - **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
@@ -47,6 +52,17 @@ First version in progress. The library has its pages; the other parts below work
 - **Result of a print:** the form exists, but no page uses it yet.
 - **Refused undo of hours:** the server says what is in the way.
 - **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
+- **Settings pages:** planning hours and dates, filament, printer, general settings and the password.
+- **Printer page:** what the printer is doing now, never showing old readings as current, and its connection details. The pages for prints to confirm, logging a print and all prints aren't built yet.
+- **Library fixes:** the focus stays put after filters, menus and list actions, and the collection menus and list columns behave.
+- A question that comes from a late answer now waits instead of being dropped.
+- **Filament pages, fixes:** the question about a late spool swap stays open while you leave the drawer, a weighing result stays on screen, and the focus moves on when a button leaves the page.
+- **Storage and backup:** a page with what takes space, what can be cleared, whether every part works and how the last backups went, also which ones hold other data. Disk warnings show on every page, and new files are refused while the disk is full.
+- **Backup and restore:** `./scripts/backup` and `./scripts/restore` on the server; the setup guide has the steps, also for a new server.
+- **Adding files, on the server:** nothing is filed before you add it, with a draft and one question at a time, and "Undo" right after. The add page isn't built yet.
+- **Model page and 3D view, on the server:** what the model page will need, a full-detail 3D preview and the holes of each shape.
+- **Planning list, on the server:** what you want printed and the first moment it can start. A model in an open project or the accepted plan can't be deleted, and an accepted plan counts before avoiding small leftovers.
+- **Spools of prints, on the server:** a print logged by hand keeps the spools you named unless something about its slots is news, and undoing a slot change also asks about the spool that was there after all.
 - **Operations:** API, worker, database, web app and printer replay in Docker Compose.
 - Objects with one shape but different names are asked about instead of being merged into one part, and a part you split stays split after a later import.
 - Objects from a file only join a part by themselves when that is certain; for all others the app asks and keeps their names and copies.

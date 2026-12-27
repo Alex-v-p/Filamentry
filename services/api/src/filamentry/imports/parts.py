@@ -55,7 +55,7 @@ def add_next_revision(
     """
     context = library.model_context(session, model_id)
     labels = {
-        revision.ref.revision_label
+        revision.ref.revision_label.lower()
         for part in context.parts
         if part.part_id == part_id
         for revision in part.revisions

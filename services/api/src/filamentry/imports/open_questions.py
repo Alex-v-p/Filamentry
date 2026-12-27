@@ -19,6 +19,7 @@ from filamentry.imports.known_parts import match_existing
 from filamentry.imports.models import ImportRecord, ProjectObject, SlicerProject
 from filamentry.imports.objects import SeenObject, file_objects, object_rows
 from filamentry.imports.parsing.types import ParsedFile
+from filamentry.library import service as library
 
 
 def objects_of(record: ImportRecord) -> dict[str, SeenObject]:
@@ -90,6 +91,15 @@ def lock_questions(
         .execution_options(populate_existing=True)
     )
     session.scalars(statement).all()
+
+
+def lock_model_to_file(
+    session: Session, model_id: UUID, record: ImportRecord | None = None
+) -> None:
+    """Before anything of the model is read that decides where a file goes. An undo of another file
+    can be taking plates, projects or revisions away."""
+    lock_questions(session, model_id, record)
+    library.lock_models_of_prints(session, model_ids=[model_id])
 
 
 def settle_others(

@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import (
     DEMO_REMOVED,
     NOT_OFFERED,
-    SAMPLE_ENTRY,
     ActivityEntry,
     ActivityResult,
     EntryItem,
@@ -232,8 +231,9 @@ def _undo(
         return state
 
     if state.availability is UndoAvailability.IMPOSSIBLE and state.by_event_id is None:
-        # Decided when it was recorded, such as "the pictures are gone". A handler can't help.
-        if state.reason == SAMPLE_ENTRY and went_with_the_demo:
+        # Decided when it was recorded, such as "a newer weight counts". A handler can't help. That
+        # the demo data was removed comes first (D9, "Other reasons").
+        if went_with_the_demo and state.reason != NOT_OFFERED:
             return UndoState(UndoAvailability.IMPOSSIBLE, reason=DEMO_REMOVED)
 
         return state

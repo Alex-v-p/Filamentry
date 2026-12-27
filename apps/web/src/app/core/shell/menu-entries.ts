@@ -11,13 +11,27 @@ export interface ShellMenuEntry {
 
   path: string;
 
+  /** The line under the row on the More page, where it doesn't follow from a fact. */
+  hint?: string;
+
   showsArchivedCount?: boolean;
 }
 
 export const MENU_ENTRIES: readonly ShellMenuEntry[] = [
-  { label: 'Activity', icon: 'history', path: '/activity' },
-  { label: 'Archived models', icon: 'folder', path: '/archive', showsArchivedCount: true },
+  {
+    label: 'Activity',
+    icon: 'history',
+    path: '/activity',
+    hint: 'What changed, when and by whom',
+  },
+  {
+    label: 'Archived models',
+    icon: 'folder',
+    path: '/archive',
+    hint: 'Models you put away',
+    showsArchivedCount: true,
+  },
   { label: 'AI', icon: 'ai', path: '/ai' },
-  { label: 'Settings', icon: 'cog', path: '/settings' },
+  { label: 'Settings', icon: 'cog', path: '/settings', hint: 'Hours, filament, printer, alerts' },
   { label: 'Storage and backup', icon: 'parts', pageIcon: 'drive', path: '/storage' },
 ];

@@ -31,6 +31,7 @@ from filamentry.library.collection_changes import (
 from filamentry.library.comparing import compared_sides
 from filamentry.library.context import model_context
 from filamentry.library.deletion import delete_model, deletion_preview
+from filamentry.library.downloads import derived_file
 from filamentry.library.editing import ModelDetails, save_details, update_model
 from filamentry.library.entered_facts import (
     record_filaments,
@@ -138,9 +139,24 @@ from filamentry.library.tag_suggestions import (
     suggest_tag,
 )
 from filamentry.library.tags import add_tag, is_same_tag, remove_tag, set_tag_lock
+from filamentry.library.take_back import (
+    RowBefore,
+    Rows,
+    RowsWanted,
+    changed_rows,
+    put_model_back,
+    put_rows_back,
+    read_rows,
+    rows_of_model,
+    state_of_new_model,
+    state_of_rows,
+    take_back_new_model,
+    values_of,
+)
 from filamentry.library.undo_values import description_value, revision_unused, tag_value
 from filamentry.library.undoing import undo, undo_several
-from filamentry.library.units import set_model_size, set_unit
+from filamentry.library.units import note_unit, set_model_size, set_unit
+from filamentry.library.unused_files import release_file, remove_unused
 from filamentry.library.views import last_good_prints
 
 __all__ = [
@@ -148,6 +164,9 @@ __all__ = [
     "ModelCache",
     "ModelDetails",
     "ModelMatch",
+    "RowBefore",
+    "Rows",
+    "RowsWanted",
     "SuggestionOutcome",
     "add_older_revision",
     "add_other_name",
@@ -164,6 +183,7 @@ __all__ = [
     "bulk_collections",
     "bulk_favourites",
     "bulk_tags",
+    "changed_rows",
     "clear_fit_of_print",
     "clear_recent_searches",
     "close_suggestion",
@@ -182,6 +202,7 @@ __all__ = [
     "delete_saved_search",
     "delete_tag",
     "deletion_preview",
+    "derived_file",
     "description_value",
     "files_of_page",
     "filter_choices",
@@ -219,11 +240,15 @@ __all__ = [
     "name_offer",
     "near_misses",
     "next_revision_label",
+    "note_unit",
     "open_suggestions",
     "parts_merged_into",
     "parts_of",
     "parts_of_models",
+    "put_model_back",
+    "put_rows_back",
     "ranked_models",
+    "read_rows",
     "recent_searches",
     "record_derivative",
     "record_filaments",
@@ -235,9 +260,11 @@ __all__ = [
     "record_prints",
     "record_search",
     "recorded_as_demo",
+    "release_file",
     "remove_file",
     "remove_source",
     "remove_tag",
+    "remove_unused",
     "rename_collection",
     "rename_file",
     "rename_other_name",
@@ -247,6 +274,7 @@ __all__ = [
     "restore_file",
     "revision_refs",
     "revision_unused",
+    "rows_of_model",
     "save_details",
     "save_fit",
     "save_revision",
@@ -264,12 +292,15 @@ __all__ = [
     "set_unit",
     "size_of",
     "split_part",
+    "state_of_new_model",
+    "state_of_rows",
     "store_file",
     "stored_file_path",
     "suggest",
     "suggest_first_part_name",
     "suggest_tag",
     "tag_value",
+    "take_back_new_model",
     "undo",
     "undo_several",
     "update_model",
@@ -278,4 +309,5 @@ __all__ = [
     "update_saved_search",
     "update_source",
     "values_changed_by_fit",
+    "values_of",
 ]

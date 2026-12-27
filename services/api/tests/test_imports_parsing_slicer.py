@@ -253,6 +253,15 @@ def test_large_mesh_is_simplified_for_the_preview(tmp_path: Path) -> None:
     assert parsed.geometry.triangle_count == len(faces)  # measured on the original
 
 
+def test_a_phone_shows_300_000_triangles_so_a_mesh_below_that_keeps_them_all(
+    tmp_path: Path,
+) -> None:
+    parsed = _parse(samples.binary_stl(tmp_path / "fine.stl", triangles=250_000), ParseLimits())
+
+    assert ParseLimits().max_preview_triangles == 300_000
+    assert parsed.preview_file and not parsed.preview_simplified
+
+
 def test_a_failing_preview_does_not_fail_the_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

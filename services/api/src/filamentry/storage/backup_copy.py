@@ -7,6 +7,8 @@ The answer is one fact per line, then one line per file, then ``ready``:
 
     name 2026-01-15-0300
     file <sha-256> <bytes> <path below /data>
+
+Or, when it can't be made, the name, mark and time of the attempt, and then ``failed <problem>``.
 """
 
 import hashlib
@@ -14,7 +16,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -29,6 +31,7 @@ from filamentry.core.settings import get_settings
 from filamentry.library import storage as library_files
 from filamentry.storage import borrowed, history
 from filamentry.storage.contracts import BackupProblem
+from filamentry.storage.whose import read_mark
 
 # The pictures of a running print are replaced all the time, so the backup holds its own links to
 # them. ``scripts/backup`` takes this folder out of the paths again.
@@ -53,12 +56,22 @@ class CopyFacts:
     revision: str
     database_bytes: int
     files: tuple[FileInBackup, ...]
+    # Of the set of data, from the same snapshot as everything else.
+    mark: str | None = field(repr=False)
 
 
 class CannotBackUpError(Exception):
-    def __init__(self, problem: BackupProblem) -> None:
+    """``at`` and ``mark`` are of the snapshot that it failed with."""
+
+    def __init__(self, problem: BackupProblem, at: datetime, mark: str | None) -> None:
         super().__init__(problem)
         self.problem = problem
+        self.at = at
+        self.mark = mark
+
+
+class _FileMissingError(Exception):
+    """An original file isn't on the disk."""
 
 
 def read_facts(connection: Connection, *, may_miss_pictures: bool = False) -> CopyFacts | None:
@@ -69,12 +82,19 @@ def read_facts(connection: Connection, *, may_miss_pictures: bool = False) -> Co
     session = Session(bind=connection)
     # The first statement: it decides which moment the snapshot is of.
     snapshot, at = session.execute(select(func.pg_export_snapshot(), func.now())).one()
-    pictures = _hold_pictures(session, may_miss=may_miss_pictures)
+    mark = read_mark(session)
 
-    if pictures is None:
-        return None
+    try:
+        pictures = _hold_pictures(session, may_miss=may_miss_pictures)
 
-    originals = _originals(session)
+        if pictures is None:
+            return None
+
+        originals = _originals(session)
+    except _FileMissingError as error:
+        raise CannotBackUpError(BackupProblem.FILE_MISSING, at, mark) from error
+    except OSError as error:
+        raise CannotBackUpError(BackupProblem.FILE_COPY, at, mark) from error
 
     return CopyFacts(
         snapshot=snapshot,
@@ -86,6 +106,7 @@ def read_facts(connection: Connection, *, may_miss_pictures: bool = False) -> Co
             select(func.pg_database_size(func.current_database()))
         ).scalar_one(),
         files=(*originals, *pictures),
+        mark=mark,
     )
 
 
@@ -95,7 +116,7 @@ def _originals(session: Session) -> list[FileInBackup]:
     for sha256, size_bytes in borrowed.original_files(session):
         # A backup without it would claim more than it holds.
         if not library_files.original_path(sha256).is_file():
-            raise CannotBackUpError(BackupProblem.FILE_MISSING)
+            raise _FileMissingError
 
         files.append(FileInBackup(sha256, size_bytes, f"originals/{sha256[:2]}/{sha256}"))
 
@@ -145,10 +166,21 @@ def let_go_of_pictures() -> None:
     shutil.rmtree(get_settings().pictures_dir / HELD_FOLDER, ignore_errors=True)
 
 
+def _lines_of_attempt(at: datetime, mark: str | None) -> Iterator[str]:
+    """What the script needs for a folder with a result, also when nothing comes after it."""
+    yield f"name {at.astimezone(local_timezone()):%Y-%m-%d-%H%M}"
+
+    # Before the time: at that line the script writes its first result, which stays when it is cut
+    # off.
+    if mark:
+        yield f"mark {mark}"
+
+    yield f"at {at.isoformat()}"
+
+
 def lines_of(facts: CopyFacts) -> Iterator[str]:
     yield f"snapshot {facts.snapshot}"
-    yield f"name {facts.at.astimezone(local_timezone()):%Y-%m-%d-%H%M}"
-    yield f"at {facts.at.isoformat()}"
+    yield from _lines_of_attempt(facts.at, facts.mark)
     yield f"entries {facts.entries}"
     yield f"originals {facts.originals}"
     yield f"revision {facts.revision}"
@@ -160,6 +192,11 @@ def lines_of(facts: CopyFacts) -> Iterator[str]:
         yield f"file {file.sha256} {file.size_bytes} {file.path}"
 
     yield "ready"
+
+
+def lines_of_failure(refusal: CannotBackUpError) -> Iterator[str]:
+    yield from _lines_of_attempt(refusal.at, refusal.mark)
+    yield f"failed {refusal.problem}"
 
 
 def main() -> int:
@@ -186,7 +223,7 @@ def main() -> int:
 
                 return 0
     except CannotBackUpError as refusal:
-        sys.stdout.write(f"failed {refusal.problem}\n")
+        sys.stdout.write("\n".join(lines_of_failure(refusal)) + "\n")
     finally:
         let_go_of_pictures()
 

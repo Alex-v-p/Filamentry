@@ -63,14 +63,14 @@ def import_out(session: Session, record: ImportRecord) -> ImportOut:
         parts_not_in_file=[UUID(part_id) for part_id in record.parts_not_in_file or []],
         reason_code=record.reason_code,
         reason=record.reason,
-        found=None if parsed is None else _found(parsed),
+        found=None if parsed is None else found_out(parsed),
         question=_question(session, record, parsed),
         created_at=record.created_at,
         finished_at=record.finished_at,
     )
 
 
-def _found(parsed: ParsedFile) -> FoundOut:
+def found_out(parsed: ParsedFile) -> FoundOut:
     # A plate that this file only lists, without a slice or figures, is "not in this file".
     grams = [total_in_file(plate) for plate in parsed.plates]
     durations = [plate.duration_s for plate in parsed.plates]

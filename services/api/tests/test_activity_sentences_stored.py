@@ -148,9 +148,12 @@ def test_the_response_schema_requires_every_field_of_a_part() -> None:
 
 
 def test_the_api_gives_the_typed_parts(client: TestClient, session_factory: Factory) -> None:
+    # The names of things that don't exist (any more) are plain text, so this one does.
+    created = client.post("/api/v1/library/models", json={"name": "NAS enclosure"}).json()
+    enclosure = LinkedItem("model", UUID(created["model_id"]), "NAS enclosure")
     tags = [SuggestedTagPart("cable"), SuggestedTagPart("<desk>")]
     event = ActivityEvent(
-        OWNER, "tag.suggested", "model", ENCLOSURE.id, sentence=t"Tags {tags} for {ENCLOSURE}"
+        OWNER, "attempt.logged", "model", enclosure.id, sentence=t"Tags {tags} for {enclosure}"
     )
 
     entry = _read(client, _record(session_factory, event))
@@ -164,7 +167,7 @@ def test_the_api_gives_the_typed_parts(client: TestClient, session_factory: Fact
         {
             "type": "link",
             "kind": "model",
-            "id": str(ENCLOSURE.id),
+            "id": str(enclosure.id),
             "name": "NAS enclosure",
             "code": None,
         },

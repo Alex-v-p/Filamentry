@@ -158,6 +158,7 @@ def revision_ref(model: Model, part: Part, revision: Revision) -> RevisionRef:
         revision_id=revision.id,
         revision_label=revision.label,
         fit=FitResult(revision.fit),
+        is_deleted=revision.archived_at is not None or part.archived_at is not None,
     )
 
 

@@ -5,9 +5,10 @@ written down", with the words of D7. They are stored for good, so a change here 
 entries. What stands between the braces is data.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from filamentry.activity.contracts import LinkedItem, Wording
 from filamentry.activity.sentences import counted, moment
@@ -182,9 +183,20 @@ def answered(
     )
 
 
-def answer_taken_back(answer: str) -> str:
-    """What undoing an answer changes."""
-    return f"{ANSWERS[answer]} to not answered."
+def answer_line(old: str | None, new: str | None) -> str:
+    """What undoing an answer, or putting it back, changes."""
+    before = "Not answered" if old is None else ANSWERS[old]
+    after = "not answered" if new is None else ANSWERS[new]
+
+    return f"{before} to {after}."
+
+
+def undo_line(changes: Mapping[str, Mapping[str, Any]]) -> str:
+    """What an undo does to an answer or a dot, for its window."""
+    if "answer" in changes:
+        return answer_line(changes["answer"]["from"], changes["answer"]["to"])
+
+    return "New to seen." if changes["seen"]["to"] else "Seen to new."
 
 
 def marked_as_seen(alerts: Sequence[LinkedItem]) -> Words:
@@ -206,14 +218,23 @@ def kind_muted(
     kind: AlertKind, *, until: datetime | None, until_print_ends: bool, now: datetime
 ) -> Words:
     """``now`` is the time at the printer the app follows, as ``until`` is."""
-    if until_print_ends:
-        detail = "Until this print ends."
-    elif until is None:
-        detail = None
-    else:
-        detail = f"Until {_moment_ahead(until, now)}."
+    end = _end_of_mute(until=until, until_print_ends=until_print_ends, now=now)
 
-    return Words(sentence=t'Muted "{KINDS[kind]}"', detail=detail)
+    return Words(sentence=t'Muted "{KINDS[kind]}"', detail=None if end is None else f"Until {end}.")
+
+
+def muted_again(*, until: datetime | None, until_print_ends: bool, now: datetime) -> str:
+    """What an undo that mutes a kind does, for its window."""
+    end = _end_of_mute(until=until, until_print_ends=until_print_ends, now=now)
+
+    return "Muted." if end is None else f"Muted until {end}."
+
+
+def _end_of_mute(*, until: datetime | None, until_print_ends: bool, now: datetime) -> str | None:
+    if until_print_ends:
+        return "this print ends"
+
+    return None if until is None else _moment_ahead(until, now)
 
 
 def _moment_ahead(until: datetime, now: datetime) -> str:

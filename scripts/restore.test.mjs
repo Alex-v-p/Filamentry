@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
+  MARK,
   NAME,
   calls,
   databasesOf,
@@ -67,6 +68,10 @@ for (const [when, extra] of [
   ['the owner stops it while it copies', { FAKE_STOP_AT: 'put-back-files' }],
   ['the databases cannot be swapped', { FAKE_FAIL: SWAP }],
   ['the owner stops it right after the switch', { FAKE_STOP_AT: SWAP }],
+  ['the owner stops it during the switch', { FAKE_STOP_DURING: SWAP }],
+  ['the owner stops it while the copy is being made', { FAKE_STOP_DURING: '--set about=' }],
+  ['the owner stops it while the worker stops', { FAKE_STOP_DURING: '^stop .* 30 worker$' }],
+  ['the owner stops it while Filamentry stops', { FAKE_STOP_DURING: '^stop .* worker api$' }],
   ['Filamentry does not start with the backup', { FAKE_NOT_READY_WITH: 'backup' }],
   ['another database is in use than expected', { FAKE_FAIL: 'is-in-use' }],
   ['the last step fails', { FAKE_FAIL: MAKE_FINAL }],
@@ -95,6 +100,42 @@ test('without an answer of the database nobody claims to know which data is in u
     assert.doesNotMatch(failed.output, RUNS_WITH_OLD_DATA)
     assert.deepEqual(databasesOf(folder), SWITCHED)
     assert.doesNotMatch(calls(folder), /started .*worker/)
+  })
+})
+
+test('a closed terminal does not keep the present data from coming back', () => {
+  return withFolder((folder) => {
+    assert.equal(restore(folder, { isUnread: true, FAKE_STOP_AT: SWAP }).status, 1)
+
+    assert.deepEqual(databasesOf(folder), PRESENT)
+    assert.deepEqual(runningIn(folder), ALL)
+    assert.match(calls(folder), /restore-stopped/)
+  })
+})
+
+for (const [when, extra] of [
+  ['its output goes to a command that ends too', { isPiped: true }],
+  ['the signal comes several times', { FAKE_STOP_TIMES: '5' }],
+]) {
+  test(`a stop brings the present data back when ${when}`, () => {
+    return withFolder((folder) => {
+      assert.equal(restore(folder, { FAKE_STOP_AT: SWAP, ...extra }).status, 1)
+
+      assert.deepEqual(databasesOf(folder), PRESENT)
+      assert.deepEqual(runningIn(folder), ALL)
+      assert.match(calls(folder), /restore-stopped/)
+    })
+  })
+}
+
+test('signals that keep coming do not end the way back', () => {
+  return withFolder((folder) => {
+    const failed = restore(folder, { FAKE_STOP_AT: `${SWAP}|${SWAP_BACK}|^start|health/ready`, FAKE_STOP_TIMES: '3' })
+
+    assert.equal(failed.status, 1, failed.output)
+    assert.deepEqual(databasesOf(folder), PRESENT)
+    assert.deepEqual(runningIn(folder), ALL)
+    assert.match(calls(folder), /restore-stopped/)
   })
 })
 
@@ -134,6 +175,80 @@ test('a last step that may be done or not is never undone', () => {
 
     assert.equal(next.status, 0, next.output)
     assert.deepEqual(runningIn(folder), ALL)
+  })
+})
+
+// --- What the question says -----------------------------------------------------------------------
+
+const PASSWORD_COMES_BACK = /The password of then comes back/
+
+for (const [title, answer, expected, other] of [
+  ['your own backup', {}, /What changed since then is lost: 2 changes\./, false],
+  [
+    'a backup of other data',
+    { FAKE_WHOSE: 'other_data', FAKE_CHANGES: 'unknown' },
+    /This backup holds other data than Filamentry has now\. Everything in Filamentry now is replaced\./,
+    true,
+  ],
+  [
+    'a backup from before a restore',
+    { FAKE_WHOSE: 'before_restore', FAKE_CHANGES: 'unknown', FAKE_RESTORED_AT: '15 January, 18:05' },
+    /before the restore of 15 January, 18:05\. Everything since that restore is lost\./,
+    false,
+  ],
+]) {
+  test(`before a restore the owner hears what is lost: ${title}`, () => {
+    return withFolder((folder) => {
+      const done = restore(folder, answer)
+
+      assert.equal(done.status, 0, done.output)
+      assert.match(done.output, expected)
+      assert.match(done.output, PASSWORD_COMES_BACK)
+      assert.equal(/prepare-database .* --replaces-other-data/.test(calls(folder)), other)
+
+      // The app compares the mark, and nobody ever sees it.
+      assert.match(calls(folder), new RegExp(`describe ${NAME} .* 3 --mark ${MARK}`))
+      assert.ok(!done.output.includes(MARK), done.output)
+    })
+  })
+}
+
+// The app's side of the same case, with these numbers: test_storage_other_data.py.
+test('a backup of another Filamentry with 40 entries, where this one has 100, is never 60 changes', () => {
+  return withFolder((folder) => {
+    const otherMark = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    writeBackup(folder, { mark: otherMark, entries: 40 })
+
+    const asked = runScript(folder, 'restore', [NAME], {
+      input: 'no\n',
+      FAKE_WHOSE: 'other_data',
+      FAKE_CHANGES: 'unknown',
+    })
+
+    assert.equal(asked.status, 0, asked.output)
+    assert.match(calls(folder), new RegExp(`describe ${NAME} \\S+ 40 --mark ${otherMark}$`, 'm'))
+    assert.ok(
+      asked.output.includes(
+        'This backup holds other data than Filamentry has now. Everything in Filamentry now is replaced.\n',
+      ),
+      asked.output,
+    )
+    assert.doesNotMatch(asked.output, /changed since then|\d+ changes?/)
+    assert.match(asked.output, /Nothing was changed\./)
+    assert.deepEqual(databasesOf(folder), PRESENT)
+  })
+})
+
+test('nothing is lost in a Filamentry that is not set up yet', () => {
+  return withFolder((folder) => {
+    const answer = { FAKE_WHOSE: 'other_data', FAKE_CHANGES: 'unknown', FAKE_IS_SET_UP: 'no' }
+    const done = restore(folder, answer)
+
+    assert.equal(done.status, 0, done.output)
+    assert.match(done.output, /the backup of 15 January, 03:00\.\nNothing is lost: this Filamentry isn't set up yet\.\n/)
+    assert.doesNotMatch(done.output, PASSWORD_COMES_BACK)
+    assert.doesNotMatch(done.output, /other data/)
+    assert.doesNotMatch(calls(folder), /--replaces-other-data/)
   })
 })
 

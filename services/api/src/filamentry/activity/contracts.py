@@ -280,6 +280,8 @@ class UndoState:
     ``by_event_id`` is the entry that undid this one, or the one that stands in the way: a newer
     value, or the undo that took away the value this entry left.
     ``reason`` is a code and only set when undoing is impossible.
+    ``by_measured_at`` is set when that entry is about an amount (its fact ``measured_at``), because
+    a weighing can be entered later than it was made.
     ``newer_changes`` are the changes of the entry in the way to the same fields, in the form of
     ``ActivityEvent.changes``: what "to" says is the present value.
     """
@@ -288,6 +290,7 @@ class UndoState:
     reason: str | None = None
     by_event_id: UUID | None = None
     by_occurred_at: datetime | None = None
+    by_measured_at: datetime | None = None
     newer_changes: dict[str, Any] = field(default_factory=dict)
 
 

@@ -53,6 +53,8 @@ class UndoStateOut(BaseModel):
     # The entry that undid this one, or the one that stands in the way.
     by_event_id: UUID | None
     by_occurred_at: datetime | None
+    # When the newer amount was measured, if the entry in the way is about one.
+    by_measured_at: datetime | None
     # What the entry in the way did to the same fields: {"name": {"from": ..., "to": ...}}.
     newer_changes: dict[str, Any]
 

@@ -27,13 +27,14 @@ from filamentry.catalogue import routes as catalogue_routes
 from filamentry.catalogue import undoing as catalogue_undoing
 from filamentry.core.jobs import JobRegistry
 from filamentry.core.listeners import subscribe
-from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
+from filamentry.core.undo import UndoRegistry
 from filamentry.demo import jobs as demo_jobs
 from filamentry.demo import models as demo_models
 from filamentry.demo import routes as demo_routes
 from filamentry.filament import routes as filament_routes
 from filamentry.filament import undoing as filament_undoing
 from filamentry.imports import figure_catch_up as imports_figures
+from filamentry.imports import figure_files as imports_figure_files
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
@@ -44,11 +45,11 @@ from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
 from filamentry.library.shape_files import ShapeFilesAsked
+from filamentry.library.units import UnitsChanged
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
-from filamentry.planner import service as planner_service
-from filamentry.planner.contracts import PlannerUndo
+from filamentry.planner import undoing as planner_undoing
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
@@ -61,6 +62,9 @@ from filamentry.storage import routes as storage_routes
 
 # The library announces which revision is in use; it may not call ``imports`` (core/listeners.py).
 subscribe(RevisionInUse, imports_figures.revision_in_use)
+
+# The same for the unit that the owner gives to the numbers of an STL.
+subscribe(UnitsChanged, imports_figure_files.units_changed)
 
 # The library asks which file holds the shape of a revision; it may not call ``imports`` either.
 subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
@@ -120,6 +124,7 @@ _UNDO_MODULES = [
     imports_undoing,
     # Only what the history asks about the things of the library, not the undo itself.
     library_undoing,
+    planner_undoing,
 ]
 
 
@@ -138,39 +143,4 @@ def build_undo_registry() -> UndoRegistry:
     for module in _UNDO_MODULES:
         module.register(registry)
 
-    _register_planner_undo(registry)
-
     return registry
-
-
-def _register_planner_undo(registry: UndoRegistry) -> None:
-    """Stands here until ``planner/undoing.py`` has a ``register`` of its own."""
-
-    def effect(done: PlannerUndo) -> UndoEffect:
-        return UndoEffect(
-            event_id=done.event_id,
-            changes=done.changes,
-            facts={
-                "detail": done.detail,
-                "sample_hours_removed": done.sample_hours_removed,
-                "sample_dates_removed": done.sample_dates_removed,
-            },
-        )
-
-    registry.add(
-        (
-            "settings.changed",
-            "dates.added",
-            "dates.changed",
-            "dates.removed",
-            "project.plate_removed",
-        ),
-        UndoHandler(
-            preview=lambda session, event_id: effect(
-                planner_service.preview_undo(session, event_id)
-            ),
-            undo=lambda session, actor, event_id: effect(
-                planner_service.undo(session, actor, event_id)
-            ),
-        ),
-    )

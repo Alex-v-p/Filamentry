@@ -16,7 +16,8 @@ saved together with a print.
 with, and gives the handler the ID of the entry that has to be undone, which can be an undo itself.
 The actions of undos (``spool.undone``) are never registered. Without a handler the history offers
 no undo for this kind, also when the entry's own ``UndoRule`` allows one: it reads ``not_offered``.
-A reason that was stored when it happened (``pictures_deleted``) stays, handler or not.
+A reason that was stored when it happened (``pictures_deleted``) stays, handler or not, until the
+demo data that it is about is removed: then every entry gives that as the reason.
 
 **What else is registered here**, because only the owner of a thing knows it now: whether an entry
 still waits for an answer (``add_still_waiting``) and which things still exist (``add_items``).
@@ -30,6 +31,7 @@ Whoever builds these for a module adds them in the same ``register``.
   caller has nothing to check. It raises a ``ConflictError``: ``already_undone``,
   ``cannot_be_undone`` with a ``reason`` in the context, or a code of the module. After a refusal
   the caller's transaction must not be committed.
+- ``preview`` can give a finished ``detail`` in its facts, for values without words on the page.
 - ``preview`` gives the same effect or the same refusal, and leaves nothing behind.
 - Neither commits, and neither knows about ``Idempotency-Key``: the route calls ``run_once``.
 """
@@ -66,6 +68,8 @@ class UndoEffect:
 class UndoHandler:
     preview: Callable[[Session, UUID], UndoEffect]
     undo: Callable[[Session, Actor, UUID], UndoEffect]
+    # The ``newer_changes`` of a refusal in words, with their names. None: the page has them.
+    newer_detail: Callable[[Mapping[str, Any]], str] | None = None
 
 
 class Waiting(StrEnum):

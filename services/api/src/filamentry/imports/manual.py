@@ -103,6 +103,8 @@ def create_plate(session: Session, actor: Actor, new: NewPlate) -> UUID:
     if not library.parts_of(session, new.model_id):
         raise NotFoundError("This model does not exist.")
 
+    # The undo of a file that is being added must not take this plate for one of that file.
+    library.lock_models_of_prints(session, model_ids=[new.model_id])
     position = plates.next_position(session, new.model_id)
     plate_id: UUID | None = session.scalar(
         insert(Plate)
@@ -294,7 +296,11 @@ def accept_estimate(session: Session, actor: Actor, estimate_id: UUID) -> UUID:
 
     # The plate goes first, as everywhere: two acts on one plate never wait for each other.
     plate = load_plate(session, plate_id, lock=True)
-    estimate = session.get_one(Estimate, estimate_id, populate_existing=True)
+    estimate = session.get(Estimate, estimate_id, populate_existing=True)
+
+    # The undo of the file that brought it was first.
+    if estimate is None:
+        raise ConflictError("These figures are no longer with their plate.", code="figures_gone")
 
     task = figure_store.new_task()
     current = plates.current_estimate(session, plate.id)

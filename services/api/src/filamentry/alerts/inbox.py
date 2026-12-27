@@ -21,6 +21,7 @@ from filamentry.alerts.contracts import (
     PrinterSource,
 )
 from filamentry.alerts.models import Incident
+from filamentry.alerts.owner_state import state_of
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.settings import get_settings
@@ -252,7 +253,7 @@ def get_incident(session: Session, incident_id: UUID) -> Incident:
     return incident
 
 
-def _locked(session: Session, incident_id: UUID) -> Incident:
+def lock_incident(session: Session, incident_id: UUID) -> Incident:
     """The incident as it is now, with reports about the same problem held back."""
     incident = get_incident(session, incident_id)
     service.lock_incident_key(session, incident.incident_key)
@@ -269,7 +270,7 @@ def set_seen(
     ``shown_new_since`` is the ``new_since`` on the owner's page. An alert that became new again
     after that was not seen yet, so an old page or a late retry leaves it new.
     """
-    incident = _locked(session, incident_id)
+    incident = lock_incident(session, incident_id)
 
     if (incident.handled_at is not None) == seen:
         return
@@ -277,10 +278,11 @@ def set_seen(
     if seen and incident.new_since > shown_new_since:
         return
 
+    before = state_of(incident)
     incident.handled_by_answer = False
     incident.handled_at = utc_now() if seen else None
     session.flush()
-    history.seen_changed(session, actor, incident, seen=seen)
+    history.seen_changed(session, actor, incident, before, seen=seen)
 
 
 def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
@@ -297,6 +299,7 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
         .with_for_update()
         .execution_options(populate_existing=True)
     ).all()
+    before = {incident.id: state_of(incident) for incident in changed}
     handled_at = utc_now()
 
     for incident in changed:
@@ -305,7 +308,7 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     session.flush()
 
     if changed:
-        history.all_seen(session, actor, changed)
+        history.all_seen(session, actor, changed, before)
 
     return len(changed)
 
@@ -329,17 +332,16 @@ def _can_reopen(session: Session, incident: Incident) -> bool:
 
 def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | None) -> None:
     """The owner's judgement of a possible problem; None takes it back."""
-    incident = _locked(session, incident_id)
+    incident = lock_incident(session, incident_id)
 
     if incident.category != AlertCategory.VISUAL_FAILURE:
         raise ConflictError(
             "Only a possible problem seen by the camera can be answered.", code="not_answerable"
         )
 
-    previous = incident.answer
-    was_new = incident.handled_at is None
+    before = state_of(incident)
 
-    if previous == value:
+    if before.answer == value:
         return
 
     if _can_reopen(session, incident):
@@ -359,7 +361,4 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
         _close_by_owner(session, incident)
 
     session.flush()
-    is_new = incident.handled_at is None
-    history.answer_changed(
-        session, actor, incident, old=previous, new=value, seen_changed=is_new != was_new
-    )
+    history.answer_changed(session, actor, incident, before)

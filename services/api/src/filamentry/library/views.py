@@ -19,6 +19,7 @@ from filamentry.library.models import (
     ModelFile,
     Part,
     PrintRecord,
+    Revision,
     SourceLink,
     StoredFile,
     Tag,
@@ -43,7 +44,7 @@ from filamentry.library.schemas import (
     TagOut,
 )
 from filamentry.library.shape_files import shape_files
-from filamentry.library.sizes import size_file, size_of
+from filamentry.library.sizes import size_file, size_of, unit_of
 from filamentry.library.standings import (
     PartStanding,
     RevisionStanding,
@@ -87,13 +88,32 @@ def last_good_prints(session: Session, revision_ids: Collection[UUID]) -> dict[U
     }
 
 
-def _size(facts: FileFacts | None) -> Size | None:
-    sides = size_in_mm(facts)
+def _size(facts: FileFacts | None, unit: str | None) -> Size | None:
+    sides = size_in_mm(facts, unit)
 
     return None if sides is None else Size(x=sides[0], y=sides[1], z=sides[2])
 
 
-def _file_outs(session: Session, references: Sequence[ModelFile]) -> list[FileOut]:
+def _revision_of(file: ModelFile, parts: Sequence[PartStanding]) -> Revision | None:
+    """The one whose unit the numbers of the file have. A file of the whole model is also that of
+    its only part."""
+    if file.revision_id is None:
+        return parts[0].best.revision if len(parts) == 1 and parts[0].best else None
+
+    return next(
+        (
+            one.revision
+            for part in parts
+            for one in part.revisions
+            if one.revision.id == file.revision_id
+        ),
+        None,
+    )
+
+
+def _file_outs(
+    session: Session, references: Sequence[ModelFile], parts: Sequence[PartStanding]
+) -> list[FileOut]:
     stored_ids = [reference.stored_file_id for reference in references]
     stored = {
         row.id: row
@@ -104,6 +124,7 @@ def _file_outs(session: Session, references: Sequence[ModelFile]) -> list[FileOu
 
     for reference in references:
         found = facts.get(reference.stored_file_id)
+        unit, provenance = unit_of(found, _revision_of(reference, parts)) if found else (None, None)
         outs.append(
             FileOut(
                 id=reference.id,
@@ -114,9 +135,9 @@ def _file_outs(session: Session, references: Sequence[ModelFile]) -> list[FileOu
                 size_bytes=stored[reference.stored_file_id].size_bytes,
                 sha256=stored[reference.stored_file_id].sha256,
                 missing_since=reference.missing_since,
-                size_mm=_size(found),
-                unit=found.unit if found else None,
-                unit_provenance=found.unit_provenance if found else None,
+                size_mm=_size(found, unit),
+                unit=unit,
+                unit_provenance=provenance,
                 parse_problem=found.problem if found else None,
             )
         )
@@ -203,7 +224,7 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
     model = get_model(session, model_id)
     parts = load_standings(session, [model.id]).get(model.id, [])
     references = _references(session, [model.id]).get(model.id, [])
-    files = _file_outs(session, references)
+    files = _file_outs(session, references, parts)
     tags = session.scalars(
         select(Tag)
         .where(Tag.model_id == model.id, Tag.state != TagState.REJECTED)

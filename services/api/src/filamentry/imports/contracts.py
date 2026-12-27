@@ -13,10 +13,32 @@ from filamentry.core.signals import Provenance
 class ImportStatus(StrEnum):
     QUEUED = "queued"
     PARSING = "parsing"
-    DONE = "done"  # read; a question may still wait for the owner
+    READY = "ready"  # read, and waits for the owner to add it
+    DONE = "done"  # filed in the library; a question may still wait for the owner
     FAILED = "failed"
     DUPLICATE = "duplicate"  # the same bytes are known: keep as another reference, or cancel
     CANCELLED = "cancelled"
+    DISCARDED = "discarded"  # thrown away by the owner; its bytes go when the undo has passed
+
+
+class PreviewVersion(StrEnum):
+    """Of the 3D view: ``LIGHT`` can leave triangles out, so that a phone can show it."""
+
+    LIGHT = "light"
+    FULL = "full"
+
+
+@dataclass(frozen=True)
+class AddedItems:
+    """What there is because of the file: of a model that was made for it, that is everything."""
+
+    model_id: UUID
+    is_new_model: bool
+    plate_ids: tuple[UUID, ...]
+    revision_ids: tuple[UUID, ...]
+    # Plates that were there, and that the file gave other figures or contents.
+    changed_plate_ids: tuple[UUID, ...]
+    added_at: datetime
 
 
 class ImportTargetKind(StrEnum):

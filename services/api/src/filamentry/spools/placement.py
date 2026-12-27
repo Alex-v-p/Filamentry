@@ -30,7 +30,7 @@ from filamentry.spools.print_rows import (
 )
 from filamentry.spools.print_spools import UseOfSpools
 
-type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None]
+type _Confirmed = tuple[UUID | None, int | None, Decimal | None, Decimal | None, bool]
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,10 @@ class Placement:
         assert ended_at is not None  # noqa: S101 - set at the first settlement
         began_at = self.began_at(spool.id)
         after_g = usage.after_weigh_in_g
+
+        if after_g is not None and usage.is_at_least:
+            # Known to have come off, but not on which side of any weighing.
+            return PlacedLine(began_at, None, (PlacedUsage(after_g, began_at, ended_at),))
 
         if after_g is not None:
             split = self._split(usage, spool)
@@ -275,7 +279,9 @@ def _divided(usage: UsageLine, after_g: Decimal, split: _Split, ended_at: dateti
 
 def _confirmed(line: UsageLine | SettlementLine) -> _Confirmed:
     """What the owner said about one spool and colour, to find the same line again."""
-    return line.spool_id, line.channel, line.grams, line.after_weigh_in_g
+    is_at_least = line.grams is None and line.part_after_unknown
+
+    return line.spool_id, line.channel, line.grams, line.after_weigh_in_g, is_at_least
 
 
 def load_placement(

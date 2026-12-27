@@ -1676,6 +1676,506 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Import Files
+         * @description All imports. The counts per status follow the other filters.
+         */
+        get: operations["imports_list_import_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Import File */
+        get: operations["imports_get_import_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Import
+         * @description Files everything in one step, or nothing. 409 `outcome_changed` when it would do something
+         *     else than the page showed.
+         */
+        post: operations["imports_add_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Import Draft
+         * @description Saves what the owner typed or chose, and works everything out again.
+         */
+        patch: operations["imports_change_import_draft"];
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/keep-apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Imports Apart
+         * @description "Keep them apart": the files that go with this one become imports of their own.
+         */
+        post: operations["imports_keep_imports_apart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/read-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Import Again */
+        post: operations["imports_read_import_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take Back Import
+         * @description "Undo" of adding: the file waits for the owner again.
+         */
+        post: operations["imports_take_back_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/{import_id}/undo-replacement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Import Replacement */
+        post: operations["imports_undo_import_replacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Imports
+         * @description Also for a file that waits or is being read, and to take a row out of the list.
+         */
+        post: operations["imports_discard_imports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/files/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put Back Imports
+         * @description "Undo" of discarding, as long as the bytes are there.
+         */
+        post: operations["imports_put_back_imports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Folders */
+        get: operations["imports_list_folders"];
+        put?: never;
+        /** Watch Folder */
+        post: operations["imports_watch_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Folder */
+        get: operations["imports_get_folder"];
+        put?: never;
+        post?: never;
+        /** Unwatch Folder */
+        delete: operations["imports_unwatch_folder"];
+        options?: never;
+        head?: never;
+        /** Change Folder */
+        patch: operations["imports_change_folder"];
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Folder Question */
+        post: operations["imports_answer_folder_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Folder */
+        post: operations["imports_check_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/end-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End Folder Check */
+        post: operations["imports_end_folder_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Folder File Place */
+        post: operations["imports_set_folder_file_place"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/first-look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get First Look */
+        get: operations["imports_get_first_look"];
+        put?: never;
+        post?: never;
+        /** Drop First Look */
+        delete: operations["imports_drop_first_look"];
+        options?: never;
+        head?: never;
+        /** Choose In First Look */
+        patch: operations["imports_choose_in_first_look"];
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/first-look/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add From First Look */
+        post: operations["imports_add_from_first_look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/known-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Known Folder Files
+         * @description "Already in your library".
+         */
+        get: operations["imports_list_known_folder_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/left-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Left Out Files */
+        get: operations["imports_list_left_out_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/left-out/{left_out_id}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring Back Folder File */
+        post: operations["imports_bring_back_folder_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/new-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List New Folder Files */
+        get: operations["imports_list_new_folder_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check All Folders */
+        post: operations["imports_check_all_folders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Folder Tree
+         * @description The subfolders of one place in the location; without ``under`` those at its top.
+         */
+        get: operations["imports_get_folder_tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/model-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Model Draft */
+        post: operations["imports_create_model_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/model-drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model Draft */
+        get: operations["imports_get_model_draft"];
+        put?: never;
+        post?: never;
+        /**
+         * Drop Model Draft
+         * @description The form was closed: its files go.
+         */
+        delete: operations["imports_drop_model_draft"];
+        options?: never;
+        head?: never;
+        /** Change Model Draft */
+        patch: operations["imports_change_model_draft"];
+        trace?: never;
+    };
+    "/api/v1/imports/model-drafts/{draft_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Model Draft
+         * @description 409 `outcome_changed` when saving would do something else than the page showed.
+         */
+        post: operations["imports_save_model_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/models/{model_id}/plates": {
         parameters: {
             query?: never;
@@ -2018,6 +2518,86 @@ export interface paths {
          * @description Stores each file and queues its reading. One bad file does not stop the others.
          */
         post: operations["imports_upload_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/uploads/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Import
+         * @description One file of a drop. A refused one is an answer too, with ``turned_down`` and its reason.
+         */
+        post: operations["imports_upload_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/uploads/files/{import_id}/replacement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace Import File
+         * @description "Replace the file": the same import and address, and what was typed stays.
+         */
+        post: operations["imports_replace_import_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/uploads/files/{import_id}/sliced": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Sliced File
+         * @description "Add the .gcode" on a review: only a .gcode can be added here.
+         */
+        post: operations["imports_upload_sliced_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/uploads/model-drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload To Model Draft
+         * @description One file per request. A refused one is a 422 with the code of the reason.
+         */
+        post: operations["imports_upload_to_model_draft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2421,7 +3001,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Preview */
+        /**
+         * Get Preview
+         * @description The 3D view. `full` has every triangle; a 404 `preview_not_ready` says since when it is being
+         *     made.
+         */
         get: operations["library_get_preview"];
         put?: never;
         post?: never;
@@ -4682,6 +5266,25 @@ export interface components {
          * @enum {string}
          */
         ActorType: "owner" | "app" | "connector" | "ai";
+        /** AddedOut */
+        AddedOut: {
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Revision Ids */
+            revision_ids: string[];
+            /** Undo Until */
+            undo_until: string | null;
+        };
+        /** AddIn */
+        AddIn: {
+            /** Outcome Key */
+            outcome_key: string;
+            /** Version */
+            version: number;
+        };
         /**
          * AddSpoolRequest
          * @description Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.
@@ -5425,7 +6028,8 @@ export interface components {
             /** Name */
             name: string;
             /** Size Bytes */
-            size_bytes: number;
+            size_bytes: number | null;
+            whose: components["schemas"]["Whose"];
         };
         /** BackupOut */
         BackupOut: {
@@ -5443,20 +6047,28 @@ export interface components {
          * @description Why a backup failed. ``scripts/backup`` writes these words.
          * @enum {string}
          */
-        BackupProblem: "no_room" | "file_missing" | "file_damaged" | "database_copy" | "file_copy" | "stopped" | "cut_off";
+        BackupProblem: "no_room" | "file_missing" | "file_damaged" | "database_copy" | "file_copy" | "stopped" | "no_folder" | "restore_halfway" | "cut_off";
         /** BackupsOut */
         BackupsOut: {
+            /** Can Read Folder */
+            can_read_folder: boolean;
             /** Choices */
             choices: components["schemas"]["BackupChoiceOut"][];
             /** Good Count */
             good_count: number;
             /** Good Size Bytes */
-            good_size_bytes: number;
+            good_size_bytes: number | null;
+            /** Is Restore Halfway */
+            is_restore_halfway: boolean;
             /** Is Running */
             is_running: boolean;
             last_good: components["schemas"]["BackupOut"] | null;
             last_restore: components["schemas"]["RestoreOut"] | null;
             last_try: components["schemas"]["BackupOut"] | null;
+            /** None Since Restore At */
+            none_since_restore_at: string | null;
+            /** Other Data Count */
+            other_data_count: number;
             /** Own Models Since */
             own_models_since: number;
             /** Shows Stopped Restore */
@@ -5496,6 +6108,32 @@ export interface components {
             spool_id: string;
         };
         /**
+         * Belongs
+         * @description Where a file goes. It answers the questions about that, and it is "Add as" too.
+         * @enum {string}
+         */
+        Belongs: "new_model" | "whole_model" | "project" | "older_file" | "revision" | "new_revision" | "first_shape" | "plate" | "new_plate";
+        /**
+         * BelongsTo
+         * @description Which IDs count depends on ``kind``; the others are refused when the file is added.
+         */
+        BelongsTo: {
+            /**
+             * Contents
+             * @default []
+             */
+            contents: components["schemas"]["PlateCopiesIn"][];
+            kind: components["schemas"]["Belongs"];
+            /** Model Id */
+            model_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /** Plate Id */
+            plate_id?: string | null;
+            /** Revision Id */
+            revision_id?: string | null;
+        };
+        /**
          * BelongsToIn
          * @description A plate, a project, or an existing model; with none, a new model.
          */
@@ -5522,6 +6160,14 @@ export interface components {
             /** Offset S */
             offset_s: number;
         };
+        /** Body_imports_replace_import_file */
+        Body_imports_replace_import_file: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_imports_upload_files */
         Body_imports_upload_files: {
             /** Files */
@@ -5539,6 +6185,36 @@ export interface components {
             revision_id?: string | null;
             /** @default new_model */
             target: components["schemas"]["ImportTargetKind"];
+        };
+        /** Body_imports_upload_import */
+        Body_imports_upload_import: {
+            device?: components["schemas"]["Device"] | null;
+            /**
+             * Drop Id
+             * Format: uuid
+             */
+            drop_id: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_imports_upload_sliced_file */
+        Body_imports_upload_sliced_file: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_imports_upload_to_model_draft */
+        Body_imports_upload_to_model_draft: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** Body_printer_add_attempt_photo */
         Body_printer_add_attempt_photo: {
@@ -5765,6 +6441,21 @@ export interface components {
             /** Started At */
             started_at: string | null;
         };
+        /**
+         * ChangeFolderIn
+         * @description A field that isn't sent stays as it is.
+         */
+        ChangeFolderIn: {
+            /** Collection */
+            collection?: string | null;
+            interval?: components["schemas"]["CheckInterval"] | null;
+            /** Is Paused */
+            is_paused?: boolean | null;
+            /** Name */
+            name?: string | null;
+            /** Version */
+            version: number;
+        };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
             /**
@@ -5818,6 +6509,55 @@ export interface components {
         CheckedAgain: {
             /** Verdicts */
             verdicts: components["schemas"]["MaterialVerdict"][];
+        };
+        /**
+         * CheckInterval
+         * @enum {string}
+         */
+        CheckInterval: "10m" | "30m" | "1h" | "1d";
+        /**
+         * ChoiceOut
+         * @description One model, project, revision or plate that the file can belong to, best first.
+         */
+        ChoiceOut: {
+            /**
+             * Is Archived
+             * @default false
+             */
+            is_archived: boolean;
+            /**
+             * Is Demo
+             * @default false
+             */
+            is_demo: boolean;
+            kind: components["schemas"]["Belongs"];
+            match?: components["schemas"]["ShapeMatch"] | null;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string;
+            /** Part Id */
+            part_id?: string | null;
+            /** Part Name */
+            part_name?: string | null;
+            /** Plate Id */
+            plate_id?: string | null;
+            /** Plate Name */
+            plate_name?: string | null;
+            /** Plate Number */
+            plate_number?: string | null;
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: string[];
+            /** Revision Id */
+            revision_id?: string | null;
+            /** Revision Label */
+            revision_label?: string | null;
         };
         /** ChooseValueIn */
         ChooseValueIn: {
@@ -6510,6 +7250,11 @@ export interface components {
             /** Sample */
             sample: boolean;
         };
+        /**
+         * Device
+         * @enum {string}
+         */
+        Device: "computer" | "phone";
         /** Difference */
         Difference: {
             /** Amount */
@@ -6528,6 +7273,16 @@ export interface components {
          * @enum {string}
          */
         DifferenceUnit: "mm" | "g" | "s";
+        /** DiscardedOut */
+        DiscardedOut: {
+            /** Ids */
+            ids: string[];
+            /**
+             * Undo Until
+             * Format: date-time
+             */
+            undo_until: string;
+        };
         /** DiskStateOut */
         DiskStateOut: {
             /** Can Reach Files */
@@ -6569,6 +7324,59 @@ export interface components {
             /** Event Ids */
             event_ids: string[];
         };
+        /**
+         * DraftChangeIn
+         * @description Only the fields that changed. ``clear`` names those that the app fills in again.
+         */
+        DraftChangeIn: {
+            changes: components["schemas"]["ImportDraft"];
+            /**
+             * Clear
+             * @default []
+             */
+            clear: string[];
+            /** Version */
+            version: number;
+        };
+        /** DraftFileOut */
+        DraftFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Printable */
+            is_printable: boolean;
+            /** Name */
+            name: string;
+            /** Problem Code */
+            problem_code: string | null;
+            /** Same As */
+            same_as: string | null;
+            state: components["schemas"]["ShownStatus"];
+            /** Type */
+            type: string;
+        };
+        /**
+         * DraftPartIn
+         * @description One part of the parts step.
+         */
+        DraftPartIn: {
+            /** Existing Part Id */
+            existing_part_id?: string | null;
+            kind?: components["schemas"]["PartKind"] | null;
+            /** Name */
+            name: string;
+            /** Object Keys */
+            object_keys: string[];
+            /** Quantity */
+            quantity?: number | null;
+        };
+        /**
+         * DraftPurpose
+         * @enum {string}
+         */
+        DraftPurpose: "files" | "revision" | "shape" | "attach";
         /**
          * EmptyBecause
          * @description Why no grams are filled in.
@@ -6772,6 +7580,19 @@ export interface components {
             /** Total Grams */
             total_grams: string | null;
             verdict: components["schemas"]["EstimateVerdictOut"];
+        };
+        /**
+         * FiguresOut
+         * @description What a plate has, or gets. Null grams or time: unknown.
+         */
+        FiguresOut: {
+            /** Channels */
+            channels: components["schemas"]["ChannelOut"][];
+            /** Duration S */
+            duration_s: number | null;
+            state: components["schemas"]["EstimateState"];
+            /** Total Grams */
+            total_grams: string | null;
         };
         /** @enum {string} */
         FiguresPlace: "in_use" | "beside" | "history";
@@ -7031,10 +7852,101 @@ export interface components {
             spool: components["schemas"]["SpoolRefOut"] | null;
         };
         /**
+         * FolderState
+         * @description What the list of folders shows.
+         * @enum {string}
+         */
+        filamentry__imports__folders__schemas__FolderState: "first_look" | "available" | "checking" | "paused" | "offline" | "empty" | "other_disk" | "part_offline" | "part_other_disk";
+        /** NewPlaceIn */
+        filamentry__imports__folders__schemas__NewPlaceIn: {
+            /** Path */
+            path: string;
+        };
+        /**
          * ReasonCode
          * @enum {string}
          */
         filamentry__imports__grouping__ReasonCode: "same_shape" | "same_name" | "shape_unknown" | "different_names" | "name_has_other_shape" | "matches_existing_part";
+        /** NewPlaceIn */
+        filamentry__imports__schemas__NewPlaceIn: {
+            /**
+             * Place Id
+             * Format: uuid
+             */
+            place_id: string;
+        };
+        /**
+         * QuestionOut
+         * @description What the owner has to decide. Which fields are filled depends on ``kind``.
+         */
+        filamentry__imports__schemas__QuestionOut: {
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: components["schemas"]["ProjectCandidateOut"][];
+            /** First Part Name */
+            first_part_name?: string | null;
+            kind: components["schemas"]["QuestionKind"];
+            /** Model Id */
+            model_id?: string | null;
+            /**
+             * Part Ids
+             * @default []
+             */
+            part_ids: string[];
+            /**
+             * Parts
+             * @default []
+             */
+            parts: components["schemas"]["PartProposalOut"][];
+            /** Plate Id */
+            plate_id?: string | null;
+            /**
+             * Plates
+             * @default []
+             */
+            plates: components["schemas"]["PlateChoiceOut"][];
+            /** Project Id */
+            project_id?: string | null;
+        };
+        /**
+         * QuestionOut
+         * @description One question. ``is_required`` False: the file can be added without an answer.
+         */
+        filamentry__imports__schemas_adding__QuestionOut: {
+            /**
+             * Choices
+             * @default []
+             */
+            choices: components["schemas"]["ChoiceOut"][];
+            code: components["schemas"]["QuestionCode"];
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["SlicedFileRowOut"][];
+            /** Here File Id */
+            here_file_id?: string | null;
+            /** Is Required */
+            is_required: boolean;
+            /**
+             * Plates
+             * @default []
+             */
+            plates: string[];
+            /**
+             * Shapes
+             * @default []
+             */
+            shapes: components["schemas"]["ShapeRowOut"][];
+            suggested?: components["schemas"]["BelongsTo"] | null;
+        };
+        /**
+         * FolderState
+         * @enum {string}
+         */
+        filamentry__imports__watched_disk__FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
         /**
          * Choice
          * @description One choice of a filter. ``value`` is what the query takes: a name, an ID or a code.
@@ -7199,11 +8111,74 @@ export interface components {
             is_being_added: boolean;
         };
         /**
+         * FileForPlateIn
+         * @description The plate of one sliced file, or of one plate in it.
+         */
+        FileForPlateIn: {
+            /**
+             * Contents
+             * @default []
+             */
+            contents: components["schemas"]["PlateCopiesIn"][];
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Plate */
+            plate?: string | null;
+            role: components["schemas"]["FileRoleHere"];
+            /** Sliced Plate */
+            sliced_plate?: string | null;
+        };
+        /** FileInGroupOut */
+        FileInGroupOut: {
+            /** File Name */
+            file_name: string;
+            /** Part Name */
+            part_name: string | null;
+            /** Path */
+            path: string;
+            /** Revision Number */
+            revision_number: number | null;
+            role: components["schemas"]["FileInGroupRole"];
+            /** Roles */
+            roles: components["schemas"]["FileInGroupRole"][];
+            /** Same As */
+            same_as: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /**
+         * FileInGroupRole
+         * @description "What are these files?" (B92).
+         * @enum {string}
+         */
+        FileInGroupRole: "part" | "revision" | "revision_in_use" | "plates" | "figures" | "goes_along" | "separate" | "leave_out";
+        /**
          * FileKind
          * @description What the page shows a file as, from its name; what it holds was decided when it was read.
          * @enum {string}
          */
         FileKind: "3mf" | "gcode_3mf" | "gcode" | "stl" | "picture" | "picture_without_view" | "other";
+        /**
+         * FileOnItsWayOut
+         * @description A file that goes with the import: its sliced file, or a photo, note or CAD file.
+         */
+        FileOnItsWayOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role */
+            role: string;
+            /** Size Bytes */
+            size_bytes: number;
+            status: components["schemas"]["ShownStatus"];
+        };
         /** FileOut */
         FileOut: {
             /** Display Name */
@@ -7239,6 +8214,22 @@ export interface components {
          * @enum {string}
          */
         FileRole: "model" | "cad_source" | "image" | "document" | "other";
+        /** FileRoleChoiceIn */
+        FileRoleChoiceIn: {
+            /** Part Name */
+            part_name?: string | null;
+            /** Path */
+            path: string;
+            /** Revision Number */
+            revision_number?: number | null;
+            role: components["schemas"]["FileInGroupRole"];
+        };
+        /**
+         * FileRoleHere
+         * @description What one sliced file of a drop is for.
+         * @enum {string}
+         */
+        FileRoleHere: "plate" | "new_plate" | "leave_out";
         /** FileRow */
         FileRow: {
             /**
@@ -7291,6 +8282,26 @@ export interface components {
          */
         FileState: "ready" | "missing" | "not_read";
         /**
+         * FilledInOut
+         * @description What the app fills in while the owner hasn't touched it.
+         */
+        FilledInOut: {
+            /** Collection */
+            collection: string | null;
+            /** Creator */
+            creator: string | null;
+            /** Description */
+            description: string | null;
+            /** Licence */
+            licence: string | null;
+            /** Name */
+            name: string;
+            /** Source Url */
+            source_url: string | null;
+            /** Suggested Tags */
+            suggested_tags: string[];
+        };
+        /**
          * FilterChoices
          * @description Every choice of the library's own filters. What gives nothing is there with 0.
          */
@@ -7329,6 +8340,72 @@ export interface components {
             library_filter?: components["schemas"]["LibraryFilter"] | null;
             plate_filter?: components["schemas"]["PlateFilter"] | null;
         };
+        /**
+         * FirstLookAddIn
+         * @description "Add 9 models", or "Not now" when there are no groups. Checks start then.
+         */
+        FirstLookAddIn: {
+            /**
+             * Groups
+             * @default []
+             */
+            groups: string[];
+            /** Version */
+            version: number;
+        };
+        /** FirstLookChoicesIn */
+        FirstLookChoicesIn: {
+            /** Collection */
+            collection?: string | null;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["GroupChoiceIn"][];
+            /** Version */
+            version: number;
+        };
+        /** FirstLookGroupOut */
+        FirstLookGroupOut: {
+            /** Files */
+            files: components["schemas"]["FileInGroupOut"][];
+            /** Is Ticked */
+            is_ticked: boolean;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Reasons */
+            reasons: string[];
+            standing: components["schemas"]["GroupStanding"];
+        };
+        /** FirstLookOut */
+        FirstLookOut: {
+            /** Collection */
+            collection: string | null;
+            /** Files Read */
+            files_read: number;
+            /** Files Total */
+            files_total: number | null;
+            /**
+             * Folder Id
+             * Format: uuid
+             */
+            folder_id: string;
+            groups: components["schemas"]["Page_FirstLookGroupOut_"];
+            /** Other Files */
+            other_files: number;
+            /** Ready To Add */
+            ready_to_add: number;
+            state: components["schemas"]["FirstLookState"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * FirstLookState
+         * @enum {string}
+         */
+        FirstLookState: "reading" | "waiting" | "adding" | "done";
         /**
          * FitAnswer
          * @description What was saved with "Did it fit?", also while the answer is "Not checked".
@@ -7445,11 +8522,112 @@ export interface components {
             /** Is Folded */
             is_folded: boolean;
         };
+        /** FolderAnswerIn */
+        FolderAnswerIn: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "use_this_disk" | "really_empty" | "gone_for_good";
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+        };
+        /** FolderFileOut */
+        FolderFileOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Import Id */
+            import_id: string | null;
+            /** Model Id */
+            model_id: string | null;
+            /** Path */
+            path: string;
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
+        };
+        /** FolderOut */
+        FolderOut: {
+            /** Collection */
+            collection: string | null;
+            /** Files Checked */
+            files_checked: number | null;
+            /** Files To Check */
+            files_to_check: number | null;
+            first_look: components["schemas"]["FirstLookState"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            interval: components["schemas"]["CheckInterval"];
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is Paused */
+            is_paused: boolean;
+            /** Last Good Check At */
+            last_good_check_at: string | null;
+            /** Left Out Files */
+            left_out_files: number;
+            /** Missing Files */
+            missing_files: number;
+            /** Models */
+            models: number;
+            /** Name */
+            name: string;
+            /** New Files */
+            new_files: number;
+            /** Next Check At */
+            next_check_at: string | null;
+            /** Other Files */
+            other_files: number;
+            /** Path */
+            path: string;
+            /** Questions */
+            questions: components["schemas"]["FolderQuestionOut"][];
+            /** Skipped Links */
+            skipped_links: string[];
+            state: components["schemas"]["filamentry__imports__folders__schemas__FolderState"];
+            /** Version */
+            version: number;
+        };
         /**
-         * FolderState
-         * @enum {string}
+         * FolderQuestionOut
+         * @description About the folder itself, or about a share inside it.
          */
-        FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
+        FolderQuestionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "other_disk" | "empty" | "gone" | "unreachable";
+            /** Last Good Check At */
+            last_good_check_at: string | null;
+            /** Subfolder */
+            subfolder: string | null;
+        };
+        /** FolderTreeOut */
+        FolderTreeOut: {
+            /** Entries */
+            entries: components["schemas"]["TreeEntryOut"][];
+            /** Has Location */
+            has_location: boolean;
+        };
         /**
          * FormLine
          * @description One spool of the print. ``spool`` None: "Unknown spool".
@@ -7562,6 +8740,19 @@ export interface components {
          * @enum {string}
          */
         GramsSource: "slicer" | "entered" | "last_print";
+        /** GroupChoiceIn */
+        GroupChoiceIn: {
+            /** Files */
+            files?: components["schemas"]["FileRoleChoiceIn"][] | null;
+            /** Is Ticked */
+            is_ticked?: boolean | null;
+            /** Join With */
+            join_with?: string | null;
+            /** Key */
+            key: string;
+            /** Name */
+            name?: string | null;
+        };
         /** GroupModel */
         GroupModel: {
             /** Name */
@@ -7569,6 +8760,11 @@ export interface components {
             /** Paths */
             paths: string[];
         };
+        /**
+         * GroupStanding
+         * @enum {string}
+         */
+        GroupStanding: "ready" | "needs_you" | "left_out" | "already_here" | "unsure";
         /** HeaderLastPrint */
         HeaderLastPrint: {
             /** Alert Handled */
@@ -7776,6 +8972,151 @@ export interface components {
          * @enum {string}
          */
         HoursOwner: "owner" | "demo";
+        /** ImportDetailOut */
+        ImportDetailOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            device: components["schemas"]["Device"] | null;
+            draft: components["schemas"]["ImportDraft"];
+            /** File Name */
+            file_name: string;
+            filled_in: components["schemas"]["FilledInOut"];
+            /** Finished At */
+            finished_at: string | null;
+            /** Folder Id */
+            folder_id: string | null;
+            found: components["schemas"]["FoundOut"] | null;
+            /** Goes With */
+            goes_with: components["schemas"]["FileOnItsWayOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Limit */
+            limit: number | null;
+            /** Measured */
+            measured: number | null;
+            /** Model Id */
+            model_id: string | null;
+            next_question: components["schemas"]["filamentry__imports__schemas_adding__QuestionOut"] | null;
+            question: components["schemas"]["QuestionCode"] | null;
+            /** Reason Code */
+            reason_code: string | null;
+            review: components["schemas"]["ReviewOut"] | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            status: components["schemas"]["ShownStatus"];
+            /**
+             * Stored File Id
+             * Format: uuid
+             */
+            stored_file_id: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * ImportDraft
+         * @description A field that isn't there was never touched, so the app fills it in from the file.
+         *
+         *     ``null`` or an empty text is what the owner made of it.
+         */
+        ImportDraft: {
+            belongs_to?: components["schemas"]["BelongsTo"] | null;
+            /** Collection */
+            collection?: string | null;
+            /** Creator */
+            creator?: string | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Estimates
+             * @default []
+             */
+            estimates: components["schemas"]["TypedEstimateIn"][];
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["FileForPlateIn"][];
+            /**
+             * Keep Figures
+             * @default []
+             */
+            keep_figures: string[];
+            /**
+             * Left Out Files
+             * @default []
+             */
+            left_out_files: string[];
+            /** Licence */
+            licence?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * One Part
+             * @default false
+             */
+            one_part: boolean;
+            /**
+             * Parts
+             * @default []
+             */
+            parts: components["schemas"]["DraftPartIn"][];
+            revision?: components["schemas"]["RevisionWords"] | null;
+            shape_sliced?: components["schemas"]["ShapeAnswer"] | null;
+            /**
+             * Shapes
+             * @default []
+             */
+            shapes: components["schemas"]["ShapeRoleIn"][];
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /**
+             * Ticks
+             * @default []
+             */
+            ticks: string[];
+            /** Unit */
+            unit?: ("mm" | "inch" | "m") | null;
+            /**
+             * Use New Figures
+             * @default []
+             */
+            use_new_figures: string[];
+            which_project?: components["schemas"]["ProjectChoice"] | null;
+        };
+        /** ImportIdsIn */
+        ImportIdsIn: {
+            /** Ids */
+            ids: string[];
+        };
+        /** ImportListOut */
+        ImportListOut: {
+            /** Checker Seen At */
+            checker_seen_at: string | null;
+            counts: components["schemas"]["StatusCounts"];
+            /** Items */
+            items: components["schemas"]["ImportRowOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /** Waiting */
+            waiting: number;
+        };
         /** ImportOut */
         ImportOut: {
             /**
@@ -7806,7 +9147,7 @@ export interface components {
             parts_not_in_file: string[];
             /** Project Id */
             project_id: string | null;
-            question: components["schemas"]["QuestionOut"] | null;
+            question: components["schemas"]["filamentry__imports__schemas__QuestionOut"] | null;
             /** Reason */
             reason: string | null;
             /** Reason Code */
@@ -7834,10 +9175,57 @@ export interface components {
             total: number;
         };
         /**
+         * ImportRowOut
+         * @description A row of "All imports". ``kind``: a turned-down file has no page of its own.
+         */
+        ImportRowOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            device: components["schemas"]["Device"] | null;
+            /** File Name */
+            file_name: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Folder Id */
+            folder_id: string | null;
+            found: components["schemas"]["FoundOut"] | null;
+            /** Goes With */
+            goes_with: components["schemas"]["FileOnItsWayOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Limit */
+            limit: number | null;
+            /** Measured */
+            measured: number | null;
+            /** Model Id */
+            model_id: string | null;
+            question: components["schemas"]["QuestionCode"] | null;
+            /** Reason Code */
+            reason_code: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            status: components["schemas"]["ShownStatus"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * ImportSort
+         * @enum {string}
+         */
+        ImportSort: "newest" | "oldest" | "name";
+        /**
          * ImportStatus
          * @enum {string}
          */
-        ImportStatus: "queued" | "parsing" | "done" | "failed" | "duplicate" | "cancelled";
+        ImportStatus: "queued" | "parsing" | "ready" | "done" | "failed" | "duplicate" | "cancelled" | "discarded";
         /**
          * ImportTargetKind
          * @enum {string}
@@ -8133,6 +9521,31 @@ export interface components {
             /** Tare G */
             tare_g: string | null;
         };
+        /** LeftOutOut */
+        LeftOutOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Gone */
+            is_gone: boolean;
+            /**
+             * Left Out At
+             * Format: date-time
+             */
+            left_out_at: string;
+            /** Path */
+            path: string;
+            reason: components["schemas"]["LeftOutReason"];
+        };
+        /**
+         * LeftOutReason
+         * @enum {string}
+         */
+        LeftOutReason: "left_out" | "unticked" | "discarded" | "cancelled" | "forgotten" | "ignored" | "waited_90_days" | "turned_down" | "too_big";
         /**
          * LibraryCounts
          * @description The numbers of the contents list. Only ``archived`` counts archived models.
@@ -8789,6 +10202,38 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ModelDraftOut */
+        ModelDraftOut: {
+            /** Can Save */
+            can_save: boolean;
+            draft: components["schemas"]["ImportDraft"];
+            /** Files */
+            files: components["schemas"]["DraftFileOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Outcome Key */
+            outcome_key: string;
+            /** Outcomes */
+            outcomes: components["schemas"]["PlateOutcomeOut"][];
+            /** Questions */
+            questions: components["schemas"]["filamentry__imports__schemas_adding__QuestionOut"][];
+            /** Revisions */
+            revisions: components["schemas"]["RevisionOutcomeOut"][];
+            /** Ticks Cleared */
+            ticks_cleared: boolean;
+            /** Version */
+            version: number;
+            /** Waiting For */
+            waiting_for: components["schemas"]["WaitingFor"][];
+        };
         /** ModelFacts */
         ModelFacts: {
             filament: components["schemas"]["FactGroup_FilamentFacts_"];
@@ -9234,13 +10679,33 @@ export interface components {
             groups: components["schemas"]["ActivityGroupOut"][];
             totals: components["schemas"]["ActivityTotalsOut"];
         };
-        /** NewPlaceIn */
-        NewPlaceIn: {
+        /** NewFolderIn */
+        NewFolderIn: {
             /**
-             * Place Id
+             * Inner Folders
+             * @default replace
+             * @enum {string}
+             */
+            inner_folders: "replace" | "keep_both";
+            /** @default 10m */
+            interval: components["schemas"]["CheckInterval"];
+            /** Path */
+            path: string;
+        };
+        /** NewModelDraftIn */
+        NewModelDraftIn: {
+            /** For Filament */
+            for_filament?: components["schemas"]["FilamentChoiceModel"][] | null;
+            /**
+             * Model Id
              * Format: uuid
              */
-            place_id: string;
+            model_id: string;
+            /** Plate Id */
+            plate_id?: string | null;
+            purpose: components["schemas"]["DraftPurpose"];
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * NewSpoolStart
@@ -9486,6 +10951,28 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[FirstLookGroupOut] */
+        Page_FirstLookGroupOut_: {
+            /** Items */
+            items: components["schemas"]["FirstLookGroupOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[FolderFileOut] */
+        Page_FolderFileOut_: {
+            /** Items */
+            items: components["schemas"]["FolderFileOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** Page[HistoryLineOut] */
         Page_HistoryLineOut_: {
             /** Items */
@@ -9523,6 +11010,17 @@ export interface components {
         Page_LedgerStepView_: {
             /** Items */
             items: components["schemas"]["LedgerStepView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[LeftOutOut] */
+        Page_LeftOutOut_: {
+            /** Items */
+            items: components["schemas"]["LeftOutOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -10131,6 +11629,16 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PlateCopiesIn */
+        PlateCopiesIn: {
+            /** Copies */
+            copies: number;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
         /** PlateFilter */
         PlateFilter: {
             /** Colour Name */
@@ -10237,6 +11745,40 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * PlateOutcomeOut
+         * @description What adding the file does to one plate.
+         */
+        PlateOutcomeOut: {
+            after: components["schemas"]["FiguresOut"] | null;
+            /** Becomes Project */
+            becomes_project: boolean;
+            before: components["schemas"]["FiguresOut"] | null;
+            /** Colour Change Waste */
+            colour_change_waste: "probably_missing" | null;
+            /** For Filaments */
+            for_filaments: components["schemas"]["FilamentChoiceModel"][] | null;
+            /** Is In File */
+            is_in_file: boolean;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Number */
+            number: string;
+            place: components["schemas"]["PlatePlace"];
+            /** Plate Id */
+            plate_id: string | null;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            verdict: components["schemas"]["EstimateVerdictOut"] | null;
+        };
+        /**
+         * PlatePlace
+         * @description What happens to the figures that a file brings to a plate.
+         * @enum {string}
+         */
+        PlatePlace: "in_use" | "beside" | "new_plate" | "kept";
         /** PlateProjectOut */
         PlateProjectOut: {
             /** Gone */
@@ -10283,6 +11825,12 @@ export interface components {
          * @enum {string}
          */
         PreviewState: "ready" | "making" | "failed" | "unreadable" | "link_only" | "no_file" | "no_preview";
+        /**
+         * PreviewVersion
+         * @description Of the 3D view: ``LIGHT`` can leave triangles out, so that a phone can show it.
+         * @enum {string}
+         */
+        PreviewVersion: "light" | "full";
         /**
          * PrintButton
          * @enum {string}
@@ -10735,6 +12283,11 @@ export interface components {
             /** Score */
             score: number;
         };
+        /**
+         * ProjectChoice
+         * @enum {string}
+         */
+        ProjectChoice: "new" | "here" | "later";
         /** ProjectOfPlate */
         ProjectOfPlate: {
             /**
@@ -10842,45 +12395,16 @@ export interface components {
          */
         ProviderKind: "off" | "fake" | "openai_compatible";
         /**
+         * QuestionCode
+         * @description One per question page of D3. The first eight say where the file belongs.
+         * @enum {string}
+         */
+        QuestionCode: "same_file" | "same_project" | "same_shape" | "close_shape" | "shape_for_model" | "which_plate" | "saved_link" | "which_model" | "plate_per_file" | "which_part" | "new_plate_contents" | "which_project" | "shape_sliced" | "keep_or_new_figures" | "tick_sliced_as_now";
+        /**
          * QuestionKind
          * @enum {string}
          */
         QuestionKind: "belongs_to" | "new_revision" | "parts";
-        /**
-         * QuestionOut
-         * @description What the owner has to decide. Which fields are filled depends on ``kind``.
-         */
-        QuestionOut: {
-            /**
-             * Candidates
-             * @default []
-             */
-            candidates: components["schemas"]["ProjectCandidateOut"][];
-            /** First Part Name */
-            first_part_name?: string | null;
-            kind: components["schemas"]["QuestionKind"];
-            /** Model Id */
-            model_id?: string | null;
-            /**
-             * Part Ids
-             * @default []
-             */
-            part_ids: string[];
-            /**
-             * Parts
-             * @default []
-             */
-            parts: components["schemas"]["PartProposalOut"][];
-            /** Plate Id */
-            plate_id?: string | null;
-            /**
-             * Plates
-             * @default []
-             */
-            plates: components["schemas"]["PlateChoiceOut"][];
-            /** Project Id */
-            project_id?: string | null;
-        };
         /** Reading[float] */
         Reading_float_: {
             /** Observed At */
@@ -11110,6 +12634,33 @@ export interface components {
          */
         ResultLayout: "one" | "several" | "some_words" | "none";
         /**
+         * ReviewOut
+         * @description Everything a review page shows about where the file goes and what that does.
+         */
+        ReviewOut: {
+            /** Can Save */
+            can_save: boolean;
+            /** Outcome Key */
+            outcome_key: string;
+            /** Parts */
+            parts: components["schemas"]["PartProposalOut"][];
+            /** Plates */
+            plates: components["schemas"]["PlateOutcomeOut"][];
+            /** Problem Code */
+            problem_code?: string | null;
+            /** Questions */
+            questions: components["schemas"]["filamentry__imports__schemas_adding__QuestionOut"][];
+            /** Revisions */
+            revisions: components["schemas"]["RevisionOutcomeOut"][];
+            /**
+             * Ticks Cleared
+             * @default false
+             */
+            ticks_cleared: boolean;
+            /** Waiting For */
+            waiting_for: components["schemas"]["WaitingFor"][];
+        };
+        /**
          * RevisionAction
          * @enum {string}
          */
@@ -11216,6 +12767,22 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * RevisionOutcomeOut
+         * @description A revision that the file adds, and which one its part uses afterwards.
+         */
+        RevisionOutcomeOut: {
+            /** In Use Label */
+            in_use_label: string | null;
+            /** Is In Use */
+            is_in_use: boolean;
+            /** Is New Part */
+            is_new_part: boolean;
+            /** Label */
+            label: string;
+            /** Part Name */
+            part_name: string | null;
+        };
         /** RevisionPlates */
         RevisionPlates: {
             /** Count */
@@ -11238,6 +12805,21 @@ export interface components {
             notes: string | null;
             /** Version */
             version: number;
+        };
+        /**
+         * RevisionWords
+         * @description How a new revision is called. ``use_now`` is the answer to "Use this one from now on".
+         *
+         *     False: it is added beside the one in use. Null: the owner left the box as it was, so it comes
+         *     into use unless he chose another one himself or another one fits.
+         */
+        RevisionWords: {
+            /** Label */
+            label?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Use Now */
+            use_now?: boolean | null;
         };
         /** RowDifference */
         RowDifference: {
@@ -11397,6 +12979,20 @@ export interface components {
          * @enum {string}
          */
         SavedAs: "done" | "stays_in_list" | "not_counted";
+        /** SavedDraftOut */
+        SavedDraftOut: {
+            /** Files */
+            files: string[];
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Plates */
+            plates: string[];
+            /** Revision Ids */
+            revision_ids: string[];
+        };
         /**
          * SavedFilters
          * @description A saved search. The library doesn't know spools, plates and grams.
@@ -11705,6 +13301,14 @@ export interface components {
             /** Used G */
             used_g: string | null;
         };
+        /** SaveModelDraftIn */
+        SaveModelDraftIn: {
+            /** Outcome Key */
+            outcome_key: string;
+            revision?: components["schemas"]["RevisionWords"] | null;
+            /** Version */
+            version: number;
+        };
         /**
          * SaveOutcome
          * @description What happened to one save. ``result`` belongs to done, ``problem`` to refused.
@@ -12002,6 +13606,69 @@ export interface components {
             answer: components["schemas"]["ShapeAnswer"];
         };
         /**
+         * ShapeMatch
+         * @enum {string}
+         */
+        ShapeMatch: "same" | "close" | "mirrored" | "different" | "not_compared";
+        /**
+         * ShapeRole
+         * @description What one shape of the file is, for a model with several parts.
+         * @enum {string}
+         */
+        ShapeRole: "part" | "new_part" | "leave_out";
+        /**
+         * ShapeRoleIn
+         * @description What one shape is. ``object_keys`` are those of its row in the question.
+         */
+        ShapeRoleIn: {
+            /** @default needed */
+            kind: components["schemas"]["PartKind"];
+            /** Name */
+            name?: string | null;
+            /** Object Keys */
+            object_keys: string[];
+            /** Part Id */
+            part_id?: string | null;
+            /** Quantity */
+            quantity?: number | null;
+            role: components["schemas"]["ShapeRole"];
+        };
+        /**
+         * ShapeRowOut
+         * @description One shape of the file, with the part it probably is.
+         */
+        ShapeRowOut: {
+            answer?: components["schemas"]["ShapeRoleIn"] | null;
+            change: components["schemas"]["PartChange"];
+            confidence: components["schemas"]["Confidence"];
+            /** Existing Part Id */
+            existing_part_id: string | null;
+            /**
+             * Is Same Shape
+             * @default false
+             */
+            is_same_shape: boolean;
+            kind: components["schemas"]["PartKind"];
+            /** Name */
+            name: string;
+            /** Object Keys */
+            object_keys: string[];
+            /** Object Names */
+            object_names: string[];
+            /** Quantity */
+            quantity: number;
+            /** Reasons */
+            reasons: components["schemas"]["ReasonOut"][];
+            /** Revision Label */
+            revision_label?: string | null;
+        };
+        /**
+         * ShownStatus
+         * @description "Behaviour: status of an import".
+         * @enum {string}
+         */
+        ShownStatus: "waiting" | "checking" | "ready" | "question" | "not_read" | "added" | "turned_down" | "discarded";
+        /**
          * SignalState
          * @description Why a live value is, or is not, shown. Only ``fresh`` may look live.
          * @enum {string}
@@ -12089,7 +13756,7 @@ export interface components {
          * @description What the numbers of a file without a unit mean, in the words of the owner.
          * @enum {string}
          */
-        SizeUnit: "mm" | "cm" | "inch" | "unknown";
+        SizeUnit: "mm" | "cm" | "inch" | "m" | "unknown";
         /** SkippedAttempt */
         SkippedAttempt: {
             /**
@@ -12099,6 +13766,23 @@ export interface components {
             attempt_id: string;
             /** Reason */
             reason: string;
+        };
+        /** SlicedFileRowOut */
+        SlicedFileRowOut: {
+            answer: components["schemas"]["FileForPlateIn"] | null;
+            /** Best Guess */
+            best_guess: string | null;
+            /** File Name */
+            file_name: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Reasons */
+            reasons: string[];
+            /** Sliced Plate */
+            sliced_plate: string | null;
         };
         /** SliceFirstOut */
         SliceFirstOut: {
@@ -12314,6 +13998,11 @@ export interface components {
             /** Slots */
             slots: components["schemas"]["SlotAssignmentView"][];
         };
+        /**
+         * SourceFilter
+         * @enum {string}
+         */
+        SourceFilter: "computer" | "phone" | "folder";
         /**
          * SourceKind
          * @enum {string}
@@ -12690,6 +14379,24 @@ export interface components {
          * @enum {string}
          */
         StartKnown: "seen" | "range" | "first_report" | "already_printing";
+        /** StatusCounts */
+        StatusCounts: {
+            /** Added */
+            added: number;
+            /** All */
+            all: number;
+            /** Checking */
+            checking: number;
+            /** Needs You */
+            needs_you: number;
+            /** Turned Down */
+            turned_down: number;
+        };
+        /**
+         * StatusFilter
+         * @enum {string}
+         */
+        StatusFilter: "checking" | "needs_you" | "added" | "turned_down";
         /** StatusOut */
         StatusOut: {
             /** Capabilities */
@@ -13070,6 +14777,22 @@ export interface components {
             /** Plates Without Grams */
             plates_without_grams: number;
         };
+        /**
+         * TreeEntryOut
+         * @description A subfolder in the picker.
+         */
+        TreeEntryOut: {
+            /** Has Subfolders */
+            has_subfolders: boolean;
+            /** Is Watched */
+            is_watched: boolean;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Readable Files */
+            readable_files: number;
+        };
         /** TrialCreate */
         TrialCreate: {
             /**
@@ -13151,6 +14874,28 @@ export interface components {
             disk_question_id: string;
         };
         /**
+         * TypedEstimateIn
+         * @description "Enter estimates" for one plate, by its number in the file.
+         */
+        TypedEstimateIn: {
+            /**
+             * Channels
+             * @default []
+             */
+            channels: components["schemas"]["ChannelIn"][];
+            /** Duration S */
+            duration_s?: number | null;
+            /** Grams Include Waste */
+            grams_include_waste?: boolean | null;
+            /**
+             * Not Used
+             * @default []
+             */
+            not_used: number[];
+            /** Plate */
+            plate: string;
+        };
+        /**
          * UndoAvailability
          * @enum {string}
          */
@@ -13209,6 +14954,8 @@ export interface components {
             availability: components["schemas"]["UndoAvailability"];
             /** By Event Id */
             by_event_id: string | null;
+            /** By Measured At */
+            by_measured_at: string | null;
             /** By Occurred At */
             by_occurred_at: string | null;
             /** Newer Changes */
@@ -13390,6 +15137,12 @@ export interface components {
          * @enum {string}
          */
         WaitingBecause: "same_print" | "merged" | "changed";
+        /**
+         * WaitingFor
+         * @description Why the main button can't add yet.
+         * @enum {string}
+         */
+        WaitingFor: "reading" | "answer" | "parts" | "plate" | "plate_contents" | "nothing_to_add";
         /** WaitingPrint */
         WaitingPrint: {
             attempt: components["schemas"]["AttemptView"];
@@ -13428,7 +15181,7 @@ export interface components {
             proposed_files: number;
             /** Skipped */
             skipped: string[];
-            state: components["schemas"]["FolderState"];
+            state: components["schemas"]["filamentry__imports__watched_disk__FolderState"];
             /** State Since */
             state_since: string | null;
             /** Subfolders */
@@ -13586,10 +15339,21 @@ export interface components {
             weigh_in_id: string;
         };
         /**
+         * Whose
+         * @description Which data a backup holds, compared with the data in use.
+         * @enum {string}
+         */
+        Whose: "yours" | "before_restore" | "other_data";
+        /**
          * WhyNotFree
          * @enum {string}
          */
         WhyNotFree: "print_running" | "print_not_confirmed" | "print_may_use" | "grams_unknown";
+        /**
+         * Within
+         * @enum {string}
+         */
+        Within: "today" | "7d" | "30d";
         /**
          * WithoutFilter
          * @description What the same query finds when one filter goes.
@@ -16869,6 +18633,1150 @@ export interface operations {
             };
         };
     };
+    imports_list_import_files: {
+        parameters: {
+            query?: {
+                folder_id?: string | null;
+                from?: components["schemas"]["SourceFilter"] | null;
+                ids?: string[] | null;
+                limit?: number;
+                offset?: number;
+                sort?: components["schemas"]["ImportSort"];
+                status?: components["schemas"]["StatusFilter"] | null;
+                text?: string | null;
+                within?: components["schemas"]["Within"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportListOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_get_import_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_add_import: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_change_import_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_keep_imports_apart: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_read_import_again: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_take_back_import: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_undo_import_replacement: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_discard_imports: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIdsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscardedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_put_back_imports: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIdsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"][];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_watch_folder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFolderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_get_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_unwatch_folder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_change_folder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFolderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_answer_folder_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_check_folder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_end_folder_check: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_set_folder_file_place: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["filamentry__imports__folders__schemas__NewPlaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_get_first_look: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                standing?: components["schemas"]["GroupStanding"] | null;
+                text?: string | null;
+            };
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirstLookOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_drop_first_look: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_choose_in_first_look: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirstLookChoicesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_add_from_first_look: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirstLookAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_known_folder_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FolderFileOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_left_out_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LeftOutOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_bring_back_folder_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                folder_id: string;
+                left_out_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_new_folder_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FolderFileOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_check_all_folders: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_get_folder_tree: {
+        parameters: {
+            query?: {
+                under?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderTreeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_create_model_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewModelDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDraftOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_get_model_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDraftOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_drop_model_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_change_model_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDraftOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_save_model_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveModelDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedDraftOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_list_model_plates: {
         parameters: {
             query?: never;
@@ -17552,6 +20460,152 @@ export interface operations {
             };
         };
     };
+    imports_upload_import: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_upload_import"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRowOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_replace_import_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_replace_import_file"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_upload_sliced_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_upload_sliced_file"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDetailOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_upload_to_model_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_imports_upload_to_model_draft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDraftOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_get_watched_folder: {
         parameters: {
             query?: never;
@@ -17657,7 +20711,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewPlaceIn"];
+                "application/json": components["schemas"]["filamentry__imports__schemas__NewPlaceIn"];
             };
         };
         responses: {
@@ -18327,7 +21381,9 @@ export interface operations {
     };
     library_get_preview: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: components["schemas"]["PreviewVersion"];
+            };
             header?: {
                 "if-none-match"?: string | null;
             };

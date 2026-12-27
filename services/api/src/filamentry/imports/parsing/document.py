@@ -43,9 +43,6 @@ from filamentry.imports.parsing.types import (
 from filamentry.imports.parsing.values import clean_text
 
 _SNIFF_BYTES = 4096
-# What a phone can show; a model above it gets a light preview.
-# Stopgap until ParseLimits.max_preview_triangles says so itself.
-_PHONE_TRIANGLES = 300_000
 # Some exporters pad a binary STL; more than this is not the file the header describes.
 _MAX_STL_PADDING = 512
 
@@ -189,15 +186,6 @@ def _gcode(path: Path, output_dir: Path, limits: ParseLimits) -> ParsedFile:
     return _with_pictures(parsed, [], thumbnails, output_dir, limits)
 
 
-def _light_triangles(limits: ParseLimits) -> int:
-    default = ParseLimits.model_fields["max_preview_triangles"].default
-
-    if limits.max_preview_triangles == default:
-        return max(default, _PHONE_TRIANGLES)
-
-    return limits.max_preview_triangles
-
-
 def _with_pictures(
     parsed: ParsedFile,
     instances: list[Instance],
@@ -212,7 +200,7 @@ def _with_pictures(
 
     try:
         if any(len(instance.mesh.triangles) for instance in instances):
-            nodes, simplified = build_preview(instances, _light_triangles(limits))
+            nodes, simplified = build_preview(instances, limits.max_preview_triangles)
             drawn = [one for one in instances if len(one.mesh.triangles)]
             nodes, outlines = find_holes(drawn, nodes)
             unit = parsed.geometry.unit if parsed.geometry else None
@@ -233,7 +221,7 @@ def _with_pictures(
 
             # Drawing every triangle of a full preview takes too long, and the light read
             # of the same file has drawn the thumbnail already.
-            if nodes and _light_triangles(limits) < limits.max_placed_triangles:
+            if nodes and limits.max_preview_triangles < limits.max_placed_triangles:
                 render(placed(nodes), target)
                 changes["thumbnail_file"] = THUMBNAIL_NAME
     except Exception:  # as above

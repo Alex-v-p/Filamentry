@@ -9,14 +9,16 @@ from uuid import UUID
 
 import pytest
 from fastapi.responses import Response
+from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.errors import NotFoundError
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
 from filamentry.core.settings import get_settings
-from filamentry.imports import full_preview
-from filamentry.imports.full_preview import FULL_PREVIEW_JOB, FULL_PREVIEW_KIND, PreviewVersion
+from filamentry.imports import full_preview, jobs
+from filamentry.imports.contracts import PreviewVersion
+from filamentry.imports.full_preview import FULL_PREVIEW_JOB
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing import reader
 from filamentry.imports.parsing.types import ParseRefused
@@ -74,9 +76,8 @@ def _jobs(factory: sessionmaker[Session]) -> list[Job]:
 
 
 def _work(factory: sessionmaker[Session]) -> None:
-    """Only this job: ``imports/jobs.py`` still has to register it."""
     registry = JobRegistry()
-    registry.handler(FULL_PREVIEW_JOB, full_preview.full_preview_job, Lane.PARSING)
+    jobs.register(registry)
 
     while run_next_job(factory, registry, Lane.PARSING):
         pass
@@ -162,7 +163,7 @@ def test_a_full_file_that_is_gone_is_made_again(
     _work(session_factory)
 
     with session_factory() as session:
-        full = library.get_derivative(session, stored, FULL_PREVIEW_KIND)
+        full = library.get_derivative(session, stored, DerivativeKind.PREVIEW_FULL)
         assert full is not None
         (get_settings().derived_dir / full.path).unlink()
 
@@ -237,7 +238,7 @@ def test_only_a_failure_that_may_pass_is_tried_again_after_a_while(
     assert refused.value.code == "preview_failed"
 
     # Both, so that the light version stays the older one.
-    for kind in (FULL_PREVIEW_KIND, DerivativeKind.PREVIEW_MESH):
+    for kind in (DerivativeKind.PREVIEW_FULL, DerivativeKind.PREVIEW_MESH):
         _move_back(session_factory, stored, kind, full_preview.RETRY_AFTER)
 
     if not is_tried_again:
@@ -256,7 +257,7 @@ def test_reading_the_file_again_clears_a_failure(
 ) -> None:
     _fail_with("damaged_mesh", session_factory, stored)
     # The light version is then the newer one, as after another read.
-    _move_back(session_factory, stored, FULL_PREVIEW_KIND, timedelta(minutes=30))
+    _move_back(session_factory, stored, DerivativeKind.PREVIEW_FULL, timedelta(minutes=30))
 
     assert _ask(session_factory, stored, PreviewVersion.FULL).status_code == 404
     _work(session_factory)
@@ -298,3 +299,57 @@ def test_a_preview_still_being_made_says_since_when_it_is_waited_for(
 
     assert refused.value.code == "preview_not_ready"
     assert datetime.fromisoformat(refused.value.context["since"]) == read_job.created_at
+
+
+# --- The route ------------------------------------------------------------------------------------
+
+
+def test_the_route_has_the_full_version_made_and_then_sends_it(
+    client: TestClient, session_factory: sessionmaker[Session], stored: UUID
+) -> None:
+    url = f"/api/v1/library/files/{stored}/preview"
+    light = client.get(url)
+    assert light.status_code == 200
+    assert _jobs(session_factory) == []
+
+    waiting = client.get(url, params={"version": "full"})
+    # The refusal keeps the job that it queued.
+    (job,) = _jobs(session_factory)
+    assert (waiting.status_code, waiting.json()["code"]) == (404, "preview_not_ready")
+    assert datetime.fromisoformat(waiting.json()["context"]["since"]) == job.created_at
+
+    _work(session_factory)
+    full = client.get(url, params={"version": "full"})
+    assert (full.status_code, full.headers["content-type"]) == (200, "model/gltf-binary")
+    assert full.headers["etag"] != light.headers["etag"]
+    again = client.get(
+        url, params={"version": "full"}, headers={"If-None-Match": full.headers["etag"]}
+    )
+    assert again.status_code == 304
+
+
+def test_the_route_says_since_when_the_light_version_is_waited_for(
+    client: TestClient, session_factory: sessionmaker[Session], stored: UUID
+) -> None:
+    with session_factory() as session, session.begin():
+        session.execute(delete(Derivative).where(Derivative.kind == DerivativeKind.PREVIEW_MESH))
+
+    waiting = client.get(f"/api/v1/library/files/{stored}/preview")
+
+    assert (waiting.status_code, waiting.json()["code"]) == (404, "preview_not_ready")
+    assert waiting.json()["context"]["since"]
+
+
+def test_a_file_that_is_gone_by_then_ends_the_job_without_a_word(
+    session_factory: sessionmaker[Session], stored: UUID
+) -> None:
+    _ask(session_factory, stored, PreviewVersion.FULL)
+
+    with session_factory() as session, session.begin():
+        job = session.scalars(select(Job).where(Job.kind == FULL_PREVIEW_JOB)).one()
+        job.payload = {**job.payload, "stored_file_id": str(UUID(int=1))}
+
+    _work(session_factory)
+
+    (job,) = _jobs(session_factory)
+    assert job.status == JobStatus.SUCCEEDED

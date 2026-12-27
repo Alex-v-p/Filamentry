@@ -131,7 +131,10 @@ def _state_after(row: ReservationRow, lines: Sequence[SettlementLine]) -> Reserv
     of_spool = [line for line in on_channel if line.spool_id == row.spool_id]
 
     # Known enough: the grams, or at least what came off after the last weighing.
-    if any(line.grams is None and line.after_weigh_in_g is None for line in of_spool):
+    if any(
+        line.grams is None and (line.after_weigh_in_g is None or line.part_after_unknown)
+        for line in of_spool
+    ):
         return ReservationState.AWAITING_SETTLEMENT
     if any(line.grams or line.after_weigh_in_g is not None for line in of_spool):
         return ReservationState.CONSUMED

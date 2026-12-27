@@ -1,0 +1,91 @@
+@if (store.data(); as data) {
+  <section aria-labelledby="tags-title">
+    <h2 id="tags-title" class="t3 mb-2">Tags</h2>
+
+    <ul class="row g8 wrap">
+      @for (tag of shown(); track tag.tag) {
+        <li class="tag">
+          <button type="button" (click)="openTagMenu(tag, $event.currentTarget)">
+            {{ tag.tag }}
+
+            @if (isAddedByAi(tag)) {
+              <span class="s m">added by AI</span>
+            }
+          </button>
+
+          <button
+            type="button"
+            [attr.aria-label]="'Remove the tag ' + tag.tag"
+            [disabled]="connection.isOffline()"
+            (click)="remove(tag, $event.currentTarget)"
+          >
+            <app-icon name="x" [size]="14" />
+          </button>
+        </li>
+      } @empty {
+        <li class="m">No tags.</li>
+      }
+    </ul>
+
+    @if (hidden() > 0) {
+      <button type="button" class="link" (click)="showMore()">
+        Show {{ hidden() > moreStep ? moreStep : hidden() }} more
+      </button>
+    } @else if (kept().length > 12) {
+      <button type="button" class="link" (click)="showFewer()">Show fewer</button>
+    }
+
+    @if (isAdding()) {
+      <app-tag-input
+        class="mt-2"
+        label="Add tags"
+        [(value)]="typed"
+        [tags]="allTags.data()?.tags ?? []"
+        [added]="names()"
+        (picked)="add($event)"
+        (keydown.escape)="isAdding.set(false)"
+      />
+    } @else {
+      <button
+        appButton
+        small
+        class="mt-2"
+        [unavailable]="connection.isOffline()"
+        (click)="isAdding.set(true)"
+      >
+        Add tag
+      </button>
+    }
+
+    <!-- Suggestions are hidden without a connection. -->
+    @if (!connection.isOffline() && suggested().length) {
+      <ul class="col g8 mt-3" aria-label="Suggested tags">
+        @for (tag of suggested(); track tag.tag) {
+          <li class="row g8 wrap">
+            <span class="tag sug">{{ tag.tag }}</span>
+            <span class="s m">Suggested by AI</span>
+
+            <button appButton small (click)="decide(tag, true, $event.currentTarget)">
+              Accept
+            </button>
+
+            <button appButton small kind="quiet" (click)="decide(tag, false, $event.currentTarget)">
+              Reject
+            </button>
+          </li>
+        }
+      </ul>
+
+      <button type="button" class="link mt-1" (click)="allowSuggestions(false)">
+        Keep my own tags
+      </button>
+    } @else if (data.model.own_tags_only) {
+      <p class="s m mt-2">
+        Only your own tags.
+        <button type="button" class="link" (click)="allowSuggestions(true)">
+          Allow suggestions
+        </button>
+      </p>
+    }
+  </section>
+}

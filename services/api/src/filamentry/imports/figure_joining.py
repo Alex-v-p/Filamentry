@@ -34,9 +34,10 @@ def store_plates(
     actor: Actor,
     chosen: Plate | None,
     derived_plate_ids: set[UUID],
+    plate_map: Mapping[str, Plate],
 ) -> None:
     """``rows``: the objects of the project with their links. ``chosen``: the plate that a file
-    without a plate number was matched to."""
+    without a plate number was matched to. ``plate_map``: the plate for each number in the file."""
     task = figure_store.new_task()
     model_plates = session.scalars(select(Plate.id).where(Plate.model_id == project.model_id))
     before = {
@@ -46,10 +47,12 @@ def store_plates(
     joined = {}
 
     for parsed_plate in file.parsed.plates:
-        if chosen is None:
+        known = chosen or plate_map.get(parsed_plate.slicer_plate_id)
+
+        if known is None:
             plate = plates.find_or_create_plate(session, project, parsed_plate)
         else:
-            plate = chosen
+            plate = known
             # A plate entered by hand gets a project once a file backs it.
             plate.project_id = plate.project_id or project.id
 
@@ -139,6 +142,7 @@ def joining_file(
         # looks at that first.
         is_whole_project=is_same_project_again and not has_one_part,
         has_one_part=has_one_part,
+        for_filaments=rules.for_filaments,
     )
     shapes.note_file(session, file, accepted_part_ids=rules.accepted_part_ids)
 

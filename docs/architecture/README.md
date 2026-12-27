@@ -30,16 +30,20 @@ infra/                         reverse proxy and database helpers
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
 | `alerts` | Incidents and the local event inbox |
 | `ai` | Provider adapter, controls, runs, proposals, detection |
+| `demo` | The sample library, spools and slots, and their loader. No tables yet |
+| `storage` | What is stored and how much room it takes, clearing, the health of the parts, what is known about backups and restores |
 | `catalogue` | Nothing of its own: joins what the others know for the library's screens |
 | `filament` | Nothing of its own: joins spools, printer and prints for the Filament screens |
 
 ## Rules
 
 - A module exposes service functions; routes are thin. Other modules use those functions, never its tables.
-- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens. The one use: `library/in_use.py` announces which revision of a part is in use, and `imports` listens.
+- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file.
 - `imports` never imports `printer`, `spools` or `planner`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
+- Before something that takes real space is stored, `core/disk.py` is asked: `require_space` refuses with 409 `disk_full`, and work that can go on without the thing asks `has_space`.
+- Backups are made and restored on the host (`scripts/backup`, `scripts/restore`); only the API mounts their folder, read-only. Whose data a backup holds follows from the random data mark (`storage/whose.py`, "A backup of other data" in `docs/design/D9.md`). A size that isn't known is null, never 0.
 - Original files are stored by content hash and never modified. A module that uses stored bytes outside the library (a print photo) holds them with `library.service.hold_file`; whatever removes unused originals leaves those alone. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
 - Alerts are grouped by a key that names the problem, with at most one open incident per key. A print's end or possible failure stays one incident per print; an outage, temperature or "needs you" alert that returns within `FILAMENTRY_ALERTS_REOPEN_S` (10 minutes) reopens the same one.
@@ -65,6 +69,7 @@ Every API module has the same files. `modules.py` already registers all of them,
 | `models.py` | Its tables, named `<module>_…`. Private to the module |
 | `routes.py` | `router`, mounted at `/api/v1/<module>`; request and response schemas in `schemas.py` |
 | `jobs.py` | `register(registry)`: job handlers and loops for the worker |
+| `undoing.py` | Only with something to undo: `register(registry)`, which says how the history undoes an action (`core/undo.py`). `tests/test_undo_registry_complete.py` fails for an undoable action without a handler or a stated reason |
 
 Calls go one way, so there are no import cycles (`core` and `activity` are available to all):
 
@@ -75,9 +80,11 @@ catalogue → library, imports, spools, planner, printer
 filament → spools, printer
 ai      → every module's service functions          alerts → (nobody)
 auth    → library (only whether it is empty)
+demo    → library, imports, spools, printer      (nobody calls it)
+storage → library, imports, printer, ai, auth    (only the worker calls it)
 ```
 
-`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Undoing a library entry is served by it too, at the library's address: an undo that archives models needs the same check on running prints and the accepted plan as archiving. Archiving and deleting for good go through it too, because only it can see that a model is printing now. It locks the models and holds what running prints contain (`printer.service.hold_running_contents`) before it looks, so that no print is linked in between. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
+`catalogue` exists because the library may not call the others, while its page filters by grams, estimates and filament on hand. It has routes and no tables, jobs or rules: a rule about a plate, a spool or a print belongs to the module that owns it. Nobody calls `catalogue`, except `ai`. Undoing a library entry is served by it too, at the library's address: an undo that archives models needs the same check on running prints and the accepted plan as archiving. Archiving and deleting for good go through it too, because only it can see that a model is printing now. It locks the models and holds what running prints contain (`printer.service.hold_running_contents`) before it looks, so that no print is linked in between. Deleting is also refused while the model is in an open project or in the accepted plan. "Undo" right after adding a file is led by it for the same reason (`catalogue/removal.py`), and it serves the thumbnails and 3D previews, which `imports` may still have to make. The answers of the library that it passes on (`library/schemas_browse.py`, `schemas_names.py`, `saved_filters.py`) are part of the library's public contract.
 
 `filament` is the same for the Filament page: routes, no tables and no rule about grams. It decides three things that need both a spool and its prints: which question comes with a weighing (`filament/questions.py`), what a slot change does to prints, and which prints stand in the way of new plates. Nobody calls it. What is only about a spool itself (adding, editing, its empty weight, thrown away) stays below `/spools`.
 
@@ -100,7 +107,7 @@ The library learns about prints because `printer` reports them (`library.service
 | Live signals | `Reading`: value, `observed_at` and a state: fresh, stale, unknown, unavailable, unsupported, permission_denied. Stale keeps the last value; only fresh may look live | `core/signals.py` |
 | Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context`, `about_key` (see "Outcome of a save") and the correlation ID. Services raise a `DomainError`; routes build no error responses. `not_found` is a record that doesn't exist (any more); an address that the server doesn't know is `unknown_route` | `core/errors.py` |
 | Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
-| Lock order | Prints, then planned runs, slots, spools and models, each in ID order. A transaction about several of them locks them up front (`spools.service.lock_for_settlements`, `library.service.lock_models_of_prints`), so two requests never wait for each other in a circle | |
+| Lock order | Prints, then planned runs, slots, spools and models, each in ID order. A transaction about several of them locks them up front (`spools.service.lock_for_settlements`, `library.service.lock_models_of_prints`), so two requests never wait for each other in a circle. Adding files, their models and plates have their own order in `imports/locks.py` | |
 | Repeated requests | Every request that creates or changes something carries `Idempotency-Key`; the key is looked up before everything except the session, and `run_once` returns the first result. Whatever can refuse a request because of the present state belongs inside `run_once`, so a repeat isn't refused. The same key for a different request is a 409. Exceptions stand with a reason in `tests/test_core_save_routes.py` | `core/idempotency.py` |
 | Saves without an answer | The page asks for the outcome by the key: done, refused, working or closed (below) | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
@@ -211,7 +218,7 @@ What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
 
 ## Demo data
 
-- `GET /api/v1/printer/demo-state` answers whether sample data is loaded (until there is a seed: `FILAMENTRY_DEMO`), which printer source is on (`demo`, `cc2`, `off`) and whether the "Demo" marks show. It lives in `printer/demo_state.py` until a demo module takes it over.
+- `GET /api/v1/printer/demo-state` answers whether sample data is loaded (until there is a seed: `FILAMENTRY_DEMO`), which printer source is on (`demo`, `cc2`, `off`) and whether the "Demo" marks show. It still lives in `printer/demo_state.py`; the `demo` module only holds and loads the sample data.
 - **A demo print** is one that was stored as such (see "Demo prints" above).
 - **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. Own models, spools and plans don't switch them on yet.
 - Prints, printers and alerts say `is_demo`. An alert about a print follows the print; one without a print follows its printer.
@@ -246,7 +253,7 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
 
 ## Changing the database or the API in parallel
 
-- **One Alembic head.** The chain `0001_core` … `0009_ai` holds one reserved revision per module. During the first build, the module's owner fills in its own revision and touches no other. Development databases are recreated (`wt:rm`, or `down --volumes`) when a revision changes. After the first release these revisions are frozen; from then on each change adds a revision at the end, one at a time.
+- **One Alembic head.** The chain `0001_core` … `0011_storage` holds one reserved revision per module. During the first build, the module's owner fills in its own revision and touches no other. Development databases are recreated (`wt:rm`, or `down --volumes`) when a revision changes. After the first release these revisions are frozen; from then on each change adds a revision at the end, one at a time.
 - **Generated contract.** Parallel slices don't commit `services/api/openapi/` or the generated web types. They check with `npm run check:changed -- --slice`; the integration branch regenerates both after each merge.
 
 ## Contracts between the API and the web app
@@ -275,7 +282,7 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
   - `false`: the answer proves nothing about an earlier try, so keep the key and look it up. For 401, 403 without a valid CSRF token, 429, every 5xx, `idempotency_key_reused`, a refusal that could not be kept, and requests without a key.
   - 500 `internal_error`: this try itself may have been stored, because an error can follow the commit. Never read it as "not saved".
   - 503 `database_unavailable`: the database was away before this try stored anything. An outage during the commit is a 500.
-- **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by the library at `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
+- **Preview mesh.** Binary glTF (GLB) made by `imports`: one named node per component, coordinates in the file's own units with Z up, and `asset.extras = {"unit": "mm" | null, "up": "z", "simplified": bool}`. Served by `catalogue` at the library's address, `/api/v1/library/files/{stored_file_id}/preview` and `/thumbnail` with an `ETag`; 404 with code `preview_not_ready`, `preview_failed` or `not_found`.
 - **Uploads.** Routes that take files are named `/api/v1/<module>/uploads…`. Only those accept large bodies; the proxy limits all others to 1 MB.
 - **Printer status.** `GET /api/v1/printer/status` has the facts for the header (null without a printer); the page makes the words. `PUT /printer/printers/{id}/monitoring` takes `paused_until`, or a `length` (`hour`, `morning`, `until_on`) of which the server works out the end: watching then goes on by itself at that moment.
 - **Printer page.** `GET /api/v1/printer/page` says which row of "What the Printer page shows per state" (`docs/design/D6.md`) applies, with its facts. An ended print keeps the headline before every row about contact. `GET /printer/prints` has all filters, and totals that don't depend on them; `GET /printer/prints/{id}` and `/printer/attempts/{id}/timeline` are for one print, `/attempts/{id}/candidates` for which model it may be. Codes and numbers only, never sentences.

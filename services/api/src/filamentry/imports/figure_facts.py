@@ -8,6 +8,7 @@ from typing import NamedTuple
 from uuid import UUID
 
 from filamentry.core.colours import colour_name
+from filamentry.imports.contracts import FilamentChoice
 from filamentry.imports.figures.facts import (
     FigureSet,
     Line,
@@ -88,6 +89,8 @@ class JoiningFile:
     # The whole project of a model with several parts came again: changes made here go.
     is_whole_project: bool = False
     has_one_part: bool = False
+    # Its figures are for another filament than the plate has. None: for the plate's own.
+    for_filaments: tuple[FilamentChoice, ...] | None = None
 
     @property
     def content(self) -> str:

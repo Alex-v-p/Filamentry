@@ -5,11 +5,44 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
+
+# Tables that live in files of their own. This module is the one that gets registered.
+from filamentry.imports.folders import models as _folder_tables  # noqa: F401
+from filamentry.imports.models_adding import CheckerSign, ModelDraft, TurnedDownFile
+
+__all__ = [
+    "CheckerSign",
+    "Estimate",
+    "ImportRecord",
+    "ModelDraft",
+    "Plate",
+    "PlateContentRow",
+    "PlateEvent",
+    "PlateStateRow",
+    "ProjectObject",
+    "RevisionShapeRow",
+    "Shape",
+    "Slice",
+    "SlicerProject",
+    "TurnedDownFile",
+    "WatchedFile",
+    "WatchedFolder",
+    "WatchedSubfolder",
+]
 
 
 class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
@@ -53,6 +86,39 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     # Parts of the model that this file has no object for. Nothing is removed because of it.
     parts_not_in_file: Mapped[list[str] | None]
     finished_at: Mapped[datetime | None]
+
+    # Nothing of the file joins the library before the owner adds it. False: he already did, such as
+    # for a group of a watched folder, so it is filed as soon as it is read.
+    waits_for_owner: Mapped[bool] = mapped_column(default=False)
+    # Files dropped together. The page sends one request per file, so ``batch_id`` can't tell.
+    drop_id: Mapped[UUID | None] = mapped_column(index=True)
+    # The import that this file goes with. Together they are one import, with one address.
+    goes_with_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_records.id"), index=True)
+    # "Keep them apart": never paired by itself again.
+    kept_apart: Mapped[bool] = mapped_column(default=False)
+    # What the owner typed and chose so far: ``schemas_adding.ImportDraft``.
+    draft: Mapped[dict[str, Any] | None]
+    # Of a file on the page of a model: it stands in no list.
+    model_draft_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("imports_model_drafts.id"), index=True
+    )
+    device: Mapped[str | None]  # "computer" or "phone"
+    folder_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_folders.id"), index=True)
+    is_demo: Mapped[bool] = mapped_column(default=False)
+    # The limit that stopped the reading. ``problem_measured`` None: more than the limit.
+    problem_limit: Mapped[int | None] = mapped_column(BigInteger)
+    problem_measured: Mapped[int | None] = mapped_column(BigInteger)
+    # Shapes that aren't equal by fingerprint, compared exactly: see ``shape_matches.py``.
+    shape_matches: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # The first file after "Replace the file", until its undo has passed.
+    replaced_file: Mapped[dict[str, Any] | None]
+    added_at: Mapped[datetime | None]
+    # What the model looked like right after it was added, for its undo.
+    added_state: Mapped[str | None]
+    # The files of the import, also those that stayed behind; when it joined a model that was there
+    # also the rows that it changed, as they were. Kept until its undo has passed: ``adding.py``.
+    added_before: Mapped[dict[str, Any] | None]
+    gone_at: Mapped[datetime | None]  # discarded or cancelled
 
 
 class SlicerProject(IdMixin, TimestampMixin, Base):
@@ -217,6 +283,15 @@ class Shape(Base):
 
     fingerprint: Mapped[str] = mapped_column(primary_key=True)
     same_as: Mapped[str | None] = mapped_column(ForeignKey("imports_shapes.fingerprint"))
+    # To find shapes worth comparing exactly, and a file that holds this one. Sizes are in mm, the
+    # shortest side first. None: not noted.
+    triangle_count: Mapped[int | None] = mapped_column(index=True)
+    shortest_mm: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    middle_mm: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    longest_mm: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), index=True)
+    stored_file_id: Mapped[UUID | None]
+    file_name: Mapped[str | None]
+    object_key: Mapped[str | None]
 
 
 class RevisionShapeRow(IdMixin, Base):
@@ -255,11 +330,16 @@ class WatchedFile(IdMixin, TimestampMixin, Base):
     __table_args__ = (
         Index(
             "uq_imports_watched_files_path",
+            "folder_id",
             "path",
             unique=True,
             postgresql_where=text("NOT is_displaced"),
+            postgresql_nulls_not_distinct=True,
         ),
     )
+
+    # None: the one folder of before there were several.
+    folder_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_folders.id"))
 
     path: Mapped[str] = mapped_column(Text)
     size_bytes: Mapped[int] = mapped_column(BigInteger)
@@ -328,10 +408,10 @@ class WatchedSubfolder(IdMixin, Base):
     """
 
     __tablename__ = "imports_watched_subfolders"
+    __table_args__ = (UniqueConstraint("folder_id", "path", postgresql_nulls_not_distinct=True),)
 
-    path: Mapped[str] = mapped_column(
-        unique=True
-    )  # inside the watched folder, with a "/" at the end
+    folder_id: Mapped[UUID | None] = mapped_column(ForeignKey("imports_folders.id"))
+    path: Mapped[str]  # inside the watched folder, with a "/" at the end
     # The disk of the last good check, or the one the owner confirmed. None: the disk of the folder
     # around it, so it is an ordinary folder.
     disk: Mapped[str | None]

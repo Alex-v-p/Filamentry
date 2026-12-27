@@ -55,13 +55,20 @@ from filamentry.planner.shelf import Shelf
 from filamentry.planner.stopping import open_project_again, preview_stop, stop_project
 from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
-from filamentry.planner.uses import list_items, plan_facts, uses_of
+from filamentry.planner.uses import (
+    are_planned,
+    list_items,
+    plan_facts,
+    uses_of,
+    were_planned_since,
+)
 
 __all__ = [
     "CHECK_ALL_WITHIN_S",
     "SpoolCheck",
     "add_dates",
     "add_item",
+    "are_planned",
     "change_dates",
     "check_models",
     "check_needs",
@@ -87,6 +94,7 @@ __all__ = [
     "today",
     "undo",
     "uses_of",
+    "were_planned_since",
 ]
 
 # The page waits 15 s for an answer (D0). The rest of that is for reading and writing it.

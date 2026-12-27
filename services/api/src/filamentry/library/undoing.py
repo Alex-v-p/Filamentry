@@ -46,6 +46,7 @@ from filamentry.library.undo_rows import (
     models_to_archive,
     put_back,
 )
+from filamentry.library.units import announce_units
 
 # These say nothing that a search looks for, so the index stays as it is.
 _NOT_SEARCHED = {"member", "collection", "tag_name", "saved_search"}
@@ -133,8 +134,17 @@ def undo(
     )
     keep(session, undone_id, [one.reversed for one in changes])
     _follow(session, changes, models)
+    announce_units(session, actor, _with_another_unit(changes))
 
     return undone_id
+
+
+def _with_another_unit(changes: Sequence[RowChange]) -> list[UUID]:
+    return [
+        UUID(one.row.key[0])
+        for one in changes
+        if one.row.table == "revision" and one.after and "unit_choice" in one.after
+    ]
 
 
 def undo_several(
@@ -296,7 +306,10 @@ def _suggested_tags_now(session: Session, entries: Sequence[ActivityEntry]) -> d
 
 
 def _suggestion_of(entry: ActivityEntry) -> UUID | None:
-    """The entry has one fact: the tag as it was suggested."""
+    """The entry has one fact: the tag as it was suggested. Without it nobody can answer."""
+    if not entry.facts:
+        return None
+
     [values] = entry.facts.values()
     suggestion_id = values["to"]["proposal_id"]
 

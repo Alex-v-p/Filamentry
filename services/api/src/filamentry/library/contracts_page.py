@@ -71,6 +71,8 @@ class SizeUnit(StrEnum):
     MM = "mm"
     CM = "cm"
     INCH = "inch"
+    # Offered while a very small file is added (D3), not in the form of a revision.
+    METRE = "m"
     UNKNOWN = "unknown"  # "I don't know": no sizes are shown
 
 

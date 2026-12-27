@@ -16,10 +16,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import filamentry
+from filamentry.imports.contracts_adding import ShapeMatch
 from filamentry.imports.parsing import isolation
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
 
@@ -36,6 +37,8 @@ _ABANDONED_MARGIN_S = 120
 
 # How soon a read notices that the worker stops. Compose allows 30 s for the whole stop.
 _WAIT_STEP_S = 0.5
+
+COMPARE_TIMEOUT_S = 60
 
 
 def read_file(
@@ -63,7 +66,7 @@ def read_file(
             "output_dir": str(Path(working_dir).resolve()),
             "limits": limits.model_dump(),
         }
-        parsed = _run_child(job, limits.timeout_s, while_waiting)
+        parsed = _parsed(_run_child(job, limits.timeout_s, while_waiting))
         published = _publish(Path(working_dir), output_dir)
 
     # The answer comes from the reader of an untrusted file, so it cannot name other files.
@@ -73,6 +76,64 @@ def read_file(
             "thumbnail_file": THUMBNAIL_NAME if THUMBNAIL_NAME in published else None,
         }
     )
+
+
+def draw_photo(
+    path: Path,
+    output_dir: Path,
+    limits: ParseLimits | None = None,
+    *,
+    while_waiting: Callable[[], None] = lambda: None,
+) -> bool:
+    """A small copy of a PNG, JPG or WebP as the thumbnail. False: it can't be used."""
+    limits = limits or ParseLimits()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+        job = {
+            "kind": "picture",
+            "path": str(path.resolve()),
+            "target": str(Path(working_dir).resolve() / THUMBNAIL_NAME),
+            "limits": limits.model_dump(),
+        }
+        _run_child(job, limits.timeout_s, while_waiting)
+
+        return THUMBNAIL_NAME in _publish(Path(working_dir), output_dir)
+
+
+def compare_shapes(
+    shape: tuple[Path, str],
+    others: Sequence[tuple[Path, str]],
+    limits: ParseLimits | None = None,
+    *,
+    timeout_s: int = COMPARE_TIMEOUT_S,
+    while_waiting: Callable[[], None] = lambda: None,
+) -> list[ShapeMatch]:
+    """How a shape compares with others, each a file and the fingerprint of the object in it.
+
+    A comparison that fails, takes too long or needs too much is "not compared", never the same.
+    """
+    limits = (limits or ParseLimits()).model_copy(update={"timeout_s": timeout_s})
+    path, fingerprint = shape
+    job = {
+        "kind": "compare",
+        "path": str(path.resolve()),
+        "fingerprint": fingerprint,
+        "others": [{"path": str(one.resolve()), "fingerprint": other} for one, other in others],
+        "limits": limits.model_dump(),
+    }
+
+    try:
+        answer = _run_child(job, timeout_s, while_waiting)
+    except ParseRefused:
+        return [ShapeMatch.NOT_COMPARED] * len(others)
+
+    if not isinstance(answer, list) or len(answer) != len(others):
+        return [ShapeMatch.NOT_COMPARED] * len(others)
+
+    known = {match.value for match in ShapeMatch}
+
+    return [ShapeMatch(one) if one in known else ShapeMatch.NOT_COMPARED for one in answer]
 
 
 def _publish(working_dir: Path, output_dir: Path) -> set[str]:
@@ -132,7 +193,7 @@ def _child_environment() -> dict[str, str]:
 
 def _run_child(
     job: Mapping[str, object], timeout_s: int, while_waiting: Callable[[], None]
-) -> ParsedFile:
+) -> object:
     # Before the reader exists, so it never sees a worker it could read.
     isolation.hide_this_process()
     _warn_once_without_sandbox()
@@ -204,8 +265,19 @@ def _kill_group(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _decode_answer(return_code: int, answer: bytes) -> ParsedFile:
-    crashed = ParseRefused("reader_crashed", "The file could not be read.")
+def _crashed() -> ParseRefused:
+    return ParseRefused("reader_crashed", "The file could not be read.")
+
+
+def _parsed(answer: object) -> ParsedFile:
+    try:
+        return ParsedFile.model_validate(answer)
+    except ValueError:
+        raise _crashed() from None
+
+
+def _decode_answer(return_code: int, answer: bytes) -> object:
+    crashed = _crashed()
 
     if return_code != 0:
         raise crashed
@@ -216,6 +288,8 @@ def _decode_answer(return_code: int, answer: bytes) -> ParsedFile:
         if "refused" in message:
             raise ParseRefused(message["refused"]["code"], message["refused"]["message"])
 
-        return ParsedFile.model_validate(message["result"])
+        result: object = message["result"]
+
+        return result
     except ValueError, KeyError, TypeError:
         raise crashed from None

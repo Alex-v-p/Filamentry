@@ -147,6 +147,42 @@ def _in_force_now(name: str, changes: Sequence[_ValueChange]) -> _ValueChange | 
     return None
 
 
+def _newer_for(
+    row: ActivityRecord, name: str, now: _ValueChange, changes: Sequence[_ValueChange]
+) -> _ValueChange:
+    """The change that stands in the way of this entry, which a correction may only follow on.
+
+    The present value can come from the correction of another, newer entry. Then "this was
+    corrected" would not be true: that newer entry is what came after this one.
+    """
+    by_id = {change.entry.id: change for change in changes}
+    found = now
+
+    while (corrected_id := found.entry.corrects_event_id) is not None:
+        if corrected_id == root_id_of(row):
+            return now
+
+        corrected = by_id.get(corrected_id)
+
+        if (
+            corrected is None
+            or name not in corrected.entry.ends_undo
+            or _moment(corrected.entry) <= _moment(row)
+        ):
+            break
+
+        found = corrected
+
+    # With the same reason the newest one counts: it has the present value.
+    return now if found.entry.ends_undo[name] == now.entry.ends_undo[name] else found
+
+
+def _measured_at(entry: ActivityRecord) -> datetime | None:
+    measured_at = entry.facts.get("measured_at")
+
+    return datetime.fromisoformat(measured_at) if isinstance(measured_at, str) else None
+
+
 def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange]) -> UndoState:
     """Possible while every value is still the one this entry left behind."""
     if not row.undo_possible:
@@ -157,6 +193,7 @@ def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange])
         return UndoState(UndoAvailability.IMPOSSIBLE, reason=SAMPLE_ENTRY)
 
     for name in row.undo_depends_on:
+        measured_at = None
         left = _in_force_after(row, name, changes)
         now = _in_force_now(name, changes)
 
@@ -165,8 +202,11 @@ def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange])
 
         if now is not None and (left is None or _moment(now.entry) > _moment(left.entry)):
             # A newer value, or an earlier one that was put back since.
-            reason = now.entry.ends_undo[name]
-            in_the_way = now.steps[-1] if now.steps else now.entry
+            newer = _newer_for(row, name, now, changes)
+            reason = newer.entry.ends_undo[name]
+            in_the_way = newer.steps[-1] if newer.steps else newer.entry
+            # Also when it was put back since: the weight is still of that time.
+            measured_at = _measured_at(newer.entry)
         else:
             # The value this entry left was itself undone since, so ``left`` has steps.
             assert left is not None  # noqa: S101 - nothing before and nothing now is equal
@@ -178,6 +218,7 @@ def _state_when_not_undone(row: ActivityRecord, changes: Sequence[_ValueChange])
             reason=reason,
             by_event_id=in_the_way.id,
             by_occurred_at=in_the_way.occurred_at,
+            by_measured_at=measured_at,
             newer_changes={
                 name: values for name, values in in_the_way.changes.items() if name in row.changes
             },
@@ -235,8 +276,15 @@ def refusal(state: UndoState) -> ConflictError:
     if state.availability is UndoAvailability.UNDONE:
         return ConflictError("This was already undone.", code="already_undone", context=in_the_way)
 
+    measured_at = state.by_measured_at.isoformat() if state.by_measured_at else None
+
     return ConflictError(
         "This can't be undone any more.",
         code="cannot_be_undone",
-        context={"reason": state.reason, **in_the_way, "newer_changes": state.newer_changes},
+        context={
+            "reason": state.reason,
+            **in_the_way,
+            "by_measured_at": measured_at,
+            "newer_changes": state.newer_changes,
+        },
     )

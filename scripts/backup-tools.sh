@@ -7,10 +7,13 @@
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 BACKUP_NAME='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}(-[0-9]{1,3})?$'
+# Which set of data a backup is of: whose.py in the app compares it. Never say it.
+DATA_MARK='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 INSTANT='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(\+00:00|Z)$'
 
+# Nobody may be there to read it: after its terminal was closed, a script still has to clean up.
 say() {
-  printf '%s\n' "$*"
+  printf '%s\n' "$*" 2>/dev/null || true
 }
 
 size_text() {
@@ -22,7 +25,7 @@ size_text() {
 }
 
 complain() {
-  printf '%s\n' "$*" >&2
+  say "$*" >&2
 }
 
 # ---------------------------------------------------------------- the containers
@@ -60,7 +63,7 @@ refuse_more_than_one() {
 find_filamentry() {
   local name container
 
-  for name in docker flock sha256sum tar; do
+  for name in docker flock setsid sha256sum tar; do
     if ! command -v "$name" >/dev/null; then
       complain "This needs the command \"$name\", which isn't installed."
       exit 1
@@ -125,12 +128,17 @@ own_new_backups_folder() {
   fi
 }
 
+# Set by take_lock: what shows the app that this script runs, and whether another one does.
+life_pid=''
+is_other_running=false
+
 # One script at a time. The lock ends with the script, however that ends.
 take_lock() {
   own_new_backups_folder
   exec 9>>"$backups_dir/.lock"
 
   if ! flock --nonblock 9; then
+    is_other_running=true
     complain "A backup or a restore is already running. Try again when it is done."
     exit 1
   fi

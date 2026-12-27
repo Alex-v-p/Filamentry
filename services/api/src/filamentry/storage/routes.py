@@ -16,6 +16,7 @@ from filamentry.core.database import SessionDep
 from filamentry.core.disk import SpaceFor, has_space
 from filamentry.core.errors import database_disk_is_full, is_database_disk_full
 from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.imports import service as imports
 from filamentry.storage import backup_facts, clearing, health, state, usage
 from filamentry.storage.backups import time_of
 from filamentry.storage.contracts import StoredKind
@@ -59,14 +60,19 @@ def _backups_out(facts: backup_facts.BackupFacts) -> BackupsOut:
     return BackupsOut(
         good_count=facts.good_count,
         good_size_bytes=facts.good_size_bytes,
+        other_data_count=facts.other_data_count,
         is_running=facts.is_running,
+        can_read_folder=facts.can_read_folder,
+        is_restore_halfway=facts.is_restore_halfway,
         last_try=BackupOut.model_validate(facts.last_try) if facts.last_try else None,
         last_good=BackupOut.model_validate(facts.last_good) if facts.last_good else None,
+        none_since_restore_at=facts.none_since_restore_at,
         choices=[
             BackupChoiceOut(
                 name=choice.backup.name,
                 at=time_of(choice.backup),
-                size_bytes=choice.backup.size_bytes or 0,
+                size_bytes=choice.backup.size_bytes,
+                whose=choice.whose,
                 changes_since=choice.changes_since,
                 made_before_restore_at=choice.made_before_restore_at,
                 is_suggested=choice.is_suggested,
@@ -87,12 +93,14 @@ def get_disk_state(session: SessionDep) -> DiskStateOut:
 
 @router.post("/previews/clear")
 def clear_previews(session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> ClearedOut:
+    kept = imports.folders_of_open_imports(session)
+
     return _clear(
         session,
         actor,
         key,
         scope="storage.clear_previews",
-        delete_files=clearing.delete_preview_files,
+        delete_files=lambda: clearing.delete_preview_files(kept),
         note=clearing.note_cleared_previews,
     )
 

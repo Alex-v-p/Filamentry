@@ -10,6 +10,7 @@ from filamentry.storage.contracts import (
     RestoreProblem,
     StoredKind,
     WaitingWork,
+    Whose,
 )
 from filamentry.storage.health import LinkState, WorkerState
 
@@ -23,9 +24,9 @@ class _FromFacts(BaseModel):
 
 class UsageRow(BaseModel):
     kind: StoredKind
-    # None: not added up yet ("Adding up the space used.").
+    # None: not added up yet ("Adding up the space used."), or a part of it can't be read.
     size_bytes: int | None
-    # Whether something came since the last good backup. None: not in a backup, or there is none.
+    # Whether something came since the last good backup. None: unknown, not in a backup, or none is.
     has_newer_changes: bool | None
 
 
@@ -42,7 +43,9 @@ class BackupChoiceOut(BaseModel):
 
     name: str
     at: UtcInstant
-    size_bytes: int
+    size_bytes: int | None
+    whose: Whose
+    # Only for one that is yours.
     changes_since: int | None
     made_before_restore_at: UtcInstant | None
     is_suggested: bool
@@ -58,10 +61,20 @@ class RestoreOut(_FromFacts):
 
 class BackupsOut(BaseModel):
     good_count: int
-    good_size_bytes: int
+    # None: at least one of them doesn't tell its size.
+    good_size_bytes: int | None
+    # How many of the good ones hold other data. The last try and the last good one never do.
+    other_data_count: int
     is_running: bool
+    # False: the folder is closed to the app, so nothing is known about the backups in it.
+    can_read_folder: bool
+    # A restore broke off. No backup can be made until it is finished or undone.
+    is_restore_halfway: bool
     last_try: BackupOut | None
     last_good: BackupOut | None
+    # The time of a restore: there are good ones of this data, but none since then.
+    none_since_restore_at: UtcInstant | None
+    # Those of this data first, then those of other data, each newest first.
     choices: list[BackupChoiceOut]
     # Since the last good backup, or at all without one.
     own_models_since: int
@@ -81,7 +94,7 @@ class DiskStateOut(_FromFacts):
 
 class StorageOut(BaseModel):
     rows: list[UsageRow]
-    # The oldest count of the rows. None: not every row was added up yet.
+    # The oldest count of the rows. None: not every row has a size.
     counted_at: UtcInstant | None
     disk: DiskStateOut
     backups: BackupsOut

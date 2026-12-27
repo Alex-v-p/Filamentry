@@ -223,6 +223,18 @@ def test_a_suggestion_says_whether_the_thing_is_there_and_a_sample(
     assert white() == (True, None)
 
 
+def test_that_the_demo_data_was_removed_comes_before_every_other_reason(
+    client: TestClient, session_factory: Factory, world: _World
+) -> None:
+    late = replace(WEIGHED, undo=UndoRule(possible=False, reason="newer_weighing"))
+    [weighed] = record(session_factory, late)
+    assert entry(client, weighed)["undo"]["reason"] == "newer_weighing"
+
+    del world.known[WHITE.id]
+
+    assert entry(client, weighed)["undo"]["reason"] == "demo_removed"
+
+
 # --- Samples --------------------------------------------------------------------------------------
 
 

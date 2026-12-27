@@ -7,10 +7,16 @@ import { createResource } from '../../core/data/resource';
 import { formatTime } from '../../core/format/instant';
 import { ThemeService } from '../../core/preferences/theme';
 import { Viewport } from '../../core/shell/viewport';
+import {
+  THEME_LINES,
+  filamentLine,
+  hoursLine,
+  passwordLine,
+  printerLine,
+} from '../../core/status/short-lines';
 import { Icon } from '../../shared/ui/icon/icon';
 import { alertsLine, folderLine } from './general/summaries';
 import { SETTINGS_SECTIONS } from './settings-sections';
-import { THEME_LINES, filamentLine, hoursLine, passwordLine, printerLine } from './short-lines';
 
 /** The list of sections on a phone (F28). A line that isn't known yet stays out. */
 @Component({

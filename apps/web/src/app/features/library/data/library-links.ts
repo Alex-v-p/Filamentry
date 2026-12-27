@@ -10,7 +10,7 @@ export const libraryLinks = {
 
   part: (modelId: string, partId: string): string => `/models/${modelId}/parts/${partId}`,
 
-  /** Comes with the model page (D2). */
+  /** Its drawer on the model page isn't built yet (D2, "Left out by build for now"). */
   printAgain: (_modelId: string): string | null => null,
 
   /** For a model without a Good print; needs D2 and the planner (D5). */
