@@ -24,6 +24,8 @@ from filamentry.imports.models import ImportRecord, RevisionShapeRow, Shape
 
 _SHAPES: TypeAdapter[tuple[PlateObject, ...]] = TypeAdapter(tuple[PlateObject, ...])
 
+type _Rows = dict[UUID, list[RevisionShapeRow]]
+
 # --- Equal shapes ---------------------------------------------------------------------------------
 
 
@@ -185,21 +187,63 @@ def set_in_unit(
 ) -> None:
     """The file that gave the shape, as it is in another unit (E23)."""
     known = of_revisions(session, [revision_id]).get(revision_id)
-    rows = [
-        row
-        for row in rows_of(session, [revision_id]).get(revision_id, [])
-        if not row.is_accepted_beside
-    ]
 
     if known is None:
         return
+
+    all_rows = _all_rows_of(session, [revision_id]).get(revision_id, [])
+    rows = [row for row in all_rows if not row.is_accepted_beside]
+    after = known.in_another_unit(str(model_file_id), tuple(found))
+    _set_accepted_of_size(
+        session, [row for row in all_rows if row.is_accepted_beside], known.current, after.current
+    )
 
     for row in rows:
         if row.model_file_id == model_file_id:
             row.shapes = _SHAPES.dump_python(tuple(found), mode="json")
 
     session.flush()
-    _put_in_order(session, rows, known.in_another_unit(str(model_file_id), tuple(found)))
+    _put_in_order(session, rows, after)
+
+
+def _set_accepted_of_size(
+    session: Session,
+    accepted_rows: Sequence[RevisionShapeRow],
+    before: RevisionShape | None,
+    after: RevisionShape | None,
+) -> None:
+    """An accepted shape is a shape of the size that the revision had (as ``accepted_before`` of
+    ``RevisionShapes``). It waits under that size, and counts again when the size comes back."""
+    if before is None or after is None or before.key == after.key:
+        return
+
+    waits_for = {row.id: _size_waited_for(row) for row in accepted_rows}
+    roots = _roots(session, {after.key, *(size for size in waits_for.values() if size)})
+    size_now = roots.get(after.key, after.key)
+
+    for row in accepted_rows:
+        size = waits_for[row.id]
+
+        if size is None:
+            _wait_for_size(row, before.key)
+        elif roots.get(size, size) == size_now:
+            _wait_for_size(row, None)
+
+
+def _size_waited_for(row: RevisionShapeRow) -> str | None:
+    """The key of the shape that the revision had when this one was accepted, if it has another
+    size now. It stands in the ``accepted`` of the stored objects, which is empty otherwise."""
+    return next((size for one in _objects_in(row) for size in one.accepted), None)
+
+
+def _wait_for_size(row: RevisionShapeRow, size: str | None) -> None:
+    accepted = frozenset({size} if size else ())
+    objects = tuple(replace(one, accepted=accepted) for one in _objects_in(row))
+    row.shapes = _SHAPES.dump_python(objects, mode="json")
+
+
+def _objects_in(row: RevisionShapeRow) -> tuple[PlateObject, ...]:
+    return _SHAPES.validate_python(row.shapes)
 
 
 def _put_in_order(
@@ -283,8 +327,16 @@ def forget(session: Session, model_file_id: UUID, revision_ids: Collection[UUID]
     )
 
 
-def rows_of(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, list[RevisionShapeRow]]:
-    """Per revision, in the order in which the files came."""
+def rows_of(session: Session, revision_ids: Collection[UUID]) -> _Rows:
+    """Per revision, in the order in which the files came. Without the shapes that were accepted
+    for a size that the revision doesn't have now (E23)."""
+    return {
+        revision_id: [row for row in rows if not (row.is_accepted_beside and _size_waited_for(row))]
+        for revision_id, rows in _all_rows_of(session, revision_ids).items()
+    }
+
+
+def _all_rows_of(session: Session, revision_ids: Collection[UUID]) -> _Rows:
     by_revision: defaultdict[UUID, list[RevisionShapeRow]] = defaultdict(list)
 
     for row in session.scalars(
@@ -318,7 +370,7 @@ def events_of(
             part=str(part_id),
             shapes=tuple(
                 replace(one, part=str(part_id), revision=str(row.revision_id))
-                for one in _SHAPES.validate_python(row.shapes)
+                for one in _objects_in(row)
             ),
             file=str(row.model_file_id),
             added_at=figure_facts.moment_at(row.added_at, local_timezone()),

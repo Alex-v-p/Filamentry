@@ -12,6 +12,7 @@ import pytest
 import filamentry.modules  # noqa: F401 - the listeners between the modules
 from filamentry.activity.contracts import OWNER
 from filamentry.imports import (
+    figure_facts,
     figure_unit_queue,
     figure_unit_reading,
     figure_units,
@@ -41,6 +42,8 @@ __all__ = ["fake_reader", "importer", "library_notes", "story"]
 SMALL = (1.0, 0.5, 0.5)
 # In inches 25.4 x 12.7 x 12.7 mm: within 0.001 mm of that, but enough for another fingerprint.
 LARGE_AGAIN = (25.4007, 12.7007, 12.7007)
+# Another shape than the small one, but close enough to be "sliced again".
+CLOSE = (1.05, 0.5, 0.5)
 
 
 def block_points(
@@ -291,6 +294,37 @@ def test_criterion_104_a_listed_3mf_of_the_new_size_becomes_the_project(units: U
     units.undo(entry)
     units.read()
     assert (units.project, story.in_use, story.state) == (small, "small.3mf", CURRENT)
+
+
+def test_a_shape_accepted_in_mm_doesnt_count_in_inches(units: UnitStory) -> None:
+    """ "Revision b, sliced again" was said of the size that the revision had."""
+    story = units.story
+    accepted = units.add("close.3mf", CLOSE, units.other_id)
+    objects = tuple(
+        figure_facts.shape_of_object(one)
+        for one in read_block(units.tmp_path, "close.3mf", CLOSE).parsed.objects
+    )
+    story.do(shapes.register, units.revision_id, accepted, objects, is_accepted_beside=True)
+
+    def accepted_now() -> frozenset[str]:
+        with story.factory() as session:
+            return shapes.of_revisions(session, [units.revision_id])[units.revision_id].accepted
+
+    in_mm = accepted_now()
+    assert in_mm == {objects[0].shape}
+
+    entry = units.choose(SizeUnit.INCH)
+    units.read()
+    assert accepted_now() == frozenset()
+
+    # A file of that old size never gives the revision its shape back (E14).
+    stl_id = story.files["sleeve-b.stl"].model_file_id
+    story.do(service.file_moved, OWNER, accepted, units.other_id, units.revision_id)
+    assert story.do(shapes.giving_file, units.revision_id) == stl_id
+
+    units.undo(entry)
+    units.read()
+    assert accepted_now() == in_mm
 
 
 def test_reading_it_twice_changes_nothing(units: UnitStory) -> None:
