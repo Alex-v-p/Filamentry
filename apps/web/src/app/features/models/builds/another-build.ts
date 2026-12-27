@@ -1,0 +1,169 @@
+/**
+ * "Build another one" (Q15): a new build of the same model, which starts at 0. Pieces printed
+ * before it are asked about once, with the same words as for the first build.
+ */
+import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Router } from '@angular/router';
+
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
+import { Button } from '../../../shared/ui/button/button';
+import { ErrorText, RadioField, StepperField } from '../../../shared/ui/forms';
+import { Note } from '../../../shared/ui/feedback';
+import { CalculateRun } from '../../planner/add-models/calculate-run';
+import { answersFor, askedPieces, openQuestions } from '../../planner/add-models/older-pieces';
+import { plannerLinks } from '../../planner/data/planner-links';
+import { BuildRequest } from './build-requests';
+
+type PartRow = components['schemas']['PartRow'];
+
+@Component({
+  selector: 'app-another-build',
+  imports: [Button, CalculateRun, ErrorText, Note, RadioField, StepperField],
+  host: { class: 'col g12' },
+  template: `
+    <h3 class="t3" tabindex="-1">Build another one</h3>
+
+    @if (isAdded()) {
+      <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
+
+      <app-calculate-run autoStart="first_plan" />
+    } @else {
+      @for (question of asked(); track question.key) {
+        <app-radio-field
+          [label]="question.text"
+          [choices]="question.choices"
+          [value]="chosen()[question.key] ?? null"
+          (valueChange)="answer(question.key, $event)"
+        />
+      }
+
+      <app-stepper-field
+        label="How many sets"
+        [value]="sets()"
+        (valueChange)="sets.set($event)"
+        [least]="1"
+        [most]="99"
+      />
+
+      @if (tried() && open().length > 0) {
+        <app-error-text>Choose an answer.</app-error-text>
+      }
+
+      @if (request.problem()) {
+        <app-note kind="bad" heading="Nothing is planned" [body]="request.problem()" role="alert" />
+      }
+
+      <div class="row g8 wrap">
+        <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
+
+        <button appButton kind="primary" [saving]="request.busy()" (click)="add()">Plan it</button>
+      </div>
+    }
+  `,
+})
+export class AnotherBuild {
+  private readonly api = inject(ApiClient);
+
+  private readonly router = inject(Router);
+
+  readonly modelId = input.required<string>();
+
+  readonly parts = input.required<readonly PartRow[]>();
+
+  readonly closed = output<void>();
+
+  readonly changed = output<void>();
+
+  protected readonly sets = signal<number | null>(1);
+
+  protected readonly chosen = signal<Record<string, boolean>>({});
+
+  protected readonly tried = signal(false);
+
+  protected readonly isAdded = signal(false);
+
+  protected readonly request = new BuildRequest();
+
+  /** Optional parts are left out, as when a plan is first made; a part without a file can't print. */
+  private readonly printable = computed(() => this.parts().filter((part) => part.in_use !== null));
+
+  private readonly included = computed(() =>
+    this.printable()
+      .filter((part) => part.kind !== 'optional')
+      .map((part) => part.id),
+  );
+
+  private readonly pieces = createResource({
+    params: () => {
+      const sets = this.sets();
+
+      return sets && this.included().length > 0
+        ? { id: this.modelId(), sets, part: this.included() }
+        : undefined;
+    },
+    load: ({ id, sets, part }) =>
+      this.api.get('/api/v1/planner/models/{model_id}/printed-before', {
+        path: { model_id: id },
+        query: { sets, part, is_another_one: true },
+      }),
+    keepPrevious: true,
+  });
+
+  protected readonly asked = computed(() => askedPieces(this.pieces.data()?.questions ?? []));
+
+  protected readonly open = computed(() => openQuestions(this.asked(), this.chosen()));
+
+  protected answer(key: string, value: boolean | null): void {
+    if (value !== null) {
+      this.chosen.update((chosen) => ({ ...chosen, [key]: value }));
+    }
+  }
+
+  protected async add(): Promise<void> {
+    const sets = this.sets();
+
+    if (sets === null || sets < 1 || sets > 99 || this.pieces.busy()) {
+      return;
+    }
+
+    if (this.open().length > 0) {
+      this.tried.set(true);
+      return;
+    }
+
+    const body = {
+      models: [
+        {
+          model_id: this.modelId(),
+          sets,
+          parts: this.printable().map((part) => ({
+            part_id: part.id,
+            is_included: this.included().includes(part.id),
+          })),
+          printed_before: answersFor(this.asked(), this.chosen()),
+          is_another_one: true,
+        },
+      ],
+    };
+    const added = await this.request.send(body, (idempotencyKey) =>
+      this.api.post('/api/v1/planner/projects', { body, idempotencyKey }),
+    );
+
+    if (!added) {
+      // Pieces may have gone to another build meanwhile: ask with the numbers of now.
+      this.chosen.set({});
+      this.pieces.reload();
+      return;
+    }
+
+    this.changed.emit();
+
+    if (added.has_accepted_plan) {
+      void this.router.navigateByUrl(plannerLinks.plan);
+    } else {
+      this.isAdded.set(true);
+    }
+  }
+}

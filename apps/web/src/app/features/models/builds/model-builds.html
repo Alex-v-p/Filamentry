@@ -1,0 +1,220 @@
+<section class="col g12" aria-labelledby="builds-title">
+  <h2 id="builds-title" class="t3">Builds</h2>
+
+  <app-load-state
+    [resource]="builds"
+    variant="part"
+    failedTitle="The builds didn’t load"
+    safeText="Your files are safe."
+    what="Loading the builds"
+  >
+    <ng-template appLoadContent let-all>
+      <div class="col g16">
+        @if (isFirstAdded()) {
+          <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
+
+          <app-calculate-run autoStart="first_plan" />
+        } @else if (panel()?.kind === 'plan') {
+          <app-parts-choice
+            [modelId]="store.modelId()!"
+            actionText="Make a plan"
+            [busy]="request.busy()"
+            [problem]="
+              request.problem() ? { heading: 'Nothing is planned', body: request.problem() } : null
+            "
+            (confirmed)="plan($event)"
+            (cancelled)="closePanel()"
+          />
+        } @else if (!build()) {
+          @if (store.data()?.model.is_archived) {
+            <p class="s m">Put it back in your library to plan a print.</p>
+          } @else {
+            <p class="s m">Nothing is planned yet.</p>
+
+            <button
+              type="button"
+              class="btn pri self-start"
+              (click)="openPanel({ kind: 'plan' }, $event.currentTarget)"
+            >
+              Plan a print
+            </button>
+          }
+        } @else {
+          @let one = build()!;
+
+          @if (all.length > 1) {
+            <label class="col g4">
+              <span class="lab">Which build</span>
+
+              <select
+                class="input"
+                [value]="one.project_id"
+                (change)="choose($any($event.target).value)"
+              >
+                @for (other of all; track other.project_id) {
+                  <option [value]="other.project_id" [selected]="other === one">
+                    {{ buildText(other) }}
+                  </option>
+                }
+              </select>
+            </label>
+          }
+
+          <div class="col g4" role="status">
+            <p class="t2">{{ piecesText(one.progress) }}</p>
+
+            <p class="s m">
+              {{ platesText(one.progress) }}
+              @if (one.sets > 1) {
+                , {{ one.sets }} sets
+              }
+            </p>
+
+            @if (one.status === 'finished') {
+              <p class="s m">Finished {{ formatDate(one.closed_at) }}</p>
+            } @else if (one.status === 'stopped') {
+              <p class="s m">Stopped {{ formatDate(one.closed_at) }}</p>
+            } @else if (one.reason) {
+              <app-note kind="warn" [heading]="one.reason" />
+            }
+          </div>
+
+          @if (unfinished().length > 0) {
+            <div class="col g8">
+              <h3 class="b">What’s left</h3>
+
+              <ul class="col g8">
+                @for (part of unfinished(); track part.part_id) {
+                  <li class="panel col g8 p-3">
+                    <b class="wrap-anywhere">{{ partName(part) }}</b>
+
+                    <span class="s m">{{ partText(part) }}</span>
+
+                    @if (isOpen(one)) {
+                      <span class="row g8 wrap">
+                        @if (part.to_confirm > 0) {
+                          <a class="btn" [routerLink]="planLink">Confirm on the planner</a>
+                        } @else if (part.still_to_do > 0) {
+                          <a class="btn" [routerLink]="planLink">Open the planner</a>
+                        }
+
+                        <ng-container
+                          *ngTemplateOutlet="actions; context: { part: part, open: true }"
+                        />
+                      </span>
+                    }
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+
+          @if (finished().length + extra().length > 0) {
+            <details>
+              <summary class="link">
+                Ready and not needed to finish ({{ finished().length + extra().length }})
+              </summary>
+
+              <ul class="col g8 mt-2">
+                @for (part of finished().concat(extra()); track part.part_id) {
+                  <li class="panel col g8 p-3">
+                    <b class="wrap-anywhere">{{ partName(part) }}</b>
+
+                    <span class="s m">{{ partText(part) }}</span>
+
+                    <span class="row g8 wrap">
+                      <ng-container
+                        *ngTemplateOutlet="actions; context: { part: part, open: isOpen(one) }"
+                      />
+                    </span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+
+          @switch (panel()?.kind) {
+            @case ('another') {
+              <app-another-build
+                class="panel p-4"
+                [modelId]="store.modelId()!"
+                [parts]="store.data()?.parts?.parts ?? []"
+                (closed)="closePanel()"
+                (changed)="reload()"
+              />
+            }
+
+            @case ('more') {
+              @let asked = $any(panel());
+
+              <app-print-more
+                class="panel p-4"
+                [projectId]="one.project_id"
+                [partName]="asked.name"
+                (closed)="closePanel()"
+              />
+            }
+
+            @case ('failed') {
+              @let asked = $any(panel());
+
+              <app-failed-piece
+                class="panel p-4"
+                [partName]="asked.name"
+                [prints]="printsOf(asked.partId)"
+                (closed)="closePanel()"
+                (changed)="reload()"
+              />
+            }
+          }
+
+          <div class="row g8 wrap">
+            <a class="btn" [routerLink]="printsLink(store.modelId()!)">See all prints</a>
+
+            @if (!store.data()?.model.is_archived) {
+              <button
+                type="button"
+                class="btn"
+                (click)="openPanel({ kind: 'another' }, $event.currentTarget)"
+              >
+                Build another one
+              </button>
+            }
+          </div>
+        }
+      </div>
+    </ng-template>
+  </app-load-state>
+</section>
+
+<ng-template #actions let-part="part" let-open="open">
+  @if (open) {
+    <button
+      type="button"
+      class="btn"
+      (click)="
+        openPanel(
+          { kind: 'more', partId: part.part_id, name: partName(part) },
+          $event.currentTarget
+        )
+      "
+    >
+      Print more of this part
+    </button>
+  }
+
+  @if (printsOf(part.part_id).length > 0) {
+    <button
+      type="button"
+      class="btn"
+      (click)="
+        openPanel(
+          { kind: 'failed', partId: part.part_id, name: partName(part) },
+          $event.currentTarget
+        )
+      "
+    >
+      This one doesn’t work
+    </button>
+  }
+</ng-template>
