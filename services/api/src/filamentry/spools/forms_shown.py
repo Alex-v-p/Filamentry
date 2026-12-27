@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from filamentry.spools.contracts import ShownSpool, SlotKind, UsageLine
 from filamentry.spools.models import SettlementLine, SettlementRow
 
-# In a line that was opened because a slot change was undone meanwhile: the entry of that change.
+# In a line that was opened because of a slot change, or its undo, while the print was taken back:
+# the entry of that change.
 CHANGE_FACT = "change_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
@@ -99,23 +100,33 @@ def note_opened(
     session.flush()
 
 
-def take_opened_after(session: Session, change_id: UUID) -> list[dict[str, Any]]:
-    """The lines that were opened because this slot change was undone, now that it is put back.
-    They aren't kept: undoing it once more opens what belongs there then."""
-    wanted = str(change_id)
-    rows = session.scalars(
-        select(SettlementRow)
-        .where(SettlementRow.opened_lines.contains([{CHANGE_FACT: wanted}]))
-        .order_by(SettlementRow.attempt_id, SettlementRow.number)
-    ).all()
-    taken = [line for row in rows for line in row.opened_lines if line.get(CHANGE_FACT) == wanted]
+def opened_after(session: Session, change_id: UUID) -> list[dict[str, Any]]:
+    """The lines that were opened because of this slot change or its undo, when the print was booked
+    again."""
+    return [
+        line
+        for row in _rows_opened_after(session, change_id)
+        for line in row.opened_lines
+        if line.get(CHANGE_FACT) == str(change_id)
+    ]
 
-    for row in rows:
-        row.opened_lines = [line for line in row.opened_lines if line.get(CHANGE_FACT) != wanted]
+
+def drop_opened_after(session: Session, change_id: UUID) -> None:
+    """The change is undone or put back now, so these lines no longer belong there."""
+    for row in _rows_opened_after(session, change_id):
+        row.opened_lines = [
+            line for line in row.opened_lines if line.get(CHANGE_FACT) != str(change_id)
+        ]
 
     session.flush()
 
-    return taken
+
+def _rows_opened_after(session: Session, change_id: UUID) -> Sequence[SettlementRow]:
+    return session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.opened_lines.contains([{CHANGE_FACT: str(change_id)}]))
+        .order_by(SettlementRow.attempt_id, SettlementRow.number)
+    ).all()
 
 
 def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[str, Any]]:

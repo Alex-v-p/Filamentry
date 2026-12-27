@@ -31,6 +31,7 @@ from filamentry.spools.models import (
 from filamentry.spools.open_lines import SpoolsThatLeft
 from filamentry.spools.print_contracts import SpoolChange
 from filamentry.spools.reopened_prints import (
+    joined_with,
     lock_reopened,
     open_after_undo,
     prints_reopened,
@@ -85,7 +86,7 @@ def prints_of_slot_undo(session: Session, event_id: UUID) -> list[UUID]:
     if entry.action not in _CHANGES_SLOTS:
         return []
 
-    return prints_reopened(session, {**entry.facts, **newer_facts})
+    return prints_reopened(session, entry.id, {**entry.facts, **newer_facts})
 
 
 def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoStep:
@@ -121,7 +122,7 @@ def _take_back(
             lock_runs(session, [attempt.planned_run_id])
 
     changes_slots = step.original.action in _CHANGES_SLOTS
-    prints = lock_reopened(session, step.facts) if changes_slots else []
+    prints = lock_reopened(session, step.original.id, step.facts) if changes_slots else []
 
     slots.lock_slots(session)
     named = {item.id for item in step.original.items if item.kind == "spool"}
@@ -129,6 +130,7 @@ def _take_back(
     lock_spools_in_use(session, existing)
     before = load_books(session, existing)
     said_before = slots_before(session, step.facts) if step.is_undo and changes_slots else None
+    joined_lines = joined_with(session, step.original.id, step.facts) if changes_slots else []
     left = SpoolsThatLeft(session, prints)
 
     try:
@@ -138,7 +140,7 @@ def _take_back(
 
             if changes_slots:
                 left.close_lines(staying=spools_since_unknown(session, step.facts))
-                reopened = open_after_undo(session, step.facts, said_before)
+                reopened = open_after_undo(session, step.facts, said_before, joined_lines)
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.
         raise ConflictError(
