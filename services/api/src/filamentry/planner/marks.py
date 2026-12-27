@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
-    ActivityEntry,
     ActivityEvent,
     Actor,
     LinkedItem,
@@ -464,40 +463,41 @@ def undo_mark(session: Session, actor: Actor, event_id: UUID) -> UUID | None:
         return event_id if print_log.undo_act(session, actor, event_id) else None
 
     activity.require_undoable(session, event_id)
-    assert root.target_id is not None  # noqa: S101 - each of them names its print
-    _set_mark(session, root, root.target_id, is_undo=is_undo)
+    target_id = root.target_id
+    assert target_id is not None  # noqa: S101 - each of them names its print
+
+    if root.action == "attempt.left_outside_plan":
+        subject = "attempt.left_outside_plan"
+        _set_note(session, SeenNote.PRINT_OUTSIDE, str(target_id), is_there=not is_undo)
+    elif root.action == "attempt.end_said":
+        subject = "attempt.end_said"
+        stored = root.changes["ends_at"]["from" if is_undo else "to"]
+        said = None if stored is None else datetime.fromisoformat(stored)
+        keep_moment(session, SaidMoment.ENDS, target_id, said)
+    else:
+        subject = "planned_run.kept_out"
+        row = session.get(RunRow, target_id, with_for_update=True, populate_existing=True)
+
+        if row is not None:
+            row.is_left_out = not is_undo
+
+        plate_id = root.facts["plate_id"]
+        _set_note(session, SeenNote.ROOM_IN_PLAN, plate_id, is_there=not is_undo)
+
     words = activity.undo_text(session, event_id)
 
     return activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action=f"{root.action}_{'undone' if is_undo else 'put_back'}",
+            action=f"{subject}_{'undone' if is_undo else 'put_back'}",
             target_type=root.target_type,
-            target_id=root.target_id,
+            target_id=target_id,
             sentence=words.sentence,
             detail=words.detail,
             undoes_event_id=event_id,
         ),
     )
-
-
-def _set_mark(session: Session, root: ActivityEntry, target_id: UUID, *, is_undo: bool) -> None:
-    match root.action:
-        case "attempt.left_outside_plan":
-            _set_note(session, SeenNote.PRINT_OUTSIDE, str(target_id), is_there=not is_undo)
-        case "attempt.end_said":
-            stored = root.changes["ends_at"]["from" if is_undo else "to"]
-            said = None if stored is None else datetime.fromisoformat(stored)
-            keep_moment(session, SaidMoment.ENDS, target_id, said)
-        case "planned_run.kept_out":
-            row = session.get(RunRow, target_id, with_for_update=True, populate_existing=True)
-
-            if row is not None:
-                row.is_left_out = not is_undo
-
-            plate_id = root.facts["plate_id"]
-            _set_note(session, SeenNote.ROOM_IN_PLAN, plate_id, is_there=not is_undo)
 
 
 # --- Notes ----------------------------------------------------------------------------------------

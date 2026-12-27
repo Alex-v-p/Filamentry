@@ -49,17 +49,20 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
         root = activity.get_event(session, root.undoes_event_id)
         is_undo = not is_undo
 
+    # What the entry about the undo is called: "project.undone".
+    subject = "project"
+
     if root.action == SPARE_MOVED:
         changes, detail = _undo_move(session, root, is_undo=is_undo)
     elif root.action == REVISION_ANSWERED:
         changes, detail = _undo_answer(session, root, is_undo=is_undo)
     elif root.action == draft.DISCARDED:
+        subject = "draft"
         changes, detail = _undo_discarding(session, root, is_undo=is_undo)
     else:
         raise ConflictError("This can't be undone here.", code="not_undone_here")
 
     words = activity.undo_text(session, event_id, change=detail)
-    subject = root.action.rsplit(".", 1)[0]
     recorded = activity.record(
         session,
         ActivityEvent(
