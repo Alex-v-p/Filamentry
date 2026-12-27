@@ -1,6 +1,6 @@
 """Adding the chosen models: new projects, or more copies in open ones. Nothing is reserved."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from functools import cached_property
 from uuid import UUID
 
@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem
+from filamentry.activity.contracts import OWNER, ActivityEvent, Actor, LinkedItem
 from filamentry.activity.sentences import change, counted
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
@@ -18,7 +18,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
 from filamentry.library.schemas_browse import ModelSummary
 from filamentry.planner import plan_store
-from filamentry.planner.builds import draft_rows
+from filamentry.planner.builds import draft_rows, older_pieces
 from filamentry.planner.builds.answers import begin_project
 from filamentry.planner.builds.runs import match_copies
 from filamentry.planner.builds.stored import OPEN, clock_of, has_accepted_plan, is_demo_project
@@ -34,7 +34,7 @@ from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRo
 from filamentry.planner.needs import model_needs
 from filamentry.planner.plan_contracts import LinkKind
 from filamentry.planner.plan_models import PlateLinkRow
-from filamentry.planner.schemas_builds import ModelsAdded, NewProject
+from filamentry.planner.schemas_builds import ModelsAdded, NewProject, OlderPiecesView
 from filamentry.planner.schemas_draft import AcceptedFilament, PartChoice
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
@@ -63,7 +63,49 @@ def add_projects(session: Session, actor: Actor, models: Sequence[NewProject]) -
 
         project_ids.append(_Adding(session, actor, model, new).add())
 
+    older_pieces.take_answers(session, list(zip(project_ids, models, strict=True)))
+
     return ModelsAdded(project_ids=project_ids, has_accepted_plan=has_accepted_plan(session))
+
+
+def questions_for(session: Session, new: NewProject) -> OlderPiecesView:
+    """Which older pieces Q21 has to ask about before this can be added. Writes nothing: the
+    project is made and taken back, so it can't ask something else than adding would."""
+    plan_store.lock_planner(session)
+    library.lock_models_of_prints(session, model_ids=[new.model_id])
+    models = library.model_summaries(session, [new.model_id])
+
+    if not models:
+        raise NotFoundError("This model does not exist.")
+
+    tried = session.begin_nested()
+
+    try:
+        project_id = _Adding(session, OWNER, models[0], new).add()
+
+        return OlderPiecesView(questions=older_pieces.open_questions(session, project_id))
+    finally:
+        tried.rollback()
+
+
+def every_part(
+    session: Session, model_id: UUID, included: Collection[UUID] | None = None
+) -> list[PartChoice]:
+    """The ticks of Q21. None: as it opens, without the optional ones."""
+    parts = library.parts_of(session, model_id)
+
+    if len(parts) < 2:
+        return []
+
+    return [
+        PartChoice(
+            part_id=part.part_id,
+            is_included=part.kind is not PartKind.OPTIONAL
+            if included is None
+            else part.part_id in included,
+        )
+        for part in parts
+    ]
 
 
 class _Adding:

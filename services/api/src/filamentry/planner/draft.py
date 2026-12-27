@@ -24,8 +24,10 @@ from filamentry.planner.builds.links import Links
 from filamentry.planner.schemas_builds import DraftDiscarded, DraftEntryView, DraftView
 from filamentry.planner.schemas_draft import (
     AfterChange,
+    CopiesChange,
     DraftChange,
     FitCheckChange,
+    PartsChange,
     RemovedChange,
     field_of,
 )
@@ -76,7 +78,11 @@ def change_draft(session: Session, changes: Sequence[DraftChange]) -> DraftView:
             wanted = {**now, name: change}
             checks.check(change, _links_with(checks, change, wanted))
 
-            if checks.is_as_stored(change):
+            if isinstance(change, PartsChange):
+                wanted = _without_removals(checks, change, wanted)
+                now = {other: one for other, one in now.items() if other in wanted}
+
+            if checks.is_as_stored(change) and not _is_on_top_of_parts(change, now):
                 now.pop(name, None)
             else:
                 now = wanted
@@ -90,6 +96,38 @@ def change_draft(session: Session, changes: Sequence[DraftChange]) -> DraftView:
         draft_rows.bump(session)
 
     return read_draft(session)
+
+
+def _without_removals(
+    checks: DraftChecks, change: PartsChange, draft: Mapping[str, DraftChange]
+) -> dict[str, DraftChange]:
+    """Choosing a part again brings back its plate (D5, "Remove from this plan")."""
+    asked_for = checks.chosen_plates(change).asked_for
+
+    return {
+        name: one
+        for name, one in draft.items()
+        if not (
+            isinstance(one, RemovedChange)
+            and one.project_id == change.project_id
+            and one.is_removed
+            and one.plate_id in asked_for
+        )
+    }
+
+
+def _is_on_top_of_parts(change: DraftChange, draft: Mapping[str, DraftChange]) -> bool:
+    """Other parts in the draft can give this plate other copies than are stored, or bring it back.
+    What is said about the plate afterwards is then a change, also when it is the stored value."""
+    if not isinstance(change, CopiesChange | RemovedChange):
+        return False
+
+    has_parts = any(
+        isinstance(one, PartsChange) and one.project_id == change.project_id
+        for one in draft.values()
+    )
+
+    return has_parts and not (isinstance(change, RemovedChange) and not change.is_removed)
 
 
 def _links_with(

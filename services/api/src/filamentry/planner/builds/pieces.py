@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Sequence
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -76,7 +77,7 @@ def _take_answers(session: Session, project: ProjectRow, answers: list[PrintedBe
     offered = {one.revision_id: len(one.pieces) for one in before.pieces_before(session, standing)}
 
     if any(one.use_them and offered.get(one.revision_id, 0) < one.offered for one in new):
-        raise _taken(session, [project.id])
+        raise pieces_taken(before.questions(session, [project.id]))
 
     # The revision in use goes first: an older piece only fills what is left.
     for answer in sorted(new, key=lambda one: one.revision_id not in in_use):
@@ -124,9 +125,8 @@ def _answer_the_rest(
     session.flush()
 
 
-def _taken(session: Session, project_ids: Sequence[UUID]) -> ConflictError:
-    questions = before.questions(session, project_ids)
-
+def pieces_taken(questions: Sequence[BaseModel]) -> ConflictError:
+    """With the questions as they are now. None: there is nothing left to ask."""
     return ConflictError(
         "Some of these pieces count for another build now. No plan was made.",
         code=PlanRefusal.PIECES_TAKEN,
@@ -147,7 +147,7 @@ def _take_free_pieces(session: Session, standing: ProjectStanding, revision_ids:
         with session.begin_nested():
             give_to(session, keys, project_id, PieceReason.PRINTED_BEFORE)
     except IntegrityError as error:
-        raise _taken(session, [project_id]) from error
+        raise pieces_taken(before.questions(session, [project_id])) from error
 
     return len(keys)
 

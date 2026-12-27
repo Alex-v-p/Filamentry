@@ -10,13 +10,15 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.planner import plan_store, preferences
+from filamentry.planner.builds import part_choice
 from filamentry.planner.builds.adding import plate_rows, stored_filament
 from filamentry.planner.builds.applying import rule_of, spools_with
 from filamentry.planner.builds.draft_rows import READ, project_of_run
 from filamentry.planner.builds.links import Links
+from filamentry.planner.builds.part_choice import ChosenPlates, part_rows
 from filamentry.planner.builds.runs import runs_of, started_copies, started_runs
 from filamentry.planner.builds.stored import find_project, require_open
-from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, RunRow
+from filamentry.planner.models import ProjectPlateRow, RunRow
 from filamentry.planner.plan_contracts import StoredPlan
 from filamentry.planner.plan_models import ApprovalRow
 from filamentry.planner.schemas_draft import (
@@ -296,7 +298,7 @@ class DraftChecks:
             )
 
     def _check_parts(self, change: PartsChange) -> None:
-        known = {part.part_id for part in self._parts(change.project_id)}
+        known = {part.part_id for part in part_rows(self._session, change.project_id)}
 
         if len(known) < 2:
             raise InvalidInputError("This model has only one part.")
@@ -308,13 +310,6 @@ class DraftChecks:
 
         if not any(one.is_included for one in change.parts):
             raise InvalidInputError("Choose at least one part.", code="no_part")
-
-    def _parts(self, project_id: UUID) -> list[ProjectPartRow]:
-        return list(
-            self._session.scalars(
-                select(ProjectPartRow).where(ProjectPartRow.project_id == project_id)
-            )
-        )
 
     def _requirement(self, plate_id: UUID) -> PlateRequirement | None:
         return imports.plate_requirements(self._session, [plate_id]).get(plate_id)
@@ -412,7 +407,7 @@ class DraftChecks:
         if find_project(self._session, change.project_id).sets != change.sets:
             return False
 
-        rows = {part.part_id: part for part in self._parts(change.project_id)}
+        rows = {part.part_id: part for part in part_rows(self._session, change.project_id)}
 
         for one in change.parts:
             row = rows[one.part_id]
@@ -431,7 +426,17 @@ class DraftChecks:
             if one.matching_group is not None and one.matching_group != row.matching_group:
                 return False
 
-        return True
+        # A plate that was removed, or that a new part needs, comes in with the same choice.
+        plates = self.plates(change.project_id).values()
+
+        return self.chosen_plates(change).copies == {
+            row.plate_id: 0 if row.is_removed else row.copies for row in plates
+        }
+
+    def chosen_plates(self, change: PartsChange) -> ChosenPlates:
+        project = find_project(self._session, change.project_id)
+
+        return part_choice.choose(self._session, project, change)
 
 
 def _seconds(clock_time: str) -> int:

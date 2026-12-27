@@ -1,10 +1,10 @@
 """Projects of a model with several parts: how far they are, and pieces that count once."""
 
 import threading
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -15,9 +15,10 @@ from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
 from filamentry.library.in_use import RevisionInUse
 from filamentry.planner.builds import following, pieces, undoing
-from filamentry.planner.builds.counted import PieceKey
+from filamentry.planner.builds.counted import PieceKey, good_piece_rows
 from filamentry.planner.builds.progress import progress_of
 from filamentry.planner.builds.revisions import set_counts
+from filamentry.planner.models import ProjectPartRow
 from filamentry.planner.plan_contracts import PieceReason, PlanRefusal, PrintedBefore
 from filamentry.planner.plan_models import PieceRow
 from filamentry.planner.schemas_builds import PieceMove, PiecesFailed
@@ -153,10 +154,23 @@ def test_the_answer_also_covers_a_print_that_runs(scene: PartsScene) -> None:
     """D10, criterion 20."""
     project_id = scene.build()
     old = scene.revisions["Rear sleeve"]
+    attempt = scene.print_plate("05", project_id, is_confirmed=False)
+    follow_revision(scene, "Rear sleeve")
     set_counts(scene.session, OWNER, project_id, old, counts=False)
-    scene.print_plate("05", project_id)
+    completion.confirm(
+        scene.session, OWNER, attempt, Confirmation(result=OwnerResult.GOOD), "good after all"
+    )
 
     assert scene.part(project_id, "Rear sleeve").ready == 0
+
+
+def test_the_revision_in_use_always_counts(scene: PartsScene) -> None:
+    project_id = scene.build()
+
+    with pytest.raises(ConflictError) as refused:
+        set_counts(scene.session, OWNER, project_id, scene.revisions["Frame"], counts=False)
+
+    assert refused.value.code == "revision_in_use"
 
 
 # --- Finished -------------------------------------------------------------------------------------
@@ -207,13 +221,68 @@ def test_a_lower_number_finishes_an_open_project_only(scene: PartsScene) -> None
     assert pieces_of(scene, project_id)[:2] == (12, 12)
 
 
+def remove_upper_panel(scene: PartsScene, *, is_removed: bool, undoes_id: UUID | None) -> UUID:
+    """The owner's edit or its undo, as the listener will pass it on."""
+    panel = scene.parts["Upper panel"]
+    edit_id = uuid4()
+    library.update_part(scene.session, OWNER, panel, archived=is_removed)
+    following.part_edited(
+        scene.session, scene.model_id, panel, edit_id=edit_id, undoes_id=undoes_id
+    )
+
+    return edit_id
+
+
+def test_undoing_the_edit_that_finished_a_project_opens_it(scene: PartsScene) -> None:
+    """D10, criterion 45, and the same edit put back."""
+    project_id = scene.build()
+    scene.session.execute(
+        update(ProjectPartRow)
+        .where(ProjectPartRow.part_id == scene.parts["Upper panel"])
+        .values(matching_group="panels")
+    )
+    finish_all(scene, project_id, "11")
+
+    removed = remove_upper_panel(scene, is_removed=True, undoes_id=None)
+    assert pieces_of(scene, project_id)[:2] == (13, 13)
+    assert scene.project(project_id).state == "finished"
+
+    undone = remove_upper_panel(scene, is_removed=False, undoes_id=removed)
+    assert pieces_of(scene, project_id)[:2] == (13, 14)
+    assert scene.project(project_id).state == "open"
+    groups = scene.session.scalars(
+        select(ProjectPartRow.matching_group).where(
+            ProjectPartRow.project_id == project_id,
+            ProjectPartRow.part_id == scene.parts["Upper panel"],
+        )
+    ).all()
+    assert groups == ["panels"]
+
+    again = remove_upper_panel(scene, is_removed=True, undoes_id=undone)
+    assert scene.project(project_id).state == "finished"
+    remove_upper_panel(scene, is_removed=False, undoes_id=again)
+    assert scene.project(project_id).state == "open"
+
+
+def test_another_edit_leaves_the_finished_project_alone(scene: PartsScene) -> None:
+    """D10, criterion 45: only undoing the edit that finished it opens it."""
+    project_id = scene.build()
+    finish_all(scene, project_id, "11")
+    remove_upper_panel(scene, is_removed=True, undoes_id=None)
+
+    remove_upper_panel(scene, is_removed=False, undoes_id=uuid4())
+
+    assert pieces_of(scene, project_id)[:2] == (13, 13)
+    assert scene.project(project_id).state == "finished"
+
+
 # --- Printed before the first build ---------------------------------------------------------------
 
 
 def test_the_frame_from_before_the_build_counts_only_after_yes(scene: PartsScene) -> None:
     """D10, criterion 54."""
-    scene.print_plate("04")
     project_id = scene.build()
+    scene.print_plate("04")
 
     [question] = pieces.printed_before(scene.session, [project_id])
     assert (question.part_name, question.pieces, question.is_in_use) == ("Frame", 1, True)
@@ -227,8 +296,8 @@ def test_the_frame_from_before_the_build_counts_only_after_yes(scene: PartsScene
 
 def test_no_leaves_the_frame_to_print_and_is_asked_once(scene: PartsScene) -> None:
     """D10, criterion 54."""
-    scene.print_plate("04")
     project_id = scene.build()
+    scene.print_plate("04")
     answer = PrintedBefore(project_id, scene.revisions["Frame"], False, 1)
     pieces.take_printed_before(scene.session, [answer])
 
@@ -241,8 +310,8 @@ def test_no_leaves_the_frame_to_print_and_is_asked_once(scene: PartsScene) -> No
 
 
 def test_a_print_that_is_confirmed_later_follows_the_answer(scene: PartsScene) -> None:
-    scene.print_plate("04")
     project_id = scene.build()
+    scene.print_plate("04")
     pieces.take_printed_before(scene.session, [yes(scene, project_id, "Frame")])
     # It ran before the project was made, and is confirmed only now.
     scene.print_plate("10", started="2026-01-15 09:00")
@@ -255,8 +324,8 @@ def test_a_print_that_is_confirmed_later_follows_the_answer(scene: PartsScene) -
 
 
 def test_a_second_build_starts_at_0_and_isnt_asked(scene: PartsScene) -> None:
-    scene.print_plate("04")
     first = scene.build()
+    scene.print_plate("04")
     pieces.take_printed_before(
         scene.session, [PrintedBefore(first, scene.revisions["Frame"], False, 1)]
     )
@@ -267,17 +336,74 @@ def test_a_second_build_starts_at_0_and_isnt_asked(scene: PartsScene) -> None:
 
 
 def test_the_answer_before_calculating_takes_the_pieces(scene: PartsScene) -> None:
-    scene.print_plate("04")
     project_id = scene.build()
+    scene.print_plate("04")
 
     answered = set_counts(scene.session, OWNER, project_id, scene.revisions["Frame"], counts=True)
 
     assert answered.progress.pieces_ready == 1
 
 
-def test_the_database_holds_a_piece_for_one_project(scene: PartsScene) -> None:
-    attempt = scene.print_plate("04")
+def test_no_from_two_devices_leaves_the_frame_to_print(scene: PartsScene) -> None:
+    project_id = scene.build()
+    scene.print_plate("04")
+    frame = scene.revisions["Frame"]
+    set_counts(scene.session, OWNER, project_id, frame, counts=False)
+
+    second = set_counts(scene.session, OWNER, project_id, frame, counts=False)
+
+    assert second.event_id is None
+    scene.print_plate("04", project_id, started="2026-01-15 14:00")
+    assert scene.part(project_id, "Frame").ready == 1
+
+    with pytest.raises(ConflictError) as refused:
+        set_counts(scene.session, OWNER, project_id, frame, counts=True)
+
+    assert refused.value.code == "already_answered"
+
+
+def test_a_late_yes_after_another_build_took_the_frame(scene: PartsScene) -> None:
     first, second = scene.build(), scene.build(another=True)
+    scene.print_plate("04")
+    frame = scene.revisions["Frame"]
+    set_counts(scene.session, OWNER, first, frame, counts=True)
+
+    with pytest.raises(ConflictError) as refused:
+        set_counts(scene.session, OWNER, second, frame, counts=True)
+
+    assert refused.value.code == PlanRefusal.PIECES_TAKEN
+    assert set_counts(scene.session, OWNER, second, frame, counts=False).progress.pieces_ready == 0
+
+
+def test_a_late_yes_for_an_earlier_revision(scene: PartsScene) -> None:
+    first, second = scene.build(), scene.build(another=True)
+    scene.print_plate("05")
+    old = scene.revisions["Rear sleeve"]
+    follow_revision(scene, "Rear sleeve")
+    set_counts(scene.session, OWNER, first, old, counts=True)
+
+    with pytest.raises(ConflictError) as refused:
+        set_counts(scene.session, OWNER, second, old, counts=True)
+
+    assert refused.value.code == PlanRefusal.PIECES_TAKEN
+
+
+def test_a_taken_piece_that_fails_is_no_piece_for_the_calculation(scene: PartsScene) -> None:
+    project_id = scene.build()
+    attempt = scene.print_plate("04")
+    pieces.take_printed_before(scene.session, [yes(scene, project_id, "Frame")])
+    assert [row.project_id for row in good_piece_rows(scene.session)] == [project_id]
+
+    failed = PiecesFailed(attempt_id=attempt.id, revision_id=scene.revisions["Frame"], count=1)
+    pieces.mark_failed(scene.session, OWNER, failed)
+
+    assert good_piece_rows(scene.session) == []
+    assert scene.part(project_id, "Frame").still_to_do == 1
+
+
+def test_the_database_holds_a_piece_for_one_project(scene: PartsScene) -> None:
+    first, second = scene.build(), scene.build(another=True)
+    attempt = scene.print_plate("04")
     key = PieceKey(attempt.id, scene.revisions["Frame"], 1)
     pieces.give_to(scene.session, [key], first, PieceReason.PRINTED_BEFORE)
 
@@ -289,8 +415,8 @@ def test_two_sessions_take_the_same_frame_at_the_same_moment(
     scene: PartsScene, session_factory: sessionmaker[Session]
 ) -> None:
     """D10, criterion 54: the frame counts for one of them, and the other makes nothing."""
-    scene.print_plate("04")
     projects = [scene.build(), scene.build(another=True)]
+    scene.print_plate("04")
     assert len(pieces.printed_before(scene.session, projects)) == 2
     answers = [yes(scene, one, "Frame") for one in projects]
     scene.session.commit()

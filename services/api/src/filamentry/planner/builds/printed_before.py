@@ -172,6 +172,16 @@ def _starts(session: Session, standing: ProjectStanding) -> dict[UUID, datetime]
     return found
 
 
+def is_given_elsewhere(standing: ProjectStanding, revision_id: UUID) -> bool:
+    """Older pieces of this revision count for another project."""
+    return any(
+        key.revision_id == revision_id
+        and key.attempt_id in standing.counted.loose
+        and standing.counted.project_of(key) not in (None, standing.project.id)
+        for key in standing.counted.pieces()
+    )
+
+
 def answered_yes(session: Session) -> Sequence[UUID]:
     """Open projects that take older pieces, the oldest first."""
     return session.scalars(

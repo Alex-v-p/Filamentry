@@ -4,7 +4,7 @@ the draft and fit checks. Holds no tests.
 The clock, the spools and the printer are those of ``planner_scene``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -25,7 +25,7 @@ from filamentry.planner.builds.adding import add_projects
 from filamentry.planner.builds.progress import progress_of
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import BuildProgress, PartProgress
-from filamentry.planner.schemas_builds import NewProject
+from filamentry.planner.schemas_builds import NewProject, OlderPiecesAnswer
 from filamentry.planner.schemas_draft import PartChoice
 from filamentry.printer import attempts
 from filamentry.printer.attempts import NewAttempt
@@ -68,12 +68,19 @@ class PartsScene:
             for name, part_id in self.parts.items()
         ]
 
-    def build(self, *left_out: str, sets: int = 1, another: bool = False) -> UUID:
+    def build(
+        self,
+        *left_out: str,
+        sets: int = 1,
+        another: bool = False,
+        answers: Sequence[OlderPiecesAnswer] = (),
+    ) -> UUID:
         new = NewProject(
             model_id=self.model_id,
             sets=sets,
             parts=self.choices(*left_out),
             is_another_one=another,
+            printed_before=list(answers),
         )
 
         return add_projects(self.session, OWNER, [new]).project_ids[0]

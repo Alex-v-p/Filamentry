@@ -7,17 +7,18 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
+from filamentry.planner.builds import part_choice
 from filamentry.planner.builds.adding import plate_rows, write_choice
 from filamentry.planner.builds.draft_rows import project_of_run
 from filamentry.planner.builds.links import Links
 from filamentry.planner.builds.runs import match_copies, started_copies
 from filamentry.planner.builds.stored import is_demo_project, lock_projects
-from filamentry.planner.builds.wanted import is_optional_plate, parts_on, plates_for_parts
-from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.builds.wanted import is_optional_plate, parts_on
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import LinkKind
 from filamentry.planner.plan_models import ApprovalRow, PlateLinkRow
 from filamentry.planner.schemas_draft import (
@@ -165,16 +166,11 @@ def rules_with(
 
 
 def write_parts(session: Session, project: ProjectRow, change: PartsChange) -> None:
-    """ "Parts and colours": other sets, parts and colours, and the plates that follow from them."""
+    """ "Parts and colours": other sets, parts and colours, and what that does to the plates."""
+    copies = dict(part_choice.choose(session, project, change).copies)
     project.sets = change.sets
     choices = {one.part_id: one for one in change.parts}
-    parts = list(
-        session.scalars(
-            select(ProjectPartRow)
-            .where(ProjectPartRow.project_id == project.id)
-            .order_by(ProjectPartRow.part_id)
-        )
-    )
+    parts = part_choice.part_rows(session, project.id)
 
     for part in parts:
         choice = choices.get(part.part_id)
@@ -183,26 +179,26 @@ def write_parts(session: Session, project: ProjectRow, change: PartsChange) -> N
             part.is_included = choice.is_included
             write_choice(part, choice)
 
-    session.flush()
-    model_plates = imports.plates_for_model(session, project.model_id)
-    wanted = plates_for_parts(session, parts, model_plates, project.sets)
-    on_plate = parts_on(session, model_plates)
+    rows = plate_rows(session, project.id)
+
+    for row in rows:
+        wanted = copies.pop(row.plate_id)
+        row.is_removed = wanted == 0
+
+        if wanted:
+            row.copies = wanted
+
+    on_plate = parts_on(session, imports.plates_for_model(session, project.model_id))
     kinds = {part.part_id: part.kind for part in parts}
-    rows = {row.plate_id: row for row in plate_rows(session, project.id)}
-    position = max((row.position for row in rows.values()), default=0)
+    position = max((row.position for row in rows), default=0)
 
-    for row in rows.values():
-        copies = max(wanted.pop(row.plate_id, 0), started_copies(session, project.id, row.plate_id))
-        row.is_removed = copies == 0
-        row.copies = max(copies, 1)
-
-    for plate_id, copies in wanted.items():
+    for plate_id, wanted in copies.items():
         position += 1
         session.add(
             ProjectPlateRow(
                 project_id=project.id,
                 plate_id=plate_id,
-                copies=min(copies, MOST),
+                copies=wanted,
                 is_optional=is_optional_plate(on_plate.get(plate_id, set()), kinds),
                 position=position,
             )

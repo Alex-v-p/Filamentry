@@ -401,3 +401,111 @@ def test_parts_and_colours_choose_other_plates(
     assert (copies[parts.plates["04"]], copies[parts.plates["01"]]) == (2, 1)
     # The project itself doesn't change before a plan is accepted.
     assert parts.project(project_id).sets == 1
+
+
+# --- Parts and colours of a project that the owner changed ----------------------------------------
+
+
+@pytest.fixture
+def parts(session: Session, monkeypatch: pytest.MonkeyPatch) -> PartsScene:
+    return enclosure_with_parts(session, monkeypatch)
+
+
+def choose_parts(
+    parts: PartsScene, project_id: UUID, *left_out: str, sets: int = 1, frame_in: str | None = None
+) -> DraftView:
+    chosen = [one.model_dump(mode="json") for one in parts.choices(*left_out)]
+
+    if frame_in is not None:
+        for one in chosen:
+            if one["part_id"] == str(parts.parts["Frame"]):
+                one["accepted_filaments"] = [{"material": "PETG", "colour_name": frame_in}]
+
+    return change(
+        parts.session,
+        {"kind": "parts", "project_id": str(project_id), "sets": sets, "parts": chosen},
+    )
+
+
+def of_plate(parts: PartsScene, project_id: UUID, number: str, kind: str, **values: Any) -> Any:
+    return {
+        "kind": kind,
+        "project_id": str(project_id),
+        "plate_id": str(parts.plates[number]),
+        **values,
+    }
+
+
+def accept_draft(session: Session) -> None:
+    draft.store_in_projects(session, draft.used_changes(session))
+
+
+def stored_copies(parts: PartsScene, project_id: UUID) -> dict[str, int]:
+    """0: removed."""
+    rows = parts.session.scalars(
+        select(ProjectPlateRow)
+        .where(ProjectPlateRow.project_id == project_id)
+        .execution_options(populate_existing=True)
+    )
+    number_of = {plate_id: number for number, plate_id in parts.plates.items()}
+
+    return {number_of[row.plate_id]: 0 if row.is_removed else row.copies for row in rows}
+
+
+def test_another_colour_keeps_the_copies_and_a_waiting_print_again(parts: PartsScene) -> None:
+    session = parts.session
+    project_id = parts.build()
+    parts.print_plate("10", project_id)
+    change(
+        session,
+        of_plate(parts, project_id, "10", "print_again", times=1),
+        of_plate(parts, project_id, "03", "copies", copies=3),
+    )
+    accept_draft(session)
+    again = parts.run(project_id, "10", copy=2)
+    before = stored_copies(parts, project_id)
+
+    assert choose_parts(parts, project_id, frame_in="White").count == 1
+    accept_draft(session)
+
+    assert (before["10"], before["03"]) == (2, 3)
+    assert stored_copies(parts, project_id) == before
+    assert parts.run(project_id, "10", copy=2) == again
+
+    # Another set adds what one set takes, on top of the extra ones.
+    choose_parts(parts, project_id, sets=2)
+    accept_draft(session)
+    more = stored_copies(parts, project_id)
+    assert (more["10"], more["04"], more["01"]) == (3, 2, 1)
+
+
+def test_a_removed_plate_comes_back_through_parts_and_colours(parts: PartsScene) -> None:
+    session = parts.session
+    project_id = parts.build()
+    remove = of_plate(parts, project_id, "05", "removed", is_removed=True)
+    change(session, remove)
+    accept_draft(session)
+    assert stored_copies(parts, project_id)["05"] == 0
+
+    assert choose_parts(parts, project_id).count == 1
+
+    # Removing it again is the later change, whatever is stored.
+    assert change(session, remove).count == 2
+    [project] = [one for one in read_edit_page(session).projects if one.project_id == project_id]
+    assert parts.plates["05"] not in {one.plate_id for one in project.plates}
+
+    assert choose_parts(parts, project_id).count == 1
+    accept_draft(session)
+    assert stored_copies(parts, project_id)["05"] == 1
+    assert choose_parts(parts, project_id).count == 0
+
+
+def test_choosing_the_parts_takes_a_removal_out_of_the_draft(parts: PartsScene) -> None:
+    project_id = parts.build()
+    change(
+        parts.session,
+        of_plate(parts, project_id, "05", "removed", is_removed=True),
+        of_plate(parts, project_id, "11", "removed", is_removed=True),
+    )
+
+    assert choose_parts(parts, project_id).count == 0

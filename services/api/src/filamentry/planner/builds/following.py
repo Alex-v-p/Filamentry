@@ -9,15 +9,21 @@ rows of projects, because the caller can hold the locks of prints and spools.
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
 from filamentry.library.in_use import RevisionInUse
-from filamentry.planner.builds.finishing import settle_all, settle_projects
+from filamentry.planner.builds import snapshots
+from filamentry.planner.builds.finishing import (
+    FinishingEdit,
+    finished_by,
+    settle_all,
+    settle_projects,
+)
 from filamentry.planner.builds.pieces import take_late_pieces
-from filamentry.planner.builds.stored import OPEN, lock_projects
+from filamentry.planner.builds.stored import FINISHED, OPEN, lock_projects
 from filamentry.planner.models import ProjectPartRow, ProjectRow
 
 
@@ -53,12 +59,31 @@ def revision_in_use(session: Session, event: RevisionInUse) -> None:
     settle_projects(session, project_ids)
 
 
-def part_edited(session: Session, model_id: UUID, part_id: UUID) -> list[UUID]:
+def part_edited(
+    session: Session,
+    model_id: UUID,
+    part_id: UUID,
+    *,
+    edit_id: UUID | None = None,
+    undoes_id: UUID | None = None,
+) -> list[UUID]:
     """The number, the purpose, or whether the part is there changed. Only this part is copied: an
-    edit that a project missed while it was closed stays away. Returns the open projects."""
+    edit that a project missed while it was closed stays away. Returns the projects it reached.
+
+    ``edit_id`` is the entry of the edit in the history. An undo is an edit too, and ``undoes_id``
+    is then the entry that it undoes: a project that was finished by that one follows as well, and
+    is open again (D10, criterion 45).
+    """
+    finished = {} if undoes_id is None else finished_by(session, model_id, undoes_id)
     project_ids = list(
         session.scalars(
-            select(ProjectRow.id).where(ProjectRow.model_id == model_id, ProjectRow.state == OPEN)
+            select(ProjectRow.id).where(
+                ProjectRow.model_id == model_id,
+                or_(
+                    ProjectRow.state == OPEN,
+                    and_(ProjectRow.state == FINISHED, ProjectRow.id.in_(finished)),
+                ),
+            )
         )
     )
 
@@ -66,6 +91,13 @@ def part_edited(session: Session, model_id: UUID, part_id: UUID) -> list[UUID]:
         return []
 
     projects = lock_projects(session, project_ids)
+
+    for project_id, project in projects.items():
+        if project.state == FINISHED:
+            # The project's own copy of a part that was removed, with its colours.
+            snapshots.put_back(session, finished[project_id].before)
+
+    before = {project_id: snapshots.take(session, [project_id]) for project_id in projects}
     part = next(
         (one for one in library.parts_of(session, model_id) if one.part_id == part_id), None
     )
@@ -74,8 +106,17 @@ def part_edited(session: Session, model_id: UUID, part_id: UUID) -> list[UUID]:
     for project_id in projects:
         _copy_part(session, project_id, rows.get(project_id), part)
 
-    session.flush()
-    settle_projects(session, project_ids)
+    edits = {}
+
+    if edit_id is not None:
+        edits = {
+            project_id: FinishingEdit(
+                edit_id, snapshots.difference(old, snapshots.take(session, [project_id]))
+            )
+            for project_id, old in before.items()
+        }
+
+    settle_projects(session, project_ids, edits=edits)
 
     return project_ids
 

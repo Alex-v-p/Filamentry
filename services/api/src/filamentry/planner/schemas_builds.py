@@ -216,12 +216,41 @@ class ProjectsView(BaseModel):
     finished: int
 
 
+class OlderPiecesQuestion(BaseModel):
+    """Good pieces that were printed before the first build of this model. Q21 asks whether they
+    count, above the parts. Nothing is chosen for you."""
+
+    model_id: UUID
+    model_name: str
+    revision_id: UUID
+    part_name: str | None
+    revision_label: str
+    is_in_use: bool
+    pieces: int  # at most what is needed, without those that count for another build
+
+
+class OlderPiecesView(BaseModel):
+    questions: list[OlderPiecesQuestion]
+
+
+class OlderPiecesAnswer(BaseModel):
+    revision_id: UUID
+    use_them: bool
+    offered: int = Field(ge=1)  # the number of pieces that the page showed
+
+
 class NewProject(BaseModel):
-    """One ticked model. A model with one part has no ``parts``."""
+    """One ticked model. A model with one part has no ``parts``.
+
+    ``printed_before`` answers the questions about older pieces. While one is open the request is
+    refused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than
+    the page showed. Both name the questions, and nothing is made.
+    """
 
     model_id: UUID
     sets: Copies = 1
     parts: list[PartChoice] = []
+    printed_before: list[OlderPiecesAnswer] = Field(default=[], max_length=200)
     # "Build another one": never more copies of the open project.
     is_another_one: bool = False
 

@@ -18,16 +18,17 @@ from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
 from filamentry.planner import add_models
 from filamentry.planner import service as planner
-from filamentry.planner.builds import listing
+from filamentry.planner.builds import listing, pieces
 from filamentry.planner.builds.adding import add_projects
 from filamentry.planner.builds.links import Links
 from filamentry.planner.contracts import ModelNeeds
 from filamentry.planner.models import ProjectRow
-from filamentry.planner.plan_contracts import Forecast, ForecastRun
+from filamentry.planner.plan_contracts import Forecast, ForecastRun, PlanRefusal
 from filamentry.planner.schemas_builds import (
     AddModelsFilter,
     ModelToAdd,
     NewProject,
+    OlderPiecesAnswer,
     ProjectFilter,
     ProjectSort,
     ProjectStatus,
@@ -126,6 +127,60 @@ def test_the_tenth_open_build_is_refused(scene: PartsScene) -> None:
         scene.build(another=True)
 
     assert refused.value.code == "too_many_builds"
+
+
+# --- Pieces printed before the first build --------------------------------------------------------
+
+
+def answer(scene: PartsScene, *, use_them: bool, offered: int = 1) -> OlderPiecesAnswer:
+    return OlderPiecesAnswer(
+        revision_id=scene.revisions["Frame"], use_them=use_them, offered=offered
+    )
+
+
+def test_nothing_is_made_until_the_question_is_answered(
+    scene: PartsScene, client: TestClient
+) -> None:
+    """D10, criterion 54."""
+    scene.print_plate("04")
+    scene.session.commit()
+    before = count_projects(scene.session)
+
+    asked = client.get(f"/api/v1/planner/models/{scene.model_id}/printed-before")
+    refused = client.post(PROJECTS, json=body(scene), headers={"Idempotency-Key": str(uuid4())})
+
+    assert asked.status_code == 200
+    [question] = asked.json()["questions"]
+    assert (question["part_name"], question["pieces"], question["is_in_use"]) == ("Frame", 1, True)
+    assert (refused.status_code, refused.json()["code"]) == (409, "pieces_not_answered")
+    assert refused.json()["context"]["questions"] == [question]
+    scene.session.expire_all()
+    assert count_projects(scene.session) == before
+
+
+@pytest.mark.parametrize(("use_them", "ready"), [(True, 1), (False, 0)])
+def test_the_answer_is_stored_with_the_new_project(
+    scene: PartsScene, use_them: bool, ready: int
+) -> None:
+    """D10, criterion 54."""
+    scene.print_plate("04")
+    project_id = scene.build(answers=[answer(scene, use_them=use_them)])
+
+    assert scene.progress(project_id).pieces_ready == ready
+    assert pieces.printed_before(scene.session, [project_id]) == []
+
+
+def test_fewer_pieces_than_the_owner_saw_make_nothing(scene: PartsScene) -> None:
+    scene.print_plate("04")
+    scene.build(answers=[answer(scene, use_them=True)])
+    before = count_projects(scene.session)
+
+    with pytest.raises(ConflictError) as refused, scene.session.begin_nested():
+        scene.build(another=True, answers=[answer(scene, use_them=True)])
+
+    assert refused.value.code == PlanRefusal.PIECES_TAKEN
+    assert refused.value.context["questions"] == []
+    assert count_projects(scene.session) == before
 
 
 # --- The list to choose from ----------------------------------------------------------------------
@@ -267,6 +322,7 @@ def test_every_page_answers_over_http(scene: PartsScene, client: TestClient) -> 
         "/projects?show=needs_you&sort=deadline",
         f"/projects/{project_id}/progress",
         "/fit",
+        f"/models/{scene.model_id}/printed-before?sets=2&part={scene.parts['Frame']}",
         f"/fit?plate={scene.plates['04']}",
         "/add/models?q=enclosure&filter=fits_filament",
     ]

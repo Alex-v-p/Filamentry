@@ -164,3 +164,24 @@ class CountedPieces:
             counts[key.revision_id] += 1
 
         return dict(counts)
+
+
+def good_piece_rows(session: Session) -> list[PieceRow]:
+    """The rows of pieces that are still good. For the calculation, instead of all rows.
+
+    A piece that failed later keeps its row, so that it counts where it did when it is called good
+    again. Until then it is no piece at all.
+    """
+    rows = session.scalars(
+        select(PieceRow).order_by(PieceRow.id).execution_options(populate_existing=True)
+    ).all()
+    model_ids = session.scalars(
+        select(ProjectRow.model_id)
+        .where(ProjectRow.id.in_({row.project_id for row in rows}))
+        .distinct()
+    )
+    good = {key for model_id in model_ids for key in CountedPieces.read(session, model_id).pieces()}
+
+    return [
+        row for row in rows if PieceKey(row.attempt_id, row.revision_id, row.piece_number) in good
+    ]
