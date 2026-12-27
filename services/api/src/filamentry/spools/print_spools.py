@@ -9,7 +9,7 @@ The owner names the spool of a print that is logged by hand, so that has a rule 
 """
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -26,11 +26,14 @@ class PrintStretch:
 
     ``looked_from`` is where to start looking in the slots: the start, or else the first moment it
     was certainly there. ``began_at`` None: the start is unknown. ``ended_by`` None: it runs.
+    ``not_before``: with an unknown start, the print can have begun at any time after this. None:
+    don't look at what was in the slots before ``looked_from``.
     """
 
     looked_from: datetime | None
     began_at: datetime | None
     ended_by: datetime | None
+    not_before: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -158,7 +161,7 @@ def _in_slot(
     if known_until is not None and (stretch.ended_by is None or known_until < stretch.ended_by):
         gaps.append(known_until)
 
-    spools = tuple(found.values())
+    spools = (*_there_before(use, stretch, looked_from, slots, stock, found), *found.values())
 
     # An estimate is for the whole print, so it says nothing once the spool was changed.
     if len(spools) == 1 and not (gaps or was_emptied) and _is_of(stock[spools[0].spool_id], use):
@@ -184,6 +187,62 @@ def _in_slot(
         gap_began_at=stretch.began_at if is_from_the_start else gaps[0],
         has_gap_since=any(began > looked_from for began in gaps),
     )
+
+
+def _there_before(
+    use: PrintUse,
+    stretch: PrintStretch,
+    looked_from: datetime,
+    slots: Sequence[SlotInterval],
+    stock: dict[UUID, Spool],
+    found: dict[UUID, SpoolInPrint],
+) -> list[SpoolInPrint]:
+    """The spools that left the slot before the print was first seen. Its start is unknown, so the
+    swap may lie inside it (D4, "it may lie on both sides"). ``found``: those in the slot since; one
+    that took the place of an earlier one joined at that moment.
+
+    ASSUMPTION(unknown-before-first-seen): only named spools join this way. A time in which the slot
+    was empty or unknown, before the print was first seen, adds no "Unknown spool".
+    """
+    if stretch.began_at is not None or stretch.not_before is None:
+        return []
+
+    earlier = [
+        row
+        for row in slots
+        if _is_slot(row, use)
+        and row.spool_id in stock
+        and row.loaded_until is not None
+        and stretch.not_before < row.loaded_until <= looked_from
+    ]
+    left_at = {row.loaded_until for row in earlier if row.spool_id not in found}
+
+    for row in slots:
+        if (
+            _is_slot(row, use)
+            and row.spool_id in found
+            and row.loaded_from <= looked_from
+            and row.loaded_from in left_at
+            and not found[row.spool_id].joined_during
+        ):
+            found[row.spool_id] = replace(
+                found[row.spool_id],
+                began_at=row.loaded_from,
+                joined_during=True,
+                in_slot_from=row.loaded_from,
+            )
+
+    return [
+        SpoolInPrint(
+            row.spool_id,
+            use,
+            is_certain=True,
+            began_at=None,
+            in_slot_until=row.loaded_until,
+        )
+        for row in {row.spool_id: row for row in earlier}.values()
+        if row.spool_id is not None and row.spool_id not in found
+    ]
 
 
 def possible_spools(

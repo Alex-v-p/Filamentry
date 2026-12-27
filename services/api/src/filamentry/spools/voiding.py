@@ -17,7 +17,6 @@ from filamentry.spools.contracts import (
     AttemptTimes,
     Settlement,
     SettlementResult,
-    SpoolToSpool,
     UsageLine,
 )
 from filamentry.spools.free_filament_order import Order
@@ -151,6 +150,7 @@ def move_usage(
                         move.settlement_number,
                         str(move.from_spool_id),
                         str(move.to_spool_id),
+                        move.channel,
                     ]
                     for move in in_order
                 ]
@@ -185,7 +185,7 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 request_key="",
                 corrects=move.settlement_number,
                 simulated=attempt.simulated,
-                moved=SpoolToSpool(move.from_spool_id, move.to_spool_id),
+                moved=move.between,
             ),
         )
 
@@ -194,8 +194,8 @@ def _moved_lines(
     session: Session, attempt: AttemptUsage, move: UsageMove, placement: Placement
 ) -> tuple[UsageLine, ...]:
     lines = [as_usage(line) for line in active_lines(session, attempt.attempt_id)]
-    staying = [line for line in lines if line.spool_id != move.from_spool_id]
-    moving = [line for line in lines if line.spool_id == move.from_spool_id]
+    moving = [line for line in lines if move.between.takes(line.spool_id, line.channel)]
+    staying = [line for line in lines if line not in moving]
 
     if not moving:
         raise ConflictError(

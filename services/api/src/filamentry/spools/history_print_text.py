@@ -54,8 +54,9 @@ class SettledPrint:
     released: Sequence[HeldFilament]
     # Reservations that stay, because it is unknown what the print used.
     kept: Sequence[HeldFilament]
-    # The owner moved everything of the first spool to the second.
+    # The owner moved these lines, all of the first spool, to the second.
     moved: tuple[Spool, Spool] | None = None
+    moved_lines: Sequence[UsedFilament] = ()
 
     @property
     def called(self) -> Wording | LinkedItem:
@@ -118,9 +119,9 @@ def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
     if settled.also.result is not None or settled.also.changes:
         return None
 
-    if settled.moved is not None and settled.used_before:
+    if settled.moved is not None and settled.moved_lines:
         source, target = settled.moved
-        how_much = _amount_on(settled.used_before, source.id, unknown="the filament")
+        how_much = _amount_on(settled.moved_lines, source.id, unknown="the filament")
 
         return MovedFilament(how_much, source, target)
 

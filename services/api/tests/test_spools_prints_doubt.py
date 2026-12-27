@@ -109,6 +109,69 @@ def test_a_swap_entered_after_confirming_opens_a_line_also_with_an_unknown_start
     assert _for_new_plates(session, black_a, black_c) == [186, 0]
 
 
+@pytest.mark.parametrize("swapped_at", ["18:04", "17:00"])
+def test_a_swap_shortly_before_an_unknown_start_was_seen_holds_both_spools(
+    session: Session, black_a: UUID, black_c: UUID, swapped_at: str
+) -> None:
+    """D4, "Start not known and it may lie on both sides". It was first seen at 18:05."""
+    load(session, black_c, 1, at(swapped_at))
+    label = _joined_late(at("18:05"))
+    print_id = tell(session, label)
+    assert _for_new_plates(session, black_a, black_c) == [0, 0]
+
+    done = replace(over(label), running_seen_at=at("18:39"))
+    tell(session, done)
+
+    assert _for_new_plates(session, black_a, black_c) == [0, 0]
+    [first, second] = spools.spools_of_print(session, print_id)
+    assert (first.spool_id, first.in_slot_until) == (black_a, at(swapped_at))
+    assert (second.spool_id, second.in_slot_from) == (black_c, at(swapped_at))
+
+
+def test_a_print_with_an_unknown_start_began_after_the_one_before_it(
+    session: Session, black_a: UUID, black_c: UUID
+) -> None:
+    """A print until 17:30 from slot 2, and Black A left slot 1 at 17:00."""
+    earlier = replace(
+        running(from_slot(2), started_at=at("16:00")),
+        times=AttemptTimes(at("16:00"), at("17:30"), at("17:30")),
+        has_ended=True,
+    )
+    tell(session, earlier)
+    confirm(session, earlier, used(None, 0, 2))
+    load(session, black_c, 1, at("17:00"))
+
+    print_id = tell(session, _joined_late(at("18:05")))
+
+    assert [one.spool_id for one in spools.spools_of_print(session, print_id)] == [black_c]
+    assert _for_new_plates(session, black_a, black_c) == [192, 0]
+
+
+@pytest.mark.parametrize("is_confirmed", [False, True])
+def test_the_print_before_can_have_ended_at_any_time_since_contact_was_lost(
+    session: Session, black_a: UUID, black_c: UUID, is_confirmed: bool
+) -> None:
+    """The earlier print was last seen at 12:00, and this one at 18:05. In between, at 15:00, Black
+    C took the place of Black A."""
+    earlier = replace(
+        running(from_slot(2), started_at=at("11:00")),
+        times=AttemptTimes(at("11:00"), at("12:00"), at("18:05")),
+        running_seen_at=at("12:00"),
+        has_ended=True,
+    )
+    tell(session, earlier)
+
+    if is_confirmed:
+        confirm(session, earlier, used(None, 0, 2))
+
+    print_id = tell(session, _joined_late(at("18:05")))
+    load(session, black_c, 1, at("15:00"))
+
+    both = [one.spool_id for one in spools.spools_of_print(session, print_id)]
+    assert both == [black_a, black_c]
+    assert _for_new_plates(session, black_a, black_c) == [0, 0]
+
+
 # --- Confirmed without the spool ------------------------------------------------------------------
 
 

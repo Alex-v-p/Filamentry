@@ -214,7 +214,7 @@ def test_a_weighing_can_be_undone_until_the_amount_is_set_again(
     corrected = _again(session, weighed)
 
     assert corrected.result is ActivityResult.CORRECTED
-    assert corrected.undo.reason == "corrected"
+    assert corrected.undo.reason == "newer_weighing"
 
 
 def test_the_empty_weight_names_the_weighing_it_corrects(session: Session, white: UUID) -> None:

@@ -144,9 +144,17 @@ def undo(session: Session, actor: Actor, event_ids: Sequence[UUID]) -> UndoResul
     is given.
     """
     entries = [activity.get_event(session, event_id) for event_id in dict.fromkeys(event_ids)]
-    # Prints before slots and spools. Of the entries here only moved grams are about a print.
-    about_prints = [one.target_id for one in entries if one.target_type == "attempt"]
-    printer.hold_prints(session, [print_id for print_id in about_prints if print_id is not None])
+    # Prints before slots and spools: those of moved grams, and those that a slot change opens or
+    # closes. Whoever corrects such a print holds it too, before its spools.
+    about_prints = {
+        one.target_id
+        for one in entries
+        if one.target_type == "attempt" and one.target_id is not None
+    }
+    in_slots = {
+        print_id for one in entries for print_id in spools.prints_of_slot_undo(session, one.id)
+    }
+    printer.hold_prints(session, about_prints | in_slots)
     named = {item.id for one in entries for item in one.items if item.kind == "spool"}
     places_before = _Places(session, named)
     demo_now = printer.demo_moment(session)

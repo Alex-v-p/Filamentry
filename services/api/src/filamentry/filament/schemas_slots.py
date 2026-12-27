@@ -109,13 +109,18 @@ class SpoolAfter(BaseModel):
 
 
 class ConfirmedPrint(BaseModel):
-    """A confirmed print whose grams came off a spool that wasn't in the slot after all."""
+    """A confirmed print whose grams came off a spool that wasn't in the slot after all.
+
+    ``channel``: the slot of the line with these grams, to give back with the move. Null: the line
+    has none.
+    """
 
     attempt_id: UUID
     name: str | None
     started_at: UtcInstant | None
     settlement_number: int
     from_spool: SpoolRefOut
+    channel: int | None
     grams: Grams | None
 
 
@@ -151,9 +156,12 @@ class SlotChanged(BaseModel):
 
 
 class LateSwapMove(BaseModel):
+    """``channel``: that of the ``ConfirmedPrint``. Null: everything on that spool."""
+
     attempt_id: UUID
     settlement_number: int
     from_spool_id: UUID
+    channel: Annotated[int, Field(ge=1, le=64)] | None = None
 
 
 class LateSwapRequest(BaseModel):
@@ -166,8 +174,8 @@ class LateSwapRequest(BaseModel):
 class LateSwapResult(BaseModel):
     """``event_ids``: one entry per print, to undo together; empty when that isn't possible.
 
-    ``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to
-    them.
+    ``left_out``: prints to which this no longer applies, because they were corrected or moved in
+    the meantime, the slot change was undone or corrected, or the spool is used up by now.
     """
 
     event_ids: list[UUID]

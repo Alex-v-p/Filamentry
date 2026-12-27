@@ -140,15 +140,7 @@ class _Named:
         ]
 
         if not own:
-            had_a_slot = any(
-                one.spool_id == use.chosen_spool_id
-                and one.slot_kind is not SlotKind.UNKNOWN
-                and (stretch.ended_by is None or one.since < stretch.ended_by)
-                and (one.until is None or one.until > stretch.looked_from)
-                for one in use.known_when_named or ()
-            )
-
-            return cls(use, frozenset(), None, has_no_slot=not had_a_slot)
+            return cls(use, frozenset(), None, has_no_slot=not known_places(use, stretch))
 
         began_at, first = stretch.began_at, own[0]
         places = frozenset(_place(row) for row in own)
@@ -182,6 +174,21 @@ class _Named:
     def may_use(self, place: _Place, moment: datetime) -> bool:
         """Whether it may use this slot at this moment or later."""
         return self.only_from is None or place in self.places or moment < self.only_from
+
+
+def known_places(use: PrintUse, stretch: PrintStretch) -> frozenset[_Place]:
+    """The slots that its spool was in during the print, by what was known when it was named."""
+    if use.chosen_spool_id is None or stretch.looked_from is None:
+        return frozenset()
+
+    return frozenset(
+        (one.slot_kind, one.channel)
+        for one in use.known_when_named or ()
+        if one.spool_id == use.chosen_spool_id
+        and one.slot_kind is not SlotKind.UNKNOWN
+        and (stretch.ended_by is None or one.since < stretch.ended_by)
+        and (one.until is None or one.until > stretch.looked_from)
+    )
 
 
 # --- 2 and 3. What is news about them -------------------------------------------------------------
