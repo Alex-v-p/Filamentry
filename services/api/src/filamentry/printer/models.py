@@ -288,6 +288,9 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     settlement_complete: Mapped[bool] = mapped_column(default=False)
     settlement_number: Mapped[int | None]
     usage_lines: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    # Only a print logged by hand: what the owner had said about the slots when naming its spools
+    # (``spools.KnownContent``). Those spools are the answer for all of it.
+    known_when_named: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     # Grams of imported history only: they never touch a spool.
     history_grams: Mapped[Decimal | None]
 

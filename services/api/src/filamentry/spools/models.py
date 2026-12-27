@@ -188,7 +188,8 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     ``spool_id`` null: the slot was empty. No row at all: nobody has said, so it is unknown.
     ``voided_at`` marks a row that a later statement about an earlier time replaced.
     ``start_given`` is how the owner gave ``loaded_from`` (``SlotStart``). Null: not recorded, which
-    counts as no time given.
+    counts as no time given. ``came_back_from``: from then on the undo of a change gave this content
+    back (D4, "a change of its slot is undone afterwards"). It always lies before ``loaded_until``.
     """
 
     __tablename__ = "spools_slot_intervals"
@@ -228,6 +229,33 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
     loaded_until: Mapped[datetime | None]
     voided_at: Mapped[datetime | None]
     start_given: Mapped[str | None]
+    came_back_from: Mapped[datetime | None]
+
+    def end_at(self, until: datetime | None) -> None:
+        """Another end, and not because of an undo. What came back stays marked as long as the
+        content lasts beyond that moment."""
+        self.loaded_until = until
+
+        if until is not None and self.came_back_from is not None and until <= self.came_back_from:
+            self.came_back_from = None
+
+    def give_back(self, until: datetime | None) -> None:
+        """The end that an undo gives. When it is later, the content is back from the old end on."""
+        old_end = self.loaded_until
+        is_later = old_end is not None and (until is None or until > old_end)
+        self.end_at(until)
+
+        if is_later:
+            self._mark_from(old_end)
+
+    def give_back_whole(self) -> None:
+        """An undo lets this row count again."""
+        self.voided_at = None
+        self._mark_from(self.loaded_from)
+
+    def _mark_from(self, moment: datetime | None) -> None:
+        known = [one for one in (moment, self.came_back_from) if one is not None]
+        self.came_back_from = min(known, default=None)
 
     @property
     def since_unknown(self) -> bool:
@@ -346,6 +374,9 @@ class SettlementRow(IdMixin, CreatedMixin, Base):
     number: Mapped[int]
     # Set when it took the usage back (``VoidReason``); it has no lines then.
     void_reason: Mapped[str | None]
+    # The times of the print that its lines were booked with. A later booking can have others.
+    started_at: Mapped[datetime | None]
+    effective_at: Mapped[datetime | None]
     # The spools of every form that the owner saved with it (``forms_shown``). Empty: the app booked
     # it, for a slot change or an undo.
     forms_shown: Mapped[list[list[dict[str, Any]]]] = mapped_column(JSONB, default=list)

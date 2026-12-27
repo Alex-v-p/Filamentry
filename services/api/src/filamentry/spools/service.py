@@ -33,13 +33,19 @@ from filamentry.spools.print_answers import (
     spools_of_print,
     used_before_weighing,
 )
-from filamentry.spools.reports import report_print
+from filamentry.spools.reports import report_print, was_said_to_be_over
 from filamentry.spools.reservations import replace_reservations, reservations_for_runs
 from filamentry.spools.run_links import link_run, lock_for_settlements, unlink_run
 from filamentry.spools.run_outcomes import await_settlement
+from filamentry.spools.settlement_result import prints_with_open_lines
 from filamentry.spools.settlements import settle_attempt
 from filamentry.spools.slot_answers import end_slots, keep_slot_spool, slot_colour_answers
-from filamentry.spools.slot_reading import slot_states, slots_at, slots_during
+from filamentry.spools.slot_reading import (
+    contents_so_far,
+    slot_states,
+    slots_at,
+    slots_during,
+)
 from filamentry.spools.slots import assign_slot, charged_to_slot, clear_slot
 from filamentry.spools.spool_history import spool_history
 from filamentry.spools.tares import correct_tare, preview_tare_correction
@@ -74,6 +80,7 @@ __all__ = [
     "can_be_deleted",
     "charged_to_slot",
     "clear_slot",
+    "contents_so_far",
     "correct_tare",
     "delete_spool",
     "end_slots",
@@ -95,6 +102,7 @@ __all__ = [
     "move_usage",
     "preview_tare_correction",
     "preview_undo",
+    "prints_with_open_lines",
     "record_reading",
     "replace_reservations",
     "report_print",
@@ -119,5 +127,6 @@ __all__ = [
     "used_before_weighing",
     "used_up_obstacles",
     "void_usage",
+    "was_said_to_be_over",
     "what_is_free",
 ]

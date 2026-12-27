@@ -15,6 +15,23 @@ from filamentry.spools.contracts import AttemptTimes, SlotKind
 # --- What a print is -----------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, order=True)
+class KnownContent:
+    """One change of a slot that the owner had entered: from ``since`` on, this spool was in it.
+    ``spool_id`` None: from then on nobody knows what was in it.
+
+    The same spool that is put in again later is another change. ``until`` is when it had left
+    again, as far as was said then; None: not yet. When the slot turns out to have had it longer,
+    that is news too.
+    """
+
+    slot_kind: SlotKind
+    channel: int | None
+    spool_id: UUID | None
+    since: datetime
+    until: datetime | None = None
+
+
 @dataclass(frozen=True)
 class PrintUse:
     """One filament that a print uses, and where it comes from.
@@ -22,6 +39,13 @@ class PrintUse:
     ``slot_kind`` None: nobody knows which slot. The material and colour are those of the linked
     model or plate, never what the printer reported; None fits every spool. ``estimate_g`` is only
     given when the estimate is current, confirmed, and of this filament.
+
+    ``known_when_named`` is for a print logged by hand, about which no printer said anything. The
+    owner then answers for every change of a slot that was entered when it was logged, listed here,
+    and for a slot that was unknown at the start. Only a change that is entered afterwards brings
+    another spool. The spool that the owner named is always told as ``chosen_spool_id``, also when
+    it was in a slot: slots change, and which one it was in is looked up at every read. None: the
+    slots say which spools it used, or ``chosen_spool_id`` alone does.
     """
 
     material: str | None = None
@@ -32,6 +56,7 @@ class PrintUse:
     estimate_g: Decimal | None = None
     waste_missing: bool = False  # the estimate probably leaves out colour-change waste
     chosen_spool_id: UUID | None = None  # the owner said which spool it was
+    known_when_named: tuple[KnownContent, ...] | None = None
 
 
 @dataclass(frozen=True)

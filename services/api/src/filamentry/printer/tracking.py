@@ -307,8 +307,10 @@ def _follow(
             if is_same_print(job, seen, observation, after_gap=after_gap):
                 slots_before = job.channels
                 _update_job(session, job, seen, observation)
-                has_news = job.channels != slots_before or _was_lost(
-                    observation, had_contact, last_look_at
+                has_news = (
+                    job.channels != slots_before
+                    or _was_lost(observation, had_contact, last_look_at)
+                    or spools.was_said_to_be_over(session, attempt.id, job.last_seen_at)
                 )
 
                 if has_news:

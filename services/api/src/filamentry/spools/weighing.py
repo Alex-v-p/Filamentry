@@ -24,6 +24,7 @@ from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.inputs import grams_change, grams_text, not_negative_grams, past_instant
 from filamentry.spools.measuring import suggest_usage
 from filamentry.spools.models import AttemptUsage, SettlementLine, Spool, Tare, WeighIn
+from filamentry.spools.print_rows import stretch_of
 from filamentry.spools.stock import (
     current_tares,
     lock_spool,
@@ -188,7 +189,7 @@ def save_reading(
     )
 
     if reading.not_counted is None:
-        _refuse_reading_during_settled_print(session, spool, reading.place_at)
+        _refuse_reading_during_settled_print(session, spool, reading)
 
     if new.rough_net_g is not None:
         if new.tare_g is not None:
@@ -255,25 +256,34 @@ def _place_in_history(
     if attempt is None:
         raise ConflictError("Nothing is known about this print.", code="print_unknown")
 
-    if new.when is WeighedWhen.BEFORE and attempt.reported_started_at is not None:
-        # The smallest step the database keeps: nothing else can stand in between.
-        return min(place_at, attempt.reported_started_at - timedelta(microseconds=1))
+    stretch = stretch_of(attempt)
+    # The print can have ended, or have been confirmed, before this was saved. The scale was read
+    # before that, so the reading never stands after the end.
+    comes_before = {
+        WeighedWhen.BEFORE: stretch.began_at or stretch.ended_by,
+        WeighedWhen.AFTER_START: stretch.ended_by,
+    }.get(new.when)
 
-    return place_at
+    if comes_before is None:
+        return place_at
+
+    # The smallest step the database keeps: nothing else can stand in between.
+    return min(place_at, comes_before - timedelta(microseconds=1))
 
 
-def _refuse_reading_during_settled_print(
-    session: Session, spool: Spool, measured_at: datetime
-) -> None:
+def _refuse_reading_during_settled_print(session: Session, spool: Spool, reading: WeighIn) -> None:
     """A late entry of a reading taken during a print that is already settled.
 
-    Nobody can tell which part of the confirmed usage the scale had already seen.
+    Nobody can tell which part of the confirmed usage the scale had already seen. Not for the print
+    that the owner gave an answer about: "What confirming a print frees" then says what is left.
     """
+    measured_at = reading.place_at
     overlapping = session.scalar(
         select(SettlementLine.id)
         .join(AttemptUsage, AttemptUsage.attempt_id == SettlementLine.attempt_id)
         .where(
             SettlementLine.spool_id == spool.id,
+            SettlementLine.attempt_id.is_distinct_from(reading.during_attempt_id),
             SettlementLine.superseded_by_id.is_(None),
             SettlementLine.grams > 0,
             AttemptUsage.is_voided.is_(False),

@@ -485,7 +485,9 @@ def test_confirmed_prints_that_stay_are_told_before_saving(scene: Scene, change:
     assert [one.attempt_id for one in shown.confirmed_prints_that_stay] == [first.id, second.id]
 
     changed = filament.change_slot(scene.session, OWNER, wanted)
-    assert (changed.confirmed_prints, changed.reopened_prints) == ([], [])
+    assert changed.confirmed_prints == []
+    # Of the print that was going on at 09:30 nobody knows the second spool (D6, route 37).
+    assert changed.reopened_prints == ([during.id] if change == "unknown" else [])
     assert booked(scene, first) == {"Black A": 9}
 
 

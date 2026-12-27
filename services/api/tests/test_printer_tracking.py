@@ -1,23 +1,29 @@
 """Observed jobs and attempts: identity, gaps, outages and failures (H45, H46, H50)."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.contracts import OWNER
 from filamentry.alerts.contracts import AlertCategory
-from filamentry.printer import registry, tracking
+from filamentry.printer import filament_use, registry, tracking
 from filamentry.printer.contracts import (
     AttemptState,
     PrinterObservation,
     PrinterObserver,
     PrinterStatus,
 )
-from filamentry.printer.models import Attempt, Printer
+from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading, WeighedWhen
+from tests.filament_scene import Scene, at, enclosure_scene, follow
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -253,3 +259,65 @@ def test_a_provider_that_cannot_connect_is_reported_without_its_text(
         printer = session.scalars(select(Printer)).one()
 
     assert printer.last_error == "Observing the printer failed."
+
+
+def test_a_spool_weighed_after_it_ended_is_held_from_the_first_look_that_sees_it_print(
+    scene: Scene,
+) -> None:
+    """The watching was paused for a moment, so nobody could tell whether it still printed. The gap
+    is too short to count as lost contact, and the report of every minute is still to come."""
+    clip = scene.start_print("Clip", 1, started="18:01", seen="18:16")
+    weighed = NewReading(
+        gross_g=Decimal(388),
+        measured_at=at("18:16") + timedelta(seconds=5),
+        when=WeighedWhen.AFTER_END,
+        during_attempt_id=clip.id,
+    )
+    spools.record_reading(scene.session, OWNER, scene.spools["Black A"], weighed)
+    assert scene.free("Black A").new_plates_g == 14
+
+    _look(scene, seconds=10)
+
+    assert scene.free("Black A").new_plates_g == 0
+    assert scene.free("Black A").is_upper_bound
+
+
+def test_a_look_that_sees_nothing_new_tells_nothing(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A look comes every few seconds, and a report can lock spools."""
+    clip = scene.start_print("Clip", 1, started="18:01", seen="18:16")
+    weighed = NewReading(
+        gross_g=Decimal(388),
+        measured_at=at("18:16") + timedelta(seconds=5),
+        when=WeighedWhen.AFTER_END,
+        during_attempt_id=clip.id,
+    )
+    spools.record_reading(scene.session, OWNER, scene.spools["Black A"], weighed)
+    _look(scene, seconds=10)
+    told: list[UUID] = []
+    monkeypatch.setattr(filament_use, "report", lambda session, attempt: told.append(attempt.id))
+
+    _look(scene, seconds=12)
+
+    assert told == []
+
+
+def _look(scene: Scene, *, seconds: int) -> None:
+    """A status with the print still going on, after 18:16."""
+    [job] = scene.session.scalars(select(Job)).all()
+    seen_at = at("18:16") + timedelta(seconds=seconds)
+    observation = look(0, job=job.external_id, label=job.label).model_copy(
+        update={"observed_at": seen_at}
+    )
+    tracking.track(
+        scene.session, scene.printer, observation, had_contact=True, last_look_at=job.last_seen_at
+    )
+    scene.session.flush()
+
+
+@pytest.fixture
+def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> Scene:
+    follow(monkeypatch)
+
+    return enclosure_scene(session)

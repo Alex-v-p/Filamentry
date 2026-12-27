@@ -1,7 +1,7 @@
 """What the owner said is in the slots, now and earlier."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
@@ -16,6 +16,7 @@ from filamentry.spools.contracts import (
     SlotStates,
 )
 from filamentry.spools.models import SlotInterval
+from filamentry.spools.print_contracts import KnownContent
 
 # ASSUMPTION(holder-without-printer): the spool holder also exists without a printer (D4). What is
 # on it then stands under this ID, because every place belongs to a printer.
@@ -61,6 +62,29 @@ def slots_during(
     )
 
     return [to_assignment(row) for row in rows]
+
+
+def contents_so_far(session: Session, printer_id: UUID) -> list[KnownContent]:
+    """Everything that the owner has entered about the slots by now. Without a limit in time: what
+    is said later about when a print ran, or what was in a slot, can reach back to any of it."""
+    rows = slots_during(session, printer_id, datetime.min.replace(tzinfo=UTC), None)
+    began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
+    found = {
+        KnownContent(
+            one.slot_kind, one.channel, one.spool_id, one.loaded_from, until=one.loaded_until
+        )
+        for one in rows
+        if one.spool_id is not None
+    }
+    found |= {
+        KnownContent(one.slot_kind, one.channel, None, one.loaded_until)
+        for one in rows
+        if one.loaded_until is not None
+        and one.slot_kind is not SlotKind.UNKNOWN
+        and (one.slot_kind, one.channel, one.loaded_until) not in began
+    }
+
+    return sorted(found, key=str)
 
 
 def slot_states(

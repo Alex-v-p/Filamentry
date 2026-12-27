@@ -345,7 +345,14 @@ def test_h33_the_grams_of_confirmed_prints_move_in_one_step_with_one_undo(scene:
     assert {one.name for one in changed.confirmed_prints} == {"Test clip", "Label"}
 
     # The other one is corrected on another device while the question stands there.
+    # Its form has Black C by now, and leaving that out is no answer about it (D6, "Spool changed
+    # during the print": "Empty isn't allowed: grams, or "Don't know yet"").
     scene.confirm(label, {"Black A": "5"}, corrects=label.settlement_number)
+    assert scene.amounts("Black C") == [(176, 0)]
+
+    scene.confirm(label, {"Black A": "5", "Black C": "0"}, corrects=label.settlement_number)
+    assert scene.amounts("Black C") == [(176, 14)]
+
     late = _late(scene, changed, "Black C")
     result = filament.move_late_swap(scene.session, OWNER, late, "move")
 
