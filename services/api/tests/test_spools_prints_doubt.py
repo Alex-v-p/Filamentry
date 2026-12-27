@@ -147,6 +147,31 @@ def test_a_print_with_an_unknown_start_began_after_the_one_before_it(
     assert _for_new_plates(session, black_a, black_c) == [192, 0]
 
 
+@pytest.mark.parametrize("is_confirmed", [False, True])
+def test_the_print_before_can_have_ended_at_any_time_since_contact_was_lost(
+    session: Session, black_a: UUID, black_c: UUID, is_confirmed: bool
+) -> None:
+    """The earlier print was last seen at 12:00, and this one at 18:05. In between, at 15:00, Black
+    C took the place of Black A."""
+    earlier = replace(
+        running(from_slot(2), started_at=at("11:00")),
+        times=AttemptTimes(at("11:00"), at("12:00"), at("18:05")),
+        running_seen_at=at("12:00"),
+        has_ended=True,
+    )
+    tell(session, earlier)
+
+    if is_confirmed:
+        confirm(session, earlier, used(None, 0, 2))
+
+    print_id = tell(session, _joined_late(at("18:05")))
+    load(session, black_c, 1, at("15:00"))
+
+    both = [one.spool_id for one in spools.spools_of_print(session, print_id)]
+    assert both == [black_a, black_c]
+    assert _for_new_plates(session, black_a, black_c) == [0, 0]
+
+
 # --- Confirmed without the spool ------------------------------------------------------------------
 
 

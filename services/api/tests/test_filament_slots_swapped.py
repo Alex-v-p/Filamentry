@@ -11,7 +11,8 @@ from uuid import UUID
 import pytest
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
 from filamentry.filament.schemas_slots import (
@@ -133,6 +134,87 @@ def test_an_earlier_start_after_an_empty_slot_asks_too(scene: Scene) -> None:
     assert asked(put(scene, 1, "Black C")) == [print_.id]
 
 
+@pytest.mark.parametrize("before", ["empty", "unknown"])
+def test_an_earlier_start_than_one_during_the_print_asks_too(scene: Scene, before: str) -> None:
+    """Black C is entered with 10:30 by mistake, so it joined the print until this correction."""
+    if before == "unknown":
+        put(scene, 1, "unknown")
+
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    put(scene, 2, "Black A")
+    put(scene, 1, "Black C", "10:30")
+    assert scene.free("Black C").new_plates_g == 0
+
+    changed = put(scene, 1, "Black C")
+
+    assert asked(changed) == [print_.id]
+    move_grams(scene, changed)
+    assert booked(scene, print_) == {"Black C": 9}
+    assert on_spools(scene) == [192, 167]
+
+
+def test_an_earlier_start_of_a_spool_that_was_there_all_along_asks_nothing(scene: Scene) -> None:
+    put(scene, 1, "Black C", "09:30")
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+
+    assert asked(put(scene, 1, "Black C")) == []
+
+
+def two_colours(scene: Scene) -> Attempt:
+    """5 g of Black A from slot 1, and 3 g of Black C from slot 2."""
+    running = scene.start_print("Two-tone clip", 1, 2, started="10:00", seen="11:00")
+    print_ = scene.end(running, "11:00")
+    lines = tuple(
+        UsageLine(scene.spools[name], slot, Decimal(grams), Provenance.MANUAL)
+        for name, slot, grams in (("Black A", 1, 5), ("Black C", 2, 3))
+    )
+    completion.confirm(scene.session, OWNER, print_, completion.Confirmation(lines=lines), "form")
+
+    return print_
+
+
+@pytest.mark.parametrize("order", [("Black A", "Black C"), ("Black C", "Black A")])
+def test_two_spools_of_one_print_swap_each_with_their_own_grams(
+    scene: Scene, order: tuple[str, str]
+) -> None:
+    print_ = two_colours(scene)
+    new_slot = {"Black A": 2, "Black C": 1}
+    grams = {"Black A": Decimal(3), "Black C": Decimal(5)}
+    moves = []
+
+    for name in order:
+        changed = put(scene, new_slot[name], name)
+        [question] = changed.confirmed_prints
+        assert question.channel == new_slot[name]
+        assert question.grams == grams[name]
+        moves.append(move_grams(scene, changed))
+        [entry], _ = activity.list_events(
+            scene.session, ActivityFilter(actions=("ledger.corrected",)), limit=1
+        )
+        assert f"Moved {grams[name]} g" in str(entry.sentence[0])
+
+    assert booked(scene, print_) == {"Black A": 3, "Black C": 5}
+    assert on_spools(scene) == [189, 171]
+
+    for event_ids in reversed(moves):
+        undo(scene, *event_ids)
+
+    assert booked(scene, print_) == {"Black A": 5, "Black C": 3}
+    assert on_spools(scene) == [187, 173]
+
+
+def test_the_grams_of_one_slot_stay_when_its_change_is_undone_meanwhile(scene: Scene) -> None:
+    """Black C was in slot 2 during the print, which says nothing about the 5 g from slot 1."""
+    print_ = two_colours(scene)
+    changed = put(scene, 1, "Black C")
+    undo(scene, changed.event_id)
+
+    assert answer(scene, changed).left_out == [print_.id]
+    assert on_spools(scene) == [187, 173]
+
+
 def test_only_prints_that_used_the_slot_since_then_are_asked_about(scene: Scene) -> None:
     earlier = clip(scene, started="08:10", ended="08:50")
     confirm(scene, earlier, ("Black A", "1"))
@@ -176,6 +258,7 @@ def answer(scene: Scene, changed: SlotChanged) -> LateSwapResult:
             attempt_id=one.attempt_id,
             settlement_number=one.settlement_number,
             from_spool_id=one.from_spool.id,
+            channel=one.channel,
         )
         for one in changed.confirmed_prints
     ]

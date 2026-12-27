@@ -35,6 +35,7 @@ from filamentry.spools.reopened_prints import (
     open_after_undo,
     prints_reopened,
     slots_before,
+    spools_since_unknown,
     starts_that_count,
 )
 from filamentry.spools.reservation_rows import lock_runs
@@ -136,7 +137,7 @@ def _take_back(
             session.flush()
 
             if changes_slots:
-                left.close_lines()
+                left.close_lines(staying=spools_since_unknown(session, step.facts))
                 reopened = open_after_undo(session, step.facts, said_before)
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.

@@ -327,6 +327,7 @@ def _confirmed(session: Session, found: Collection[AttemptToReview]) -> list[Con
             started_at=names[one.attempt_id].started_at,
             settlement_number=one.settlement_number,
             from_spool=charged[one.charged_spool_id],
+            channel=one.channel,
             grams=one.grams,
         )
         for one in found
@@ -345,9 +346,18 @@ def move_late_swap(
     # Prints before spools: this changes the usage of prints without ``printer`` doing it.
     printer.hold_prints(session, asked)
     unchanged = [
-        UsageMove(one.attempt_id, one.settlement_number, one.from_spool_id, request.to_spool_id)
-        for one in request.moves
-        if _is_unchanged(session, one.attempt_id, one.settlement_number, one.from_spool_id)
+        move
+        for move in (
+            UsageMove(
+                one.attempt_id,
+                one.settlement_number,
+                one.from_spool_id,
+                request.to_spool_id,
+                one.channel,
+            )
+            for one in request.moves
+        )
+        if _is_unchanged(session, move)
     ]
     moves = spools.moves_that_apply(session, unchanged)
     moved = [one.attempt_id for one in moves]
@@ -380,15 +390,15 @@ def preview_late_swap(session: Session, request: LateSwapRequest) -> LateSwapRes
     return result.model_copy(update={"event_ids": []})
 
 
-def _is_unchanged(session: Session, attempt_id: UUID, number: int, from_spool_id: UUID) -> bool:
+def _is_unchanged(session: Session, move: UsageMove) -> bool:
     """Not once the print was corrected, moved or taken back on another device."""
     try:
-        usage = spools.attempt_usage(session, attempt_id)
+        usage = spools.attempt_usage(session, move.attempt_id)
     except NotFoundError:
         return False
 
-    return usage.settlement_number == number and any(
-        line.spool_id == from_spool_id for line in usage.lines
+    return usage.settlement_number == move.settlement_number and any(
+        move.between.takes(line.spool_id, line.channel) for line in usage.lines
     )
 
 

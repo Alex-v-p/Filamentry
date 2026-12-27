@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from filamentry.spools.contracts import AttemptTimes, SlotKind
+from filamentry.spools.contracts import AttemptTimes, SlotKind, SpoolToSpool
 
 # --- What a print is -----------------------------------------------------------------------------
 
@@ -176,12 +176,21 @@ class VoidedUsage:
 
 @dataclass(frozen=True)
 class UsageMove:
-    """Usage that was charged to the wrong spool (H33.7). ``settlement_number`` is the one read."""
+    """Usage that was charged to the wrong spool (H33.7). ``settlement_number`` is the one read.
+
+    ``channel``: only the line of this slot, because the print can have used the spool from another
+    one too. None: every line of that spool.
+    """
 
     attempt_id: UUID
     settlement_number: int
     from_spool_id: UUID
     to_spool_id: UUID
+    channel: int | None = None
+
+    @property
+    def between(self) -> SpoolToSpool:
+        return SpoolToSpool(self.from_spool_id, self.to_spool_id, self.channel)
 
 
 class ReturnReservation(StrEnum):

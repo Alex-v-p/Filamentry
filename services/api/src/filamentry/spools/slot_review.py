@@ -168,19 +168,20 @@ def charged_beside_no_content(
         _changed_before_it_began(since),
     )
     rows = load_prints(session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})])
-    place = (change.slot_kind, change.channel)
 
     return tuple(
         one
         for one in found
-        if _used_without_content(rows, rows.attempts[one.attempt_id], one.charged_spool_id, place)
+        if _used_without_content(rows, rows.attempts[one.attempt_id], one.charged_spool_id, change)
     )
 
 
 def _used_without_content(
-    rows: PrintRows, attempt: AttemptUsage, spool_id: UUID, place: tuple[SlotKind, int | None]
+    rows: PrintRows, attempt: AttemptUsage, spool_id: UUID, change: SlotChange
 ) -> bool:
-    """``spool_id``: that of the line. ``place``: the slot."""
+    """``spool_id``: that of the line. The spool of the change itself can have been recorded in the
+    slot already, since a moment during the print: until then the slot had no spool."""
+    place = (change.slot_kind, change.channel)
     stretch = stretch_of(attempt)
     slots = rows.slots_of(attempt)
     uses = uses_of(attempt)
@@ -190,6 +191,7 @@ def _used_without_content(
         row.spool_id is not None
         and (row.slot_kind, row.channel) == place
         and overlaps(row, start, stretch.ended_by)
+        and (row.spool_id != change.spool_id or row.loaded_from <= start)
         for row in slots
     ):
         return False
@@ -248,6 +250,7 @@ def _settled(session: Session, *conditions: ColumnElement[bool]) -> tuple[Attemp
             charged_spool_id=line.spool_id,
             grams=line.grams,
             ended_by=attempt.effective_at,
+            channel=line.channel,
         )
         for line, attempt in rows
         if line.spool_id is not None and attempt.effective_at is not None

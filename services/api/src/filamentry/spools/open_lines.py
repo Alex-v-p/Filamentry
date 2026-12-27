@@ -211,11 +211,18 @@ class SpoolsThatLeft:
         self._only_by_hand = only_by_hand
         self._joined_before, _ = self._in_prints()
 
-    def close_lines(self, *, besides: Collection[UUID] = ()) -> frozenset[UUID]:
-        """``besides``: prints that stay as they are. Returns those that lost a line."""
+    def close_lines(
+        self, *, besides: Collection[UUID] = (), staying: Collection[UUID] = ()
+    ) -> frozenset[UUID]:
+        """``besides``: prints that stay as they are. ``staying``: spools that keep their lines.
+        Returns the prints that lost a line."""
         self._session.flush()
         _, there_now = self._in_prints()
-        gone = [line for line in self._joined_before - there_now if line.attempt_id not in besides]
+        gone = [
+            line
+            for line in self._joined_before - there_now
+            if line.attempt_id not in besides and line.spool_id not in staying
+        ]
         booked = book_lines(self._session, None, close=gone, open_=())
 
         for line in booked.closed:

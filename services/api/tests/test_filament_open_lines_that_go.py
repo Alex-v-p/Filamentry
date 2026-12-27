@@ -12,13 +12,16 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.signals import Provenance
+from filamentry.filament import service as filament
+from filamentry.filament.schemas_slots import SlotChanged
 from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
+from filamentry.spools import slot_starts
 from filamentry.spools.contracts import UsageLine
 from tests.filament_scene import Scene, at, enclosure_scene, follow
-from tests.test_filament_slots_later import booked, clip, confirm, undo
+from tests.test_filament_slots_later import booked, clip, confirm, request, undo
 from tests.test_filament_slots_swapped import put
 
 pytestmark = pytest.mark.postgres
@@ -101,6 +104,55 @@ def test_the_undo_of_a_swap_takes_the_open_line_away(scene: Scene, kind: str) ->
     assert booked(scene, print_) == {"Black A": 9}
     assert is_free(scene, print_)
     undo(scene, *put_back)
+    assert not is_free(scene, print_)
+
+
+def in_since(scene: Scene, since: str | None) -> SlotChanged:
+    """Black C in slot 1. None: "I don't know"."""
+    return filament.change_slot(scene.session, OWNER, request(scene, since, spool="Black C"))
+
+
+@pytest.fixture
+def saved_at_seven(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ "I don't know" counts from the moment of saving, 19:00."""
+    monkeypatch.setattr(slot_starts, "utc_now", lambda: at("19:00"))
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_unknown_start_that_is_put_back_takes_no_spool_out(scene: Scene, kind: str) -> None:
+    print_ = print_of(scene, kind)
+    first = put(scene, 1, "Black C", "18:10")
+    confirm(scene, print_, ("Black A", "9"), ("Black C", None))
+    unknown = in_since(scene, None)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+    undone = undo(scene, unknown.event_id)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    put_back = undo(scene, *undone)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert not is_free(scene, print_)
+
+    # Without the spool in the slot at all it still goes.
+    undo(scene, *put_back)
+    undo(scene, first.event_id)
+    assert booked(scene, print_) == {"Black A": 9}
+    assert is_free(scene, print_)
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_start_that_is_unknown_again_takes_no_spool_out(scene: Scene, kind: str) -> None:
+    print_ = print_of(scene, kind)
+    put(scene, 1, "Black C", "18:10")
+    confirm(scene, print_, ("Black A", "9"), ("Black C", None))
+    in_since(scene, None)
+    corrected = in_since(scene, "18:20")
+
+    undo(scene, corrected.event_id)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
     assert not is_free(scene, print_)
 
 

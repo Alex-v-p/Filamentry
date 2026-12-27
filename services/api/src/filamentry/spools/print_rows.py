@@ -196,7 +196,10 @@ def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
 
 def _not_before(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID, datetime]:
     """A printer makes one print at a time, so a print whose start nobody knows began after the end
-    of the one before it. Without such a print it can have begun at any time."""
+    of the one before it. Without such a print it can have begun at any time.
+
+    Nobody saw the end of a print during which contact was lost: this one can have begun at any time
+    since the other was last seen printing."""
     found: dict[UUID, datetime] = {}
 
     for attempt in attempts:
@@ -211,8 +214,11 @@ def _not_before(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID
             continue
 
         ended_by = func.coalesce(AttemptUsage.reported_ended_by, AttemptUsage.effective_at)
+        ended_after = func.coalesce(
+            AttemptUsage.reported_ended_after, AttemptUsage.ended_after, ended_by
+        )
         last_end = session.scalar(
-            select(func.max(ended_by)).where(
+            select(func.max(ended_after)).where(
                 AttemptUsage.printer_id == attempt.printer_id,
                 AttemptUsage.attempt_id != attempt.attempt_id,
                 AttemptUsage.is_removed.is_(False),

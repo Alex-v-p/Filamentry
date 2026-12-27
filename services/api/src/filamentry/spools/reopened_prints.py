@@ -68,6 +68,7 @@ from filamentry.spools.undone_slots import (
     SlotsBefore,
     ids_of_confirmed_since,
     prints_joined_by,
+    slot_of,
 )
 
 # In the entry of an undo.
@@ -343,6 +344,23 @@ def starts_that_count(session: Session, facts: Mapping[str, Any]) -> list[dateti
         for row in _rows_of(session, facts)
         if row.id in replaced and row.voided_at is None
     ]
+
+
+def spools_since_unknown(session: Session, facts: Mapping[str, Any]) -> set[UUID]:
+    """After the undo of this change, or putting it back: the spools of which it only changed the
+    start, back to "I don't know". That takes no spool out of a print (``PrintsAtStart.follow``).
+    """
+    rows = _rows_of(session, facts)
+    other_starts = {(slot_of(row), row.spool_id) for row in rows if row.voided_at is not None}
+
+    return {
+        row.spool_id
+        for row in rows
+        if row.spool_id is not None
+        and row.voided_at is None
+        and row.since_unknown
+        and (slot_of(row), row.spool_id) in other_starts
+    }
 
 
 def prints_reopened(session: Session, facts: Mapping[str, Any]) -> list[UUID]:

@@ -48,7 +48,9 @@ def _applies(session: Session, rows: PrintRows, move: UsageMove) -> bool:
     in_print = [
         row
         for row in rows.slots_of(attempt)
-        if _may_be_used(attempt, row) and overlaps(row, start, stretch.ended_by)
+        if _may_be_used(attempt, row)
+        and move.channel in (None, row.channel)
+        and overlaps(row, start, stretch.ended_by)
     ]
     was_there_before = any(row.spool_id == move.from_spool_id for row in in_print)
 
