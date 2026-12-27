@@ -114,7 +114,7 @@ export class PartsChoice {
 
   protected readonly model = createResource<string, Loaded>({
     params: () => this.modelId(),
-    load: (id) => this.api.get('/api/v1/models/{model_id}', { path: { model_id: id } }),
+    load: (id) => this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: id } }),
   });
 
   protected readonly parts = computed(() =>
@@ -142,10 +142,10 @@ export class PartsChoice {
 
       return isReady ? { model: this.modelId(), sets, part } : undefined;
     },
-    load: ({ model, sets, part }) =>
+    load: (asked) =>
       this.api.get('/api/v1/planner/models/{model_id}/printed-before', {
-        path: { model_id: model },
-        query: { sets, part },
+        path: { model_id: asked!.model },
+        query: { sets: asked!.sets, part: asked!.part },
       }),
     keepPrevious: true,
   });

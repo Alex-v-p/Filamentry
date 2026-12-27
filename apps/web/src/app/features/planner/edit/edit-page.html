@@ -3,7 +3,7 @@
 }
 
 @if (parts(); as project) {
-  @if (partsProgress.data()) {
+  @if (partsNow.data()?.progress?.project_id === project.project_id) {
     <app-parts-choice
       [modelId]="project.model_id"
       [initial]="initialParts()"

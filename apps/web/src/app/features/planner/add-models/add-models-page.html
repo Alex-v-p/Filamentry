@@ -71,9 +71,7 @@
                     <span class="row g8 wrap">
                       <b class="wrap-anywhere">{{ model.name }}</b>
 
-                      @if (model.is_demo) {
-                        <app-demo-mark />
-                      }
+                      <app-demo-mark [demo]="model.is_demo" />
                     </span>
 
                     @if (model.can_be_added) {

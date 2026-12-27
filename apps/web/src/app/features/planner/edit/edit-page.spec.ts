@@ -81,7 +81,7 @@ describe('EditPage', () => {
   });
 
   it('stores a choice in the draft at once', async () => {
-    [...document.querySelectorAll<HTMLInputElement>('input[type=radio]')][1].click();
+    button('Optional').click();
     await settle();
 
     const change = http.expectOne(DRAFT);

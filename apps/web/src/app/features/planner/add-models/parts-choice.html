@@ -47,7 +47,7 @@
           @for (part of parts(); track part.id) {
             <app-checkbox-field
               [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
-              [text]="printedLine(part) ?? (part.kind === 'optional' ? 'Optional' : '')"
+              [hint]="printedLine(part) ?? (part.kind === 'optional' ? 'Optional' : '')"
               [checked]="included().includes(part.id)"
               (checkedChange)="tick(part.id, $event)"
             />

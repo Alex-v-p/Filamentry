@@ -2,9 +2,7 @@
   <div class="row g8 wrap">
     <h2 class="t2 wrap-anywhere" tabindex="-1">{{ name() }}</h2>
 
-    @if (project().is_demo) {
-      <app-demo-mark />
-    }
+    <app-demo-mark [demo]="project().is_demo" />
   </div>
 
   <p class="s m">{{ colours() }}</p>

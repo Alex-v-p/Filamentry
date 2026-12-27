@@ -1,5 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, press, setUpOrganise } from '../../library/select/organise-testing';
@@ -46,6 +47,7 @@ describe('AddModelsPage', () => {
   beforeEach(async () => {
     sessionStorage.clear();
     http = await setUpOrganise();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(AddModelsPage);
     document.querySelector('main')!.append(fixture.nativeElement);
     await settle();
@@ -95,7 +97,7 @@ describe('AddModelsPage', () => {
     await showList([model('nas', 'NAS enclosure', true)]);
     await tick();
     await press('Next: choose parts');
-    await answer(http, '/api/v1/models/nas', {
+    await answer(http, '/api/v1/library/models/nas', {
       name: 'NAS enclosure',
       parts: [part('frame', 'Frame'), part('rail', 'Drive rail')],
     });
