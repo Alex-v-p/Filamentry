@@ -28,6 +28,8 @@ import { plateText, platesWith } from './build-words';
       <p class="s m" role="status">Added. Nothing changes until you accept the new plan.</p>
 
       <app-calculate-run autoStart="print_again" />
+
+      <button type="button" class="btn self-start" (click)="closed.emit()">Close</button>
     } @else {
       <app-load-state
         [resource]="edit"

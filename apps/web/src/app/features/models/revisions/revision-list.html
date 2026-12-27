@@ -54,7 +54,9 @@
             (click)="show(card.revision.id)"
           >
             <span class="row g8 wrap">
-              <span class="b">Revision {{ card.revision.label }}</span>
+              <span class="b [overflow-wrap:anywhere]">
+                {{ card.part ? card.part + ', revision' : 'Revision' }} {{ card.revision.label }}
+              </span>
 
               @if (card.revision.is_in_use) {
                 <span class="tag">In use</span>

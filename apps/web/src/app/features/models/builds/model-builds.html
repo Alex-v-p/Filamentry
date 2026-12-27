@@ -11,10 +11,18 @@
     <ng-template appLoadContent let-all>
       <div class="col g16">
         @if (isFirstAdded()) {
-          <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
+          <div class="panel col g12 p-4">
+            <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
 
-          <app-calculate-run autoStart="first_plan" />
-        } @else if (panel()?.kind === 'plan') {
+            <app-calculate-run autoStart="first_plan" />
+
+            <button type="button" class="btn self-start" (click)="isFirstAdded.set(false)">
+              Close
+            </button>
+          </div>
+        }
+
+        @if (panel()?.kind === 'plan') {
           <app-parts-choice
             [modelId]="store.modelId()!"
             actionText="Make a plan"
@@ -74,6 +82,10 @@
             }
           </div>
 
+          @for (question of one.progress.revision_questions ?? []; track question.revision_id) {
+            <app-revision-question [projectId]="one.project_id" [question]="question" />
+          }
+
           @if (unfinished().length > 0) {
             <div class="col g8">
               <h3 class="b">What’s left</h3>
@@ -128,7 +140,7 @@
             </details>
           }
 
-          @for (asked of openPanels(); track asked.kind + asked.partId) {
+          @for (asked of openPanels(); track asked) {
             @switch (asked.kind) {
               @case ('another') {
                 <app-another-build
@@ -152,13 +164,23 @@
               }
 
               @case ('failed') {
-                <app-failed-piece
-                  class="panel p-4"
-                  [partName]="asked.name"
-                  [prints]="printsOf(asked.partId)"
-                  [request]="asked.request!"
-                  (closed)="closePanel()"
-                />
+                @if (printsOf(asked.partId).length > 0) {
+                  <app-failed-piece
+                    class="panel p-4"
+                    [partName]="asked.name"
+                    [prints]="printsOf(asked.partId)"
+                    [request]="asked.request!"
+                    (closed)="closePanel()"
+                  />
+                } @else {
+                  <div class="panel col g12 p-4">
+                    <p class="s m" role="status">No good piece of {{ asked.name }} is left.</p>
+
+                    <button type="button" class="btn self-start" (click)="closePanel()">
+                      Close
+                    </button>
+                  </div>
+                }
               }
             }
           }

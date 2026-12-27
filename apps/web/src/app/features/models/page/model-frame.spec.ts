@@ -121,11 +121,6 @@ describe('the model page', () => {
 
   const text = () => harness.fixture.nativeElement.textContent as string;
 
-  const buttons = () =>
-    [...harness.fixture.nativeElement.querySelectorAll('button')].map((button: HTMLButtonElement) =>
-      button.textContent!.trim(),
-    );
-
   afterEach(() => TestBed.resetTestingModule());
 
   it('shows the model and never asks the address of a stored link', async () => {
@@ -138,14 +133,17 @@ describe('the model page', () => {
     expect(http.match((one) => one.url.includes('example.com'))).toHaveLength(0);
   });
 
-  it('has no button for what is not built yet', async () => {
+  it('has one way to print, and one to each kind of file', async () => {
     await open('/m1');
     await answer(PAGE, page);
     await answer(DETAIL, detail);
 
-    for (const name of ['Plan a print', 'Print again', 'Add a revision', 'Add file']) {
-      expect(buttons()).not.toContain(name);
-    }
+    const ways = [...harness.fixture.nativeElement.querySelectorAll('a, button')].map((way) =>
+      way.textContent!.trim(),
+    );
+
+    expect(ways.filter((way) => /^(Plan a print|Print again)$/.test(way))).toHaveLength(1);
+    expect(ways.filter((way) => way === 'Add a revision')).toHaveLength(1);
   });
 
   it('keeps the page when only the prints fail to load', async () => {

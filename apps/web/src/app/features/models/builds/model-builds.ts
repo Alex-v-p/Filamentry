@@ -40,6 +40,7 @@ import {
 } from './build-words';
 import { FailedPiece, type GoodPrint } from './failed-piece';
 import { PrintMore } from './print-more';
+import { RevisionQuestion } from './revision-question';
 
 type PanelKind = 'plan' | 'another' | 'more' | 'failed';
 
@@ -73,6 +74,7 @@ const MOST_LISTED = 200;
     Note,
     PartsChoice,
     PrintMore,
+    RevisionQuestion,
     RouterLink,
   ],
   templateUrl: './model-builds.html',
@@ -119,7 +121,7 @@ export class ModelBuilds {
     this.requests.of<unknown, ModelsAdded>(`plan:${this.store.modelId()}`, 'Nothing is planned'),
   );
 
-  /** Each one by itself, so that switching the part makes a new component. */
+  /** Each opening is an object of its own, so it always starts a new component. */
   protected readonly openPanels = computed(() => {
     const panel = this.panel();
 
@@ -210,6 +212,7 @@ export class ModelBuilds {
         if (end.saved?.has_accepted_plan) {
           void this.router.navigateByUrl(plannerLinks.plan);
         } else {
+          this.panel.set(null);
           this.isFirstAdded.set(true);
         }
       },

@@ -39,12 +39,21 @@
     <div class="contents lg:col-start-1 lg:flex lg:flex-col lg:gap-8">
       <app-model-viewer class="order-1 block min-[640px]:max-lg:col-span-2" />
 
-      <app-plates-block
-        class="order-4 min-[640px]:max-lg:order-3 min-[640px]:max-lg:col-span-2"
-        [modelId]="data.model.id"
-        [revisionId]="data.shown"
-        (changed)="store.reload()"
-      />
+      @if (data.parts) {
+        <app-model-parts
+          class="order-4 min-[640px]:max-lg:order-3 min-[640px]:max-lg:col-span-2"
+          [modelId]="data.model.id"
+          [parts]="data.parts"
+          (changed)="store.reload()"
+        />
+      } @else {
+        <app-plates-block
+          class="order-4 min-[640px]:max-lg:order-3 min-[640px]:max-lg:col-span-2"
+          [modelId]="data.model.id"
+          [revisionId]="data.shown"
+          (changed)="store.reload()"
+        />
+      }
 
       <app-history-section class="order-5 block min-[640px]:max-lg:order-6" />
 
@@ -66,12 +75,6 @@
 
       <div class="order-3 col g12 min-[640px]:max-lg:order-4">
         @if (data.parts) {
-          <app-model-parts
-            [modelId]="data.model.id"
-            [parts]="data.parts"
-            (changed)="store.reload()"
-          />
-
           <app-model-builds />
         }
 

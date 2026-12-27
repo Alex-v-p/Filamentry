@@ -31,6 +31,8 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
       <p class="s m" role="status">Added. Nothing is reserved until you accept the plan.</p>
 
       <app-calculate-run autoStart="first_plan" />
+
+      <button type="button" class="btn self-start" (click)="closed.emit()">Close</button>
     } @else {
       @for (question of asked(); track question.key) {
         <app-radio-field

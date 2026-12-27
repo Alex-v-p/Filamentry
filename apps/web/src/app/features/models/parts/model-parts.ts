@@ -11,6 +11,8 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelChange, ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
+import { modelPlates } from '../plates/plate-data';
+import { PlateFigureList } from '../plates/plate-figures';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
 import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
@@ -24,7 +26,7 @@ const NO_CONNECTION = 'No connection.';
 
 @Component({
   selector: 'app-model-parts',
-  imports: [Button, Icon],
+  imports: [Button, Icon, PlateFigureList],
   host: { class: 'col g20' },
   template: `
     @for (group of groups(); track group.title) {
@@ -78,8 +80,8 @@ const NO_CONNECTION = 'No connection.';
       }
     </div>
 
-    <section class="col g8" aria-label="What is on each plate">
-      <h2 class="t3">What is on each plate</h2>
+    <section class="col g8" aria-label="Plates">
+      <h2 class="t3">Plates</h2>
 
       @if (plates.data()) {
         @if (plateRows().length === 0) {
@@ -87,22 +89,40 @@ const NO_CONNECTION = 'No connection.';
         } @else {
           <ul class="panel divide-y divide-line">
             @for (row of plateRows(); track row.plate.plate_id) {
-              <li class="row g8 p-3">
-                <div class="col g4 grow min-w-0">
-                  <p class="b [overflow-wrap:anywhere]">{{ row.title }}</p>
+              <li class="col g8 p-3">
+                <div class="row wrap g8">
+                  <div class="col g4 grow min-w-0">
+                    <h3 class="b [overflow-wrap:anywhere]">{{ row.title }}</h3>
 
-                  <p class="s">{{ row.contents }}</p>
+                    <p class="s">{{ row.contents }}</p>
+                  </div>
+
+                  <button
+                    appButton
+                    small
+                    [unavailable]="isOffline() || !hasRevisions()"
+                    [attr.aria-label]="'Change what is on ' + row.title"
+                    (click)="changeContents(row.plate, $event.currentTarget)"
+                  >
+                    Change what is on it
+                  </button>
                 </div>
 
-                <button
-                  appButton
-                  small
-                  [unavailable]="isOffline() || !hasRevisions()"
-                  [attr.aria-label]="'Change what is on ' + row.title"
-                  (click)="changeContents(row.plate, $event.currentTarget)"
-                >
-                  Change
-                </button>
+                @if (row.figures; as figures) {
+                  <app-plate-figure-list
+                    [modelId]="modelId()"
+                    [revisionId]="null"
+                    [plate]="figures"
+                    [files]="figureData.data()!.files"
+                    (changed)="reload()"
+                  />
+                } @else if (figureData.problem()) {
+                  <p class="s m">The figures didn’t load.</p>
+
+                  <button type="button" class="link self-start" (click)="figureData.reload()">
+                    Try again
+                  </button>
+                }
               </li>
             }
           </ul>
@@ -137,12 +157,15 @@ export class ModelParts {
 
   private readonly store = inject(ModelStore);
 
+  /** Read again with the page: a file that was added can bring a plate. */
   protected readonly plates = createResource({
-    params: () => this.modelId(),
-    load: (id) =>
+    params: () => ({ id: this.modelId(), at: this.store.page?.updatedAt() ?? 0 }),
+    load: ({ id }) =>
       this.api.get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: id } }),
     keepPrevious: true,
   });
+
+  protected readonly figureData = modelPlates(() => this.modelId());
 
   protected readonly isOffline = computed(() => this.connection.isOffline());
 
@@ -198,7 +221,9 @@ export class ModelParts {
       const title = plate.name && plate.name !== number ? `${number}, ${plate.name}` : number;
       const contents = plate.contents_known ? onIt.join(', ') : 'Not set';
 
-      return { plate, title, contents: contents || 'Nothing yet' };
+      const figures = this.figureData.data()?.plates.find((one) => one.plate_id === plate.plate_id);
+
+      return { plate, title, contents: contents || 'Nothing yet', figures };
     }),
   );
 
@@ -518,8 +543,9 @@ export class ModelParts {
     return this.saves.run(change, () => this.reload());
   }
 
-  private reload(): void {
+  protected reload(): void {
     this.plates.reload();
+    this.figureData.reload();
     this.changed.emit();
   }
 }

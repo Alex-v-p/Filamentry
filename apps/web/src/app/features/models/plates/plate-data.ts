@@ -53,3 +53,27 @@ export function revisionPlates(
     keepPrevious: true,
   });
 }
+
+/** The same for every plate of a model with several parts, whatever is on it. */
+export function modelPlates(modelId: () => string): Resource<RevisionPlateData> {
+  const api = inject(ApiClient);
+  const store = inject(ModelStore);
+
+  return createResource({
+    params: () => ({ id: modelId(), at: store.page?.updatedAt() ?? 0 }),
+    load: ({ id }) =>
+      forkJoin({
+        plates: api.get('/api/v1/imports/models/{model_id}/plate-figures', {
+          path: { model_id: id },
+        }),
+        files: api.get('/api/v1/catalogue/models/{model_id}/files', { path: { model_id: id } }),
+      }).pipe(
+        map(({ plates, files }) => ({
+          plates: plates.plates,
+          total: plates.total,
+          files: files.files,
+        })),
+      ),
+    keepPrevious: true,
+  });
+}

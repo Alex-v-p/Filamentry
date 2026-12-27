@@ -180,6 +180,59 @@ describe('ModelBuilds', () => {
     expect(sent.request.body.changes[0].plate_id).toBe('05');
   });
 
+  it('opens the same panel again with its form, and closes it after adding', async () => {
+    await open([project]);
+    await press('Print more of this part');
+    await reply(EDIT, edit);
+    await press('Add to the next plan');
+    await reply(DRAFT, { changes: [] });
+    await reply(DRAFT, { changes: [] });
+
+    expect(text()).toContain('Added. Nothing changes until you accept the new plan.');
+
+    await press('Print more of this part');
+    await reply(EDIT, edit);
+
+    expect(text()).not.toContain('Added. Nothing changes');
+    expect(text()).toContain('How many times');
+
+    await press('Add to the next plan');
+    await reply(DRAFT, { changes: [] });
+    await reply(DRAFT, { changes: [] });
+    await press('Close');
+
+    expect(text()).not.toContain('Print more: Drive rail');
+  });
+
+  it('asks once whether pieces of an older revision still count', async () => {
+    const revision_questions = [
+      {
+        revision_id: 'rail-1',
+        part_id: 'rail',
+        part_name: 'Drive rail',
+        revision_label: '1',
+        in_use_label: '2',
+        pieces: 1,
+      },
+    ];
+
+    await open([{ ...project, progress: { ...project.progress, revision_questions } }]);
+
+    expect(text()).toContain('Drive rail is revision 2 now');
+    expect(text()).toContain('1 good piece of revision 1 doesn’t count in this build now.');
+
+    await press('Keep the one I have');
+
+    const sent = http.expectOne((request) => request.url === `${PROJECTS}/build/revisions/rail-1`);
+
+    expect(sent.request.body).toEqual({ counts: true, may_be_printed: false });
+    sent.flush({ progress: project.progress, event_id: 'event' });
+    await settle();
+    await open([{ ...project, progress: { ...project.progress, revision_questions: [] } }]);
+
+    expect(text()).not.toContain('Drive rail is revision 2 now');
+  });
+
   it('never calls a lost answer a no, and doesn’t send it twice', async () => {
     await open([project]);
     await press('This one doesn’t work');

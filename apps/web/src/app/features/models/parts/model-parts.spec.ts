@@ -152,6 +152,25 @@ describe('changing what is on a plate', () => {
     expect(document.body.textContent).toContain('can’t be changed');
   });
 
+  it('shows each plate once, with its figures and the way to attach a sliced file', async () => {
+    const page = await open({ contents: [{ revision_id: 'r1', copies: 2 }] }, DETAIL);
+    const figures = { figures: null, beside: [], project_questions: [], slice_first: null };
+
+    http
+      .expectOne('/api/v1/imports/models/m1/plate-figures')
+      .flush({
+        plates: [{ ...figures, plate_id: 'a', number: '06', name: 'Plate 06' }],
+        total: {},
+      });
+    http.expectOne('/api/v1/catalogue/models/m1/files').flush({ files: [] });
+    await settle();
+
+    expect(page.querySelectorAll('h3')).toHaveLength(1);
+    expect(page.textContent).toContain('2 × Hood');
+    expect(page.textContent).toContain('None yet');
+    expect(page.textContent).toContain('Attach sliced file');
+  });
+
   it('says that pieces that aren’t recognised count as named after saving', async () => {
     await open({ contents: [{ revision_id: 'r1', copies: 2 }], unassigned_objects: ['x'] }, DETAIL);
     await press('Change what is on Plate 06');

@@ -53,6 +53,15 @@ export class RevisionList {
     () => this.revisions().filter((one) => one.status === 'fits').length,
   );
 
+  /** Only with several parts: whose revision it is. */
+  private readonly partNames = computed(() => {
+    const parts = this.store.data()?.parts ? (this.store.detail.data()?.parts ?? []) : [];
+
+    return new Map(
+      parts.flatMap((part) => part.revisions.map((one) => [one.id, part.name] as const)),
+    );
+  });
+
   protected readonly rows = computed(() => {
     const now = Date.now();
     const { shown, hidden } = shownRevisions(this.revisions(), this.filter(), this.isOpen());
@@ -61,6 +70,7 @@ export class RevisionList {
       hidden,
       cards: shown.map((revision) => ({
         revision,
+        part: this.partNames().get(revision.id) ?? null,
         note: revisionNote(revision),
         line: revisionLine(revision, now),
         status: REVISION_STATUS[revision.status],
