@@ -141,7 +141,6 @@ async function saveLog(): Promise<void> {
 
 it.each([
   { answer: 'Yes', at: 0, sent: { grams: '30', after_weigh_in_g: '0' } },
-  { answer: 'No', at: 1, sent: { grams: null, after_weigh_in_g: '30.00' } },
   { answer: 'I don’t know', at: 2, sent: { grams: '30', part_after_unknown: true } },
 ])('keeps typed grams when the question that follows gets "$answer"', async ({ at, sent }) => {
   await askedAfterTyping();
@@ -157,14 +156,38 @@ it.each([
   expect(saved).toMatchObject({ ...sent, grams: saved.grams });
 });
 
-it('keeps typed grams when the owner chooses another answer', async () => {
+it('asks again after "No", and never saves without the grams that were typed', async () => {
+  await askedAfterTyping();
+  radios()[1].click();
+  await settle();
+
+  // The field asks for the part after the weighing now, so the 30 g can't be the answer.
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 30 g for the whole print.');
+
+  await press('Save print');
+  http.expectNone(LOG);
+
+  await type('12');
+  await saveLog();
+  const [saved] = http.expectOne(LOG).request.body.lines;
+
+  expect(saved.grams).toBeNull();
+  expect(Number(saved.after_weigh_in_g)).toBe(12);
+});
+
+it('brings typed grams back when the owner returns to "Yes"', async () => {
   await askedAfterTyping();
 
-  for (const at of [1, 0, 2, 1]) {
+  for (const [at, value] of [
+    [1, ''],
+    [0, '30'],
+    [2, '30'],
+  ] as const) {
     radios()[at].click();
     await settle();
 
-    expect(gramsField().value).toBe('30');
+    expect(gramsField().value).toBe(value);
   }
 });
 

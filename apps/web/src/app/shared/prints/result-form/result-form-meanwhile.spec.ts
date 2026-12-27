@@ -81,7 +81,7 @@ async function answerWeighing(place: number): Promise<void> {
   await settle();
 }
 
-it('keeps the typed number under the field until an answer brings it back', async () => {
+it('keeps the typed number until the answer asks for it again', async () => {
   await open(confirm);
   await type('18');
   await saveIntoChange(weighed());
@@ -95,10 +95,8 @@ it('keeps the typed number under the field until an answer brings it back', asyn
   await settle();
   expect(element.textContent).toContain('You entered 18 g for the whole print.');
 
-  // What was typed stays with every answer, under the label of what the field asks now.
   await answerWeighing(1);
-  expect(gramsField().value).toBe('18');
-  expect(element.textContent).toContain('Used after 18:12');
+  expect(gramsField().value).toBe('');
 
   await answerWeighing(0);
   expect(gramsField().value).toBe('18');
