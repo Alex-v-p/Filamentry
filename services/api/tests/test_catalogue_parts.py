@@ -428,10 +428,8 @@ def test_which_plate_in_the_file_has_these_parts(rails: Parts) -> None:
         record_id = session.scalars(select(ImportRecord.id)).one()
 
     def ask(part: str, copies: int) -> Json:
-        contents = [{"part_id": str(ids[part]), "copies": copies}]
-        answer: Json = rails.call(
-            "POST", f"/imports/records/{record_id}/which-plate", {"contents": contents}
-        )
+        on_plate = f"part_id={ids[part]}&copies={copies}"
+        answer: Json = rails.call("GET", f"/imports/records/{record_id}/which-plate?{on_plate}")
 
         return answer
 

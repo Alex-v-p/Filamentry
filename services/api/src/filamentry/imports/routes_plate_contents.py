@@ -4,17 +4,17 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
 from filamentry.core.database import SessionDep
-from filamentry.core.errors import NotFoundError
+from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.quantities import Grams, Seconds
 from filamentry.imports import new_plate, object_hints
 from filamentry.imports.models import ImportRecord, ModelDraft
 from filamentry.imports.object_hints import HintReason, Side
 from filamentry.imports.pairing import parsed_of
-from filamentry.imports.schemas_adding import PlateCopiesIn
+from filamentry.imports.schemas_adding import Copies, PlateCopiesIn
 
 router = APIRouter()
 
@@ -29,12 +29,6 @@ class ObjectHintOut(BaseModel):
     reason: HintReason | None
     side: Side | None
     difference_mm: Decimal | None  # below 0: this piece is smaller
-
-
-class WhichPlateIn(BaseModel):
-    """What is on the new plate."""
-
-    contents: Annotated[list[PlateCopiesIn], Field(max_length=200)]
 
 
 class PlateInFileChannelOut(BaseModel):
@@ -70,9 +64,22 @@ def list_object_hints(session: SessionDep, plate_id: UUID) -> list[ObjectHintOut
     ]
 
 
-@router.post("/records/{record_id}/which-plate")
-def which_plate_in_file(session: SessionDep, record_id: UUID, asked: WhichPlateIn) -> WhichPlateOut:
-    """Which plate of a file a new plate can take its figures from. It changes nothing."""
+@router.get("/records/{record_id}/which-plate")
+def which_plate_in_file(
+    session: SessionDep,
+    record_id: UUID,
+    part_id: Annotated[list[UUID], Query(max_length=200)],
+    copies: Annotated[list[Copies], Query(max_length=200)],
+) -> WhichPlateOut:
+    """Which plate of a file a new plate can take its figures from. What is on the new plate: every
+    ``part_id`` with its ``copies``, in the same order."""
+    if len(part_id) != len(copies):
+        raise InvalidInputError("Give the copies of every part.")
+
+    on_plate = [
+        PlateCopiesIn(part_id=one, copies=number)
+        for one, number in zip(part_id, copies, strict=True)
+    ]
     record = session.get(ImportRecord, record_id)
     parsed = None if record is None else parsed_of(record)
     model_id = None if record is None else _model_of(session, record)
@@ -80,7 +87,7 @@ def which_plate_in_file(session: SessionDep, record_id: UUID, asked: WhichPlateI
     if parsed is None or model_id is None or not parsed.plates:
         raise NotFoundError("This file has no plates.")
 
-    contents = new_plate.contents_of_answer(session, model_id, asked.contents)
+    contents = new_plate.contents_of_answer(session, model_id, on_plate)
     found = new_plate.plates_in_file(session, model_id, parsed, contents)
 
     return WhichPlateOut.model_validate(found, from_attributes=True)
