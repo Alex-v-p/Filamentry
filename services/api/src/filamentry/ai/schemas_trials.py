@@ -173,6 +173,8 @@ class AddedPictures(BaseModel):
     added: int
     already_there: int
     skipped: list[SkippedPictures]
+    # For "Undo": exactly the ones that this request added.
+    picture_ids: list[UUID]
 
 
 class FromAlertRequest(BaseModel):

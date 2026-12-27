@@ -1,4 +1,9 @@
-"""Questions, their answers, and the changes to the library that AI proposes."""
+"""Questions, their answers, and the changes to the library that AI proposes.
+
+The text of a question and its answer are kept for 30 days, but the stored result of a save is never
+deleted. So the saves of a question store at most the ID of its run, and ``_asked_question`` reads
+the answer of the request from that run, outside the stored result.
+"""
 
 from uuid import UUID
 
@@ -14,48 +19,56 @@ from filamentry.ai.schemas_ask import (
     FiltersRequest,
     LibraryChangeOut,
     QuestionRequest,
+    StartedQuestion,
     UndoneChange,
 )
 from filamentry.alerts.contracts import not_built_yet
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 
 router = APIRouter()
+
+
+def _asked_question(session: SessionDep, run_id: UUID) -> AskedQuestion:
+    not_built_yet()
 
 
 @router.post("/questions")
 def ask_question_about(
     body: QuestionRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> AskedQuestion:
-    return run_once(
+    started = run_once(
         session,
         scope="ai.question",
         key=key,
         request=body,
-        result_type=AskedQuestion,
+        result_type=StartedQuestion,
         operation=not_built_yet,
     )
+
+    return _asked_question(session, started.run_id)
 
 
 @router.get("/questions/{run_id}")
 def get_question(run_id: UUID, session: SessionDep) -> AskedQuestion:
     """Asked for every second while it is made; later the same answer again, without a new run."""
-    not_built_yet()
+    return _asked_question(session, run_id)
 
 
 @router.post("/questions/{run_id}/cancel")
 def cancel_question(
     run_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> AskedQuestion:
-    return run_once(
+    change_once(
         session,
         scope=f"ai.cancel_question:{run_id}",
         key=key,
         request={},
-        result_type=AskedQuestion,
         operation=not_built_yet,
     )
+
+    return _asked_question(session, run_id)
 
 
 # ── A proposed change. Only ``accept`` changes the library ──────────────────────────────────────
