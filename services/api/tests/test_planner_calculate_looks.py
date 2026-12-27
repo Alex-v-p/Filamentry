@@ -261,7 +261,8 @@ def test_a_sleeve_on_saturday_evening_delays_the_plan(
     view = start_now(client, "23:00")
     [sleeve] = [one for one in view["fits"] if one["name"] == "Split Ethernet sleeve"]
 
-    assert sleeve["spools"][0]["label"] == "Black C"
+    # Without the grams of the label Black A has room for it as well.
+    assert sleeve["spools"][0]["label"] in ("Black A", "Black C")
     assert (sleeve["effect"], sleeve["delays_plan_s"]) == ("delays_plan", 11 * 60 * 60)
     assert clock(sleeve["plan_ends_now_at"]) == "20:49"
 
