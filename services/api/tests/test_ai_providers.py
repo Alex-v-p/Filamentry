@@ -11,6 +11,7 @@ from pydantic import SecretStr
 
 from filamentry.ai.contracts import AiState
 from filamentry.ai.providers import base
+from filamentry.ai.providers.fake import FakeProvider
 from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
 from filamentry.ai.replies import TagsReply, ask_model
 from filamentry.core.settings import Settings
@@ -147,3 +148,114 @@ def test_an_unusable_address_is_refused_rather_than_crashing() -> None:
     )
 
     assert OpenAiCompatibleProvider(settings).health().state is AiState.REFUSED
+
+
+def _with_every_model(
+    handler: Callable[[httpx.Request], httpx.Response], embedding_model: str = "embed"
+) -> OpenAiCompatibleProvider:
+    settings = Settings(
+        ai_provider="openai_compatible",
+        ai_base_url="http://ai.home.arpa:11434/v1",
+        ai_text_model="llama3",
+        ai_vision_model="look",
+        ai_embedding_model=embedding_model,
+    )
+
+    return OpenAiCompatibleProvider(settings, httpx.MockTransport(handler))
+
+
+def _compare(provider: OpenAiCompatibleProvider) -> list[list[float]]:
+    return provider.embeddings(["cable", "wire"], timeout_s=5, checkpoint=lambda: None)
+
+
+def _look(provider: OpenAiCompatibleProvider) -> str:
+    picture = base.Picture("image/png", b"synthetic")
+
+    return provider.chat(
+        base.ChatRequest("detect", "", {}, {}, pictures=[picture]),
+        timeout_s=5,
+        checkpoint=lambda: None,
+    )
+
+
+@pytest.mark.parametrize("ask", [_compare, _look])
+def test_pictures_and_embeddings_only_go_to_the_own_network_and_follow_no_redirect(
+    monkeypatch: pytest.MonkeyPatch, ask: Callable[[OpenAiCompatibleProvider], object]
+) -> None:
+    sent: list[httpx.Request] = []
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+
+        return httpx.Response(307, headers={"location": "https://elsewhere.example/v1"})
+
+    _resolve_to(monkeypatch, "8.8.8.8")
+
+    with pytest.raises(base.Refused):
+        ask(_with_every_model(redirect))
+
+    assert not sent
+    _resolve_to(monkeypatch, "10.0.0.5")
+
+    with pytest.raises(base.Refused):
+        ask(_with_every_model(redirect))
+
+    assert [request.url.host for request in sent] == ["10.0.0.5"]
+
+
+def test_vectors_come_in_the_order_of_the_texts(monkeypatch: pytest.MonkeyPatch) -> None:
+    _resolve_to(monkeypatch, "127.0.0.1")
+    entries = [{"index": 1, "embedding": [0, 1]}, {"index": 0, "embedding": [1, 0]}]
+    provider = _with_every_model(lambda _: httpx.Response(200, json={"data": entries}))
+
+    assert _compare(provider) == [[1, 0], [0, 1]]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [{"index": 0, "embedding": [1, 0]}],
+        [{"index": 0, "embedding": [1, 0]}, {"index": 1, "embedding": [1]}],
+        [{"index": 0, "embedding": []}, {"index": 1, "embedding": []}],
+        [{"index": 0}, {"index": 1}],
+    ],
+)
+def test_vectors_that_cannot_be_compared_are_no_answer(
+    monkeypatch: pytest.MonkeyPatch, entries: list[dict[str, object]]
+) -> None:
+    _resolve_to(monkeypatch, "127.0.0.1")
+
+    with pytest.raises(base.InvalidReply):
+        _compare(_with_every_model(lambda _: httpx.Response(200, json={"data": entries})))
+
+
+def test_a_cloud_model_for_embeddings_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    _resolve_to(monkeypatch, "127.0.0.1")
+    sent: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+
+        return _reply("{}")
+
+    with pytest.raises(base.Refused):
+        _compare(_with_every_model(answer, embedding_model="embed:cloud"))
+
+    assert not sent
+
+
+def test_a_repair_only_gets_the_time_that_is_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = iter([0.0, 1.0, 61.0])
+    monkeypatch.setattr("filamentry.ai.replies.time.monotonic", lambda: next(now))
+    asked: list[float] = []
+
+    class Slow(FakeProvider):
+        def chat(self, request: base.ChatRequest, *, timeout_s: float, **_: object) -> str:
+            asked.append(timeout_s)
+
+            return "not json"
+
+    with pytest.raises(base.TimedOut):
+        ask_model(Slow(), base.ChatRequest("tags", "", {}, {}), TagsReply, timeout_s=60)
+
+    assert asked == [59.0]
