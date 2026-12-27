@@ -38,8 +38,6 @@ from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
 from filamentry.library.schemas_page import LibraryFileRow
 
-_FORGOTTEN = "file.forgotten"
-_MOVED = "file.moved_to_revision"
 
 # In the facts of the entry about a forgotten file, for putting it back.
 _FORGOTTEN_FILE = "forgotten_file"
@@ -102,7 +100,7 @@ def move_to_revision(
 
     return FileActionOut(
         model_file_id=model_file_id,
-        event_id=_newest_entry(session, _MOVED, model_file_id),
+        event_id=_newest_entry(session, "file.moved_to_revision", model_file_id),
         asks_plate=has_figures and not joined and _gives_figures(session, model_file_id),
         plates=_states_now(session, [*known, *joined]),
     )
@@ -216,7 +214,7 @@ def _forget(session: Session, actor: Actor, model_id: UUID, row: LibraryFileRow)
     history.log(
         session,
         actor,
-        _FORGOTTEN,
+        "file.forgotten",
         words.sentence,
         words.detail,
         target=LinkedItem("file", row.id, row.name),
@@ -236,7 +234,7 @@ def _forget(session: Session, actor: Actor, model_id: UUID, row: LibraryFileRow)
         can_undo=True,
     )
 
-    return _newest_entry(session, _FORGOTTEN, row.id)
+    return _newest_entry(session, "file.forgotten", row.id)
 
 
 # --- Undo -----------------------------------------------------------------------------------------
