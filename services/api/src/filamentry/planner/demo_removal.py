@@ -130,6 +130,19 @@ class DemoPlans:
     samples_in_it: tuple[UUID, ...]
 
 
+def lock_for_removal(session: Session) -> list[UUID]:
+    """The first lock of the removal: no plan is made, accepted or changed until it is done.
+
+    Returns the planned prints whose filament can come free, for whoever locks prints and spools.
+    """
+    plan_store.lock_planner(session)
+    session.scalars(select(ProjectRow.id).order_by(ProjectRow.id).with_for_update()).all()
+    plan = plan_store.accepted_plan(session)
+    in_plan = {run.run_id for run in plan.runs} if plan is not None else set()
+
+    return sorted({*in_plan, *holding.held_without_a_print(session)})
+
+
 def count_plans(session: Session) -> DemoPlans:
     plan = plan_store.accepted_plan(session)
 
@@ -168,13 +181,14 @@ def _sample_runs(session: Session) -> dict[UUID, UUID]:
 
 
 def _remove_plans(session: Session) -> None:
-    """A plan with a sample model in it goes, and what it reserved comes free. What a print that
+    """Requires ``lock_for_removal``.
+
+    A plan with a sample model in it goes, and what it reserved comes free. What a print that
     started or isn't confirmed holds stays held until the owner confirms it (I198).
 
     The owner's own project of a sample model is his: it is stopped and not deleted, as when a
     model is deleted for good.
     """
-    plan_store.lock_planner(session)
     samples = _sample_runs(session).keys()
     plan = plan_store.accepted_plan(session)
 

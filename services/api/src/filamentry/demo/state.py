@@ -127,16 +127,10 @@ def _as_stored(made: Shared) -> dict[str, Any]:
 
 
 class _Port:
-    def now(self, session: Session) -> demo_port.DemoNow | None:
+    def now(self, session: Session) -> demo_port.DemoNow:
         row = session.get(DemoStateRow, SINGLE_ROW)
 
-        # A first load that hasn't finished says nothing yet.
-        if row is None or (row.loaded_at is None and row.removed_at is None):
-            return None
-
-        return demo_port.DemoNow(
-            is_loaded=row.state == DemoStatus.LOADED, may_play_recording=row.removed_at is None
-        )
+        return demo_port.DemoNow(is_loaded=row is not None and row.state == DemoStatus.LOADED)
 
 
 # ``modules.py`` imports this module in the API and in the worker.

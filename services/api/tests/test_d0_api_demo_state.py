@@ -13,6 +13,7 @@ from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
 from filamentry.printer.models import Attempt, Job, Printer
+from tests.demo_loaded import demo_counts_as_loaded
 
 pytestmark = pytest.mark.postgres
 
@@ -24,7 +25,9 @@ def use_installation(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> Use
     def use(source: str, *, demo: bool = True) -> None:
         monkeypatch.delenv("FILAMENTRY_REPLAY_URL", raising=False)
         monkeypatch.delenv("FILAMENTRY_CC2_ENABLED", raising=False)
-        monkeypatch.setenv("FILAMENTRY_DEMO", "true" if demo else "false")
+
+        if demo:
+            demo_counts_as_loaded(monkeypatch)
 
         if source == "demo":
             monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
@@ -76,24 +79,28 @@ def test_demo_data_is_marked_unless_the_recorded_demo_is_all_there_is(
     }
 
 
-@pytest.mark.parametrize(("source", "shows_marks"), [("demo", False), ("cc2", True), ("off", True)])
-def test_the_marks_do_not_depend_on_demo_data_being_loaded(
-    client: TestClient, use_installation: UseInstallation, source: str, shows_marks: bool
+@pytest.mark.parametrize(
+    ("configured", "source"), [("demo", "off"), ("cc2", "cc2"), ("off", "off")]
+)
+def test_without_demo_data_the_recorded_demo_is_no_source_and_the_marks_show(
+    client: TestClient, use_installation: UseInstallation, configured: str, source: str
 ) -> None:
-    use_installation(source, demo=False)
+    """D9, "Behaviour: printer settings": after setup with an empty library it is Off."""
+    use_installation(configured, demo=False)
 
-    state = _state(client)
+    assert _state(client) == {
+        "demo_data_loaded": False,
+        "printer_source": source,
+        "show_demo_marks": True,
+    }
 
-    assert not state["demo_data_loaded"]
-    assert state["show_demo_marks"] is shows_marks
 
-
-def test_an_own_print_beside_the_recorded_demo_marks_it_without_demo_data(
+def test_an_own_print_beside_the_recorded_demo_marks_it(
     client: TestClient,
     session_factory: sessionmaker[Session],
     use_installation: UseInstallation,
 ) -> None:
-    use_installation("demo", demo=False)
+    use_installation("demo")
 
     _add_print(session_factory, simulated=False)
 

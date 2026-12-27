@@ -41,6 +41,7 @@ from filamentry.spools.contracts import (
     UsageLine,
 )
 from filamentry.spools.free_filament_types import FreeFilament
+from tests.demo_loaded import demo_counts_as_loaded
 
 
 def at(clock: str) -> datetime:
@@ -287,6 +288,7 @@ def follow(monkeypatch: pytest.MonkeyPatch, *, is_demo: bool = False) -> None:
     """Makes the printer of the scene the one that the app follows."""
     if is_demo:
         monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+        demo_counts_as_loaded(monkeypatch)
     else:
         monkeypatch.setenv("FILAMENTRY_CC2_ENABLED", "true")
 

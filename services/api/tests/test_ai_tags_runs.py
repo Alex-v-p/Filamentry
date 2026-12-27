@@ -17,6 +17,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
+from tests.demo_loaded import demo_counts_as_loaded
 from tests.test_ai_tags_support import TagNode, node
 from tests.test_library_page_support import Sleeve
 
@@ -351,7 +352,7 @@ def test_the_sample_ai_only_looks_at_sample_models(
 ) -> None:
     """D8, criterion 24."""
     monkeypatch.setenv("FILAMENTRY_AI_PROVIDER", "off")
-    monkeypatch.setenv("FILAMENTRY_DEMO", "true")
+    demo_counts_as_loaded(monkeypatch)
     get_settings.cache_clear()
     monkeypatch.setattr(
         fake.FakeProvider, "chat", lambda *_, **__: pytest.fail("No node may be asked.")

@@ -91,8 +91,7 @@ def remove(session: Session, seen: str) -> None:
     lock_demo(session)
     row = lock_row(session)
     since = _loaded_since(row)
-    # The worker brings no new demo print from here on.
-    stop_recording(session)
+    printer_ids = _lock_everything(session)
     shown = _preview(session, since)
 
     if shown.seen != seen:
@@ -105,7 +104,6 @@ def remove(session: Session, seen: str) -> None:
     # The planner frees what is reserved while the spools and the models are still there. Then
     # whoever asks the printer module which prints are demo, then the ledger, then the prints.
     planner.remove_demo(session)
-    printer_ids = printer.lock_demo_printers(session)
     print_ids = printer.demo_print_ids(session)
     ai.remove_demo(session)
     alerts.remove_demo(session, print_ids, printer_ids)
@@ -122,6 +120,29 @@ def remove(session: Session, seen: str) -> None:
 
     mark_removed(session)
     history.record_removed(session, shown.models, shown.spools)
+
+
+def _lock_everything(session: Session) -> list[UUID]:
+    """Before the list is compared: what the owner is saving now is stored first and then shows in
+    it, and what he saves next waits until the removal is done.
+
+    In the order of docs/architecture/README.md, "Lock order". Returns the demo printers.
+    """
+    # The worker brings no new demo print from here on.
+    stop_recording(session)
+    planned_run_ids = planner.lock_for_removal(session)
+    printer_ids = printer.lock_demo_printers(session)
+    printer.lock_prints_and_spools(session, planned_run_ids, spools.sample_spool_ids(session))
+
+    imports.lock_files(session, library.demo_model_ids(session))
+    library.lock_demo_models(session)
+    imports.lock_sample_plates(session, library.demo_revisions(session))
+
+    # What was read before a lock can be old by now.
+    session.flush()
+    session.expire_all()
+
+    return printer_ids
 
 
 def _loaded_since(row: DemoStateRow | None) -> datetime:

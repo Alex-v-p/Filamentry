@@ -45,6 +45,7 @@ from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from filamentry.spools.contracts import DemoSpool, SlotChange, SlotKind, UsageLine
+from tests.demo_loaded import demo_counts_as_loaded
 from tests.test_printer_support import Others
 
 pytestmark = pytest.mark.postgres
@@ -171,6 +172,7 @@ def signal(value: object, at: datetime = NOW) -> dict[str, object]:
 @pytest.fixture
 def bench(session: Session, monkeypatch: pytest.MonkeyPatch) -> Bench:
     monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    demo_counts_as_loaded(monkeypatch)
     get_settings.cache_clear()
     recorded = Printer(
         key="replay-bench",

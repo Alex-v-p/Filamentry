@@ -56,6 +56,7 @@ from filamentry.spools.contracts import (
 )
 from filamentry.spools.print_contracts import PrintReport, VoidedUsage, VoidReason
 from tests.conftest import HANDOVER_FIXTURES
+from tests.demo_loaded import demo_counts_as_loaded
 
 START = datetime(2026, 1, 15, 17, tzinfo=UTC)
 
@@ -95,6 +96,7 @@ def replay_requests(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
         return httpx.Response(status, json=data, headers=headers)
 
     monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    demo_counts_as_loaded(monkeypatch)
     # The database fixtures have already read the settings.
     get_settings.cache_clear()
     monkeypatch.setattr(

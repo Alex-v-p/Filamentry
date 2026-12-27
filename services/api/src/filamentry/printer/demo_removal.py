@@ -12,11 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import delete, event, func, select, update
+from sqlalchemy import delete, event, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.library import service as library
-from filamentry.printer import frames, kept_pictures
+from filamentry.printer import filament_use, frames, kept_pictures
 from filamentry.printer.contracts import AttemptOrigin
 from filamentry.printer.models import (
     Attempt,
@@ -30,6 +30,7 @@ from filamentry.printer.models import (
     UndoStep,
 )
 from filamentry.printer.photos import PHOTO_HOLDER
+from filamentry.spools import service as spools
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,23 @@ def lock_demo_printers(session: Session) -> list[UUID]:
         session.scalars(
             select(Printer.id).where(Printer.simulated).order_by(Printer.id).with_for_update()
         )
+    )
+
+
+def lock_prints_and_spools(
+    session: Session, planned_run_ids: Collection[UUID], sample_spool_ids: Collection[UUID]
+) -> None:
+    """After the demo printers. The demo prints, every open print and those of the planned prints,
+    and then every spool: each of the two in one go, like everybody who needs several of them."""
+    prints = session.scalars(
+        select(Attempt.id).where(
+            or_(Attempt.simulated, Attempt.planned_run_id.in_(planned_run_ids))
+        )
+    ).all()
+    filament_use.hold_prints(session, {*prints, *filament_use._open_print_ids(session)})
+    stock = spools.list_stock(session)
+    spools.lock_for_settlements(
+        session, planned_run_ids, {*sample_spool_ids, *(one.spool_id for one in stock)}
     )
 
 

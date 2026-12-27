@@ -31,6 +31,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
+from tests.demo_loaded import demo_counts_as_loaded
 
 pytestmark = pytest.mark.postgres
 
@@ -48,7 +49,7 @@ def _install(patch: pytest.MonkeyPatch, **values: str) -> None:
 
 @pytest.fixture
 def demo(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install(monkeypatch, demo="true")
+    demo_counts_as_loaded(monkeypatch)
 
 
 def _turn(client: TestClient, **values: bool) -> dict[str, object]:
@@ -78,7 +79,7 @@ def test_it_is_only_there_with_demo_data_and_without_a_node(
     refused = client.put(SETTINGS, json={**without_demo, "sample_ai_on": True})
     assert (refused.status_code, refused.json()["code"]) == (409, "no_sample_ai")
 
-    _install(monkeypatch, demo="true")
+    demo_counts_as_loaded(monkeypatch)
     fresh = client.get(SETTINGS).json()
     assert (fresh["has_sample_ai"], fresh["sample_ai_on"]) == (True, False)
     _turn(client, sample_ai_on=True)

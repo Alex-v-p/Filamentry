@@ -10,15 +10,12 @@ from typing import Any, Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.core.settings import get_settings
-
 
 @dataclass(frozen=True)
 class DemoNow:
+    # Only then may the recorded printer be watched. Otherwise it would bring demo prints into a
+    # library that started empty, or whose demo data was removed.
     is_loaded: bool
-    # Whether the recorded printer may be watched. Not after the demo data was removed: it would
-    # bring new demo prints into the owner's own library.
-    may_play_recording: bool
 
 
 def _recording_lock() -> Any:
@@ -36,9 +33,7 @@ def stop_recording(session: Session) -> None:
 
 
 class DemoPort(Protocol):
-    def now(self, session: Session) -> DemoNow | None:
-        """None: the demo data was never loaded or removed here."""
-        ...
+    def now(self, session: Session) -> DemoNow: ...
 
 
 _connected: list[DemoPort] = []
@@ -49,11 +44,5 @@ def connect(port: DemoPort) -> None:
 
 
 def demo_now(session: Session) -> DemoNow:
-    known = _connected[0].now(session) if _connected else None
-
-    if known is not None:
-        return known
-
-    # ASSUMPTION(demo-loaded): before the first load the installation setting that marks an
-    # installation as demo data still says so, for the development stacks that set it.
-    return DemoNow(is_loaded=get_settings().demo, may_play_recording=True)
+    """No installation setting has a say in this: only loading and removing change it (D9)."""
+    return _connected[0].now(session) if _connected else DemoNow(is_loaded=False)

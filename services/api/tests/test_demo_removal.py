@@ -1,15 +1,17 @@
 """Removing the demo data takes the samples away and nothing of the owner (D9, "Removing", C15)."""
 
 import io
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from time import monotonic, sleep
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
@@ -20,7 +22,7 @@ from filamentry.core.errors import ConflictError
 from filamentry.core.settings import get_settings
 from filamentry.demo import removal
 from filamentry.demo.loading import load
-from filamentry.demo.seed import NOTHING_MADE
+from filamentry.demo.seed import NOTHING_MADE, load_demo
 from filamentry.demo.spool_data import SPOOLS, spool_id_of
 from filamentry.demo.state import mark_loaded
 from filamentry.library import demo_removal
@@ -33,10 +35,20 @@ from filamentry.library.contracts import (
     NewRevision,
 )
 from filamentry.library.memberships import join_collection
-from filamentry.library.models import Model, ModelFile, StoredFile
+from filamentry.library.models import (
+    Collection,
+    Model,
+    ModelFile,
+    SavedSearch,
+    StoredFile,
+    TagName,
+)
 from filamentry.library.saved_filters import SavedFilters
+from filamentry.planner import plan_store
 from filamentry.planner import service as planner
+from filamentry.planner.accepting import plan_rows
 from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.plan_contracts import PlanState
 from filamentry.planner.plan_models import PlanRow, PlanRunRow
 from filamentry.printer import registry
 from filamentry.printer import service as printer
@@ -87,6 +99,39 @@ def every_row(session: Session) -> Rows:
         }
 
     return found
+
+
+def remove_while(
+    factory: sessionmaker[Session], seen: str, owner_saves: Callable[[Session], object]
+) -> None:
+    """The owner's save has its locks first, and is stored once the removal waits for it."""
+
+    def removes() -> None:
+        with factory.begin() as session:
+            removal.remove(session, seen)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, factory() as owner:
+        owner_saves(owner)
+        owner.flush()
+        removing = pool.submit(removes)
+        wait_until_blocked(factory, removing)
+        owner.commit()
+        removing.result(timeout=60)
+
+
+def wait_until_blocked(factory: sessionmaker[Session], running: Future[None]) -> None:
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    until = monotonic() + 30
+
+    while not running.done() and monotonic() < until:
+        with factory() as session:
+            if session.scalar(waiting):
+                return
+
+        sleep(0.05)
 
 
 def remove(factory: sessionmaker[Session]) -> None:
@@ -541,3 +586,132 @@ def test_a_revision_the_owner_added_is_named(session_factory: sessionmaker[Sessi
         [shown] = removal.preview(session).added
 
     assert (shown.name, shown.revisions) == ("Headphone hook", 1)
+
+
+# --- At the same moment ---------------------------------------------------------------------------
+
+
+def test_what_the_owner_makes_while_it_loads_is_his(session_factory: sessionmaker[Session]) -> None:
+    """The page says "You can go on with something else", and loading is one long transaction."""
+
+    def owner_goes_on(done: int) -> None:
+        if done != 5:
+            return
+
+        with session_factory.begin() as session:
+            library.create_saved_search(session, OWNER, "Gifts", SavedFilters(materials=("PLA",)))
+            library.create_collection(session, OWNER, "Empty shelf")
+            library.create_tag(session, OWNER, "someday")
+
+    with session_factory.begin() as session:
+        load_demo(session, owner_goes_on)
+
+    remove(session_factory)
+
+    with session_factory() as session:
+        assert session.scalars(select(SavedSearch.name)).all() == ["Gifts"]
+        assert session.scalars(select(Collection.name)).all() == ["Empty shelf"]
+        assert session.scalars(select(TagName.label)).all() == ["someday"]
+
+
+def weighs_a_sample(session: Session) -> None:
+    reading = NewReading(gross_g=Decimal(700), measured_at=utc_now())
+    spools.record_reading(session, OWNER, spool_id_of(SPOOLS[4]), reading)
+
+
+def adds_a_file_to_a_sample(session: Session) -> None:
+    add_file(session, sample(session, "Fan guard"), "mine.stl", b"solid mine\nendsolid mine\n")
+
+
+@pytest.mark.parametrize("owner_saves", [weighs_a_sample, adds_a_file_to_a_sample])
+def test_what_the_owner_saves_during_the_removal_is_shown_first(
+    session_factory: sessionmaker[Session], owner_saves: Callable[[Session], None]
+) -> None:
+    load(session_factory)
+
+    with session_factory() as session:
+        seen = removal.preview(session).seen
+
+    with pytest.raises(ConflictError) as refusal:
+        remove_while(session_factory, seen, owner_saves)
+
+    assert refusal.value.code == "demo_changed"
+
+    with session_factory() as session:
+        assert len(removal.preview(session).added) == 1
+
+    remove(session_factory)
+
+
+def test_an_own_plan_accepted_during_the_removal_is_named_first(
+    session: Session, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    plan_id = scene.plan_id
+    assert plan_id is not None
+
+    for table in (PlanRow, PlanRunRow, RunRow):
+        session.execute(update(table).values(is_demo=False))
+
+    plan_rows.close(session, plan_id, PlanState.REMOVED, utc_now())
+    mark_loaded(session, NOTHING_MADE, [])
+    seen = removal.preview(session).seen
+    session.commit()
+
+    def accepts(owner: Session) -> None:
+        plan_store.lock_planner(owner)
+        plan_rows.open_again(owner, plan_id, PlanState.ACCEPTED)
+
+    with pytest.raises(ConflictError) as refusal:
+        remove_while(session_factory, seen, accepts)
+
+    assert refusal.value.code == "demo_changed"
+
+    with session_factory() as later:
+        assert [one.kind for one in removal.preview(later).added] == ["plan"]
+
+
+# --- Which printer is watched ---------------------------------------------------------------------
+
+
+def one_round(factory: sessionmaker[Session]) -> None:
+    worker = Observation()
+    worker.run(factory)
+    worker.close()
+
+
+def test_an_empty_library_gets_no_recorded_printer(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D9: after setup with an empty library the source is Off, whatever the installation says."""
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    monkeypatch.setenv("FILAMENTRY_DEMO", "true")
+    get_settings.cache_clear()
+
+    one_round(session_factory)
+
+    with session_factory() as session:
+        assert session.scalar(select(func.count(Printer.id))) == 0
+        assert session.scalar(select(func.count(Attempt.id))) == 0
+
+    state = client.get("/api/v1/printer/demo-state").json()
+    assert (state["demo_data_loaded"], state["printer_source"]) == (False, "off")
+
+
+def test_beside_an_own_printer_the_recording_does_not_play(
+    recorded: Workshop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D9, "Yours is never touched": it stays the source, no simulated printer starts."""
+    monkeypatch.setenv("FILAMENTRY_CC2_ENABLED", "true")
+    monkeypatch.setenv("FILAMENTRY_CC2_HOST", "printer.internal.test")
+    monkeypatch.setenv("FILAMENTRY_CC2_ACCESS_CODE", "synthetic")
+    get_settings.cache_clear()
+    asked: list[str] = []
+    monkeypatch.setattr(Observation, "_observe", lambda self, factory, spec: asked.append(spec.key))
+
+    one_round(recorded.factory)
+
+    with recorded.factory() as session:
+        watched = session.scalars(select(Printer).where(Printer.configured)).all()
+        assert [one.simulated for one in watched] == [False]
+        assert asked == [one.key for one in watched]

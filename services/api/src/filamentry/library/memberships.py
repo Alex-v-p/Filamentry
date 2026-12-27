@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
+from filamentry.library.made_by_loading import is_used_by_loading, note_collection
 from filamentry.library.models import Collection, CollectionMember
 from filamentry.library.text import clean_label, fold
 
 
 def _get_or_create(session: Session, name: str) -> Collection:
     name = clean_label(name, "A collection name")
-    session.execute(
+    inserted = session.execute(
         insert(Collection)
         .values(
             id=new_id(),
@@ -26,7 +27,9 @@ def _get_or_create(session: Session, name: str) -> Collection:
             version=1,
         )
         .on_conflict_do_nothing(index_elements=[Collection.key])
+        .returning(Collection.id)
     )
+    note_collection(inserted.scalar_one_or_none())
 
     return session.scalars(select(Collection).where(Collection.key == fold(name))).one()
 
@@ -89,6 +92,9 @@ def collection_names(session: Session, model_id: UUID) -> list[str]:
 
 def mark_used(session: Session, collection_id: UUID) -> None:
     """Opened, or a model added. It is no edit, so its version stays."""
+    if is_used_by_loading(collection_id):
+        return
+
     session.execute(
         update(Collection).where(Collection.id == collection_id).values(last_used_at=utc_now())
     )

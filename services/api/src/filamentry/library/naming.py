@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
+from filamentry.library.made_by_loading import note_tag_name
 from filamentry.library.models import TagName
 from filamentry.library.text import clean_label, fold
 
@@ -19,13 +20,15 @@ def keep_tag_name(session: Session, label: str) -> TagName:
 
     while True:
         now = utc_now()
-        session.execute(
+        inserted = session.execute(
             insert(TagName)
             .values(
                 id=new_id(), key=fold(label), label=label, version=1, created_at=now, updated_at=now
             )
             .on_conflict_do_nothing(index_elements=[TagName.key])
+            .returning(TagName.id)
         )
+        note_tag_name(inserted.scalar_one_or_none())
         name = session.scalar(
             select(TagName)
             .where(TagName.key == fold(label))

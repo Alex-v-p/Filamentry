@@ -4,17 +4,18 @@ No history entry: the demo module writes one for loading and removing as a whole
 are never part of the demo data (D9, "Loading"), so nothing here touches one.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
+from filamentry.imports.figure_store import lock_plates
 from filamentry.imports.locks import lock_files_of_model
-from filamentry.imports.models import Estimate, ImportRecord, Plate, TurnedDownFile
+from filamentry.imports.models import Estimate, ImportRecord, Plate, PlateContentRow, TurnedDownFile
 from filamentry.imports.removal import remove_model
 
 
@@ -34,6 +35,38 @@ def estimates_added_by_owner(
             .group_by(Plate.model_id)
         ).all()
     )
+
+
+def lock_files(session: Session, model_ids: Collection[UUID]) -> None:
+    """The files of the sample models, before those models themselves (``imports/locks.py``).
+
+    One that is being read is left out, as in ``lock_files_of_model``.
+    """
+    session.flush()
+    session.execute(
+        select(ImportRecord.id)
+        .where(
+            or_(
+                ImportRecord.model_id.in_(model_ids),
+                ImportRecord.target_model_id.in_(model_ids),
+            ),
+            ImportRecord.status.not_in((ImportStatus.QUEUED, ImportStatus.PARSING)),
+        )
+        .order_by(ImportRecord.waits_for_owner.desc(), ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+
+def lock_sample_plates(session: Session, revisions: Mapping[UUID, Sequence[UUID]]) -> None:
+    """After the models: whoever only changes the figures of a plate locks nothing else."""
+    revision_ids = [one for of_model in revisions.values() for one in of_model]
+    holding_one = select(PlateContentRow.plate_id).where(
+        PlateContentRow.revision_id.in_(revision_ids)
+    )
+    plate_ids = session.scalars(
+        select(Plate.id).where(or_(Plate.model_id.in_(revisions), Plate.id.in_(holding_one)))
+    ).all()
+    lock_plates(session, plate_ids)
 
 
 def remove_demo(session: Session, revisions: Mapping[UUID, Sequence[UUID]]) -> set[UUID]:

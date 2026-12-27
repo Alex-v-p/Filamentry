@@ -257,7 +257,7 @@ What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
 
 ## Demo data
 
-- `GET /api/v1/printer/demo-state` answers whether sample data is loaded (until there is a seed: `FILAMENTRY_DEMO`), which printer source is on (`demo`, `cc2`, `off`) and whether the "Demo" marks show. It still lives in `printer/demo_state.py`; the `demo` module only holds and loads the sample data.
+- `GET /api/v1/printer/demo-state` answers whether sample data is loaded (only `demo_state` says so, no installation setting), which printer source is on (`demo` only while that data is loaded and no printer of the owner is on, else `cc2` or `off`; the worker watches the recording only then) and whether the "Demo" marks show. It still lives in `printer/demo_state.py`; the `demo` module only holds and loads the sample data.
 - **A demo print** is one that was stored as such (see "Demo prints" above).
 - **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. Own models, spools and plans don't switch them on yet.
 - Prints, printers and alerts say `is_demo`. An alert about a print follows the print; one without a print follows its printer.

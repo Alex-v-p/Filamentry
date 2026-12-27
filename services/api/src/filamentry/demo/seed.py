@@ -49,7 +49,8 @@ from filamentry.library.contracts import (
     SuggestionOrigin,
     TagSuggestion,
 )
-from filamentry.library.demo_removal import Shared, made_since, shared_now
+from filamentry.library.demo_removal import Shared
+from filamentry.library.made_by_loading import MadeByLoading, note_what_is_made
 from filamentry.library.saved_filters import SavedFilters, SavedSort
 from filamentry.planner import service as planner
 from filamentry.spools import service as spools
@@ -98,14 +99,13 @@ def load_demo(session: Session, on_model: Callable[[int], None] = lambda done: N
 
         return Loaded.ALREADY_THERE
 
-    with samples_once():
-        _load(session, on_model)
+    with samples_once(), note_what_is_made() as made:
+        _load(session, on_model, made)
 
     return Loaded.LOADED
 
 
-def _load(session: Session, on_model: Callable[[int], None]) -> None:
-    before = shared_now(session)
+def _load(session: Session, on_model: Callable[[int], None], made: MadeByLoading) -> None:
     differences = [
         words
         for spool in _missing_spools(session)
@@ -122,7 +122,7 @@ def _load(session: Session, on_model: Callable[[int], None]) -> None:
             done += 1
             on_model(done)
 
-    _add_saved_search(session)
+    search_ids = _add_saved_search(session)
     hours = planner.load_sample_hours(session)
 
     # --- The sample plan ---
@@ -141,13 +141,19 @@ def _load(session: Session, on_model: Callable[[int], None]) -> None:
             f"{hours.dates_skipped} sample dates weren’t loaded, because they overlap yours."
         )
 
-    mark_loaded(session, made_since(session, before), differences)
+    shared = Shared(
+        tag_names=frozenset(made.tag_names),
+        collections=frozenset(made.collections),
+        saved_searches=search_ids,
+    )
+    mark_loaded(session, shared, differences)
 
 
-def _add_saved_search(session: Session) -> None:
+def _add_saved_search(session: Session) -> frozenset[UUID]:
+    """Its ID, or nothing when it wasn't added."""
     # Refused when the name is there: his own, or that of an earlier time, which stays as it is.
     with library.recorded_as_demo(at("2026-01-13 21:00")), suppress(ConflictError):
-        library.create_saved_search(
+        saved = library.create_saved_search(
             session,
             OWNER,
             SAVED_SEARCH,
@@ -158,6 +164,10 @@ def _add_saved_search(session: Session) -> None:
                 sort=SavedSort.LEAST_FILAMENT,
             ),
         )
+
+        return frozenset({saved.id})
+
+    return frozenset()
 
 
 # --- Spools -------------------------------------------------------------------------------------

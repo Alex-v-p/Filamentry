@@ -63,6 +63,11 @@ def count_demo(session: Session) -> DemoSpools:
     return DemoSpools(spools=counts.get(True, 0), own_spools=counts.get(False, 0))
 
 
+def sample_spool_ids(session: Session) -> list[UUID]:
+    """Used up ones too."""
+    return list(session.scalars(select(Spool.id).where(Spool.simulated).order_by(Spool.id)))
+
+
 def added_by_owner(session: Session, since: datetime) -> list[AddedToSpool]:
     """Since the demo data was loaded. The sample spools come without a note and a price."""
     weighings = dict(

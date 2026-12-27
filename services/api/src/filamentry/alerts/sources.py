@@ -23,14 +23,14 @@ def printer_source(session: Session) -> PrinterSource:
 
     ASSUMPTION(printer-source): derived from the configured provider until the source is a
     setting of its own. With both configured the owner's printer counts: demo alerts must never
-    pass for real ones. The recording ends when the demo data is removed.
+    pass for real ones. The recording exists only while the demo data is loaded.
     """
     settings = get_settings()
 
     if settings.cc2_enabled:
         return PrinterSource.CC2
 
-    has_recording = settings.replay_url and demo_now(session).may_play_recording
+    has_recording = settings.replay_url and demo_now(session).is_loaded
 
     return PrinterSource.DEMO if has_recording else PrinterSource.OFF
 

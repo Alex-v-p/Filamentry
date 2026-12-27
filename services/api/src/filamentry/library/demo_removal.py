@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.listeners import announce
@@ -32,6 +32,7 @@ from filamentry.library.models import (
     Tag,
     TagName,
 )
+from filamentry.library.records import lock_models
 from filamentry.library.saved_searches import searches_with
 from filamentry.library.unused_files import remove_unused
 
@@ -85,52 +86,18 @@ def count_demo(session: Session) -> DemoModels:
     return DemoModels(models=present, archived=archived, own_models=own)
 
 
+def demo_model_ids(session: Session) -> list[UUID]:
+    return list(session.scalars(select(Model.id).where(Model.is_demo).order_by(Model.id)))
+
+
+def lock_demo_models(session: Session) -> None:
+    """Until the transaction ends, nobody adds anything to a sample model."""
+    lock_models(session, demo_model_ids(session))
+
+
 def demo_revisions(session: Session) -> dict[UUID, list[UUID]]:
     """The revisions of every sample model, also of one that has none."""
-    model_ids = session.scalars(select(Model.id).where(Model.is_demo).order_by(Model.id))
-
-    return {one: list(session.scalars(_revisions_of(one))) for one in model_ids}
-
-
-@dataclass(frozen=True)
-class SharedBefore:
-    """What was there before the demo data is loaded, so that ``made_since`` knows what is new."""
-
-    ids: Shared
-    collections_used_at: Mapping[UUID, datetime]
-
-
-def shared_now(session: Session) -> SharedBefore:
-    session.flush()
-    used_at = dict(session.execute(select(Collection.id, Collection.last_used_at)).all())
-
-    return SharedBefore(
-        ids=Shared(
-            tag_names=frozenset(session.scalars(select(TagName.id))),
-            collections=frozenset(used_at),
-            saved_searches=frozenset(session.scalars(select(SavedSearch.id))),
-        ),
-        collections_used_at=used_at,
-    )
-
-
-def made_since(session: Session, before: SharedBefore) -> Shared:
-    """What loading the demo data added. A collection of the owner that got a sample model in it
-    stands where it stood in his list: he didn't use it."""
-    now = shared_now(session)
-
-    for collection_id, used_at in before.collections_used_at.items():
-        session.execute(
-            update(Collection)
-            .where(Collection.id == collection_id, Collection.last_used_at != used_at)
-            .values(last_used_at=used_at)
-        )
-
-    return Shared(
-        tag_names=now.ids.tag_names - before.ids.tag_names,
-        collections=now.ids.collections - before.ids.collections,
-        saved_searches=now.ids.saved_searches - before.ids.saved_searches,
-    )
+    return {one: list(session.scalars(_revisions_of(one))) for one in demo_model_ids(session)}
 
 
 def added_by_owner(
@@ -191,7 +158,7 @@ def remove_demo(session: Session, shared: Shared, *, still_used: Some[UUID]) -> 
     ``shared`` is what loading the demo data made. ``still_used`` are stored files that another
     module refers to. Bytes go from the disk by a job, after the transaction is stored.
     """
-    model_ids = list(session.scalars(select(Model.id).where(Model.is_demo).order_by(Model.id)))
+    model_ids = demo_model_ids(session)
     stored = set(
         session.scalars(select(ModelFile.stored_file_id).where(ModelFile.model_id.in_(model_ids)))
     )
