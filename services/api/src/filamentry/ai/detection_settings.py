@@ -19,6 +19,7 @@ from filamentry.activity.sentences import change
 from filamentry.ai import detection_history, detection_print, detection_state, service
 from filamentry.ai.contracts import (
     DetectionSource,
+    Feature,
     ProviderKind,
     Sensitivity,
     TrialRunState,
@@ -259,7 +260,7 @@ def blocked_by(session: Session, source: DetectionSource) -> DetectionBlock | No
     if status.provider_kind != ProviderKind.OPENAI_COMPATIBLE:
         return DetectionBlock.NOT_SET_UP
 
-    if status.vision_model is None:
+    if status.vision_model is None or service.failed_step(session, Feature.DETECTION):
         return DetectionBlock.NO_PICTURE_MODEL
 
     # Once on, it goes on after its trial was deleted.

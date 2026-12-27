@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.ai import detection_print, service
-from filamentry.ai.contracts import AiState, DetectionSource, MissReason, ProviderKind
+from filamentry.ai.contracts import AiState, DetectionSource, Feature, MissReason, ProviderKind
 from filamentry.ai.coverage_rules import look_due_at
 from filamentry.ai.detection_print import PrintFacts
 from filamentry.ai.models import DetectionChange, DetectionSample, DetectionSwitch
@@ -51,7 +51,11 @@ def model_stopped_by(session: Session) -> MissReason | None:
     if status.provider_kind == ProviderKind.FAKE:
         return MissReason.SAMPLE_AI_ONLY
 
-    return None if status.vision_model else MissReason.NO_PICTURE_MODEL
+    # "Without the picture step camera detection stops" (D8): it would say "nothing seen" of
+    # pictures that the model may never have seen.
+    can_read = status.vision_model and not service.failed_step(session, Feature.DETECTION)
+
+    return None if can_read else MissReason.NO_PICTURE_MODEL
 
 
 def note_running_prints(session: Session, source: DetectionSource) -> None:

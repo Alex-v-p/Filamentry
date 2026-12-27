@@ -12,11 +12,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.ai import detection_state, node_test, runs, service
 from filamentry.ai import jobs as ai_jobs
-from filamentry.ai import node_test, runs
 from filamentry.ai.contracts import Feature
 from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
 from filamentry.alerts.models import Incident
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.idempotency import IdempotencyRecord
 from filamentry.core.jobs import JobRegistry, Lane
@@ -221,6 +222,33 @@ def test_a_step_that_fails_blocks_only_what_needs_it(
         "detection": "test_failed",
     }
     assert "127.0.0.1" not in client.get(SETTINGS).text
+
+
+def test_a_step_that_failed_stays_so_until_a_later_test_passes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, session_factory: sessionmaker[Session]
+) -> None:
+    def asleep(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    def stopped_by() -> str | None:
+        with session_factory() as session:
+            return detection_state.model_stopped_by(session)
+
+    _set_up_node(monkeypatch, vision="look", embedding="embed")
+    _answer_with(monkeypatch, _working_node)
+    client.post("/api/v1/ai/test")
+    assert stopped_by() == "no_picture_model"
+
+    # The node sleeps: nothing new is known about its pictures.
+    _answer_with(monkeypatch, asleep)
+    tested = client.post("/api/v1/ai/test").json()
+    assert _outcomes(tested)["pictures"] == "not_run"
+    assert stopped_by() == "no_picture_model"
+
+    with session_factory.begin() as session:
+        service.store_test(session, [{"step": "pictures", "outcome": "passed"}], utc_now())
+
+    assert stopped_by() is None
 
 
 def test_a_node_that_does_not_answer_runs_no_other_step(

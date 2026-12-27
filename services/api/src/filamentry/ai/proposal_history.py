@@ -423,16 +423,12 @@ def rejected(session: Session, actor: Actor, proposal: _Decided) -> None:
 
 # --- Tags that AI added by itself ---------------------------------------------------------------
 
-_UNDONE = "ai.proposal_undone"
-_PUT_BACK = "ai.proposal_put_back"
-_SEVERAL_REMOVED = "ai.tags_removed"
-_SEVERAL_PUT_BACK = "ai.tags_put_back"
 ABOUT_ADDED_TAGS = (
     "ai.proposal_accepted",
-    _UNDONE,
-    _PUT_BACK,
-    _SEVERAL_REMOVED,
-    _SEVERAL_PUT_BACK,
+    "ai.proposal_undone",
+    "ai.proposal_put_back",
+    "ai.tags_removed",
+    "ai.tags_put_back",
 )
 # One model has at most a few of these entries per tag.
 _ENTRIES_LOOKED_AT = 200
@@ -468,7 +464,7 @@ def _newest_entry(
 def entry_of_undo(session: Session, proposal: _Decided) -> ActivityEntry | None:
     model_id = _model(session, proposal).id
 
-    return _newest_entry(session, model_id, proposal.id, (_UNDONE,))
+    return _newest_entry(session, model_id, proposal.id, ("ai.proposal_undone",))
 
 
 def added_tags_changed(
@@ -517,8 +513,8 @@ def _turned_round(
         thing=history_text.the_tag(_model(session, first.tag), first.label) if is_one else None,
         change=history_text.tags_line(first.before, first.after) if is_one else None,
     )
-    one_action = _PUT_BACK if is_back else _UNDONE
-    several_action = _SEVERAL_PUT_BACK if is_back else _SEVERAL_REMOVED
+    one_action = "ai.proposal_put_back" if is_back else "ai.proposal_undone"
+    several_action = "ai.tags_put_back" if is_back else "ai.tags_removed"
 
     return activity.record(
         session,
@@ -579,7 +575,7 @@ def _several_removed(session: Session, actor: Actor, changed: Sequence[TagOnMode
         session,
         ActivityEvent(
             actor=actor,
-            action=_SEVERAL_REMOVED,
+            action="ai.tags_removed",
             target_type="model",
             target_id=None,
             sentence=t"Removed {len(changed)} tags added by AI",
@@ -608,7 +604,7 @@ def _one_changed(session: Session, actor: Actor, one: TagOnModel, *, is_back: bo
     return _record(
         session,
         actor,
-        _PUT_BACK if is_back else _UNDONE,
+        "ai.proposal_put_back" if is_back else "ai.proposal_undone",
         one.tag,
         words,
         model=model,

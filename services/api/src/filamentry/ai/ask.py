@@ -19,7 +19,12 @@ from filamentry.ai.models import Proposal, Run
 from filamentry.ai.providers.base import AiError, ChatRequest
 from filamentry.ai.replies import ask_model
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import DomainError, NotFoundError, ServiceUnavailableError
+from filamentry.core.errors import (
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from filamentry.core.jobs import JobContext
 from filamentry.library import service as library
 
@@ -129,6 +134,9 @@ def result_of(session: Session, run_id: UUID) -> AskResult:
 
     if run.result is not None:
         answer = Answer.model_validate(run.result)
+    elif "question" not in run.request:
+        # After 30 days only that it was asked is left.
+        raise ConflictError("This question is no longer kept.", code="no_longer_kept")
     else:
         notice = "AI is working on your question."
 

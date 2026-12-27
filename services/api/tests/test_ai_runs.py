@@ -17,8 +17,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.ai import ask, run_details, runs, service, turns
 from filamentry.ai import jobs as ai_jobs
-from filamentry.ai import run_details, runs, service, turns
 from filamentry.ai.contracts import AiState, Feature, RunItemState, RunStarter, RunStatus
 from filamentry.ai.models import Controls, Health, Run
 from filamentry.ai.providers import fake
@@ -479,6 +479,12 @@ def test_a_question_is_forgotten_thirty_days_after_its_answer(
         assert marker not in repr((run.request, run.result))
         details = run_details.details(session, run_id)
         assert (details.button, details.result) == (RunButton.DETAILS, None)
+
+        # The older route, until ``/ai/questions`` takes over.
+        with pytest.raises(ConflictError) as gone:
+            ask.result_of(session, run_id)
+
+        assert gone.value.code == "no_longer_kept"
 
         run.status = RunStatus.FAILED
 

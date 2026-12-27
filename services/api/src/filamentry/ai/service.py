@@ -232,17 +232,15 @@ def _provider(row: Controls) -> AiProvider:
 
 
 def failed_step(session: Session, feature: str) -> bool:
-    """Whether the last connection test says that this can't work. A test is about the node."""
+    """Whether a connection test found that this can't work, and no later one that it can (D8,
+    "State of the node"). A test is about the node."""
     health = session.get(Health, SINGLE_ROW)
     needed = NEEDED_STEP.get(feature)
 
     if health is None or not health.test_steps or needed is None or not is_node_set_up():
         return False
 
-    return any(
-        step["step"] == needed and step["outcome"] == "failed"
-        for step in health.test_steps["steps"]
-    )
+    return needed in health.test_steps.get("failed", ())
 
 
 # ── Health ──────────────────────────────────────────────────────────────────────────────────────
@@ -272,7 +270,16 @@ def store_health(
 def store_test(session: Session, steps: list[dict[str, Any]], tested_at: datetime) -> None:
     """After ``store_health``: the row is there."""
     health = session.get_one(Health, SINGLE_ROW, with_for_update=True)
-    health.test_steps = {"steps": steps}
+    failed = set((health.test_steps or {}).get("failed", ()))
+
+    # A step that wasn't run, because the node slept for example, says nothing new about it.
+    for step in steps:
+        if step["outcome"] == "failed":
+            failed.add(step["step"])
+        elif step["outcome"] != "not_run":
+            failed.discard(step["step"])
+
+    health.test_steps = {"steps": steps, "failed": sorted(failed)}
     health.tested_at = tested_at
     session.flush()
 

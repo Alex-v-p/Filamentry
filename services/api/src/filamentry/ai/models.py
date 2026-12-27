@@ -92,7 +92,8 @@ class Health(Base):
     checked_at: Mapped[datetime]
     # Since when it is in this state, for "Doesn't answer since 18:24".
     state_since: Mapped[datetime | None]
-    # The last connection test, a result per step. It decides which features can work.
+    # The last connection test, a result per step; and which steps failed and didn't pass since,
+    # which decides which features can work.
     test_steps: Mapped[dict[str, Any] | None]
     tested_at: Mapped[datetime | None]
 
