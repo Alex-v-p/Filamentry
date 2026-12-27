@@ -1,0 +1,292 @@
+@if (isNotFound()) {
+  <app-missing-page />
+} @else {
+  <app-load-state
+    [resource]="proposal"
+    failedTitle="The proposed plan didn’t load"
+    safeText="Your plan and reserved filament are safe."
+    what="Loading the proposed plan"
+  >
+    <ng-template appLoadSkeleton>
+      <div class="col g24">
+        <app-skeleton-text />
+
+        <app-skeleton-rows />
+      </div>
+    </ng-template>
+
+    <ng-template appLoadContent let-view>
+      <div class="col g24">
+        <header class="col g4">
+          <h1 class="t1" data-page-title>{{ view.title }}</h1>
+
+          <p class="m">{{ view.cause }}</p>
+
+          <p class="t2 mt-2">{{ view.headline }}</p>
+
+          <p>
+            {{ view.totals.plates_planned }} of {{ view.totals.plates_total }} plates
+            {{ view.late_s ? '· ' + lateText(view) : '' }}
+          </p>
+
+          @for (sentence of view.why; track $index) {
+            <p class="s m">{{ sentence }}</p>
+          }
+
+          @if (view.is_proven) {
+            <p class="s m">No earlier finish is possible with your rules.</p>
+          }
+        </header>
+
+        @if (view.no_usable_spool) {
+          <app-note kind="warn" [heading]="noSpoolWords(view)" />
+        }
+
+        @for (note of view.notes; track note) {
+          @switch (note) {
+            @case ('saves_a_visit') {
+              <app-note
+                heading="This ends a little later than the fastest plan, with one visit fewer"
+              >
+                <a noteAction class="btn sm" [routerLink]="links.rules">Change this rule</a>
+              </app-note>
+            }
+            @case ('partly_planned') {
+              <app-note
+                kind="warn"
+                heading="Some plates aren’t planned"
+                [body]="leftOutText(view)"
+              />
+            }
+            @case ('spools_in_use') {
+              <app-note
+                kind="warn"
+                heading="Some spools are in use"
+                body="Weigh them after the print, or confirm the print."
+              >
+                <a noteAction class="btn sm" routerLink="/printer">Open the print</a>
+              </app-note>
+            }
+            @case ('waste_missing') {
+              <app-note
+                kind="warn"
+                heading="Colour-change waste isn’t counted"
+                [body]="wasteText(view)"
+              />
+            }
+            @case ('not_proven') {
+              <app-note heading="A plan that works, maybe not the best" />
+            }
+            @case ('figures_not_confirmed') {
+              <app-note
+                kind="warn"
+                heading="A plate has an estimate you haven’t confirmed"
+                body="It is left out until you confirm it on its model’s page."
+              />
+            }
+          }
+        }
+
+        <app-calculation-status [proposalId]="view.plan_id" />
+
+        @if (isAboutOnePlate(view)) {
+          <app-shortage-list [shortages]="view.shortages" />
+
+          @if (view.smallest_changes.length || canLeaveOut(view)) {
+            <section class="col g12" aria-labelledby="changes-heading">
+              <h2 class="t2" id="changes-heading">What you can do</h2>
+
+              <app-smallest-changes
+                #changes
+                [changes]="view.smallest_changes"
+                [busy]="calculation.busy() || deciding() !== null"
+                (taken)="calculateAgain(view)"
+              />
+
+              @if (canLeaveOut(view)) {
+                <button
+                  type="button"
+                  class="btn pri self-start"
+                  [disabled]="calculation.busy() || connection.isOffline()"
+                  (click)="leaveOut(view, changes)"
+                >
+                  {{ leaveOutLabel(view) }}
+                </button>
+              }
+            </section>
+          }
+        }
+
+        <!-- Deciding: the only place that reserves filament. -->
+        @if (view.state === 'accepted') {
+          <app-note kind="ok" heading="This plan is accepted">
+            <a noteAction class="btn sm" [routerLink]="links.plan">Open the plan</a>
+          </app-note>
+        } @else if (!isOpen(view)) {
+          <app-note heading="This proposal is over">
+            <a noteAction class="btn sm" [routerLink]="links.plan">Open the plan</a>
+          </app-note>
+        } @else if (view.accepted_elsewhere) {
+          <app-note kind="warn" heading="Your plan was changed on another device">
+            <a noteAction class="btn sm" [routerLink]="links.plan">Compare with the new plan</a>
+          </app-note>
+        } @else if (view.changed.length) {
+          <app-note
+            kind="warn"
+            heading="Something changed, so this can’t be accepted"
+            [body]="changedWords(view) + ' Nothing was reserved.'"
+          >
+            <button
+              noteAction
+              type="button"
+              class="btn pri"
+              [disabled]="calculation.busy() || connection.isOffline()"
+              (click)="calculateAgain(view)"
+            >
+              Calculate again
+            </button>
+          </app-note>
+        } @else {
+          <section class="col g12" aria-label="Decide">
+            @for (question of view.printed_before; track questionKey(question)) {
+              <fieldset class="panel col g8 p-4">
+                <legend class="b">{{ questionText(question) }}</legend>
+
+                <label class="row g8">
+                  <input
+                    type="radio"
+                    [id]="'use-' + questionKey(question)"
+                    [name]="questionKey(question)"
+                    (change)="answer(question, true)"
+                  />
+                  Yes, use them
+                </label>
+
+                <label class="row g8">
+                  <input
+                    type="radio"
+                    [name]="questionKey(question)"
+                    (change)="answer(question, false)"
+                  />
+                  No, print everything
+                </label>
+
+                @if (askedForAnswer() && answers()[questionKey(question)] === undefined) {
+                  <p class="s" role="alert">Choose an answer.</p>
+                }
+              </fieldset>
+            }
+
+            <div class="row g12 wrap">
+              <button
+                type="button"
+                class="btn"
+                [disabled]="
+                  deciding() !== null || (view.has_accepted_plan && connection.isOffline())
+                "
+                [attr.aria-busy]="deciding() === 'turn_down'"
+                (click)="turnDown(view)"
+              >
+                {{ view.has_accepted_plan ? 'Keep my plan' : 'Not now' }}
+              </button>
+
+              <button
+                type="button"
+                class="btn"
+                [class.pri]="!isAboutOnePlate(view)"
+                [disabled]="!view.can_accept || deciding() !== null || connection.isOffline()"
+                [attr.aria-busy]="deciding() === 'accept'"
+                [attr.aria-describedby]="view.can_accept ? null : 'accept-reason'"
+                (click)="accept(view)"
+              >
+                {{ view.has_accepted_plan ? 'Accept change' : 'Accept plan' }}
+              </button>
+            </div>
+
+            <p class="s m">Accepting reserves the filament. Filamentry never starts a print.</p>
+
+            @if (!view.can_accept) {
+              <p class="s" id="accept-reason">
+                {{
+                  isAboutOnePlate(view)
+                    ? 'This can’t be accepted while the plate it is about can’t be planned.'
+                    : 'Nothing in this proposal can be planned.'
+                }}
+              </p>
+            }
+          </section>
+        }
+
+        <app-plan-totals [totals]="view.totals" [before]="view.totals_before" />
+
+        @if (view.projects.length) {
+          <section class="col g8" aria-labelledby="projects-heading">
+            <h2 class="t2" id="projects-heading">Projects</h2>
+
+            <ul class="col g8">
+              @for (project of view.projects; track project.project_id) {
+                <li class="panel col g2 p-4">
+                  <p class="b">{{ project.name ?? 'Project without a name' }}</p>
+
+                  <p class="s">
+                    {{ project.plates_planned }} of {{ project.plates_total }} plates{{
+                      project.is_first ? ' · printed first' : ''
+                    }}
+                  </p>
+
+                  <p class="s m">
+                    Next print {{ whenText(project.next_start_at) }} · last print ends
+                    {{ project.end_is_tentative ? 'about ' : ''
+                    }}{{ whenText(project.last_print_ends_at) }}
+                  </p>
+                </li>
+              }
+            </ul>
+
+            <a class="btn self-start" [routerLink]="links.projects">All projects</a>
+          </section>
+        }
+
+        @if (view.moves.length) {
+          <section class="col g8" aria-labelledby="moves-heading">
+            <h2 class="t2" id="moves-heading">What moves</h2>
+
+            <app-moves-table [moves]="view.moves" />
+          </section>
+        }
+
+        @if (view.rows_before.length) {
+          <section class="col g8" aria-label="Your plan now">
+            <h2 class="t2">Your plan now</h2>
+
+            <app-day-timeline
+              [bars]="beforeBars(view)"
+              [hours]="beforeHours(view)"
+              description="The accepted plan day by day."
+            />
+          </section>
+        }
+
+        <section class="col g8" aria-labelledby="days-heading">
+          <h2 class="t2" id="days-heading">
+            {{ view.rows_before.length ? 'New plan, day by day' : 'Day by day' }}
+          </h2>
+
+          <app-day-timeline
+            [bars]="bars(view)"
+            [hours]="hours(view)"
+            [description]="description(view)"
+          />
+
+          <app-visit-list [visits]="visits(view)" />
+        </section>
+
+        <section class="col g8" aria-labelledby="plates-heading">
+          <h2 class="t2" id="plates-heading">Plates in order</h2>
+
+          <app-plate-table [rows]="rows(view)" [isProposal]="true" />
+        </section>
+      </div>
+    </ng-template>
+  </app-load-state>
+}
