@@ -52,7 +52,7 @@ class ReplacedIntervals:
                 self.voided.append(row.id)
             else:
                 self.ended[row.id] = EndedInterval(row.loaded_until, since)
-                row.loaded_until = since
+                row.end_at(since)
 
     def void(self, rows: Sequence[SlotInterval], now: datetime) -> None:
         for row in rows:

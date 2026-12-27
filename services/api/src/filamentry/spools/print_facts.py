@@ -19,111 +19,12 @@ from filamentry.spools.models import (
     SettlementLine,
     WeighIn,
 )
+from filamentry.spools.open_uses import OpenUse
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_rows import PrintRows, later_parts, merged_records, stretch_of, uses_of
-from filamentry.spools.print_spools import SpoolInPrint, certain_spools, possible_spools
+from filamentry.spools.print_rows import PrintRows, later_parts, merged_records
 
 # A weight, or grams the owner typed. All other usage is an estimate.
 CONFIRMED_AMOUNTS = (Provenance.MEASURED, Provenance.MANUAL)
-
-
-@dataclass(frozen=True)
-class OpenUse:
-    """A spool that a print holds without a confirmed line for it.
-
-    ``is_unknown_use``: the print is confirmed and this spool turned out to have joined it, so it
-    counts as "Don't know yet".
-    """
-
-    spool: SpoolInPrint
-    is_unknown_use: bool = False
-
-
-def open_uses(rows: PrintRows, attempt: AttemptUsage) -> list[OpenUse]:
-    """The spools it holds beside those of its confirmed lines."""
-    if attempt.is_removed:
-        return []
-
-    lines = rows.lines.get(attempt.attempt_id, [])
-
-    if attempt.is_settled:
-        return [*_joined_later(rows, attempt, lines), *_for_unknown_spools(rows, attempt, lines)]
-
-    if attempt.uses is None:
-        return []
-
-    slots, stock = rows.slots_of(attempt), rows.stock_for(attempt)
-    stretch = stretch_of(attempt)
-    found = [(use, certain_spools(use, stretch, slots, stock)) for use in uses_of(attempt)]
-    certain = [spool for _, of_use in found for spool in of_use.spools]
-    known = {spool.spool_id for spool in certain}
-    possible = [
-        spool
-        for use, of_use in found
-        if of_use.has_gap
-        for spool in possible_spools(
-            use, stretch, slots, stock, besides=known, began_at=of_use.gap_began_at
-        )
-    ]
-
-    return [OpenUse(spool) for spool in (*certain, *possible)]
-
-
-def _joined_later(
-    rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
-) -> list[OpenUse]:
-    """Spools put in a used slot during the print, for which nothing was confirmed."""
-    if attempt.uses is None:
-        return []
-
-    named = {line.spool_id for line in lines}
-
-    return [
-        OpenUse(spool, is_unknown_use=True)
-        for use in uses_of(attempt)
-        if use.slot_kind is not None and use.chosen_spool_id is None
-        for spool in certain_spools(
-            use, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-        ).spools
-        if spool.joined_during and spool.spool_id not in named
-    ]
-
-
-def _for_unknown_spools(
-    rows: PrintRows, attempt: AttemptUsage, lines: Sequence[SettlementLine]
-) -> list[OpenUse]:
-    """Confirmed without knowing the spool: each that it may be stays held.
-
-    Also every spool that was in the slot during the print, whatever its colour and wherever it is
-    by now (D4, "Slots").
-    """
-    named = {line.spool_id for line in lines if line.spool_id is not None}
-    uses = uses_of(attempt)
-    stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
-    found: list[SpoolInPrint] = []
-
-    for line in lines:
-        if line.spool_id is not None or line.grams == 0:
-            continue
-
-        # Without the slot of this line, it may be any of the filaments.
-        of_channel = [use for use in uses if line.channel is None or use.channel == line.channel]
-
-        for use in of_channel or [PrintUse()]:
-            of_use = certain_spools(use, stretch, slots, stock)
-            were_in_slot = [
-                replace(spool, is_certain=False, estimate_g=None)
-                for spool in of_use.spools
-                if spool.spool_id not in named
-            ]
-            besides = named | {spool.spool_id for spool in were_in_slot}
-            began_at = of_use.gap_began_at if of_use.has_gap else stretch.began_at
-            found += [
-                *were_in_slot,
-                *possible_spools(use, stretch, slots, stock, besides, began_at=began_at),
-            ]
-
-    return [OpenUse(spool) for spool in found]
 
 
 @dataclass(frozen=True)
@@ -179,7 +80,7 @@ def _confirmed(
     lines: Sequence[SettlementLine],
     reserved: Sequence[ReservationRow],
 ) -> PrintOnSpool:
-    estimates = _estimates_for(uses_of(attempt), {line.channel for line in lines}, reserved)
+    estimates = _estimates_for(rows.uses_of(attempt), {line.channel for line in lines}, reserved)
     used = tuple(
         stretch
         for line in lines

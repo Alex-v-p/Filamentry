@@ -31,7 +31,8 @@ from filamentry.spools.models import (
     SpoolSettings,
     WeighIn,
 )
-from filamentry.spools.print_facts import SpoolReadings, open_uses, prints_on_spool
+from filamentry.spools.open_uses import open_uses
+from filamentry.spools.print_facts import SpoolReadings, prints_on_spool
 from filamentry.spools.print_rows import PrintRows, load_prints, open_or_unclear
 
 ACTIVE_STATES = (ReservationState.HELD, ReservationState.AWAITING_SETTLEMENT)

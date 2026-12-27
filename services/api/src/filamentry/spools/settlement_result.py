@@ -3,6 +3,7 @@
 from dataclasses import replace
 from uuid import UUID
 
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
@@ -11,8 +12,8 @@ from filamentry.spools.books import SpoolBook, load_books
 from filamentry.spools.contracts import LineEffect, SettledLine, SettlementResult
 from filamentry.spools.free_filament_order import JudgedPrint, judge
 from filamentry.spools.models import AttemptUsage, SettlementLine
-from filamentry.spools.print_facts import open_uses
-from filamentry.spools.print_rows import load_prints
+from filamentry.spools.open_uses import open_gaps, open_uses
+from filamentry.spools.print_rows import PrintRows, load_prints, open_or_unclear
 
 
 def describe_settlement(session: Session, attempt_id: UUID, changed: bool) -> SettlementResult:
@@ -51,35 +52,51 @@ def is_complete(session: Session, attempt_id: UUID) -> bool:
     without a new settlement. Nothing confirmed is never complete.
     """
     attempt = session.get_one(AttemptUsage, attempt_id)
+    rows = load_prints(session, [AttemptUsage.attempt_id == attempt_id])
 
-    if not attempt.is_settled:
-        return False
+    return attempt.is_settled and not _still_open(session, rows)
 
-    lines = active_lines(session, attempt_id)
 
-    if any(line.spool_id is None and line.grams != 0 for line in lines):
-        return False
+def prints_with_open_lines(session: Session) -> set[UUID]:
+    """Every confirmed print of which something about its filament is open, whatever opened it."""
+    is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
 
-    without_grams = {line.spool_id for line in lines if line.grams is None}
-    waiting = {*without_grams, *spools_without_line(session, attempt)}
-    books = load_books(session, {spool_id for spool_id in waiting if spool_id is not None})
+    return _still_open(session, load_prints(session, [and_(is_settled, open_or_unclear())]))
 
-    return not any(
-        judged.grams_unknown
-        for book in books.values()
-        if (judged := print_on(book, attempt_id)) is not None
+
+def _still_open(session: Session, rows: PrintRows) -> set[UUID]:
+    """``rows``: of confirmed prints only."""
+    found: set[UUID] = set()
+    waiting: dict[UUID, set[UUID]] = {}
+
+    for attempt_id, attempt in rows.attempts.items():
+        lines = rows.lines.get(attempt_id, [])
+
+        if any(line.spool_id is None and line.grams != 0 for line in lines) or open_gaps(
+            rows, attempt
+        ):
+            found.add(attempt_id)
+            continue
+
+        waiting[attempt_id] = {
+            line.spool_id for line in lines if line.grams is None and line.spool_id is not None
+        }
+        # Spools that turned out to have joined it.
+        waiting[attempt_id] |= {
+            use.spool.spool_id for use in open_uses(rows, attempt) if use.is_unknown_use
+        }
+
+    books = load_books(
+        session, {spool_id for of_print in waiting.values() for spool_id in of_print}
     )
 
+    for attempt_id, spool_ids in waiting.items():
+        judged = [print_on(books[spool_id], attempt_id) for spool_id in spool_ids]
 
-def spools_without_line(session: Session, attempt: AttemptUsage) -> set[UUID]:
-    """Spools that turned out to have joined a confirmed print."""
-    rows = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
+        if any(one is not None and one.grams_unknown for one in judged):
+            found.add(attempt_id)
 
-    return {
-        use.spool.spool_id
-        for use in open_uses(rows, rows.attempts[attempt.attempt_id])
-        if use.is_unknown_use
-    }
+    return found
 
 
 def print_on(book: SpoolBook, attempt_id: UUID) -> JudgedPrint | None:

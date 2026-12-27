@@ -223,11 +223,15 @@ PRINTS_WITH_OTHER_LINES_FACT = "prints_with_other_lines"
 @dataclass(frozen=True)
 class ShownSpool:
     """A spool that the result form asked about. ``spool_id`` None: "Unknown spool". ``slot_kind``
-    None: only the number of the slot was known."""
+    None: only the number of the slot was known.
+
+    ``is_answered``: it was saved with grams, 0 included. "Don't know yet" is no answer. An unknown
+    spool is answered too by saying which one it was."""
 
     spool_id: UUID | None
     slot_kind: SlotKind | None
     channel: int | None
+    is_answered: bool = False
 
 
 @dataclass(frozen=True)
@@ -253,6 +257,9 @@ class Settlement:
 
     ``form_showed`` is what the owner had in the form that says this. None: no form, or one of
     before, because the app books again what was taken back.
+
+    ``books_again``: the owner gave these lines earlier and says nothing about them now. What a
+    line says about the part after a weighing is then about the weighing of that time.
     """
 
     attempt_id: UUID
@@ -266,6 +273,7 @@ class Settlement:
     also: PrintChanges = field(default_factory=PrintChanges)  # not part of what is a repeat
     record_event: bool = True
     form_showed: tuple[ShownSpool, ...] | None = None
+    books_again: bool = False
 
 
 class LineEffect(StrEnum):
