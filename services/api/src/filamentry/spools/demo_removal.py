@@ -57,7 +57,7 @@ def has_own_spools(session: Session) -> bool:
 
 def count_demo(session: Session) -> DemoSpools:
     counts = dict(
-        session.execute(select(Spool.simulated, func.count()).group_by(Spool.simulated)).tuples()
+        session.execute(select(Spool.simulated, func.count()).group_by(Spool.simulated)).all()
     )
 
     return DemoSpools(spools=counts.get(True, 0), own_spools=counts.get(False, 0))
@@ -71,7 +71,7 @@ def added_by_owner(session: Session, since: datetime) -> list[AddedToSpool]:
             .join(Spool, Spool.id == WeighIn.spool_id)
             .where(Spool.simulated, WeighIn.created_at > since, WeighIn.undone_at.is_(None))
             .group_by(WeighIn.spool_id)
-        ).tuples()
+        ).all()
     )
     spools = session.scalars(select(Spool).where(Spool.simulated).order_by(Spool.code))
     added = [

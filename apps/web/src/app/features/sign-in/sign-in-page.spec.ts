@@ -30,6 +30,7 @@ async function openSignIn(isOverHttp = false) {
   http.expectOne('/api/v1/auth/session').flush({
     state: 'signed_out',
     auth_enabled: true,
+    demo_offered: false,
     insecure_cookie: false,
     insecure_transport: isOverHttp,
   });
@@ -124,6 +125,7 @@ describe('sign-in page', () => {
     http.expectOne('/api/v1/auth/session').flush({
       state: 'signed_out',
       auth_enabled: true,
+      demo_offered: false,
       insecure_cookie: false,
       insecure_transport: false,
     });
@@ -148,6 +150,7 @@ describe('sign-in page', () => {
     http.expectOne('/api/v1/auth/session').flush({
       state: 'signed_in',
       auth_enabled: true,
+      demo_offered: false,
       insecure_cookie: false,
       insecure_transport: false,
       csrf_token: 'synthetic-token',
@@ -207,6 +210,7 @@ describe('sign-in page', () => {
     http.expectOne('/api/v1/auth/session').flush({
       state: 'signed_out',
       auth_enabled: true,
+      demo_offered: false,
       insecure_cookie: false,
       insecure_transport: false,
     });

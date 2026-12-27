@@ -32,7 +32,7 @@ def estimates_added_by_owner(
                 Estimate.source == Provenance.MANUAL,
             )
             .group_by(Plate.model_id)
-        ).tuples()
+        ).all()
     )
 
 

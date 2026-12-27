@@ -102,7 +102,7 @@ class SharedBefore:
 
 def shared_now(session: Session) -> SharedBefore:
     session.flush()
-    used_at = dict(session.execute(select(Collection.id, Collection.last_used_at)).tuples())
+    used_at = dict(session.execute(select(Collection.id, Collection.last_used_at)).all())
 
     return SharedBefore(
         ids=Shared(
@@ -153,7 +153,7 @@ def added_by_owner(
             .join(Revision, Revision.part_id == Part.id)
             .where(Revision.created_at > since, Revision.archived_at.is_(None))
             .group_by(Part.model_id)
-        ).tuples()
+        ).all()
     )
     added = [
         AddedToModel(
@@ -182,7 +182,7 @@ def _per_model(
 ) -> dict[UUID, int]:
     query = select(table.model_id, func.count()).where(*conditions).group_by(table.model_id)
 
-    return dict(session.execute(query).tuples())
+    return dict(session.execute(query).all())
 
 
 def remove_demo(session: Session, shared: Shared, *, still_used: Some[UUID]) -> None:

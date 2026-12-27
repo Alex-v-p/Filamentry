@@ -15,6 +15,7 @@ class Empty {}
 const SIGNED_OUT: SessionInfo = {
   state: 'signed_out',
   auth_enabled: true,
+  demo_offered: false,
   insecure_cookie: false,
   insecure_transport: false,
 };

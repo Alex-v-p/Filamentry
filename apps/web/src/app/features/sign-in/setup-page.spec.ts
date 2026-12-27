@@ -23,6 +23,7 @@ function sessionInfo(state: SessionState): SessionInfo {
   return {
     state,
     auth_enabled: true,
+    demo_offered: false,
     insecure_cookie: false,
     insecure_transport: false,
     setup_reason: state === 'setup_required' ? 'first' : null,

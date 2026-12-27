@@ -149,7 +149,7 @@ def _sample_runs(session: Session) -> dict[UUID, UUID]:
         select(RunRow.id, ProjectRow.model_id)
         .join(ProjectRow, ProjectRow.id == RunRow.project_id)
         .where(ProjectRow.model_id.in_(models))
-    ).tuples()
+    ).all()
     model_of = dict(of_projects)
 
     # "Just print it": only its plate says of which model it is.
