@@ -1,7 +1,9 @@
 """What the ai module has of the demo data: counting it and taking it away.
 
 No history entry: the demo module writes one for loading and removing as a whole. What a node of the
-owner made about a sample model is a real record and stays (D8, "Samples beside your own").
+owner made about a sample model is a real record and stays (D8, "Samples beside your own"). So does
+its trial over the sample pictures, which belong to the app (D7). Only the example and what the
+sample AI ran go.
 
 Pictures: the rows go here, in the transaction of the caller. A file that no row names goes in the
 next clean-up, so a removal that fails half-way loses nothing.
@@ -14,7 +16,7 @@ from uuid import UUID
 from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from filamentry.ai.contracts import DetectionSource, RunStatus, TrialKind
+from filamentry.ai.contracts import DetectionSource, RunStatus
 from filamentry.ai.models import (
     Controls,
     DetectionChange,
@@ -46,10 +48,6 @@ class DemoAi:
     checked_prints: int
 
 
-# None of these comes from the printer or the files of the owner.
-_DEMO_ORIGINS = (PictureOrigin.RECORDING, PictureOrigin.SAMPLE_SET)
-
-
 def _sample_runs() -> Select[UUID]:
     return select(Run.id).where(Run.sample)
 
@@ -59,8 +57,13 @@ def _demo_attempts() -> Select[UUID]:
 
 
 def _demo_trials() -> Select[UUID]:
-    """The example, and trials of the sample pictures."""
-    return select(Trial.id).where(or_(Trial.is_example, Trial.kind == TrialKind.SAMPLE))
+    """The example and what the sample AI ran, unless the owner's node ran it too."""
+    by_sample_ai = select(TrialRun.trial_id).where(TrialRun.sample)
+    by_own_node = select(TrialRun.trial_id).where(TrialRun.sample.is_(False))
+
+    return select(Trial.id).where(
+        or_(Trial.is_example, Trial.id.in_(by_sample_ai)), Trial.id.not_in(by_own_node)
+    )
 
 
 def _count(session: Session, rows: Select[UUID]) -> int:
@@ -126,11 +129,16 @@ def _remove_trials(session: Session) -> None:
     trial_ids = session.scalars(_demo_trials()).all()
     _cancel_jobs(
         session,
-        session.scalars(select(TrialRun.job_id).where(TrialRun.trial_id.in_(trial_ids))).all(),
+        session.scalars(select(TrialRun.job_id).where(TrialRun.sample)).all(),
     )
     session.execute(delete(Trial).where(Trial.id.in_(trial_ids)))
+
+    # What is left was run by the owner's node, and only that is kept of it.
+    session.execute(delete(TrialRun).where(TrialRun.sample))
+    session.execute(update(Trial).where(Trial.is_example).values(is_example=False))
+
     # Never in a trial of the owner, but if one got there it goes as well.
-    session.execute(delete(TrialPicture).where(TrialPicture.origin.in_(_DEMO_ORIGINS)))
+    session.execute(delete(TrialPicture).where(TrialPicture.origin == PictureOrigin.RECORDING))
 
 
 def _cancel_jobs(session: Session, job_ids: Sequence[UUID | None]) -> None:

@@ -131,6 +131,21 @@ def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(
         _ask(_provider(refuse))
 
 
+@pytest.mark.parametrize("status_code", [400, 500])
+def test_an_answer_with_an_error_is_not_a_server_that_is_gone(
+    monkeypatch: pytest.MonkeyPatch, status_code: int
+) -> None:
+    _resolve_to(monkeypatch, "127.0.0.1")
+    provider = _provider(lambda request: httpx.Response(status_code))
+
+    with pytest.raises(base.RequestFailed):
+        _ask(provider)
+
+    # An address that can't even list its models is of no use, whatever it answers.
+    report = provider.health()
+    assert (report.state, report.code) == (AiState.UNREACHABLE, "ai_unreachable")
+
+
 def test_a_model_listed_with_the_latest_tag_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     _resolve_to(monkeypatch, "192.168.1.5")
     provider = _provider(

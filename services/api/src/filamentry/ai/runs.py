@@ -36,6 +36,7 @@ from filamentry.ai.providers.base import (
     ChatRequest,
     NotConfigured,
     Refused,
+    RequestFailed,
     TimedOut,
     Unreachable,
 )
@@ -747,6 +748,27 @@ def fail(session: Session, run_id: UUID, error: AiError) -> Run | None:
 
 
 # ── One job over several models ─────────────────────────────────────────────────────────────────
+def _switched_off(session: Session, run_id: UUID, provider: AiProvider) -> StopReason | None:
+    """Why a run may ask nothing more. Undoing a setting in Activity cancels no run, so a job over
+    several models looks for itself.
+
+    Call it before locking the run: the same lock order as saving the settings.
+    """
+    controls = service.controls(session, lock=True)
+    feature = session.get_one(Run, run_id).feature
+
+    if not controls.enabled:
+        return StopReason.AI_OFF
+
+    if not service.feature_is_on(controls, feature):
+        return StopReason.FEATURE_OFF
+
+    if sample_scope.is_limited(provider) and not controls.sample_ai_on:
+        return StopReason.SAMPLE_AI_OFF
+
+    return None
+
+
 type SaveReply = Callable[[Session], None]
 
 
@@ -770,6 +792,12 @@ class ModelStep:
             run_id=self.run_id,
             checkpoint=self.job.checkpoint,
         ):
+            # The turn can be a long time coming.
+            reason = self.switched_off()
+
+            if reason is not None:
+                raise stopped(reason)
+
             return ask_model(
                 self.provider,
                 request,
@@ -777,6 +805,23 @@ class ModelStep:
                 timeout_s=self.timeout_s,
                 checkpoint=self.job.checkpoint,
             )
+
+    def switched_off(self) -> StopReason | None:
+        with unit_of_work(self.job.session_factory) as session:
+            return _switched_off(session, self.run_id, self.provider)
+
+    def node_is_gone(self, failure: AiError) -> Unreachable | None:
+        """After a call that failed: whether the address itself still answers."""
+        # Then not even this question may leave.
+        if self.switched_off() is not None:
+            return None
+
+        report = self.provider.health()
+
+        if report.state is not AiState.UNREACHABLE:
+            return None
+
+        return Unreachable(report.detail or failure.detail)
 
 
 # Asks about one model and returns what stores the reply. That is called in the transaction which
@@ -790,9 +835,9 @@ _NODE_ERRORS = (Unreachable, Refused, NotConfigured)
 def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutModel) -> None:
     """The handler of a run over several models. It takes a turn per model.
 
-    A model that takes too long or gets no usable reply counts as not done and the run goes on.
-    Only a node that stops answering, or cancelling, ends it. A redelivered job goes on with the
-    models that are left.
+    A model that takes too long, or gets an error or no usable reply, counts as not done and the run
+    goes on. Only a node that stops answering, cancelling, or switching AI or this part of it off
+    ends it. A redelivered job goes on with the models that are left.
     """
     run_id = UUID(payload["run_id"])
 
@@ -808,17 +853,24 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
         _, provider = started
         timeout_s = service.controls(session).run_timeout_s
 
-    while (item := _next_item(job, run_id)) is not None:
+    while (item := _next_item(job, run_id, provider)) is not None:
         item_id, model_id = item
+        step = ModelStep(run_id, model_id, provider, timeout_s, job)
         failure: AiError | DomainError | None = None
 
         try:
-            save = ask(ModelStep(run_id, model_id, provider, timeout_s, job))
+            save = ask(step)
             is_going_on = _store(job, run_id, item_id, save)
         except _NODE_ERRORS as error:
             _end_without_node(job, run_id, error)
             return
         except (AiError, DomainError) as error:
+            # A server in front of a node that sleeps answers with an error too. Looked at first:
+            # nobody asked the node about this model then.
+            if isinstance(error, RequestFailed) and (gone := step.node_is_gone(error)):
+                _end_without_node(job, run_id, gone)
+                return
+
             failure = error
             is_going_on = _mark_not_done(job, run_id, item_id, error.code)
 
@@ -826,12 +878,9 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
             return
 
         # One slow model is no reason to stop, but a node that hangs would cost its time each round.
-        if isinstance(failure, TimedOut):
-            report = provider.health()
-
-            if report.state is AiState.UNREACHABLE:
-                _end_without_node(job, run_id, Unreachable(report.detail or failure.detail))
-                return
+        if isinstance(failure, TimedOut) and (gone := step.node_is_gone(failure)):
+            _end_without_node(job, run_id, gone)
+            return
 
     _finish_models(job, run_id)
 
@@ -843,12 +892,15 @@ def _own_running(session: Session, job: JobContext, run_id: UUID) -> Run | None:
     return run if run.status == RunStatus.RUNNING and run.job_id == job.job_id else None
 
 
-def _next_item(job: JobContext, run_id: UUID) -> tuple[UUID, UUID] | None:
-    """The item and its model."""
+def _next_item(job: JobContext, run_id: UUID, provider: AiProvider) -> tuple[UUID, UUID] | None:
+    """The item and its model. Ends the run when AI, or this part of it, was turned off."""
     job.checkpoint()
 
     with unit_of_work(job.session_factory) as session:
-        if _own_running(session, job, run_id) is None:
+        reason = _switched_off(session, run_id, provider)
+        run = _own_running(session, job, run_id)
+
+        if run is None:
             return None
 
         item = session.scalars(
@@ -858,7 +910,12 @@ def _next_item(job: JobContext, run_id: UUID) -> tuple[UUID, UUID] | None:
             .limit(1)
         ).one_or_none()
 
+        # With every model done it only has to be closed.
         if item is None:
+            return None
+
+        if reason is not None:
+            finish(session, run, RunStatus.CANCELLED, error=stopped(reason))
             return None
 
         item.started_at = utc_now()

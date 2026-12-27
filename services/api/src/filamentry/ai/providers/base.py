@@ -28,6 +28,12 @@ class Unreachable(AiError):
     state = AiState.UNREACHABLE
 
 
+class RequestFailed(AiError):
+    """The server answers, but with an HTTP error. It says nothing about the next request."""
+
+    code = "ai_request_failed"
+
+
 class Refused(AiError):
     code = "ai_endpoint_refused"
     state = AiState.REFUSED

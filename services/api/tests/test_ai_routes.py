@@ -350,6 +350,33 @@ def test_a_cancelled_run_is_put_back_over_http(
     )
 
 
+@pytest.mark.parametrize("switch", ["tags_on", "ai_on"])
+def test_undo_after_turning_something_off_puts_back_exactly_those_runs(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    switch: str,
+) -> None:
+    use_fake_ai(monkeypatch)
+
+    # More than the 20 that the list of latest runs shows.
+    with unit_of_work(session_factory) as session:
+        run_ids = [str(runs.create(session, Feature.TAGS, request={}).id) for _ in range(25)]
+
+    client.post(f"/api/v1/ai/runs/{run_ids.pop(0)}/cancel")
+    page = client.get(SETTINGS).json()
+
+    off = client.put(SETTINGS, json={**page, switch: False}).json()
+    assert off["cancelled_runs"] == 24
+    assert off["cancelled_run_ids"] == run_ids
+
+    client.put(SETTINGS, json={**off["settings"], switch: True})
+    body = {"run_ids": off["cancelled_run_ids"]}
+    assert client.post("/api/v1/ai/runs/put-back", json=body).json() == {"put_back": 24}
+    waiting = client.get("/api/v1/ai/latest-runs", params={"all_waiting": True}).json()["waiting"]
+    assert [row["id"] for row in waiting] == run_ids
+
+
 def test_no_save_about_a_question_stores_its_text(
     client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:

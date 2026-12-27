@@ -1,22 +1,33 @@
 """Runs over several models: done one by one, stopped, put back, continued and forgotten."""
 
-from collections.abc import Callable, Sequence
+import json
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.ai import jobs as ai_jobs
-from filamentry.ai import run_details, runs, service
+from filamentry.ai import run_details, runs, service, turns
 from filamentry.ai.contracts import AiState, Feature, RunItemState, RunStarter, RunStatus
-from filamentry.ai.models import Controls, Run
+from filamentry.ai.models import Controls, Health, Run
 from filamentry.ai.providers import fake
-from filamentry.ai.providers.base import AiError, ChatRequest, HealthReport, TimedOut, Unreachable
+from filamentry.ai.providers.base import (
+    AiError,
+    ChatRequest,
+    HealthReport,
+    RequestFailed,
+    TimedOut,
+    Unreachable,
+)
 from filamentry.ai.runs import ModelStep, StopReason
 from filamentry.ai.schemas import AiBlock, RunButton
 from filamentry.core.clock import utc_now
@@ -25,8 +36,10 @@ from filamentry.core.errors import ConflictError, ServiceUnavailableError
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, run_next_job
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
+from tests.test_activity_history_support import ACTIVITY
 from tests.test_activity_sentences_support import check_entry, the_entry
 from tests.test_ai_fakes import use_fake_ai
+from tests.test_ai_routes import _answer_with, _set_up_node
 
 pytestmark = pytest.mark.postgres
 
@@ -207,6 +220,56 @@ def test_a_run_waits_for_a_node_that_sleeps_and_is_dropped_after_its_time(
     assert _run(session_factory, late_id).status == RunStatus.TIMED_OUT
 
 
+@pytest.mark.parametrize("status_code", [400, 500])
+def test_a_model_that_the_node_answers_with_an_error_does_not_hold_up_the_others(
+    session_factory: Factory,
+    node: _Node,
+    models: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+) -> None:
+    asked: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "llama3"}]})
+
+        text = json.loads(request.content)["messages"][1]["content"][0]["text"]
+        asked.append(json.loads(text)["data"]["place"])
+
+        if asked[-1] == 1:
+            return httpx.Response(status_code)
+
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    _set_up_node(monkeypatch)
+    _answer_with(monkeypatch, answer)
+    run_id = _request(session_factory, models)
+    node.run_jobs(session_factory, models)
+
+    assert asked == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert _states(session_factory, run_id)[0] == (RunItemState.NOT_DONE, "ai_request_failed")
+    assert _run(session_factory, run_id).status == RunStatus.SUCCEEDED
+
+    with session_factory() as session:
+        # It answered, so nothing says that it is gone.
+        assert session.get(Health, service.SINGLE_ROW) is None
+
+
+def test_an_error_of_a_server_in_front_of_a_sleeping_node_makes_the_run_wait(
+    session_factory: Factory, node: _Node, models: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asleep = HealthReport(AiState.UNREACHABLE, "asleep", "ai_unreachable")
+    monkeypatch.setattr(fake.FakeProvider, "health", lambda self: asleep)
+    node.failures = {1: RequestFailed("The AI server answered with error 502.")}
+    run_id = _request(session_factory, models)
+    node.run_jobs(session_factory, models)
+
+    assert node.asked == [1]
+    assert _run(session_factory, run_id).status == RunStatus.QUEUED
+    assert _states(session_factory, run_id) == [(RunItemState.WAITING, None)] * 8
+
+
 def _make_jobs_due(factory: Factory) -> None:
     with unit_of_work(factory) as session:
         session.execute(
@@ -259,6 +322,83 @@ def test_turning_ai_off_stops_everything_and_undo_goes_on_where_it_was(
     # The first run in its old place, with the models that were left.
     assert node.asked == [3, 4, 5, 6, 7, 8, 1, 2]
     assert _run(session_factory, first_id).status == RunStatus.SUCCEEDED
+
+
+def _turned_on(factory: Factory, switch: str) -> UUID:
+    """The entry about turning it on, which Activity can undo."""
+    with unit_of_work(factory) as session:
+        version = service.controls(session).version
+        off = runs.save_settings(session, OWNER, version, {switch: False})
+        on = runs.save_settings(session, OWNER, off.row.version, {switch: True})
+        assert on.event_id is not None
+
+        return on.event_id
+
+
+def _undo(client: TestClient, event_id: UUID) -> None:
+    headers = {"Idempotency-Key": str(uuid4())}
+    answer = client.post(f"{ACTIVITY}/{event_id}/undo", headers=headers)
+    assert answer.status_code == 200, answer.text
+
+
+@pytest.mark.parametrize(
+    ("switch", "reason"),
+    [("enabled", StopReason.AI_OFF), ("tags_enabled", StopReason.FEATURE_OFF)],
+)
+def test_undoing_that_it_was_turned_on_ends_a_run_that_is_busy(
+    client: TestClient,
+    session_factory: Factory,
+    node: _Node,
+    models: list[UUID],
+    switch: str,
+    reason: StopReason,
+) -> None:
+    event_id = _turned_on(session_factory, switch)
+    run_id = _request(session_factory, models)
+
+    def undo(place: int) -> None:
+        if place == 3:
+            _undo(client, event_id)
+
+    node.before = undo
+    node.run_jobs(session_factory, models)
+
+    # The third call was already under way.
+    assert node.asked == [1, 2, 3]
+    run = _run(session_factory, run_id)
+    assert (run.status, run.error_code) == (RunStatus.CANCELLED, reason)
+    assert _states(session_factory, run_id)[3:] == [(RunItemState.NOT_DONE, reason)] * 5
+
+
+def test_nothing_is_sent_when_ai_went_off_while_the_run_waited_for_its_turn(
+    client: TestClient,
+    session_factory: Factory,
+    node: _Node,
+    models: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event_id = _turned_on(session_factory, "enabled")
+    run_id = _request(session_factory, models)
+    give_turn = turns.turn
+    turns_taken: list[object] = []
+
+    @contextmanager
+    def turn(*args: Any, **values: Any) -> Iterator[None]:
+        with give_turn(*args, **values):
+            turns_taken.append(args)
+
+            if len(turns_taken) == 3:
+                _undo(client, event_id)
+
+            yield
+
+    monkeypatch.setattr(turns, "turn", turn)
+    node.run_jobs(session_factory, models)
+
+    assert node.asked == [1, 2]
+    run = _run(session_factory, run_id)
+    assert (run.status, run.error_code) == (RunStatus.CANCELLED, StopReason.AI_OFF)
+    assert _states(session_factory, run_id)[2:] == [(RunItemState.NOT_DONE, StopReason.AI_OFF)] * 6
 
 
 def test_one_feature_off_leaves_the_others_and_cancelling_twice_has_two_entries(

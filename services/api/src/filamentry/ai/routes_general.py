@@ -47,6 +47,7 @@ def update_ai_settings(
         return AiSettingsSaved(
             settings=run_details.settings_page(session),
             cancelled_runs=len(saved.cancelled),
+            cancelled_run_ids=saved.cancelled,
             event_id=saved.event_id,
         )
 

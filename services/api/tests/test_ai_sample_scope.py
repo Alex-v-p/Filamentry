@@ -4,18 +4,21 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import runs, sample_scope, service
-from filamentry.ai.contracts import AiState, Feature, RunStatus
-from filamentry.ai.models import DetectionSwitch, Run
+from filamentry.ai.contracts import AiState, Feature, RunStatus, TrialKind, TrialRunState
+from filamentry.ai.models import DetectionSwitch, Run, Trial, TrialPicture, TrialRun
+from filamentry.ai.pictures import PictureOrigin
 from filamentry.ai.providers.base import ChatRequest
 from filamentry.ai.providers.sample import NoSampleAnswer, SampleProvider
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ServiceUnavailableError
+from filamentry.core.jobs import JobRegistry, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
@@ -182,6 +185,117 @@ def test_turning_it_off_cancels_its_runs_and_the_demo_takes_them_away(
         assert session.get(Run, real.id) is not None
         assert session.get(DetectionSwitch, "demo") is None
         assert service.controls(session).sample_ai_on is False
+
+
+def _trial(
+    session: Session, place: str, *, is_example: bool, made_by_sample_ai: list[bool]
+) -> UUID:
+    """A trial over a sample picture, with a run for each of ``made_by_sample_ai``."""
+    trial = Trial(
+        kind=TrialKind.SAMPLE,
+        is_example=is_example,
+        place=place,
+        name="",
+        status="finished",
+        interval_s=30,
+        sensitivity="normal",
+        persistence_s=30,
+    )
+    session.add(trial)
+    session.flush()
+    session.add(
+        TrialPicture(
+            trial_id=trial.id,
+            position=1,
+            origin=PictureOrigin.SAMPLE_SET,
+            skipped=False,
+            left_out=False,
+            media_type="image/png",
+            size_bytes=1,
+            sha256="synthetic",
+            pixel_sha256="synthetic",
+        )
+    )
+    session.add_all(
+        TrialRun(trial_id=trial.id, state=TrialRunState.FINISHED, sample=is_sample, done=1, total=1)
+        for is_sample in made_by_sample_ai
+    )
+    session.flush()
+
+    return trial.id
+
+
+def _left_of(session: Session, trial_id: UUID) -> tuple[int, list[bool]]:
+    """Its pictures, and for each run whether the sample AI made it."""
+    pictures = session.scalars(select(TrialPicture).where(TrialPicture.trial_id == trial_id)).all()
+    trial_runs = session.scalars(select(TrialRun).where(TrialRun.trial_id == trial_id)).all()
+
+    return len(pictures), [run.sample for run in trial_runs]
+
+
+def test_a_trial_by_the_owners_node_over_sample_pictures_stays(
+    session_factory: Factory,
+) -> None:
+    with unit_of_work(session_factory) as session:
+        example = _trial(session, "result", is_example=True, made_by_sample_ai=[True])
+        own = _trial(session, "new", is_example=False, made_by_sample_ai=[False])
+        assert service.count_demo(session).trials == 1
+        service.remove_demo(session)
+
+    with session_factory() as session:
+        assert session.get(Trial, example) is None
+        assert _left_of(session, example) == (0, [])
+        assert session.get(Trial, own) is not None
+        assert _left_of(session, own) == (1, [False])
+
+
+def test_of_an_example_that_the_owners_node_ran_too_only_that_run_stays(
+    session_factory: Factory,
+) -> None:
+    with unit_of_work(session_factory) as session:
+        trial_id = _trial(session, "result", is_example=True, made_by_sample_ai=[True, False])
+        service.remove_demo(session)
+
+    with session_factory() as session:
+        assert session.get_one(Trial, trial_id).is_example is False
+        assert _left_of(session, trial_id) == (1, [False])
+
+
+def test_turning_it_off_from_activity_ends_a_run_that_is_busy(
+    client: TestClient, session_factory: Factory, demo: None
+) -> None:
+    with unit_of_work(session_factory) as session, library.recorded_as_demo(utc_now()):
+        models = [
+            library.create_model(session, OWNER, NewModel(name)).model_id for name in ("A", "B")
+        ]
+
+    _turn(client, sample_ai_on=True)
+
+    with unit_of_work(session_factory) as session:
+        run_id = runs.create(session, Feature.TAGS, request={}, model_ids=models).id
+
+    looked_at: list[UUID] = []
+
+    def ask(step: runs.ModelStep) -> runs.SaveReply:
+        looked_at.append(step.model_id)
+
+        # As undoing the entry does: only the value.
+        with unit_of_work(session_factory) as session:
+            service.controls(session, lock=True).sample_ai_on = False
+
+        return lambda session: None
+
+    registry = JobRegistry()
+    registry.handler(
+        runs.JOB_KIND[Feature.TAGS],
+        lambda job, payload: runs.execute_over_models(job, payload, ask),
+    )
+    run_next_job(session_factory, registry)
+
+    assert looked_at == models[:1]
+
+    with session_factory() as session:
+        assert session.get_one(Run, run_id).error_code == runs.StopReason.SAMPLE_AI_OFF
 
 
 def test_it_changes_nothing_about_detection_of_the_recording(

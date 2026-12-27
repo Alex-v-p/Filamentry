@@ -24,6 +24,7 @@ from filamentry.ai.providers.base import (
     ModelMissing,
     NotConfigured,
     Refused,
+    RequestFailed,
     TimedOut,
     Unreachable,
 )
@@ -124,7 +125,9 @@ class OpenAiCompatibleProvider:
                     raise Refused("The AI address redirects elsewhere, which is not followed.")
 
                 if response.is_error:
-                    raise Unreachable(f"The AI server answered with error {response.status_code}.")
+                    raise RequestFailed(
+                        f"The AI server answered with error {response.status_code}."
+                    )
 
                 for chunk in response.iter_bytes():
                     received.extend(chunk)
@@ -229,6 +232,9 @@ class OpenAiCompatibleProvider:
 
             listing = self._request("GET", "/models", timeout_s=HEALTH_TIMEOUT_S)
             names = {str(entry["id"]) for entry in listing["data"]}
+        except RequestFailed as error:
+            # An address that can't even list its models is of no use, whatever it answers.
+            return HealthReport(Unreachable.state, error.detail, Unreachable.code)
         except AiError as error:
             return HealthReport(error.state, error.detail, error.code)
         except KeyError, TypeError:

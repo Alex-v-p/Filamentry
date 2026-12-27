@@ -183,6 +183,8 @@ class AiSettingsPage(AiSettingValues):
 class AiSettingsSaved(BaseModel):
     settings: AiSettingsPage
     cancelled_runs: int
+    # Those same runs, for ``/runs/put-back``: "Undo" puts back exactly these.
+    cancelled_run_ids: list[UUID]
     # The entry in Activity that "Undo" takes back; None when nothing changed.
     event_id: UUID | None
 
@@ -279,7 +281,8 @@ class RunDetails(RunRow):
 
 
 class RunsPutBackRequest(BaseModel):
-    run_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)]
+    # Turning AI off can cancel two full queues: 1,000 questions and 1,000 other runs.
+    run_ids: Annotated[list[UUID], Field(min_length=1, max_length=3000)]
 
 
 class RunsPutBack(BaseModel):
