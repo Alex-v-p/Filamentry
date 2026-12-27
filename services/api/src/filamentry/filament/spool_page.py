@@ -19,9 +19,6 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import LastPrintCost
 from filamentry.spools.schemas import AmountOut
 
-# STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
-from filamentry.spools.usage_report import in_cents
-
 _EVER = datetime.min.replace(tzinfo=UTC)
 
 
@@ -53,7 +50,7 @@ def _last_print_out(found: LastPrintCost) -> LastPrintOut:
         attempt_id=found.attempt_id,
         label=found.label,
         grams=found.grams,
-        cost=None if found.cost is None else in_cents(found.cost),
+        cost=None if found.cost is None else spools.in_cents(found.cost),
         cost_exact=found.cost,
         is_minimum=found.is_minimum,
     )

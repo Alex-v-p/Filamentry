@@ -19,7 +19,7 @@ from filamentry.spools.administration import UsedUpObstacle
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import HistoryKind, NotCountedReason
 from filamentry.spools.schemas import AmountOut
-from filamentry.spools.usage_report import ExactCost
+from filamentry.spools.service import ExactCost
 
 Cost = Annotated[
     Decimal,

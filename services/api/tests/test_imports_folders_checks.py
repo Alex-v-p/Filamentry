@@ -12,6 +12,7 @@ from filamentry.activity.models import ActivityRecord
 from filamentry.core.clock import utc_now
 from filamentry.core.jobs import JobRegistry
 from filamentry.imports import folder_reading, jobs, watched
+from filamentry.imports import service as imports
 from filamentry.imports.folder_reading import Listing
 from filamentry.imports.folders import checking, service, tree
 from filamentry.imports.folders.models import Folder
@@ -263,7 +264,14 @@ def test_each_lost_folder_has_its_own_alert_after_a_day(watcher: Watcher) -> Non
     with watcher.factory() as session:
         assert [name for name, _ in service.offline_folders(session)] == ["one", "two"]
         model_ids = session.scalars(select(WatchedFile.model_id)).all()
-        assert len(service.offline_since(session, [one for one in model_ids if one])) == 2
+        offline = [one for one in model_ids if one]
+        assert len(service.offline_since(session, offline)) == 2
+        # The model pages say so too.
+        facts = imports.model_facts(session, offline)
+        assert all(one.folder_offline_since is not None for one in facts.values())
+
+    health = watcher.incoming.client.get("/api/v1/storage/health").json()
+    assert [one["name"] for one in health["offline_folders"]] == ["one", "two"]
 
     shutil.move(watcher.location / ".one", watcher.location / "one")
     watcher.check(folder_ids["one"])

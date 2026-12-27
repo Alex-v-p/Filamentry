@@ -73,8 +73,10 @@ describe('shell routes', () => {
     expect((await open('/')).title).toBe('Library, Filamentry');
   });
 
-  it('has no plus in the phone’s bar while models can’t be added', async () => {
-    expect((await open('/')).page?.actions).toEqual([]);
+  it('has the plus in the phone’s bar that leads to adding a model', async () => {
+    expect((await open('/')).page?.actions).toEqual([
+      expect.objectContaining({ label: 'Add model', link: '/add', needsConnection: true }),
+    ]);
   });
 
   it('shows the not-found page for an unknown address', async () => {

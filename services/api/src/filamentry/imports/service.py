@@ -38,6 +38,7 @@ from filamentry.imports.contracts import (
     PlateRequirement,
     PlateSearchResult,
 )
+from filamentry.imports.folders import service as folders
 from filamentry.imports.models import Plate, PlateContentRow
 
 # Plates entered by hand, with their estimates; the demo seed uses this with a source key.
@@ -57,6 +58,7 @@ plate_unused = undo_values.plate_unused
 model_facts = facts_of_models.model_facts
 models_of_plates = facts_of_models.models_of_plates
 watched_progress = facts_of_models.watched_progress
+offline_folders = folders.offline_folders
 colour_name = colours.colour_name
 
 # Whether figures count: "When figures count as current" in D3. Nobody else decides that.

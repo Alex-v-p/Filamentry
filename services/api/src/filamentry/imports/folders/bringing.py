@@ -73,7 +73,7 @@ def _replace(
     session: Session, record: ImportRecord, stored: StoredFileInfo, name: str, role: FileRole
 ) -> None:
     earlier = record.stored_file_id
-    receiving._take_file(session, record, stored, name, role)
+    receiving.take_file(session, record, stored, name, role)
     session.flush()
     stored_bytes.remove_unused(session, [earlier])
 

@@ -1,6 +1,5 @@
 """What the page of one file on its way in shows."""
 
-from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -67,10 +66,7 @@ def question_about_place(session: Session, subject: Subject) -> QuestionOut | No
 
 def review_with_question(session: Session, subject: Subject, place: QuestionOut) -> ReviewOut:
     """The page shows what the suggested answer does, before it is given."""
-    if place.suggested is not None:
-        draft = subject.draft.model_copy(update={"belongs_to": place.suggested})
-        subject = replace(subject, draft=draft)
-
+    subject = drafts.at_suggested_place(subject, place)
     review, _ = reviews.look_ahead(session, subject, drafts.basis_in(subject.record.draft))
     waiting_for = sorted({*review.waiting_for, WaitingFor.ANSWER})
     review = review.model_copy(

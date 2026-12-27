@@ -26,6 +26,7 @@ from filamentry.imports.contracts import (
 from filamentry.imports.estimate_state import JudgedEstimate, judge_plates
 from filamentry.imports.figure_catch_up import present_states
 from filamentry.imports.figures.plate_state import PlateState
+from filamentry.imports.folders import service as folders
 from filamentry.imports.models import (
     ImportRecord,
     Plate,
@@ -141,21 +142,24 @@ def _named(channel: ChannelRequirement) -> ChannelRequirement:
     return replace(channel, colour_name=colour_name(channel.colour_name, channel.colour_hex))
 
 
-# --- The watched folder and files that are read now -----------------------------------------------
+# --- Watched folders and files that are read now --------------------------------------------------
 
 
 def _offline_since(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, datetime]:
-    """The models with a file in the watched folder, while that folder is out of reach."""
+    """The models with a file in a watched folder, while that folder is out of reach."""
+    chosen = folders.offline_since(session, model_ids)
+    # The whole location as one folder: it rests once a folder in it is chosen.
     since = session.scalar(
         select(WatchedFolder.state_since).where(WatchedFolder.state.in_(_OUT_OF_REACH))
     )
 
     if since is None:
-        return {}
+        return chosen
 
     from_folder = session.scalars(
         select(WatchedFile.model_id)
         .where(
+            WatchedFile.folder_id.is_(None),
             WatchedFile.model_id.in_(model_ids),
             WatchedFile.model_file_id.is_not(None),
             WatchedFile.state != FileState.FORGOTTEN,
@@ -163,7 +167,7 @@ def _offline_since(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID,
         .distinct()
     )
 
-    return {model_id: since for model_id in from_folder if model_id is not None}
+    return {**{model_id: since for model_id in from_folder if model_id is not None}, **chosen}
 
 
 def _being_added(session: Session, model_ids: Sequence[UUID]) -> set[UUID]:

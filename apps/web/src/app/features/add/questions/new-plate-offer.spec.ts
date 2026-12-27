@@ -34,8 +34,8 @@ const DETAIL = {
   review: {
     questions: [PLACE, FILES],
     parts: [
-      { key: 'front', name: 'Front' },
-      { key: 'rear', name: 'Rear' },
+      { name: 'Front', object_keys: ['front'], object_names: ['Front'] },
+      { name: 'Rear', object_keys: ['rear'], object_names: ['Rear'] },
     ],
     plates: [],
     revisions: [],

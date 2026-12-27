@@ -1,4 +1,5 @@
 /** Where a name in an entry leads. */
+import { importLinks } from '../../add/data/import-links';
 import { libraryLinks } from '../../library/data/library-links';
 import { filamentLinks } from '../../filament/data/filament-links';
 import { printerLinks } from '../../printer/printer-links';
@@ -26,7 +27,7 @@ export function itemPage(kind: string, id: string): string | null {
     case 'folder':
       return `/folders/${id}`;
     case 'import':
-      return `/imports/${id}`;
+      return importLinks.review(id);
     case 'plan':
     case 'planned_run':
     case 'plate':

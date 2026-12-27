@@ -56,7 +56,15 @@ from filamentry.spools.slots import (
 from filamentry.spools.spool_history import spool_history
 from filamentry.spools.tares import correct_tare, preview_tare_correction
 from filamentry.spools.undoing import preview_undo, prints_of_slot_undo, undo
-from filamentry.spools.usage_report import attempt_costs, attempt_usage, last_print_cost
+from filamentry.spools.usage_report import (
+    ExactCost,
+    attempt_costs,
+    attempt_usage,
+    filament_cost,
+    in_cents,
+    last_print_cost,
+    line_use,
+)
 from filamentry.spools.used_up import (
     can_be_deleted,
     delete_spool,
@@ -72,6 +80,7 @@ from filamentry.spools.weighing import record_reading
 __all__ = [
     "Anchor",
     "AnchorKind",
+    "ExactCost",
     "FreeFilament",
     "LinkedEstimate",
     "PrintOnSpool",
@@ -91,14 +100,17 @@ __all__ = [
     "delete_spool",
     "end_slots",
     "explain_balance",
+    "filament_cost",
     "find_by_code",
     "find_spools",
     "free_filament",
     "get_preferences",
     "get_spool",
+    "in_cents",
     "keep_slot_spool",
     "last_print_cost",
     "less_empty_spool",
+    "line_use",
     "link_run",
     "list_stock",
     "lock_for_settlements",

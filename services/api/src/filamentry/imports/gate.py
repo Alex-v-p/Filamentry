@@ -23,7 +23,7 @@ _HEAD_BYTES = 64 * 1024
 _TAIL_BYTES = 4096
 
 # Kept with a model and never read, by their ending.
-_KEPT = {
+KEPT_KINDS = {
     ".png": FileRole.IMAGE,
     ".jpg": FileRole.IMAGE,
     ".jpeg": FileRole.IMAGE,
@@ -133,10 +133,10 @@ def role_of(stream: BinaryIO, name: str, max_bytes: int) -> FileRole:
 
         return FileRole.MODEL
 
-    if suffix not in _KEPT:
+    if suffix not in KEPT_KINDS:
         raise Refused(RefusalCode.TYPE)
 
-    role = _KEPT[suffix]
+    role = KEPT_KINDS[suffix]
 
     if role is FileRole.IMAGE and not _is_picture(content.head):
         return FileRole.OTHER

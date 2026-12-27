@@ -208,20 +208,22 @@ def look_at_printer_now(session: Session) -> None:
 
 
 def offline_folders(session: Session) -> list[tuple[str, datetime | None]]:
-    """The watched folder, or the subfolders in it, that can't be reached, and since when."""
+    """The watched folders, or the shares in them, that can't be reached, and since when."""
+    chosen = imports.offline_folders(session)
+    # The whole location as one folder: it rests once a folder in it is chosen.
     folder = session.get(WatchedFolder, 1)
 
     # A folder that was never read isn't in use.
     if folder is None or folder.last_successful_scan_at is None:
-        return []
+        return chosen
 
     status = watched_status(session)
 
     if status.state is FolderState.UNAVAILABLE:
-        return [(status.name, status.state_since)]
+        return [*chosen, (status.name, status.state_since)]
 
     # A share on another disk can be read, so that one isn't offline: it asks a question.
-    return [
+    return chosen + [
         (subfolder.path, subfolder.state_since)
         for subfolder in status.subfolders
         if subfolder.state is not SubfolderState.OTHER_DISK

@@ -32,9 +32,6 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
 
-# STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
-from filamentry.spools.usage_report import filament_cost, in_cents, line_use
-
 # Far more than one spool ever has.
 _ALL = 10_000
 
@@ -68,7 +65,7 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
         finish_at=finish_at,
         slots_at_start=_slots_at_start(session, attempt, lines),
         cost_lines=cost_lines,
-        cost=None if cost is None else str(in_cents(cost)),
+        cost=None if cost is None else str(spools.in_cents(cost)),
         cost_exact=cost,
         cost_is_minimum=cost_is_minimum,
         cost_is_estimate=cost_is_estimate,
@@ -142,7 +139,7 @@ def _cost_lines(session: Session, attempt: Attempt, lines: Sequence[FormLine]) -
         found = []
 
         for line in booked:
-            used = line_use(line, *_price_of(session, line.spool_id))
+            used = spools.line_use(line, *_price_of(session, line.spool_id))
             found.append(
                 CostLine(
                     spool=None if line.spool_id is None else refs.get(line.spool_id),
@@ -163,7 +160,7 @@ def _cost_lines(session: Session, attempt: Attempt, lines: Sequence[FormLine]) -
             spool=line.spool,
             channel=line.channel,
             grams=line.suggested_g,
-            cost=filament_cost(
+            cost=spools.filament_cost(
                 *_price_of(session, None if line.spool is None else line.spool.spool_id),
                 line.suggested_g,
             ),

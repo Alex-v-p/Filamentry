@@ -166,7 +166,8 @@ own folders instead, give them to user and group 10001, which Filamentry runs as
 
 - `FILAMENTRY_ORIGINALS_PATH`, `FILAMENTRY_DERIVED_PATH`, `FILAMENTRY_CACHE_PATH` and
   `FILAMENTRY_PICTURES_PATH`: Filamentry reads and writes them.
-- `FILAMENTRY_WATCHED_PATH`: Filamentry only reads it, and never changes anything in it.
+- `FILAMENTRY_WATCHED_PATH`: the folder with your model files. Filamentry only reads it, and never
+  changes anything in it. Which folders in it are watched you choose in the app, at `/folders`.
 
 The folder for backups is yours: whoever runs `./scripts/backup` must be able to write in it.
 
@@ -174,7 +175,7 @@ The folder for backups is yours: whoever runs `./scripts/backup` must be able to
 sudo chown -R 10001:10001 /path/to/your/folder
 ```
 
-A disk or share that is connected inside the watched folder is looked after on its own. When it can't
+A disk or share that is connected inside a watched folder is looked after on its own. When it can't
 be reached, is empty, is on another disk or is gone, Filamentry asks about that subfolder and checks
 the rest as usual. Two limits: a share mounted from the same disk as the watched folder has no device
 number of its own, so Filamentry can't notice that it is away, and its files count as missing after

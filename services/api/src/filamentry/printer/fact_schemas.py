@@ -21,9 +21,7 @@ from filamentry.printer.contracts import (
 from filamentry.printer.result_contracts import EndView, SpoolRef
 from filamentry.printer.schemas import AttemptView, PrinterView
 from filamentry.spools.contracts import SlotContent
-
-# STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
-from filamentry.spools.usage_report import ExactCost
+from filamentry.spools.service import ExactCost
 
 # --- The Printer page -----------------------------------------------------------------------------
 

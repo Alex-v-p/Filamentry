@@ -16,11 +16,11 @@ from typing import BinaryIO
 from uuid import UUID
 
 from filamentry.core.errors import FilesUnreachableError
-from filamentry.imports.gate import _KEPT
+from filamentry.imports.gate import KEPT_KINDS
 
 WATCHED_SUFFIXES = (".stl", ".3mf", ".gcode")
 # What the upload form accepts too: photos, notes and CAD files go along with a model.
-ACCEPTED_SUFFIXES = (*WATCHED_SUFFIXES, *_KEPT)
+ACCEPTED_SUFFIXES = (*WATCHED_SUFFIXES, *KEPT_KINDS)
 # On top of every ext4 disk, readable by root only and never holding files of the owner. Counting it
 # as unreadable would make the list of such a disk incomplete for good.
 REPAIR_FOLDER = "lost+found"
