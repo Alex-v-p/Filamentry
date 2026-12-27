@@ -15,7 +15,13 @@ import {
   createEditForm,
 } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
+import {
+  MovesFocusOn,
+  SurfaceFrame,
+  SurfaceMain,
+  SurfaceOther,
+  injectSurface,
+} from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryChanges } from './library-changes';
 import { LONGEST_NAME } from './name-form';
@@ -56,6 +62,7 @@ export function withName(names: readonly string[], word: string): string[] {
     EditFormDirective,
     FormField,
     Icon,
+    MovesFocusOn,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -67,12 +74,14 @@ export function withName(names: readonly string[], word: string): string[] {
       <form class="col g12" #editor="appEditForm" [appEditForm]="form">
         <div class="row g8 wrap">
           @for (name of form.values().names; track name) {
-            <span class="tag">
+            <!-- When it goes, the focus moves to the next one. -->
+            <span class="tag" data-row>
               {{ name }}
 
               <button
                 type="button"
                 class="flex border-0 bg-transparent p-0.5"
+                appMovesFocusOn
                 [attr.aria-label]="'Remove ' + name"
                 [attr.aria-disabled]="form.saving() || form.noAnswer() || null"
                 (click)="remove(name)"

@@ -8,6 +8,7 @@ import { Observable, forkJoin, map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { ProblemBlock } from '../../../shared/ui/feedback';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { LibraryAddress } from '../data/library-address';
 import type { LibraryFilters } from '../data/library-filters';
 import { DeviceCopy } from '../data/device-copy';
@@ -17,7 +18,6 @@ import { LibraryStore } from '../data/library-store';
 import { AppliedFilter, appliedFilters } from './applied-filters';
 import { injectFilterNames } from './filter-names';
 import { modelCount } from './filter-words';
-import { injectRemoveByStep } from './remove-by-step';
 
 /** How many models a question gives, and the first of them. */
 interface Brought {
@@ -35,7 +35,7 @@ interface Found {
 
 @Component({
   selector: 'app-filter-no-match',
-  imports: [ProblemBlock],
+  imports: [MovesFocusOn, ProblemBlock],
   host: { class: 'col g24 max-w-[620px] pt-4' },
   template: `
     <app-problem-block
@@ -57,6 +57,7 @@ interface Found {
             <button
               type="button"
               class="btn sm"
+              appMovesFocusOn="[data-filter]"
               [attr.aria-label]="removal.title"
               (click)="remove(removal.filter)"
             >
@@ -68,7 +69,9 @@ interface Found {
     }
 
     <div>
-      <button type="button" class="btn" (click)="clearAll()">Clear all filters</button>
+      <button type="button" class="btn" appMovesFocusOn="[data-page-title]" (click)="clearAll()">
+        Clear all filters
+      </button>
     </div>
   `,
 })
@@ -80,8 +83,6 @@ export class FilterNoMatch {
   private readonly api = inject(ApiClient);
 
   private readonly deviceCopy = inject(DeviceCopy);
-
-  private readonly removeByStep = injectRemoveByStep();
 
   private readonly names = injectFilterNames(this.address);
 
@@ -114,11 +115,11 @@ export class FilterNoMatch {
   });
 
   protected remove(filter: AppliedFilter): void {
-    this.removeByStep(this.address.set(filter.cleared), 'first-filter');
+    void this.address.set(filter.cleared);
   }
 
   protected clearAll(): void {
-    this.removeByStep(this.address.clearFilters());
+    void this.address.clearFilters();
   }
 
   private loadRemovals(isOffline: boolean) {

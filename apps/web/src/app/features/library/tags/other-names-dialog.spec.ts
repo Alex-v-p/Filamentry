@@ -68,6 +68,28 @@ describe('other names of a model', () => {
     expect(sentBody()).toMatchObject({ version: 1, aliases: ['kabelkam', 'cable brush'] });
   });
 
+  it('keeps the focus in the dialog when a name is taken off', async () => {
+    const remove = async (name: string) => {
+      const cross = find(`[aria-label="Remove ${name}"]`);
+
+      cross.focus();
+      cross.click();
+      await settle();
+    };
+
+    const field = find('app-text-field input');
+
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    await settle();
+    await remove('kabelkam');
+    expect(document.activeElement).toBe(find('[aria-label="Remove cable brush"]'));
+
+    await remove('cable brush');
+    expect(document.activeElement).toBe(find('[data-surface-title]'));
+  });
+
   it('keeps the notes and collections that another device changed', async () => {
     await saveAfter(detail({ version: 2, notes: 'Print flat', collections: ['Desk'] }));
 
