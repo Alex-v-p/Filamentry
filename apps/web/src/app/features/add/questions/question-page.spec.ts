@@ -2,7 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
-import { answer, button, press, setUpOrganise } from '../../library/select/organise-testing';
+import { answer, press, setUpOrganise } from '../../library/select/organise-testing';
 import type { ImportDetail } from '../data/import-types';
 import { viewFor } from './import-page';
 import { QuestionPage } from './question-page';
@@ -45,17 +45,17 @@ describe('QuestionPage', () => {
   let fixture: ComponentFixture<QuestionPage>;
 
   beforeEach(async () => {
-    http = setUpOrganise();
+    http = await setUpOrganise();
     fixture = TestBed.createComponent(QuestionPage);
     fixture.componentRef.setInput('importId', 'one');
     await settle();
     await answer(http, FILE, detail());
   });
 
-  afterEach(() => cleanUpPage(fixture));
+  afterEach(() => cleanUpPage());
 
   it('offers to add without an answer and saves that as "later"', async () => {
-    await press(button(document.body, 'Add without an answer'));
+    await press('Add without an answer');
 
     const change = http.expectOne(`${FILE}/draft`);
 
