@@ -203,7 +203,7 @@ def test_a_choice_of_the_owner_goes_to_the_revision_that_stays(rails: Rails) -> 
     )
     chosen_at = chosen.preferred_at
     assert chosen_at is not None
-    assert kept.preferred_at is None
+    assert (kept.preferred_at, kept.fit) == (None, FitResult.UNTESTED)
 
     def in_use_of(part_id: UUID) -> UUID:
         best = standings_of(rails.session, [part_id])[part_id].best
