@@ -44,7 +44,7 @@ def bring_in(
         role = check_content(stream, row.path)
 
     row.state = FileState.IMPORTED
-    waiting = [one for one in watched_moves.lock_waiting_imports(session, row.path)]
+    waiting = watched_moves.lock_waiting_imports(session, row.path)
 
     # The owner has not said where the earlier save goes: the newer one takes its place.
     if waiting:

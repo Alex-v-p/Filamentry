@@ -18,7 +18,9 @@ def note_missing(session: Session, listing: Listing, now: datetime, summary: Sca
     """Counts one absence per completed check, and only where the file could have been seen."""
     # An answer that is just being saved may give a file its place in the library. All of these are
     # locked before any row is read or changed, in the same order as that answer does.
-    displaced_ids = session.scalars(select(WatchedFile.id).where(is_in(listing.folder_id), WatchedFile.is_displaced)).all()
+    displaced_ids = session.scalars(
+        select(WatchedFile.id).where(is_in(listing.folder_id), WatchedFile.is_displaced)
+    ).all()
     waiting = lock_waiting_imports(
         session,
         *(path for path in waiting_paths(session, listing.folder_id) if is_absent(listing, path)),

@@ -76,7 +76,9 @@ def take_in(
         if chosen is not None:
             is_empty = row.size_bytes == 0
             code = RefusalCode.EMPTY if is_empty else RefusalCode.TOO_BIG
-            refusal = Refused(code) if is_empty else Refused(code, limit=limit, measured=row.size_bytes)
+            refusal = (
+                Refused(code) if is_empty else Refused(code, limit=limit, measured=row.size_bytes)
+            )
             left_out.turn_down(session, root, row, refusal)
 
         return

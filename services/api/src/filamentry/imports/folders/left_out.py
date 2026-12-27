@@ -34,7 +34,6 @@ from filamentry.imports.watched_known import import_of
 from filamentry.imports.watched_moves import DROPPED
 from filamentry.imports.watched_scope import is_in, request_check
 from filamentry.imports.watched_states import FileState
-from filamentry.library import service as library
 
 # "Undo" of discarding can still come, and then the file isn't left out.
 _AFTER_UNDO = timedelta(seconds=UNDO_S + 5)
@@ -294,9 +293,7 @@ def count(session: Session, folder_id: UUID) -> int:
     return session.scalar(of_folder.where(LeftOutFile.folder_id == folder_id)) or 0
 
 
-def newest(
-    session: Session, folder_id: UUID, *, limit: int, offset: int
-) -> Sequence[LeftOutFile]:
+def newest(session: Session, folder_id: UUID, *, limit: int, offset: int) -> Sequence[LeftOutFile]:
     return session.scalars(
         select(LeftOutFile)
         .where(LeftOutFile.folder_id == folder_id)

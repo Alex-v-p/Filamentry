@@ -11,7 +11,7 @@ from filamentry.imports.folders.names import stem_of
 
 @dataclass
 class Drops:
-    """New files in one folder with the same name stem are one group (D3, "After the first look")."""
+    """New files in one folder with the same name stem are one group."""
 
     ids: dict[tuple[str, str], UUID] = field(default_factory=dict)
 

@@ -77,7 +77,7 @@ def lock_folder(session: Session) -> WatchedFolder:
 
 @contextmanager
 def only_check(factory: sessionmaker[Session], folder_id: UUID | None) -> Iterator[bool]:
-    """Whether no other check of this folder is busy. If so, none can start until the end of the block.
+    """Whether no other check of this folder is busy. If so, none can start before the block ends.
 
     Two scans at once would count one absence twice, or apply a list that is no longer true. The
     lock belongs to a connection of its own, because a scan has many transactions.
@@ -171,6 +171,11 @@ def _scan(
 
         listing.block(check_subfolders(session, listing, folder, now))
         candidates = _observe(session, folder, listing, now)
+
+        if isinstance(folder, Folder):
+            folder.files_to_check = len(listing.files)
+            folder.files_checked = len(listing.files) - len(candidates)
+
         summary.skipped = list(listing.skipped)
 
     try:

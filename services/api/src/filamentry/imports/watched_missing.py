@@ -19,7 +19,12 @@ from filamentry.imports.folders.models import Folder
 from filamentry.imports.folders.schemas import LeftOutReason
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_disk import FolderState
-from filamentry.imports.watched_moves import library_items, place_values, take_over
+from filamentry.imports.watched_moves import (
+    library_items,
+    lock_waiting_imports,
+    place_values,
+    take_over,
+)
 from filamentry.imports.watched_scope import AnyFolder, id_of, is_in, lock
 from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.imports.watched_subfolders import lost_subfolders
@@ -155,7 +160,7 @@ def _to_place(session: Session, folder: AnyFolder, missing_id: UUID) -> WatchedF
     if folder.state != FolderState.AVAILABLE:
         raise ConflictError("The folder can't be checked now, so the file stays where it was.")
 
-    return _missing_file(session, missing_id, id_of(folder))
+    return missing_file(session, missing_id, id_of(folder))
 
 
 def _taken() -> ConflictError:
@@ -164,7 +169,16 @@ def _taken() -> ConflictError:
 
 def _set_place(session: Session, actor: Actor, old: WatchedFile, place: WatchedFile) -> None:
     old_path = old.path
+    has_newer_content = place.sha256 != old.sha256
+    newer = [
+        record
+        for record in lock_waiting_imports(session, place.path, displaced_ids=[old.id])
+        if has_newer_content and record.stored_file_id == place.stored_file_id
+    ]
     take_over(session, old, place)
+
+    for record in newer:
+        record.watched_path = place.path
 
     model, file = library_items(session, place)
     words = history_text.file_place_set(
@@ -185,15 +199,13 @@ def _set_place(session: Session, actor: Actor, old: WatchedFile, place: WatchedF
     )
 
 
-def forget(
-    session: Session, actor: Actor, missing_id: UUID, folder_id: UUID | None = None
-) -> None:
+def forget(session: Session, actor: Actor, missing_id: UUID, folder_id: UUID | None = None) -> None:
     """Stops looking for the file. Its model and the copy in the library stay.
 
     Also possible while the folder is out of reach: it says nothing about what is in the folder.
     """
     lock(session, folder_id)
-    row = _missing_file(session, missing_id, folder_id)
+    row = missing_file(session, missing_id, folder_id)
     row.state = FileState.FORGOTTEN
     row.missing_since = None
 
@@ -221,7 +233,7 @@ def forget(
     )
 
 
-def _missing_file(session: Session, missing_id: UUID, folder_id: UUID | None) -> WatchedFile:
+def missing_file(session: Session, missing_id: UUID, folder_id: UUID | None) -> WatchedFile:
     row = session.get(WatchedFile, missing_id)
 
     # A file that was followed or got its new place lives on in the row of that place.

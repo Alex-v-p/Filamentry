@@ -71,9 +71,7 @@ def last_good_check_of(folder: AnyFolder) -> datetime | None:
 
 def lock_location(session: Session) -> WatchedFolder:
     session.execute(
-        insert(WatchedFolder)
-        .values(id=1, state="not_scanned", skipped=[])
-        .on_conflict_do_nothing()
+        insert(WatchedFolder).values(id=1, state="not_scanned", skipped=[]).on_conflict_do_nothing()
     )
 
     return session.get_one(WatchedFolder, 1, with_for_update=True)

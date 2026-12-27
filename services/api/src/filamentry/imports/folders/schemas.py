@@ -195,6 +195,11 @@ class FirstLookOut(BaseModel):
     other_files: int
     collection: str | None
     ready_to_add: int  # models that "Add" makes now
+    # "Adding 9 models, 4 done", and what the message at its end says.
+    models_to_add: int
+    models_added: int
+    models_waiting: int  # they need the owner, in "All imports"
+    files_left_out: int
     groups: Page[FirstLookGroupOut]
 
 
@@ -224,6 +229,24 @@ class FirstLookAddIn(BaseModel):
 
     version: int
     groups: Annotated[list[str], Field(max_length=2000)] = []
+
+
+class MissingFolderFileOut(BaseModel):
+    id: UUID
+    path: str
+    file_name: str
+    model_id: UUID | None
+    missing_since: UtcInstant
+    # Where the same content is now. One: "Use new place". Several: only "Find it".
+    places: list[str]
+
+
+class FolderFilePlaceOut(BaseModel):
+    """A row of "Find it": a file of the same kind that no other file needs."""
+
+    path: str
+    file_name: str
+    has_same_content: bool
 
 
 class NewPlaceIn(BaseModel):
