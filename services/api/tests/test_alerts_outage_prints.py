@@ -23,6 +23,7 @@ __all__ = ["Others", "bench", "others", "printer_settings"]
 IDLE = PrinterStatus.IDLE
 PRINTING = PrinterStatus.PRINTING
 FINISHED = PrinterStatus.FINISHED
+UNKNOWN = PrinterStatus.UNKNOWN
 
 
 def _with_picture(bench: Bench, seconds: int, status: PrinterStatus | None) -> None:
@@ -96,6 +97,46 @@ def test_without_a_status_nobody_knows_whether_it_printed(bench: Bench) -> None:
     closed = _camera_alert(bench)
     assert closed.resolved_at is not None
     assert closed.detail.endswith("Whether something was printing is unknown.")
+
+
+def test_a_status_the_app_does_not_know_may_have_been_a_print(bench: Bench) -> None:
+    _with_picture(bench, 0, IDLE)
+    _without_picture(bench, 20, 100, IDLE)
+    _without_picture(bench, 120, 160, UNKNOWN)
+    _without_picture(bench, 180, 200, IDLE)
+    _camera_is_back(bench, 220, IDLE)
+
+    closed = _camera_alert(bench)
+    assert closed.resolved_at is not None
+    assert closed.detail.endswith("Whether something was printing is unknown.")
+
+
+def test_an_unknown_status_from_before_the_outage_still_held_when_it_began(bench: Bench) -> None:
+    _with_picture(bench, 0, IDLE)
+    _with_picture(bench, 20, UNKNOWN)
+    _without_picture(bench, 40, 200, IDLE)
+    _camera_is_back(bench, 220, IDLE)
+
+    assert _camera_alert(bench).detail.endswith("Whether something was printing is unknown.")
+
+
+def test_an_unknown_status_that_was_over_before_the_outage_says_nothing(bench: Bench) -> None:
+    _with_picture(bench, 0, UNKNOWN)
+    _with_picture(bench, 20, IDLE)
+    _without_picture(bench, 40, 200, IDLE)
+    _camera_is_back(bench, 220, IDLE)
+
+    assert _camera_alert(bench).detail.endswith("Nothing was printing.")
+
+
+def test_one_missed_status_leaves_the_last_one_standing(bench: Bench) -> None:
+    _with_picture(bench, 0, IDLE)
+    _without_picture(bench, 20, 100, IDLE)
+    bench.see(look(110, None))
+    _without_picture(bench, 120, 200, IDLE)
+    _camera_is_back(bench, 220, IDLE)
+
+    assert _camera_alert(bench).detail.endswith("Nothing was printing.")
 
 
 def test_a_printer_that_never_gave_a_status_is_not_called_idle(bench: Bench) -> None:

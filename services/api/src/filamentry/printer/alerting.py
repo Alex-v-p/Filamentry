@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor, LinkedItem
@@ -368,7 +368,41 @@ def _was_status_known(
         .limit(1)
     )
 
-    return had_status is not None and unknown_time is None
+    return (
+        had_status is not None
+        and unknown_time is None
+        and not _had_unknown_status(session, printer, began, ended)
+    )
+
+
+def _had_unknown_status(
+    session: Session, printer: Printer, began: datetime, ended: datetime
+) -> bool:
+    """The printer answered with a state the app does not know, which may have been a print.
+
+    A missed answer is no such state: the last one stands until it is too old, and from then on it
+    is a gap with a stretch of its own.
+    """
+    # The last one from before still held when the time began.
+    held_since = session.scalar(
+        select(func.max(Observation.observed_at)).where(
+            Observation.printer_id == printer.id,
+            Observation.observed_at <= began,
+            Observation.status.is_not(None),
+        )
+    )
+    unknown_status = session.scalar(
+        select(Observation.id)
+        .where(
+            Observation.printer_id == printer.id,
+            Observation.status == PrinterStatus.UNKNOWN,
+            Observation.observed_at >= (held_since or began),
+            Observation.observed_at < ended,
+        )
+        .limit(1)
+    )
+
+    return unknown_status is not None
 
 
 def close_outages(
