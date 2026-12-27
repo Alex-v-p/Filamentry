@@ -24,7 +24,9 @@ type Preview = components['schemas']['RemovePlanPreview'];
       } @else if (preview.problem()) {
         <p role="alert">Couldn’t read what removing it does. Nothing was removed.</p>
 
-        <button type="button" class="btn sm self-start" (click)="preview.reload()">Try again</button>
+        <button type="button" class="btn sm self-start" (click)="preview.reload()">
+          Try again
+        </button>
       } @else {
         <p class="m">Looking up what it frees</p>
       }

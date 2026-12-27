@@ -53,7 +53,13 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     case 'grams_missing':
       return [
         ...(spool
-          ? [{ text: 'Weigh', command: { kind: 'weigh', spoolId: spool.spool_id } as const, primary: true }]
+          ? [
+              {
+                text: 'Weigh',
+                command: { kind: 'weigh', spoolId: spool.spool_id } as const,
+                primary: true,
+              },
+            ]
           : []),
         ...(attemptId ? [{ text: 'Enter grams', link: printerLinks.confirmPrint(attemptId) }] : []),
       ];

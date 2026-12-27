@@ -34,16 +34,7 @@ import { VisitList } from '../visits/visit-list';
 
 @Component({
   selector: 'app-accepted-plan',
-  imports: [
-    Button,
-    DayTimeline,
-    FilamentDot,
-    Icon,
-    PlanPanel,
-    PlateTable,
-    RouterLink,
-    VisitList,
-  ],
+  imports: [Button, DayTimeline, FilamentDot, Icon, PlanPanel, PlateTable, RouterLink, VisitList],
   templateUrl: './accepted-plan.html',
   styleUrl: './accepted-plan.css',
   host: { class: 'col g32' },
@@ -84,9 +75,7 @@ export class AcceptedPlan {
     return running && !running.plate ? running.name : null;
   });
 
-  protected readonly visits = computed(() =>
-    visitLines(this.page().visits, this.outsidePrint()),
-  );
+  protected readonly visits = computed(() => visitLines(this.page().visits, this.outsidePrint()));
 
   protected readonly subline = computed(() =>
     acceptedText(this.page().plan?.accepted_at, this.page().now),
@@ -146,9 +135,7 @@ export class AcceptedPlan {
     return {
       title,
       free,
-      link: found.attempt_id
-        ? printerLinks.confirmPrint(found.attempt_id)
-        : printerLinks.confirm,
+      link: found.attempt_id ? printerLinks.confirmPrint(found.attempt_id) : printerLinks.confirm,
     };
   });
 

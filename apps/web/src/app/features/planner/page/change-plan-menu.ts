@@ -10,11 +10,7 @@ export interface ChangePlanChoices {
   remove: () => void;
 }
 
-export function changePlanEntries({
-  offline,
-  calculate,
-  remove,
-}: ChangePlanChoices): MenuEntry[] {
+export function changePlanEntries({ offline, calculate, remove }: ChangePlanChoices): MenuEntry[] {
   const unavailable = offline ? 'Needs a connection' : undefined;
 
   return [

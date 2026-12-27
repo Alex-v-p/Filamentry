@@ -19,7 +19,7 @@
       </a>
     }
 
-    <button #change appButton aria-haspopup="menu" (click)="changeAsked.emit(change)">
+    <button appButton aria-haspopup="menu" (click)="changeAsked.emit($any($event.currentTarget))">
       Change plan
     </button>
   </div>

@@ -82,8 +82,11 @@ export class PlanActions {
   }
 
   discardDraft(): void {
-    this.change('discarding the changes', 'The changes aren’t discarded.', 'Changes discarded', (key) =>
-      this.api.post('/api/v1/planner/draft/discard', { idempotencyKey: key }),
+    this.change(
+      'discarding the changes',
+      'The changes aren’t discarded.',
+      'Changes discarded',
+      (key) => this.api.post('/api/v1/planner/draft/discard', { idempotencyKey: key }),
     );
   }
 

@@ -66,7 +66,11 @@ const TRACK_PX = 600;
 
         @if (row.hours !== 24) {
           <p class="s m" aria-hidden="true">
-            {{ row.hours === 23 ? 'The clock goes forward: 23 hours.' : 'The clock goes back: 25 hours.' }}
+            {{
+              row.hours === 23
+                ? 'The clock goes forward: 23 hours.'
+                : 'The clock goes back: 25 hours.'
+            }}
           </p>
         }
       }

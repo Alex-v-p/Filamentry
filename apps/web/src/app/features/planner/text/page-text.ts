@@ -57,11 +57,11 @@ export function splitParts(totals: Totals): SplitPart[] {
 
 export function finishedText(totals: Totals, now: string, leftOut: number): string {
   const end =
-    totals.off_bed_at === null
-      ? ''
-      : ` The last one came off ${longWhen(totals.off_bed_at, now)}.`;
+    totals.off_bed_at === null ? '' : ` The last one came off ${longWhen(totals.off_bed_at, now)}.`;
   const left =
-    leftOut === 0 ? '' : ` ${leftOut === 1 ? '1 plate is' : `${leftOut} plates are`} still left out.`;
+    leftOut === 0
+      ? ''
+      : ` ${leftOut === 1 ? '1 plate is' : `${leftOut} plates are`} still left out.`;
 
   return `${end}${left}`.trim();
 }

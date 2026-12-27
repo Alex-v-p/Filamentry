@@ -1,0 +1,80 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import type { PlanPageData } from '../data/plan-page-store';
+import { AcceptedPlan } from './accepted-plan';
+
+const plate = { run_id: 'r1', plate_id: 'p1', number: '01', name: 'Clip tests' };
+
+const data = {
+  page: {
+    state: 'plan',
+    now: '2026-01-15T17:16:00Z',
+    title: 'NAS enclosure',
+    plan: { accepted_at: '2026-01-15T17:10:00Z' },
+    headline: {
+      code: 'be_back_today',
+      at: '2026-01-15T18:01:00Z',
+      is_tentative: false,
+      starts: plate,
+      takes_off: null,
+      latest_arrival_at: null,
+      be_on_time: true,
+      risky_plate: null,
+    },
+    panel: null,
+    running: null,
+    totals: {
+      plates_planned: 1,
+      plates_total: 1,
+      print_s: null,
+      swap_s: null,
+      waiting_s: null,
+      last_print_ends_at: null,
+      off_bed_at: null,
+    },
+    days: [],
+    visits: [],
+    projects: [],
+    to_confirm: null,
+    spools: [],
+    to_weigh: null,
+    rules: {
+      prints_may_run_overnight: true,
+      avoid_night_ends: false,
+      fewer_loads: false,
+      avoid_leftovers: false,
+      finish_later_s: 0,
+      swap_time_s: 900,
+      first_project_name: null,
+    },
+    open_fit_checks: 0,
+    left_out: 0,
+  },
+  rows: [],
+  platesTotal: 0,
+  hours: null,
+} as unknown as PlanPageData;
+
+describe('AcceptedPlan', () => {
+  it('says what to do next and keeps unknown times unknown', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+
+    fixture.componentRef.setInput('data', data);
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain('Be back at 19:01');
+    expect(text).toContain('Be on time, the next visit depends on it.');
+    expect(text).toContain('The end of the last print is unknown.');
+    expect(text).toContain('Unknown');
+    expect(text).not.toContain('0 min');
+  });
+});
