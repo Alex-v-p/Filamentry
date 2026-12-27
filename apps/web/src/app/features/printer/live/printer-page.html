@@ -3,7 +3,7 @@
     <div class="col g8">
       <h1 class="t2" tabindex="-1">The printer screen didn’t load</h1>
       <p class="m">This is a problem with the app, it says nothing about your print.</p>
-      <button appButton class="self-start" (click)="data.reload()">
+      <button appButton class="self-start" appMovesFocusOn (click)="data.reload()">
         <app-icon name="reset" />
         Try again
       </button>

@@ -8,7 +8,7 @@ import { SaveActions } from '../../../core/saves/save-actions';
 import { PageChrome } from '../../../core/shell/page-chrome';
 import { Viewport } from '../../../core/shell/viewport';
 import { SkeletonRows } from '../../../shared/ui/feedback/skeletons';
-import { Surfaces } from '../../../shared/ui/surface';
+import { MovesFocusOn, Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import { openCorrectAmountDialog } from '../forms/correct-amount-dialog';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
@@ -28,6 +28,7 @@ import type { SpoolData } from './spool-words';
 @Component({
   selector: 'app-spool-page',
   imports: [
+    MovesFocusOn,
     RouterLink,
     SkeletonRows,
     SpoolDetailsList,
@@ -97,7 +98,9 @@ import type { SpoolData } from './spool-words';
 
           <p class="m">Nothing is lost. Try again, or go back to the list.</p>
 
-          <button type="button" class="btn" (click)="spoolData.reload()">Try again</button>
+          <button type="button" class="btn" appMovesFocusOn (click)="spoolData.reload()">
+            Try again
+          </button>
         }
 
         <a class="btn" [routerLink]="filament">Back to Filament</a>

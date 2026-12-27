@@ -6,6 +6,7 @@ import { Clock } from '../../../core/format/clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { lineMoment } from '../forms/dates';
 import type { SpoolPageData } from '../forms/plan-words';
 import { HistoryLine, lineWords, undoableEmptyWeightLine } from './history-words';
@@ -13,7 +14,7 @@ import type { HistoryAnswer } from './spool-data';
 
 @Component({
   selector: 'app-spool-history',
-  imports: [Icon, ShowMore],
+  imports: [Icon, MovesFocusOn, ShowMore],
   host: { class: 'col g12' },
   template: `
     <div class="row g16 wrap justify-between">
@@ -31,7 +32,11 @@ import type { HistoryAnswer } from './spool-data';
       @if (viewport.isPhone()) {
         <ul class="panel px-4">
           @for (row of rows(); track row.line.id) {
-            <li class="row g12 border-line py-3 not-first:border-t">
+            <li
+              class="row g12 border-line py-3 not-first:border-t"
+              tabindex="-1"
+              [attr.data-line]="lineName($index)"
+            >
               <span class="grow min-w-0">
                 <b class="block wrap-anywhere">{{ row.words.what }}</b>
 
@@ -75,7 +80,7 @@ import type { HistoryAnswer } from './spool-data';
 
             <tbody>
               @for (row of rows(); track row.line.id) {
-                <tr>
+                <tr tabindex="-1" [attr.data-line]="lineName($index)">
                   <td class="whitespace-nowrap">{{ row.when }}</td>
 
                   <th scope="row">
@@ -120,8 +125,10 @@ import type { HistoryAnswer } from './spool-data';
         <p class="s m">Prints show up here when you confirm them.</p>
       }
 
+      <!-- The button goes with the last lines: the focus moves to the first new one. -->
       <app-show-more
         noun="lines"
+        [appMovesFocusOn]="'[data-line=' + lineName(answer.items.length) + ']'"
         [shown]="answer.items.length"
         [total]="answer.total"
         [busy]="history().busy()"
@@ -132,7 +139,9 @@ import type { HistoryAnswer } from './spool-data';
       <p class="row g12" role="alert">
         This part didn’t load
 
-        <button type="button" class="btn sm" (click)="history().reload()">Try again</button>
+        <button type="button" class="btn sm" appMovesFocusOn (click)="history().reload()">
+          Try again
+        </button>
       </p>
     } @else {
       <p class="s m" role="status">Loading</p>
@@ -169,4 +178,9 @@ export class SpoolHistory {
       words: lineWords(line, this.holds(), lines),
     }));
   });
+
+  /** Names a line, for the focus after "Show more". */
+  protected lineName(index: number): string {
+    return `line-${index}`;
+  }
 }

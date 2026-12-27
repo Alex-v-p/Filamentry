@@ -3,6 +3,9 @@
 Without a schedule: what a model needs, and whether the spools there are can print one copy of it.
 The rule itself is in ``material_check``; here is what it goes by, read once for all models.
 
+The planning list (``items``, ``uses``) and the first moment a print could start
+(``first_moment``): nothing is calculated or reserved yet.
+
 Also the owner's hours, dates, planning and filament values (``preferences``), the sample hours
 of the demo data (``demo_removal``) and undoing those (``undoing``).
 """
@@ -31,7 +34,6 @@ from filamentry.planner.contracts import (
     DateValues,
     MaterialVerdict,
     ModelNeeds,
-    PlanFacts,
     PlannerDate,
 )
 from filamentry.planner.demo_removal import (
@@ -41,36 +43,45 @@ from filamentry.planner.demo_removal import (
     remove_sample_hours,
 )
 from filamentry.planner.engine.meter import Meter
+from filamentry.planner.first_moment import first_moment
+from filamentry.planner.items import add_item, remove_item
 from filamentry.planner.material_check import judge, ran_out
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
-from filamentry.planner.preferences import get_preferences, save_preferences
+from filamentry.planner.preferences import get_preferences, leftovers_go_first, save_preferences
 from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
 from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
+from filamentry.planner.uses import list_items, plan_facts, uses_of
 
 __all__ = [
     "CHECK_ALL_WITHIN_S",
     "SpoolCheck",
     "add_dates",
+    "add_item",
     "change_dates",
     "check_models",
     "check_needs",
     "count_demo",
+    "first_moment",
     "get_dates",
     "get_preferences",
+    "leftovers_go_first",
     "list_dates",
+    "list_items",
     "load_sample_hours",
     "model_needs",
     "plan_facts",
     "preview_undo",
     "remove_dates",
     "remove_demo",
+    "remove_item",
     "remove_sample_hours",
     "save_preferences",
     "today",
     "undo",
+    "uses_of",
 ]
 
 # The page waits 15 s for an answer (D0). The rest of that is for reading and writing it.
@@ -79,11 +90,6 @@ CHECK_ALL_WITHIN_S = 10.0
 _LEAST_PER_MODEL_S = 1.0
 # Only the clock ends a check.
 _STEPS = 10**9
-
-
-def plan_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PlanFacts]:
-    """What the accepted plan says per model. Empty until the planner has plans."""
-    return {}
 
 
 # --- The check ------------------------------------------------------------------------------------

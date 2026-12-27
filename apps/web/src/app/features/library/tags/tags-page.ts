@@ -14,7 +14,7 @@ import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedbac
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
-import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { MenuEntry, MovesFocusOn, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ContentsList } from '../contents/contents-list';
 import { libraryLinks } from '../data/library-links';
@@ -83,6 +83,7 @@ function listWords(words: readonly string[]): string {
     LoadContent,
     LoadSkeleton,
     LoadState,
+    MovesFocusOn,
     RouterLink,
     SampleMark,
     ShowMore,

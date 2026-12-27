@@ -5,6 +5,7 @@ import { Button } from '../button/button';
 import { capitalised, joinNouns } from '../forms/form/merge';
 import { injectSurface } from '../surface/open-surface';
 import { SurfaceFrame, SurfaceMain, SurfaceOther } from '../surface/surface-frame';
+import { untilRouterAnswered } from '../surface/surface-history';
 import { SurfaceOpener } from '../surface/surface-types';
 
 /** "Black E isn’t saved.", "Black E and the weight of Black B aren’t saved." */
@@ -65,6 +66,9 @@ class NotSavedList {
   protected async reopen(thing: UnsavedThing): Promise<void> {
     this.surface.close();
     await this.surface.closed;
+    // On a phone the dialog has just taken back its step in the history. The router still answers
+    // that, and would cancel a form that opens by going to its page.
+    await untilRouterAnswered();
     this.surface.data(thing);
   }
 }

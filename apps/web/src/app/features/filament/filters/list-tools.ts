@@ -6,7 +6,7 @@ import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { SearchField } from '../../../shared/ui/forms/fields/search-field';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { Surfaces } from '../../../shared/ui/surface';
+import { MovesFocusOn, Surfaces } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 import type { FilamentList, ShownList } from '../data/filament-types';
 import { ListView, isNarrowed, withoutFilters } from '../data/list-address';
@@ -19,7 +19,7 @@ export const FILTER_FROM_SPOOLS = 10;
 
 @Component({
   selector: 'app-list-tools',
-  imports: [Icon, RouterLink, SearchField],
+  imports: [Icon, MovesFocusOn, RouterLink, SearchField],
   host: { class: 'col g12' },
   template: `
     <div class="row g8 wrap">
@@ -31,7 +31,15 @@ export const FILTER_FROM_SPOOLS = 10;
           <app-icon name="down" [size]="15" />
         </button>
 
-        <button type="button" class="btn sm quiet" (click)="selectRequested.emit()">Select</button>
+        <button
+          type="button"
+          class="btn sm quiet"
+          data-select-spools
+          appMovesFocusOn="[data-selected-bar]"
+          (click)="selectRequested.emit()"
+        >
+          Select
+        </button>
 
         <app-search-field
           class="w-full"
@@ -72,7 +80,15 @@ export const FILTER_FROM_SPOOLS = 10;
           <app-icon name="down" [size]="15" />
         </button>
 
-        <button type="button" class="chip" (click)="selectRequested.emit()">Select</button>
+        <button
+          type="button"
+          class="chip"
+          data-select-spools
+          appMovesFocusOn="[data-selected-bar]"
+          (click)="selectRequested.emit()"
+        >
+          Select
+        </button>
 
         <a
           class="chip"
@@ -116,10 +132,13 @@ export const FILTER_FROM_SPOOLS = 10;
 
     @if (removable().length) {
       <div class="row g8 wrap">
+        <!-- "data-row": when a chip goes, the focus moves to the next one. -->
         @for (one of removable(); track one.label) {
           <button
             type="button"
             class="chip"
+            data-row
+            appMovesFocusOn
             [attr.aria-label]="'Remove filter ' + one.label"
             (click)="changed.emit(one.without)"
           >
@@ -128,7 +147,9 @@ export const FILTER_FROM_SPOOLS = 10;
           </button>
         }
 
-        <button type="button" class="btn sm quiet" (click)="clearAll()">Clear all</button>
+        <button type="button" class="btn sm quiet" appMovesFocusOn (click)="clearAll()">
+          Clear all
+        </button>
       </div>
     }
   `,
