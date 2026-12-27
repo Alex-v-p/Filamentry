@@ -18,7 +18,9 @@ from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
+from filamentry.spools import service as spools
 from filamentry.spools import slot_starts
+from filamentry.spools.administration import NewReading, WeighedWhen
 from filamentry.spools.contracts import UsageLine
 from tests.filament_scene import Scene, at, enclosure_scene, follow
 from tests.test_filament_slots_later import booked, clip, confirm, request, undo
@@ -49,12 +51,12 @@ def print_of(scene: Scene, kind: str, black_a: str | None = "9") -> Attempt:
     return log(scene, (UsageLine(scene.spools["Black A"], 1, grams, TYPED),))
 
 
-def log(scene: Scene, lines: tuple[UsageLine, ...]) -> Attempt:
+def log(scene: Scene, lines: tuple[UsageLine, ...], *, started: str | None = "18:01") -> Attempt:
     new = NewAttempt(
         AttemptState.SUCCEEDED,
         name="Clip",
         printer_id=scene.printer.id,
-        started_at=at("18:01"),
+        started_at=None if started is None else at(started),
         ended_at=at("18:40"),
         form=completion.Confirmation(lines=lines),
     )
@@ -168,8 +170,8 @@ BLACK_A_USED = pytest.mark.parametrize("black_a", ["9", None], ids=["9 g", "unkn
 def test_an_unknown_start_keeps_a_spool_that_joined_without_a_form(
     scene: Scene, kind: str, black_a: str | None
 ) -> None:
-    """ASSUMPTION(joined-unknown): D4 has "the same two lines and the same hold" for a print that
-    isn't confirmed yet. One that is confirmed goes the same way."""
+    """D4, "I don't know" at Since when: a confirmed print too, also when the spool had joined it
+    before that answer."""
     print_ = print_of(scene, kind, black_a)
     grams = None if black_a is None else Decimal(black_a)
     black_c_in = put(scene, 1, "Black C", "18:10")
@@ -192,6 +194,92 @@ def test_an_unknown_start_keeps_a_spool_that_joined_without_a_form(
     undo(scene, black_c_in.event_id)
     assert booked(scene, print_) == {"Black A": grams}
     assert scene.free("Black C").new_plates_g == 14
+
+
+def weigh_black_c(scene: Scene, clock: str, print_: Attempt) -> None:
+    """170 g is left. During the print the owner is asked, and says "After it started"."""
+    is_during = at("18:01") < at(clock) < at("18:40")
+    reading = NewReading(
+        gross_g=Decimal(373),
+        measured_at=at(clock),
+        when=WeighedWhen.AFTER_START if is_during else None,
+        during_attempt_id=print_.id if is_during else None,
+    )
+    spools.record_reading(scene.session, OWNER, scene.spools["Black C"], reading)
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("is_weighed_first", [False, True], ids=["weighed later", "weighed first"])
+@pytest.mark.parametrize(
+    ("weighed_at", "new_plates_g"),
+    [("17:50", 0), ("18:05", 0), ("18:20", 0), ("18:45", 8)],
+)
+def test_only_a_weighing_after_the_print_ends_that_hold(
+    scene: Scene, kind: str, weighed_at: str, new_plates_g: int, *, is_weighed_first: bool
+) -> None:
+    """D6, route 37. 170 g with 162 g reserved leaves 8 g."""
+    print_ = print_of(scene, kind)
+    put(scene, 1, "Black C", "18:10")
+
+    if is_weighed_first:
+        weigh_black_c(scene, weighed_at, print_)
+
+    in_since(scene, None)
+
+    if not is_weighed_first:
+        weigh_black_c(scene, weighed_at, print_)
+
+    black_c = scene.free("Black C")
+    assert (black_c.net_g, black_c.new_plates_g) == (170, new_plates_g)
+    assert black_c.is_upper_bound is (new_plates_g == 0)
+    usage = spools.attempt_usage(scene.session, print_.id)
+    assert usage.complete is (new_plates_g > 0)
+
+
+def all_after_weighing(scene: Scene) -> UsageLine:
+    """Without a start the print may have begun before the weighing of 08:00. It did not."""
+    return UsageLine(scene.spools["Black A"], 1, Decimal(9), TYPED, after_weigh_in_g=Decimal(9))
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("since", ["17:00", "18:10"])
+def test_an_unknown_start_keeps_a_spool_in_a_print_without_a_start(
+    scene: Scene, since: str
+) -> None:
+    """Black C can have gone in during it (D4, criterion 62)."""
+    print_ = log(scene, (all_after_weighing(scene),), started=None)
+    put(scene, 1, "Black C", since)
+    assert scene.free("Black C").new_plates_g == 0
+
+    in_since(scene, None)
+
+    assert scene.free("Black C").new_plates_g == 0
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+    in_since(scene, "18:50")
+    assert booked(scene, print_) == {"Black A": 9}
+    assert is_free(scene, print_)
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("since", ["18:00", "18:10"])
+def test_an_unknown_start_frees_nothing_of_a_reported_print_without_a_start(
+    scene: Scene, since: str
+) -> None:
+    """The app first saw it at 18:05. Black C was in the slot when it was confirmed."""
+    running = scene.start_print("Clip", 1, started="18:05", seen="18:05")
+    running.started_at = None
+    scene.tell(running)
+    print_ = scene.end(running, "18:40")
+    put(scene, 1, "Black C", since)
+    form = completion.Confirmation(lines=(all_after_weighing(scene),))
+    completion.confirm(scene.session, OWNER, print_, form, "without a start")
+    assert scene.free("Black C").new_plates_g == 0
+
+    in_since(scene, None)
+
+    assert scene.free("Black C").new_plates_g == 0
 
 
 @pytest.mark.usefixtures("saved_at_seven")

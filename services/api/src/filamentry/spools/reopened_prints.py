@@ -527,6 +527,7 @@ def prints_during(session: Session, change: SlotChange, since: datetime) -> list
     # Any other content opens no line here.
     if current is not None:
         found |= set(_confirmed_during(session, change.printer_id, (current.loaded_from, since)))
+        found |= set(_confirmed_without_start(session, current))
         found |= {line.attempt_id for line in lines_opened_by(session, current)}
 
     return sorted(found)
@@ -561,6 +562,23 @@ def _confirmed_during(
     ).all()
 
 
+def _confirmed_without_start(session: Session, current: SlotInterval) -> Sequence[UUID]:
+    """The confirmed prints that may have begun before this content went in, because nobody knows
+    when they did."""
+    return session.scalars(
+        select(AttemptUsage.attempt_id)
+        .where(
+            AttemptUsage.printer_id == current.printer_id,
+            AttemptUsage.settlement_number > 0,
+            AttemptUsage.is_voided.is_(False),
+            AttemptUsage.is_removed.is_(False),
+            AttemptUsage.started_at.is_(None),
+            AttemptUsage.effective_at > current.loaded_from,
+        )
+        .order_by(AttemptUsage.attempt_id)
+    ).all()
+
+
 def lock_prints(session: Session, attempt_ids: Iterable[UUID]) -> None:
     """In ID order, with their planned runs."""
     attempts = [lock_attempt(session, attempt_id) for attempt_id in sorted(attempt_ids)]
@@ -584,7 +602,9 @@ class PrintsAtStart:
         self._attempt_ids = _confirmed_during(
             session, current.printer_id, (current.loaded_from, since)
         )
-        self._joined_without_line = self._joined_by_itself()
+        self._joined_without_line = self._joined_by_itself(
+            {*self._attempt_ids, *_confirmed_without_start(session, current)}
+        )
 
     def follow(self, open_so_far: Sequence[OpenLine], *, since_unknown: bool) -> ReopenedPrints:
         """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start,
@@ -592,8 +612,8 @@ class PrintsAtStart:
 
         "I don't know" since when takes no spool out of a print, so every open line stays.
 
-        ASSUMPTION(joined-unknown): so does a spool that was in a confirmed print by its start
-        alone, without a line. It gets one now, because it may still have been in the print.
+        So does a spool that was in a confirmed print by its start alone, without a line. It gets
+        one now, because it may still have been in the print (D4, "Slots").
         """
         if since_unknown:
             booked = book_lines(
@@ -627,9 +647,9 @@ class PrintsAtStart:
 
         return replace(booked, kept=tuple(kept))
 
-    def _joined_by_itself(self) -> list[OpenLine]:
+    def _joined_by_itself(self, attempt_ids: Collection[UUID]) -> list[OpenLine]:
         """Of the prints that hold the spool of this slot, but have no line for it yet."""
-        rows = load_prints(self._session, [AttemptUsage.attempt_id.in_(self._attempt_ids)])
+        rows = load_prints(self._session, [AttemptUsage.attempt_id.in_(attempt_ids)])
 
         return [
             OpenLine(attempt_id, self._spool_id, use.spool.use.channel)
