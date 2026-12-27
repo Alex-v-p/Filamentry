@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Local date and time, as in 2026-01-15-0300. A second one in the same minute gets "-2".
 NAME = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(-\d{1,3})?")
+NAME_LENGTH = len("2026-01-15-0300")
 RESULT_FILE = "result.json"
 # ``scripts/backup`` and ``scripts/restore`` touch it every 20 s as long as they run. The lock on it
 # is theirs alone: with Docker Desktop a lock on the host can't be seen in a container.
@@ -39,6 +40,7 @@ class _Result(BaseModel):
     entries: int | None = Field(default=None, ge=0)
     originals: int | None = Field(default=None, ge=0)
     problem: BackupProblem | None = None
+    mark: str | None = None
 
 
 def is_script_running() -> bool:
@@ -49,6 +51,18 @@ def is_script_running() -> bool:
         return False
 
     return time.time() - touched_at < RUNS_WITHIN_S
+
+
+def can_read_folder() -> bool:
+    """False when the folder is there and closed to the app. Without a folder there is no backup."""
+    try:
+        next(get_settings().backups_dir.iterdir(), None)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+    return True
 
 
 def list_backups() -> list[Backup]:
@@ -80,15 +94,18 @@ def _read(folder: Path, *, may_be_running: bool) -> Backup:
     result = _result_of(folder)
 
     if result is None or result.state is BackupState.RUNNING:
-        at = result.at if result else None
-
         if may_be_running:
-            return Backup(folder.name, BackupState.RUNNING, at)
+            return Backup(
+                folder.name,
+                BackupState.RUNNING,
+                result.at if result else None,
+                mark=result.mark if result else None,
+            )
 
-        return Backup(folder.name, BackupState.FAILED, at, problem=BackupProblem.CUT_OFF)
+        return _cut_off(folder, result)
 
     if result.state is BackupState.GOOD and not _is_complete(result):
-        return Backup(folder.name, BackupState.FAILED, result.at, problem=BackupProblem.CUT_OFF)
+        return _cut_off(folder, result)
 
     return Backup(
         name=folder.name,
@@ -99,12 +116,26 @@ def _read(folder: Path, *, may_be_running: bool) -> Backup:
         entries=result.entries,
         originals=result.originals,
         problem=result.problem,
+        mark=result.mark,
+    )
+
+
+def _cut_off(folder: Path, result: _Result | None) -> Backup:
+    return Backup(
+        folder.name,
+        BackupState.FAILED,
+        result.at if result else None,
+        problem=BackupProblem.CUT_OFF,
+        mark=result.mark if result else None,
     )
 
 
 def _is_complete(result: _Result) -> bool:
-    """A good backup knows all of this; without it nothing true can be said about it."""
-    return None not in (result.at, result.size_bytes, result.entries, result.originals)
+    """A good backup knows all of this; without it nothing true can be said about it.
+
+    Not its size: a backup without that is as good, and ``scripts/restore`` puts it back too.
+    """
+    return None not in (result.at, result.entries, result.originals)
 
 
 def _result_of(folder: Path) -> _Result | None:

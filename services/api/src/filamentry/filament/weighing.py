@@ -30,10 +30,11 @@ from filamentry.filament.schemas_weighing import (
     WeighResult,
 )
 from filamentry.filament.trial import leaving_nothing
+from filamentry.filament.weigh_answers import answer_that_counts, confirmed_already
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import WeighedPrint
 from filamentry.spools import service as spools
-from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails, WeighedWhen
+from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs, Hold, HoldPhase
 from filamentry.spools.print_contracts import Measured, NotMeasured
 from filamentry.spools.schemas import AmountOut
@@ -146,6 +147,7 @@ class _Weighing:
             ],
             is_running=False,
         )
+        self._said = answer_that_counts(session, request, self._running)
 
     # --- Preview ---
 
@@ -156,7 +158,14 @@ class _Weighing:
             return self._answer(WeighQuestion.BELOW_EMPTY, None, None, below_by_g)
 
         plain, measured_id = self._saved_alone, self._measured_id
-        weighed = Weighed(self._before, plain.after, self._running, self._waiting, measured_id)
+        weighed = Weighed(
+            self._before,
+            plain.after,
+            self._running,
+            self._waiting,
+            measured_id,
+            self._said.settled_id,
+        )
         question = open_question(weighed, self._request)
 
         if measured_id is None or self._request.use_for_print is False:
@@ -176,7 +185,9 @@ class _Weighing:
         below_empty_by_g: Decimal | None,
     ) -> WeighPreview:
         of_print = None if saved is None else saved.with_print
-        in_question: Sequence[PrintInQuestion] = self._running or self._waiting
+        in_question: Sequence[PrintInQuestion] = self._running or [
+            one for one in self._waiting if one.attempt_id != self._said.settled_id
+        ]
 
         if measured_id is not None:
             # It can be partly confirmed already, with "Don't know yet" for this spool.
@@ -229,14 +240,9 @@ class _Weighing:
             reading_net_g=reading.reading_net_g,
             delta_g=reading.delta_g,
             not_counted=reading.not_counted,
-            saved_with=None
+            saved_with=confirmed_already(self._session, self._request)
             if of_print is None
-            else SavedWithPrint(
-                attempt_id=of_print.attempt_id,
-                name=of_print.name,
-                used_g=of_print.used_g,
-                is_complete=of_print.is_complete,
-            ),
+            else _saved_with(of_print),
             measures=saved.measures,
         )
 
@@ -286,20 +292,13 @@ class _Weighing:
 
     def _new_reading(self) -> NewReading:
         request = self._request
-        # Without a print that uses the spool now, an answer about one says nothing any more.
-        during = self._running[0] if self._running and request.when is not None else None
-        when = None if during is None else request.when
-
-        # Never store "After it ended" while the printer says that it is still going on.
-        if when is WeighedWhen.AFTER_END and during is not None and not during.can_have_ended:
-            during, when = None, None
 
         return NewReading(
             gross_g=request.gross_g,
             rough_net_g=request.stated_net_g,
             tare_g=request.tare_g,
-            when=when,
-            during_attempt_id=None if during is None else during.attempt_id,
+            when=self._said.when,
+            during_attempt_id=self._said.attempt_id,
             place_at=place_in_history(self._session, self._details.stock),
             corrects_amount=request.corrects_amount,
             note=request.note,
@@ -343,7 +342,9 @@ class _Weighing:
         if not is_asked or suggestion is None:
             return None
 
-        return suggestion.prints[0].attempt_id
+        measured_id = suggestion.prints[0].attempt_id
+
+        return None if measured_id == self._said.settled_id else measured_id
 
     def _measures(self, attempt_id: UUID) -> MeasuredOut:
         found = spools.measured_by_weighing(self._session, attempt_id).get(self._spool_id)
@@ -391,6 +392,15 @@ class _Weighing:
                 one.attempt_id,
             ),
         )
+
+
+def _saved_with(of_print: WeighedPrint) -> SavedWithPrint:
+    return SavedWithPrint(
+        attempt_id=of_print.attempt_id,
+        name=of_print.name,
+        used_g=of_print.used_g,
+        is_complete=of_print.is_complete,
+    )
 
 
 def _entry_of(session: Session, spool_id: UUID, weigh_in_id: UUID) -> UUID:

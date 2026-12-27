@@ -59,14 +59,19 @@ def _backups_out(facts: backup_facts.BackupFacts) -> BackupsOut:
     return BackupsOut(
         good_count=facts.good_count,
         good_size_bytes=facts.good_size_bytes,
+        other_data_count=facts.other_data_count,
         is_running=facts.is_running,
+        can_read_folder=facts.can_read_folder,
+        is_restore_halfway=facts.is_restore_halfway,
         last_try=BackupOut.model_validate(facts.last_try) if facts.last_try else None,
         last_good=BackupOut.model_validate(facts.last_good) if facts.last_good else None,
+        none_since_restore_at=facts.none_since_restore_at,
         choices=[
             BackupChoiceOut(
                 name=choice.backup.name,
                 at=time_of(choice.backup),
-                size_bytes=choice.backup.size_bytes or 0,
+                size_bytes=choice.backup.size_bytes,
+                whose=choice.whose,
                 changes_since=choice.changes_since,
                 made_before_restore_at=choice.made_before_restore_at,
                 is_suggested=choice.is_suggested,

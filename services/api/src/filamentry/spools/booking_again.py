@@ -21,7 +21,9 @@ def settle_again(session: Session, actor: Actor, settlement: Settlement) -> Sett
     It gets an open line for every spool that the slot has beside the charged one and that no form
     of the owner showed. Requires the locks on the print and every spool.
     """
-    settled = settle_attempt(session, actor, replace(settlement, form_showed=None))
+    settled = settle_attempt(
+        session, actor, replace(settlement, form_showed=None, books_again=True)
+    )
 
     if not settled.changed or not open_in_print(session, settlement.attempt_id, settled.number):
         return settled

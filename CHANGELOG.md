@@ -26,6 +26,7 @@ First version in progress. The library has its pages; the other parts below work
 - **Sample previews:** the demo's files get their pictures and 3D previews from the worker (load the demo again for one that was loaded earlier), and a file without a picture no longer says that one is being made.
 - **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
+- **Storage and backup:** what takes room, whether everything works, and how the last backup went. `./scripts/backup` and `./scripts/restore` run on the server. A backup that fails always says why, in the terminal, in the history and on the page, and the page tells when a restore was stopped halfway or a backup holds other data.
 - **Search title:** what a search found now stands above the filters.
 - **Filters without a connection:** the choices can still be opened and used.
 - **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.

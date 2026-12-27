@@ -1,0 +1,65 @@
+import { Component, computed, inject, input, output } from '@angular/core';
+
+import { Clock } from '../../core/format/clock';
+import { Button } from '../../shared/ui/button/button';
+import { Status } from '../../shared/ui/feedback/status';
+import { Icon } from '../../shared/ui/icon/icon';
+import { Health, HealthContext, healthRows } from './health-rows';
+
+/** Whether every part of Filamentry works. */
+@Component({
+  selector: 'app-health-section',
+  imports: [Button, Icon, Status],
+  host: { class: 'col g12' },
+  template: `
+    <div class="row sp wrap">
+      <h2 class="t2" tabindex="-1">System health</h2>
+
+      <button
+        appButton
+        [busy]="isChecking()"
+        busyText="Checking"
+        [unavailable]="isOffline()"
+        (click)="checkNow.emit()"
+      >
+        <app-icon name="reset" />
+        Check now
+      </button>
+    </div>
+
+    <ul class="panel px-4 min-[900px]:px-5">
+      @for (row of rows(); track row.name) {
+        <li class="row g16 border-line py-3 not-first:border-t">
+          <div class="grow min-w-0">
+            <p class="b">{{ row.name }}</p>
+
+            @if (row.detail) {
+              <p class="s m">{{ row.detail }}</p>
+            }
+          </div>
+
+          <app-status class="flex-none" [kind]="row.kind" [icon]="row.icon" [words]="row.words" />
+        </li>
+      }
+    </ul>
+  `,
+})
+export class HealthSection {
+  readonly health = input.required<Health>();
+
+  readonly source = input<HealthContext['source']>();
+
+  readonly ai = input<HealthContext['ai']>();
+
+  readonly isChecking = input(false);
+
+  readonly isOffline = input(false);
+
+  readonly checkNow = output<void>();
+
+  private readonly clock = inject(Clock);
+
+  protected readonly rows = computed(() =>
+    healthRows(this.health(), { source: this.source(), ai: this.ai(), nowMs: this.clock.now() }),
+  );
+}

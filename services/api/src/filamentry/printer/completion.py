@@ -46,6 +46,7 @@ from filamentry.printer.history_subject import subject_of
 from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
 from filamentry.printer.models import Attempt
 from filamentry.printer.photos import attach_photo
+from filamentry.printer.print_filaments import note_replaced
 from filamentry.printer.saved_form import (
     Confirmation,
     ContentResult,
@@ -111,6 +112,8 @@ def confirm(
     # As the form is now, before new times or a result take anything back.
     places = places or places_of_form(session, attempt)
     was_waiting = attempt.waiting_result
+    # Those from an earlier save: the owner says nothing about the filament now.
+    has_earlier_lines = form.lines is None or places is NOTHING_ASKED
     _refuse_what_cannot_be_saved(session, attempt, form)
 
     kept = KeptLines.of(session, attempt, form)
@@ -126,6 +129,9 @@ def confirm(
 
     if form.lines:
         form = replace(form, lines=places.with_open_lines(form.lines))
+
+        if form.lines and not has_earlier_lines:
+            note_replaced(session, attempt, places.replaced(form.lines))
 
     if form.notes is not None:
         # Only spaces is no note.
@@ -185,7 +191,8 @@ def confirm(
         record_event=record_event,
         has_new_times=has_new_times,
         # Without a form it is an earlier answer that is booked again.
-        form_showed=None if places is NOTHING_ASKED else places.shown(),
+        form_showed=None if places is NOTHING_ASKED else places.shown(form.lines or ()),
+        has_earlier_lines=has_earlier_lines,
     )
 
 
@@ -312,6 +319,7 @@ def _book(
     record_event: bool,
     has_new_times: bool,
     form_showed: tuple[ShownSpool, ...] | None,
+    has_earlier_lines: bool,
 ) -> Confirmed:
     ends_undo: dict[str, str] = {}
     _enter(session, attempt, result)
@@ -352,6 +360,7 @@ def _book(
             also,
             record_event=record_event and not is_own_entry,
             form_showed=form_showed,
+            has_earlier_lines=has_earlier_lines,
         )
     elif attempt.planned_run_id is not None and not attempt.usage_confirmed:
         spools.await_settlement(session, attempt.planned_run_id, filament_use.times_of(attempt))
@@ -398,8 +407,10 @@ def _settle(
     *,
     record_event: bool,
     form_showed: tuple[ShownSpool, ...] | None,
+    has_earlier_lines: bool,
 ) -> bool:
-    """Returns False when the ledger already had this usage."""
+    """Returns False when the ledger already had this usage. ``has_earlier_lines``: the owner now
+    saved something else, such as other times, and its lines are those from before."""
     if attempt.origin == AttemptOrigin.IMPORTED:
         raise InvalidInputError("Imported history never changes a spool.")
 
@@ -422,6 +433,7 @@ def _settle(
             also=also,
             record_event=record_event,
             form_showed=form_showed,
+            books_again=has_earlier_lines,
         ),
     )
 

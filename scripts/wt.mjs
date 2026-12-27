@@ -396,6 +396,11 @@ function requireWorktree(options) {
   return { name, mainRoot, worktreePath, state }
 }
 
+/** Before Docker makes it as root. The script says itself what is wrong; only backups need it. */
+function makeBackupsFolder(worktreePath) {
+  spawnSync(join(import.meta.dirname, 'make-backups-folder'), [worktreePath], { stdio: 'inherit' })
+}
+
 function requireStackState(name, state) {
   if (!state) fail(`${name} has no ${STATE_FILE}; it was not created by wt:new.`)
 }
@@ -410,6 +415,8 @@ function startStack(worktreePath, state) {
     console.log(`wt: created ${ENV_FILE} from ${ENV_EXAMPLE_FILE} (placeholder values)`)
   }
   if (!isDockerAvailable()) fail('Docker is not running.')
+
+  makeBackupsFolder(worktreePath)
 
   const result = runCompose(worktreePath, state.project, ['up', '--build', '-d', '--wait'])
 

@@ -1,5 +1,6 @@
 """What ``printer`` tells about a print, so that its filament is held."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -9,13 +10,14 @@ from sqlalchemy.orm import Session
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.spools import run_links
+from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.attempts import lock_attempt
 from filamentry.spools.books import load_books
 from filamentry.spools.free_filament_types import FreeFilament
-from filamentry.spools.models import AttemptUsage, Spool
+from filamentry.spools.models import AttemptUsage, Spool, WeighIn
+from filamentry.spools.open_uses import open_uses
 from filamentry.spools.print_contracts import PrintReport
-from filamentry.spools.print_facts import open_uses
-from filamentry.spools.print_rows import load_prints, stored_uses, uses_of
+from filamentry.spools.print_rows import load_prints, merged_records, stored_uses, uses_of
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.stock import (
     lock_spools,
@@ -36,7 +38,9 @@ def report_print(session: Session, report: PrintReport) -> bool:
     ``unlink_run``, because somebody has to say what the plate gets back.
 
     ASSUMPTION(print-report-refresh): the printer module sends its open prints again every minute,
-    and the planner before it accepts a plan. Nothing here notices an estimate that became old.
+    and the planner before it accepts a plan. Nothing here notices an estimate that became old. A
+    print that is seen going on after the owner said that it had ended can't wait for that
+    (``was_said_to_be_over``).
     """
     with session.begin_nested():
         attempt = lock_attempt(session, report.attempt_id)
@@ -80,6 +84,27 @@ def report_print(session: Session, report: PrintReport) -> bool:
             mark_stock_changed(session, changed)
 
     return True
+
+
+def was_said_to_be_over(session: Session, attempt_id: UUID, seen_running_at: datetime) -> bool:
+    """Whether a spool was weighed "After it ended", while this print is seen running after that and
+    nobody told so yet. Until it is told, that spool looks free."""
+    attempt = session.get(AttemptUsage, attempt_id)
+
+    if attempt is None:
+        return False
+
+    said = select(WeighIn.id).where(
+        WeighIn.during_attempt_id.in_({attempt_id, *merged_records(attempt)}),
+        WeighIn.relation == WeighedWhen.AFTER_END,
+        WeighIn.undone_at.is_(None),
+        WeighIn.place_at < seen_running_at,
+    )
+
+    if attempt.running_seen_at is not None:
+        said = said.where(WeighIn.place_at >= attempt.running_seen_at)
+
+    return session.scalar(said.limit(1)) is not None
 
 
 def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:

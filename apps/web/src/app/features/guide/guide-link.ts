@@ -9,6 +9,9 @@ export const GUIDE_SECTIONS = [
   'https',
   'sign-in',
   'reset',
+  'backup',
+  'restore',
+  'new-server',
   'rights',
   'printer',
   'timezone',
@@ -16,8 +19,8 @@ export const GUIDE_SECTIONS = [
 
 export type GuideSection = (typeof GUIDE_SECTIONS)[number];
 
-/** Including the sections that the design names and later work writes. */
-export type PlannedGuideSection = GuideSection | 'backup' | 'restore' | 'new-server';
+/** Every section that the design names; all of them are written now. */
+export type PlannedGuideSection = GuideSection;
 
 export function hasGuideSection(section: PlannedGuideSection): boolean {
   return (GUIDE_SECTIONS as readonly string[]).includes(section);

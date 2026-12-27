@@ -10,6 +10,9 @@ if [[ ! -f .env ]]; then
   echo "Created .env from .env.example (synthetic values)."
 fi
 
+# It says itself what is wrong; only backups need the folder.
+./scripts/make-backups-folder || true
+
 exec docker compose --env-file .env \
   -f compose.yaml -f compose.dev.yaml -f compose.develop.yaml \
   up --build "$@"

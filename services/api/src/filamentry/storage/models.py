@@ -1,8 +1,9 @@
 """Tables owned by the storage module. No other module reads or writes them."""
 
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import BigInteger
+from sqlalchemy import BigInteger, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from filamentry.core.database import Base, IdMixin
@@ -40,6 +41,16 @@ class StorageWatch(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     files_lost_at: Mapped[datetime | None]
     ai_lost_at: Mapped[datetime | None]
+
+
+class DataMark(Base):
+    """What tells this set of data from every other one. One row, which the migration makes."""
+
+    __tablename__ = "storage_data_mark"
+    __table_args__ = (CheckConstraint(f"id = {SINGLE_ROW}", name="single_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    mark: Mapped[UUID]
 
 
 class Restore(IdMixin, Base):

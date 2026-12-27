@@ -60,6 +60,7 @@ _PLAIN = (
     "waiting_result",
     "waiting_because",
     "start_estimates",
+    "known_when_named",
 )
 
 # What the usage was. It is taken back and booked again through the ledger, never written back.
