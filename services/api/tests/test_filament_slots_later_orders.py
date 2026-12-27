@@ -41,6 +41,7 @@ pytestmark = pytest.mark.postgres
 ONLY_A = {"Black A": 9}
 ONLY_C = {"Black C": 9}
 A_AND_OPEN_C = {"Black A": 9, "Black C": None}
+C_AND_OPEN_A = {"Black A": None, "Black C": 9}
 
 
 @pytest.fixture
@@ -105,6 +106,9 @@ class Steps:
         # The grams stay moved.
         ("12:00, move, 10:30", ["Black C", "Black A"], ONLY_C),
         ("12:00, move, 10:30, undo move, put back move", ["Black C", "Black A"], ONLY_C),
+        # Black A may still have been in it, also when the grams move back and forth.
+        ("12:00, move, 10:30, unknown", ["Black C"], C_AND_OPEN_A),
+        ("12:00, move, 10:30, unknown, undo move, put back move", ["Black C"], C_AND_OPEN_A),
         # Black A went in after the print.
         ("12:00", ["Black C"], ONLY_A),
         ("12:00, move, undo move", ["Black C"], ONLY_A),
@@ -143,7 +147,7 @@ def test_the_order_of_corrections_and_undos_changes_nothing(
     has_more_in_slot = lines == ONLY_C and len(in_slot) > 1
     assert print_.settlement_complete is (None not in lines.values() and not has_more_in_slot)
 
-    is_charged_to_c = lines == ONLY_C
+    is_charged_to_c = lines in (ONLY_C, C_AND_OPEN_A)
     assert scene.free("Black A").net_g == (192 if is_charged_to_c else 183)
     assert scene.free("Black C").net_g == (167 if is_charged_to_c else 176)
 
@@ -491,7 +495,10 @@ def test_a_start_corrected_between_a_merge_and_its_undo_opens_the_line(scene: Sc
 
 
 def test_a_print_is_read_again_from_the_start_that_an_undo_brings_back(scene: Scene) -> None:
-    """Black A joined the confirmed print, so it waits for its grams without a line of its own."""
+    """Black A joined the confirmed print, so it waits for its grams without a line of its own.
+
+    ASSUMPTION(joined-unknown): "I don't know" proves nothing, so it keeps waiting, with a line.
+    """
     scene.load(1, "Black C")
     print_ = clip(scene)
     confirm(scene, print_, ("Black C", "9"))
@@ -501,14 +508,21 @@ def test_a_print_is_read_again_from_the_start_that_an_undo_brings_back(scene: Sc
     assert not print_.settlement_complete
 
     changed = correct(scene, None)
-    assert booked(scene, print_) == ONLY_C
-    assert print_.settlement_complete
+    assert booked(scene, print_) == {"Black C": 9, "Black A": None}
+    assert not print_.settlement_complete
 
     put_back = undo(scene, changed.event_id)
+    assert booked(scene, print_) == ONLY_C
     assert not spools.attempt_usage(scene.session, print_.id).complete
     assert not print_.settlement_complete
 
     undo(scene, *put_back)
+    assert booked(scene, print_) == {"Black C": 9, "Black A": None}
+    assert not print_.settlement_complete
+
+    # A start after the print does say that it wasn't in it.
+    correct(scene, "12:00")
+    assert booked(scene, print_) == ONLY_C
     assert print_.settlement_complete
 
 

@@ -54,7 +54,7 @@ from filamentry.spools.open_lines import (
     book_lines,
     joined_prints,
 )
-from filamentry.spools.open_uses import names_its_spool
+from filamentry.spools.open_uses import names_its_spool, open_uses
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
     PrintRows,
@@ -109,6 +109,9 @@ def with_open_lines(
     ended_at = attempt.effective_at
     assert ended_at is not None  # noqa: S101 - set at the first settlement
     start = attempt.started_at or attempt.first_seen_at or ended_at
+    had_a_line = select(SettlementLine.spool_id).where(
+        SettlementLine.attempt_id == attempt.attempt_id, SettlementLine.spool_id.is_not(None)
+    )
     rows = session.scalars(
         select(SlotInterval)
         .where(
@@ -117,6 +120,8 @@ def with_open_lines(
             SlotInterval.voided_at.is_(None),
             or_(
                 SlotInterval.spool_id.in_(charged),
+                # Such as one that is in the slot since "I don't know", so after the print by now.
+                SlotInterval.spool_id.in_(had_a_line),
                 and_(
                     SlotInterval.loaded_from < ended_at,
                     or_(SlotInterval.loaded_until.is_(None), SlotInterval.loaded_until > start),
@@ -579,15 +584,27 @@ class PrintsAtStart:
         self._attempt_ids = _confirmed_during(
             session, current.printer_id, (current.loaded_from, since)
         )
+        self._joined_without_line = self._joined_by_itself()
 
     def follow(self, open_so_far: Sequence[OpenLine], *, since_unknown: bool) -> ReopenedPrints:
         """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start,
         also those of its own spool, which joined by an undo.
 
         "I don't know" since when takes no spool out of a print, so every open line stays.
+
+        ASSUMPTION(joined-unknown): so does a spool that was in a confirmed print by its start
+        alone, without a line. It gets one now, because it may still have been in the print.
         """
         if since_unknown:
-            return ReopenedPrints(kept=tuple(open_so_far))
+            booked = book_lines(
+                self._session,
+                self._spool_id,
+                close=(),
+                open_=self._joined_without_line,
+                joined_in=joined_prints(self._joined_without_line, self._spool_id),
+            )
+
+            return replace(booked, kept=tuple(open_so_far))
 
         self._session.flush()
         with_line = {line.attempt_id for line in open_so_far}
@@ -609,6 +626,19 @@ class PrintsAtStart:
         )
 
         return replace(booked, kept=tuple(kept))
+
+    def _joined_by_itself(self) -> list[OpenLine]:
+        """Of the prints that hold the spool of this slot, but have no line for it yet."""
+        rows = load_prints(self._session, [AttemptUsage.attempt_id.in_(self._attempt_ids)])
+
+        return [
+            OpenLine(attempt_id, self._spool_id, use.spool.use.channel)
+            for attempt_id, attempt in rows.attempts.items()
+            for use in open_uses(rows, attempt)
+            if use.is_unknown_use
+            and use.spool.spool_id == self._spool_id
+            and (use.spool.use.slot_kind, use.spool.use.channel) == self._slot
+        ]
 
     def _was_asked_about(self, line: OpenLine) -> bool:
         return _was_asked_about(self._session, line, self._slot, self._spool_id)
