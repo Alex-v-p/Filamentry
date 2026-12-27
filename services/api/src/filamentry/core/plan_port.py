@@ -229,20 +229,8 @@ class PlanPort(Protocol):
     def effects_of_figures(
         self, session: Session, plate_ids: Collection[UUID]
     ) -> dict[UUID, FiguresEffect]:
-        """What the figures that these plates have now mean. Without those that the accepted plan
-        doesn't still have to start."""
-        ...
-
-    def effect_of_new_figures(
-        self,
-        session: Session,
-        plate_id: UUID,
-        grams: Mapping[int, Grams | None],
-        *,
-        can_be_planned: bool,
-        waste_missing: bool,
-    ) -> FiguresEffect | None:
-        """The same for figures that aren't saved yet, per filament of the plate."""
+        """What the figures that these plates have now mean, for new ones asked while they are
+        tried out. Without plates that the accepted plan doesn't still have to start."""
         ...
 
     def on_spools(self, session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolPlan]:
@@ -286,17 +274,6 @@ class NoPlan:
         self, session: Session, plate_ids: Collection[UUID]
     ) -> dict[UUID, FiguresEffect]:
         return {}
-
-    def effect_of_new_figures(
-        self,
-        session: Session,
-        plate_id: UUID,
-        grams: Mapping[int, Grams | None],
-        *,
-        can_be_planned: bool,
-        waste_missing: bool,
-    ) -> FiguresEffect | None:
-        return None
 
     def on_spools(self, session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolPlan]:
         return {}

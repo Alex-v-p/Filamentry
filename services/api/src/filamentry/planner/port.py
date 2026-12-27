@@ -174,34 +174,6 @@ class PlannerPort:
 
         return found
 
-    def effect_of_new_figures(
-        self,
-        session: Session,
-        plate_id: UUID,
-        grams: Mapping[int, Grams | None],
-        *,
-        can_be_planned: bool,
-        waste_missing: bool,
-    ) -> FiguresEffect | None:
-        reading = _read(session)
-
-        if reading is None:
-            return None
-
-        runs = [run for run in reading.waiting if run.plate_id == plate_id]
-
-        if not runs:
-            return None
-
-        return _effect_of_figures(
-            session,
-            reading,
-            runs,
-            grams,
-            can_be_planned=can_be_planned,
-            waste_missing=waste_missing,
-        )
-
     # --- Spools ---
 
     def on_spools(self, session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolPlan]:
