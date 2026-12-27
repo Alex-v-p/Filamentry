@@ -43,8 +43,10 @@ from filamentry.planner.plan_contracts import (
     CalculationKind,
     CalculationOutcome,
     CalculationState,
+    CauseCode,
     DraftKind,
     NewPlan,
+    StoredPlan,
 )
 from filamentry.planner.plan_models import CalculationRow
 from filamentry.planner.problem.added_prints import add_missing_prints
@@ -128,6 +130,14 @@ def _still_wanted(context: JobContext) -> Callable[[], None]:
 # --- A proposal -----------------------------------------------------------------------------------
 
 
+def _earlier_version(session: Session, request: CalculationRequest) -> StoredPlan | None:
+    """ "Propose this order again" names that version (``versions.propose_again``)."""
+    if request.cause is not CauseCode.EARLIER_VERSION or request.proposal_id is None:
+        return None
+
+    return plan_store.read_plan(session, request.proposal_id)
+
+
 def _calculate_proposal(context: JobContext, calculation_id: UUID) -> None:
     factory = context.session_factory
 
@@ -141,6 +151,7 @@ def _calculate_proposal(context: JobContext, calculation_id: UUID) -> None:
             session,
             planner_now(session),
             night_switches=None if switches is None else switches.to_switches(),
+            in_order_of=_earlier_version(session, request),
             budget=budget_for(limit_s),
         )
         why_not = question.why_not

@@ -1,14 +1,9 @@
-"""What the tests of calculating share: a stored draft, and a calculation without its process.
-
-The draft belongs to another part of the planner. Its table and what ``used_changes`` promises are
-fixed, so these tests write rows and read them back the same way.
-"""
+"""What the tests of calculating share: a stored draft, and a calculation without its process."""
 
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,13 +17,11 @@ from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateCont
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewRevision
 from filamentry.modules import build_job_registry
-from filamentry.planner import draft, spool_choices, start_now
-from filamentry.planner.builds import pieces
 from filamentry.planner.calculating.limits import LIMIT_S, budget_for
 from filamentry.planner.calculating.new_plan import About, make_plan
 from filamentry.planner.engine.solver import plan
 from filamentry.planner.engine.types import PlanResult
-from filamentry.planner.follow.spoken_ends import keep_end
+from filamentry.planner.follow.spoken_ends import SaidMoment, keep_moment
 from filamentry.planner.models import ProjectPlateRow
 from filamentry.planner.plan_contracts import Cause, CauseCode, NewPlan, PlanRun
 from filamentry.planner.plan_models import DRAFT_ID, DraftChangeRow, DraftRow, PlateLinkRow
@@ -39,19 +32,6 @@ from filamentry.spools.models import ReservationRow
 from tests.planner_scene import MAIN_PLATES, PlannerScene
 
 PLANNER = "/api/v1/planner"
-
-
-def use_the_draft_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    def used_changes(session: Session) -> dict[str, Any]:
-        rows = session.scalars(select(DraftChangeRow).order_by(DraftChangeRow.changed_at))
-
-        return {row.field: row.value for row in rows}
-
-    monkeypatch.setattr(draft, "used_changes", used_changes)
-    monkeypatch.setattr(pieces, "printed_before", lambda *_: [])
-    # Nothing here has new figures, so no plate asks more than it holds.
-    monkeypatch.setattr(start_now, "extra_wanted", lambda _: ())
-    monkeypatch.setattr(spool_choices, "extra_wanted", lambda _: ())
 
 
 def add_fit_checks(scene: PlannerScene) -> None:
@@ -137,7 +117,7 @@ def add_model(
 
 def the_label_ends(session: Session, moment: str = "2026-01-15 19:01") -> None:
     [label] = [one for one in printer.unsettled_prints(session) if one.planned_run_id is None]
-    keep_end(session, label.attempt_id, at(moment))
+    keep_moment(session, SaidMoment.ENDS, label.attempt_id, at(moment))
 
 
 def reservations(session: Session) -> list[tuple[Any, ...]]:

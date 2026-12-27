@@ -63,15 +63,14 @@ from tests.test_planner_calculate_support import (
     solve_here,
     spool_names,
     the_label_ends,
-    use_the_draft_table,
 )
 
 pytestmark = pytest.mark.postgres
 
 
 @pytest.fixture(autouse=True)
-def stored_draft(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    use_the_draft_table(monkeypatch)
+def app(client: TestClient) -> TestClient:
+    return client
 
 
 def reserved_per_spool(scene: PlannerScene, plan: NewPlan) -> dict[str, Decimal]:

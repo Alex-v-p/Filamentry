@@ -24,6 +24,7 @@ WITHOUT_A_KEY = {
     "filament_preview_slot_change": "changes nothing",
     "filament_preview_undo": "changes nothing",
     "filament_preview_weigh_in": "changes nothing",
+    "planner_preview_change": "changes nothing",
     "printer_get_draft_form": "changes nothing",
     "printer_preview_confirm": "changes nothing",
     "printer_preview_log": "changes nothing",

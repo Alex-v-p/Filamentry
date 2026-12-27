@@ -164,10 +164,12 @@ def ask(
     settings: PlannerValues | None = None,
     night_switches: NightSwitches | None = None,
     misfits: Mapping[UUID, datetime | None] | None = None,
+    in_order_of: StoredPlan | None = None,
     budget: Budget | None = None,
 ) -> PlanQuestion:
     """``misfits``: tests that don't fit by an answer that isn't saved, each with the moment that
-    its new version is ready."""
+    its new version is ready. ``in_order_of``: an earlier version to stay near, in the place of the
+    accepted plan."""
     accepted = plan_store.accepted_plan(session)
     wishes = _with_first_project(current_wishes(session, accepted), accepted).with_changes(changes)
     source = printer.source_state(session)
@@ -191,6 +193,7 @@ def ask(
         figures=FiguresReader(session, book, wishes, on_shelf).read(),
         bed=look_at_bed(session, moment, source),
         accepted=accepted,
+        in_order_of=in_order_of or accepted,
         printed=printed,
         settings=values,
         switches=night_switches,
@@ -316,6 +319,7 @@ class _Builder:
         figures: Mapping[UUID, RunFigures],
         bed: Bed,
         accepted: StoredPlan | None,
+        in_order_of: StoredPlan | None,
         printed: frozenset[UUID],
         settings: PlannerValues,
         switches: NightSwitches | None,
@@ -330,6 +334,7 @@ class _Builder:
         self.figures = figures
         self.bed = bed
         self.accepted = accepted
+        self.in_order_of = in_order_of
         self.printed = printed
         self.settings = settings
         self.switches = switches
@@ -716,7 +721,7 @@ class _Builder:
         return 1 + sum(place < own for run_id, place in places.items() if run_id in self.run_ids)
 
     def _accepted_places(self) -> tuple[AcceptedPlace, ...]:
-        if self.accepted is None:
+        if self.in_order_of is None:
             return ()
 
         return tuple(
@@ -729,7 +734,7 @@ class _Builder:
                     if line.spool_id is not None
                 ),
             )
-            for run in self.accepted.runs
+            for run in self.in_order_of.runs
             if run.place is not None and run.run_id in self.run_ids
         )
 

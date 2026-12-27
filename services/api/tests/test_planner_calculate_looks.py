@@ -41,7 +41,6 @@ from tests.test_planner_calculate_support import (
     runs_by_number,
     spool_names,
     the_label_ends,
-    use_the_draft_table,
 )
 
 pytestmark = pytest.mark.postgres
@@ -52,7 +51,6 @@ def evening(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[PlannerScene]:
     """Thursday 18:16, with a plan, while the label prints until 19:01."""
-    use_the_draft_table(monkeypatch)
     scene = label_prints(session, monkeypatch)
     add_fit_checks(scene)
     the_label_ends(session)
@@ -158,7 +156,6 @@ def test_a_test_that_doesnt_fit_moves_what_waits_for_it(
 ) -> None:
     """D5, criterion 11 and "What then moves": the repeat holds its place with old grams, and every
     time after it is tentative. The answer isn't saved."""
-    use_the_draft_table(monkeypatch)
     evening = accepted_plan(session, monkeypatch)
     add_fit_checks(evening)
     evening.set_clock("2026-01-16 07:01")
@@ -259,7 +256,6 @@ def test_a_sleeve_on_saturday_evening_delays_the_plan(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """D5, criterion 38: by 11 h, to Monday 20:49."""
-    use_the_draft_table(monkeypatch)
     scene = saturday_evening(session, monkeypatch)
     add_model(scene, "Split Ethernet sleeve", "12.7", 52)
     scene.set_clock("2026-01-17 20:57")
@@ -278,7 +274,6 @@ def test_a_plate_whose_reservation_doesnt_hold_any_more_cant_start(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, is_released: bool
 ) -> None:
     """160 g on Black A, with 147 g of it for Front hood. The plan still says 27 g for 01."""
-    use_the_draft_table(monkeypatch)
     scene = accepted_plan(session, monkeypatch)
     session.commit()
     assert start_now(client, "22:00")["fits"][0]["number"] == "01"
@@ -386,7 +381,6 @@ def test_a_plate_held_to_a_spool_in_use_isnt_planned(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """D5, criteria 29 and 39: a must rule is never relaxed silently."""
-    use_the_draft_table(monkeypatch)
     scene = open_project(session, monkeypatch)
     scene.set_clock("2026-01-15 18:16")
     scene.start_label()

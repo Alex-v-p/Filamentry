@@ -3,6 +3,7 @@
 Nothing here is stored or decided: ``forecast`` makes times of it, and the page shows it.
 """
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -288,17 +289,22 @@ class PlanNow:
         links = self.session.scalars(
             select(PlateLinkRow).where(PlateLinkRow.after_id.in_([row.id for row in rows]))
         ).all()
-        # One good piece that fits is enough to go on.
-        fits = self.session.scalars(
-            select(FitAnswerRow.run_id).where(
-                FitAnswerRow.project_id.in_(project_ids), FitAnswerRow.answer == FitAnswer.FITS
+        # One good print is enough to go on, once every part that was asked about fits.
+        answers: defaultdict[UUID, set[str]] = defaultdict(set)
+
+        for run_id, answer in self.session.execute(
+            select(FitAnswerRow.run_id, FitAnswerRow.answer).where(
+                FitAnswerRow.project_id.in_(project_ids)
             )
-        )
+        ):
+            answers[run_id].add(answer)
 
         return _Gates(
             links=links,
             plate_rows={(row.project_id, row.plate_id): row for row in rows},
-            runs_that_fit=frozenset(fits),
+            runs_that_fit=frozenset(
+                run_id for run_id, said in answers.items() if said == {FitAnswer.FITS}
+            ),
         )
 
     @cached_property

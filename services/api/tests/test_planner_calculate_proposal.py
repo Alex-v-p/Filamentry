@@ -43,7 +43,6 @@ from tests.test_planner_calculate_support import (
     question_of,
     reservations,
     the_label_ends,
-    use_the_draft_table,
 )
 
 pytestmark = pytest.mark.postgres
@@ -51,8 +50,8 @@ type Factory = sessionmaker[Session]
 
 
 @pytest.fixture(autouse=True)
-def stored_draft(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    use_the_draft_table(monkeypatch)
+def app(client: TestClient) -> TestClient:
+    return client
 
 
 @pytest.fixture
