@@ -21,8 +21,10 @@ from filamentry.imports import service as imports
 from filamentry.imports.contracts import NotPlannable
 from filamentry.planner import plan_store
 from filamentry.planner import service as planner
+from filamentry.planner.calculating.new_plan import About, is_same_plan, make_plan
 from filamentry.planner.contracts import NewPlanItem
 from filamentry.planner.engine.solver import plan as solve
+from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     CalculationOutcome,
     DraftKind,
@@ -39,6 +41,8 @@ from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.saved_form import Confirmation
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
 from filamentry.spools.contracts import UsageLine
 from tests.planner_scene import (
     PlannerScene,
@@ -56,6 +60,8 @@ from tests.test_planner_calculate_support import (
     new_plan,
     run_in,
     runs_by_number,
+    solve_here,
+    spool_names,
     the_label_ends,
     use_the_draft_table,
 )
@@ -348,6 +354,110 @@ def test_a_pin_ends_when_its_print_has_started(
     assert new_plan(session).draft == {}
 
 
+def with_a_fan_guard(session: Session, scene: PlannerScene) -> tuple[UUID, UUID, UUID]:
+    """Another project with one plate, planned first. Returns the project, its plate and print."""
+    model_id, plate_id = add_model(scene, "Fan guard", "10", 60)
+    added = planner.add_item(session, OWNER, NewPlanItem(model_id, (plate_id,)))
+    [run_id] = added.run_ids
+    change_draft(session, PinChange(kind=DraftKind.PIN, run_id=run_id, place=1))
+
+    return added.project_id, plate_id, run_id
+
+
+def finish_the_fan_guard(
+    session: Session, scene: PlannerScene, guard: tuple[UUID, UUID, UUID]
+) -> None:
+    """Printed and confirmed, and with that its project is finished."""
+    project_id, plate_id, run_id = guard
+    scene.set_clock("2026-01-15 19:05")
+    lines = (UsageLine(scene.spools["Black A"], 1, Decimal(10), Provenance.MANUAL),)
+    attempts.log(
+        session,
+        OWNER,
+        NewAttempt(
+            AttemptState.SUCCEEDED,
+            plate_id=plate_id,
+            planned_run_id=run_id,
+            started_at=at("2026-01-15 17:55"),
+            ended_at=at("2026-01-15 18:55"),
+            form=Confirmation(result=OwnerResult.GOOD, lines=lines),
+        ),
+        "the fan guard",
+    )
+    session.get_one(ProjectRow, project_id).state = "finished"
+    session.flush()
+
+
+def test_the_plan_is_still_the_same_when_one_project_is_finished(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, K24.5: nothing has to change, so there is no proposal."""
+    scene = open_project(session, monkeypatch)
+    add_fit_checks(scene)
+    guard = with_a_fan_guard(session, scene)
+    accept_with_the_draft(scene)
+    finish_the_fan_guard(session, scene, guard)
+    question, result = solve_here(session)
+    plan = make_plan(session, question, result, About(()))
+
+    assert guard[2] not in {run.run_id for run in plan.runs}
+    assert is_same_plan(question, plan)
+
+    # Something that does change is still seen.
+    hood = PinChange(kind=DraftKind.PIN, run_id=scene.runs["06"], place=4)
+    question, result = solve_here(session, changes=[hood])
+    assert not is_same_plan(question, make_plan(session, question, result, About(())))
+
+
+def test_a_pin_keeps_its_place_across_the_end_of_another_project(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fourth, after the guard and the two tests, is third of what is left without the guard."""
+    scene = open_project(session, monkeypatch)
+    add_fit_checks(scene)
+    guard = with_a_fan_guard(session, scene)
+    hood = scene.runs["06"]
+    change_draft(session, PinChange(kind=DraftKind.PIN, run_id=hood, place=4))
+    accept_with_the_draft(scene)
+    assert run_in(new_plan(session), hood).place == 4
+
+    finish_the_fan_guard(session, scene, guard)
+    assert run_in(new_plan(session), hood).place == 3
+
+    # A place that is chosen now counts the guard, like the page of the accepted plan.
+    later = PinChange(kind=DraftKind.PIN, run_id=hood, place=5)
+    assert run_in(new_plan(session, changes=[later]), hood).place == 4
+
+    # And in the plans after it, that never knew the guard.
+    accept_with_the_draft(scene)
+    assert run_in(new_plan(session), hood).place == 3
+
+
+def test_a_spool_chosen_earlier_counts_only_while_the_filament_is_there(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 16, for a plate whose spool was chosen with "Add to plan"."""
+    scene = label_prints(session, monkeypatch)
+    add_fit_checks(scene)
+    the_label_ends(session)
+    black_c = scene.spools["Black C"]
+    session.get_one(RunRow, scene.runs["10"]).chosen_spools = [
+        {"channel": 1, "spool_id": str(black_c), "approved": None}
+    ]
+    session.flush()
+    assert spool_names(scene, new_plan(session))["10"] == "Black C"
+
+    spools.record_reading(
+        session,
+        OWNER,
+        black_c,
+        NewReading(rough_net_g=Decimal(160), place_at=at("2026-01-15 18:16")),
+    )
+    session.flush()
+
+    assert spool_names(scene, new_plan(session))["10"] == "Black D"
+
+
 def test_another_copy_is_a_new_print_with_the_same_name_every_time(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,8 +506,10 @@ def test_the_order_of_the_input_changes_nothing(
 def test_a_failed_print_without_its_grams_isnt_planned_again_yet(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D5, "After a failure": not until the grams are known."""
+    """D5, "After a failure": not until the grams are known. What waits for its fit isn't planned
+    either: no print is coming that can be checked."""
     scene = accepted_plan(session, monkeypatch)
+    add_fit_checks(scene)
     scene.set_clock("2026-01-16 07:00")
     lines = (UsageLine(scene.spools["Black A"], 1, None, Provenance.MANUAL),)
     attempts.log(
@@ -414,7 +526,16 @@ def test_a_failed_print_without_its_grams_isnt_planned_again_yet(
         "a failed test",
     )
 
-    assert all(run.try_number == 1 for run in new_plan(session).runs)
+    plan = new_plan(session)
+    runs = runs_by_number(scene, plan)
+
+    assert all(run.try_number == 1 for run in plan.runs)
+    assert {number for number, run in runs.items() if run.place is not None} == {"01", "02"}
+    assert runs["04"].left_out == LeftOut(
+        LeftOutBy.PLANNER,
+        LeftOutReason.WAITS_FOR_PLATE,
+        waits_for_run_id=scene.runs["01"],
+    )
 
 
 def test_colours_of_a_plain_gcode_are_reserved_apart(

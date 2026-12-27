@@ -41,7 +41,10 @@ def basis_now(session: Session) -> PlanBasis:
 
 
 def basis_of(question: PlanQuestion) -> PlanBasis:
-    """What this question was made from. A preview's own changes aren't part of it."""
+    """What this question was made from. The changes of a rules or draft preview don't belong in it.
+    An answer about a fit that isn't saved would: it moves prints and figures. So a fit preview
+    takes the basis of the same question without that answer.
+    """
     book = question.book
     parts: dict[str, Any] = {
         _DRAFT: question.draft_version,

@@ -16,6 +16,7 @@ from filamentry.planner.plan_contracts import NewPlan, PlanBasis, PlanMadeWith, 
 from filamentry.planner.problem.book import RunInBook
 from filamentry.planner.problem.build import PlanQuestion, ask, planner_now, reserve_policy
 from filamentry.planner.problem.figures import ChannelFigures
+from filamentry.planner.problem.room import held_by, room_for
 from filamentry.planner.schemas_calculate import (
     SpoolChoicesView,
     SpoolChoiceVerdict,
@@ -54,7 +55,6 @@ class _Choices:
             stock for stock in question.spools.values() if stock.simulated == runs[0].is_demo
         ]
         self._free = spools.free_filament(session, [stock.spool_id for stock in self._stock])
-        self._held = spools.reservations_for_runs(session, list(self._run_ids))
         self._extra = extra_wanted(session)
         self._in_use_by = prints_on_spools(session)
         self._slots = {
@@ -143,8 +143,8 @@ class _Choices:
     ) -> SpoolChoiceView:
         free = self._free[stock.spool_id]
         first = channels[0][1]
-        # What these plates hold here already is theirs to use again.
-        own_g = self._held_here(stock.spool_id, channels)
+        planning = self._question.stock[stock.spool_id]
+        lines = {(run.run_id, one.channel) for run, one in channels}
         wanted_g = sum(
             (
                 one.extra_g
@@ -153,12 +153,11 @@ class _Choices:
             ),
             _ZERO,
         )
-        amount = (
-            None if free.new_plates_g is None else max(free.new_plates_g - wanted_g, _ZERO) + own_g
-        )
+        # What these plates hold here already is theirs to use again.
+        amount = room_for(planning, lines, wanted_by_others_g=wanted_g)
         is_in_use = any(hold.held_as is HeldAs.WHOLE_SPOOL and hold.counts for hold in free.holds)
         # A plate stays on a spool in use when it asks no more than it holds there (D5).
-        is_kept = is_in_use and needed is not None and own_g >= needed
+        is_kept = is_in_use and needed is not None and held_by(planning, lines) >= needed
         colour = imports.colour_name(stock.colour_name, stock.colour_hex)
         verdict = SpoolChoiceVerdict.FITS
 
@@ -209,23 +208,6 @@ class _Choices:
                 self._question.figures[run.run_id].waste_missing for run, _ in channels
             ),
             in_use_by=self._in_use_by.get(stock.spool_id) if is_in_use else None,
-        )
-
-    def _held_here(
-        self, spool_id: UUID, channels: list[tuple[RunInBook, ChannelFigures]]
-    ) -> Decimal:
-        wanted = {(run.run_id, one.channel) for run, one in channels}
-
-        return sum(
-            (
-                one.line.reserved_g
-                for run_id, reservations in self._held.items()
-                for one in reservations
-                if one.state == "held"
-                and one.line.spool_id == spool_id
-                and (run_id, one.line.channel or 1) in wanted
-            ),
-            _ZERO,
         )
 
     def _is_planned(self, spool_id: UUID, channels: list[tuple[RunInBook, ChannelFigures]]) -> bool:

@@ -32,7 +32,6 @@ from filamentry.planner.plan_contracts import (
     PlanMadeWith,
     PlanRun,
     PlanTotals,
-    StoredPlan,
 )
 from filamentry.planner.problem.basis import basis_of
 from filamentry.planner.problem.book import RunInBook, Stage
@@ -476,9 +475,11 @@ def _night_ends(question: PlanQuestion, ends: list[datetime]) -> int:
 # --- The same as the accepted plan ----------------------------------------------------------------
 
 
-def is_same_plan(new: NewPlan, accepted: StoredPlan | None) -> bool:
+def is_same_plan(question: PlanQuestion, new: NewPlan) -> bool:
     """The same prints in the same order, on the same spools, for the same grams. Times alone are
     no difference: those follow what really happens."""
+    accepted = question.accepted
+
     if accepted is None:
         return False
 
@@ -488,12 +489,12 @@ def is_same_plan(new: NewPlan, accepted: StoredPlan | None) -> bool:
     if any(run.run_id not in known for run in new.runs if not run.had_started):
         return False
 
-    started = {run.run_id for run in new.runs if run.had_started}
+    over = {run.run_id for run in new.runs if run.had_started} | question.over
 
-    return _what_is_planned(new, started) == _what_is_planned(accepted, started)
+    return _what_is_planned(new, over) == _what_is_planned(accepted, over)
 
 
-def _what_is_planned(plan: NewPlan, started: set[UUID]) -> list[tuple[object, ...]]:
+def _what_is_planned(plan: NewPlan, over: set[UUID]) -> list[tuple[object, ...]]:
     return [
         (
             run.run_id,
@@ -501,5 +502,5 @@ def _what_is_planned(plan: NewPlan, started: set[UUID]) -> list[tuple[object, ..
             tuple((line.channel, line.spool_id, line.reserved_g) for line in run.lines),
         )
         for run in sorted(plan.runs, key=lambda run: run.place or 0)
-        if run.place is not None and run.run_id not in started
+        if run.place is not None and run.run_id not in over
     ]

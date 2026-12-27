@@ -3,6 +3,7 @@
 import base64
 import binascii
 import json
+from dataclasses import replace
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
@@ -34,8 +35,10 @@ from filamentry.planner.plan_contracts import (
     CauseCode,
     DraftKind,
     NewPlan,
+    PlanBasis,
     PlanRefusal,
 )
+from filamentry.planner.problem.basis import basis_now
 from filamentry.planner.problem.build import PlanQuestion, ask, planner_now
 from filamentry.planner.problem.hours import longest_between_nights_s
 from filamentry.planner.schemas_calculate import (
@@ -69,6 +72,7 @@ def plan_of_offer(session: Session, offer: str) -> NewPlan:
     ``basis`` still has to be compared under the planner's lock, like that of a proposal.
     """
     change, basis, fingerprint = _read_offer(offer)
+    basis_before = _basis_before(session, change)
     question = _question(session, change)
     changed = ConflictError(
         "Something changed since. Look at the new plan first.", code=PlanRefusal.PLAN_CHANGED
@@ -82,7 +86,7 @@ def plan_of_offer(session: Session, offer: str) -> NewPlan:
     if answers is None or not has_a_plan(answers) or ran_out_of_time(answers):
         raise changed
 
-    plan = make_plan(session, question, answers, _about(change))
+    plan = _plan(session, question, answers, change, basis_before)
 
     if (plan.basis.fingerprint, _fingerprint(plan)) != (basis, fingerprint):
         raise changed
@@ -118,6 +122,15 @@ def _question(session: Session, change: PreviewChange | None) -> PlanQuestion:
             return ask(session, now, budget=budget)
 
 
+def _basis_before(session: Session, change: PreviewChange | None) -> PlanBasis | None:
+    """What an answer about a fit rests on: everything but that answer, because accepting compares
+    it before the answer is saved. None: the question of the preview says it itself.
+
+    Read before the question, so that a change in between is refused and never missed.
+    """
+    return basis_now(session) if isinstance(change, FitPreview) else None
+
+
 def _always(session: Session, plate_ids: list[UUID]) -> list[DraftChange]:
     """The exception belongs to the plate in its project, so to each open one that has it."""
     rows = session.execute(
@@ -141,6 +154,18 @@ def _solve(question: PlanQuestion) -> PlanResult | None:
     return None if answers is None else answers[0]
 
 
+def _plan(
+    session: Session,
+    question: PlanQuestion,
+    result: PlanResult,
+    change: PreviewChange | None,
+    basis_before: PlanBasis | None,
+) -> NewPlan:
+    plan = make_plan(session, question, result, _about(change))
+
+    return plan if basis_before is None else replace(plan, basis=basis_before)
+
+
 def _about(change: PreviewChange | None) -> About:
     match change:
         case RulesPreview():
@@ -159,6 +184,7 @@ def _about(change: PreviewChange | None) -> About:
 
 
 def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
+    basis_before = _basis_before(session, change)
     question = _question(session, change)
 
     if question.why_not is not None:
@@ -173,7 +199,7 @@ def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
     if result is None or ran_out_of_time(result):
         return _nothing(question, took_too_long=True)
 
-    plan = make_plan(session, question, result, _about(change))
+    plan = _plan(session, question, result, change, basis_before)
     accepted = question.accepted
     names = PlanNames(session, plan, accepted)
     longest_s = longest_between_nights_s(question.settings)
@@ -187,7 +213,7 @@ def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
         return found
 
     shown = not_stored(plan, accepted, question.now)
-    found.is_same_as_accepted = is_same_plan(plan, accepted)
+    found.is_same_as_accepted = is_same_plan(question, plan)
     found.headline = (
         end_headline(plan.totals, question.now)
         if accepted is None

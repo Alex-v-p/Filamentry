@@ -137,7 +137,7 @@ def _is_the_accepted_one(question: PlanQuestion, plan: NewPlan) -> bool:
     times alone say nothing, because those of the accepted plan follow what really happens."""
     accepted = question.accepted
 
-    if accepted is None or not is_same_plan(plan, accepted):
+    if accepted is None or not is_same_plan(question, plan):
         return False
 
     switches = accepted.night_switches

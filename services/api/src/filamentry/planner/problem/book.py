@@ -96,6 +96,9 @@ class FitCheck:
 
     test_run_id: UUID
     waiting_run_ids: tuple[UUID, ...]
+    # False: the test went wrong and no second try can be planned yet, so nothing is coming whose
+    # fit can be checked.
+    can_be_checked: bool = True
 
 
 @dataclass(frozen=True)
@@ -197,6 +200,8 @@ class BookReader:
         self._planned_estimates = dict(planned_estimates or {})
         self._source = printer.source_state(session)
         self._book = Book()
+        # Prints that went wrong, while nobody knows yet what they took.
+        self._second_try_waits: set[UUID] = set()
 
     def read(self) -> Book:
         rows = self._session.scalars(
@@ -452,12 +457,18 @@ class BookReader:
             pieces.count(run)
 
         for plate, run in lasts:
-            if self._can_be_tried_again(run) and pieces.are_missing(
+            if not self._went_wrong(run) or not pieces.are_missing(
                 run, is_misfit=self._is_misfit(run.run_id)
             ):
-                retry = self._retry(plate, run)
-                pieces.count(retry)
-                found.append((plate, retry))
+                continue
+
+            if not self._can_be_tried_again(run):
+                self._second_try_waits.add(run.run_id)
+                continue
+
+            retry = self._retry(plate, run)
+            pieces.count(retry)
+            found.append((plate, retry))
 
         kept = {run.run_id for _, run in found} - pieces.not_needed(
             [run for _, run in found if run.is_open]
@@ -600,18 +611,18 @@ class BookReader:
             answer.answer == FitAnswer.DOES_NOT_FIT for answer in self._answers[run_id]
         )
 
-    def _can_be_tried_again(self, run: RunInBook) -> bool:
-        """Not while nobody knows what the failed print took (D5, "After a failure"), unless its
-        spools were weighed after it: then nothing is held for it any more."""
+    def _went_wrong(self, run: RunInBook) -> bool:
         if run.attempt is None or run.stage is Stage.PRINTING:
             return False
 
-        # The answer about the fit doesn't wait for the grams.
-        if self._is_misfit(run.run_id):
-            return True
+        return run.stage is Stage.NOT_GOOD or self._is_misfit(run.run_id)
 
-        if run.stage is not Stage.NOT_GOOD:
-            return False
+    def _can_be_tried_again(self, run: RunInBook) -> bool:
+        """Not while nobody knows what the failed print took (D5, "After a failure"), unless its
+        spools were weighed after it: then nothing is held for it any more."""
+        # The answer about the fit doesn't wait for the grams.
+        if run.attempt is None or self._is_misfit(run.run_id):
+            return True
 
         if run.attempt.attempt_id not in self._unsettled:
             return True
@@ -736,17 +747,21 @@ class BookReader:
             ]
 
         waiting_for: defaultdict[UUID, list[UUID]] = defaultdict(list)
+        tests: dict[UUID, RunInBook] = {}
 
         for before, after_plate in sorted(pairs[LinkKind.FIT]):
             test = self._open_test(of_plate[before])
 
             if test is not None:
+                tests[test.run_id] = test
                 waiting_for[test.run_id] += [
                     run.run_id for run in of_plate[after_plate] if run.is_open
                 ]
 
         self._book.fit_checks += [
-            FitCheck(test, tuple(waiting)) for test, waiting in waiting_for.items() if waiting
+            FitCheck(run_id, tuple(waiting), can_be_checked=self._can_be_checked(tests[run_id]))
+            for run_id, waiting in waiting_for.items()
+            if waiting
         ]
 
     def _open_test(self, runs: list[RunInBook]) -> RunInBook | None:
@@ -762,6 +777,17 @@ class BookReader:
         return max(
             (run for run in runs if run.copy_number == first_copy), key=lambda run: run.try_number
         )
+
+    def _can_be_checked(self, test: RunInBook) -> bool:
+        """A test that went wrong is only the open one while it has no second try."""
+        if not self._went_wrong(test):
+            return True
+
+        if test.run_id in self._second_try_waits or self._is_misfit(test.run_id):
+            return False
+
+        # Nothing more is needed of it, so the fit of a good piece can still be told.
+        return test.attempt is not None and any(one.good for one in test.attempt.contents)
 
     def _fits(self, run: RunInBook) -> bool:
         answers = {answer.part_id: answer.answer for answer in self._answers[run.run_id]}

@@ -207,7 +207,7 @@ def _store_answer(
     facts: dict[str, Any] = {"is_proven": plan.is_proven}
 
     # A proposal for other nights carries its switches, so that accepting it saves them.
-    if question.night_switches is None and is_same_plan(plan, question.accepted):
+    if question.night_switches is None and is_same_plan(question, plan):
         facts["draft_was_saved"] = _save_draft(session, plan)
         _end(row, CalculationOutcome.SAME_AS_ACCEPTED, facts)
         return

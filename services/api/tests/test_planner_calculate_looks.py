@@ -19,6 +19,7 @@ from filamentry.planner.calculating import previews
 from filamentry.planner.plan_contracts import CauseCode, DraftKind
 from filamentry.planner.plan_models import CalculationRow, PlanRow
 from filamentry.planner.preferences import VALUE_FIELDS, stored_value
+from filamentry.planner.problem.basis import basis_now
 from filamentry.planner.schemas_draft import FilamentChange
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
@@ -195,6 +196,11 @@ def test_a_test_that_doesnt_fit_moves_what_waits_for_it(
     assert view["totals"]["last_print_ends_at"].startswith("2026-01-19T21:15")
     assert view["offer"] is not None
 
+    # Accepting compares the plan with how things stand before it saves the answer.
+    offered = previews.plan_of_offer(session, view["offer"])
+    assert offered.basis == basis_now(session)
+    assert offered.causes[0].code is CauseCode.DID_NOT_FIT
+
 
 def evening_parts(scene: PlannerScene) -> list[Any]:
     return [one.part_id for one in library.parts_of(scene.session, scene.model_id)]
@@ -267,6 +273,33 @@ def test_a_sleeve_on_saturday_evening_delays_the_plan(
     assert clock(sleeve["plan_ends_now_at"]) == "20:49"
 
 
+@pytest.mark.parametrize("is_released", [False, True])
+def test_a_plate_whose_reservation_doesnt_hold_any_more_cant_start(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, is_released: bool
+) -> None:
+    """160 g on Black A, with 147 g of it for Front hood. The plan still says 27 g for 01."""
+    use_the_draft_table(monkeypatch)
+    scene = accepted_plan(session, monkeypatch)
+    session.commit()
+    assert start_now(client, "22:00")["fits"][0]["number"] == "01"
+
+    weigh(scene, "Black A", net_g="160", moment="2026-01-15 18:00")
+
+    if is_released:
+        spools.replace_reservations(session, OWNER, release_runs=[scene.runs["01"]], reserve=[])
+
+    session.commit()
+    view = start_now(client, "22:00")
+    [test] = [one for one in view["does_not_fit"] if one["number"] == "01"]
+
+    assert "01" not in [one["number"] for one in view["fits"]]
+    assert (test["reason"], test["spool"]["label"], test["short_g"]) == (
+        "too_little_filament",
+        "Black A",
+        "14",
+    )
+
+
 def test_a_time_before_now_is_tomorrow(client: TestClient, evening: PlannerScene) -> None:
     assert start_now(client, "07:30")["back_at"].startswith("2026-01-16T06:30")
 
@@ -317,6 +350,24 @@ def test_a_spool_in_use_is_only_for_the_plate_that_had_it(
     assert by_name["Black A"]["in_use_by"] == "Two-tone label"
     assert (by_name["Black C"]["is_planned"], by_name["Black C"]["free_g"]) == (True, "176")
     assert (by_name["Black B"]["needed_g"], by_name["Black B"]["short_g"]) == ("162", "154")
+
+
+@pytest.mark.parametrize(("net_g", "short_g"), [("160", "2"), ("50", "112")])
+def test_a_spool_with_less_on_it_than_is_reserved_doesnt_fit(
+    client: TestClient, evening: PlannerScene, net_g: str, short_g: str
+) -> None:
+    """D5, criterion 16: what the plate holds there isn't all on the spool any more."""
+    weigh(evening, "Black C", net_g=net_g, moment="2026-01-15 18:16")
+    evening.session.commit()
+    [group] = choices_for(client, evening, "10")["groups"]
+    [black_c] = [one for one in group["choices"] if one["spool"]["label"] == "Black C"]
+
+    assert black_c["is_planned"]
+    assert (black_c["verdict"], black_c["free_g"], black_c["short_g"]) == (
+        "too_little",
+        net_g,
+        short_g,
+    )
 
 
 def test_no_spool_holds_these_plates_together(client: TestClient, evening: PlannerScene) -> None:

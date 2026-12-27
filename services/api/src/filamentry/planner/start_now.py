@@ -32,6 +32,7 @@ from filamentry.planner.problem.build import (
     reserve_policy,
 )
 from filamentry.planner.problem.figures import ChannelFigures, RunFigures, used_channels
+from filamentry.planner.problem.room import held_by, room_for
 from filamentry.planner.schemas_calculate import (
     CannotStartView,
     CanStartView,
@@ -420,15 +421,14 @@ class _StartNow:
 
     def _filament_for(self, candidate: _Candidate) -> _Filament:
         """Only what is free on loaded spools. A plate of the plan uses its own reservation."""
-        planned = candidate.planned
         found: list[UUID] = []
         left: list[Decimal] = []
-        # Two colours of one plate can come from one spool.
+        # Two colours of one plate can come from one spool. Without what is reserved for them.
         taken: dict[UUID, Decimal] = {}
 
         for channel in candidate.figures.channels:
             needed = reserve_grams(channel.grams, self._policy)
-            own = self._planned_spool(planned, channel, needed)
+            own = self._reserved_spool(candidate.run, channel, needed, taken)
 
             if own is not None:
                 found.append(own)
@@ -444,19 +444,36 @@ class _StartNow:
 
         return _Filament(spools=tuple(found), left_g=min(left, default=None))
 
-    def _planned_spool(
-        self, planned: PlanRun | None, channel: ChannelFigures, needed: Decimal | None
+    def _reserved_spool(
+        self,
+        run: RunInBook | None,
+        channel: ChannelFigures,
+        needed: Decimal | None,
+        taken: dict[UUID, Decimal],
     ) -> UUID | None:
-        """The spool that holds enough for this colour already, when it is loaded."""
-        for line in () if planned is None else planned.lines:
-            holds_enough = (
-                line.reserved_g is not None and needed is not None and line.reserved_g >= needed
-            )
+        """The loaded spool where enough is reserved for this colour, and is still there."""
+        if needed is None:
+            return None
 
-            if line.channel == channel.channel and line.spool_id in self._loaded and holds_enough:
-                return line.spool_id
+        for spool_id in sorted(self._loaded):
+            if self._reserved_on(spool_id, run, channel) < needed:
+                continue
+
+            if self._room_on(spool_id, run, channel) - taken.get(spool_id, _ZERO) >= needed:
+                return spool_id
 
         return None
+
+    def _reserved_on(
+        self, spool_id: UUID, run: RunInBook | None, channel: ChannelFigures
+    ) -> Decimal:
+        """By the reservations of now. The plan still names filament that is released since."""
+        stock = self._question.stock.get(spool_id)
+
+        if run is None or stock is None:
+            return _ZERO
+
+        return held_by(stock, {(run.run_id, channel.channel)})
 
     def _from_free(
         self,
@@ -477,14 +494,15 @@ class _StartNow:
             return _Filament(reason=NotNow.SPOOL_NOT_LOADED)
 
         amounts = {
-            stock.spool_id: self._new_plates_g(stock.spool_id, candidate.run)
+            stock.spool_id: self._room_on(stock.spool_id, candidate.run, channel)
             - taken.get(stock.spool_id, _ZERO)
             for stock in fitting
         }
         best = max(sorted(amounts), key=lambda spool_id: amounts[spool_id])
 
         if needed is not None and amounts[best] >= needed:
-            taken[best] = taken.get(best, _ZERO) + needed
+            reserved_g = self._reserved_on(best, candidate.run, channel)
+            taken[best] = taken.get(best, _ZERO) + max(needed - reserved_g, _ZERO)
             net_g = self._free[best].net_g
             left_g = None if net_g is None else net_g - (channel.grams or _ZERO)
 
@@ -501,9 +519,10 @@ class _StartNow:
             short_g=None if needed is None else needed - amounts[best],
         )
 
-    def _new_plates_g(self, spool_id: UUID, run: RunInBook | None) -> Decimal:
-        """Without what new figures of planned plates ask more than the plan holds (C59)."""
-        wanted = sum(
+    def _room_on(self, spool_id: UUID, run: RunInBook | None, channel: ChannelFigures) -> Decimal:
+        """What this colour can have of it, with its own reservation. Without what new figures of
+        planned plates ask more than the plan holds (C59)."""
+        wanted_g = sum(
             (
                 extra_g
                 for (run_id, _, on), extra_g in self._extra.items()
@@ -512,7 +531,17 @@ class _StartNow:
             _ZERO,
         )
 
-        return max((self._free[spool_id].new_plates_g or _ZERO) - wanted, _ZERO)
+        if run is None:
+            return max((self._free[spool_id].new_plates_g or _ZERO) - wanted_g, _ZERO)
+
+        stock = self._question.stock.get(spool_id)
+
+        if stock is None:
+            return _ZERO
+
+        lines = {(run.run_id, channel.channel)}
+
+        return room_for(stock, lines, wanted_by_others_g=wanted_g) or _ZERO
 
     # --- What it does to the plan --------------------------------------------------------------
 

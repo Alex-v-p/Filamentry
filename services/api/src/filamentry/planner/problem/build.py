@@ -60,6 +60,7 @@ from filamentry.planner.schemas_draft import (
     PinChange,
     ProjectFirstChange,
     SpoolChange,
+    field_of,
 )
 from filamentry.planner.setting_rules import has_swap_hours
 from filamentry.planner.stored_dates import local_now
@@ -103,6 +104,11 @@ class PlanQuestion:
     slots: SlotStates
     # Open prints that didn't go to the engine: they wait for the fit of one that is left out.
     left_out: Mapping[UUID, LeftOut]
+    # Of the accepted plan: printed, printing, or of a project that isn't open any more.
+    over: frozenset[UUID]
+    # How many places of the accepted plan started prints take, also those of finished projects.
+    # The page counts them, and the engine doesn't.
+    started_places: int
 
     @property
     def why_not(self) -> CalculationOutcome | None:
@@ -177,13 +183,15 @@ def ask(
     ).read()
     on_shelf = spools_in_use(session)
     dates = tuple(dates_from(session, local_now(session).date()))
-    stock = _stock_of(session, book, accepted, on_shelf)
+    printed = _printed(session, accepted)
+    stock = _stock_of(session, book, accepted, on_shelf, printed)
     builder = _Builder(
         now=moment,
         book=book,
         figures=FiguresReader(session, book, wishes, on_shelf).read(),
         bed=look_at_bed(session, moment, source),
         accepted=accepted,
+        printed=printed,
         settings=values,
         switches=night_switches,
         wishes=wishes,
@@ -214,6 +222,27 @@ def ask(
         stock=stock,
         slots=builder.slots,
         left_out=builder.left_out,
+        over=printed | _of_closed_projects(book, accepted),
+        started_places=builder.started_places,
+    )
+
+
+def _printed(session: Session, accepted: StoredPlan | None) -> frozenset[UUID]:
+    """The prints of the accepted plan that began, whatever became of them."""
+    if accepted is None:
+        return frozenset()
+
+    found = printer.attempts_for_runs(session, [run.run_id for run in accepted.runs])
+
+    return frozenset(one.planned_run_id for one in found if one.planned_run_id is not None)
+
+
+def _of_closed_projects(book: Book, accepted: StoredPlan | None) -> frozenset[UUID]:
+    """Finished or stopped. The book only has the open projects."""
+    return frozenset(
+        run.run_id
+        for run in (() if accepted is None else accepted.runs)
+        if run.project_id is not None and run.project_id not in book.projects
     )
 
 
@@ -245,6 +274,7 @@ def _stock_of(
     book: Book,
     accepted: StoredPlan | None,
     on_shelf: Mapping[UUID, SpoolStock],
+    printed: frozenset[UUID],
 ) -> dict[UUID, PlanningStock]:
     """Of the spools of the kinds that the plates may use. A new plan takes the place of the
     accepted one, so whatever hasn't started gives back what it holds."""
@@ -255,14 +285,7 @@ def _stock_of(
         for run in (() if accepted is None else accepted.runs)
         if run.place is not None and not run.had_started
     }
-    leaving -= started | planned
-
-    if leaving:
-        leaving -= {
-            one.planned_run_id
-            for one in printer.attempts_for_runs(session, sorted(leaving))
-            if one.planned_run_id is not None
-        }
+    leaving -= started | planned | printed
 
     kinds = {run.is_demo for run in book.runs.values()}
     found = stock_for_plan(session, planned_runs=planned | leaving)
@@ -274,6 +297,16 @@ def _stock_of(
     }
 
 
+@dataclass(frozen=True)
+class _SpoolWish:
+    """A spool that the owner chose earlier for one colour of a print."""
+
+    key: tuple[UUID, int]
+    spool_id: UUID
+    needed_g: Decimal
+    is_new: bool  # the print doesn't hold enough there already
+
+
 class _Builder:
     def __init__(
         self,
@@ -283,6 +316,7 @@ class _Builder:
         figures: Mapping[UUID, RunFigures],
         bed: Bed,
         accepted: StoredPlan | None,
+        printed: frozenset[UUID],
         settings: PlannerValues,
         switches: NightSwitches | None,
         wishes: Wishes,
@@ -296,6 +330,7 @@ class _Builder:
         self.figures = figures
         self.bed = bed
         self.accepted = accepted
+        self.printed = printed
         self.settings = settings
         self.switches = switches
         self.wishes = wishes
@@ -364,8 +399,10 @@ class _Builder:
     # --- Who takes part ------------------------------------------------------------------------
 
     def _waiting_for_what_is_left_out(self) -> dict[UUID, LeftOut]:
-        """A plate that waits for the fit check of a plate that is left out is left out too."""
+        """A plate that waits for the fit check of a plate that is left out is left out too. So is
+        one that waits for a second try that can't be planned yet."""
         gone = {run.run_id for run in self.book.runs.values() if run.is_open and run.is_left_out}
+        gone |= {check.test_run_id for check in self.book.fit_checks if not check.can_be_checked}
         waiting: dict[UUID, LeftOut] = {}
         grew = True
 
@@ -549,9 +586,7 @@ class _Builder:
 
     def _spool_pins(self, known: set[str]) -> tuple[SpoolPin, ...]:
         pins: dict[tuple[UUID, int], SpoolPin] = {}
-        room = {
-            spool_id: _least(one.available_g, one.new_g) for spool_id, one in self.stock.items()
-        }
+        wishes: list[_SpoolWish] = []
 
         for run in self.runs:
             for channel in self.figures[run.run_id].channels:
@@ -564,23 +599,44 @@ class _Builder:
 
                     continue
 
-                # Chosen with "Add to plan": a wish, so only while that spool has room for it.
+                # Chosen earlier: a wish, so only while that spool has room for it.
                 wish = [one for one in run.chosen_spools if one.channel == channel.channel]
                 needed = reserve_grams(channel.grams, self.policy)
 
-                if not wish or str(wish[0].spool_id) not in known or needed is None:
-                    continue
+                if wish and str(wish[0].spool_id) in known and needed is not None:
+                    spool_id = wish[0].spool_id
+                    is_new = not self._had(*key, spool_id, needed)
+                    wishes.append(_SpoolWish(key, spool_id, needed, is_new))
 
-                spool_id = wish[0].spool_id
-                left = room[spool_id]
-
-                if self._had(run.run_id, channel.channel, spool_id, needed):
-                    pins[key] = SpoolPin(str(key[0]), key[1], str(spool_id))
-                elif left is not None and left >= needed:
-                    pins[key] = SpoolPin(str(key[0]), key[1], str(spool_id))
-                    room[spool_id] = left - needed
+        for one in self._wishes_with_room(wishes):
+            pins[one.key] = SpoolPin(str(one.key[0]), one.key[1], str(one.spool_id))
 
         return tuple(pins.values())
+
+    def _wishes_with_room(self, wishes: list[_SpoolWish]) -> list[_SpoolWish]:
+        """What a plate holds already goes before what would be new on the spool."""
+        available = {spool_id: one.available_g for spool_id, one in self.stock.items()}
+        for_new = {spool_id: one.new_g for spool_id, one in self.stock.items()}
+        found: list[_SpoolWish] = []
+
+        for wish in sorted(wishes, key=lambda one: one.is_new):
+            available_g = available[wish.spool_id]
+            new_g = for_new[wish.spool_id]
+
+            # It has to be on the spool, also for a plate that had it: that can weigh less by now.
+            if available_g is None or available_g < wish.needed_g:
+                continue
+
+            if wish.is_new and new_g is not None:
+                if new_g < wish.needed_g:
+                    continue
+
+                for_new[wish.spool_id] = new_g - wish.needed_g
+
+            available[wish.spool_id] = available_g - wish.needed_g
+            found.append(wish)
+
+        return found
 
     def _had(self, run_id: UUID, channel: int, spool_id: UUID, needed: Decimal) -> bool:
         return any(
@@ -609,7 +665,7 @@ class _Builder:
     def _completed(self, active: tuple[ActiveRun, ...]) -> tuple[CompletedRun, ...]:
         """Tests that are off the printer, and still wait for the owner's answer."""
         printing = {run.run_id for run in active}
-        tests = {check.test_run_id for check in self.book.fit_checks}
+        tests = {check.test_run_id for check in self.book.fit_checks if check.can_be_checked}
 
         return tuple(
             CompletedRun(str(run.run_id), None if run.attempt is None else run.attempt.ended_by)
@@ -619,14 +675,45 @@ class _Builder:
 
     # --- The owner's wishes --------------------------------------------------------------------
 
-    def _place_pins(self) -> tuple[PlacePin, ...]:
-        started = len(self.book.started_runs)
+    @property
+    def started_places(self) -> int:
+        if self.accepted is None:
+            return len(self.book.started_runs)
 
+        return sum(
+            run.place is not None and run.run_id in self.printed for run in self.accepted.runs
+        )
+
+    def _place_pins(self) -> tuple[PlacePin, ...]:
+        """The engine counts the places over what is still to be printed."""
         return tuple(
-            PlacePin(str(pin.run_id), max(pin.place - started, 1))
+            PlacePin(
+                str(pin.run_id),
+                self._place_kept(pin) or max(pin.place - self.started_places, 1),
+            )
             for pin in self.wishes.of_kind(PinChange)
             if pin.place is not None and pin.run_id in self.run_ids
         )
+
+    def _place_kept(self, pin: PinChange) -> int | None:
+        """Of a pin that goes on from the accepted plan: its place among the plates of that plan
+        that are still to be printed. Its number counted the prints of that moment, also of
+        projects that are finished since. None: another place was chosen, or it has none there."""
+        if self.accepted is None:
+            return None
+
+        stored = self.accepted.draft.get(field_of(pin))
+
+        if stored is None or stored["place"] != pin.place:
+            return None
+
+        places = {run.run_id: run.place for run in self.accepted.runs if run.place is not None}
+        own = places.get(pin.run_id)
+
+        if own is None:
+            return None
+
+        return 1 + sum(place < own for run_id, place in places.items() if run_id in self.run_ids)
 
     def _accepted_places(self) -> tuple[AcceptedPlace, ...]:
         if self.accepted is None:
@@ -692,10 +779,3 @@ class _Builder:
 
 def reserve_policy(settings: PlannerValues) -> ReservePolicy:
     return ReservePolicy(factor=1 + settings.extra_percent / _HUNDRED, fixed_g=settings.extra_g)
-
-
-def _least(available_g: Decimal | None, new_g: Decimal | None) -> Decimal | None:
-    if available_g is None or new_g is None:
-        return available_g
-
-    return min(available_g, new_g)

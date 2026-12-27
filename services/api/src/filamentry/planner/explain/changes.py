@@ -66,7 +66,7 @@ def no_plan_view(names: PlanNames, question: PlanQuestion, result: PlanResult) -
 
 def _broken_rule(plate: PlateView, question: PlanQuestion, blocker: Blocker) -> BrokenRuleView:
     # The engine counts the places over what is still to be printed, the page over all plates.
-    started = len(question.book.started_runs)
+    started = question.started_places
     deadline_at = None
 
     if blocker.deadline_id is not None:
