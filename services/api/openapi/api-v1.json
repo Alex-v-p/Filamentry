@@ -2804,6 +2804,18 @@
             "title": "Merge Candidates",
             "type": "array"
           },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
           "notes": {
             "anyOf": [
               {
@@ -5288,12 +5300,23 @@
         "type": "object"
       },
       "ConfirmedPrint": {
-        "description": "A confirmed print whose grams came off a spool that wasn't in the slot after all.",
+        "description": "A confirmed print whose grams came off a spool that wasn't in the slot after all.\n\n``channel``: the slot of the line with these grams, to give back with the move. Null: the line\nhas none.",
         "properties": {
           "attempt_id": {
             "format": "uuid",
             "title": "Attempt Id",
             "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
           },
           "from_spool": {
             "$ref": "#/components/schemas/SpoolRefOut"
@@ -5348,6 +5371,7 @@
           "started_at",
           "settlement_number",
           "from_spool",
+          "channel",
           "grams"
         ],
         "title": "ConfirmedPrint",
@@ -5981,6 +6005,76 @@
           "used"
         ],
         "title": "Correction",
+        "type": "object"
+      },
+      "CostLine": {
+        "description": "What one filament of the print cost. ``spool`` None: \"Unknown spool\".",
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "examples": [
+                  "0.279273"
+                ],
+                "format": "decimal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "is_minimum": {
+            "title": "Is Minimum",
+            "type": "boolean"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "spool",
+          "channel",
+          "grams",
+          "cost",
+          "is_minimum"
+        ],
+        "title": "CostLine",
         "type": "object"
       },
       "CoverageOut": {
@@ -9129,6 +9223,48 @@
         "title": "FirstLookAddIn",
         "type": "object"
       },
+      "FirstLookAnswerOut": {
+        "description": "What the owner said about a file in \"What are these files?\".",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "revision_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Number"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileInGroupRole"
+          }
+        },
+        "required": [
+          "group",
+          "role",
+          "part_name",
+          "revision_number"
+        ],
+        "title": "FirstLookAnswerOut",
+        "type": "object"
+      },
       "FirstLookChoicesIn": {
         "properties": {
           "collection": {
@@ -9219,6 +9355,10 @@
             ],
             "title": "Collection"
           },
+          "files_left_out": {
+            "title": "Files Left Out",
+            "type": "integer"
+          },
           "files_read": {
             "title": "Files Read",
             "type": "integer"
@@ -9242,6 +9382,18 @@
           "groups": {
             "$ref": "#/components/schemas/Page_FirstLookGroupOut_"
           },
+          "models_added": {
+            "title": "Models Added",
+            "type": "integer"
+          },
+          "models_to_add": {
+            "title": "Models To Add",
+            "type": "integer"
+          },
+          "models_waiting": {
+            "title": "Models Waiting",
+            "type": "integer"
+          },
           "other_files": {
             "title": "Other Files",
             "type": "integer"
@@ -9252,6 +9404,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/FirstLookState"
+          },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          },
+          "unreadable_count": {
+            "title": "Unreadable Count",
+            "type": "integer"
           },
           "version": {
             "title": "Version",
@@ -9265,8 +9428,14 @@
           "files_read",
           "files_total",
           "other_files",
+          "unreadable",
+          "unreadable_count",
           "collection",
           "ready_to_add",
+          "models_to_add",
+          "models_added",
+          "models_waiting",
+          "files_left_out",
           "groups"
         ],
         "title": "FirstLookOut",
@@ -9655,6 +9824,16 @@
             "title": "File Name",
             "type": "string"
           },
+          "first_look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstLookAnswerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -9703,6 +9882,30 @@
           "seen_at"
         ],
         "title": "FolderFileOut",
+        "type": "object"
+      },
+      "FolderFilePlaceOut": {
+        "description": "A row of \"Find it\": a file of the same kind that no other file needs.",
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "has_same_content": {
+            "title": "Has Same Content",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "file_name",
+          "has_same_content"
+        ],
+        "title": "FolderFilePlaceOut",
         "type": "object"
       },
       "FolderOut": {
@@ -9835,6 +10038,17 @@
           "state": {
             "$ref": "#/components/schemas/filamentry__imports__folders__schemas__FolderState"
           },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          },
+          "unreadable_count": {
+            "title": "Unreadable Count",
+            "type": "integer"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -9858,6 +10072,8 @@
           "left_out_files",
           "other_files",
           "skipped_links",
+          "unreadable",
+          "unreadable_count",
           "last_good_check_at",
           "next_check_at",
           "files_checked",
@@ -12512,6 +12728,21 @@
             ],
             "title": "Cost"
           },
+          "cost_exact": {
+            "anyOf": [
+              {
+                "examples": [
+                  "0.279273"
+                ],
+                "format": "decimal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Exact"
+          },
           "grams": {
             "examples": [
               "12.5"
@@ -12542,6 +12773,7 @@
           "label",
           "grams",
           "cost",
+          "cost_exact",
           "is_minimum"
         ],
         "title": "LastPrintOut",
@@ -12693,11 +12925,25 @@
         "type": "object"
       },
       "LateSwapMove": {
+        "description": "``channel``: that of the ``ConfirmedPrint``. Null: everything on that spool.",
         "properties": {
           "attempt_id": {
             "format": "uuid",
             "title": "Attempt Id",
             "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
           },
           "from_spool_id": {
             "format": "uuid",
@@ -12743,7 +12989,7 @@
         "type": "object"
       },
       "LateSwapResult": {
-        "description": "``event_ids``: one entry per print, to undo together; empty when that isn't possible.\n\n``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to\nthem.",
+        "description": "``event_ids``: one entry per print, to undo together; empty when that isn't possible.\n\n``left_out``: prints to which this no longer applies, because they were corrected or moved in\nthe meantime, the slot change was undone or corrected, or the spool is used up by now.",
         "properties": {
           "event_ids": {
             "items": {
@@ -14463,6 +14709,57 @@
         "title": "MissingFileOut",
         "type": "object"
       },
+      "MissingFolderFileOut": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missing_since": {
+            "format": "date-time",
+            "title": "Missing Since",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "file_name",
+          "model_id",
+          "missing_since",
+          "places"
+        ],
+        "title": "MissingFolderFileOut",
+        "type": "object"
+      },
       "ModelCandidate": {
         "description": "A plate that this print may be of, always with the same four facts.",
         "properties": {
@@ -14488,6 +14785,18 @@
           "name": {
             "$ref": "#/components/schemas/CandidateFact"
           },
+          "picture_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture File Id"
+          },
           "plate_count": {
             "title": "Plate Count",
             "type": "integer"
@@ -14510,6 +14819,7 @@
           "plate_name",
           "model_id",
           "model_name",
+          "picture_file_id",
           "plate_count",
           "name",
           "colours",
@@ -17658,6 +17968,37 @@
         "title": "Page[MissingFileOut]",
         "type": "object"
       },
+      "Page_MissingFolderFileOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MissingFolderFileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[MissingFolderFileOut]",
+        "type": "object"
+      },
       "Page_ObservationView_": {
         "properties": {
           "items": {
@@ -20520,6 +20861,21 @@
             ],
             "title": "Cost"
           },
+          "cost_exact": {
+            "anyOf": [
+              {
+                "examples": [
+                  "0.279273"
+                ],
+                "format": "decimal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Exact"
+          },
           "cost_is_estimate": {
             "title": "Cost Is Estimate",
             "type": "boolean"
@@ -20527,6 +20883,13 @@
           "cost_is_minimum": {
             "title": "Cost Is Minimum",
             "type": "boolean"
+          },
+          "cost_lines": {
+            "items": {
+              "$ref": "#/components/schemas/CostLine"
+            },
+            "title": "Cost Lines",
+            "type": "array"
           },
           "duration_is_minimum": {
             "title": "Duration Is Minimum",
@@ -20546,6 +20909,18 @@
           },
           "end": {
             "$ref": "#/components/schemas/EndView"
+          },
+          "finish_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish At"
           },
           "last_seen_at": {
             "anyOf": [
@@ -20596,6 +20971,28 @@
             ],
             "title": "Progress Pct"
           },
+          "remaining_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining S"
+          },
+          "removal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemovalPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slots_at_start": {
             "items": {
               "$ref": "#/components/schemas/SlotAtStart"
@@ -20637,11 +21034,16 @@
           "end",
           "duration_s",
           "duration_is_minimum",
+          "remaining_s",
+          "finish_at",
           "slots_at_start",
+          "cost_lines",
           "cost",
+          "cost_exact",
           "cost_is_minimum",
           "cost_is_estimate",
-          "picture"
+          "picture",
+          "removal"
         ],
         "title": "PrintPage",
         "type": "object"
@@ -20705,6 +21107,25 @@
               }
             ],
             "title": "Copies"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "examples": [
+                  "0.279273"
+                ],
+                "format": "decimal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_is_minimum": {
+            "title": "Cost Is Minimum",
+            "type": "boolean"
           },
           "does_not_fit": {
             "title": "Does Not Fit",
@@ -20801,6 +21222,18 @@
             "title": "Part Names",
             "type": "array"
           },
+          "picture_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture File Id"
+          },
           "plate_id": {
             "anyOf": [
               {
@@ -20886,6 +21319,9 @@
           "is_possibly_the_same",
           "used_g",
           "used_is_minimum",
+          "cost",
+          "cost_is_minimum",
+          "picture_file_id",
           "spools",
           "is_demo",
           "is_by_hand",
@@ -22166,6 +22602,48 @@
         "title": "RelatedModel",
         "type": "object"
       },
+      "RemovalPreview": {
+        "description": "What \"Remove from history\" would do, to say in its question.",
+        "properties": {
+          "opens_plate": {
+            "title": "Opens Plate",
+            "type": "boolean"
+          },
+          "plate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Name"
+          },
+          "returned": {
+            "items": {
+              "$ref": "#/components/schemas/ReturnedGrams"
+            },
+            "title": "Returned",
+            "type": "array"
+          },
+          "unchanged": {
+            "items": {
+              "$ref": "#/components/schemas/UnchangedSpool"
+            },
+            "title": "Unchanged",
+            "type": "array"
+          }
+        },
+        "required": [
+          "returned",
+          "unchanged",
+          "opens_plate",
+          "plate_name"
+        ],
+        "title": "RemovalPreview",
+        "type": "object"
+      },
       "ReservationState": {
         "description": "``held -> awaiting_settlement -> consumed | released``, or ``held -> released``.\n\nA run that ended keeps its full reservation until the owner confirms the usage, so filament\nthat may be gone is never shown as free. What-if plans hold nothing.",
         "enum": [
@@ -22474,6 +22952,28 @@
         ],
         "title": "ResultLayout",
         "type": "string"
+      },
+      "ReturnedGrams": {
+        "properties": {
+          "grams": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Grams",
+            "type": "string"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+          }
+        },
+        "required": [
+          "spool",
+          "grams"
+        ],
+        "title": "ReturnedGrams",
+        "type": "object"
       },
       "ReviewOut": {
         "description": "Everything a review page shows about where the file goes and what that does.",
@@ -28776,8 +29276,15 @@
             "type": "string"
           },
           "readable_files": {
-            "title": "Readable Files",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readable Files"
           }
         },
         "required": [
@@ -29024,6 +29531,36 @@
           "plate"
         ],
         "title": "TypedEstimateIn",
+        "type": "object"
+      },
+      "UnchangedSpool": {
+        "description": "A spool of the print that gets nothing back. ``net_g`` None: it stays unknown.",
+        "properties": {
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__printer__result_contracts__SpoolRef"
+          }
+        },
+        "required": [
+          "spool",
+          "net_g"
+        ],
+        "title": "UnchangedSpool",
         "type": "object"
       },
       "UndoAvailability": {
@@ -31398,8 +31935,10 @@
           "not_scanned",
           "available",
           "unavailable",
+          "empty",
           "other_disk",
-          "checking"
+          "checking",
+          "rests"
         ],
         "title": "FolderState",
         "type": "string"
@@ -38257,7 +38796,7 @@
     },
     "/api/v1/filament/slots/late-swap/preview": {
       "get": {
-        "description": "Both spools before and after the move. The three lists name one print at each place.",
+        "description": "Both spools before and after the move. The lists name one print at each place. ``channel``: 0\nfor a print whose line has no slot; without the list, everything on the spools moves.",
         "operationId": "filament_preview_late_swap",
         "parameters": [
           {
@@ -38312,6 +38851,26 @@
               "minItems": 1,
               "title": "From Spool Id",
               "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
             }
           }
         ],
@@ -40505,6 +41064,64 @@
         ]
       }
     },
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/forget": {
+      "post": {
+        "operationId": "imports_forget_folder_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Forget Folder File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/folders/{folder_id}/files/{file_id}/place": {
       "post": {
         "operationId": "imports_set_folder_file_place",
@@ -40568,6 +41185,64 @@
           }
         },
         "summary": "Set Folder File Place",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/places": {
+      "get": {
+        "description": "\"Find it\": files of the same kind, those with the same content first.",
+        "operationId": "imports_list_places_for_folder_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderFilePlaceOut"
+                  },
+                  "title": "Response Imports List Places For Folder File",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Places For Folder File",
         "tags": [
           "imports"
         ]
@@ -41021,6 +41696,73 @@
           }
         },
         "summary": "Bring Back Folder File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/missing": {
+      "get": {
+        "operationId": "imports_list_missing_folder_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MissingFolderFileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Missing Folder Files",
         "tags": [
           "imports"
         ]
