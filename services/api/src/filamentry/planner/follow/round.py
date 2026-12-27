@@ -1,8 +1,220 @@
-"""What the app does by itself when something changed, and every minute."""
+"""What the app does by itself when something changed, and every minute.
 
+Every step has its own transaction and looks again at what is there, so it can run at any time and
+twice changes nothing. The accepted plan never changes here.
+"""
+
+from collections.abc import Callable
+from pathlib import PurePath
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.core.clock import utc_now
+from filamentry.core.database import unit_of_work
+from filamentry.core.ids import new_id
+from filamentry.planner import plan_alerts, plan_store, reminders
+from filamentry.planner.accepting.finishing import finish_if_done
+from filamentry.planner.calculating.requests import start_calculation
+from filamentry.planner.follow.facts import PlanNow, StartedRun, read_plan_now
+from filamentry.planner.follow.filament import has_unknown_grams
+from filamentry.planner.follow.forecast import forecast_of
+from filamentry.planner.follow.panels import needs_second_try
+from filamentry.planner.follow.risk import next_run
+from filamentry.planner.models import RunRow
+from filamentry.planner.not_built import NotBuiltYetError
+from filamentry.planner.plan_contracts import CauseCode, FitAnswer
+from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
+from filamentry.planner.schemas_calculate import CalculationRequest
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import SourceKind
+
+# A plan was calculated for this. The key is the print that failed, or the new figures.
+_CALCULATED = "calculated_for"
 
 
 def follow_plan(factory: sessionmaker[Session]) -> None:
-    """Nothing yet. PL6 fills it in: the plan after a failure or a new slice, a plan that is
-    finished, reminders and alerts. It runs without a lock of its own, and may run at any time."""
+    """The plan after a failure or a new slice, a plan that is finished, reminders and alerts."""
+    for step in (
+        _link_the_next_plate,
+        _finish_plan,
+        _calculate_after_failure,
+        _calculate_after_new_slice,
+        _tell_alerts,
+        _follow_reminders,
+    ):
+        _run(factory, step)
+
+
+def _run(factory: sessionmaker[Session], step: Callable[[Session], None]) -> None:
+    try:
+        with unit_of_work(factory) as session:
+            step(session)
+    except NotBuiltYetError:
+        # Another part of the planner isn't there yet. Nothing was saved, so it is done later.
+        return
+
+
+# --- Prints ---------------------------------------------------------------------------------------
+
+
+def _link_the_next_plate(session: Session) -> None:
+    """The only link without asking: the name of the file is that of the next planned plate. Never
+    on a start time."""
+    now = read_plan_now(session)
+
+    if now is None or not now.is_followed or not now.running:
+        return
+
+    run = next_run(now, forecast_of(now))
+    plate = None if run is None else now.plates.get(run.plate_id)
+
+    if run is None or plate is None:
+        return
+
+    wanted = {
+        _plain(plate.name),
+        _plain(f"{plate.slicer_plate_id} {plate.name}"),
+    }
+
+    for one in now.running:
+        is_known = one.print.planned_run_id is not None or one.print.plate_id is not None
+
+        if not is_known and one.print.name is not None and _plain(one.print.name) in wanted:
+            printer.link_by_itself(session, one.attempt_id, run.plate_id, run.run_id)
+
+            return
+
+
+def _plain(name: str) -> str:
+    """The name of a file without its endings, whatever stands between the words."""
+    stem = PurePath(name.replace("\\", "/")).name
+
+    for ending in (".gcode.3mf", ".gcode", ".3mf"):
+        if stem.lower().endswith(ending):
+            stem = stem[: -len(ending)]
+            break
+
+    letters = "".join(one if one.isalnum() else " " for one in stem.casefold())
+
+    return " ".join(letters.split())
+
+
+# --- The plan -------------------------------------------------------------------------------------
+
+
+def _finish_plan(session: Session) -> None:
+    plan_store.lock_planner(session)
+
+    if plan_store.accepted_plan(session) is not None:
+        finish_if_done(session, utc_now())
+
+
+def _calculate_after_failure(session: Session) -> None:
+    """Once per print, as soon as its result and its grams are known. The accepted plan stays."""
+    plan_store.lock_planner(session)
+    now = read_plan_now(session)
+
+    if now is None or not now.is_followed:
+        return
+
+    for one in now.started:
+        if _waits_for_second_try(now, one) and _is_first_time(session, one.attempt.attempt_id):
+            start_calculation(
+                session,
+                CalculationRequest(
+                    cause=CauseCode.PRINT_FAILED,
+                    project_id=one.run.project_id,
+                    plate_id=one.run.plate_id,
+                ),
+            )
+
+            return
+
+
+def _waits_for_second_try(now: PlanNow, one: StartedRun) -> bool:
+    """Unknown grams: no second try yet."""
+    if not needs_second_try(one):
+        return False
+
+    if one.open_print is not None and has_unknown_grams(one.open_print):
+        return False
+
+    project = None if one.run.project_id is None else now.projects.get(one.run.project_id)
+
+    if project is None or project.state != "open":
+        return False
+
+    has_one = select(RunRow.id).where(RunRow.retry_of_id == one.run.run_id).limit(1)
+
+    return now.session.scalar(has_one) is None and not _did_not_fit(now, one)
+
+
+def _did_not_fit(now: PlanNow, one: StartedRun) -> bool:
+    """Then its new version is what the owner plans, with the answers of the fit check."""
+    return (
+        now.session.scalar(
+            select(FitAnswerRow.id)
+            .where(
+                FitAnswerRow.run_id == one.run.run_id,
+                FitAnswerRow.answer == FitAnswer.DOES_NOT_FIT,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _calculate_after_new_slice(session: Session) -> None:
+    """The repeat of a test got its new slice, and its figures are current."""
+    plan_store.lock_planner(session)
+    now = read_plan_now(session)
+
+    if now is None or not now.is_followed:
+        return
+
+    for run in now.to_print:
+        plate = now.plates.get(run.plate_id)
+        has_slice = run.is_placeholder and not now.waits_for_slice(run)
+
+        if has_slice and plate is not None and _is_first_time(session, plate.estimate_id):
+            start_calculation(
+                session,
+                CalculationRequest(
+                    cause=CauseCode.NEW_FIGURES,
+                    project_id=run.project_id,
+                    plate_id=run.plate_id,
+                ),
+            )
+
+            return
+
+
+def _is_first_time(session: Session, about: object) -> bool:
+    """And writes it down, in the transaction that starts the calculation."""
+    added = session.scalar(
+        insert(SeenNoteRow)
+        .values(id=new_id(), note=_CALCULATED, key=str(about), created_at=utc_now())
+        .on_conflict_do_nothing()
+        .returning(SeenNoteRow.id)
+    )
+
+    return added is not None
+
+
+# --- Telling --------------------------------------------------------------------------------------
+
+
+def _tell_alerts(session: Session) -> None:
+    now = read_plan_now(session)
+
+    if now is not None and now.is_followed:
+        plan_alerts.report_plan(session, forecast_of(now))
+
+
+def _follow_reminders(session: Session) -> None:
+    source = printer.source_state(session)
+    # A sample spool is weighed on the clock of the recording, and an own one on the real clock.
+    at = source.now if source.kind is SourceKind.DEMO else utc_now()
+    reminders.follow_reminders(session, at)

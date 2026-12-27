@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.demo.data import at
 from filamentry.planner.follow.forecast import forecast
-from filamentry.planner.follow.spoken_ends import keep_end
+from filamentry.planner.follow.spoken_ends import SaidMoment, keep_moment
 from filamentry.planner.plan_contracts import EndKnownFrom, ExtraPrint, Forecast, ForecastRun
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import OwnerResult
@@ -75,7 +75,7 @@ def test_the_end_that_the_owner_said_moves_the_plan(
     [label] = printer.unsettled_prints(session)
 
     unknown = now_for(session)
-    keep_end(session, label.attempt_id, at("2026-01-15 19:01"))
+    keep_moment(session, SaidMoment.ENDS, label.attempt_id, at("2026-01-15 19:01"))
     found = now_for(session)
 
     assert not unknown.has_clock_times

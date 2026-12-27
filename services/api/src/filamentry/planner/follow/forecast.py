@@ -68,6 +68,21 @@ def forecast_of(now: PlanNow, *, first: Sequence[ExtraPrint] = ()) -> Forecast:
     return _Following(now, first).forecast()
 
 
+def end_when_started_at(now: PlanNow, start_at: datetime) -> datetime | None:
+    """The end of the last print, had the next plate started then. For "instead of ..." of a visit
+    that was missed."""
+    following = _Following(now, ())
+    swap_s = now.plan.made_with.settings.swap_time_s
+    schedule = make_schedule(
+        following.calendar,
+        Bed(free_from=to_seconds(start_at) - swap_s),
+        following.queue,
+        swap_s,
+    )
+
+    return None if schedule.end is None else to_instant(schedule.end)
+
+
 # --- The times from now on ------------------------------------------------------------------------
 
 
@@ -88,8 +103,8 @@ class _Following:
 
     def forecast(self) -> Forecast:
         now = self._now
-        schedule = make_schedule(self.calendar, self._bed, self._queue, self._settings.swap_time_s)
-        latest = latest_arrival(self.calendar, self._bed, self._queue, self._settings.swap_time_s)
+        schedule = make_schedule(self.calendar, self._bed, self.queue, self._settings.swap_time_s)
+        latest = latest_arrival(self.calendar, self._bed, self.queue, self._settings.swap_time_s)
         timed = {one.key: one for one in schedule.prints}
         runs = self._runs(timed)
         waiting = [one for one in runs if not one.has_started]
@@ -110,7 +125,7 @@ class _Following:
     # --- What is still to be printed ---
 
     @cached_property
-    def _queue(self) -> list[NextPrint]:
+    def queue(self) -> list[NextPrint]:
         extra = [
             NextPrint(_Extra(number), one.duration_s) for number, one in enumerate(self._first)
         ]
@@ -322,7 +337,7 @@ def print_on_bed(now: PlanNow) -> OpenPrint | None:
     last = max(ended, key=lambda one: _seconds(one.ends_at))
     started_after = [
         *(one.starts_at for one in now.started if one.attempt.attempt_id != last.attempt_id),
-        *(one.print.started_at for one in now.open_prints if one is not last),
+        *(one.started_at for one in now.open_prints if one is not last),
     ]
     is_replaced = any(
         moment is not None and last.ends_at is not None and moment >= last.ends_at

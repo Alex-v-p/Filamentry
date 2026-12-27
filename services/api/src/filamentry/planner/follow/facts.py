@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import EstimateState, PlateRequirement
 from filamentry.planner import plan_store
-from filamentry.planner.follow.spoken_ends import ends_said
+from filamentry.planner.follow.spoken_ends import SaidMoment, moments_said
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     EndKnownFrom,
@@ -53,6 +53,8 @@ class OpenPrint:
     ends_at: datetime | None
     end_known_from: EndKnownFrom | None
     progress_pct: float | None
+    # On the clock of the plan. None: unknown.
+    started_at: datetime | None
 
     @property
     def attempt_id(self) -> UUID:
@@ -99,7 +101,7 @@ class PlanNow:
         """On the printer that is followed, or logged by hand. The oldest first."""
         active = {one.attempt_id: one for one in printer.active_attempts(self.session)}
         found = [one for one in printer.unsettled_prints(self.session) if self._counts(one, active)]
-        said = ends_said(self.session, [one.attempt_id for one in found])
+        said = moments_said(self.session, SaidMoment.ENDS, [one.attempt_id for one in found])
         durations = self._durations_of(found)
 
         return tuple(
@@ -111,6 +113,24 @@ class PlanNow:
             )
             for one in found
         )
+
+    @cached_property
+    def _starts_on_recording(self) -> dict[UUID, datetime]:
+        """Own prints that were started from the plan while the recorded demo was on."""
+        attempt_ids = {one.attempt_id for one in self.attempts.values()}
+
+        return moments_said(self.session, SaidMoment.STARTED, attempt_ids)
+
+    def on_plan_clock(
+        self, attempt_id: UUID, started_at: datetime | None, moment: datetime | None
+    ) -> datetime | None:
+        """A moment of a print by the clock of the plan. ``started_at`` is that of the print."""
+        on_recording = self._starts_on_recording.get(attempt_id)
+
+        if on_recording is None or started_at is None or moment is None:
+            return moment
+
+        return on_recording + (moment - started_at)
 
     @cached_property
     def running(self) -> tuple[OpenPrint, ...]:
@@ -128,7 +148,7 @@ class PlanNow:
         """In the order in which they really started."""
         open_prints = {one.attempt_id: one for one in self.open_prints}
         found = [
-            _started_run(run, self.attempts[run.run_id], open_prints)
+            self._started_run(run, self.attempts[run.run_id], open_prints)
             for run in self.plan.runs
             if run.run_id in self.attempts
         ]
@@ -191,10 +211,14 @@ class PlanNow:
         if run.is_placeholder or plate is None or plate.state is None:
             return False
 
-        if plate.holds_older_version and run.project_id not in self._older_allowed:
+        if plate.holds_older_version and not self.may_print_older(run):
             return False
 
         return plate.state.state is EstimateState.CURRENT and plate.estimate_id == run.estimate_id
+
+    def may_print_older(self, run: PlanRun) -> bool:
+        """The owner said "Print revision 1 anyway" in this project."""
+        return run.project_id in self._older_allowed
 
     def _has_new_current_figures(self, run: PlanRun) -> bool:
         plate = self.plates.get(run.plate_id)
@@ -291,7 +315,6 @@ class PlanNow:
 
     @cached_property
     def _older_allowed(self) -> frozenset[UUID]:
-        """Projects in which the owner said "Print revision 1 anyway"."""
         return frozenset(
             self.session.scalars(
                 select(ProjectRevisionRow.project_id).where(
@@ -341,6 +364,27 @@ class PlanNow:
 
         return found
 
+    def _started_run(
+        self, run: PlanRun, attempt: AttemptSummary, open_prints: Mapping[UUID, OpenPrint]
+    ) -> StartedRun:
+        open_print = open_prints.get(attempt.attempt_id)
+        has_ended = attempt.state is not AttemptState.RUNNING
+        start = attempt.started_at
+        ends_at = self.on_plan_clock(attempt.attempt_id, start, attempt.ended_by)
+
+        if open_print is not None and not has_ended:
+            has_ended = open_print.has_ended
+            ends_at = open_print.ends_at
+
+        return StartedRun(
+            run,
+            attempt,
+            open_print,
+            has_ended,
+            self.on_plan_clock(attempt.attempt_id, start, start),
+            ends_at,
+        )
+
     def _open_print(
         self,
         one: UnsettledPrint,
@@ -350,26 +394,29 @@ class PlanNow:
         duration_s: int | None,
     ) -> OpenPrint:
         progress = None if active is None else active.progress_pct.value
+        started_at = self.on_plan_clock(one.attempt_id, one.started_at, one.started_at)
 
         if one.end is PrintEnd.ENDED:
-            return OpenPrint(one, True, one.ended_by, None, progress)
+            ended_at = self.on_plan_clock(one.attempt_id, one.started_at, one.ended_by)
+
+            return OpenPrint(one, True, ended_at, None, progress, started_at)
 
         reported = None if active is None else active.expected_finish_at
 
         # Paused, or without a fresh status, the last reported end says nothing.
         if one.end is PrintEnd.RUNNING and reported is not None and reported >= self.now:
-            return OpenPrint(one, False, reported, EndKnownFrom.PRINTER, progress)
+            return OpenPrint(one, False, reported, EndKnownFrom.PRINTER, progress, started_at)
 
         estimated = (
             None
-            if one.started_at is None or duration_s is None
-            else one.started_at + timedelta(seconds=duration_s)
+            if started_at is None or duration_s is None
+            else started_at + timedelta(seconds=duration_s)
         )
         guesses = ((said, EndKnownFrom.OWNER), (estimated, EndKnownFrom.ESTIMATE))
 
         for ends_at, known_from in guesses:
             if ends_at is not None and ends_at > self.now:
-                return OpenPrint(one, False, ends_at, known_from, progress)
+                return OpenPrint(one, False, ends_at, known_from, progress, started_at)
 
         # Nobody watches a print that was written down, so it is over when its time is over. One
         # that the printer reported goes on until the printer, or without contact the owner, says.
@@ -379,9 +426,9 @@ class PlanNow:
         if over_at is not None and one.end is not PrintEnd.RUNNING:
             known_from = EndKnownFrom.OWNER if said is not None else EndKnownFrom.ESTIMATE
 
-            return OpenPrint(one, True, over_at, known_from, progress)
+            return OpenPrint(one, True, over_at, known_from, progress, started_at)
 
-        return OpenPrint(one, False, None, None, progress)
+        return OpenPrint(one, False, None, None, progress, started_at)
 
 
 def read_plan_now(session: Session) -> PlanNow | None:
@@ -389,20 +436,6 @@ def read_plan_now(session: Session) -> PlanNow | None:
     plan = plan_store.accepted_plan(session)
 
     return None if plan is None else PlanNow(session, plan)
-
-
-def _started_run(
-    run: PlanRun, attempt: AttemptSummary, open_prints: Mapping[UUID, OpenPrint]
-) -> StartedRun:
-    open_print = open_prints.get(attempt.attempt_id)
-    has_ended = attempt.state is not AttemptState.RUNNING
-    ends_at = attempt.ended_by
-
-    if open_print is not None and not has_ended:
-        has_ended = open_print.has_ended
-        ends_at = open_print.ends_at
-
-    return StartedRun(run, attempt, open_print, has_ended, attempt.started_at, ends_at)
 
 
 def _when_it_started(one: StartedRun) -> tuple[float, int]:
