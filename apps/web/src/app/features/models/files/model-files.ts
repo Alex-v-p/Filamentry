@@ -22,6 +22,7 @@ import { formatFileSize } from '../../../shared/adding/file-size';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, confirmDelete, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { openAddDrawer } from '../adding/add-drawer';
 import { ModelStore } from '../data/model-store';
 import { FileActions, FileRow, ModelContentChanges } from './file-actions';
 import { openFileDialog } from './file-dialogs';
@@ -29,10 +30,16 @@ import { openAddFiles } from './open-add-files';
 
 const SHOWN_AT_FIRST = 4;
 
+const PRINTABLE = /\.(stl|3mf|gcode)$/i;
+
 @Component({
   selector: 'app-model-files',
   imports: [Icon],
-  host: { class: 'col g8 mb-4' },
+  host: {
+    class: 'col g8 mb-4',
+    '(document:dragover)': 'onDragOver($event)',
+    '(document:drop)': 'onDrop($event)',
+  },
   template: `
     @if (data.data(); as known) {
       @if (known.is_being_added) {
@@ -150,6 +157,39 @@ export class ModelFiles {
           this.data.reload();
         });
       }
+    });
+  }
+
+  /** Without this the browser opens a dropped file and leaves the app. */
+  protected onDragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+    }
+  }
+
+  /** Only files to print or slice open "Add a revision"; anything else opens "Add files". */
+  protected onDrop(event: DragEvent): void {
+    const files = [...(event.dataTransfer?.files ?? [])];
+
+    if (files.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+
+    // Over an open drawer or menu only its own drop area takes files.
+    const isOverSurface = !!(event.target as Element).closest?.('.cdk-overlay-container');
+
+    if (isOverSurface || this.connection.isOffline()) {
+      return;
+    }
+
+    const isRevision = files.every((file) => PRINTABLE.test(file.name));
+
+    openAddDrawer(this.surfaces, {
+      purpose: isRevision ? 'revision' : 'files',
+      modelId: this.modelId(),
+      files,
     });
   }
 

@@ -45,6 +45,9 @@ export interface AddData {
   revisionId?: string | null;
 
   plateId?: string | null;
+
+  /** Already chosen, by dropping them on the page. */
+  files?: readonly File[];
 }
 
 const TITLES: Record<AddPurpose, string> = {
@@ -253,6 +256,7 @@ class AddDrawer {
     };
 
     this.store.begin(start);
+    this.store.add(this.data.files ?? []);
     inject(DestroyRef).onDestroy(() => this.store.destroy());
   }
 
