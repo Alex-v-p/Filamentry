@@ -4,7 +4,7 @@ The words are in ``history_text.py``. What happened at the printer stands at its
 sample when it came from the demo; what the owner does with an alert is always his own.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -341,8 +341,7 @@ def _record_marks(
     seen: bool,
 ) -> UUID:
     alerts = [alert_item(incident) for incident in incidents]
-    write_words = history_text.marked_as_seen if seen else history_text.marked_as_new
-    words = write_words(alerts)
+    words = history_text.marked_as_seen(alerts) if seen else history_text.marked_as_new(alerts)
     values = [seen_value(incident.id) for incident in incidents]
 
     return activity.record(
@@ -354,7 +353,7 @@ def _record_marks(
             target_id=None,
             sentence=words.sentence,
             detail=words.detail,
-            items=(*alerts, *_subjects_with_own_words(incidents, write_words)),
+            items=(*alerts, *_subjects_with_own_words(incidents, seen=seen)),
             changes={"seen": {"from": not seen, "to": seen}},
             facts=_undo_facts(incidents, before),
             undo=UndoRule(possible=True, depends_on=tuple(values)),
@@ -375,9 +374,7 @@ def _subjects(incidents: Sequence[Incident]) -> list[LinkedItem]:
     return list(subjects.values())
 
 
-def _subjects_with_own_words(
-    incidents: Sequence[Incident], write_words: Callable[[Sequence[LinkedItem]], Words]
-) -> list[LinkedItem]:
+def _subjects_with_own_words(incidents: Sequence[Incident], *, seen: bool) -> list[LinkedItem]:
     """Each one names only the alerts that are about it."""
     alerts_about: dict[UUID, list[LinkedItem]] = {}
 
@@ -385,10 +382,12 @@ def _subjects_with_own_words(
         for item in about(incident):
             alerts_about.setdefault(item.id, []).append(alert_item(incident))
 
-    return [
-        _with_own_words("You", item, write_words(alerts_about[item.id]))
-        for item in _subjects(incidents)
-    ]
+    def words_about(item: LinkedItem) -> Words:
+        named = alerts_about[item.id]
+
+        return history_text.marked_as_seen(named) if seen else history_text.marked_as_new(named)
+
+    return [_with_own_words("You", item, words_about(item)) for item in _subjects(incidents)]
 
 
 def answer_changed(session: Session, actor: Actor, incident: Incident, before: OwnerState) -> None:

@@ -45,7 +45,7 @@ def without_trials() -> Iterator[None]:
 
 
 def _picture(at: datetime, score: float | None, origin: AlertPictureOrigin = OWN) -> AlertPicture:
-    data = f"\x89PNG synthetic {at.isoformat()}".encode()
+    data = b"\x89PNG synthetic " + at.isoformat().encode()
 
     return AlertPicture(data=data, media_type="image/png", taken_at=at, origin=origin, score=score)
 
