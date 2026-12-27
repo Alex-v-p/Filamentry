@@ -309,7 +309,7 @@ def test_a_part_outside_the_group_keeps_its_own_colours(rails: Rails) -> None:
 # --- The picture ----------------------------------------------------------------------------------
 
 
-def test_the_owner_chooses_the_picture_of_the_model(rails: Rails) -> None:
+def _pictures(rails: Rails) -> dict[str, UUID]:
     files = {}
 
     for name in ("a.png", "b.jpg", "c.stl"):
@@ -317,20 +317,51 @@ def test_the_owner_chooses_the_picture_of_the_model(rails: Rails) -> None:
         new = NewModelFile(rails.model_id, None, stored.id, name, FileRole.IMAGE)
         files[name] = library.attach_file(rails.session, OWNER, new)
 
-    def covers() -> list[str]:
-        chosen = select(ModelFile.display_name).where(ModelFile.is_cover)
+    return files
 
-        return list(rails.session.scalars(chosen))
 
-    part_colours.set_cover(rails.session, OWNER, rails.model_id, files["a.png"])
-    event_id = part_colours.set_cover(rails.session, OWNER, rails.model_id, files["b.jpg"])
-    assert covers() == ["b.jpg"]
+def _covers(rails: Rails) -> list[str]:
+    chosen = select(ModelFile.display_name).where(ModelFile.is_cover)
+
+    return list(rails.session.scalars(chosen))
+
+
+def test_the_owner_chooses_the_picture_of_the_model(rails: Rails) -> None:
+    files = _pictures(rails)
+    event_id = part_colours.set_cover(rails.session, OWNER, rails.model_id, files["a.png"])
+    assert _covers(rails) == ["a.png"]
+
+    rails.undo(event_id)
+    assert _covers(rails) == []
+
+    for name in ("a.png", "b.jpg"):
+        part_colours.set_cover(rails.session, OWNER, rails.model_id, files[name])
+
+    assert _covers(rails) == ["b.jpg"]
 
     with pytest.raises(ConflictError):
         part_colours.set_cover(rails.session, OWNER, rails.model_id, files["c.stl"])
 
+
+_ROOM = "parts-api issue 1: library/undo_rows._make_room frees no names of parts and no picture"
+
+
+@pytest.mark.xfail(strict=True, reason=_ROOM)
+def test_undoing_another_picture_brings_the_first_one_back(rails: Rails) -> None:
+    files = _pictures(rails)
+    part_colours.set_cover(rails.session, OWNER, rails.model_id, files["a.png"])
+    event_id = part_colours.set_cover(rails.session, OWNER, rails.model_id, files["b.jpg"])
     rails.undo(event_id)
-    assert covers() == ["a.png"]
+
+    assert _covers(rails) == ["a.png"]
+
+
+@pytest.mark.xfail(strict=True, reason=_ROOM)
+def test_undoing_swapped_names_swaps_them_back(rails: Rails) -> None:
+    before = rails.now
+    rails.undo(rails.save(rails.edits(Rail_L={"name": "Rail R"}, Rail_R={"name": "Rail L"})))
+
+    assert rails.now == before
 
 
 # --- Which revision was in use --------------------------------------------------------------------

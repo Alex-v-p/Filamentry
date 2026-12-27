@@ -3,20 +3,25 @@ plate and saying what is on a plate."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
-from filamentry.core.undo import UndoEffect
+from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
+from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing.types import ParsedFile, ParsedObject, ParsedPlate
 from filamentry.library import service as library
+from filamentry.printer import service as printer
 from tests.test_imports_figures_story import on
 from tests.test_imports_figures_support import SETTINGS
 from tests.test_imports_support import (
@@ -113,7 +118,9 @@ class Parts:
     def version(self, number: str) -> int:
         plates = self.call("GET", f"/imports/models/{self.model_id}/plates")["plates"]
 
-        return next(one["version"] for one in plates if one["slicer_plate_id"] == number)
+        versions: dict[str, int] = {one["slicer_plate_id"]: one["version"] for one in plates}
+
+        return versions[number]
 
     def say(self, number: str, **copies: int) -> Any:
         ids = self.ids
@@ -128,10 +135,8 @@ class Parts:
             {"version": self.version(number), "contents": contents},
         )
 
-    def undo(self, event_id: str) -> UndoEffect | None:
+    def undo(self, event_id: str) -> None:
         self.call("POST", f"/activity/{event_id}/undo")
-
-        return None
 
 
 @pytest.fixture
@@ -343,14 +348,13 @@ def test_a_print_with_known_contents_never_changes(rails: Parts) -> None:
 
 
 def test_one_failed_later(rails: Parts, session_factory: sessionmaker[Session]) -> None:
-    from filamentry.activity.contracts import OWNER
-    from filamentry.core.errors import ConflictError
-    from filamentry.printer import service as printer
-
-    body = {"plate_id": str(rails.plates["07"].plate_id), "result": "good"}
+    [content] = rails.plates["07"].contents
+    revision_id = content.revision_id
+    good = {"revision_id": str(revision_id), "good": 2, "failed": 0}
+    plate_id = str(rails.plates["07"].plate_id)
+    body = {"plate_id": plate_id, "result": "good", "contents": [good]}
     attempt = rails.call("POST", "/printer/attempts", body)
     attempt_id = UUID(attempt["id"])
-    revision_id = UUID(attempt["contents"][0]["revision_id"])
 
     with unit_of_work(session_factory) as session:
         marked = printer.mark_failed_later(session, OWNER, attempt_id, revision_id, 1)
@@ -367,6 +371,26 @@ def test_one_failed_later(rails: Parts, session_factory: sessionmaker[Session]) 
     assert _good(rails, attempt)["contents"][0]["good"] == 2
 
 
+# --- What a file proposes -------------------------------------------------------------------------
+
+
+def test_the_proposal_says_where_a_purpose_came_from(importer: Importer) -> None:
+    plates = [
+        a_plate("1", "Frame"),
+        a_plate("2", "Clip test"),
+        a_plate("3", "Nut holder", name="Optional nut holder"),
+    ]
+    parsed = a_project(plates, {"Frame": "a", "Clip test": "b", "Nut holder": "c"})
+    record = importer.one("enclosure.3mf", b"enclosure", parsed)
+    proposed = {one["name"]: (one["kind"], one["kind_from"]) for one in record.question["parts"]}
+
+    assert proposed == {
+        "Frame": ("needed", None),
+        "Clip test": ("test", "part_name"),
+        "Nut holder": ("optional", "plate_name"),
+    }
+
+
 # --- A piece that nobody recognised, and the plate of a file --------------------------------------
 
 
@@ -381,16 +405,25 @@ def test_a_piece_with_the_name_of_a_part_is_hinted_at(parts: Parts) -> None:
     assert by_key["Frame_2"]["difference_mm"] is None
 
 
+def test_a_piece_of_almost_the_same_size_says_the_difference(parts: Parts) -> None:
+    parsed = a_project([a_plate("1", "rail"), a_plate("2", "what")], {"rail": "r", "what": "w"})
+    lengths = {"rail": Decimal(100), "what": Decimal(102)}
+    sized = tuple(
+        one.model_copy(
+            update={"size_x": lengths[one.key], "size_y": Decimal(20), "size_z": Decimal(10)}
+        )
+        for one in parsed.objects
+    )
+    parts.add(parsed.model_copy(update={"objects": sized}), {"Rail": ["rail"]})
+    [hint] = parts.call("GET", f"/imports/plates/{parts.plates['2'].plate_id}/object-hints")
+
+    assert (hint["part_id"], hint["reason"]) == (str(parts.ids["Rail"]), "almost_same_size")
+    assert (hint["side"], Decimal(hint["difference_mm"])) == ("longest", Decimal(2))
+
+
 def test_which_plate_in_the_file_has_these_parts(rails: Parts) -> None:
     """Criterion 41, on the project's own file."""
     ids = rails.ids
-    files = rails.call("GET", f"/imports/models/{rails.model_id}/plates")
-    assert files
-
-    from sqlalchemy import select
-
-    from filamentry.imports.models import ImportRecord
-
     with rails.factory() as session:
         record_id = session.scalars(select(ImportRecord.id)).one()
 
