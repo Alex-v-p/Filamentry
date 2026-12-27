@@ -1,5 +1,14 @@
 /** One project on "What to print": its deadline, totals and plates. */
-import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import type { components } from '../../../core/api/generated/api';
@@ -72,6 +81,11 @@ export class ProjectSection {
     { value: 'do_not_plan', text: 'Tell me, don’t plan' },
   ];
 
+  private readonly storedWhenLate = computed(() => this.project().when_late ?? 'plan_anyway');
+
+  /** What the control shows: the click at once, the stored value again after a refusal. */
+  protected readonly whenLateShown = linkedSignal<string>(() => this.storedWhenLate());
+
   /** For `?project=`. */
   focusTitle(): void {
     const title = this.element.nativeElement.querySelector<HTMLElement>('h2');
@@ -87,6 +101,7 @@ export class ProjectSection {
 
   protected setWhenLate(value: string | null): void {
     if (value === 'plan_anyway' || value === 'do_not_plan') {
+      this.whenLateShown.set(value);
       this.save(this.project().deadline_at, value);
     }
   }
@@ -100,6 +115,8 @@ export class ProjectSection {
         when_late: whenLate,
       },
       `the deadline of ${this.name()}`,
+      undefined,
+      () => this.whenLateShown.set(this.storedWhenLate()),
     );
   }
 }

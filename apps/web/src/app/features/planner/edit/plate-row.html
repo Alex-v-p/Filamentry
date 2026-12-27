@@ -75,7 +75,7 @@
       [label]="'Needed or optional: ' + name()"
       compact
       [choices]="neededChoices"
-      [value]="plate().is_optional ? 'optional' : 'needed'"
+      [value]="neededShown()"
       (valueChange)="setNeeded($event)"
     />
 

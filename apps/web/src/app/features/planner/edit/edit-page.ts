@@ -15,7 +15,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -40,7 +40,7 @@ type EditView = components['schemas']['EditView'];
 type EditProject = components['schemas']['EditProjectView'];
 
 interface PartsNow {
-  progress: components['schemas']['ProgressView'];
+  projectId: string;
 
   draft: components['schemas']['DraftView'];
 }
@@ -91,35 +91,27 @@ export class EditPage {
   protected readonly partsNow = createResource<string | undefined, PartsNow>({
     params: () => this.parts()?.project_id,
     load: (id) =>
-      forkJoin({
-        progress: this.api.get('/api/v1/planner/projects/{project_id}/progress', {
-          path: { project_id: id! },
-        }),
-        draft: this.api.get('/api/v1/planner/draft'),
-      }),
+      this.api.get('/api/v1/planner/draft').pipe(map((draft) => ({ projectId: id!, draft }))),
   });
 
-  /** The parts that the project prints now, as the page opens. A choice in the draft wins. */
+  /**
+   * What the draft says about the parts. The server doesn't say which parts the project includes,
+   * so nothing else is preset.
+   */
   protected readonly initialParts = computed<PartsValue>(() => {
-    const now = this.partsNow.data();
     const project = this.parts();
-    const chosen = now?.draft.changes
-      .map((one) => one.change)
+    const chosen = this.partsNow
+      .data()
+      ?.draft.changes.map((one) => one.change)
       .find((one) => one.kind === 'parts' && one.project_id === project?.project_id);
-
-    // ASSUMPTION(included-parts): the server doesn't say which parts a project includes, so those
-    // with a piece planned, printing or printed count as included.
-    const stored = now?.progress.parts
-      .filter((part) => part.planned + part.printing + part.to_confirm + part.ready > 0)
-      .map((part) => part.part_id);
+    const drafted = chosen?.kind === 'parts' ? chosen : null;
 
     return {
       ...freshParts(),
-      sets: project?.sets ?? 1,
-      included:
-        chosen?.kind === 'parts'
-          ? chosen.parts.filter((part) => part.is_included).map((part) => part.part_id)
-          : (stored ?? null),
+      sets: drafted?.sets ?? project?.sets ?? 1,
+      picks: Object.fromEntries(
+        (drafted?.parts ?? []).map((part) => [part.part_id, part.is_included]),
+      ),
     };
   });
 

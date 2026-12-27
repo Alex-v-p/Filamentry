@@ -20,7 +20,13 @@ import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
-import { CheckboxField, ErrorText, RadioField, StepperField } from '../../../shared/ui/forms';
+import {
+  CheckboxField,
+  ErrorText,
+  RadioField,
+  SegmentedField,
+  StepperField,
+} from '../../../shared/ui/forms';
 import {
   type AskedPieces,
   type PiecesAnswer,
@@ -40,6 +46,9 @@ export interface PartsValue {
   included: string[] | null;
 
   chosen: Record<string, boolean>;
+
+  /** With `asksEachPart`: what the owner said per part. A part without an entry isn't answered. */
+  picks?: Record<string, boolean>;
 }
 
 export interface PartsDone {
@@ -71,6 +80,7 @@ export const freshParts = (): PartsValue => ({ sets: 1, included: null, chosen: 
     LoadState,
     Note,
     RadioField,
+    SegmentedField,
     StepperField,
   ],
   host: { class: 'col g24 max-w-[620px]' },
@@ -93,6 +103,9 @@ export class PartsChoice {
   /** "Parts and colours" of an existing project asks nothing about old pieces. */
   readonly asksPieces = input(true);
 
+  /** For a project whose included parts nobody can tell us: every part is asked, none preset. */
+  readonly asksEachPart = input(false);
+
   readonly busy = input(false);
 
   /** A refusal of the server, or what went wrong. */
@@ -109,6 +122,13 @@ export class PartsChoice {
 
   protected readonly chosen = signal<Record<string, boolean>>({});
 
+  protected readonly picks = signal<Record<string, boolean>>({});
+
+  protected readonly pickChoices = [
+    { value: true, text: 'Print it' },
+    { value: false, text: 'Leave it out' },
+  ];
+
   /** Set by the main button while questions are open. */
   protected readonly tried = signal(false);
 
@@ -117,18 +137,37 @@ export class PartsChoice {
     load: (id) => this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: id } }),
   });
 
+  private readonly allParts = computed(() => this.model.data()?.parts ?? []);
+
+  /** The parts with a file, which are the only ones a choice is sent for. */
   protected readonly parts = computed(() =>
-    (this.model.data()?.parts ?? []).filter((part) => part.best_revision_id !== null),
+    this.allParts().filter((part) => part.best_revision_id !== null),
   );
 
-  protected readonly hasSeveral = computed(() => this.parts().length > 1);
+  protected readonly partsWithoutFile = computed(() =>
+    this.allParts().filter((part) => part.best_revision_id === null),
+  );
 
-  protected readonly included = computed(
-    () =>
+  /** The server counts every part, also one without a file. */
+  protected readonly hasSeveral = computed(() => this.allParts().length > 1);
+
+  protected readonly included = computed(() => {
+    if (this.asksEachPart()) {
+      return this.parts()
+        .filter((part) => this.picks()[part.id])
+        .map((part) => part.id);
+    }
+
+    return (
       this.ticked() ??
       this.parts()
         .filter((part) => part.kind !== 'optional')
-        .map((part) => part.id),
+        .map((part) => part.id)
+    );
+  });
+
+  protected readonly openPart = computed(
+    () => this.asksEachPart() && this.parts().some((part) => this.picks()[part.id] === undefined),
   );
 
   private readonly pieces = createResource<
@@ -158,7 +197,9 @@ export class PartsChoice {
 
   protected readonly firstAnswer = computed(() => firstAnswerText(this.openCount()));
 
-  protected readonly noPart = computed(() => this.hasSeveral() && this.included().length === 0);
+  protected readonly noPart = computed(
+    () => this.hasSeveral() && !this.openPart() && this.included().length === 0,
+  );
 
   constructor() {
     effect(() => {
@@ -169,6 +210,7 @@ export class PartsChoice {
         this.sets.set(initial.sets);
         this.ticked.set(initial.included);
         this.chosen.set({ ...initial.chosen });
+        this.picks.set({ ...initial.picks });
         this.tried.set(false);
       });
     });
@@ -211,6 +253,12 @@ export class PartsChoice {
     this.ticked.set(isTicked ? [...others, partId] : others);
   }
 
+  protected pick(partId: string, isIncluded: boolean | null): void {
+    if (isIncluded !== null) {
+      this.picks.update((picks) => ({ ...picks, [partId]: isIncluded }));
+    }
+  }
+
   protected answer(key: string, value: boolean | null): void {
     if (value !== null) {
       this.chosen.update((chosen) => ({ ...chosen, [key]: value }));
@@ -224,13 +272,14 @@ export class PartsChoice {
       sets: this.sets() ?? 1,
       included: ticked ? [...ticked] : null,
       chosen: this.chosen(),
+      picks: this.picks(),
     };
   }
 
   protected confirm(): void {
     const sets = this.sets();
 
-    if (this.busy() || sets === null || sets < 1 || sets > 99 || this.noPart()) {
+    if (this.busy() || sets === null || sets < 1 || sets > 99 || this.noPart() || this.openPart()) {
       this.tried.set(true);
       return;
     }

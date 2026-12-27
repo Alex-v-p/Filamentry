@@ -3,13 +3,14 @@
 }
 
 @if (parts(); as project) {
-  @if (partsNow.data()?.progress?.project_id === project.project_id) {
+  @if (partsNow.data()?.projectId === project.project_id) {
     <app-parts-choice
       [modelId]="project.model_id"
       [initial]="initialParts()"
       [line]="(project.name ?? 'This project') + '. Your accepted plan doesn’t change yet.'"
       actionText="Use these choices"
       [asksPieces]="false"
+      [asksEachPart]="true"
       (confirmed)="saveParts($event)"
       (cancelled)="parts.set(null)"
     />

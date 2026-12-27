@@ -136,4 +136,46 @@ describe('AddModelsPage', () => {
       { revision_id: 'frame-1', use_them: true, offered: 1 },
     ]);
   });
+
+  it('sends a new key when the same choice goes out again after a refusal', async () => {
+    await showList([model('guard', 'Fan guard')]);
+    await tick();
+    await press('Add 1 model');
+
+    const first = http.expectOne(ADD);
+
+    first.flush(
+      { code: 'request_closed', detail: 'Closed.', status: 409, about_key: true },
+      { status: 409, statusText: 'Refused' },
+    );
+    await settle();
+    await press('Add 1 model');
+
+    const second = http.expectOne(ADD);
+
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+  });
+
+  it('asks which parts to print when one of two parts has no file', async () => {
+    await showList([model('nas', 'NAS bracket', true)]);
+    await tick();
+    await press('Next: choose parts');
+    await answer(http, '/api/v1/library/models/nas', {
+      name: 'NAS bracket',
+      parts: [part('frame', 'Frame'), { ...part('lid', 'Lid'), best_revision_id: null }],
+    });
+    await settle();
+    http.expectOne((request) => request.url === PRINTED).flush({ questions: [] });
+    await settle();
+
+    expect(text()).toContain('Lid: no file yet');
+
+    await press('Add 1 model');
+
+    expect(http.expectOne(ADD).request.body.models[0].parts).toEqual([
+      { part_id: 'frame', is_included: true },
+    ]);
+  });
 });

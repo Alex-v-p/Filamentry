@@ -367,6 +367,8 @@ export class AddModelsPage {
 
   private settle(end: SaveEnd<ModelsAdded>): void {
     this.unanswered.set(null);
+    // The result is known, and the server never looks at this key again.
+    this.key.reset();
 
     if (end.kind === 'done' || end.kind === 'removed') {
       this.added(end.kind === 'done' ? end.saved : null);
@@ -400,7 +402,6 @@ export class AddModelsPage {
       this.problem.set(takenNote(before, now));
     }
 
-    this.key.reset();
     queueMicrotask(() => this.partsChoice()?.askAgain());
   }
 

@@ -21,9 +21,15 @@ export class DraftActions {
 
   /**
    * `what` is named when it isn't saved or nobody answers. With `undo` a toast says `done` and
-   * offers to put it back.
+   * offers to put it back. `notStored` runs when the server refused, for a control that shows the
+   * new choice already.
    */
-  change(change: DraftChange, what: string, after?: { done: string; undo: DraftChange }): void {
+  change(
+    change: DraftChange,
+    what: string,
+    after?: { done: string; undo: DraftChange },
+    notStored?: () => void,
+  ): void {
     const notDone = `${what} isn’t saved.`;
 
     void this.saves.run({
@@ -47,7 +53,10 @@ export class DraftActions {
 
         return;
       },
-      refused: (problem) => this.changes.refused(problem, notDone, what),
+      refused: (problem) => {
+        notStored?.();
+        this.changes.refused(problem, notDone, what);
+      },
     });
   }
 

@@ -1,5 +1,5 @@
 /** One plate on "What to print" (boards K1, K59, K60). Every choice is stored in the draft at once. */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -85,6 +85,13 @@ export class PlateRow {
     { value: 'optional', text: 'Optional' },
   ];
 
+  private readonly storedNeeded = computed(() =>
+    this.plate().is_optional ? 'optional' : 'needed',
+  );
+
+  /** What the control shows: the click at once, the stored value again after a refusal. */
+  protected readonly neededShown = linkedSignal<string>(() => this.storedNeeded());
+
   protected readonly grams = (value: string | null) => formatGrams(value) ?? 'Unknown';
 
   protected readonly time = computed(() => formatDuration(this.plate().duration_s) ?? 'Unknown');
@@ -139,9 +146,12 @@ export class PlateRow {
       return;
     }
 
+    this.neededShown.set(value);
     this.draft.change(
       { ...this.ids(), kind: 'needed', is_optional: value === 'optional' },
       `whether ${this.name()} is needed`,
+      undefined,
+      () => this.neededShown.set(this.storedNeeded()),
     );
   }
 

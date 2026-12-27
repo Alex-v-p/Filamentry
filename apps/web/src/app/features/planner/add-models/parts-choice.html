@@ -44,19 +44,42 @@
         <fieldset class="col g12">
           <legend class="b mb-2">Parts to print</legend>
 
+          @if (asksEachPart()) {
+            <p class="s m">Choose for each part whether this project prints it.</p>
+          }
+
           @for (part of parts(); track part.id) {
-            <app-checkbox-field
-              [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
-              [hint]="printedLine(part) ?? (part.kind === 'optional' ? 'Optional' : '')"
-              [checked]="included().includes(part.id)"
-              (checkedChange)="tick(part.id, $event)"
-            />
+            @if (asksEachPart()) {
+              <app-segmented-field
+                [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
+                [choices]="pickChoices"
+                [value]="picks()[part.id] ?? null"
+                (valueChange)="pick(part.id, $event)"
+              />
+            } @else {
+              <app-checkbox-field
+                [label]="(part.name ?? 'Unnamed part') + ', ' + part.quantity + ' per set'"
+                [hint]="printedLine(part) ?? (part.kind === 'optional' ? 'Optional' : '')"
+                [checked]="included().includes(part.id)"
+                (checkedChange)="tick(part.id, $event)"
+              />
+            }
+          }
+
+          @for (part of partsWithoutFile(); track part.id) {
+            <p class="s m">
+              {{ part.name ?? 'Unnamed part' }}: no file yet, so it can’t be printed.
+            </p>
           }
         </fieldset>
       }
 
       @if (problem(); as said) {
         <app-note kind="bad" [heading]="said.heading" [body]="said.body" role="alert" />
+      }
+
+      @if (tried() && openPart()) {
+        <app-error-text>Choose for every part.</app-error-text>
       }
 
       @if (tried() && noPart()) {

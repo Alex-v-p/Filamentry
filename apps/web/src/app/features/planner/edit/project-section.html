@@ -41,7 +41,7 @@
     <app-segmented-field
       label="If that can’t be met"
       [choices]="lateChoices"
-      [value]="project().when_late ?? 'plan_anyway'"
+      [value]="whenLateShown()"
       (valueChange)="setWhenLate($event)"
     />
   }
