@@ -22,6 +22,7 @@ from filamentry.planner import draft, plan_store
 from filamentry.planner.accepting import holding, rules
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import ChangedInput, NewPlan, PlanRefusal, PlanRun
+from filamentry.planner.plan_models import DraftChangeRow
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationLine, ReservationNote
@@ -99,6 +100,7 @@ def apply(
     lines = holding.lines_to_reserve(session, plan.runs)
     _refuse_old_figures(plan.runs, held, lines)
 
+    from_the_draft = _from_the_draft(session, plan)
     draft_before = draft.store_in_projects(session, plan.draft) if plan.draft else {}
     rules_before = rules.save(session, actor, plan)
     note = move_reservations(
@@ -113,6 +115,7 @@ def apply(
 
     before = {
         "draft": draft_before,
+        "from_the_draft": from_the_draft,
         "rules": rules_before,
         "held": holding.as_stored(line for of_run in held.values() for line in of_run),
         "stock_after": holding.stored_revisions(session),
@@ -120,6 +123,17 @@ def apply(
     }
 
     return Applied(note, before, rules.changed_switches(rules_before))
+
+
+def _from_the_draft(session: Session, plan: NewPlan) -> dict[str, Any]:
+    """The choices of this plan that stand in the draft now, so that Undo can put them back there.
+
+    The others never were in it: the pins that the plan took over from the plan before it, and a
+    change that was only previewed.
+    """
+    rows = session.scalars(select(DraftChangeRow).where(DraftChangeRow.field.in_(plan.draft)))
+
+    return {row.field: row.value for row in rows if row.value == plan.draft[row.field]}
 
 
 def move_reservations(

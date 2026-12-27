@@ -197,8 +197,15 @@ class Desk:
     def run(self, number: str) -> UUID:
         return self.scene.runs[number]
 
-    def propose(self, plan: NewPlan | None = None, **values: Any) -> UUID:
-        """Stores a proposal that was calculated from how everything is now."""
+    def propose(
+        self,
+        plan: NewPlan | None = None,
+        *,
+        taken_over: Mapping[str, Any] | None = None,
+        **values: Any,
+    ) -> UUID:
+        """Stores a proposal that was calculated from how everything is now. ``taken_over``: the
+        pins of the accepted plan, which stand in no draft."""
         plan = replace(plan or self.plan, **values)
         self.session.flush()
         plan_store.lock_planner(self.session)
@@ -210,7 +217,7 @@ class Desk:
                 plan,
                 basis=basis.basis_now(self.session),
                 draft_version=draft_version(self.session),
-                draft=draft_fields(self.session),
+                draft={**(taken_over or {}), **draft_fields(self.session)},
             ),
             self.scene.printer.clock_at or plan.runs[0].starts_at,  # type: ignore[arg-type]
         )

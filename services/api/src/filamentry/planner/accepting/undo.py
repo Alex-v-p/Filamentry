@@ -180,7 +180,7 @@ def _take_back(
     note = _move(session, actor, plan, lines, holding.read_revisions(kept["stock_after"]))
 
     if plan.draft:
-        draft.put_back(session, kept["draft"], plan.draft)
+        draft.put_back(session, kept["draft"], kept["from_the_draft"])
 
     rules.put_back(session, actor, plan, kept["rules"])
     plan_rows.close(session, plan.plan_id, PlanState.UNDONE, utc_now())

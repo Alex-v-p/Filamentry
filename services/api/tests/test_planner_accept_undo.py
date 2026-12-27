@@ -9,10 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from filamentry.activity import undo_requests
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
-from filamentry.planner import plan_store, preferences, removing
+from filamentry.core.undo import UndoRegistry
+from filamentry.planner import draft, plan_store, plan_undoing, preferences, removing
 from filamentry.planner.accepting import finishing
 from filamentry.planner.accepting.undo import (
     is_about_a_plan,
@@ -20,7 +22,14 @@ from filamentry.planner.accepting.undo import (
     undo_accepting,
 )
 from filamentry.planner.models import ProjectRow, RunRow
-from filamentry.planner.plan_contracts import AcceptedPlan, NightSwitches, PlanState, StoredPlan
+from filamentry.planner.plan_contracts import (
+    AcceptedPlan,
+    DraftKind,
+    NightSwitches,
+    PlanState,
+    StoredPlan,
+)
+from filamentry.planner.schemas_draft import PinChange, field_of
 from filamentry.printer.contracts import OwnerResult
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
@@ -75,13 +84,13 @@ def plan_in(desk: Desk, plan_id: UUID) -> StoredPlan:
 def test_c33_undo_opens_the_proposal_again_with_the_draft(desk: Desk) -> None:
     """D9, criterion 48: it frees the 1,209 g."""
     desk.leave_out("06")
-    draft = draft_fields(desk.session)
+    choices = draft_fields(desk.session)
     first = desk.accept(desk.propose(desk.without("06")))
     assert draft_fields(desk.session) == {}
     undo(desk, first)
 
     assert desk.reserved() == NOTHING
-    assert draft_fields(desk.session) == draft
+    assert draft_fields(desk.session) == choices
     assert plan_store.accepted_plan(desk.session) is None
     assert plan_in(desk, first.plan_id).state is PlanState.UNDONE
 
@@ -109,6 +118,41 @@ def test_undo_brings_back_the_plan_before_with_its_reservations_and_rules(desk: 
     settings = preferences.get_preferences(desk.session)
     assert (settings.prints_may_run_overnight, settings.avoid_night_ends) == (True, False)
     assert plan_entries(desk.session)[0].summary.startswith("Undid the plan for NAS enclosure")
+
+
+def test_undo_leaves_the_pins_of_the_plan_before_out_of_the_draft(desk: Desk) -> None:
+    """The second plan took the pin over. It is no change of the owner since the first one."""
+    pin = PinChange(kind=DraftKind.PIN, run_id=desk.run("06"), place=3)
+    draft.change_draft(desk.session, [pin])
+    first = desk.accept()
+    pins = plan_in(desk, first.plan_id).draft
+    assert list(pins) == [field_of(pin)]
+
+    desk.leave_out("01")
+    choices = draft_fields(desk.session)
+    second = desk.accept(desk.propose(desk.without("01"), taken_over=pins))
+    undo(desk, second)
+
+    assert draft_fields(desk.session) == choices
+    assert plan_in(desk, first.plan_id).draft == pins
+
+
+def test_the_history_undoes_a_plan_and_puts_it_back(desk: Desk) -> None:
+    accepted = desk.accept()
+    assert accepted.event_id is not None
+    registry = UndoRegistry()
+    plan_undoing.register(registry)
+
+    preview = undo_requests.preview_undo(desk.session, registry, accepted.event_id)
+    assert preview.facts["detail"] == "Reserved 1,209 g to 0 g."
+    assert desk.reserved() == DESIGN
+
+    undone = undo_requests.undo_entry(desk.session, registry, OWNER, accepted.event_id)
+    assert desk.reserved() == NOTHING
+
+    assert undone.event_id is not None
+    undo_requests.undo_entry(desk.session, registry, OWNER, undone.event_id)
+    assert desk.reserved() == DESIGN
 
 
 def test_undo_puts_grams_back_on_a_spool_that_was_in_use_all_along(desk: Desk) -> None:

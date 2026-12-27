@@ -1,10 +1,12 @@
 """Earlier versions, and proposing one again."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -14,10 +16,13 @@ from filamentry.planner import removing, versions
 from filamentry.planner.accepting.undo import undo_accepting
 from filamentry.planner.calculating import requests
 from filamentry.planner.explain import plan_views
+from filamentry.planner.models import ProjectPlateRow
 from filamentry.planner.plan_contracts import (
     CalculationKind,
     CalculationState,
     CauseCode,
+    LeftOut,
+    LeftOutBy,
     SeenNote,
     StoredPlan,
 )
@@ -100,9 +105,8 @@ def test_a_version_is_compared_with_the_one_before_it(desk: Desk) -> None:
     assert newest.before.reserved_g == 1209
 
 
-def test_proposing_again_takes_only_the_choices_that_differ(
-    desk: Desk, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def asked(monkeypatch: pytest.MonkeyPatch) -> list[CalculationRequest]:
     asked: list[CalculationRequest] = []
 
     def start(session: Session, request: CalculationRequest) -> CalculationView:
@@ -124,6 +128,13 @@ def test_proposing_again_takes_only_the_choices_that_differ(
         )
 
     monkeypatch.setattr(requests, "start_calculation", start)
+
+    return asked
+
+
+def test_proposing_again_takes_only_the_choices_that_differ(
+    desk: Desk, asked: list[CalculationRequest]
+) -> None:
     first = desk.accept()
     desk.accept(desk.propose(desk.without("06")))
     desk.scene.set_clock("2026-01-15 23:00")
@@ -139,6 +150,62 @@ def test_proposing_again_takes_only_the_choices_that_differ(
     assert (request.cause, request.proposal_id) == (CauseCode.EARLIER_VERSION, first.plan_id)
     [choice] = draft_fields(desk.session).values()
     assert (choice["kind"], UUID(choice["run_id"])) == ("spool", desk.run("06"))
+
+
+def test_proposing_again_brings_back_a_plate_that_was_left_out_since(
+    desk: Desk, asked: list[CalculationRequest]
+) -> None:
+    first = desk.accept()
+    desk.leave_out("06")
+    desk.accept(desk.propose(desk.without("06")))
+
+    versions.propose_again(desk.session, OWNER, first.plan_id)
+
+    assert len(asked) == 1
+    choices = {one["kind"]: one for one in draft_fields(desk.session).values()}
+    assert choices.keys() == {"spool", "left_out"}
+    assert choices["left_out"]["run_id"] == str(desk.run("06"))
+    assert choices["left_out"]["is_left_out"] is False
+
+
+def test_proposing_again_leaves_out_what_the_owner_left_out_then(
+    desk: Desk, asked: list[CalculationRequest]
+) -> None:
+    left_out = LeftOut(by=LeftOutBy.OWNER)
+    first = desk.accept(
+        desk.propose(
+            desk.changed(
+                lambda run: (
+                    replace(run, place=None, lines=(), left_out=left_out)
+                    if run.run_id == desk.run("06")
+                    else run
+                )
+            )
+        )
+    )
+    desk.accept(desk.propose())
+
+    versions.propose_again(desk.session, OWNER, first.plan_id)
+
+    [choice] = draft_fields(desk.session).values()
+    assert (choice["kind"], choice["is_left_out"]) == ("left_out", True)
+
+
+def test_a_plate_that_left_its_project_isnt_proposed_again(
+    desk: Desk, asked: list[CalculationRequest]
+) -> None:
+    first = desk.accept()
+    desk.accept(desk.propose(desk.without("06")))
+    desk.session.execute(
+        update(ProjectPlateRow)
+        .where(ProjectPlateRow.plate_id == desk.scene.plates["06"])
+        .values(is_removed=True)
+    )
+
+    versions.propose_again(desk.session, OWNER, first.plan_id)
+
+    assert len(asked) == 1
+    assert draft_fields(desk.session) == {}
 
 
 def test_the_accepted_plan_isnt_proposed_again(desk: Desk) -> None:

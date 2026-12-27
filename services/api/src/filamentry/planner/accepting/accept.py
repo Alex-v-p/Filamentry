@@ -78,9 +78,10 @@ def accept_change(
 ) -> AcceptedPlan:
     """The plan that a preview showed, made and accepted in one step. ``plan_changed`` when
     anything differs from what the preview was made from."""
+    # Before the lock, because it calculates the plan again, which can take 10 s.
+    plan = plan_of_offer(session, offer)
     plan_store.lock_planner(session)
     previous = plan_store.accepted_plan(session)
-    plan = plan_of_offer(session, offer)
     _refuse_without_plates(plan)
     revisions = hold_all(session, plan)
 

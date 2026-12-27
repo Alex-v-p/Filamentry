@@ -1,9 +1,11 @@
 """Earlier versions: accepted plans, and those that were turned down."""
 
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -13,20 +15,27 @@ from filamentry.planner.accepting.finishing import finished_runs
 from filamentry.planner.accepting.holding import started_runs
 from filamentry.planner.calculating import requests
 from filamentry.planner.explain import plan_views
-from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     CauseCode,
     DraftKind,
+    LeftOutBy,
     PlanRefusal,
     PlanRun,
     PlanState,
     SeenNote,
     StoredPlan,
+    draft_field,
 )
-from filamentry.planner.plan_models import PlanRow, SeenNoteRow
+from filamentry.planner.plan_models import DraftChangeRow, PlanRow, SeenNoteRow
 from filamentry.planner.schemas_accept import ProposeAgain, VersionView
 from filamentry.planner.schemas_calculate import CalculationRequest, CalculationView
-from filamentry.planner.schemas_draft import DraftChange, ProjectFirstChange, SpoolChange
+from filamentry.planner.schemas_draft import (
+    DraftChange,
+    LeftOutChange,
+    ProjectFirstChange,
+    SpoolChange,
+)
 from filamentry.planner.schemas_plan import CauseView, PlanSummaryView, TotalsView
 from filamentry.spools import service as spools
 
@@ -149,35 +158,52 @@ def _can_propose(session: Session, plan: StoredPlan) -> ProposeAgain:
 
 def _still_to_print(session: Session, plan: StoredPlan) -> list[PlanRun]:
     """In the order of the version: planned then, no print yet, and still on the planning list."""
-    planned = [run for run in plan.runs if run.place is not None]
-    run_ids = {run.run_id for run in planned}
+    return _without_a_print(session, [run for run in plan.runs if run.place is not None])
+
+
+def _without_a_print(session: Session, runs: list[PlanRun]) -> list[PlanRun]:
+    """Those that can be planned now, also when the owner has left them out since."""
     listed = set(
         session.scalars(
             select(RunRow.id)
             .outerjoin(ProjectRow, ProjectRow.id == RunRow.project_id)
+            .outerjoin(
+                ProjectPlateRow,
+                and_(
+                    ProjectPlateRow.project_id == RunRow.project_id,
+                    ProjectPlateRow.plate_id == RunRow.plate_id,
+                ),
+            )
             .where(
-                RunRow.id.in_(run_ids),
-                RunRow.is_left_out.is_(False),
+                RunRow.id.in_([run.run_id for run in runs]),
                 or_(RunRow.project_id.is_(None), ProjectRow.state == "open"),
+                ProjectPlateRow.is_removed.is_not(True),
             )
         )
     )
     waiting = listed - started_runs(session, listed)
 
-    return [run for run in planned if run.run_id in waiting]
+    return [run for run in runs if run.run_id in waiting]
 
 
 def _choices_that_differ(
     session: Session, plan: StoredPlan, waiting: list[PlanRun]
 ) -> list[DraftChange]:
-    """The spools of the version where the accepted plan has another one, as far as they can still
-    get something new, and the project that went first."""
+    """The spools of the version where another one is planned or chosen now, as far as they can
+    still get something new, what the owner left out, and the project that went first."""
     accepted = plan_store.accepted_plan(session)
+    drafted = {row.field: row.value for row in session.scalars(select(DraftChangeRow))}
     now = {
         (run.run_id, line.channel): line.spool_id
         for run in (accepted.runs if accepted else ())
         for line in run.lines
     }
+
+    for value in drafted.values():
+        if value["kind"] == DraftKind.SPOOL:
+            chosen_id = value["spool_id"]
+            now[UUID(value["run_id"]), value["channel"]] = chosen_id and UUID(chosen_id)
+
     stock = spools.stock_for_plan(session, planned_runs=[run.run_id for run in waiting])
     changes: list[DraftChange] = [
         SpoolChange(
@@ -190,11 +216,56 @@ def _choices_that_differ(
         and line.spool_id in stock
         and stock[line.spool_id].why_not_new is None
     ]
+    changes += _left_out_differently(session, plan, waiting, drafted)
     first_now = None if accepted is None else accepted.first_project_id
+    first_drafted = drafted.get(draft_field(DraftKind.PROJECT_FIRST))
 
-    if plan.first_project_id != first_now:
+    if first_drafted is not None:
+        first_id = first_drafted["project_id"]
+        first_now = first_id and UUID(first_id)
+
+    if plan.first_project_id != first_now and _can_go_first(session, plan.first_project_id):
         changes.append(
             ProjectFirstChange(kind=DraftKind.PROJECT_FIRST, project_id=plan.first_project_id)
         )
 
     return changes
+
+
+def _can_go_first(session: Session, project_id: UUID | None) -> bool:
+    """A project that isn't open any more has nothing to plan. None: the planner mixes them."""
+    if project_id is None:
+        return True
+
+    project = session.get(ProjectRow, project_id, populate_existing=True)
+
+    return project is not None and project.state == "open"
+
+
+def _left_out_differently(
+    session: Session,
+    plan: StoredPlan,
+    waiting: list[PlanRun],
+    drafted: Mapping[str, Any],
+) -> list[DraftChange]:
+    """What the owner had left out then goes out again, and what was planned then comes back."""
+    owner_left_out = [
+        run for run in plan.runs if run.left_out is not None and run.left_out.by is LeftOutBy.OWNER
+    ]
+    then = dict.fromkeys((run.run_id for run in waiting), False)
+    then |= dict.fromkeys((one.run_id for one in _without_a_print(session, owner_left_out)), True)
+    stored = {
+        run.id: run.is_left_out
+        for run in session.scalars(select(RunRow).where(RunRow.id.in_(then)))
+    }
+
+    def is_out_now(run_id: UUID) -> bool:
+        change = drafted.get(draft_field(DraftKind.LEFT_OUT, run_id))
+
+        return stored[run_id] if change is None else bool(change["is_left_out"])
+
+    return [
+        LeftOutChange(kind=DraftKind.LEFT_OUT, run_id=run_id, is_left_out=was_out)
+        for run_id, was_out in then.items()
+        if is_out_now(run_id) != was_out
+    ]
