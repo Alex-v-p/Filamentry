@@ -8,6 +8,7 @@ import { Button } from '../../../shared/ui/button/button';
 import {
   CurrentRecord,
   EditFormDirective,
+  RecordGone,
   SaveProblem,
   TextField,
   createEditForm,
@@ -57,6 +58,7 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
     Button,
     EditFormDirective,
     FormField,
+    RecordGone,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -69,23 +71,35 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
         <app-text-field label="Tag" hint="Only on this model" [formField]="form.fields.tag" />
 
         <app-save-problem [form]="form" what="The tag" />
+
+        @if (form.gone()) {
+          <app-record-gone
+            title="This model was deleted on another device"
+            [typedText]="form.typedText()"
+            (closed)="surface.close()"
+          />
+        }
       </form>
 
-      <button surfaceOther appButton (click)="surface.requestClose()">
-        {{ form.noAnswer() ? 'Close' : 'Cancel' }}
-      </button>
+      @if (!form.gone()) {
+        <button surfaceOther appButton (click)="surface.requestClose()">
+          {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+        </button>
+      }
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Saving"
-        [saving]="form.saving()"
-        [unavailable]="!form.changed()"
-        (click)="editor.save()"
-      >
-        Save
-      </button>
+      @if (!form.gone()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          busyText="Saving"
+          [saving]="form.saving()"
+          [unavailable]="!form.changed()"
+          (click)="editor.save()"
+        >
+          Save
+        </button>
+      }
     </app-surface-frame>
   `,
 })

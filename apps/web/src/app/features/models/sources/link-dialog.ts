@@ -4,6 +4,7 @@ import { FormField } from '@angular/forms/signals';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
@@ -23,6 +24,8 @@ import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
 import type { SourceView } from '../data/model-types';
 import { webAddressRule } from './link-rules';
+
+type SourceSaved = components['schemas']['SourceSaved'];
 
 interface Data {
   store: ModelStore;
@@ -148,7 +151,11 @@ class LinkDialog {
   );
 
   private finish(done: Done): void {
-    this.saves.saved(done, 'Link saved', () => this.store.reload());
+    const isThere = (done as Partial<SourceSaved>).already_saved === true;
+
+    this.saves.saved(done, isThere ? 'This link was already there' : 'Link saved', () =>
+      this.store.reload(),
+    );
   }
 }
 

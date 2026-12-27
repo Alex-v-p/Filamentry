@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import {
   PAGE_URL,
+  button,
   field,
   loseAnswer,
   openStore,
@@ -143,5 +144,61 @@ describe('Edit', () => {
     const { element } = await openEdit(pageOf({ licence: 'Free at home' }));
 
     expect(field(element(), 'Licence text').value).toBe('Free at home');
+  });
+
+  it('keeps the typed text to copy when the model was deleted elsewhere', async () => {
+    const { element, findDeleted } = await openEdit();
+
+    await type(element(), 'Notes', 'Push the collar in');
+    await findDeleted();
+
+    expect(field(element(), 'Notes').value).toBe('Push the collar in');
+    expect(button(element(), 'Copy my text')).toBeDefined();
+    expect(button(element(), 'Save changes')).toBeUndefined();
+  });
+
+  it('closes without typed text when the model was deleted elsewhere', async () => {
+    const { findDeleted, isOpen } = await openEdit();
+
+    await findDeleted();
+
+    expect(isOpen()).toBe(false);
+  });
+
+  it('keeps a typed link when another device added links meanwhile', async () => {
+    const { element, answer, request, save } = await openEdit();
+    const typed = 'https://example.com/mine';
+    const links = ['one', 'two'].map((id) => ({
+      id,
+      url: `https://example.com/${id}`,
+      label: null,
+      version_text: null,
+      not_working_since: null,
+      created_at: '2026-01-12T12:00:00Z',
+    }));
+
+    await type(element(), 'Source link', typed);
+    await save();
+    refuse(request(SAVE_URL, 'PUT'), 'changed_elsewhere');
+    await settle();
+    await answer(PAGE_URL, pageOf({ version: 2, basis: 'basis-2', links }));
+
+    const sent = request(SAVE_URL, 'PUT');
+
+    expect(sent.request.body.link).toBe(typed);
+    refuse(sent, 'several_links');
+    await settle();
+    expect(field(element(), 'Source link').value).toBe(typed);
+    expect(element().textContent).toContain('Why: several_links.');
+  });
+
+  it('saves another field when a stored text is longer than the form allows', async () => {
+    const description = 'a'.repeat(600);
+    const { element, request, save } = await openEdit(pageOf({ description }));
+
+    await type(element(), 'Notes', 'Mine');
+    await save();
+
+    expect(request(SAVE_URL, 'PUT').request.body).toMatchObject({ description, notes: 'Mine' });
   });
 });

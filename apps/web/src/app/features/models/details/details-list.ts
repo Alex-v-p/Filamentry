@@ -32,6 +32,13 @@ export class DetailsList {
     return data ? sizeWords(data.size, sizeSetOn(data, Date.now())) : null;
   });
 
+  /** With several parts the page has no revision of its own: each part has its own size. */
+  protected readonly canChangeSize = computed(() => {
+    const data = this.store.data();
+
+    return !!data && (data.shown !== null || data.revisions.length === 0);
+  });
+
   protected readonly inFile = computed(() => {
     const inFile = this.store.data()?.size?.in_file;
 

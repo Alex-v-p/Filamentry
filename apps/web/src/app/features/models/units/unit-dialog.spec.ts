@@ -109,4 +109,18 @@ describe('the unit of a file', () => {
       measured_mm: { x: null, y: null, z: null },
     });
   });
+
+  it('saves a unit after a wrong size was typed', async () => {
+    const { element, request } = await openUnit(sizeOf());
+
+    await choose(element(), 'I measured it myself');
+    await type(element(), 'Width', '25 cm');
+    await choose(element(), 'Centimetres');
+    await press(element(), 'Save unit');
+
+    expect(request(SAVE_URL, 'PUT').request.body).toMatchObject({
+      choice: 'cm',
+      measured_mm: null,
+    });
+  });
 });

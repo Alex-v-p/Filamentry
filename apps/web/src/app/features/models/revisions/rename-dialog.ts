@@ -10,6 +10,7 @@ import {
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
+  RecordGone,
   SaveProblem,
   TextAreaField,
   TextField,
@@ -26,6 +27,7 @@ import {
 } from '../../../shared/ui/surface';
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
+import { revisionIn } from '../data/revision-in';
 
 interface Data {
   store: ModelStore;
@@ -50,6 +52,7 @@ const MOST_NOTE_CHARACTERS = 500;
     ConflictValues,
     EditFormDirective,
     FormField,
+    RecordGone,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -70,19 +73,27 @@ const MOST_NOTE_CHARACTERS = 500;
           <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
           <app-save-problem [form]="form" [what]="what" />
         }
+
+        @if (form.gone()) {
+          <app-record-gone
+            title="This revision was deleted on another device"
+            [typedText]="form.typedText()"
+            (closed)="surface.close()"
+          />
+        }
       </form>
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" [what]="what" />
       }
 
-      @if (!form.question()) {
+      @if (!form.question() && !form.gone()) {
         <button surfaceOther appButton (click)="surface.requestClose()">
           {{ form.noAnswer() ? 'Close' : 'Cancel' }}
         </button>
       }
 
-      @if (!form.question()) {
+      @if (!form.question() && !form.gone()) {
         <button
           surfaceMain
           appButton
@@ -147,7 +158,7 @@ class RenameRevision {
         })
         .pipe(
           map((page) => {
-            const revision = page.revisions.find((one) => one.id === this.revisionId)!;
+            const revision = revisionIn(page, this.revisionId);
 
             return {
               values: { label: revision.label, note: revision.note ?? '' },

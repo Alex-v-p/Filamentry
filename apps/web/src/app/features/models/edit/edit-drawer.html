@@ -1,5 +1,5 @@
 <app-surface-frame [unsaved]="unsaved()">
-  @if (data()) {
+  @if (isShown()) {
     <form class="col g16" #editor="appEditForm" [appEditForm]="form">
       <app-mistake-summary />
 
@@ -15,7 +15,7 @@
 
       <app-text-field label="Made by" optional [formField]="form.fields.creator" />
 
-      @if (form.values().severalLinks) {
+      @if (leavesLinksAlone(form.values())) {
         <p class="s m">Change links on the page.</p>
       } @else {
         <app-text-field label="Source link" type="url" optional [formField]="form.fields.link" />
@@ -31,22 +31,30 @@
         <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
         <app-save-problem [form]="form" what="Your changes" />
       }
+
+      @if (isGone()) {
+        <app-record-gone
+          title="This model was deleted on another device"
+          [typedText]="form.typedText()"
+          (closed)="closeWithoutSaving()"
+        />
+      }
     </form>
   } @else {
     <p class="s m" role="status">Loading</p>
   }
 
-  @if (data() && form.question()) {
+  @if (isShown() && !isGone() && form.question()) {
     <app-conflict-choice surfaceMain [form]="form" what="Your changes" />
   }
 
-  @if (data() && !form.question()) {
+  @if (isShown() && !isGone() && !form.question()) {
     <button surfaceOther appButton (click)="surface.requestClose()">
       {{ form.noAnswer() ? 'Close' : 'Cancel' }}
     </button>
   }
 
-  @if (data() && !form.question()) {
+  @if (isShown() && !isGone() && !form.question()) {
     <button
       surfaceMain
       appButton

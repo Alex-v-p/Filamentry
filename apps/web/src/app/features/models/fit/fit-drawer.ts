@@ -1,6 +1,14 @@
 /** "Did it fit?" (M16, M18). The fields depend on the answer; changing it never clears one. */
-import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
-import { FormField, validate } from '@angular/forms/signals';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { FormField, applyWhen, validate } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -16,6 +24,7 @@ import {
   EditFormDirective,
   MistakeSummary,
   RadioField,
+  RecordGone,
   SaveProblem,
   SegmentedField,
   TextAreaField,
@@ -37,7 +46,8 @@ import {
 import { Toasts } from '../../../shared/ui/toast';
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
-import type { Revision } from '../data/model-types';
+import type { ModelDetail, Revision } from '../data/model-types';
+import { revisionIn } from '../data/revision-in';
 import { historyRows, resultWords } from '../history/history-values';
 import { SIDES, SIDE_NAMES, Side, sideRule } from '../units/measured';
 import {
@@ -93,6 +103,7 @@ const VERDICTS: readonly Choice<Verdict>[] = [
     FormField,
     MistakeSummary,
     RadioField,
+    RecordGone,
     SaveProblem,
     SegmentedField,
     SurfaceFrame,
@@ -130,16 +141,25 @@ class FitDrawer {
     this.store.data()?.revisions.find((one) => one.id === this.revisionId),
   );
 
-  /** The first values need the prints as well, so nothing can be typed before they are there. */
-  protected readonly shownRevision = computed(() =>
-    this.store.detail.data() ? this.revision() : undefined,
-  );
+  /**
+   * The first values need the prints as well, so nothing can be typed before they are there. Once
+   * shown it stays, also when it was deleted elsewhere.
+   */
+  protected readonly shownRevision = linkedSignal<Revision | undefined, Revision | undefined>({
+    source: () => (this.store.detail.data() ? this.revision() : undefined),
+    computation: (revision, previous) => revision ?? previous?.value,
+  });
+
+  private readonly shownDetail = linkedSignal<ModelDetail | undefined, ModelDetail | undefined>({
+    source: () => this.store.detail.data(),
+    computation: (detail, previous) => detail ?? previous?.value,
+  });
 
   protected readonly printsProblem = this.store.detail.problem;
 
   /** Confirmed prints of this revision, newest first. */
   private readonly prints = computed(() => {
-    const detail = this.store.detail.data();
+    const detail = this.shownDetail();
 
     return detail
       ? historyRows(detail).filter(
@@ -196,22 +216,32 @@ class FitDrawer {
       x: { label: 'Width', noun: 'the width' },
       y: { label: 'Depth', noun: 'the depth' },
       z: { label: 'Height', noun: 'the height' },
-      useNow: { label: 'Use from now on', noun: 'the choice' },
+      useNow: {
+        label: 'Use from now on',
+        noun: 'the choice',
+        show: (isTicked) => (isTicked ? 'Yes' : 'No'),
+      },
     },
     groups: FIT_GROUPS,
-    rules: (path) => {
-      lengthRule(path.note, MOST_NOTE_CHARACTERS);
-      sideRule(path.x, 'x');
-      sideRule(path.y, 'y');
-      sideRule(path.z, 'z');
-      validate(path.date, ({ value }) => {
-        const day = value();
+    // "Not checked" shows and sends none of these fields, so a mistake in them can't stop it.
+    rules: (all) =>
+      applyWhen(
+        all,
+        ({ value }) => value().verdict !== 'untested',
+        (path) => {
+          lengthRule(path.note, MOST_NOTE_CHARACTERS);
+          sideRule(path.x, 'x');
+          sideRule(path.y, 'y');
+          sideRule(path.z, 'z');
+          validate(path.date, ({ value }) => {
+            const day = value();
 
-        return day && day > this.today().day
-          ? { kind: 'future', message: 'That’s after today. Choose today or earlier.' }
-          : null;
-      });
-    },
+            return day && day > this.today().day
+              ? { kind: 'future', message: 'That’s after today. Choose today or earlier.' }
+              : null;
+          });
+        },
+      ),
     send: (request) =>
       this.api.put('/api/v1/library/revisions/{revision_id}/fit', {
         path: { revision_id: this.revisionId },
@@ -226,7 +256,7 @@ class FitDrawer {
         })
         .pipe(
           map((page) => {
-            const revision = page.revisions.find((one) => one.id === this.revisionId)!;
+            const revision = revisionIn(page, this.revisionId);
 
             return this.withOwnUseNow(this.recordOf(revision, page.revisions));
           }),
@@ -253,9 +283,25 @@ class FitDrawer {
     this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved this result.' : null,
   );
 
+  /** What is typed stays to copy; a save under way is waited for. */
+  protected readonly isGone = computed(
+    () =>
+      this.form.gone() ||
+      (this.isDeleted() && this.form.changed() && !this.form.saving() && !this.form.noAnswer()),
+  );
+
+  private readonly isDeleted = computed(
+    () => this.store.isGone() || (!!this.store.data() && !this.revision()),
+  );
+
   constructor() {
     this.fill();
     this.keepReasonsApart();
+  }
+
+  protected closeWithoutSaving(): void {
+    this.form.discard();
+    this.surface.close();
   }
 
   protected loadPrints(): void {
@@ -311,11 +357,11 @@ class FitDrawer {
       const revision = this.revision();
       const data = this.store.data();
       const detail = this.store.detail.data();
+      const isDeleted = this.isDeleted();
 
       untracked(() => {
-        if (data && !revision) {
-          this.toasts.success('That revision isn’t there any more');
-          this.surface.close();
+        if (isDeleted) {
+          this.closeUnlessTyped();
         } else if (revision && detail) {
           const record = this.recordOf(revision, data!.revisions);
 
@@ -323,6 +369,13 @@ class FitDrawer {
         }
       });
     });
+  }
+
+  private closeUnlessTyped(): void {
+    if (!this.form.changed()) {
+      this.toasts.success('That revision isn’t there any more');
+      this.surface.close();
+    }
   }
 
   /** "Too tight" and "Too loose" exclude each other: the one ticked last stays. */

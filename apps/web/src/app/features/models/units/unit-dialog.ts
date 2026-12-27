@@ -3,7 +3,7 @@
  * The unit changes what is shown and searched; it never changes a file or an estimate.
  */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
-import { FormField, required } from '@angular/forms/signals';
+import { FormField, applyWhen, required } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -17,6 +17,7 @@ import {
   CurrentRecord,
   EditFormDirective,
   RadioField,
+  RecordGone,
   SaveProblem,
   TextField,
   createEditForm,
@@ -32,6 +33,7 @@ import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
 import type { ModelPageView } from '../data/model-types';
 import { sidesOf } from '../data/model-words';
+import { revisionIn } from '../data/revision-in';
 import { SIDES, SIDE_NAMES, measuredBody, sideRule } from './measured';
 import {
   NO_UNIT_VALUES,
@@ -68,6 +70,7 @@ interface Data {
     EditFormDirective,
     FormField,
     RadioField,
+    RecordGone,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -101,19 +104,27 @@ interface Data {
           <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
           <app-save-problem [form]="form" [what]="what()" />
         }
+
+        @if (form.gone()) {
+          <app-record-gone
+            title="This was deleted on another device"
+            [typedText]="form.typedText()"
+            (closed)="surface.close()"
+          />
+        }
       </form>
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" [what]="what()" />
       }
 
-      @if (!form.question()) {
+      @if (!form.question() && !form.gone()) {
         <button surfaceOther appButton (click)="surface.requestClose()">
           {{ form.noAnswer() ? 'Close' : 'Cancel' }}
         </button>
       }
 
-      @if (!form.question()) {
+      @if (!form.question() && !form.gone()) {
         <button
           surfaceMain
           appButton
@@ -201,9 +212,17 @@ class UnitDialog {
     groups: UNIT_GROUPS,
     rules: (path) => {
       required(path.choice, { message: 'Choose a unit, or enter what you measured.' });
-      sideRule(path.x, 'x');
-      sideRule(path.y, 'y');
-      sideRule(path.z, 'z');
+
+      // The sides are only on screen, and only sent, with that answer.
+      applyWhen(
+        path,
+        ({ value }) => value().choice === 'measured',
+        (measured) => {
+          sideRule(measured.x, 'x');
+          sideRule(measured.y, 'y');
+          sideRule(measured.z, 'z');
+        },
+      );
     },
     send: (request) => this.send(request.values, request.version!, request.idempotencyKey),
     readStored: (result) => of(result as unknown as Done),
@@ -253,7 +272,10 @@ class UnitDialog {
     effect(() => {
       const page = this.store.data();
 
-      if (page) {
+      const isThere =
+        this.revisionId === null || page?.revisions.some((one) => one.id === this.revisionId);
+
+      if (page && isThere) {
         // Changed fields stay as they are.
         untracked(() => this.form.refresh(this.recordOf(page)));
       }
@@ -261,7 +283,7 @@ class UnitDialog {
   }
 
   private recordOf(page: ModelPageView): CurrentRecord<UnitValues> {
-    const revision = page.revisions.find((one) => one.id === this.revisionId);
+    const revision = this.revisionId === null ? null : revisionIn(page, this.revisionId);
 
     return {
       values: storedUnit(page, this.revisionId),

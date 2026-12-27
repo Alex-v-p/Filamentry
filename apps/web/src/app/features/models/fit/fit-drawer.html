@@ -1,9 +1,9 @@
 <app-surface-frame [unsaved]="unsaved()">
-  @if (shownRevision(); as revision) {
+  @if (shownRevision() || isGone()) {
     <form class="col g16" #editor="appEditForm" [appEditForm]="form">
       <app-mistake-summary />
 
-      <p class="m">Revision {{ revision.label }}</p>
+      <p class="m">Revision {{ shownRevision()?.label }}</p>
 
       <app-segmented-field label="Result" [choices]="verdicts" [formField]="form.fields.verdict" />
 
@@ -57,7 +57,7 @@
 
       @if (form.values().verdict === 'fit_confirmed') {
         <app-checkbox-field
-          [label]="'Use revision ' + revision.label + ' from now on'"
+          [label]="'Use revision ' + shownRevision()?.label + ' from now on'"
           [formField]="form.fields.useNow"
         />
       }
@@ -68,6 +68,14 @@
         <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
         <app-save-problem [form]="form" what="The result" />
       }
+
+      @if (isGone()) {
+        <app-record-gone
+          title="This revision was deleted on another device"
+          [typedText]="form.typedText()"
+          (closed)="closeWithoutSaving()"
+        />
+      }
     </form>
   } @else if (printsProblem()) {
     <p class="m" role="alert">The prints of this model didn’t load.</p>
@@ -77,17 +85,17 @@
     <p class="s m" role="status">Loading</p>
   }
 
-  @if (shownRevision() && form.question()) {
+  @if (shownRevision() && !isGone() && form.question()) {
     <app-conflict-choice surfaceMain [form]="form" what="The result" />
   }
 
-  @if (shownRevision() && !form.question()) {
+  @if (shownRevision() && !isGone() && !form.question()) {
     <button surfaceOther appButton (click)="surface.requestClose()">
       {{ form.noAnswer() ? 'Close' : 'Cancel' }}
     </button>
   }
 
-  @if (shownRevision() && !form.question()) {
+  @if (shownRevision() && !isGone() && !form.question()) {
     <button
       surfaceMain
       appButton
@@ -102,7 +110,7 @@
     </button>
   }
 
-  @if (shownRevision() && form.values().verdict === null) {
+  @if (shownRevision() && !isGone() && form.values().verdict === null) {
     <p id="fit-reason" class="s m">Choose a result.</p>
   }
 </app-surface-frame>

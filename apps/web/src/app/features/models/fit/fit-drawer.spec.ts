@@ -4,6 +4,7 @@ import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import type { FitAnswer } from '../data/model-types';
 import {
   PAGE_URL,
+  button,
   choose,
   field,
   openStore,
@@ -115,5 +116,27 @@ describe('"Did it fit?"', () => {
     await press(element(), 'Save result');
 
     expect(request(SAVE_URL, 'PUT').request.body.other_reason).toBe('Warped at the rim');
+  });
+
+  it.each(['the revision', 'the model'])('keeps the typed text when %s is gone', async (what) => {
+    const { element, findDeleted, readAgain } = await openFitOfA();
+
+    await press(element(), 'Fits');
+    await type(element(), 'Note', 'Snug');
+    await (what === 'the model' ? findDeleted() : readAgain(pageOf({}, [revisionOf('b')])));
+
+    expect(field(element(), 'Note').value).toBe('Snug');
+    expect(button(element(), 'Copy my text')).toBeDefined();
+  });
+
+  it('saves "Not checked" with a size left behind that is wrong', async () => {
+    const { element, request } = await openFitOfA();
+
+    await press(element(), 'Fits');
+    await type(element(), 'Width', '0');
+    await press(element(), 'Not checked');
+    await press(element(), 'Save result');
+
+    expect(request(SAVE_URL, 'PUT').request.body.verdict).toBe('untested');
   });
 });

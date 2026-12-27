@@ -65,7 +65,7 @@ export class NameList extends FieldBase implements FormValueControl<readonly str
   }
 
   protected add(event?: Event): void {
-    if (this.typed().trim() === '') {
+    if (this.isLocked() || this.typed().trim() === '') {
       return;
     }
 
@@ -76,6 +76,8 @@ export class NameList extends FieldBase implements FormValueControl<readonly str
   }
 
   protected remove(name: string): void {
-    this.value.set(this.value().filter((one) => one !== name));
+    if (!this.isLocked()) {
+      this.value.set(this.value().filter((one) => one !== name));
+    }
   }
 }

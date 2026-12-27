@@ -181,6 +181,15 @@ export async function openStore(
     await answer(DETAIL_URL, detail);
   };
 
+  /** The page is read again, and the model was deleted on another device. */
+  const findDeleted = async (): Promise<void> => {
+    store.reload();
+    TestBed.tick();
+    refuse(request(PAGE_URL), 'not_found', 404);
+    refuse(request(DETAIL_URL), 'not_found', 404);
+    await settle();
+  };
+
   /** The look-up of a save without an answer gets this result. */
   const lookUp = async (outcome: SaveOutcome): Promise<void> => {
     lookUps.answer = outcome;
@@ -203,6 +212,7 @@ export async function openStore(
     request,
     answer,
     readAgain,
+    findDeleted,
     lookUp,
   };
 }

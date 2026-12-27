@@ -98,8 +98,10 @@ export class ModelActions {
   }
 
   async copyLink(model: ModelHead): Promise<void> {
-    const address = new URL(modelLinks.model(model.id), this.document.baseURI).href;
+    await this.copyAddress(new URL(modelLinks.model(model.id), this.document.baseURI).href);
+  }
 
+  async copyAddress(address: string): Promise<void> {
     if (await this.clipboard.write(address)) {
       this.toasts.success('Link copied');
     } else {

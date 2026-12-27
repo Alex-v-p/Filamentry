@@ -15,14 +15,16 @@
             }
           </dd>
 
-          <button
-            type="button"
-            class="link flex-none"
-            [disabled]="connection.isOffline()"
-            (click)="changeSize($event.currentTarget)"
-          >
-            {{ words.value === 'Unknown' ? 'Enter it' : 'Change' }}
-          </button>
+          @if (canChangeSize()) {
+            <button
+              type="button"
+              class="link flex-none"
+              [disabled]="connection.isOffline()"
+              (click)="changeSize($event.currentTarget)"
+            >
+              {{ words.value === 'Unknown' ? 'Enter it' : 'Change' }}
+            </button>
+          }
         </div>
       }
 

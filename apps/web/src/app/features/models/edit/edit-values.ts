@@ -27,7 +27,7 @@ export interface EditValues {
    */
   basis: string;
 
-  /** Not on screen: the link field is left out, so that saving changes none of them. */
+  /** Not on screen: links are changed on the page then, not in this form. */
   severalLinks: boolean;
 }
 
@@ -81,6 +81,14 @@ export function editValues(model: ModelHead): EditValues {
   };
 }
 
+/**
+ * A link that was typed before another device added more is still sent. The server then says why it
+ * can't be saved here, instead of the link being dropped without a word.
+ */
+export function leavesLinksAlone(values: EditValues): boolean {
+  return values.severalLinks && values.link.trim() === '';
+}
+
 export function editBody(values: EditValues): components['schemas']['DetailsForm'] {
   const text = (value: string) => value.trim() || null;
 
@@ -94,6 +102,6 @@ export function editBody(values: EditValues): components['schemas']['DetailsForm
     other_names: [...values.otherNames],
     collections: [...values.collections],
     tags: [...values.tags],
-    ...(values.severalLinks ? {} : { link: values.link.trim() || null }),
+    ...(leavesLinksAlone(values) ? {} : { link: values.link.trim() || null }),
   };
 }

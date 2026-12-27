@@ -4,14 +4,13 @@ import { Component, computed, inject } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
-import { Clipboard } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { formatWhen } from '../../../shared/ui/numbers';
-import { Toasts } from '../../../shared/ui/toast';
 import { ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
 import type { SourceView } from '../data/model-types';
+import { ModelActions } from '../page/model-actions';
 import { openLinkDialog } from './link-dialog';
 import { isWebAddress } from './link-rules';
 
@@ -73,9 +72,7 @@ export class SourceLinks {
 
   private readonly surfaces = inject(Surfaces);
 
-  private readonly clipboard = inject(Clipboard);
-
-  private readonly toasts = inject(Toasts);
+  private readonly actions = inject(ModelActions);
 
   private readonly reload = () => this.store.reload();
 
@@ -114,7 +111,7 @@ export class SourceLinks {
     const isBroken = link.not_working_since !== null;
 
     return [
-      { text: 'Copy link', run: () => void this.copy(link) },
+      { text: 'Copy link', run: () => void this.actions.copyAddress(link.url) },
       {
         text: 'Change link or version',
         unavailable: offline,
@@ -127,12 +124,6 @@ export class SourceLinks {
       },
       { text: 'Remove link', unavailable: offline, run: () => this.remove(link, origin) },
     ];
-  }
-
-  private async copy(link: SourceView): Promise<void> {
-    if (await this.clipboard.write(link.url)) {
-      this.toasts.success('Link copied');
-    }
   }
 
   private showLinks(change: (links: readonly SourceView[]) => SourceView[]): void {

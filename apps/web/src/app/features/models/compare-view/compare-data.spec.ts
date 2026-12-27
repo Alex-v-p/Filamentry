@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { amountText } from '../compare/compare-words';
 import type { ModelPageView } from '../data/model-types';
 import { comparisonOf, defaultSides } from './compare-data';
 
@@ -66,5 +67,29 @@ describe('compare', () => {
 
     expect(found.rows[0].difference).toEqual({ code: 'height', mm: -6 });
     expect(found.rows[1].difference).toMatchObject({ code: 'grams', grams: '-0.500' });
+  });
+
+  it('says "At least" when the estimate of a plate is missing', () => {
+    const estimate = { known_g: '12.500', is_complete: false };
+    const found = comparisonOf({
+      first: side({ estimate }),
+      second: side({ estimate: { ...estimate, is_complete: true } }),
+      is_same_model: true,
+      rows: [{ row: 'estimate', differences: [] }],
+    } as never);
+
+    expect(amountText(found.rows[0].left)).toBe('At least 12.50 g');
+    expect(amountText(found.rows[0].right)).toBe('12.50 g');
+  });
+
+  it('never calls a revision printed that has no good print', () => {
+    const found = comparisonOf({
+      first: side({ status: 'fits' }),
+      second: side(),
+      is_same_model: true,
+      rows: [{ row: 'result', differences: [] }],
+    } as never);
+
+    expect(amountText(found.rows[0].left)).toBe('Fits');
   });
 });

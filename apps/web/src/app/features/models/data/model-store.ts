@@ -52,6 +52,9 @@ export class ModelStore {
     return data?.model.id === this.modelId() ? data : undefined;
   });
 
+  /** Deleted on another device, or it was never there. */
+  readonly isGone = computed(() => this.page.problem()?.status === 404);
+
   readonly shownRevision = computed(() => {
     const data = this.data();
 

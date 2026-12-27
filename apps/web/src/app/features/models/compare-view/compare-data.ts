@@ -1,6 +1,7 @@
 /** Turns the answer of `GET /catalogue/compare` into what the Compare page shows. */
 import type { components } from '../../../core/api/generated/api';
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
+import { formatGramsAmount } from '../../../shared/ui/numbers';
 import type {
   CompareAmount,
   CompareDifference,
@@ -12,6 +13,7 @@ import type {
   UnitOrigin,
 } from '../compare/compare-types';
 import type { ModelPageView } from '../data/model-types';
+import { REVISION_STATUS } from '../data/model-words';
 import { materialText } from '../details/detail-rows';
 
 type Answer = components['schemas']['ModelComparison'];
@@ -140,16 +142,33 @@ function amountOf(row: RowAnswer['row'], side: Side): CompareAmount | null {
         ? { kind: 'grams', grams: side.used_g, isExact: false }
         : { kind: side.last_good_print ? 'unknown' : 'no_good_print' };
     case 'estimate':
-      return side.estimate?.known_g
-        ? { kind: 'grams', grams: side.estimate.known_g, isExact: true }
-        : { kind: 'no_estimate' };
+      return estimateOf(side);
     case 'print_time':
       return side.print_time_s === null
         ? { kind: 'unknown' }
         : { kind: 'seconds', seconds: side.print_time_s };
     case 'result':
-      return { kind: 'result', result: resultOf(side) };
+      return resultAmount(side);
   }
+}
+
+function estimateOf({ estimate }: Side): CompareAmount {
+  if (!estimate?.known_g) {
+    return { kind: 'no_estimate' };
+  }
+
+  return estimate.is_complete
+    ? { kind: 'grams', grams: estimate.known_g, isExact: true }
+    : { kind: 'text', text: `At least ${formatGramsAmount(estimate.known_g, 'exact')}` };
+}
+
+/** A fit result can be given without a print, and then nothing says "Printed". */
+function resultAmount(side: Side): CompareAmount {
+  const hasFit = side.status === 'fits' || side.status === 'poor_fit';
+
+  return hasFit && !side.last_good_print
+    ? { kind: 'text', text: REVISION_STATUS[side.status].words }
+    : { kind: 'result', result: resultOf(side) };
 }
 
 function resultOf(side: Side): PrintResult {

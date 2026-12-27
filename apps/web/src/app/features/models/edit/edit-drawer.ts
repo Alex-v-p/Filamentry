@@ -1,6 +1,6 @@
 /** "Edit" (M6, M9): one save for the whole form, one Undo, one question about differences. */
-import { Component, computed, effect, inject, untracked, viewChild } from '@angular/core';
-import { FormField } from '@angular/forms/signals';
+import { Component, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { FormField, SchemaPath, applyWhen } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -10,8 +10,10 @@ import {
   ChangedElsewhereNote,
   ConflictChoice,
   ConflictValues,
+  CurrentRecord,
   EditFormDirective,
   MistakeSummary,
+  RecordGone,
   SaveProblem,
   TextAreaField,
   TextField,
@@ -29,8 +31,16 @@ import {
 } from '../../../shared/ui/surface';
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
+import type { ModelHead } from '../data/model-types';
 import { webAddressRule } from '../sources/link-rules';
-import { EMPTY_EDIT, EditValues, editBody, editValues, sameNames } from './edit-values';
+import {
+  EMPTY_EDIT,
+  EditValues,
+  editBody,
+  editValues,
+  leavesLinksAlone,
+  sameNames,
+} from './edit-values';
 import { LicenceField } from './licence-field';
 import { NameList } from './name-list';
 
@@ -65,6 +75,7 @@ const listField = (label: string, noun: string) => ({
     LicenceField,
     MistakeSummary,
     NameList,
+    RecordGone,
     SaveProblem,
     SurfaceFrame,
     SurfaceMain,
@@ -89,7 +100,10 @@ class EditModel {
 
   protected readonly editor = viewChild<EditFormDirective>('editor');
 
-  protected readonly data = computed(() => this.store.data());
+  protected readonly leavesLinksAlone = leavesLinksAlone;
+
+  /** Every version that was read while this form is open: none of its texts is refused here. */
+  private readonly stored = signal<readonly EditValues[]>([]);
 
   private readonly tagList = createResource({
     params: () => true,
@@ -119,10 +133,10 @@ class EditModel {
     },
     rules: (path) => {
       nameRule(path.name, 'Give the model a name.');
-      lengthRule(path.description, MOST_DESCRIPTION_CHARACTERS);
-      lengthRule(path.creator, MOST_SHORT_CHARACTERS);
-      lengthRule(path.licence, MOST_SHORT_CHARACTERS);
-      lengthRule(path.notes);
+      this.limit(path.description, 'description', MOST_DESCRIPTION_CHARACTERS);
+      this.limit(path.creator, 'creator', MOST_SHORT_CHARACTERS);
+      this.limit(path.licence, 'licence', MOST_SHORT_CHARACTERS);
+      this.limit(path.notes, 'notes');
       webAddressRule(path.link, false);
     },
     send: (request) =>
@@ -135,13 +149,7 @@ class EditModel {
     readCurrent: () =>
       this.api
         .get('/api/v1/catalogue/models/{model_id}/page', { path: { model_id: this.modelId } })
-        .pipe(
-          map((page) => ({
-            values: editValues(page.model),
-            version: page.model.version,
-            changedAt: null,
-          })),
-        ),
+        .pipe(map((page) => this.recordOf(page.model))),
     whenClosed: {
       name: (values) => values.name,
       about: 'Model',
@@ -162,21 +170,56 @@ class EditModel {
     this.form.changed() && !this.form.noAnswer() ? 'You haven’t saved your changes.' : null,
   );
 
+  /** The page has no data any more, or the server said so; a save under way is waited for. */
+  protected readonly isGone = computed(
+    () =>
+      this.form.gone() ||
+      (this.store.isGone() && this.form.changed() && !this.form.saving() && !this.form.noAnswer()),
+  );
+
+  /** Once filled it stays, also when the page has nothing to show any more. */
+  protected readonly isShown = computed(() => this.stored().length > 0 || this.isGone());
+
   constructor() {
     effect(() => {
-      const model = this.data()?.model;
+      const model = this.store.data()?.model;
+      const isGone = this.store.isGone();
 
-      if (model) {
-        // Changed or restored fields stay as they are.
-        untracked(() =>
-          this.form.refresh({
-            values: editValues(model),
-            version: model.version,
-            changedAt: null,
-          }),
-        );
-      }
+      untracked(() => {
+        if (model) {
+          // Changed or restored fields stay as they are.
+          this.form.refresh(this.recordOf(model));
+        } else if (isGone && !this.form.changed()) {
+          this.surface.close();
+        }
+      });
     });
+  }
+
+  protected closeWithoutSaving(): void {
+    this.form.discard();
+    this.surface.close();
+  }
+
+  private recordOf(model: ModelHead): CurrentRecord<EditValues> {
+    const values = editValues(model);
+
+    this.stored.update((all) => [...all.filter((one) => one.basis !== values.basis), values]);
+
+    return { values, version: model.version, changedAt: null };
+  }
+
+  /** The server allows a longer text that is stored already, so only a new one is limited. */
+  private limit(
+    path: SchemaPath<string>,
+    key: 'description' | 'creator' | 'licence' | 'notes',
+    most?: number,
+  ): void {
+    applyWhen(
+      path,
+      ({ value }) => !this.stored().some((one) => one[key].trim() === value().trim()),
+      (text) => lengthRule(text, most),
+    );
   }
 
   private finish(done: Done): void {
