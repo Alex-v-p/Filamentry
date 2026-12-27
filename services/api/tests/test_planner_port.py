@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -168,10 +169,9 @@ def test_a_failure_brings_its_pieces_back(
     session: Session, port: PlannerPort, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scene = plate_06_failed(session, monkeypatch)
-    [attempt] = [
-        one
-        for one in session.query(Attempt).filter(Attempt.planned_run_id == scene.runs["06"]).all()
-    ]
+    attempt = session.scalars(
+        select(Attempt).where(Attempt.planned_run_id == scene.runs["06"])
+    ).one()
     [plate] = imports.plate_requirements(session, [scene.plates["06"]]).values()
     [content] = plate.contents
     effect = port.effect_of_result(
@@ -320,7 +320,7 @@ def test_the_pages_of_a_print_and_a_spool_have_the_plan(
     black_a = scene.spools["Black A"]
     session.commit()
 
-    page = client.get(f"{API}/printer/attempts/{attempt.id}/page").json()
+    page = client.get(f"{API}/printer/prints/{attempt.id}").json()
     spool = client.get(f"{API}/filament/spools/{black_a}").json()
 
     assert page["planned"]["number"] == "01"

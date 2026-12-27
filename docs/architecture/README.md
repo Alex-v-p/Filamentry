@@ -30,7 +30,7 @@ infra/                         reverse proxy and database helpers
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
 | `alerts` | Incidents, their pictures, answers and mutes |
 | `ai` | Provider adapter, controls, runs, suggestions, answers, detection and its trial, search by meaning |
-| `demo` | The sample library, spools and slots, and their loader. No tables yet |
+| `demo` | The sample library, spools, slots and plan, and their loader. No tables yet |
 | `storage` | What is stored and how much room it takes, clearing, the health of the parts, what is known about backups and restores |
 | `catalogue` | Nothing of its own: joins what the others know for the library's screens |
 | `filament` | Nothing of its own: joins spools, printer and prints for the Filament screens |
@@ -39,7 +39,7 @@ infra/                         reverse proxy and database helpers
 ## Rules
 
 - A module exposes service functions; routes are thin. Other modules use those functions, never its tables.
-- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`), and `ai` that a model was deleted for good (`library/deletion.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects.
+- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`), and `ai` that a model was deleted for good (`library/deletion.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects; `core/plan_schemas.py` has the one shape in which every route returns those answers. `filament` asks there too.
 - `imports` never imports `printer`, `spools` or `planner`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
@@ -85,7 +85,7 @@ filament → spools, printer
 ai      → every module's service functions          alerts → (nobody)
 inbox   → alerts, printer, library, spools, ai
 auth    → library (only whether it is empty)
-demo    → library, imports, spools, printer, ai  (nobody calls it)
+demo    → library, imports, spools, planner, printer, ai  (nobody calls it)
 storage → library, imports, printer, ai, auth    (only the worker calls it)
 ```
 
@@ -206,8 +206,12 @@ What a plan must do is in `docs/design/D5.md`; this is how the code is divided.
 | `problem/`, `calculating/`, `explain/`, `nights.py` | The question for the engine, the calculation, and what the answer says to the owner. Also `start_now.py` and `spool_choices.py`. The solver runs in a process of its own (`calculating/solver_process.py`), which is stopped on cancel, replacement and time-out |
 | `accepting/`, `removing.py`, `versions.py` | Accepting with all its reservations, undoing that, removing the plan, earlier versions |
 | `builds/`, `draft.py`, `fit_checks.py`, `add_models.py` | Projects, pieces and everything that changes what to print |
+| `in_plan.py`, `port.py`, `settings_effect.py` | What other pages hear about the accepted plan: the facts of a model, the answers behind `core/plan_port.py`, and the first plate that new settings no longer allow |
+| `demo_plan.py` | The plan of the demo data: loading and removing it |
 | `follow/`, `marks.py`, `reminders.py`, `plan_alerts.py`, `calendar_file.py` | The accepted plan while it runs. It never changes by itself: only its times move |
 
+- **What other pages say about the plan** is worked out by `follow` at every read, without a lock. The effect of a result, a weighing or a new file is read inside the save that is tried out and taken back, so a preview can't say something else than the save. A model is "in your plan" while one of its plates still has to start; its own reservation counts as free for that model only in the library (`SpoolCheck(keeps_reservations=True)`), never for another copy.
+- **The plan of the demo** is written only by the loader: accepted at 18:10 when there is no other accepted plan, else among the earlier versions. It has a fixed project, so loading it again and removing the demo find it, and touch nothing else.
 - **A proposal reserves nothing.** Only accepting does, for every line of the plan or for none. At most one plan is accepted and one proposal is open; the database guards both. A stored plan never changes, except for its state and for the prints of a project that is stopped.
 - **A project that finishes** keeps its plates in the accepted plan, with their filament: an optional one stands under Next, and one that isn't needed any more gives spares. A new plan keeps only what still gives something (`problem/book.py`): the optional plates, and the parts that miss a piece. Stopping a project does take its prints out of the plan.
 - **A fit check closes** by one rule (`fit_rule.py`), for the running plan, the calculation and the page: one print of the test has the answer "fits" for every part with a piece that isn't bad, and no "doesn't fit".
