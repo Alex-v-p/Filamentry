@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.filament.schemas_amounts import (
     CorrectionNote,
@@ -98,6 +99,8 @@ class WeighPreview(BaseModel):
     other_spool_stays_open: bool
     below_empty_by_g: Grams | None
     measures: MeasuredOut | None
+    # What the plan wants of this spool, compared with the new weight. Null: nothing.
+    plan: SpoolPlanOut | None
 
 
 class SavedWithPrint(BaseModel):
@@ -122,6 +125,8 @@ class WeighResult(BaseModel):
     not_counted: NotCountedReason | None
     saved_with: SavedWithPrint | None
     measures: MeasuredOut | None
+    # As in ``WeighPreview``. The plan itself doesn't change by a weighing.
+    plan: SpoolPlanOut | None
 
 
 class SpoolToWeigh(BaseModel):

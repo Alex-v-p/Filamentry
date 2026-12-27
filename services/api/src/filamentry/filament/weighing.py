@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter, Actor
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.filament.holds import holds_out
 from filamentry.filament.questions import Weighed, open_question
-from filamentry.filament.reading import demo_age_clock, place_in_history
+from filamentry.filament.reading import demo_age_clock, place_in_history, plan_of_spool
 from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_weighing import (
     MeasuredOut,
@@ -116,6 +117,7 @@ class _Saved:
     after: FreeFilament
     with_print: WeighedPrint | None
     measures: MeasuredOut | None
+    plan: SpoolPlanOut | None
 
 
 class _Weighing:
@@ -210,6 +212,7 @@ class _Weighing:
             other_spool_stays_open=of_print is not None and not of_print.is_complete,
             below_empty_by_g=below_empty_by_g,
             measures=None if saved is None else saved.measures,
+            plan=None if saved is None else saved.plan,
         )
 
     def _below_empty_by(self) -> Decimal | None:
@@ -244,6 +247,7 @@ class _Weighing:
             if of_print is None
             else _saved_with(of_print),
             measures=saved.measures,
+            plan=saved.plan,
         )
 
     def _print_to_save(self) -> UUID | None:
@@ -288,6 +292,7 @@ class _Weighing:
             measures=None
             if request.for_attempt_id is None
             else self._measures(request.for_attempt_id),
+            plan=plan_of_spool(session, self._spool_id),
         )
 
     def _new_reading(self) -> NewReading:

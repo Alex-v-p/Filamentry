@@ -12,6 +12,7 @@ from filamentry.filament.reading import (
     FilamentNow,
     demo_age_clock,
     place_in_history,
+    plan_of_spool,
     spool_refs,
 )
 from filamentry.filament.schemas_actions import (
@@ -75,8 +76,9 @@ def preview_adjustment(
     with leaving_nothing(session):
         adjust_spool(session, OWNER, spool_id, request)
         after = free()
+        of_plan = plan_of_spool(session, spool_id)
 
-    return AmountPreview(before=AmountOut.of(before), after=AmountOut.of(after))
+    return AmountPreview(before=AmountOut.of(before), after=AmountOut.of(after), plan=of_plan)
 
 
 def delete_spool(session: Session, actor: Actor, spool_id: UUID) -> DeletedSpool:
@@ -221,6 +223,7 @@ def _amounts(session: Session, outcomes: Sequence[UndoOutcome]) -> list[UndoneAm
             spool=refs[spool_id],
             net_g_before=first[spool_id].net_g_before,
             net_g_after=last[spool_id].net_g_after,
+            plan=plan_of_spool(session, spool_id),
         )
         for spool_id in last
     ]
