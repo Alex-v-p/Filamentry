@@ -356,7 +356,7 @@ const FITS: Record<string, string> = {
                     <dl class="col g4">
                       @for (slot of slots(); track slot.channel) {
                         <div class="row g16">
-                          <dt class="m w-16 flex-none">Slot {{ slot.channel + 1 }}</dt>
+                          <dt class="m w-16 flex-none">Slot {{ slot.channel }}</dt>
                           <dd>{{ slot.text }}</dd>
                         </div>
                       }

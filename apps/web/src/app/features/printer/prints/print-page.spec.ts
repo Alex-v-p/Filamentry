@@ -1,0 +1,101 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { of } from 'rxjs';
+
+import { cleanUpPage, setUpSurfaces, settle } from '../../../shared/ui/surface/surface-testing';
+import { PrintPage } from './print-page';
+
+const BLACK = { spool_id: 'black', label: 'Black A', code: 'B-04', colour_hex: '#000000' };
+
+const WHITE = { spool_id: 'white', label: 'White', code: 'W-01', colour_hex: '#ffffff' };
+
+const PRINT = {
+  attempt: {
+    id: 'print-1',
+    version: 2,
+    label: 'Test clip',
+    origin: 'manual',
+    state: 'succeeded',
+    contents: [{ model_name: 'Clip' }],
+    match: null,
+    planned_run_id: null,
+    started_at: '2026-01-15T18:00:00Z',
+    ended_by: '2026-01-15T18:30:00Z',
+    ended_after: null,
+    end_seen: true,
+    confirmed_at: null,
+    waiting_because: null,
+    removed_at: null,
+    usage_lines: [],
+  },
+  end: { ended_by: '2026-01-15T18:30:00Z' },
+  model_name: 'Clip',
+  picture: null,
+  progress_pct: null,
+  duration_s: 1800,
+  slots_at_start: [
+    { channel: 1, content: 'spool', spool: BLACK, net_g: '192.000' },
+    { channel: 2, content: 'spool', spool: WHITE, net_g: '80.000' },
+    { channel: 3, content: 'unknown', spool: null, net_g: null },
+  ],
+  cost_lines: [],
+  removal: null,
+};
+
+const line = (spool: typeof BLACK, channel: number) => ({
+  spool,
+  channel,
+  before_g: '192.000',
+  suggested_g: '9.000',
+  origin: 'slicer',
+});
+
+describe('the page of one print', () => {
+  afterEach(() => cleanUpPage());
+
+  it('calls every slot by the number that the filament pages use', async () => {
+    const params = convertToParamMap({ id: 'print-1' });
+
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    await setUpSurfaces({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(PrintPage);
+    const http = TestBed.inject(HttpTestingController);
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush(PRINT);
+    await settle();
+    http
+      .expectOne('/api/v1/printer/attempts/print-1/form')
+      .flush({ lines: [line(BLACK, 1), line(WHITE, 2)], proposal: null, same_print: null });
+    await settle();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const textOf = (one: Element) => one.textContent.replace(/\s+/g, ' ').trim();
+    const used = [...element.querySelectorAll('ul.panel li')].map(textOf);
+    const loaded = [...element.querySelectorAll('dl > div')].map((one) =>
+      [...one.children].map(textOf),
+    );
+
+    expect(used[0]).toMatch(/^Black A.*Slot 1Before/);
+    expect(used[1]).toMatch(/^White.*Slot 2Before/);
+    expect(loaded).toEqual([
+      ['Slot 1', 'Black A B-04, 192 g'],
+      ['Slot 2', 'White W-01, 80 g'],
+      ['Slot 3', 'Unknown'],
+    ]);
+
+    fixture.destroy();
+  });
+});

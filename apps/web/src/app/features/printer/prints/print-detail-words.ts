@@ -83,7 +83,8 @@ function lineCost(
 /** Booked grams of a confirmed print, else what the form would propose, marked as not taken off. */
 export function filamentRows(page: PrintPageData, facts: Facts | undefined): FilamentRow[] {
   const lines = facts?.lines ?? [];
-  const slotOf = (channel: number | null) => (channel === null ? 'Unknown' : String(channel + 1));
+  // The API counts slots from 1, as the filament pages show them.
+  const slotOf = (channel: number | null) => (channel === null ? 'Unknown' : String(channel));
 
   if (isConfirmed(page)) {
     return page.attempt.usage_lines.map((saved) => {
