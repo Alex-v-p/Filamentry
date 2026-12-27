@@ -497,7 +497,7 @@ def test_a_start_corrected_between_a_merge_and_its_undo_opens_the_line(scene: Sc
 def test_a_print_is_read_again_from_the_start_that_an_undo_brings_back(scene: Scene) -> None:
     """Black A joined the confirmed print, so it waits for its grams without a line of its own.
 
-    ASSUMPTION(joined-unknown): "I don't know" proves nothing, so it keeps waiting, with a line.
+    "I don't know" proves nothing, so it keeps waiting, with a line (D4, "Slots").
     """
     scene.load(1, "Black C")
     print_ = clip(scene)
