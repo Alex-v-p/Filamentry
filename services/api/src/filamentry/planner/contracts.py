@@ -424,6 +424,16 @@ class ListedPlate:
 
 
 @dataclass(frozen=True)
+class ProjectProgress:
+    """What goes on in a project now, also without a plan."""
+
+    is_printing: bool = False  # also when its status isn't fresh
+    has_print_to_confirm: bool = False
+    # Reserved for a planned print, or in use by a print that isn't confirmed.
+    holds_filament: bool = False
+
+
+@dataclass(frozen=True)
 class PlanItem:
     """A project: on the planning list while it is open."""
 
@@ -436,6 +446,7 @@ class PlanItem:
     state: ProjectState
     closed_at: UtcInstant | None  # when it was stopped or finished
     plates: tuple[ListedPlate, ...]
+    progress: ProjectProgress = ProjectProgress()
 
     @property
     def prints_total(self) -> int:

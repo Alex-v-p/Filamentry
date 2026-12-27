@@ -6,12 +6,13 @@ model's projects, so both lock the model first. Whatever is about spools and fig
 Services never commit.
 """
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -45,11 +46,17 @@ from filamentry.planner.contracts import (
     PlannedSpool,
 )
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
-from filamentry.planner.projects import PROJECT, model_item, plate_value, run_ids_of
+from filamentry.planner.projects import (
+    PROJECT,
+    STILL_RESERVED,
+    lock_model,
+    model_item,
+    plate_value,
+)
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState, SpoolStock
+from filamentry.spools.contracts import SpoolStock
 
 MOST_COPIES = 99
 
@@ -79,7 +86,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     """
     _check_request(item)
     # Two devices that add the same model wait for each other, so they fill one project.
-    library.lock_models_of_prints(session, model_ids=[item.model_id])
+    lock_model(session, item.model_id)
 
     model, part = _model_to_print(session, item)
     of_model = imports.plates_for_model(session, item.model_id)
@@ -100,7 +107,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     before = _copies_of(session, project.id)
     put_back = _clear_removed_plates(session, project.id, item.plate_ids)
     _write_part(session, project.id, part)
-    runs = _add_runs(session, project.id, plates, chosen, is_demo=is_demo)
+    runs = _add_runs(session, project.id, plates, chosen, put_back, is_demo=is_demo)
     after = _copies_of(session, project.id)
 
     # A new project has them already. More of only some plates finishes no other model.
@@ -442,12 +449,14 @@ def _copies_of(session: Session, project_id: UUID) -> dict[UUID, int]:
 
 def _clear_removed_plates(
     session: Session, project_id: UUID, plate_ids: Sequence[UUID]
-) -> list[UUID]:
-    """Those of these plates that were removed from the project. They start again.
+) -> dict[UUID, int]:
+    """Those of these plates that were removed from the project, each with the copies that it
+    starts again with: only those that have a print by now.
 
     Their planned prints were only kept for Undo. One that holds filament or has a print stays,
-    because other modules refer to it.
+    because other modules refer to it. The copies that are added now use the former first.
     """
+    printed: dict[UUID, int] = {}
     removed = session.scalars(
         select(ProjectPlateRow).where(
             ProjectPlateRow.project_id == project_id,
@@ -457,24 +466,58 @@ def _clear_removed_plates(
     ).all()
 
     for row in removed:
-        run_ids = run_ids_of(session, project_id, row.plate_id)
-        in_use = {one.planned_run_id for one in printer.attempts_for_runs(session, run_ids)} | {
+        tries: defaultdict[int, list[RunRow]] = defaultdict(list)
+
+        for run in session.scalars(
+            select(RunRow)
+            .where(RunRow.project_id == project_id, RunRow.plate_id == row.plate_id)
+            .order_by(RunRow.copy_number, RunRow.try_number)
+        ):
+            tries[run.copy_number].append(run)
+
+        run_ids = [run.id for runs in tries.values() for run in runs]
+        started = {one.planned_run_id for one in printer.attempts_for_runs(session, run_ids)}
+        holding = {
             run_id
             for run_id, held in spools.reservations_for_runs(session, run_ids).items()
-            if any(one.state is not ReservationState.RELEASED for one in held)
+            if any(one.state in STILL_RESERVED for one in held)
         }
-        unused = [run_id for run_id in run_ids if run_id not in in_use]
-        session.execute(delete(RunRow).where(RunRow.id.in_(unused)))
+        with_print = [runs for runs in tries.values() if any(one.id in started for one in runs)]
+        only_holding = [
+            runs
+            for runs in tries.values()
+            if runs not in with_print and any(one.id in holding for one in runs)
+        ]
+        kept = [*with_print, *only_holding]
 
-        if in_use:
-            row.copies = len(in_use)
+        for runs in tries.values():
+            if runs not in kept:
+                for run in runs:
+                    session.delete(run)
+
+        printed[row.plate_id] = len(with_print)
+
+        if kept:
             row.is_removed = False
+            _number_again(session, kept)
         else:
             session.delete(row)
 
     session.flush()
 
-    return [row.plate_id for row in removed]
+    return printed
+
+
+def _number_again(session: Session, copies: Sequence[Sequence[RunRow]]) -> None:
+    """In this order, from 1. In two steps, because no two may have the same number meanwhile."""
+    for first in (MOST_COPIES * 2, 1):
+        session.flush()
+
+        for number, runs in enumerate(copies, start=first):
+            for run in runs:
+                run.copy_number = number
+
+    session.flush()
 
 
 def _write_part(session: Session, project_id: UUID, part: PartInfo) -> None:
@@ -506,23 +549,33 @@ def _add_runs(
     project_id: UUID,
     plates: Sequence[PlateRequirement],
     chosen: Mapping[UUID, Sequence[tuple[PlannedSpool, ...]]],
+    put_back: Mapping[UUID, int],
     *,
     is_demo: bool,
 ) -> list[RunRow]:
-    """Set by set, so that the first finished model comes first."""
+    """Set by set, so that the first finished model comes first.
+
+    Copy numbers of a plate have no gaps. One above the plate's copies is no longer asked for, but
+    still holds filament for the accepted plan: the next copy uses it again.
+    """
     rows = {
         row.plate_id: row
         for row in session.scalars(
             select(ProjectPlateRow).where(ProjectPlateRow.project_id == project_id)
         )
     }
-    last_copy = _last_copies(session, project_id)
+    spare = {
+        (run.plate_id, run.copy_number): run
+        for run in session.scalars(select(RunRow).where(RunRow.project_id == project_id))
+    }
+    copies_before: dict[UUID, int] = {}
     position = max((row.position for row in rows.values()), default=0)
 
     for plate in plates:
         added = len(chosen[plate.plate_id])
         row = rows.get(plate.plate_id)
-        already = 0 if row is None else row.copies
+        already = 0 if row is None else put_back.get(plate.plate_id, row.copies)
+        copies_before[plate.plate_id] = already
 
         if already + added > MOST_COPIES:
             _refuse_plate(
@@ -542,31 +595,24 @@ def _add_runs(
         else:
             row.copies = already + added
 
-    runs = [
-        RunRow(
-            project_id=project_id,
-            plate_id=plate.plate_id,
-            copy_number=last_copy.get(plate.plate_id, 0) + index + 1,
-            is_demo=is_demo,
-            chosen_spools=[_stored(one) for one in chosen[plate.plate_id][index]],
-        )
-        for index in range(len(chosen[plates[0].plate_id]))
-        for plate in plates
-    ]
+    runs = []
+
+    for index in range(len(chosen[plates[0].plate_id])):
+        for plate in plates:
+            copy_number = copies_before[plate.plate_id] + index + 1
+            run = spare.get((plate.plate_id, copy_number)) or RunRow(
+                project_id=project_id,
+                plate_id=plate.plate_id,
+                copy_number=copy_number,
+                is_demo=is_demo,
+            )
+            run.chosen_spools = [_stored(one) for one in chosen[plate.plate_id][index]]
+            runs.append(run)
+
     session.add_all(runs)
     session.flush()
 
     return runs
-
-
-def _last_copies(session: Session, project_id: UUID) -> dict[UUID, int]:
-    rows = session.execute(
-        select(RunRow.plate_id, func.max(RunRow.copy_number))
-        .where(RunRow.project_id == project_id)
-        .group_by(RunRow.plate_id)
-    )
-
-    return {row[0]: row[1] for row in rows}
 
 
 def _stored(choice: PlannedSpool) -> dict[str, Any]:
@@ -600,7 +646,7 @@ def _record_added(
     plates: Sequence[PlateRequirement],
     before: Mapping[UUID, int],
     after: Mapping[UUID, int],
-    put_back: Sequence[UUID],
+    put_back: Mapping[UUID, int],
     *,
     is_new: bool,
 ) -> None:

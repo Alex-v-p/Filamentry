@@ -25,6 +25,7 @@ from filamentry.planner.projects import (
     model_item,
     model_name,
     plate_value,
+    prints_of_project,
     run_ids_of,
 )
 from filamentry.printer import service as printer
@@ -44,7 +45,7 @@ def remove_plate(
     if row is None or row.is_removed:
         raise NotFoundError("This plate isn't in the project any more.")
 
-    check_removable(session, project_id, plate_id)
+    check_removable(session, project, plate_id)
     write_removed(session, project, row, is_removed=True)
 
     known = imports.plate_requirements(session, [plate_id]).get(plate_id)
@@ -68,7 +69,12 @@ def remove_plate(
             sentence=sentence,
             detail=plate_detail(row, is_removed=False),
             changes=plate_changes(row, is_removed=True),
-            facts={"model_id": str(project.model_id), "plate_id": str(plate_id)},
+            facts={
+                "model_id": str(project.model_id),
+                "plate_id": str(plate_id),
+                # Undo compares it: copies can be added after the plate was put back.
+                "copies": row.copies,
+            },
             undo=UndoRule(possible=True, depends_on=(value,)),
             ends_undo={value: CHANGED_SINCE},
         ),
@@ -85,8 +91,12 @@ def find_plate(session: Session, project_id: UUID, plate_id: UUID) -> ProjectPla
     ).one_or_none()
 
 
-def check_removable(session: Session, project_id: UUID, plate_id: UUID) -> None:
-    if printer.attempts_for_runs(session, run_ids_of(session, project_id, plate_id)):
+def check_removable(session: Session, project: ProjectRow, plate_id: UUID) -> None:
+    run_ids = run_ids_of(session, project.id, plate_id)
+
+    if printer.attempts_for_runs(session, run_ids) or prints_of_project(
+        printer.unsettled_prints(session), project, run_ids=run_ids, plate_ids=[plate_id]
+    ):
         raise ConflictError(
             "This plate is printing or printed, so it stays.", code=ItemRefusal.HAS_PRINTS
         )
@@ -95,7 +105,7 @@ def check_removable(session: Session, project_id: UUID, plate_id: UUID) -> None:
         select(func.count())
         .select_from(ProjectPlateRow)
         .where(
-            ProjectPlateRow.project_id == project_id,
+            ProjectPlateRow.project_id == project.id,
             ProjectPlateRow.plate_id != plate_id,
             ProjectPlateRow.is_removed.is_(False),
         )

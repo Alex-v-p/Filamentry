@@ -1,13 +1,14 @@
 """What happens to a run's reservations once it was printed: wait, close, reopen or restore."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
+from filamentry.core.listeners import announce
 from filamentry.spools.books import ACTIVE_STATES, SpoolBook, load_books
 from filamentry.spools.contracts import AttemptTimes, ReservationState
 from filamentry.spools.free_filament_types import HeldAs
@@ -184,6 +185,15 @@ class RestoredReservations:
     is_restored: bool = True
 
 
+@dataclass(frozen=True)
+class GivenUpAsked:
+    """A question: will this planned print, that has no print any more, never be printed? Whoever
+    planned it listens (``core/listeners.py``) and then puts it in ``given_up``."""
+
+    planned_run_id: UUID
+    given_up: set[UUID] = field(default_factory=set)
+
+
 def restore_reservations(
     session: Session, planned_run_id: UUID, attempt_id: UUID, wanted: ReturnReservation
 ) -> RestoredReservations:
@@ -192,8 +202,15 @@ def restore_reservations(
     Requires the locks on the run, its attempt and its spools, and that the two are unlinked. Never
     refuses: a plate whose filament is gone or was promised elsewhere comes back short, or with
     ``IF_IT_FITS`` not at all. A used up spool can't hold anything, so its plate doesn't come back.
+    Nor does one that was given up meanwhile: all it kept comes free.
     """
     rows = rows_of_runs(session, [planned_run_id])
+    asked = GivenUpAsked(planned_run_id)
+    announce(session, asked)
+
+    if planned_run_id in asked.given_up:
+        return _let_go(session, rows, attempt_id)
+
     # Also those that wait again because the usage was taken back.
     closed = [row for row in rows if row.closed_by_attempt_id == attempt_id]
     waiting = [
@@ -231,6 +248,23 @@ def restore_reservations(
     session.flush()
 
     return RestoredReservations(closed, waiting, short_g, changed_spools)
+
+
+def _let_go(
+    session: Session, rows: Sequence[ReservationRow], attempt_id: UUID
+) -> RestoredReservations:
+    kept = [
+        row for row in rows if row.state in ACTIVE_STATES or row.closed_by_attempt_id == attempt_id
+    ]
+
+    for row in kept:
+        row.state = ReservationState.RELEASED
+        row.closed_by_attempt_id = None
+        row.closed_at = row.closed_at or utc_now()
+
+    session.flush()
+
+    return RestoredReservations([], [], {}, {row.spool_id for row in kept}, is_restored=False)
 
 
 def _shortage(session: Session, rows: Sequence[ReservationRow]) -> tuple[dict[UUID, Decimal], bool]:

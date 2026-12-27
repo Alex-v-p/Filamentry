@@ -294,6 +294,12 @@ class ListedPlateView(BaseModel):
     prints: list[ListedPrintView]
 
 
+class ProjectProgressView(BaseModel):
+    is_printing: bool
+    has_print_to_confirm: bool
+    holds_filament: bool  # reserved, or in use by a print that isn't confirmed
+
+
 class PlanItemView(BaseModel):
     """A project, open or not."""
 
@@ -308,6 +314,7 @@ class PlanItemView(BaseModel):
     prints_total: int
     prints_waiting: int  # no print of it has started
     plates: list[ListedPlateView]
+    progress: ProjectProgressView
 
     @classmethod
     def of(cls, item: PlanItem) -> Self:

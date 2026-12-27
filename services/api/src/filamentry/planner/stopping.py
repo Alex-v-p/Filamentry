@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -23,21 +24,22 @@ from filamentry.planner.contracts import (
     StoppedProject,
     StopPreview,
 )
-from filamentry.planner.models import ProjectRow
+from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.projects import (
     PROJECT,
+    STILL_RESERVED,
     find_project,
     lock_project,
     model_item,
     model_name,
+    plate_ids_of,
+    prints_of_project,
     run_ids_of,
 )
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd, UnsettledPrint
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState
-
-_STILL_RESERVED = (ReservationState.HELD, ReservationState.AWAITING_SETTLEMENT)
+from filamentry.spools.run_outcomes import GivenUpAsked
 
 
 def preview_stop(session: Session, project_id: UUID) -> StopPreview:
@@ -122,6 +124,18 @@ def open_project_again(session: Session, actor: Actor, project_id: UUID, *, vers
     return project.version
 
 
+def answer_given_up(session: Session, asked: GivenUpAsked) -> None:
+    """A print can be unlinked or removed after its project was stopped. Nobody prints it again."""
+    state = session.scalar(
+        select(ProjectRow.state)
+        .join(RunRow, RunRow.project_id == ProjectRow.id)
+        .where(RunRow.id == asked.planned_run_id)
+    )
+
+    if state == ProjectState.STOPPED:
+        asked.given_up.add(asked.planned_run_id)
+
+
 def _require_open(project: ProjectRow) -> None:
     if project.state != ProjectState.OPEN:
         raise ConflictError("This project isn't open any more.", code=ItemRefusal.NOT_OPEN)
@@ -135,7 +149,7 @@ def _preview(session: Session, project: ProjectRow) -> StopPreview:
     freed_g = kept_g = Decimal(0)
 
     for run_id, reservations in spools.reservations_for_runs(session, run_ids).items():
-        grams = [one.line.reserved_g for one in reservations if one.state in _STILL_RESERVED]
+        grams = [one.line.reserved_g for one in reservations if one.state in STILL_RESERVED]
 
         if run_id in started:
             kept_g += sum(grams)
@@ -144,7 +158,12 @@ def _preview(session: Session, project: ProjectRow) -> StopPreview:
             freed_runs += 1
 
     # One that is confirmed is done: only the others go on after the project is stopped.
-    going_on = [one for one in printer.unsettled_prints(session) if one.planned_run_id in run_ids]
+    going_on = prints_of_project(
+        printer.unsettled_prints(session),
+        project,
+        run_ids=run_ids,
+        plate_ids=plate_ids_of(session, project.id),
+    )
 
     return StopPreview(
         version=project.version,
@@ -152,7 +171,7 @@ def _preview(session: Session, project: ProjectRow) -> StopPreview:
         freed_g=freed_g,
         kept_g=kept_g,
         kept=_kept_prints(session, going_on),
-        has_prints=bool(attempts),
+        has_prints=bool(attempts or going_on),
     )
 
 

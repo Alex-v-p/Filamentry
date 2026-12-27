@@ -1,5 +1,6 @@
 """What everything that changes a project shares: its lock, its name and its plates' values."""
 
+from collections.abc import Collection, Iterable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,10 +9,17 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import LinkedItem, NamePart
 from filamentry.core.errors import NotFoundError
 from filamentry.library import service as library
-from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.contracts import ProjectState
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
+from filamentry.printer.contracts import UnsettledPrint
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import ReservationState
 
 # What the history calls a project of the planner.
 PROJECT = "print_project"
+
+# A reservation in one of these keeps filament.
+STILL_RESERVED = (ReservationState.HELD, ReservationState.AWAITING_SETTLEMENT)
 
 
 def find_project(session: Session, project_id: UUID) -> ProjectRow:
@@ -24,10 +32,23 @@ def find_project(session: Session, project_id: UUID) -> ProjectRow:
     return project
 
 
-def lock_project(session: Session, project_id: UUID) -> ProjectRow:
-    """The model first, as when adding: so adding, stopping and deleting the model take turns."""
-    model_id = find_project(session, project_id).model_id
+def lock_model(session: Session, model_id: UUID) -> None:
+    """Before a change of the model's projects: so adding, stopping and deleting take turns.
+
+    The planned prints and their spools go first, in the lock order of the architecture. A print
+    is linked under the lock of its planned print, so whoever has this sees every link.
+    """
+    run_ids = session.scalars(
+        select(RunRow.id)
+        .join(ProjectRow, ProjectRow.id == RunRow.project_id)
+        .where(ProjectRow.model_id == model_id, ProjectRow.state == ProjectState.OPEN)
+    ).all()
+    spools.lock_for_settlements(session, run_ids, [])
     library.lock_models_of_prints(session, model_ids=[model_id])
+
+
+def lock_project(session: Session, project_id: UUID) -> ProjectRow:
+    lock_model(session, find_project(session, project_id).model_id)
 
     return session.get_one(ProjectRow, project_id, with_for_update=True, populate_existing=True)
 
@@ -40,6 +61,45 @@ def run_ids_of(session: Session, project_id: UUID, plate_id: UUID | None = None)
         query = query.where(RunRow.plate_id == plate_id)
 
     return list(session.scalars(query))
+
+
+def plate_ids_of(session: Session, project_id: UUID) -> set[UUID]:
+    """Without those that were removed from the project."""
+    return set(
+        session.scalars(
+            select(ProjectPlateRow.plate_id).where(
+                ProjectPlateRow.project_id == project_id, ProjectPlateRow.is_removed.is_(False)
+            )
+        )
+    )
+
+
+def prints_of_project(
+    prints: Iterable[UnsettledPrint],
+    project: ProjectRow,
+    *,
+    run_ids: Collection[UUID],
+    plate_ids: Collection[UUID],
+) -> list[UnsettledPrint]:
+    """Those that are one of its planned prints, or that were linked to one of its plates only.
+
+    ASSUMPTION(plate-only-link): the owner links a print to a plate and not to a planned print, so
+    a print of a plate since the project was added counts as a print of the project. It fills no
+    planned print: that keeps its own reservation (D6, route 43).
+    """
+    return [
+        one
+        for one in prints
+        if one.planned_run_id in run_ids
+        or (one.planned_run_id is None and one.plate_id in plate_ids and _is_since(one, project))
+    ]
+
+
+def _is_since(one: UnsettledPrint, project: ProjectRow) -> bool:
+    """A sample print is on the clock of the recording, which says nothing about the project."""
+    moment = one.started_at or one.seen_running_until or one.ended_by
+
+    return one.is_demo or moment is None or moment >= project.created_at
 
 
 def model_name(session: Session, model_id: UUID) -> str | None:

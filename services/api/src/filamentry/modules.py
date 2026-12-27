@@ -49,6 +49,7 @@ from filamentry.library.units import UnitsChanged
 from filamentry.planner import jobs as planner_jobs
 from filamentry.planner import models as planner_models
 from filamentry.planner import routes as planner_routes
+from filamentry.planner import stopping as planner_stopping
 from filamentry.planner import undoing as planner_undoing
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
@@ -56,6 +57,7 @@ from filamentry.printer import routes as printer_routes
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
+from filamentry.spools.run_outcomes import GivenUpAsked
 from filamentry.storage import jobs as storage_jobs
 from filamentry.storage import models as storage_models
 from filamentry.storage import routes as storage_routes
@@ -68,6 +70,9 @@ subscribe(UnitsChanged, imports_figure_files.units_changed)
 
 # The library asks which file holds the shape of a revision; it may not call ``imports`` either.
 subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
+
+# The spools ask whether a planned print was given up; they may not call the planner.
+subscribe(GivenUpAsked, planner_stopping.answer_given_up)
 
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]

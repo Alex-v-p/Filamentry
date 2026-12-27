@@ -464,11 +464,15 @@ def _plate_plan(session: Session, step: _Step, *, will_apply: bool) -> _Plan:
     project = (lock_project if will_apply else find_project)(session, project_id)
     row = find_plate(session, project_id, plate_id)
 
-    if row is None or row.is_removed != step.is_undo:
+    if (
+        row is None
+        or row.is_removed != step.is_undo
+        or row.copies != step.root.facts.get("copies", row.copies)
+    ):
         raise _changed_refusal()
 
     if not step.is_undo:
-        check_removable(session, project_id, plate_id)
+        check_removable(session, project, plate_id)
 
     is_removed = not step.is_undo
 
