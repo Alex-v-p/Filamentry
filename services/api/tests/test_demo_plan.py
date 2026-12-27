@@ -17,6 +17,7 @@ from filamentry.planner.demo_plan import SAMPLE_PROJECT_ID
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import PlanState
 from filamentry.planner.plan_models import PlanRow
+from filamentry.planner.port import PlannerPort
 from filamentry.spools import service as spools
 from tests.planner_scene import PLANNED, accepted_plan, times_of
 
@@ -107,3 +108,15 @@ def test_removing_leaves_a_plan_without_sample_plates_alone(
 
     assert accepted is not None and accepted.plan_id == scene.plan_id
     assert reserved(session) == before
+
+
+def test_everything_else_waits_for_the_two_test_prints(session: Session) -> None:
+    load_demo(session)
+    plan = plan_store.accepted_plan(session)
+    assert plan is not None
+    port = PlannerPort()
+    first, second, third, *_ = plan.runs
+
+    assert len(port.waiting_for_fit(session, first.run_id)) == 9
+    assert len(port.waiting_for_fit(session, second.run_id)) == 9
+    assert port.waiting_for_fit(session, third.run_id) == ()
