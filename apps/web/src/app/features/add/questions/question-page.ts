@@ -198,6 +198,14 @@ export class QuestionPage {
     return kept && isRefused ? [...sent, kept.question] : sent;
   });
 
+  /** After a reload there is no kept question: dropping the new plates brings it back. */
+  protected readonly canChooseFilesAgain = computed(
+    () =>
+      this.review()?.problem_code === 'plate_contents_needed' &&
+      !this.keptPerFile() &&
+      this.newPlateFiles().length > 0,
+  );
+
   protected readonly platesForFiles = computed(
     () => this.keptPerFile()?.plates ?? this.review()?.plates ?? [],
   );
@@ -332,8 +340,9 @@ export class QuestionPage {
     }
 
     const [first] = this.review()?.waiting_for ?? [];
+    const isRefused = this.review()?.problem_code === 'plate_contents_needed';
 
-    if (first === 'plate_contents') {
+    if (first === 'plate_contents' || isRefused) {
       return 'Say what is on the new plate.';
     }
 
@@ -419,6 +428,12 @@ export class QuestionPage {
     const place = this.place();
 
     this.change({ belongs_to: { ...place, kind: 'new_plate', contents } });
+  }
+
+  protected chooseFilesAgain(): void {
+    const files = this.draft().files ?? [];
+
+    this.change({ files: files.filter((file) => file.role !== 'new_plate') });
   }
 
   protected setFileContents(changed: FileForPlate, contents: PlateCopies[]): void {

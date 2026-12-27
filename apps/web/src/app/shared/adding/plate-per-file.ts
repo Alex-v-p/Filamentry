@@ -49,8 +49,8 @@ export class PlatePerFile {
 
   readonly answers = input<readonly FileForPlate[]>([]);
 
-  /** False where the contents of a new plate can't be given: a new model with several parts. */
-  readonly offersNewPlate = input(true);
+  /** Only where its contents can be given. */
+  readonly offersNewPlate = input(false);
 
   readonly answered = output<FileForPlate[]>();
 

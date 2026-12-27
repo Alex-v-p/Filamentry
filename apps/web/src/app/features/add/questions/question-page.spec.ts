@@ -24,6 +24,7 @@ function detail(): ImportDetail {
     version: 1,
     status: 'needs_you',
     file_name: 'enclosure.3mf',
+    goes_with: [],
     draft: { tags: [] },
     review: {
       questions: [PROJECT_QUESTION],
@@ -227,6 +228,35 @@ describe('QuestionPage', () => {
     expect(text()).toContain('What is on the new plate? enclosure.3mf');
     expect(text()).toContain('What is on the new plate? two.gcode');
     expect(fixture.nativeElement.querySelector('app-plate-per-file')).not.toBeNull();
+  });
+
+  it('opens again for a new plate that still lacks its contents, so it can be finished', async () => {
+    const files = [{ import_id: 'one', sliced_plate: null, role: 'new_plate', contents: [] }];
+    const draft = {
+      tags: [],
+      belongs_to: { kind: 'project', model_id: 'm1', contents: [] },
+      files,
+    };
+    const refused = made(
+      { draft, next_question: null },
+      { questions: [], waiting_for: ['answer'], problem_code: 'plate_contents_needed' },
+    );
+
+    expect(viewFor(refused)).toBe('question');
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(QuestionPage);
+    fixture.componentRef.setInput('importId', 'one');
+    await settle();
+    await answer(http, FILE, refused);
+    await partsOfModel();
+
+    expect(text()).toContain('What is on the new plate? enclosure.3mf');
+    expect(text()).toContain('Say what is on the new plate.');
+
+    await press('Choose the plates again');
+
+    expect(http.expectOne(`${FILE}/draft`).request.body.changes).toEqual({ files: [] });
   });
 
   it('unticks and says so when the plate changed meanwhile', async () => {

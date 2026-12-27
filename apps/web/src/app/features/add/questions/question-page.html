@@ -149,6 +149,12 @@
       }
     }
 
+    @if (canChooseFilesAgain()) {
+      <button type="button" class="btn sm self-start" (click)="chooseFilesAgain()">
+        Choose the plates again
+      </button>
+    }
+
     @if (figurePlates().length > 0) {
       <app-choose-figures
         [plates]="figurePlates()"

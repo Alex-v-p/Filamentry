@@ -116,8 +116,8 @@ export class WhichPlate {
   /** The words of the last choice, which adds nothing to what is there. */
   readonly separateWords = input('A new model');
 
-  /** False for a file with several plates, which can't become one new plate. */
-  readonly offersNewPlate = input(true);
+  /** Only where its contents can be given, and not for a file with several plates. */
+  readonly offersNewPlate = input(false);
 
   /** A line under the choices of a kind, saying what follows. */
   readonly hints = input<Partial<Record<BelongsTo['kind'], string>>>({});

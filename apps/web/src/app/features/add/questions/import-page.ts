@@ -11,7 +11,12 @@ type View = 'loading' | 'question' | 'review';
 export function viewFor(detail: ImportDetail): View {
   const isClosed = detail.status === 'added' || detail.status === 'discarded';
 
-  return !isClosed && detail.review && detail.next_question ? 'question' : 'review';
+  // For a new plate without its contents the server sends no question; only that page takes them.
+  const lacksContents =
+    detail.review?.problem_code === 'plate_contents_needed' && !!detail.draft.belongs_to?.model_id;
+  const isAsked = !!detail.next_question || lacksContents;
+
+  return !isClosed && detail.review && isAsked ? 'question' : 'review';
 }
 
 @Component({
