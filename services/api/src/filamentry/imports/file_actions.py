@@ -38,7 +38,6 @@ from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
 from filamentry.library.schemas_page import LibraryFileRow
 
-
 # In the facts of the entry about a forgotten file, for putting it back.
 _FORGOTTEN_FILE = "forgotten_file"
 
