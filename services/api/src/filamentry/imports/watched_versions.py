@@ -14,16 +14,17 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Exists, and_, exists, select
 from sqlalchemy.orm import Session, aliased
 
-from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.folder_reading import Listing, content_hash
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.watched_known import displace
 from filamentry.imports.watched_moves import (
+    DROPPED,
     follow,
     lock_waiting_imports,
     release_path,
     take_over,
 )
+from filamentry.imports.watched_scope import is_in
 from filamentry.imports.watched_states import FileState
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
@@ -79,6 +80,7 @@ def take_back(
     displaced = session.scalars(
         select(WatchedFile)
         .where(
+            is_in(row.folder_id),
             WatchedFile.path == row.path,
             WatchedFile.is_displaced,
             WatchedFile.state != FileState.FORGOTTEN,
@@ -112,7 +114,7 @@ def follow_swapped_versions(session: Session, root: Path, listing: Listing) -> i
     """
     followed = 0
 
-    for one, other in _swapped_pairs(session):
+    for one, other in _swapped_pairs(session, listing.folder_id):
         if listing.is_blocked(one.path) or listing.is_blocked(other.path):
             continue
 
@@ -142,7 +144,9 @@ def follow_swapped_versions(session: Session, root: Path, listing: Listing) -> i
     return followed
 
 
-def _swapped_pairs(session: Session) -> Sequence[tuple[WatchedFile, WatchedFile]]:
+def _swapped_pairs(
+    session: Session, folder_id: UUID | None
+) -> Sequence[tuple[WatchedFile, WatchedFile]]:
     one = aliased(WatchedFile)
     other = aliased(WatchedFile)
 
@@ -158,6 +162,8 @@ def _swapped_pairs(session: Session) -> Sequence[tuple[WatchedFile, WatchedFile]
     pairs = session.execute(
         select(one, other)
         .where(
+            one.folder_id.is_not_distinct_from(folder_id),
+            other.folder_id.is_not_distinct_from(folder_id),
             one.path < other.path,
             is_kept_as_other_version(one),
             is_kept_as_other_version(other),
@@ -190,7 +196,7 @@ def _is_version(session: Session, file: WatchedFile, stored_file_id: UUID) -> bo
         select(ImportRecord).where(
             ImportRecord.stored_file_id == stored_file_id,
             ImportRecord.model_file_id.is_not(None),
-            ImportRecord.status != ImportStatus.CANCELLED,
+            ImportRecord.status.not_in(DROPPED),
         )
     ).all()
     revision_ids = [record.revision_id for record in (*current, *others) if record.revision_id]
@@ -246,7 +252,12 @@ def _is_in_a_new_place(
     """
     in_place = session.scalars(
         select(WatchedFile)
-        .where(WatchedFile.path != path, ~WatchedFile.is_displaced, ~WatchedFile.is_gone)
+        .where(
+            is_in(listing.folder_id),
+            WatchedFile.path != path,
+            ~WatchedFile.is_displaced,
+            ~WatchedFile.is_gone,
+        )
         .order_by(WatchedFile.path)
     ).all()
     others = [other for other in in_place if not listing.is_blocked(other.path)]

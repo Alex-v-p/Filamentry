@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import local_timezone
-from filamentry.imports.models import WatchedFolder, WatchedSubfolder
+from filamentry.imports.models import WatchedSubfolder
+from filamentry.imports.watched_scope import AnyFolder, id_of, name_of, place_inside
 
 ALERT_AFTER = timedelta(hours=24)
 
@@ -24,14 +25,19 @@ class LostReason(StrEnum):
 
 def keep_alert(
     session: Session,
-    record: WatchedFolder | WatchedSubfolder,
-    folder_name: str,
+    record: AnyFolder | WatchedSubfolder,
+    folder: AnyFolder,
     reason: LostReason | None,
     now: datetime,
 ) -> None:
-    """Call with the state of every check and answer. ``reason`` None: it is back, or answered."""
-    subfolder = record.path.rstrip("/") if isinstance(record, WatchedSubfolder) else None
-    incident_key = f"folder:{subfolder or ''}"
+    """Call with the state of every check and answer. ``reason`` None: it is back, or answered.
+
+    ``record`` is the folder itself, or a share in it.
+    """
+    folder_name = name_of(folder)
+    folder_id = id_of(folder)
+    subfolder = place_inside(folder, record.path) if isinstance(record, WatchedSubfolder) else None
+    incident_key = ":".join(["folder", *([str(folder_id)] if folder_id else []), subfolder or ""])
 
     if reason is None:
         if record.alerted_reason is not None:

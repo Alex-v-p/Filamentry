@@ -16,10 +16,15 @@ from filamentry.core.settings import get_settings
 from filamentry.imports import pipeline, watched_known, watched_moves, watched_versions
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.folder_reading import Listing, open_inside
+from filamentry.imports.folders import bringing, left_out
+from filamentry.imports.folders.drops import Drops
+from filamentry.imports.folders.models import Folder
+from filamentry.imports.gate import RefusalCode, Refused
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
+from filamentry.imports.watched_scope import is_in
 from filamentry.imports.watched_states import FileState, file_name_of
 from filamentry.library import service as library
-from filamentry.library.contracts import FileRole, NewModel
+from filamentry.library.contracts import FileRole, NewModel, StoredFileInfo
 
 
 @dataclass
@@ -39,13 +44,17 @@ class ScanSummary:
     copied_to: set[str] = field(default_factory=set)
     # Paths that could not be opened or copied this time. The next scan tries them again.
     unreadable: set[str] = field(default_factory=set)
+    # Which new files of this check belong together. Only for a chosen folder.
+    drops: Drops = field(default_factory=Drops)
 
 
 def take_in(
     session: Session, root: Path, listing: Listing, path: str, summary: ScanSummary
 ) -> None:
     row = session.scalar(
-        select(WatchedFile).where(WatchedFile.path == path, ~WatchedFile.is_displaced)
+        select(WatchedFile).where(
+            is_in(listing.folder_id), WatchedFile.path == path, ~WatchedFile.is_displaced
+        )
     )
 
     if row is None or row.state not in (
@@ -55,7 +64,7 @@ def take_in(
     ):
         return
 
-    folder = session.get_one(WatchedFolder, 1)
+    chosen = None if listing.folder_id is None else session.get_one(Folder, listing.folder_id)
     is_new = row.model_file_id is None
 
     limit = get_settings().max_upload_bytes
@@ -63,10 +72,17 @@ def take_in(
     # Checked on the listed size, so an impossible file is never copied at all.
     if row.size_bytes == 0 or row.size_bytes > limit:
         _skip(row, "The file is empty." if row.size_bytes == 0 else "The file is too large.")
+
+        if chosen is not None:
+            is_empty = row.size_bytes == 0
+            code = RefusalCode.EMPTY if is_empty else RefusalCode.TOO_BIG
+            refusal = Refused(code) if is_empty else Refused(code, limit=limit, measured=row.size_bytes)
+            left_out.turn_down(session, root, row, refusal)
+
         return
 
     # Until the owner accepted the first preview, new files are only proposed.
-    if is_new and row.state != FileState.ACCEPTED and folder.preview_accepted_at is None:
+    if chosen is None and is_new and _is_only_proposed(session, row):
         if row.state == FileState.OBSERVED:
             row.is_untold = True
 
@@ -76,10 +92,17 @@ def take_in(
 
     try:
         with open_inside(root, path) as stream:
+            if chosen is not None:
+                bringing.check_content(stream, path)
+
             stored = library.store_file(session, stream, limit)
             status = os.fstat(stream.fileno())
     except DomainError as error:
         _skip(row, error.detail)
+
+        if isinstance(error, Refused):
+            left_out.turn_down(session, root, row, error)
+
         return
 
     # Written to while we copied it: wait for the next stable moment.
@@ -121,7 +144,12 @@ def take_in(
 
         if not is_known:
             row.state = FileState.IMPORTED
-            _queue(session, row, stored.id, stored.size_bytes, row.model_id)
+
+            if chosen is not None:
+                bringing.bring_in(session, chosen, row, stored, summary.drops)
+            else:
+                _queue(session, row, stored.id, stored.size_bytes, row.model_id)
+
             summary.new_versions += 1
             return
 
@@ -152,10 +180,16 @@ def take_in(
         session, root, listing, row, stored.id, summary.copied_to
     ):
         is_first_read = previous_sha256 is None
-        _take_in_new(session, row, stored.id, stored.size_bytes, summary, is_first_read)
+        _take_in_new(session, chosen, row, stored, summary, is_first_read)
 
     if row.state == FileState.DUPLICATE and is_changed:
         summary.copied_to.add(path)
+
+
+def _is_only_proposed(session: Session, row: WatchedFile) -> bool:
+    location = session.get_one(WatchedFolder, 1)
+
+    return row.state != FileState.ACCEPTED and location.preview_accepted_at is None
 
 
 def _skip(row: WatchedFile, note: str) -> None:
@@ -166,12 +200,13 @@ def _skip(row: WatchedFile, note: str) -> None:
 
 def _take_in_new(
     session: Session,
+    chosen: Folder | None,
     row: WatchedFile,
-    stored_file_id: UUID,
-    size: int,
+    stored: StoredFileInfo,
     summary: ScanSummary,
     is_first_read: bool,
 ) -> None:
+    stored_file_id = stored.id
     known = watched_known.import_of(session, stored_file_id, row.model_id)
 
     if known is not None:
@@ -183,6 +218,15 @@ def _take_in_new(
         row.model_id = known.model_id or (row.model_id if is_first_read else None)
         # An import of what was here before no longer finds its file at this path.
         watched_moves.release_path(session, row.path, keep_stored_file_id=stored_file_id)
+        return
+
+    if chosen is not None:
+        is_unseen = row.state == FileState.OBSERVED and is_first_read
+
+        if bringing.bring_in(session, chosen, row, stored, summary.drops):
+            row.is_untold = is_unseen
+            summary.imported += 1
+
         return
 
     model_id = row.model_id
@@ -212,7 +256,7 @@ def _take_in_new(
         session,
         row,
         stored_file_id,
-        size,
+        stored.size_bytes,
         model_id,
         grouped=is_grouped,
         starts_model=starts_model,

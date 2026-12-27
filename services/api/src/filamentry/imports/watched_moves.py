@@ -18,8 +18,12 @@ from filamentry.imports import history, history_text, undo_values
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.folder_reading import Listing, content_hash
 from filamentry.imports.models import ImportRecord, WatchedFile
+from filamentry.imports.watched_scope import is_in
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState, file_name_of
 from filamentry.library import service as library
+
+# The owner let go of such an import, so nothing of it waits for its file.
+DROPPED = (ImportStatus.CANCELLED, ImportStatus.DISCARDED)
 
 
 def follow(
@@ -89,6 +93,7 @@ def _only_gone_file(
     is_in_place = ~WatchedFile.is_gone
     same_content = session.scalars(
         select(WatchedFile).where(
+            is_in(new.folder_id),
             WatchedFile.sha256 == new.sha256,
             WatchedFile.id != new.id,
             or_(
@@ -128,6 +133,7 @@ def _only_file_with_these_library_bytes(session: Session, new: WatchedFile) -> W
     )
     same_content = session.scalars(
         select(WatchedFile).where(
+            is_in(new.folder_id),
             WatchedFile.is_displaced,
             WatchedFile.state != FileState.FORGOTTEN,
             is_its_library_file,
@@ -139,12 +145,13 @@ def _only_file_with_these_library_bytes(session: Session, new: WatchedFile) -> W
 
     [only] = same_content
 
-    return None if _is_in_place(session, only.sha256) else only
+    return None if _is_in_place(session, new.folder_id, only.sha256) else only
 
 
-def _is_in_place(session: Session, sha256: str | None) -> bool:
+def _is_in_place(session: Session, folder_id: UUID | None, sha256: str | None) -> bool:
     """Whether a file in the folder has these bytes."""
     is_there = exists().where(
+        is_in(folder_id),
         WatchedFile.sha256 == sha256,
         ~WatchedFile.is_gone,
         WatchedFile.state.in_([*CURRENT_CONTENT, FileState.FORGOTTEN]),
@@ -163,6 +170,7 @@ def _replaced_a_lost_import(session: Session, new: WatchedFile) -> bool:
         select(WatchedFile.sha256)
         .join(ImportRecord, ImportRecord.displaced_file_id == WatchedFile.id)
         .where(
+            is_in(new.folder_id),
             WatchedFile.path == new.path,
             WatchedFile.model_file_id.is_(None),
             WatchedFile.sha256 != new.sha256,
@@ -170,7 +178,7 @@ def _replaced_a_lost_import(session: Session, new: WatchedFile) -> bool:
         )
     ).all()
 
-    return any(not _is_in_place(session, sha256) for sha256 in replaced)
+    return any(not _is_in_place(session, new.folder_id, sha256) for sha256 in replaced)
 
 
 def _unread_files(session: Session, new: WatchedFile) -> Sequence[WatchedFile]:
@@ -178,6 +186,7 @@ def _unread_files(session: Session, new: WatchedFile) -> Sequence[WatchedFile]:
     return session.scalars(
         select(WatchedFile)
         .where(
+            is_in(new.folder_id),
             WatchedFile.id != new.id,
             WatchedFile.size_bytes == new.size_bytes,
             ~WatchedFile.is_gone,
@@ -222,7 +231,7 @@ def _has_unread_copy(
 
         # No later check reads these again, so they are listed as a copy, and as a place, from now.
         # A file of the library stays what it is.
-        is_left_out = file.state in (FileState.PROPOSED, FileState.SKIPPED)
+        is_left_out = file.state in (FileState.PROPOSED, FileState.SKIPPED, FileState.LEFT_OUT)
 
         if is_left_out and file.model_file_id is None:
             file.state = FileState.DUPLICATE
@@ -234,12 +243,16 @@ def _has_unread_copy(
 
 
 def _is_waiting() -> ColumnElement[bool]:
-    return and_(ImportRecord.model_file_id.is_(None), ImportRecord.status != ImportStatus.CANCELLED)
+    return and_(ImportRecord.model_file_id.is_(None), ImportRecord.status.not_in(DROPPED))
 
 
-def waiting_paths(session: Session) -> set[str]:
+def waiting_paths(session: Session, folder_id: UUID | None) -> set[str]:
     """Where the files are, or were, of all imports without a place in the library yet."""
-    paths = session.scalars(select(ImportRecord.watched_path).where(_is_waiting()))
+    paths = session.scalars(
+        select(ImportRecord.watched_path).where(
+            _is_waiting(), ImportRecord.folder_id.is_not_distinct_from(folder_id)
+        )
+    )
 
     return {path for path in paths if path is not None}
 

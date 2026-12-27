@@ -10,10 +10,24 @@ from uuid import UUID
 from sqlalchemy import BigInteger, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
+from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin
+from filamentry.core.errors import ChangedElsewhereError
 
 
-class Folder(IdMixin, TimestampMixin, VersionMixin, Base):
+class _OwnerVersionMixin:
+    """Counts only what the owner changed. A check writes on these rows all the time, and that must
+    not refuse what he is typing meanwhile."""
+
+    version: Mapped[int] = mapped_column(default=1)
+
+    def take_change(self, version_read: int) -> None:
+        if version_read != self.version:
+            raise ChangedElsewhereError(self.version)
+
+        self.version += 1
+
+
+class Folder(IdMixin, TimestampMixin, _OwnerVersionMixin, Base):
     """One watched folder, by its place below the location. Never an absolute path."""
 
     __tablename__ = "imports_folders"
@@ -51,7 +65,7 @@ class Folder(IdMixin, TimestampMixin, VersionMixin, Base):
     is_check_ending: Mapped[bool] = mapped_column(default=False)  # the owner ends this check
 
 
-class FirstLook(IdMixin, TimestampMixin, VersionMixin, Base):
+class FirstLook(IdMixin, TimestampMixin, _OwnerVersionMixin, Base):
     """What the first look at a folder found, and the choices of the owner so far."""
 
     __tablename__ = "imports_first_looks"
@@ -60,8 +74,8 @@ class FirstLook(IdMixin, TimestampMixin, VersionMixin, Base):
     state: Mapped[str]  # a ``schemas.FirstLookState``
     files_read: Mapped[int] = mapped_column(default=0)
     files_total: Mapped[int | None]  # None: still counting
-    groups: Mapped[dict[str, Any]]
-    choices: Mapped[dict[str, Any]]
+    groups: Mapped[dict[str, Any]]  # what was read: ``facts.LookFacts``
+    choices: Mapped[dict[str, Any]]  # ``facts.LookChoices``, and how far "Add" is
     finished_at: Mapped[datetime | None]
 
 
