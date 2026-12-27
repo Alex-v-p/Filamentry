@@ -10,33 +10,51 @@ from collections.abc import Collection
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
-from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.folder_reading import Listing
 from filamentry.imports.models import ImportRecord, WatchedFile
-from filamentry.imports.watched_moves import follow, lock_waiting_imports, release_path
+from filamentry.imports.watched_moves import DROPPED, follow, lock_waiting_imports, release_path
+from filamentry.imports.watched_scope import is_in
 from filamentry.imports.watched_states import FileState, file_name_of
+from filamentry.library import service as library
+from filamentry.library.contracts import FileRole
 
 
 def import_of(session: Session, stored_file_id: UUID, model_id: UUID | None) -> ImportRecord | None:
-    """An import of these bytes, if the app has them: of the model ``model_id`` when it has one."""
+    """An import of these bytes, if the app has them: of the model ``model_id`` when it has one.
+
+    A discarded import is about to lose its bytes, and a file that was taken out of its model is in
+    the library no more. Neither makes a file in the folder a known one.
+    """
     records = session.scalars(
         select(ImportRecord)
         .where(
             ImportRecord.stored_file_id == stored_file_id,
-            ImportRecord.status != ImportStatus.CANCELLED,
+            ImportRecord.status.not_in(DROPPED),
         )
         .order_by(ImportRecord.id)
     ).all()
 
     return min(
-        records,
+        (record for record in records if _is_still_there(session, record)),
         key=lambda record: (record.model_id is None, record.model_id != model_id),
         default=None,
     )
+
+
+def _is_still_there(session: Session, record: ImportRecord) -> bool:
+    """Whether the file that the import became is still with its model."""
+    is_placed = record.model_id is not None and record.model_file_id is not None
+
+    if record.model_id is None or not is_placed or record.role != FileRole.MODEL:
+        return True
+
+    of_model = library.model_files_of(session, [record.model_id])
+
+    return any(stored_file_id == record.stored_file_id for stored_file_id, _ in of_model)
 
 
 def is_back(session: Session, row: WatchedFile, stored_file_id: UUID) -> bool:
@@ -62,9 +80,11 @@ def is_back(session: Session, row: WatchedFile, stored_file_id: UUID) -> bool:
             ImportRecord.stored_file_id == stored_file_id,
             ImportRecord.source == "watched",
             ImportRecord.file_name == file_name_of(row),
-            ImportRecord.target_model_id == row.model_id,
+            ImportRecord.folder_id.is_not_distinct_from(row.folder_id),
+            # One that waits for the owner names no model: its page works out where it belongs.
+            or_(ImportRecord.target_model_id == row.model_id, ImportRecord.waits_for_owner),
             ImportRecord.model_file_id.is_(None),
-            ImportRecord.status != ImportStatus.CANCELLED,
+            ImportRecord.status.not_in(DROPPED),
             ImportRecord.watched_path.is_(None),
             # Not the version of another file, which was written over.
             ImportRecord.displaced_file_id.is_(None),
@@ -90,6 +110,7 @@ def displace(
 ) -> None:
     """Takes the file off this place, which holds another file's bytes now."""
     gone = WatchedFile(
+        folder_id=row.folder_id,
         path=row.path,
         size_bytes=row.size_bytes,
         mtime_ns=row.mtime_ns,
@@ -135,7 +156,9 @@ def displace(
     session.flush()
 
 
-def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str]) -> list[str]:
+def copies_to_follow(
+    factory: sessionmaker[Session], folder_id: UUID | None, copied_to: Collection[str]
+) -> list[str]:
     """The places where a gone file may have turned up: new ones, and those of swapped names.
 
     One with a library file holds another version of it. A gone file with those bytes can have been
@@ -148,6 +171,7 @@ def copies_to_follow(factory: sessionmaker[Session], copied_to: Collection[str])
             session.scalars(
                 select(WatchedFile.path)
                 .where(
+                    is_in(folder_id),
                     WatchedFile.state == FileState.DUPLICATE,
                     ~WatchedFile.is_gone,
                     WatchedFile.path.in_(copied_to) | is_swapped_copy,
@@ -167,6 +191,7 @@ def follow_copy(
 
     row = session.scalar(
         select(WatchedFile).where(
+            is_in(listing.folder_id),
             WatchedFile.path == path,
             ~WatchedFile.is_displaced,
             WatchedFile.state == FileState.DUPLICATE,

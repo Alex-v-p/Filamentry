@@ -17,11 +17,13 @@ from filamentry.imports.folders.schemas import (
     FirstLookOut,
     FolderAnswerIn,
     FolderFileOut,
+    FolderFilePlaceOut,
     FolderOut,
     FolderPath,
     FolderTreeOut,
     GroupStanding,
     LeftOutOut,
+    MissingFolderFileOut,
     NewFolderIn,
     NewPlaceIn,
 )
@@ -153,7 +155,7 @@ def list_known_folder_files(
 def list_left_out_files(
     session: SessionDep, folder_id: UUID, limit: Limit = 50, offset: Offset = 0
 ) -> Page[LeftOutOut]:
-    return service.left_out(session, folder_id, limit=limit, offset=offset)
+    return service.left_out_files(session, folder_id, limit=limit, offset=offset)
 
 
 @router.post("/{folder_id}/left-out/{left_out_id}/bring-back", status_code=204)
@@ -166,6 +168,34 @@ def bring_back_folder_file(
         key=key,
         request={},
         operation=lambda: service.bring_back(session, OWNER, folder_id, left_out_id),
+    )
+
+
+@router.get("/{folder_id}/missing")
+def list_missing_folder_files(
+    session: SessionDep, folder_id: UUID, limit: Limit = 50, offset: Offset = 0
+) -> Page[MissingFolderFileOut]:
+    return service.missing_files(session, folder_id, limit=limit, offset=offset)
+
+
+@router.get("/{folder_id}/files/{file_id}/places")
+def list_places_for_folder_file(
+    session: SessionDep, folder_id: UUID, file_id: UUID
+) -> list[FolderFilePlaceOut]:
+    """ "Find it": files of the same kind, those with the same content first."""
+    return service.places_for(session, folder_id, file_id)
+
+
+@router.post("/{folder_id}/files/{file_id}/forget", status_code=204)
+def forget_folder_file(
+    session: SessionDep, key: IdempotencyKey, folder_id: UUID, file_id: UUID
+) -> None:
+    change_once(
+        session,
+        scope=f"imports.forget_folder_file:{file_id}",
+        key=key,
+        request={},
+        operation=lambda: service.forget_file(session, OWNER, folder_id, file_id),
     )
 
 

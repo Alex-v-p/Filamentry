@@ -66,8 +66,9 @@ class Folder:
         return answer
 
     def scan(self) -> ScanSummary:
+        """Also before the first look was accepted, when the worker doesn't look by itself."""
         self.now += timedelta(minutes=1)
-        summary = watched.scan(self.importer.session_factory, self.now)
+        summary = watched.check(self.importer.session_factory, None, self.now)
         self.importer.run()
 
         return summary

@@ -1,4 +1,7 @@
-"""The first scan's proposal: one model per group of files, accepted at once or adjusted."""
+"""The first scan of the whole location: one model per group of files, accepted or adjusted.
+
+Only for the location as one folder. A chosen folder has a first look: ``folders/first_look.py``.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -10,18 +13,16 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import InvalidInputError
 from filamentry.core.ids import new_id
-from filamentry.core.jobs import enqueue
 from filamentry.core.text import visible_text
-from filamentry.imports import history, history_text, watched, watched_acceptance
+from filamentry.imports import watched, watched_acceptance, watched_disk_answer
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.values import file_stem, normalised_name
-from filamentry.imports.watched_alerts import keep_alert
-from filamentry.imports.watched_disk import FolderState, ask_about_disk, set_state
+from filamentry.imports.watched_scope import SCAN_JOB, is_in, request_check
 from filamentry.imports.watched_states import FileState
 
-SCAN_JOB = "imports.scan"
+__all__ = ["SCAN_JOB", "Group", "accept_preview", "proposed_groups", "request_scan"]
 
 
 @dataclass(frozen=True)
@@ -31,14 +32,15 @@ class Group:
 
 
 def request_scan(session: Session) -> None:
-    enqueue(session, SCAN_JOB, {}, dedupe_key=SCAN_JOB)
+    """Every watched folder."""
+    request_check(session, None, utc_now())
 
 
 def proposed_groups(session: Session) -> list[Group]:
     """Files of one folder with the same name stem make one model."""
     paths = session.scalars(
         select(WatchedFile.path)
-        .where(WatchedFile.state == FileState.PROPOSED)
+        .where(is_in(None), WatchedFile.state == FileState.PROPOSED)
         .order_by(WatchedFile.path)
     )
     names: dict[tuple[str, str], str] = {}
@@ -69,7 +71,9 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
     rows = {
         row.path: row
         for row in session.scalars(
-            select(WatchedFile).where(WatchedFile.path.in_(paths), ~WatchedFile.is_displaced)
+            select(WatchedFile).where(
+                is_in(None), WatchedFile.path.in_(paths), ~WatchedFile.is_displaced
+            )
         )
     }
     accepted = 0
@@ -98,33 +102,5 @@ def accept_preview(session: Session, groups: Sequence[Group] | None = None) -> i
 
 
 def answer_disk_question(session: Session, actor: Actor, question_id: UUID) -> None:
-    """The owner says yes to one question about another disk, and to no other.
-
-    A check can find yet another disk, or the known one, while the page still shows the question.
-    Exactly the asked disk is confirmed: when yet another one is there at the next check,
-    Filamentry asks again. No file is touched here; the check that follows treats absent files
-    like any others.
-    """
     folder = watched.lock_folder(session)
-
-    # Only an open question has an ID; it closes when the known disk is back.
-    if folder.disk_question_id != question_id or folder.other_identity is None:
-        raise ConflictError(
-            "The folder has changed since you were asked. Look at it again first.",
-            code="disk_question_closed",
-        )
-
-    folder.root_identity = folder.other_identity
-    ask_about_disk(folder, None)
-    set_state(folder, FolderState.CHECKING, utc_now())
-    keep_alert(session, folder, watched.folder_name(), None, utc_now())
-    request_scan(session)
-    words = history_text.folder_confirmed(watched.folder_name())
-    history.log(
-        session,
-        actor,
-        "folder.trusted",
-        words.sentence,
-        words.detail,
-        target_type="watched_folder",
-    )
+    watched_disk_answer.answer_disk_question(session, actor, folder, question_id)

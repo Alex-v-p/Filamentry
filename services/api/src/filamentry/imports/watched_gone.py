@@ -9,6 +9,7 @@ from filamentry.imports.folder_reading import Listing
 from filamentry.imports.models import WatchedFile
 from filamentry.imports.watched_files import ScanSummary
 from filamentry.imports.watched_moves import lock_waiting_imports, waiting_paths
+from filamentry.imports.watched_scope import is_in
 from filamentry.imports.watched_states import ABSENT_SCANS_BEFORE_MISSING, FileState
 from filamentry.library import service as library
 
@@ -17,14 +18,18 @@ def note_missing(session: Session, listing: Listing, now: datetime, summary: Sca
     """Counts one absence per completed check, and only where the file could have been seen."""
     # An answer that is just being saved may give a file its place in the library. All of these are
     # locked before any row is read or changed, in the same order as that answer does.
-    displaced_ids = session.scalars(select(WatchedFile.id).where(WatchedFile.is_displaced)).all()
+    displaced_ids = session.scalars(
+        select(WatchedFile.id).where(is_in(listing.folder_id), WatchedFile.is_displaced)
+    ).all()
     waiting = lock_waiting_imports(
         session,
-        *(path for path in waiting_paths(session) if is_absent(listing, path)),
+        *(path for path in waiting_paths(session, listing.folder_id) if is_absent(listing, path)),
         displaced_ids=displaced_ids,
     )
     still_waiting = {record.displaced_file_id or record.watched_path for record in waiting}
-    looked_for = select(WatchedFile).where(WatchedFile.state != FileState.FORGOTTEN)
+    looked_for = select(WatchedFile).where(
+        is_in(listing.folder_id), WatchedFile.state != FileState.FORGOTTEN
+    )
 
     for row in session.scalars(looked_for).all():
         if row.is_displaced:
