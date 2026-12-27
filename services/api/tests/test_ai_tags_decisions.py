@@ -350,9 +350,9 @@ def test_accepting_and_rejecting_read_as_steps_of_the_request(node: TagNode) -> 
         entries = {entry.action: entry for entry in entries_of(session, comb)}
         check_entry(
             entries["ai.proposal_proposed"],
-            reads="Suggested the tags ?cable? and ?desk? for [Comb]",
+            reads="Suggested the tags ?cable? ?desk? for [Comb]",
             under="Based on its name.",
-            own={comb: ("AI suggested the tags ?cable? and ?desk?", "Based on its name.")},
+            own={comb: ("AI suggested the tags ?cable? ?desk?", "Based on its name.")},
         )
         assert (
             written_out(entries["ai.proposal_accepted"].sentence) == "Accepted #cable# for [Comb]"

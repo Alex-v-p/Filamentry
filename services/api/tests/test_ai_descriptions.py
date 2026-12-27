@@ -12,6 +12,7 @@ from filamentry.ai.named_places import check_text
 from filamentry.ai.providers.sample import DESCRIPTIONS
 from filamentry.ai.schemas_ask import AnswerValue, ValueKind
 from filamentry.core.database import unit_of_work
+from filamentry.library import service as library
 from filamentry.library.contracts import PrintOutcome
 from tests.test_activity_sentences_support import the_entry, written_out
 from tests.test_ai_tags_support import TagNode, node
@@ -56,7 +57,8 @@ def _decide(node: TagNode, waiting: Any, decision: str) -> Any:
 
 
 def _text_of(node: TagNode, model_id: UUID) -> Any:
-    return node.client.get(f"/api/v1/library/models/{model_id}/page").json()["model"]
+    with node.factory() as session:
+        return library.model_page(session, model_id).model.model_dump(mode="json")
 
 
 def _written(suggestion: Any) -> str:

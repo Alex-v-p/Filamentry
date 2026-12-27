@@ -134,6 +134,10 @@ def test_what_a_run_did_not_finish_keeps_its_suggestions(
     run = node.page()["run"]
     assert (run["done"], run["total"], run["button"]) == (3, 8, "continue")
     node.tags = {key: ["new"] for key in names}
+
+    with unit_of_work(node.factory) as session:
+        service.store_health(session, AiState.READY, None)
+
     node.post(f"/runs/{run['id']}/continue")
     node.run_jobs()
     assert node.page()["run"] is None
