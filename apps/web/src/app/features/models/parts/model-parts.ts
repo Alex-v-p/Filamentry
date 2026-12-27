@@ -1,5 +1,6 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { Component, computed, inject, input, output } from '@angular/core';
+import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -295,14 +296,16 @@ export class ModelParts {
         notDone: `What is on ${title} isn’t changed.`,
         done: `What is on ${title} is saved`,
         send: (idempotencyKey) =>
-          this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
-            path: { plate_id: plate.plate_id },
-            body: {
-              version: plate.version,
-              contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
-            },
-            idempotencyKey,
-          }) as ReturnType<ModelChange['send']>,
+          this.api
+            .put('/api/v1/catalogue/plates/{plate_id}/contents', {
+              path: { plate_id: plate.plate_id },
+              body: {
+                version: plate.version,
+                contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
+              },
+              idempotencyKey,
+            })
+            .pipe(map((said) => ({ id: plate.plate_id, event_id: said.event_id }))),
       });
     }
   }
