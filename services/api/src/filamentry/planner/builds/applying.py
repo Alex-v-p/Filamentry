@@ -41,13 +41,14 @@ MOST = 99
 
 
 def projects_of(session: Session, changes: Iterable[DraftChange]) -> set[UUID]:
+    """The projects that these changes are written into."""
     found: set[UUID] = set()
 
     for change in changes:
-        if isinstance(change, ProjectFirstChange):
+        if isinstance(change, PinChange | ProjectFirstChange):
             continue
 
-        if isinstance(change, PinChange | SpoolChange | ApprovalChange | LeftOutChange):
+        if isinstance(change, SpoolChange | ApprovalChange | LeftOutChange):
             project_id = project_of_run(session, change.run_id)
         else:
             project_id = change.project_id

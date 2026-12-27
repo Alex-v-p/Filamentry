@@ -271,6 +271,7 @@ class PlanRow(IdMixin, CreatedMixin, Base):
     # Those settings: hours, rules and spare.
     settings: Mapped[dict[str, Any]]
     draft_version: Mapped[int]
+    # As ``NewPlan.draft``. The pins of a plan stand only here.
     draft: Mapped[dict[str, Any]]
     # Of a column of "Fastest or quieter nights": accepting saves them as rules.
     night_switches: Mapped[dict[str, Any] | None]
@@ -388,16 +389,23 @@ class VisitAnswerRow(IdMixin, TimestampMixin, Base):
 
 
 class ReminderRow(IdMixin, CreatedMixin, Base):
-    """ "Remind me after Frame": to weigh a spool once this print has ended."""
+    """ "Remind me after Frame": to weigh a spool once this print has ended.
+
+    It is about a planned print, which often hasn't started yet, or about a print that is no plate
+    of the plan.
+    """
 
     __tablename__ = "planner_reminders"
     __table_args__ = (
+        UniqueConstraint("run_id", "spool_id"),
         UniqueConstraint("attempt_id", "spool_id"),
+        CheckConstraint("(run_id IS NULL) <> (attempt_id IS NULL)", name="about_one_print"),
         CheckConstraint("(done_at IS NULL) = (done_how IS NULL)", name="done_has_a_reason"),
         CheckConstraint("done_how IN ('weighed', 'confirmed')", name="done_how_known"),
     )
 
-    attempt_id: Mapped[UUID]
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey(_RUN, ondelete="CASCADE"))
+    attempt_id: Mapped[UUID | None]
     spool_id: Mapped[UUID]
     # NULL: that print hasn't ended yet.
     raised_at: Mapped[datetime | None]

@@ -1,8 +1,10 @@
 """Adding models, the list to choose from, and the page with projects."""
 
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,16 +13,20 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
+from filamentry.imports.contracts import EstimateState
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
 from filamentry.planner import add_models
+from filamentry.planner import service as planner
 from filamentry.planner.builds import listing
 from filamentry.planner.builds.adding import add_projects
 from filamentry.planner.builds.links import Links
+from filamentry.planner.contracts import ModelNeeds
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import Forecast, ForecastRun
 from filamentry.planner.schemas_builds import (
     AddModelsFilter,
+    ModelToAdd,
     NewProject,
     ProjectFilter,
     ProjectSort,
@@ -146,6 +152,41 @@ def test_the_list_counts_every_filter_whatever_is_shown(scene: PartsScene) -> No
     assert (link.can_be_added, link.grams, link.duration_s) == (False, None, None)
     parts = by_name["Parts enclosure"]
     assert (parts.has_several_parts, parts.is_in_plan, parts.plates) == (True, True, 12)
+
+
+@pytest.mark.parametrize("state", [EstimateState.OLD, EstimateState.NOT_CONFIRMED])
+def test_figures_that_arent_current_are_no_estimate(
+    scene: PartsScene, monkeypatch: pytest.MonkeyPatch, state: EstimateState
+) -> None:
+    """D5, criterion 65. Only the state of the figures is replaced."""
+    model_needs = planner.model_needs
+
+    def with_state(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, ModelNeeds]:
+        return {
+            model_id: replace(
+                one, plates=tuple(replace(plate, estimate_state=state) for plate in one.plates)
+            )
+            for model_id, one in model_needs(session, model_ids).items()
+        }
+
+    def in_list(chosen: AddModelsFilter) -> dict[UUID, ModelToAdd]:
+        found = add_models.models_to_add(
+            scene.session, search="", chosen=chosen, limit=24, offset=0
+        )
+
+        return {one.model_id: one for one in found.items}
+
+    assert scene.model_id in in_list(AddModelsFilter.HAS_ESTIMATE)
+    monkeypatch.setattr(planner, "model_needs", with_state)
+
+    assert in_list(AddModelsFilter.HAS_ESTIMATE) == {}
+    assert in_list(AddModelsFilter.FITS_FILAMENT) == {}
+    listed_model = in_list(AddModelsFilter.ALL)[scene.model_id]
+    assert (listed_model.estimate_state, listed_model.grams, listed_model.duration_s) == (
+        state,
+        None,
+        None,
+    )
 
 
 # --- The projects page ----------------------------------------------------------------------------

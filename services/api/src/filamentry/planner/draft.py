@@ -33,6 +33,8 @@ from filamentry.planner.schemas_draft import (
 DISCARDED = "draft.discarded"
 # The name of the whole draft in the history, for Undo.
 DRAFT_VALUE = "planner.draft"
+# In what ``store_in_projects`` keeps for Undo: the fields that it took out of the draft.
+_TAKEN = "taken_from_draft"
 
 
 def read_draft(session: Session) -> DraftView:
@@ -159,7 +161,10 @@ def _stored(changes: Sequence[StoredChange]) -> dict[str, Any]:
 
 def store_in_projects(session: Session, draft: dict[str, Any]) -> dict[str, Any]:
     """For accepting: writes these values into the projects and takes them out of the draft.
-    Returns what was there before, for Undo. Requires ``lock_planner``."""
+    Returns what was there before, for Undo. Requires ``lock_planner``.
+
+    A pin has no place in a project: it stays in the plan (``NewPlan.draft``), and which project
+    goes first in ``NewPlan.first_project_id``."""
     changes = [READ.validate_python(value) for value in draft.values()]
     project_ids = projects_of(session, changes)
     before = snapshots.take(session, project_ids)
@@ -174,13 +179,17 @@ def store_in_projects(session: Session, draft: dict[str, Any]) -> dict[str, Any]
         draft_rows.remove(session, used)
         draft_rows.bump(session)
 
-    return kept
+    return {**kept, _TAKEN: used}
 
 
 def put_back(session: Session, before: dict[str, Any], draft: dict[str, Any]) -> None:
-    """For undoing that. A field that changed since keeps the later change."""
+    """For undoing that. A field that changed since keeps the later change.
+
+    ``draft`` is that of the plan. It also has the pins that the plan took over from the one before
+    it. Those were never in the draft, and go on with that plan.
+    """
     snapshots.put_back(session, before)
-    add_to_draft(session, draft)
+    add_to_draft(session, {name: draft[name] for name in before[_TAKEN] if name in draft})
 
 
 def add_to_draft(session: Session, draft: Mapping[str, Any]) -> None:

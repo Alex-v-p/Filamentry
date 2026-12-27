@@ -1,5 +1,6 @@
 """The one draft: a value per field, what is refused, discarding, and storing it with a plan."""
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ from filamentry.planner.builds.stored import find_project
 from filamentry.planner.models import ProjectPlateRow, RunRow
 from filamentry.planner.schemas_builds import DraftView, EditPlateView, NewProject
 from filamentry.planner.schemas_draft import DraftChange
+from filamentry.printer import service as printer
 from tests.planner_scene import PlannerScene, open_project
 from tests.test_planner_builds_support import PartsScene, enclosure_with_parts
 
@@ -323,6 +325,35 @@ def test_storing_the_draft_and_putting_it_back(scene: PlannerScene) -> None:
 
     assert snapshot(scene) == before
     assert draft.used_changes(session) == used
+
+
+def test_a_pin_goes_from_plan_to_plan_and_undo_leaves_it_there(scene: PlannerScene) -> None:
+    """A pin that a plan took over was never in the draft, so undo doesn't make it a change."""
+    session = scene.session
+    first = {"kind": "pin", "run_id": str(scene.runs["06"]), "place": 3}
+    second = {"kind": "pin", "run_id": str(scene.runs["08"]), "place": 5}
+    change(session, first)
+    taken_over = draft.used_changes(session)
+    plan_store.lock_planner(session)
+    draft.store_in_projects(session, taken_over)
+    now = printer.source_state(session).now
+    plan_id = plan_store.store_proposal(session, replace(scene.new_plan(), draft=taken_over), now)
+    plan_store.mark_accepted(session, plan_id, now)
+
+    # It holds in the accepted plan, so it is no change and the page still shows it.
+    assert change(session, first).count == 0
+    assert on_page(scene, "06").pinned_places == [3]
+
+    change(session, second)
+    drafted = draft.used_changes(session)
+    with_both = taken_over | drafted
+    kept = draft.store_in_projects(session, with_both)
+    assert draft.read_draft(session).count == 0
+
+    draft.put_back(session, kept, with_both)
+
+    assert draft.used_changes(session) == drafted
+    assert on_page(scene, "06").pinned_places == [3]
 
 
 def test_more_copies_beside_the_draft_raise_its_total(scene: PlannerScene) -> None:

@@ -244,7 +244,8 @@ def _create_plans() -> None:
     )
     op.create_table(
         "planner_reminders",
-        sa.Column("attempt_id", sa.Uuid(), nullable=False),
+        sa.Column("run_id", sa.Uuid(), nullable=True),
+        sa.Column("attempt_id", sa.Uuid(), nullable=True),
         sa.Column("spool_id", sa.Uuid(), nullable=False),
         sa.Column("raised_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("done_at", sa.DateTime(timezone=True), nullable=True),
@@ -258,9 +259,22 @@ def _create_plans() -> None:
             "(done_at IS NULL) = (done_how IS NULL)",
             name=op.f("ck_planner_reminders_done_has_a_reason"),
         ),
+        sa.CheckConstraint(
+            "(run_id IS NULL) <> (attempt_id IS NULL)",
+            name=op.f("ck_planner_reminders_about_one_print"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["run_id"],
+            ["planner_runs.id"],
+            name=op.f("fk_planner_reminders_run_id"),
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_planner_reminders")),
         sa.UniqueConstraint(
             "attempt_id", "spool_id", name=op.f("uq_planner_reminders_attempt_id_spool_id")
+        ),
+        sa.UniqueConstraint(
+            "run_id", "spool_id", name=op.f("uq_planner_reminders_run_id_spool_id")
         ),
     )
     op.create_table(
