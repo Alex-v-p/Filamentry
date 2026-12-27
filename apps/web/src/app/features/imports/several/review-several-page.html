@@ -26,8 +26,8 @@
     </p>
   }
 
-  @for (message of failed(); track $index) {
-    <app-note kind="bad" [heading]="message" />
+  @for (failure of failed(); track failure.id) {
+    <app-note [kind]="failure.kind" [heading]="failure.text" />
   }
 
   @for (row of loading(); track row.id) {

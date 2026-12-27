@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
+import { SaveActions } from '../../../core/saves/save-actions';
 import {
   LoadContent,
   LoadSkeleton,
@@ -18,7 +19,6 @@ import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import type { FirstLook, Group, GroupChoice, GroupStanding } from '../data/folder-types';
 import { STANDING_WORDS } from '../data/folder-words';
-import { FolderChanges } from '../data/folders-api';
 import { keepFresh } from '../data/refresh';
 import { GroupDialog, GroupDialogData } from './group-dialog';
 
@@ -41,7 +41,7 @@ export class FirstLookPage {
 
   private readonly api = inject(ApiClient);
 
-  private readonly changes = inject(FolderChanges);
+  private readonly actions = inject(SaveActions);
 
   private readonly router = inject(Router);
 
@@ -62,6 +62,9 @@ export class FirstLookPage {
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
 
   protected readonly isAdding = signal(false);
+
+  /** The choices still being saved; false once one of them didn't work. Null when none are. */
+  private choosing: Promise<boolean> | null = null;
 
   protected readonly look = createResource<Record<string, unknown>, FirstLook>({
     params: () => ({
@@ -115,8 +118,15 @@ export class FirstLookPage {
     this.opened.set(next);
   }
 
-  protected tick(group: Group): void {
-    void this.choose({ groups: [{ key: group.key, is_ticked: !group.is_ticked }] });
+  protected async tick(group: Group, event: Event): Promise<void> {
+    const box = event.target as HTMLInputElement;
+    const isTicked = box.checked;
+    const isSaved = await this.choose({ groups: [{ key: group.key, is_ticked: isTicked }] });
+
+    // The data didn't change, so the binding alone would leave the box as it was clicked.
+    if (!isSaved) {
+      box.checked = !isTicked;
+    }
   }
 
   protected bringBack(group: Group): void {
@@ -130,13 +140,25 @@ export class FirstLookPage {
   }
 
   protected async edit(group: Group, origin: HTMLElement): Promise<void> {
+    const folderId = this.folderId();
     const data: GroupDialogData = {
       group,
       others: this.groups()
         .filter((one) => one.key !== group.key && one.standing !== 'already_here')
         .map(({ key, name }) => ({ key, name })),
+      readVersion: async () => {
+        await this.choosing;
+
+        return (await this.read({ limit: 1 })).version;
+      },
+      send: (choice, version, key) =>
+        this.api.patch('/api/v1/imports/folders/{folder_id}/first-look', {
+          path: { folder_id: folderId },
+          body: { version, groups: [choice] },
+          idempotencyKey: key,
+        }),
     };
-    const dialog = this.surfaces.open<GroupDialog, GroupDialogData, GroupChoice>(GroupDialog, {
+    const dialog = this.surfaces.open<GroupDialog, GroupDialogData, void>(GroupDialog, {
       kind: 'dialog',
       title: 'What are these files?',
       data,
@@ -144,109 +166,153 @@ export class FirstLookPage {
       width: 560,
       ignoreOutsideClick: true,
     });
-    const choice = await dialog.closed;
 
-    if (choice) {
-      await this.choose({ groups: [choice] });
-    }
+    await dialog.closed;
+    this.look.reload();
   }
 
   protected async cancel(): Promise<void> {
-    const done = await this.changes.run('The folder is still being read.', (key) =>
-      this.api.delete('/api/v1/imports/folders/{folder_id}/first-look', {
-        path: { folder_id: this.folderId() },
-        idempotencyKey: key,
-      }),
-    );
-
-    if (done) {
-      await this.router.navigateByUrl('/folders');
-    }
+    await this.actions.run({
+      doing: 'cancelling the first look',
+      notDone: 'The folder is still being read.',
+      send: (key) =>
+        this.api.delete('/api/v1/imports/folders/{folder_id}/first-look', {
+          path: { folder_id: this.folderId() },
+          idempotencyKey: key,
+        }),
+      done: () => void this.router.navigateByUrl('/folders'),
+    });
   }
 
   /** "Add 9 models", or "Not now" with no groups. Regular checks start with either. */
   protected async add(isNotNow: boolean): Promise<void> {
-    const look = this.look.data();
-
-    if (!look || this.isAdding()) {
+    if (!this.look.data() || this.isAdding()) {
       return;
     }
 
     this.isAdding.set(true);
 
-    let groups: string[] = [];
-
-    if (!isNotNow) {
-      try {
-        groups = [...(await this.tickedKeys('ready')), ...(await this.tickedKeys('unsure'))];
-      } catch (error) {
-        this.toasts.error(`Nothing was added. ${ApiProblem.from(error).detail}`);
-        this.isAdding.set(false);
-        return;
-      }
-    }
-
-    const done = await this.changes.run('Nothing was added.', (key) =>
-      this.api.post('/api/v1/imports/folders/{folder_id}/first-look/add', {
-        path: { folder_id: this.folderId() },
-        body: { version: look.version, groups },
-        idempotencyKey: key,
-      }),
-    );
-
-    this.isAdding.set(false);
-
-    if (!done) {
-      this.look.reload();
+    // Leaving "Put them in" or a quick tick can still be on its way.
+    if (this.choosing && !(await this.choosing)) {
+      this.isAdding.set(false);
       return;
     }
 
-    await this.router.navigateByUrl(isNotNow ? '/folders' : '/');
-    this.toasts.success(
-      isNotNow
-        ? 'The folder is watched. Its files wait in All imports.'
-        : `Adding ${look.ready_to_add} ${look.ready_to_add === 1 ? 'model' : 'models'}`,
+    let choice: { version: number; groups: string[]; count: number };
+
+    try {
+      choice = await this.whatToAdd(isNotNow);
+    } catch (error) {
+      this.toasts.error(`Nothing was added. ${ApiProblem.from(error).detail}`);
+      this.isAdding.set(false);
+      return;
+    }
+
+    const { version, groups, count } = choice;
+
+    // Stays busy without an answer, so that a second press can't add them twice.
+    await this.actions.run({
+      doing: isNotNow ? 'watching the folder' : 'adding your models',
+      notDone: 'Nothing was added.',
+      send: (key) =>
+        this.api.post('/api/v1/imports/folders/{folder_id}/first-look/add', {
+          path: { folder_id: this.folderId() },
+          body: { version, groups },
+          idempotencyKey: key,
+        }),
+      done: () => {
+        this.isAdding.set(false);
+        void this.router.navigateByUrl(isNotNow ? '/folders' : '/');
+
+        return {
+          text: isNotNow
+            ? 'The folder is watched. Its files wait in All imports.'
+            : `Adding ${count} ${count === 1 ? 'model' : 'models'}`,
+        };
+      },
+      refused: () => {
+        this.isAdding.set(false);
+        this.look.reload();
+      },
+    });
+  }
+
+  private read(query: { limit: number; offset?: number }): Promise<FirstLook> {
+    return firstValueFrom(
+      this.api.get('/api/v1/imports/folders/{folder_id}/first-look', {
+        path: { folder_id: this.folderId() },
+        query,
+      }),
     );
   }
 
-  private async tickedKeys(standing: GroupStanding): Promise<string[]> {
-    const keys: string[] = [];
-    let offset = 0;
-    let total = 0;
+  /** The version and the ticked models as the server has them now. */
+  private async whatToAdd(
+    isNotNow: boolean,
+  ): Promise<{ version: number; groups: string[]; count: number }> {
+    const first = await this.read({ limit: isNotNow ? 1 : MOST });
+    const all = [...first.groups.items];
 
-    do {
-      const look = await firstValueFrom(
-        this.api.get('/api/v1/imports/folders/{folder_id}/first-look', {
-          path: { folder_id: this.folderId() },
-          query: { standing, limit: MOST, offset },
-        }),
-      );
+    for (let offset = MOST; !isNotNow && offset < first.groups.total; offset += MOST) {
+      all.push(...(await this.read({ limit: MOST, offset })).groups.items);
+    }
 
-      total = look.groups.total;
-      offset += MOST;
-      keys.push(...look.groups.items.filter((group) => group.is_ticked).map((group) => group.key));
-    } while (offset < total);
+    const ticked = all.filter(
+      (group) => group.is_ticked && (group.standing === 'ready' || group.standing === 'unsure'),
+    );
 
-    return keys;
+    return {
+      version: first.version,
+      groups: isNotNow ? [] : ticked.map((group) => group.key),
+      count: first.ready_to_add,
+    };
   }
 
-  private async choose(choices: {
+  /** One at a time, each with the newest version. True when it and those before it worked. */
+  private choose(choices: {
     collection?: string | null;
     groups?: GroupChoice[];
-  }): Promise<void> {
-    const look = this.look.data();
+  }): Promise<boolean> {
+    const before = this.choosing ?? Promise.resolve(true);
+    const chosen = before.then(async (wereSaved) => (await this.save(choices)) && wereSaved);
 
-    if (!look) {
-      return;
+    this.choosing = chosen;
+    void chosen.then(() => {
+      if (this.choosing === chosen) {
+        this.choosing = null;
+      }
+    });
+
+    return chosen;
+  }
+
+  private async save(choices: {
+    collection?: string | null;
+    groups?: GroupChoice[];
+  }): Promise<boolean> {
+    let version: number;
+
+    try {
+      version = (await this.read({ limit: 1 })).version;
+    } catch (error) {
+      // Nothing was sent yet.
+      this.toasts.error(`Your choice isn’t saved. ${ApiProblem.from(error).detail}`);
+      return false;
     }
 
-    await this.changes.run('Your choice isn’t saved.', (key) =>
-      this.api.patch('/api/v1/imports/folders/{folder_id}/first-look', {
-        path: { folder_id: this.folderId() },
-        body: { version: look.version, groups: [], ...choices },
-        idempotencyKey: key,
-      }),
-    );
-    this.look.reload();
+    const outcome = await this.actions.run({
+      doing: 'saving your choice',
+      notDone: 'Your choice isn’t saved.',
+      send: (key) =>
+        this.api.patch('/api/v1/imports/folders/{folder_id}/first-look', {
+          path: { folder_id: this.folderId() },
+          body: { version, groups: [], ...choices },
+          idempotencyKey: key,
+        }),
+      done: () => this.look.reload(),
+      refused: () => this.look.reload(),
+    });
+
+    return outcome === 'done';
   }
 }

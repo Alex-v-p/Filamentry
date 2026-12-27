@@ -1,10 +1,10 @@
 /** Review several (B44): at most 50 files, each added with its own key. */
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 
-import { RequestKey } from '../../../core/api/idempotency';
-import { ApiProblem } from '../../../core/api/problem';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { SaveActions } from '../../../core/saves/save-actions';
+import type { SaveEnd } from '../../../core/saves/tracked-save';
 import { questionTitle } from '../../../shared/adding/question-words';
 import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
@@ -20,6 +20,13 @@ const WHILE_READING_MS = 2_000;
 interface Entry {
   id: string;
   store: DraftStore;
+}
+
+/** A file that wasn't added, or of which nobody knows yet. */
+interface Failure {
+  id: string;
+  kind: 'bad' | 'warn';
+  text: string;
 }
 
 export type Standing = 'loading' | 'ready' | 'answer_first' | 'gone';
@@ -60,11 +67,16 @@ export class ReviewSeveralPage {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly pending = inject(PendingSaves);
+
+  private readonly actions = inject(SaveActions);
+
   private readonly entries = signal<Entry[]>([]);
 
   private readonly unticked = signal<ReadonlySet<string>>(new Set());
 
-  private readonly keys = new Map<string, RequestKey>();
+  /** Sent without an answer: not to be added again while the look-up goes on. */
+  private readonly unanswered = signal<ReadonlySet<string>>(new Set());
 
   protected readonly forAllCollection = signal('');
 
@@ -72,7 +84,7 @@ export class ReviewSeveralPage {
 
   protected readonly isAdding = signal(false);
 
-  protected readonly failed = signal<string[]>([]);
+  protected readonly failed = signal<Failure[]>([]);
 
   protected readonly rows = computed(() =>
     this.entries().map(({ id, store }) => {
@@ -109,7 +121,9 @@ export class ReviewSeveralPage {
     this.rows().filter((row) => row.standing === 'loading'),
   );
 
-  protected readonly chosen = computed(() => this.ready().filter((row) => row.isTicked));
+  protected readonly chosen = computed(() =>
+    this.ready().filter((row) => row.isTicked && !this.unanswered().has(row.id)),
+  );
 
   protected readonly commonCollection = computed(() => {
     const names = new Set(this.ready().map((row) => row.collection));
@@ -193,63 +207,99 @@ export class ReviewSeveralPage {
 
     const collection = this.commonCollection();
     const added: string[] = [];
-    const failed: string[] = [];
 
     this.isAdding.set(true);
-    this.failed.set([]);
+    this.failed.update((all) => all.filter((one) => this.unanswered().has(one.id)));
 
     for (const row of this.chosen()) {
-      const reason = await this.addOne(row.id, row.store);
-
-      if (reason === null) {
+      if (await this.addOne(row.id, row.store, row.detail!.file_name, collection)) {
         added.push(row.id);
-      } else {
-        failed.push(`${row.detail!.file_name} wasn’t added. ${reason}`);
-        row.store.load();
       }
     }
 
     this.isAdding.set(false);
-    this.failed.set(failed);
-    this.entries.update((all) => all.filter((entry) => !added.includes(entry.id)));
-
-    if (added.length > 0) {
-      await this.report(added, collection, this.entries().length === 0);
-    }
+    await this.finish(added, collection);
   }
 
-  private async addOne(importId: string, store: DraftStore): Promise<string | null> {
+  /** True when it is known to be added. */
+  private async addOne(
+    importId: string,
+    store: DraftStore,
+    fileName: string,
+    collection: string | null,
+  ): Promise<boolean> {
+    const notAdded = (reason: string): false => {
+      this.note({ id: importId, kind: 'bad', text: `${fileName} wasn’t added. ${reason}` });
+      store.load();
+
+      return false;
+    };
+
     if (!(await store.flush())) {
-      return 'Its last change isn’t saved.';
+      return notAdded('Its last change isn’t saved.');
     }
 
     const detail = store.detail()!;
     const review = detail.review;
 
     if (!review?.can_save) {
-      return 'It needs an answer first.';
+      return notAdded('It needs an answer first.');
     }
 
-    const request = { version: detail.version, outcome: review.outcome_key };
-    const key = this.keys.get(importId) ?? new RequestKey();
+    const save = this.pending.start<unknown>({
+      send: (key) => this.api.add(importId, detail.version, review.outcome_key, key),
+    });
+    let end = await save.send();
 
-    this.keys.set(importId, key);
+    if (!end) {
+      // The look-up by its key has started; wait for its first answer.
+      await this.pending.lookUp(save);
+      end = save.hasEnded ? await save.ended : null;
+    }
 
-    try {
-      await firstValueFrom(
-        this.api.add(importId, request.version, request.outcome, key.keyFor(request)),
-      );
-    } catch (error) {
-      const problem = ApiProblem.from(error);
+    if (end) {
+      return this.isAdded(end) || notAdded(end.problem.detail);
+    }
 
-      if (!problem.isConnectionProblem) {
-        key.reset();
+    this.unanswered.update((ids) => new Set(ids).add(importId));
+    this.note({
+      id: importId,
+      kind: 'warn',
+      text: `No answer about adding ${fileName}. It may have worked.`,
+    });
+    store.load();
+
+    void save.ended.then(async (later) => {
+      this.unanswered.update((ids) => new Set([...ids].filter((id) => id !== importId)));
+      this.failed.update((all) => all.filter((one) => one.id !== importId));
+
+      if (this.isAdded(later)) {
+        await this.finish([importId], collection);
+      } else {
+        notAdded(later.problem.detail);
       }
+    });
 
-      return problem.detail;
+    return false;
+  }
+
+  private isAdded(
+    end: SaveEnd<unknown>,
+  ): end is Extract<SaveEnd<unknown>, { kind: 'done' | 'removed' }> {
+    return end.kind === 'done' || end.kind === 'removed';
+  }
+
+  private note(failure: Failure): void {
+    this.failed.update((all) => [...all.filter((one) => one.id !== failure.id), failure]);
+  }
+
+  private async finish(added: string[], collection: string | null): Promise<void> {
+    if (added.length === 0) {
+      return;
     }
 
-    return null;
+    this.entries.update((all) => all.filter((entry) => !added.includes(entry.id)));
+    await this.report(added, collection, this.entries().length === 0);
   }
 
   private async report(ids: string[], collection: string | null, isDone: boolean): Promise<void> {
@@ -260,18 +310,20 @@ export class ReviewSeveralPage {
       await this.router.navigateByUrl('/');
     }
 
-    const { api, toasts } = this;
+    const { api, actions, toasts } = this;
 
     toasts.success(words, {
       action: {
         label: 'Undo',
         run: async () => {
           for (const id of ids) {
-            try {
-              await firstValueFrom(api.takeBack(id, new RequestKey().keyFor(id)));
-            } catch (error) {
-              toasts.error(`Couldn’t undo all of it. ${ApiProblem.from(error).detail}`);
-            }
+            await actions.run({
+              doing: 'undoing the add',
+              subject: id,
+              notDone: 'Couldn’t undo all of it.',
+              send: (key) => api.takeBack(id, key),
+              done: () => undefined,
+            });
           }
         },
       },

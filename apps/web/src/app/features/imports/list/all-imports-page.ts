@@ -1,18 +1,15 @@
 /** All imports (B37, B38, B39, B42): every file on its way in, with search and filters. */
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { RequestKey } from '../../../core/api/idempotency';
-import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
 import { choiceFilter, shownFilter, textFilter, urlFilters } from '../../../core/data/url-filters';
+import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { formatFileSize } from '../../../shared/adding/file-size';
 import { LoadContent, LoadSkeleton, LoadState, Status } from '../../../shared/ui/feedback';
 import { SearchField } from '../../../shared/ui/forms';
 import { ShowMore } from '../../../shared/ui/lists';
-import { Toasts } from '../../../shared/ui/toast';
 import { pastMoment } from '../../library/tiles/tile-dates';
 import type { ImportList, ImportRow } from '../../add/data/import-types';
 import { reasonFor } from '../../add/text/reason-words';
@@ -57,7 +54,7 @@ export class AllImportsPage {
 
   private readonly router = inject(Router);
 
-  private readonly toasts = inject(Toasts);
+  private readonly actions = inject(SaveActions);
 
   protected readonly filters = urlFilters({
     q: textFilter(),
@@ -179,22 +176,21 @@ export class AllImportsPage {
   /** "Discard", "Remove from list" and "Cancel" are one call; "Undo" puts the rows back. */
   protected async discard(rows: readonly ImportRow[], done: string): Promise<void> {
     const ids = rows.map((row) => row.id);
+    const what = rows.length === 1 ? rows[0].file_name : `${rows.length} files`;
 
-    try {
-      await firstValueFrom(
-        this.api.post('/api/v1/imports/files/discard', {
-          body: { ids },
-          idempotencyKey: new RequestKey().keyFor(ids),
-        }),
-      );
-    } catch (error) {
-      this.toasts.error(`Nothing was changed. ${ApiProblem.from(error).detail}`);
-      return;
-    }
+    await this.actions.run({
+      doing: `discarding ${what}`,
+      notDone: 'Nothing was changed.',
+      send: (key) =>
+        this.api.post('/api/v1/imports/files/discard', { body: { ids }, idempotencyKey: key }),
+      done: () => {
+        this.clearSelection();
+        this.list.reload();
 
-    this.clearSelection();
-    this.list.reload();
-    this.toasts.success(done, { action: { label: 'Undo', run: () => this.putBack(ids) } });
+        return { text: done, undo: this.putBack(ids, what) };
+      },
+      refused: () => this.list.reload(),
+    });
   }
 
   protected discardSelected(): void {
@@ -204,19 +200,15 @@ export class AllImportsPage {
     void this.discard(rows, `${words} discarded`);
   }
 
-  private async putBack(ids: string[]): Promise<void> {
-    try {
-      await firstValueFrom(
-        this.api.post('/api/v1/imports/files/put-back', {
-          body: { ids },
-          idempotencyKey: new RequestKey().keyFor(ids),
-        }),
-      );
-    } catch (error) {
-      this.toasts.error(`It isn’t back. ${ApiProblem.from(error).detail}`);
-    }
-
-    this.list.reload();
+  private putBack(ids: string[], what: string): SaveAction<unknown> {
+    return {
+      doing: `putting back ${what}`,
+      notDone: 'It isn’t back.',
+      send: (key) =>
+        this.api.post('/api/v1/imports/files/put-back', { body: { ids }, idempotencyKey: key }),
+      done: () => this.list.reload(),
+      refused: () => this.list.reload(),
+    };
   }
 
   private query(): Record<string, unknown> {

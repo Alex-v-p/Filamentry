@@ -1,5 +1,6 @@
+import type { FileRole } from '../data/folder-types';
 import type { Group } from '../data/folder-types';
-import { fileChoices, groupChoice, leaveAllOut } from './group-words';
+import { changeFile, type FileChoice, fileChoices, groupChoice, leaveAllOut } from './group-words';
 
 const group: Group = {
   key: 'k',
@@ -33,5 +34,22 @@ describe('choices about a group', () => {
 
   it('leaves every file out', () => {
     expect(leaveAllOut(group).files).toEqual([{ path: 'hooks/hook.stl', role: 'leave_out' }]);
+  });
+});
+
+describe('changeFile', () => {
+  const file = (path: string, role: FileRole, partName = 'Knob'): FileChoice => ({
+    path,
+    fileName: path,
+    role,
+    roles: [],
+    partName,
+    revisionNumber: null,
+  });
+
+  it('leaves the revision in use of another part', () => {
+    const files = [file('a', 'revision'), file('b', 'revision_in_use', 'Lid')];
+
+    expect(changeFile(files, 0, { role: 'revision_in_use' })[1].role).toBe('revision_in_use');
   });
 });

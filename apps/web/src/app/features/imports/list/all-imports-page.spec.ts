@@ -1,8 +1,15 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
-import { answer, press, setUpOrganise, toastText } from '../../library/select/organise-testing';
+import {
+  answer,
+  loseAnswer,
+  press,
+  setUpOrganise,
+  toastText,
+} from '../../library/select/organise-testing';
 import { AllImportsPage } from './all-imports-page';
 
 const FILES = '/api/v1/imports/files';
@@ -38,7 +45,7 @@ describe('AllImportsPage', () => {
 
   beforeEach(async () => {
     sessionStorage.clear();
-    http = await setUpOrganise();
+    http = await setUpOrganise(fakeSaving().providers);
 
     const fixture = TestBed.createComponent(AllImportsPage);
 
@@ -46,7 +53,10 @@ describe('AllImportsPage', () => {
     await answer(http, FILES, LIST);
   });
 
-  afterEach(cleanUpPage);
+  afterEach(() => {
+    cleanUpPage();
+    forgetKeptSaves();
+  });
 
   it('discards the ticked rows and offers Undo', async () => {
     (document.querySelector('[aria-label="Select knob.stl"]') as HTMLInputElement).click();
@@ -60,5 +70,15 @@ describe('AllImportsPage', () => {
     await answer(http, FILES, { ...LIST, items: [], total: 0 });
 
     expect(toastText()).toContain('knob.stl was discarded');
+  });
+
+  it('doesn’t claim that nothing changed when there is no answer', async () => {
+    (document.querySelector('[aria-label="Select knob.stl"]') as HTMLInputElement).click();
+    await settle();
+    await press('Discard');
+    await loseAnswer(http, `${FILES}/discard`);
+
+    expect(toastText()).toContain('No answer about discarding knob.stl. It may have worked.');
+    expect(toastText()).not.toContain('Nothing was changed');
   });
 });

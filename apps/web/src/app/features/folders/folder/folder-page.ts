@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { SaveActions } from '../../../core/saves/save-actions';
 import type { components } from '../../../core/api/generated/api';
 import {
   LoadContent,
@@ -59,6 +60,8 @@ export class FolderPage {
   private readonly api = inject(ApiClient);
 
   private readonly changes = inject(FolderChanges);
+
+  private readonly actions = inject(SaveActions);
 
   private readonly router = inject(Router);
 
@@ -166,18 +169,21 @@ export class FolderPage {
   }
 
   protected async check(): Promise<void> {
-    await this.changes.check(this.folderId());
-    this.reload();
+    await this.changes.check(this.folderId(), () => this.reload());
   }
 
   protected async cancelCheck(): Promise<void> {
-    await this.changes.run('The check isn’t cancelled.', (key) =>
-      this.api.post('/api/v1/imports/folders/{folder_id}/end-check', {
-        path: { folder_id: this.folderId() },
-        idempotencyKey: key,
-      }),
-    );
-    this.reload();
+    await this.actions.run({
+      doing: 'cancelling the check',
+      notDone: 'The check isn’t cancelled.',
+      send: (key) =>
+        this.api.post('/api/v1/imports/folders/{folder_id}/end-check', {
+          path: { folder_id: this.folderId() },
+          idempotencyKey: key,
+        }),
+      done: () => this.reload(),
+      refused: () => this.reload(),
+    });
   }
 
   protected rename(event: Event): void {
@@ -204,32 +210,40 @@ export class FolderPage {
 
   protected async stopWatching(): Promise<void> {
     const name = this.folder.data()?.name;
-    const done = await this.changes.run('The folder is still watched.', (key) =>
-      this.api.delete('/api/v1/imports/folders/{folder_id}', {
-        path: { folder_id: this.folderId() },
-        idempotencyKey: key,
-      }),
-    );
+    const folderId = this.folderId();
 
-    if (done) {
-      await this.router.navigateByUrl('/folders');
-      this.toasts.success(`${name} is no longer watched. Its models stay.`);
-    }
+    await this.actions.run({
+      doing: `stopping to watch ${name}`,
+      notDone: 'The folder is still watched.',
+      send: (key) =>
+        this.api.delete('/api/v1/imports/folders/{folder_id}', {
+          path: { folder_id: folderId },
+          idempotencyKey: key,
+        }),
+      done: () => {
+        void this.router.navigateByUrl('/folders');
+
+        return { text: `${name} is no longer watched. Its models stay.` };
+      },
+    });
   }
 
   protected async bringBack(file: LeftOutFile): Promise<void> {
-    const done = await this.changes.run(`${file.file_name} isn’t back.`, (key) =>
-      this.api.post('/api/v1/imports/folders/{folder_id}/left-out/{left_out_id}/bring-back', {
-        path: { folder_id: this.folderId(), left_out_id: file.id },
-        idempotencyKey: key,
-      }),
-    );
+    await this.actions.run({
+      doing: `bringing back ${file.file_name}`,
+      notDone: `${file.file_name} isn’t back.`,
+      send: (key) =>
+        this.api.post('/api/v1/imports/folders/{folder_id}/left-out/{left_out_id}/bring-back', {
+          path: { folder_id: this.folderId(), left_out_id: file.id },
+          idempotencyKey: key,
+        }),
+      done: () => {
+        this.reload();
 
-    if (done) {
-      this.toasts.success(`${file.file_name} is back in All imports`);
-    }
-
-    this.reload();
+        return { text: `${file.file_name} is back in All imports` };
+      },
+      refused: () => this.reload(),
+    });
   }
 
   private async change(changes: {
@@ -239,13 +253,17 @@ export class FolderPage {
   }): Promise<void> {
     const folder = this.folder.data()!;
 
-    await this.changes.run('The change isn’t saved.', (key) =>
-      this.api.patch('/api/v1/imports/folders/{folder_id}', {
-        path: { folder_id: folder.id },
-        body: { version: folder.version, ...changes },
-        idempotencyKey: key,
-      }),
-    );
-    this.reload();
+    await this.actions.run({
+      doing: `saving the change to ${folder.name}`,
+      notDone: 'The change isn’t saved.',
+      send: (key) =>
+        this.api.patch('/api/v1/imports/folders/{folder_id}', {
+          path: { folder_id: folder.id },
+          body: { version: folder.version, ...changes },
+          idempotencyKey: key,
+        }),
+      done: () => this.reload(),
+      refused: () => this.reload(),
+    });
   }
 }

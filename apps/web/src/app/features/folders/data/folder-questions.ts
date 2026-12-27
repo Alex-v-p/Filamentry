@@ -48,15 +48,13 @@ export class FolderQuestions {
   );
 
   protected async tryAgain(): Promise<void> {
-    await this.changes.check(this.folder().id);
-    this.changed.emit();
+    await this.changes.check(this.folder().id, () => this.changed.emit());
   }
 
   protected async say(
     question: FolderQuestion,
     answer: NonNullable<QuestionWords['yes']>['answer'],
   ): Promise<void> {
-    await this.changes.answer(this.folder().id, question, answer);
-    this.changed.emit();
+    await this.changes.answer(this.folder().id, question, answer, () => this.changed.emit());
   }
 }

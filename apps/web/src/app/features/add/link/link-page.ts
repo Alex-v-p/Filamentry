@@ -1,12 +1,13 @@
 /** Save a link (B35, B36). The address is never opened, checked or fetched. */
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { RequestKey } from '../../../core/api/idempotency';
-import { ApiProblem } from '../../../core/api/problem';
 import type { components } from '../../../core/api/generated/api';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
 import { Toasts } from '../../../shared/ui/toast';
@@ -14,6 +15,8 @@ import { TagPicker } from '../fields/tag-picker';
 import { linkMistake, nameFromLink, normaliseLink } from './link-words';
 
 type LinkMatch = components['schemas']['LinkMatch'];
+
+type ModelCreated = components['schemas']['ModelCreated'];
 
 const LICENCES = [
   'CC BY',
@@ -52,7 +55,15 @@ export class LinkPage {
 
   private readonly toasts = inject(Toasts);
 
-  private readonly key = new RequestKey();
+  private readonly pending = inject(PendingSaves);
+
+  /** The address that was asked about last, so that Save waits for that same question. */
+  private asked: { link: string; answer: Promise<void> } | null = null;
+
+  private isGone = false;
+
+  /** The save that got no answer yet; the fields are locked meanwhile. */
+  protected readonly waiting = signal<TrackedSave<ModelCreated | null> | null>(null);
 
   protected readonly licences = LICENCES;
 
@@ -78,8 +89,10 @@ export class LinkPage {
   );
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.isGone = true));
     protectChanges(() => {
-      if (!this.isDirty()) {
+      // Without an answer, leaving asks nothing.
+      if (!this.isDirty() || this.waiting()) {
         return null;
       }
 
@@ -101,6 +114,7 @@ export class LinkPage {
     if (field === 'link') {
       this.mistake.set('');
       this.known.set(null);
+      this.asked = null;
     }
   }
 
@@ -119,20 +133,8 @@ export class LinkPage {
 
     this.mistake.set(mistake ?? '');
 
-    if (mistake) {
-      return;
-    }
-
-    try {
-      const found = await firstValueFrom(
-        this.api.get('/api/v1/library/links/check', { query: { url: link } }),
-      );
-
-      if (link === this.values().link) {
-        this.known.set(found.matches[0] ?? null);
-      }
-    } catch {
-      // Only a warning; saving says so itself when the server is away.
+    if (!mistake) {
+      await this.check(link);
     }
   }
 
@@ -163,33 +165,78 @@ export class LinkPage {
       aliases: [],
       collections: values.collection.trim() ? [values.collection.trim()] : [],
     };
+    const wasWarned = this.known() !== null;
 
     this.isSaving.set(true);
     this.problem.set('');
 
+    if (!wasWarned) {
+      await this.check(link);
+
+      // The warning shows now, with "Save it again anyway".
+      if (this.known()) {
+        this.isSaving.set(false);
+        return;
+      }
+    }
+
+    const save = this.pending.start<ModelCreated | null>({
+      send: (key) => this.api.post('/api/v1/library/models', { body, idempotencyKey: key }),
+      readSaved: (result) => of(result as ModelCreated | null),
+    });
+    let end = await save.send();
+
+    if (!end) {
+      this.waiting.set(save);
+      this.problem.set('No answer. It may have worked.');
+      end = await save.ended;
+      this.waiting.set(null);
+      this.problem.set('');
+    }
+
+    this.isSaving.set(false);
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      this.problem.set(`The link isn’t saved. ${end.problem.detail}`);
+      return;
+    }
+
+    const modelId = end.kind === 'done' ? end.saved?.model_id : undefined;
+
+    this.clear();
+
+    if (!andAnother && modelId && !this.isGone) {
+      await this.router.navigateByUrl(`/models/${modelId}`);
+    }
+
+    this.toasts.success(`${name} was saved to your library`);
+  }
+
+  protected checkAgain(): void {
+    void this.pending.lookUp(this.waiting()!);
+  }
+
+  /** Looks whether a model has this link already. Only a warning: it never blocks a save. */
+  private check(link: string): Promise<void> {
+    if (this.asked?.link !== link) {
+      this.asked = { link, answer: this.ask(link) };
+    }
+
+    return this.asked.answer;
+  }
+
+  private async ask(link: string): Promise<void> {
     try {
-      const created = await firstValueFrom(
-        this.api.post('/api/v1/library/models', { body, idempotencyKey: this.key.keyFor(body) }),
+      const found = await firstValueFrom(
+        withAnswerLimit(this.api.get('/api/v1/library/links/check', { query: { url: link } })),
       );
 
-      this.key.reset();
-      this.clear();
-
-      if (!andAnother) {
-        await this.router.navigateByUrl(`/models/${created.model_id}`);
+      if (link === normaliseLink(this.values().link)) {
+        this.known.set(found.matches[0] ?? null);
       }
-
-      this.toasts.success(`${name} was saved to your library`);
-    } catch (error) {
-      const problem = ApiProblem.from(error);
-
-      if (!problem.isConnectionProblem) {
-        this.key.reset();
-      }
-
-      this.problem.set(`The link isn’t saved. ${problem.detail}`);
-    } finally {
-      this.isSaving.set(false);
+    } catch {
+      // Saving says so itself when the server is away. The next time it is asked again.
+      this.asked = null;
     }
   }
 
@@ -199,5 +246,6 @@ export class LinkPage {
     this.known.set(null);
     this.mistake.set('');
     this.nameWasTyped.set(false);
+    this.asked = null;
   }
 }

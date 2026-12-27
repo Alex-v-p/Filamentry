@@ -86,7 +86,7 @@
                       class="size-5"
                       [checked]="group.is_ticked"
                       [attr.aria-label]="'Add ' + group.name"
-                      (change)="tick(group)"
+                      (change)="tick(group, $event)"
                     />
                   }
 

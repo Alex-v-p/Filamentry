@@ -7,7 +7,7 @@
 </div>
 
 <!-- Not a form: the tag picker has its own, and a form inside a form would save the link. -->
-<div class="col g12">
+<fieldset class="col g12 min-w-0" [disabled]="waiting() !== null">
   <label class="field">
     <span class="lab">Web address</span>
 
@@ -117,24 +117,26 @@
   </label>
 
   @if (problem()) {
-    <app-note kind="bad" [heading]="problem()" />
+    <app-note [kind]="waiting() ? 'warn' : 'bad'" [heading]="problem()" />
   }
+</fieldset>
 
-  <div class="row wrap g8">
-    <a class="btn quiet" routerLink="/add">Cancel</a>
+<div class="row wrap g8">
+  <a class="btn quiet" routerLink="/add">Cancel</a>
 
-    @if (known()) {
-      <button type="button" class="btn" [disabled]="isSaving()" (click)="save(false)">
-        Save it again anyway
-      </button>
-    } @else {
-      <button type="button" class="btn" [disabled]="isSaving()" (click)="save(true)">
-        Save and add another
-      </button>
+  @if (waiting()) {
+    <button type="button" class="btn pri" (click)="checkAgain()">Check again</button>
+  } @else if (known()) {
+    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(false)">
+      Save it again anyway
+    </button>
+  } @else {
+    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(true)">
+      Save and add another
+    </button>
 
-      <button type="button" class="btn pri" [disabled]="isSaving()" (click)="save(false)">
-        Save link
-      </button>
-    }
-  </div>
+    <button type="button" class="btn pri" [disabled]="isSaving()" (click)="save(false)">
+      Save link
+    </button>
+  }
 </div>
