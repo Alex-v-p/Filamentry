@@ -9,6 +9,6 @@
 
 Jobs: tooling checks, API checks (lint, types, migration head, contract), API tests, web checks, and a start of the production-style demo stack.
 
-The API tests run as four jobs side by side, "API tests (part 1 of 4)" to "(part 4 of 4)", each with its own disposable PostgreSQL. `scripts/api-test-part.mjs` gives each job its test files; to change the number of parts, change the matrix and the job name.
+The API tests run as ten jobs side by side, "API tests (part 1 of 10)" to "(part 10 of 10)", each with its own disposable PostgreSQL. `scripts/api-test-part.mjs` gives each job its test files; to change the number of parts, change the matrix and the job name.
 
 When an application area gets its first code, the same change adds its CI job.
