@@ -13218,6 +13218,8 @@ export interface components {
             availability: components["schemas"]["UndoAvailability"];
             /** By Event Id */
             by_event_id: string | null;
+            /** By Measured At */
+            by_measured_at: string | null;
             /** By Occurred At */
             by_occurred_at: string | null;
             /** Newer Changes */

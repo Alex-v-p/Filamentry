@@ -25856,6 +25856,18 @@
             ],
             "title": "By Event Id"
           },
+          "by_measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Measured At"
+          },
           "by_occurred_at": {
             "anyOf": [
               {
@@ -25890,6 +25902,7 @@
           "reason",
           "by_event_id",
           "by_occurred_at",
+          "by_measured_at",
           "newer_changes"
         ],
         "title": "UndoStateOut",
