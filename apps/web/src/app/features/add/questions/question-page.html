@@ -1,0 +1,148 @@
+@let item = detail();
+
+@if (!item) {
+  @if (store()?.problem(); as problem) {
+    <app-note kind="bad" heading="This file didn’t load" [body]="problem.detail">
+      <button noteAction type="button" class="btn sm" (click)="store()!.load()">Try again</button>
+    </app-note>
+  } @else {
+    <p class="s m">Loading</p>
+  }
+} @else {
+  <div class="col g24">
+    <div class="row wrap sp g12">
+      <div class="col g4 min-w-0">
+        <h1 class="t1" data-page-title>{{ title() }}</h1>
+
+        <p class="s m [overflow-wrap:anywhere]">{{ item.file_name }}</p>
+      </div>
+
+      <div class="row wrap g8">
+        <button type="button" class="btn quiet" (click)="discard()">Discard</button>
+
+        <a class="btn" [routerLink]="links.add">Decide later</a>
+
+        <button
+          type="button"
+          class="btn pri"
+          [attr.aria-disabled]="!canAdd() || null"
+          (click)="add()"
+        >
+          {{ isAdding() ? 'Adding' : addWords() }}
+        </button>
+      </div>
+    </div>
+
+    @if (store()!.notice()) {
+      <app-note kind="warn" [heading]="store()!.notice()" />
+    }
+
+    @if (store()!.notSaved(); as problem) {
+      <app-note kind="bad" heading="Your last change isn’t saved" [body]="problem.detail" />
+    }
+
+    @if (addProblem(); as problem) {
+      @if (problem.isConnectionProblem) {
+        <app-note kind="warn" heading="No answer. It may have been added." [body]="problem.detail">
+          <button noteAction type="button" class="btn sm" (click)="add()">Check again</button>
+        </app-note>
+      } @else {
+        <app-note kind="bad" [heading]="item.file_name + ' wasn’t added'" [body]="problem.detail" />
+      }
+    }
+
+    @if (waitingFor()) {
+      <p class="s">{{ waitingFor() }}</p>
+    }
+
+    @if (placeQuestion(); as question) {
+      @if (isShapeQuestion()) {
+        <app-close-shape
+          [question]="question"
+          [answer]="place()"
+          [words]="draft().revision ?? null"
+          (answered)="choosePlace($event)"
+          (worded)="change({ revision: $event })"
+        />
+      } @else {
+        <app-which-plate
+          [question]="question"
+          [answer]="place()"
+          (answered)="choosePlace($event)"
+        />
+      }
+    }
+
+    @for (question of questions(); track question.code) {
+      @switch (question.code) {
+        @case ('plate_per_file') {
+          <app-plate-per-file
+            [question]="question"
+            [plates]="review()!.plates"
+            [answers]="draft().files ?? []"
+            (answered)="change({ files: $event })"
+          />
+        }
+        @case ('which_part') {
+          <app-part-per-shape
+            [question]="question"
+            [answers]="draft().shapes ?? []"
+            (answered)="change({ shapes: $event })"
+          />
+        }
+        @case ('which_project') {
+          <app-project-question
+            code="which_project"
+            [chosen]="draft().which_project"
+            (answered)="change($event)"
+          />
+        }
+        @case ('shape_sliced') {
+          <app-shape-question
+            [chosen]="draft().shape_sliced"
+            (answered)="change({ shape_sliced: $event })"
+          />
+        }
+      }
+    }
+
+    @if (place()?.kind === 'new_plate' && modelParts().length > 1) {
+      <app-new-plate
+        [parts]="modelParts()"
+        [contents]="place()!.contents ?? []"
+        (answered)="setContents($event)"
+      />
+    }
+
+    @if (modelParts().length > 1) {
+      @for (file of newPlateFiles(); track $index) {
+        <app-new-plate
+          [parts]="modelParts()"
+          [contents]="file.contents ?? []"
+          (answered)="setFileContents(file, $event)"
+        />
+      }
+    }
+
+    @if (figurePlates().length > 0) {
+      <app-choose-figures
+        [plates]="figurePlates()"
+        [useNew]="draft().use_new_figures ?? []"
+        [keep]="draft().keep_figures ?? []"
+        (answered)="change($event)"
+      />
+    }
+
+    @if (tickPlates().length > 0) {
+      <app-sliced-as-now
+        [plates]="tickPlates()"
+        [ticks]="draft().ticks ?? []"
+        (answered)="change({ ticks: $event })"
+      />
+    }
+
+    @if (review()?.plates?.length) {
+      <app-outcome-block [plates]="review()!.plates" />
+    }
+  </div>
+}
