@@ -10,6 +10,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -18,6 +19,7 @@ from filamentry.core.signals import Provenance
 from filamentry.demo.data import at
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import NotPlannable
+from filamentry.planner import plan_store
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import NewPlanItem
 from filamentry.planner.engine.solver import plan as solve
@@ -29,10 +31,11 @@ from filamentry.planner.plan_contracts import (
     LeftOutReason,
     NewPlan,
 )
+from filamentry.planner.plan_models import DraftChangeRow
 from filamentry.planner.problem.book import run_id_of
 from filamentry.planner.problem.build import ask, planner_now
-from filamentry.planner.schemas_draft import CopiesChange, LeftOutChange
-from filamentry.printer import attempts
+from filamentry.planner.schemas_draft import CopiesChange, LeftOutChange, PinChange
+from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.saved_form import Confirmation
@@ -134,6 +137,31 @@ def test_a_first_plan_while_a_print_uses_two_spools(
 
 
 # --- Next to an accepted plan ---------------------------------------------------------------------
+
+
+def test_a_colour_whose_grams_are_unknown_keeps_only_its_own_spool(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 42: 9 g of Black A, and "Don't know yet" for White."""
+    scene = open_project(session, monkeypatch)
+    scene.set_clock("2026-01-15 19:05")
+    label = scene.start_label()
+    lines = (
+        UsageLine(scene.spools["Black A"], 1, Decimal(9), Provenance.MANUAL),
+        UsageLine(scene.spools["White"], 2, None, Provenance.MANUAL),
+    )
+    completion.confirm(
+        session, OWNER, label, Confirmation(result=OwnerResult.GOOD, lines=lines), "confirm"
+    )
+    plan = new_plan(session)
+    used = {line.spool_id for run in plan.runs for line in run.lines if line.spool_id}
+    whites = [run_in(plan, scene.runs[number]).left_out for number in ("02", "04", "09")]
+
+    assert scene.spools["Black A"] in used
+    assert scene.spools["White"] not in used
+    assert [None if one is None else one.reason for one in whites] == [
+        LeftOutReason.SPOOL_IN_USE
+    ] * 3
 
 
 def test_plates_that_had_a_spool_in_use_keep_it(
@@ -271,6 +299,53 @@ def test_left_out_by_the_owner_stays_out_with_what_waits_for_it(
         LeftOutReason.WAITS_FOR_PLATE,
         waits_for_run_id=scene.runs["03"],
     )
+
+
+def accept_with_the_draft(scene: PlannerScene) -> None:
+    """Only the record of the plan, and then the draft is empty, as accepting leaves them."""
+    session = scene.session
+    now = planner_now(session)
+    plan_store.lock_planner(session)
+    plan_id = plan_store.store_proposal(session, new_plan(session), now)
+    plan_store.mark_accepted(session, plan_id, now)
+    session.execute(delete(DraftChangeRow))
+    session.flush()
+
+
+def test_a_pin_goes_on_in_every_next_plan_until_it_is_taken_away(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pin stands only in the draft of a plan, so each new plan has to take it over."""
+    scene = open_project(session, monkeypatch)
+    add_fit_checks(scene)
+    hood = scene.runs["06"]
+    name = f"pin:{hood}"
+    change_draft(session, PinChange(kind=DraftKind.PIN, run_id=hood, place=3))
+    accept_with_the_draft(scene)
+    following = new_plan(session)
+
+    assert run_in(following, hood).place == 3
+    assert following.draft[name]["place"] == 3
+
+    # Twice in a row: the second plan got it from the first one, not from the draft of now.
+    accept_with_the_draft(scene)
+    assert new_plan(session).draft[name]["place"] == 3
+
+    change_draft(session, PinChange(kind=DraftKind.PIN, run_id=hood, place=None))
+    accept_with_the_draft(scene)
+    assert name not in new_plan(session).draft
+
+
+def test_a_pin_ends_when_its_print_has_started(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = open_project(session, monkeypatch)
+    change_draft(session, PinChange(kind=DraftKind.PIN, run_id=scene.runs["01"], place=1))
+    accept_with_the_draft(scene)
+    scene.set_clock("2026-01-15 22:00")
+    scene.finish("01")
+
+    assert new_plan(session).draft == {}
 
 
 def test_another_copy_is_a_new_print_with_the_same_name_every_time(

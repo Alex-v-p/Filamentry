@@ -66,7 +66,10 @@ def current_wishes(session: Session, accepted: StoredPlan | None) -> Wishes:
 
 
 def pins_of(plan: StoredPlan) -> list[DraftChange]:
-    return list(Wishes.stored(plan.draft).of_kind(PinChange))
+    """The pins that still hold. One without a place was taken away when that plan was made."""
+    pins = Wishes.stored(plan.draft).of_kind(PinChange)
+
+    return [pin for pin in pins if pin.place is not None]
 
 
 def draft_version(session: Session) -> int:
