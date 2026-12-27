@@ -341,6 +341,31 @@ def test_the_script_hears_whose_a_backup_is(
     assert without["whose"] == "other_data"
 
 
+@with_own_mark
+def test_a_backup_of_another_filamentry_with_fewer_entries_is_never_a_number_of_changes(
+    client: TestClient,
+    session_factory: Factory,
+    backups_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """40 entries in it, 100 here and no own backup. What the script says: restore.test.mjs."""
+    for _ in range(100):
+        _record(session_factory)
+
+    write_good_backup(backups_dir, NAME, TODAY, entries=40, mark=OTHER_MARK)
+
+    arguments = ["describe", NAME, TODAY.isoformat(), "40", "--mark", OTHER_MARK]
+    assert server_steps.main(arguments) == 0
+    answer = capsys.readouterr().out.splitlines()
+
+    assert "whose other_data" in answer
+    assert "changes unknown" in answer
+    assert "is_set_up yes" in answer
+
+    [choice] = _read(client)["choices"]
+    assert (choice["whose"], choice["changes_since"]) == ("other_data", None)
+
+
 @pytest.fixture
 def with_sign_in(own_mark: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FILAMENTRY_AUTH_ENABLED", "true")

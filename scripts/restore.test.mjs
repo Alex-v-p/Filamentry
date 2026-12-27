@@ -113,6 +113,32 @@ test('a closed terminal does not keep the present data from coming back', () => 
   })
 })
 
+for (const [when, extra] of [
+  ['its output goes to a command that ends too', { isPiped: true }],
+  ['the signal comes several times', { FAKE_STOP_TIMES: '5' }],
+]) {
+  test(`a stop brings the present data back when ${when}`, () => {
+    return withFolder((folder) => {
+      assert.equal(restore(folder, { FAKE_STOP_AT: SWAP, ...extra }).status, 1)
+
+      assert.deepEqual(databasesOf(folder), PRESENT)
+      assert.deepEqual(runningIn(folder), ALL)
+      assert.match(calls(folder), /restore-stopped/)
+    })
+  })
+}
+
+test('signals that keep coming do not end the way back', () => {
+  return withFolder((folder) => {
+    const failed = restore(folder, { FAKE_STOP_AT: `${SWAP}|${SWAP_BACK}|^start|health/ready`, FAKE_STOP_TIMES: '3' })
+
+    assert.equal(failed.status, 1, failed.output)
+    assert.deepEqual(databasesOf(folder), PRESENT)
+    assert.deepEqual(runningIn(folder), ALL)
+    assert.match(calls(folder), /restore-stopped/)
+  })
+})
+
 test('a stop during the last step comes too late: the restore is done', () => {
   return withFolder((folder) => {
     const done = restore(folder, { FAKE_STOP_AT: MAKE_FINAL })
@@ -186,6 +212,32 @@ for (const [title, answer, expected, other] of [
     })
   })
 }
+
+// The app's side of the same case, with these numbers: test_storage_other_data.py.
+test('a backup of another Filamentry with 40 entries, where this one has 100, is never 60 changes', () => {
+  return withFolder((folder) => {
+    const otherMark = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    writeBackup(folder, { mark: otherMark, entries: 40 })
+
+    const asked = runScript(folder, 'restore', [NAME], {
+      input: 'no\n',
+      FAKE_WHOSE: 'other_data',
+      FAKE_CHANGES: 'unknown',
+    })
+
+    assert.equal(asked.status, 0, asked.output)
+    assert.match(calls(folder), new RegExp(`describe ${NAME} \\S+ 40 --mark ${otherMark}$`, 'm'))
+    assert.ok(
+      asked.output.includes(
+        'This backup holds other data than Filamentry has now. Everything in Filamentry now is replaced.\n',
+      ),
+      asked.output,
+    )
+    assert.doesNotMatch(asked.output, /changed since then|\d+ changes?/)
+    assert.match(asked.output, /Nothing was changed\./)
+    assert.deepEqual(databasesOf(folder), PRESENT)
+  })
+})
 
 test('nothing is lost in a Filamentry that is not set up yet', () => {
   return withFolder((folder) => {

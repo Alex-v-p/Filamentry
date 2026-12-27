@@ -38,6 +38,8 @@ const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78
 //   FAKE_STOP_AT    a call that matches is done, and then everybody gets the signal of a closed terminal
 //   FAKE_STOP_DURING  the same signal comes while the first call that matches is under way. Its work
 //                   isn't done yet, and goes on without the command that asked for it
+//   FAKE_STOP_TIMES how often that signal comes, one right after the other; once without it
+//   FAKE_FIRST      the first and only line of the app about a backup, in place of its facts
 //   FAKE_AWAY_AT    a call that matches is done, but PostgreSQL goes away before it answers
 //   FAKE_AWAY_FOR   after so many questions PostgreSQL is back; without it, it stays away
 const FAKE_DOCKER = `#!/usr/bin/env bash
@@ -94,7 +96,9 @@ query() {
 
 # To the script and what it started, as from a terminal. Not to what has a session of its own.
 send_stop() {
-  kill -HUP -- "-$FAKE_TERMINAL"
+  local time
+
+  for ((time = 0; time < \${FAKE_STOP_TIMES:-1}; time++)); do kill -HUP -- "-$FAKE_TERMINAL"; done
 }
 
 if matches "\${FAKE_FAIL:-}"; then
@@ -139,6 +143,11 @@ case "$arguments" in
     [[ -z "\${FAKE_NOT_READY_WITH:-}" || "$(cat "$databases/own")" != "$FAKE_NOT_READY_WITH" ]] || exit 1
     ;;
   *backup_copy*)
+    if [[ -n "\${FAKE_FIRST:-}" ]]; then
+      printf '%s\\n' "\$FAKE_FIRST"
+      exit 1
+    fi
+
     printf '%s\\n' "snapshot 1-1" "name ${NAME}" "mark ${MARK}" "at 2026-01-15T02:00:00+00:00" "entries 3" \\
       "originals 0" "revision 0011" "version 1" "database_bytes 10" "\${FAKE_FILE_BYTES:-file_bytes 0}" \\
       "\${FAKE_END:-ready}"
@@ -209,10 +218,23 @@ export function environment(folder, extra = {}) {
   return { PATH, HOME: folder, FAKE_FOLDER: folder, FILAMENTRY_START_TIMEOUT_S: '2', ...extra }
 }
 
-/** With isUnread nothing that the script writes arrives, as after its terminal was closed. */
-export function runScript(folder, name, args = [], { input = '', isUnread = false, ...extra } = {}) {
-  // In a session of its own, so that a signal to all of it doesn't reach the tests.
-  const inOwnTerminal = 'export FAKE_TERMINAL=$$; exec "$0" "$@"'
+// In a session of its own, so that a signal to all of it doesn't reach the tests.
+const IN_OWN_TERMINAL = 'export FAKE_TERMINAL=$$; exec "$0" "$@"'
+// As "| tee log": the reader ends at the signal, and the shell waits for the script.
+const THROUGH_PIPE =
+  'export FAKE_TERMINAL=$$; trap : HUP; "$0" "$@" 2>&1 | cat; exit "${PIPESTATUS[0]}"'
+
+/**
+ * With isUnread nothing that the script writes arrives, as after its terminal was closed. With
+ * isPiped another command reads it, which the signal of a closed terminal ends.
+ */
+export function runScript(
+  folder,
+  name,
+  args = [],
+  { input = '', isUnread = false, isPiped = false, ...extra } = {},
+) {
+  const inOwnTerminal = isPiped ? THROUGH_PIPE : IN_OWN_TERMINAL
   const command = ['--wait', 'bash', '-c', inOwnTerminal, join(folder, 'scripts', name), ...args]
   const closed = isUnread ? openSync('/dev/full', 'w') : null
   const output = closed ?? 'pipe'
@@ -235,7 +257,7 @@ export const resultOf = (folder, name = NAME) =>
   JSON.parse(readFileSync(join(folder, 'backups', name, 'result.json'), 'utf8'))
 
 /** A small good backup, whose list has the checksums of its files. */
-export function writeBackup(folder, { state = 'good', content = '' } = {}) {
+export function writeBackup(folder, { state = 'good', content = '', mark = MARK, entries = 3 } = {}) {
   const backup = join(folder, 'backups', NAME)
   const checksums = `${EMPTY_SHA256}  database.dump\n`
 
@@ -248,10 +270,10 @@ export function writeBackup(folder, { state = 'good', content = '' } = {}) {
     format: 1,
     state,
     at: '2026-01-15T02:00:00+00:00',
-    mark: MARK,
+    mark,
     revision: '0011',
     checksums_sha256: sha256,
-    entries: 3,
+    entries,
     originals: 0,
     database_bytes: 10,
     size_bytes: 10,

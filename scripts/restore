@@ -28,11 +28,12 @@ replaces_other_data=false
 
 # ---------------------------------------------------------------- what can't be broken off halfway
 
-# From here on nothing stops this script. Docker is asked from a session of its own, because its
+# From here on nothing stops this script, also not that nobody reads what it says: Ctrl-C ends the
+# "tee" of "./scripts/restore … | tee log" too. Docker is asked from a session of its own, because its
 # command listens to Ctrl-C even when that is ignored here. It would end, and what it asked for would
 # go on in the container or in Docker itself.
 ignore_stops() {
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
 
   docker() {
     setsid --wait docker "$@"
@@ -139,8 +140,9 @@ go_back() {
 }
 
 finish() {
-  trap - EXIT
+  # First of all: a second signal would end this script before it goes back.
   ignore_stops
+  trap - EXIT
   # A signal can come while a step has its messages thrown away, and that would last until here.
   exec 2>&"$messages"
   show_that_it_ended
@@ -160,6 +162,8 @@ finish() {
 }
 
 stopped() {
+  # A closing terminal can send its signal twice.
+  trap '' INT TERM HUP PIPE
   problem=stopped
   exit 1
 }
@@ -450,7 +454,7 @@ ask_to_finish_or_go_back() {
 set_traps() {
   exec {messages}>&2
   trap finish EXIT
-  trap stopped INT TERM HUP
+  trap stopped INT TERM HUP PIPE
 }
 
 # ---------------------------------------------------------------- one restore
