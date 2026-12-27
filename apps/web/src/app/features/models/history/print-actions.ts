@@ -73,6 +73,19 @@ export class PrintActions {
     const entries: MenuEntry[] = [
       { text: 'Show details', link: modelLinks.print(modelId, printId) },
     ];
+    const page = store.data();
+
+    // None for a model with several parts: the server names no button then.
+    if (page?.button) {
+      entries.push({
+        text: 'Print again',
+        unavailable: offline ?? (page.can['print_again'] ? 'Not possible now.' : undefined),
+        run: () =>
+          void this.router.navigate([modelLinks.printAgain(modelId)], {
+            queryParams: row.revisions[0] ? { rev: row.revisions[0].id } : {},
+          }),
+      });
+    }
 
     if (row.print.outcome === 'unknown') {
       entries.push({
