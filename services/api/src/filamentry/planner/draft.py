@@ -1,41 +1,193 @@
-"""The one draft: what the owner changed since the accepted plan."""
+"""The one draft: what the owner changed since the accepted plan.
 
-from collections.abc import Sequence
+It holds a value per field, and only values that differ from the projects and the accepted plan.
+What a plan stores in the projects when it is accepted is written by ``builds.applying``.
+"""
+
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
-from filamentry.planner.not_built import not_built
-from filamentry.planner.schemas_builds import DraftDiscarded, DraftView
-from filamentry.planner.schemas_draft import DraftChange
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor, UndoRule
+from filamentry.activity.sentences import change as value_change
+from filamentry.activity.sentences import counted
+from filamentry.planner import plan_store
+from filamentry.planner.builds import draft_rows, snapshots
+from filamentry.planner.builds.applying import apply_changes, projects_of
+from filamentry.planner.builds.changes_together import with_other_side
+from filamentry.planner.builds.draft_checks import DraftChecks
+from filamentry.planner.builds.draft_rows import READ, StoredChange
+from filamentry.planner.builds.draft_words import DraftWords
+from filamentry.planner.builds.links import Links
+from filamentry.planner.schemas_builds import DraftDiscarded, DraftEntryView, DraftView
+from filamentry.planner.schemas_draft import (
+    AfterChange,
+    DraftChange,
+    FitCheckChange,
+    RemovedChange,
+    field_of,
+)
+
+DISCARDED = "draft.discarded"
+# The name of the whole draft in the history, for Undo.
+DRAFT_VALUE = "planner.draft"
 
 
 def read_draft(session: Session) -> DraftView:
-    not_built()
+    """The oldest change first. What is about a plate that started meanwhile isn't there."""
+    changes = _present(session)
+    words = DraftWords(session)
+
+    return DraftView(
+        version=draft_rows.version_of(session),
+        count=sum(one.is_used for one in changes),
+        changes=[
+            DraftEntryView(
+                field=one.field,
+                kind=one.change.kind,
+                change=one.change,
+                sentence=words.sentence(one.change),
+                changed_at=one.changed_at,
+                is_used=one.is_used,
+            )
+            for one in changes
+        ],
+    )
 
 
 def change_draft(session: Session, changes: Sequence[DraftChange]) -> DraftView:
     """Per field the last change counts. One about a plate that started meanwhile is dropped."""
-    not_built()
+    # Whoever accepts compares the version of the draft under this lock.
+    plan_store.lock_planner(session)
+    before = {one.field: one.change for one in draft_rows.read_all(session)}
+    now = dict(before)
+    checks = DraftChecks(session)
+
+    for asked in changes:
+        if checks.is_dropped(asked):
+            continue
+
+        for change in with_other_side(asked, _links_with(checks, asked, now)):
+            name = field_of(change)
+            wanted = {**now, name: change}
+            checks.check(change, _links_with(checks, change, wanted))
+
+            if checks.is_as_stored(change):
+                now.pop(name, None)
+            else:
+                now = wanted
+
+    changed = [one for name, one in now.items() if before.get(name) != one]
+    gone = before.keys() - now.keys()
+
+    if changed or gone:
+        draft_rows.remove(session, gone)
+        draft_rows.write(session, changed)
+        draft_rows.bump(session)
+
+    return read_draft(session)
+
+
+def _links_with(
+    checks: DraftChecks, change: DraftChange, draft: Mapping[str, DraftChange]
+) -> Links:
+    """The order of the plates of this project with the draft. Empty: it isn't about an order."""
+    if not isinstance(change, AfterChange | FitCheckChange):
+        return Links()
+
+    of_project = [
+        one for one in draft.values() if getattr(one, "project_id", None) == change.project_id
+    ]
+    links = checks.links(change.project_id).with_changes(of_project)
+
+    for one in of_project:
+        if isinstance(one, RemovedChange) and one.is_removed:
+            links = links.without(one.plate_id)
+
+    return links
 
 
 def discard_draft(session: Session, actor: Actor) -> DraftDiscarded:
-    not_built()
+    """Empties it. Choices for a stopped project stay: opening that brings them back."""
+    plan_store.lock_planner(session)
+    changes = [one for one in draft_rows.read_all(session) if one.is_used]
+
+    if not changes:
+        return DraftDiscarded(version=draft_rows.version_of(session), event_id=None)
+
+    draft_rows.remove(session, [one.field for one in changes])
+    version = draft_rows.bump(session)
+    number = len(changes)
+    event_id = activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action=DISCARDED,
+            target_type="plan",
+            target_id=None,
+            sentence=f"Discarded {counted(number, 'change')} to your plan",
+            changes={"changes": value_change(number, 0)},
+            facts={"draft": _stored(changes)},
+            undo=UndoRule(possible=True, depends_on=(DRAFT_VALUE,)),
+            ends_undo={DRAFT_VALUE: CHANGED_SINCE},
+        ),
+    )
+
+    return DraftDiscarded(version=version, event_id=event_id)
 
 
 def used_changes(session: Session) -> dict[str, Any]:
     """The stored value per field, without those of stopped projects: what a plan is made with
     (``NewPlan.draft``)."""
-    not_built()
+    return _stored([one for one in _present(session) if one.is_used])
+
+
+def _present(session: Session) -> list[StoredChange]:
+    checks = DraftChecks(session)
+
+    return [one for one in draft_rows.read_all(session) if not checks.is_dropped(one.change)]
+
+
+def _stored(changes: Sequence[StoredChange]) -> dict[str, Any]:
+    return {one.field: one.change.model_dump(mode="json") for one in changes}
+
+
+# --- Accepting ------------------------------------------------------------------------------------
 
 
 def store_in_projects(session: Session, draft: dict[str, Any]) -> dict[str, Any]:
     """For accepting: writes these values into the projects and takes them out of the draft.
     Returns what was there before, for Undo. Requires ``lock_planner``."""
-    not_built()
+    changes = [READ.validate_python(value) for value in draft.values()]
+    project_ids = projects_of(session, changes)
+    before = snapshots.take(session, project_ids)
+    apply_changes(session, changes)
+    kept = snapshots.difference(before, snapshots.take(session, project_ids))
+
+    stored = {one.field: one.change.model_dump(mode="json") for one in draft_rows.read_all(session)}
+    # A field that changed since the plan was made keeps the later change.
+    used = [name for name, value in draft.items() if stored.get(name) == value]
+
+    if used:
+        draft_rows.remove(session, used)
+        draft_rows.bump(session)
+
+    return kept
 
 
 def put_back(session: Session, before: dict[str, Any], draft: dict[str, Any]) -> None:
     """For undoing that. A field that changed since keeps the later change."""
-    not_built()
+    snapshots.put_back(session, before)
+    add_to_draft(session, draft)
+
+
+def add_to_draft(session: Session, draft: Mapping[str, Any]) -> None:
+    """Values that were in the draft before. Requires ``lock_planner``."""
+    present = {one.field for one in draft_rows.read_all(session)}
+    changes = [READ.validate_python(value) for name, value in draft.items() if name not in present]
+
+    if changes:
+        draft_rows.write(session, changes)
+        draft_rows.bump(session)
