@@ -64,6 +64,17 @@ export function lineKey(plateId: string | null, channel: number): string {
   return `${plateKey(plateId)}:${channel}`;
 }
 
+/** Of values by plate, or by plate and filament: those of the plates that aren't named. */
+export function ofOtherPlates<Value>(
+  values: Readonly<Record<string, Value>>,
+  plateIds: readonly string[],
+): Record<string, Value> {
+  // What was typed for a model without a plate has no plate in its key; saving made one.
+  return Object.fromEntries(
+    Object.entries(values).filter(([key]) => !['', ...plateIds].includes(key.split(':')[0])),
+  );
+}
+
 export function startChoices(query: Readonly<Record<string, string>>): Choices {
   const copies = Number(query['copies']);
 

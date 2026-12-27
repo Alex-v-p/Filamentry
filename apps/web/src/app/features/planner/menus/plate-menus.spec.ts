@@ -194,6 +194,7 @@ describe('PlateMenus', () => {
         verdict: { state: 'not_confirmed' },
         shape_not_checked: true,
         asks_shape: false,
+        grams_include_waste: null,
         outcome_key: 'shown',
       },
     ]);
