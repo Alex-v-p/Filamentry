@@ -5,6 +5,12 @@ import { Component, computed, input, output } from '@angular/core';
   selector: 'app-sliced-as-now',
   host: { class: 'panel col g8 p-5' },
   template: `
+    @if (isCleared()) {
+      <p class="s" role="status">
+        {{ name() || 'The plate' }} changed meanwhile. Check the choices again.
+      </p>
+    }
+
     <label class="check">
       <input
         type="checkbox"
@@ -23,10 +29,19 @@ export class SlicedAsNow {
 
   readonly ticks = input<readonly string[]>([]);
 
+  /** `review.ticks_cleared`: the server no longer counts the tick that the draft holds. */
+  readonly isCleared = input(false);
+
+  /** Of the model, for the message. */
+  readonly name = input('');
+
   readonly answered = output<string[]>();
 
   protected readonly isTicked = computed(
-    () => this.plates().length > 0 && this.plates().every((key) => this.ticks().includes(key)),
+    () =>
+      !this.isCleared() &&
+      this.plates().length > 0 &&
+      this.plates().every((key) => this.ticks().includes(key)),
   );
 
   protected toggle(isOn: boolean): void {

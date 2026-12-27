@@ -13,6 +13,11 @@ export const addRoutes: Routes = [
   },
   {
     path: ':importId',
-    loadComponent: () => import('./review/review-page').then((module) => module.ReviewPage),
+    loadComponent: () => import('./questions/import-page').then((module) => module.ImportPage),
+  },
+  {
+    path: ':importId/estimates',
+    loadComponent: () =>
+      import('./estimates/estimates-page').then((module) => module.EstimatesPage),
   },
 ];
