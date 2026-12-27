@@ -18,14 +18,20 @@ from filamentry.imports import (
     service,
     shapes,
 )
-from filamentry.imports.contracts import ImportTarget, ImportTargetKind, NewPlate, PlateContent
+from filamentry.imports.contracts import (
+    ImportTarget,
+    ImportTargetKind,
+    NewPlate,
+    PlateContent,
+    PlateRequirement,
+)
 from filamentry.imports.figures.state import Reason
 from filamentry.imports.models import ImportRecord, PlateStateRow
 from filamentry.imports.parsing.reader import read_file as really_read
 from filamentry.imports.parsing.types import ParsedFile, ParseRefused
 from filamentry.library import service as library
 from filamentry.library import undoing
-from filamentry.library.contracts import NewRevision, SizeUnit, UnitSave
+from filamentry.library.contracts import NewPart, NewRevision, SizeUnit, UnitSave
 from filamentry.library.models import Revision
 from tests.test_imports_figures_story import CURRENT, OLD, Story, on, story, three_mf
 from tests.test_imports_support import fake_reader, importer, library_notes
@@ -89,6 +95,28 @@ def as_3mf(block: Block, **details: object) -> ParsedFile:
 
 
 @dataclass
+class StoryOfRevision(Story):
+    """The plate is the one with this revision, also when the model has more of them."""
+
+    revision_id: UUID | None = None
+
+    @property
+    def plate(self) -> PlateRequirement:
+        assert self.model_id is not None
+
+        with self.factory() as session:
+            plates = service.plates_for_model(session, self.model_id)
+
+        [plate] = [
+            one
+            for one in plates
+            if self.revision_id in {content.revision_id for content in one.contents}
+        ]
+
+        return plate
+
+
+@dataclass
 class UnitStory:
     """A model with an STL of 1 x 0.5 x 0.5 on its plate, and blocks of 25.4 mm beside it."""
 
@@ -96,6 +124,12 @@ class UnitStory:
     revision_id: UUID
     other_id: UUID
     tmp_path: Path
+
+    def as_another_part(self) -> None:
+        assert self.story.model_id is not None
+        part = NewPart(self.story.model_id, "Lid", first_part_name="Sleeve")
+        part_id = self.story.do(library.add_part, OWNER, part)
+        self.other_id = self.story.do(library.add_revision, OWNER, NewRevision(part_id, "1"))
 
     def add(
         self, name: str, size: tuple[float, float, float], revision_id: UUID, **details: object
@@ -143,10 +177,15 @@ class UnitStory:
 def units(story: Story, tmp_path: Path) -> UnitStory:
     small = read_block(tmp_path, "sleeve-b", SMALL)
     record = story.importer.one("sleeve-b.stl", small.content, small.parsed)
-    story.files["sleeve-b.stl"] = record
-    story.model_id = record.model_id
-    part = story.do(library.parts_of, story.model_id)[0]
+    part = story.do(library.parts_of, record.model_id)[0]
     revision_id = part.best_revision.revision_id
+    story = StoryOfRevision(
+        story.importer,
+        story.factory,
+        record.model_id,
+        {"sleeve-b.stl": record},
+        revision_id=revision_id,
+    )
     other_id = story.do(library.add_older_revision, OWNER, NewRevision(part.part_id, "other"))
 
     return UnitStory(story, revision_id, other_id, tmp_path)
@@ -231,9 +270,10 @@ def test_criterion_104_the_project_goes_and_comes_back(units: UnitStory) -> None
 
 def test_criterion_104_a_listed_3mf_of_the_new_size_becomes_the_project(units: UnitStory) -> None:
     story = units.story
-    # In this order both are about the one plate of the model.
-    large = units.add_large("large.3mf", saved=on(11), grams="300")
     small = units.add("small.3mf", SMALL, units.revision_id, saved=on(10), grams="20")
+    # It was filed under another part by mistake, with a plate of its own there.
+    units.as_another_part()
+    large = units.add_large("large.3mf", saved=on(11), grams="300")
     assert (units.project, story.state_of("large.3mf")) == (small, OLD)
 
     entry = units.choose(SizeUnit.INCH)
