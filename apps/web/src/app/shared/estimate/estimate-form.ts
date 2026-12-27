@@ -8,6 +8,7 @@ import {
   PlateTyping,
   colourWords,
   gramsMistake,
+  plateMistake,
   startTyping,
   tidyTime,
   timeMistake,
@@ -45,6 +46,11 @@ export class EstimateForm {
   protected readonly timeMistakeOf = timeMistake;
 
   protected readonly totalOf = totalWords;
+
+  /** Only after `read()`: while typing, the grams may still be on their way. */
+  protected plateMistakeOf(plate: PlateTyping): string {
+    return this.isChecked() ? plateMistake(plate) : '';
+  }
 
   /** Set by `read()`: from then on mistakes show also where nothing was left yet. */
   private readonly isChecked = signal(false);
@@ -101,7 +107,8 @@ export class EstimateForm {
     this.isChecked.set(true);
 
     const hasMistake = this.typing().some(
-      (plate) => timeMistake(plate) || plate.lines.some((line) => gramsMistake(line)),
+      (plate) =>
+        timeMistake(plate) || plateMistake(plate) || plate.lines.some((line) => gramsMistake(line)),
     );
 
     if (hasMistake) {

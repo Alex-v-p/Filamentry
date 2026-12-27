@@ -50,6 +50,18 @@ type TypedEstimate = components['schemas']['TypedEstimateIn'];
         <app-note kind="bad" heading="The estimates aren’t saved" [body]="problem.detail" />
       }
 
+      @if (lost().length > 0) {
+        <app-note
+          kind="warn"
+          heading="Your estimates are for a plate that isn’t here"
+          body="The file can’t be added while they are kept."
+        >
+          <button noteAction type="button" class="btn sm" (click)="removeLost()">
+            Remove these estimates
+          </button>
+        </app-note>
+      }
+
       @if (!review()) {
         @if (!store()?.problem()) {
           <p class="s m">Loading</p>
@@ -122,6 +134,19 @@ export class EstimatesPage {
       }));
   });
 
+  /** Typed for a plate that the server can't find, so it refuses the whole file. */
+  protected readonly lost = computed(() => {
+    const review = this.review();
+
+    if (!['plate_gone', 'invalid_input'].includes(review?.problem_code ?? '')) {
+      return [];
+    }
+
+    const keys = new Set(review!.plates.map((plate) => plate.key));
+
+    return this.typed().filter((estimate) => !keys.has(estimate.plate));
+  });
+
   constructor() {
     effect((onCleanup) => {
       const importId = this.importId();
@@ -163,6 +188,12 @@ export class EstimatesPage {
     this.isSaved = true;
     this.say(read, before);
     await this.router.navigateByUrl(this.back());
+  }
+
+  protected removeLost(): void {
+    const lost = new Set(this.lost());
+
+    this.store()?.change({ estimates: this.typed().filter((one) => !lost.has(one)) }, true);
   }
 
   private say(saved: readonly TypedEstimate[], before: readonly TypedEstimate[]): void {

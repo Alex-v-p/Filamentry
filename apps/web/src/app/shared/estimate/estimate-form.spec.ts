@@ -47,8 +47,21 @@ describe('EstimateForm', () => {
 
     buttons.filter((button) => button.textContent!.trim() === 'Not used')[1].click();
     await fixture.whenStable();
+    await type('Grams of Black PETG', '12');
 
     expect(fixture.componentInstance.read()![0].not_used).toEqual([2]);
+  });
+
+  it('refuses "Not used" without grams or a time, which the server can’t take', async () => {
+    const buttons: HTMLButtonElement[] = [...fixture.nativeElement.querySelectorAll('button')];
+
+    buttons.filter((button) => button.textContent!.trim() === 'Not used')[1].click();
+
+    expect(fixture.componentInstance.read()).toBeNull();
+
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.textContent).toContain('Enter the grams of a colour');
   });
 
   it('refuses 0 grams', async () => {

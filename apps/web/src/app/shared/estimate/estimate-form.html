@@ -118,6 +118,10 @@
       <app-error-text role="alert">{{ mistake }}</app-error-text>
     }
 
+    @if (plateMistakeOf(plate); as mistake) {
+      <app-error-text role="alert">{{ mistake }}</app-error-text>
+    }
+
     <p class="s m">{{ totalOf(plate) }}</p>
   </section>
 }

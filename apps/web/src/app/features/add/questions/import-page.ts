@@ -21,7 +21,11 @@ export function viewFor(detail: ImportDetail): View {
   template: `
     @switch (view()) {
       @case ('question') {
-        <app-question-page [importId]="importId()" (checkAsNew)="view.set('review')" />
+        <app-question-page
+          [importId]="importId()"
+          (checkAsNew)="view.set('review')"
+          (closed)="view.set('review')"
+        />
       }
       @case ('review') {
         <app-review-page [importId]="importId()" />

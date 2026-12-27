@@ -44,7 +44,9 @@
     @if (addProblem(); as problem) {
       @if (problem.isConnectionProblem) {
         <app-note kind="warn" heading="No answer. It may have been added." [body]="problem.detail">
-          <button noteAction type="button" class="btn sm" (click)="add()">Check again</button>
+          <button noteAction type="button" class="btn sm" (click)="checkAgain()">
+            Check again
+          </button>
         </app-note>
       } @else {
         <app-note kind="bad" [heading]="item.file_name + ' wasn’t added'" [body]="problem.detail" />
@@ -68,8 +70,29 @@
         <app-which-plate
           [question]="question"
           [answer]="place()"
+          [offersNewPlate]="offersNewPlate()"
           (answered)="choosePlace($event)"
         />
+      }
+
+      @if (question.code !== 'same_file') {
+        <div class="col g8 items-start">
+          @if (foundModel()) {
+            <p class="s">It will be added to {{ foundModel() }}.</p>
+          }
+
+          @if (!isSearching()) {
+            <button type="button" class="btn sm" (click)="isSearching.set(true)">
+              It belongs to another model
+            </button>
+          } @else {
+            <app-model-search class="self-stretch" (chosen)="chooseModel($event)" />
+
+            <button type="button" class="btn sm quiet" (click)="isSearching.set(false)">
+              Cancel
+            </button>
+          }
+        </div>
       }
     }
 
@@ -78,8 +101,9 @@
         @case ('plate_per_file') {
           <app-plate-per-file
             [question]="question"
-            [plates]="review()!.plates"
+            [plates]="platesForFiles()"
             [answers]="draft().files ?? []"
+            [offersNewPlate]="offersNewPlatePerFile()"
             (answered)="change({ files: $event })"
           />
         }
@@ -119,6 +143,7 @@
         <app-new-plate
           [parts]="modelParts()"
           [contents]="file.contents ?? []"
+          [fileName]="fileNameOf(file)"
           (answered)="setFileContents(file, $event)"
         />
       }
@@ -137,7 +162,9 @@
       <app-sliced-as-now
         [plates]="tickPlates()"
         [ticks]="draft().ticks ?? []"
-        (answered)="change({ ticks: $event })"
+        [isCleared]="review()!.ticks_cleared"
+        [name]="targetName()"
+        (answered)="tick($event)"
       />
     }
 

@@ -100,6 +100,15 @@ export function timeMistake(plate: PlateTyping): string {
   return parseDuration({ hours: plate.hours, minutes: plate.minutes }).problem ?? '';
 }
 
+/** "Not used" alone says no figure, and the server refuses such an estimate. */
+export function plateMistake(plate: PlateTyping): string {
+  const isLeftOut = plate.lines.some((line) => !line.isUsed);
+
+  return isLeftOut && typedEstimate(plate, null) === null
+    ? 'Enter the grams of a colour or the print time. “Not used” alone can’t be saved.'
+    : '';
+}
+
 /** "90" minutes becomes 1 h 30 min; a mistake stays as typed. */
 export function tidyTime(plate: PlateTyping): PlateTyping {
   const parsed = parseDuration({ hours: plate.hours, minutes: plate.minutes });
@@ -140,8 +149,7 @@ export function typedEstimate(plate: PlateTyping, includesWaste: boolean | null)
     grams: line.isUsed ? parseGrams(line.grams).value : null,
   }));
   const notUsed = plate.lines.filter((line) => !line.isUsed).map((line) => line.colour.channel);
-  const saysSomething =
-    duration !== null || notUsed.length > 0 || channels.some((one) => one.grams !== null);
+  const saysSomething = duration !== null || channels.some((one) => one.grams !== null);
 
   if (!saysSomething) {
     return null;

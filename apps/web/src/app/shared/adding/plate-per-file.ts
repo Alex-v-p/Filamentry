@@ -32,7 +32,10 @@ type PlateOutcome = Schemas['PlateOutcomeOut'];
             </option>
           }
 
-          <option value="new" [selected]="row.value === 'new'">A new plate</option>
+          @if (offersNewPlate() || row.value === 'new') {
+            <option value="new" [selected]="row.value === 'new'">A new plate</option>
+          }
+
           <option value="leave" [selected]="row.value === 'leave'">Leave it out</option>
         </select>
       </label>
@@ -45,6 +48,9 @@ export class PlatePerFile {
   readonly plates = input.required<readonly PlateOutcome[]>();
 
   readonly answers = input<readonly FileForPlate[]>([]);
+
+  /** False where the contents of a new plate can't be given: a new model with several parts. */
+  readonly offersNewPlate = input(true);
 
   readonly answered = output<FileForPlate[]>();
 

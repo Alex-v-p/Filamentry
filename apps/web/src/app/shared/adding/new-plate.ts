@@ -15,7 +15,7 @@ export interface PlatePart {
   selector: 'app-new-plate',
   host: { class: 'panel col g8 p-5' },
   template: `
-    <h2 class="t2">{{ title }}</h2>
+    <h2 class="t2 [overflow-wrap:anywhere]">{{ title }} {{ fileName() }}</h2>
 
     @for (part of parts(); track part.id) {
       <label class="row wrap g12">
@@ -26,7 +26,7 @@ export interface PlatePart {
           type="number"
           min="0"
           max="99"
-          [attr.aria-label]="'Copies of ' + part.name"
+          [attr.aria-label]="labelOf(part)"
           [value]="copiesOf(part.id)"
           (change)="change(part.id, $event)"
         />
@@ -43,11 +43,20 @@ export class NewPlate {
 
   readonly contents = input<readonly PlateCopies[]>([]);
 
+  /** Of the sliced file, when there is a block per file. */
+  readonly fileName = input('');
+
   readonly answered = output<PlateCopies[]>();
 
   protected readonly title = questionTitle('new_plate_contents');
 
   protected readonly isEmpty = computed(() => !this.contents().some((one) => one.copies > 0));
+
+  protected labelOf(part: PlatePart): string {
+    const file = this.fileName() ? `, ${this.fileName()}` : '';
+
+    return `Copies of ${part.name}${file}`;
+  }
 
   protected copiesOf(partId: string): number {
     return this.contents().find((one) => one.part_id === partId)?.copies ?? 0;

@@ -116,6 +116,9 @@ export class WhichPlate {
   /** The words of the last choice, which adds nothing to what is there. */
   readonly separateWords = input('A new model');
 
+  /** False for a file with several plates, which can't become one new plate. */
+  readonly offersNewPlate = input(true);
+
   /** A line under the choices of a kind, saying what follows. */
   readonly hints = input<Partial<Record<BelongsTo['kind'], string>>>({});
 
@@ -128,7 +131,7 @@ export class WhichPlate {
 
   protected readonly options = computed<Option[]>(() => {
     const isSameFile = this.question().code === 'same_file';
-    const choices = isSameFile ? [] : (this.question().choices ?? []);
+    const choices = isSameFile ? [] : this.withOtherWays(this.question().choices ?? []);
     const options = choices.map((choice) => {
       const belongsTo = toBelongsTo(choice);
 
@@ -153,6 +156,36 @@ export class WhichPlate {
 
     return options;
   });
+
+  /**
+   * The server names what looks alike. The other ways to file it with the same model are added
+   * here: a new revision of a close shape (B11), and a new plate as the last plate choice.
+   */
+  private withOtherWays(choices: readonly Choice[]): Choice[] {
+    const code = this.question().code;
+
+    if (code === 'close_shape') {
+      return choices.flatMap((choice) =>
+        choice.kind === 'revision' ? [choice, { ...choice, kind: 'new_revision' }] : [choice],
+      );
+    }
+
+    if (code !== 'which_plate' || !this.offersNewPlate()) {
+      return [...choices];
+    }
+
+    const models = new Map(choices.map((choice) => [choice.model_id, choice]));
+    const newPlates = [...models.values()].map((choice) => ({
+      ...choice,
+      kind: 'new_plate' as const,
+      plate_id: null,
+      plate_number: null,
+      plate_name: null,
+      reasons: [],
+    }));
+
+    return [...choices, ...newPlates];
+  }
 
   protected readonly chosen = computed(() => {
     const answer = this.answer();

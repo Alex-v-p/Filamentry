@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -31,10 +32,11 @@ import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
 import { Toasts } from '../../../shared/ui/toast';
 import { DraftStore } from '../data/draft-store';
+import { FoundModel, ModelSearch } from '../fields/model-search';
 import { importLinks } from '../data/import-links';
 import type { BelongsTo, ImportDraft, Question } from '../data/import-types';
 import { ImportsApi } from '../data/imports-api';
-import { AddToLibrary } from '../review/add-to-library';
+import { Adding, AddToLibrary } from '../review/add-to-library';
 
 type Schemas = components['schemas'];
 
@@ -55,11 +57,29 @@ const ABOUT_THE_PLACE = new Set([
   'which_model',
 ]);
 
+/** Answers about the chosen place. The server drops them when the place changes. */
+const ANSWERS = [
+  'shapes',
+  'files',
+  'which_project',
+  'shape_sliced',
+  'use_new_figures',
+  'keep_figures',
+  'ticks',
+] as const;
+
+/** A question that stays on the page although the server no longer sends it. */
+interface Kept {
+  question: Question;
+  plates: Schemas['PlateOutcomeOut'][];
+}
+
 @Component({
   selector: 'app-question-page',
   imports: [
     ChooseFigures,
     CloseShape,
+    ModelSearch,
     NewPlate,
     Note,
     OutcomeBlock,
@@ -79,6 +99,9 @@ export class QuestionPage {
 
   /** "A new model" was chosen: its name, tags and parts are on "Check and add". */
   readonly checkAsNew = output();
+
+  /** The file was added or discarded meanwhile: the review page says so. */
+  readonly closed = output();
 
   private readonly api = inject(ImportsApi);
 
@@ -102,6 +125,13 @@ export class QuestionPage {
 
   protected readonly addProblem = signal<ApiProblem | null>(null);
 
+  protected readonly isSearching = signal(false);
+
+  private readonly searchedName = signal('');
+
+  /** The last "Add", to send it again unchanged when no answer came. */
+  private sent: Adding | null = null;
+
   /** The parts of the model a new plate is made for. */
   protected readonly modelParts = signal<readonly PlatePart[]>([]);
 
@@ -113,12 +143,63 @@ export class QuestionPage {
 
   protected readonly review = computed(() => this.detail()?.review ?? null);
 
-  protected readonly questions = computed<readonly Question[]>(
+  private readonly sentQuestions = computed<readonly Question[]>(
     () => this.review()?.questions ?? [],
   );
 
-  protected readonly placeQuestion = computed(
-    () => this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
+  private readonly sentPlace = computed(
+    () => this.sentQuestions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
+  );
+
+  /** The server asks for the place only until it has one; here it stays, to change the answer. */
+  protected readonly placeQuestion = linkedSignal<
+    { importId: string; question: Question | null; isAnswered: boolean },
+    Question | null
+  >({
+    source: () => ({
+      importId: this.importId(),
+      question: this.sentPlace(),
+      isAnswered: !!this.draft().belongs_to,
+    }),
+    computation: (now, previous) => {
+      const isSameFile = previous?.source.importId === now.importId;
+
+      return now.question ?? (now.isAnswered && isSameFile ? previous.value : null);
+    },
+  });
+
+  /** While a new plate lacks its contents the server refuses the review, without questions. */
+  private readonly keptPerFile = linkedSignal<
+    { importId: string; kept: Kept | null; isMissing: boolean },
+    Kept | null
+  >({
+    source: () => {
+      const question = this.sentQuestions().find((one) => one.code === 'plate_per_file');
+
+      return {
+        importId: this.importId(),
+        kept: question ? { question, plates: this.review()!.plates } : null,
+        isMissing: (this.draft().files ?? []).some((file) => file.role === 'new_plate'),
+      };
+    },
+    computation: (now, previous) => {
+      const isSameFile = previous?.source.importId === now.importId;
+
+      return now.kept ?? (now.isMissing && isSameFile ? previous.value : null);
+    },
+  });
+
+  /** The questions under the one about the place. */
+  protected readonly questions = computed<readonly Question[]>(() => {
+    const sent = this.sentQuestions();
+    const kept = this.keptPerFile();
+    const isRefused = this.review()?.problem_code === 'plate_contents_needed';
+
+    return kept && isRefused ? [...sent, kept.question] : sent;
+  });
+
+  protected readonly platesForFiles = computed(
+    () => this.keptPerFile()?.plates ?? this.review()?.plates ?? [],
   );
 
   protected readonly isShapeQuestion = computed(() =>
@@ -126,7 +207,8 @@ export class QuestionPage {
   );
 
   protected readonly title = computed(() => {
-    const code = this.detail()?.next_question?.code ?? this.questions()[0]?.code;
+    const code =
+      this.detail()?.next_question?.code ?? this.placeQuestion()?.code ?? this.questions()[0]?.code;
 
     return code ? questionTitle(code) : 'Check and add';
   });
@@ -136,7 +218,39 @@ export class QuestionPage {
     () => this.draft().belongs_to ?? this.placeQuestion()?.suggested ?? null,
   );
 
-  protected readonly isNewModel = computed(() => this.place()?.kind === 'new_model');
+  /** Nothing in the library looks like it: there is no place to ask about. */
+  private readonly isNewByDefault = computed(() => {
+    const review = this.review();
+    // These are only asked about a model that is there.
+    const isAboutAModel = this.questions().some((question) =>
+      ['which_project', 'shape_sliced'].includes(question.code),
+    );
+
+    return (
+      !!review &&
+      !review.problem_code &&
+      !this.draft().belongs_to &&
+      !this.placeQuestion() &&
+      !isAboutAModel
+    );
+  });
+
+  protected readonly isNewModel = computed(
+    () => this.isNewByDefault() || this.place()?.kind === 'new_model',
+  );
+
+  /** The shown place is only the server's proposal: "Add" confirms it. */
+  private readonly isSuggestionOnly = computed(
+    () => !this.draft().belongs_to && !!this.sentPlace()?.suggested,
+  );
+
+  protected readonly offersNewPlate = computed(() => (this.detail()?.found?.plates ?? 1) <= 1);
+
+  protected readonly offersNewPlatePerFile = computed(() => {
+    const hasSeveralParts = (this.review()?.parts.length ?? 0) > 1 && !this.draft().one_part;
+
+    return !(this.isNewModel() && hasSeveralParts);
+  });
 
   protected readonly isProjectOpen = computed(
     () =>
@@ -153,11 +267,21 @@ export class QuestionPage {
     (this.draft().files ?? []).filter((file) => file.role === 'new_plate'),
   );
 
+  private readonly choices = computed(() => this.placeQuestion()?.choices ?? []);
+
   protected readonly targetName = computed(() => {
     const modelId = this.place()?.model_id;
-    const choices = this.questions().flatMap((question) => question.choices ?? []);
+    const known = this.choices().find((choice) => choice.model_id === modelId);
 
-    return choices.find((choice) => choice.model_id === modelId)?.model_name ?? '';
+    return known?.model_name ?? (modelId ? this.searchedName() : '');
+  });
+
+  /** A model found by its name has no radio among the choices, so it is named in words. */
+  protected readonly foundModel = computed(() => {
+    const modelId = this.place()?.model_id;
+    const isAmongChoices = this.choices().some((choice) => choice.model_id === modelId);
+
+    return modelId && !isAmongChoices ? this.targetName() : '';
   });
 
   protected readonly addWords = computed(() => {
@@ -188,7 +312,18 @@ export class QuestionPage {
       return false;
     }
 
-    return this.isNewModel() || this.isProjectOpen() || !!this.review()?.can_save;
+    const review = this.review();
+
+    if (this.isNewModel() || this.isProjectOpen()) {
+      return true;
+    }
+
+    // The proposed place is all that is missing.
+    if (this.isSuggestionOnly() && review?.waiting_for.every((one) => one === 'answer')) {
+      return !review.problem_code;
+    }
+
+    return !!review?.can_save;
   });
 
   protected readonly waitingFor = computed(() => {
@@ -200,6 +335,14 @@ export class QuestionPage {
 
     if (first === 'plate_contents') {
       return 'Say what is on the new plate.';
+    }
+
+    if (first === 'parts') {
+      return 'Check the parts first.';
+    }
+
+    if (first === 'plate') {
+      return 'Choose the plate first.';
     }
 
     if (first === 'reading') {
@@ -219,6 +362,7 @@ export class QuestionPage {
     this.openStore();
     this.keepFresh();
     this.loadParts();
+    this.leaveWhenNothingToAsk();
     protectChanges(() => (this.stored()?.notSaved() ? 'Your last change isn’t saved.' : null));
   }
 
@@ -227,13 +371,48 @@ export class QuestionPage {
     this.store()?.change(changes, true);
   }
 
+  /**
+   * The server compares a tick with the plate of the chosen place, so a tick under a proposed
+   * place chooses that place too.
+   */
+  protected tick(ticks: string[]): void {
+    const confirmed = this.isSuggestionOnly()
+      ? { ...this.answersGiven(), belongs_to: this.place() }
+      : {};
+
+    this.change({ ...confirmed, ticks });
+  }
+
   protected choosePlace(belongsTo: BelongsTo): void {
     const isNew = belongsTo.kind === 'new_model';
 
+    this.isSearching.set(false);
     this.change({
       belongs_to: belongsTo,
       revision: isNew ? null : { ...this.draft().revision },
     });
+  }
+
+  protected chooseModel(model: FoundModel): void {
+    const found = this.detail()?.found?.kind;
+    let kind: BelongsTo['kind'] = 'whole_model';
+
+    if (found === 'gcode' || found === 'sliced_export') {
+      kind = 'project';
+    } else if (found === 'project' || found === 'plain_mesh') {
+      kind = 'new_revision';
+    }
+
+    this.searchedName.set(model.name);
+    this.choosePlace({ kind, model_id: model.id, contents: [] });
+  }
+
+  protected fileNameOf(file: FileForPlate): string {
+    const detail = this.detail();
+    const known = detail?.goes_with.find((one) => one.id === file.import_id) ?? detail;
+    const name = known?.file_name ?? '';
+
+    return file.sliced_plate ? `${name}, plate ${file.sliced_plate}` : name;
   }
 
   protected setContents(contents: PlateCopies[]): void {
@@ -257,6 +436,11 @@ export class QuestionPage {
       return;
     }
 
+    if (this.isNewByDefault()) {
+      this.checkAsNew.emit();
+      return;
+    }
+
     if (this.isNewModel()) {
       this.change({ belongs_to: { kind: 'new_model', contents: [] }, revision: null });
 
@@ -267,8 +451,16 @@ export class QuestionPage {
       return;
     }
 
+    const changes: Partial<ImportDraft> = this.isSuggestionOnly()
+      ? { ...this.answersGiven(), belongs_to: this.place() }
+      : {};
+
     if (this.isProjectOpen()) {
-      this.change({ which_project: 'later' });
+      changes.which_project = 'later';
+    }
+
+    if (Object.keys(changes).length > 0) {
+      this.change(changes);
     }
 
     if (!(await store.flush())) {
@@ -284,19 +476,23 @@ export class QuestionPage {
 
     const request = { version: detail.version, outcomeKey: review.outcome_key };
 
-    this.isAdding.set(true);
-
-    try {
-      await this.adding.add({
+    await this.send(
+      {
         importId: detail.id,
         name: detail.file_name,
         ...request,
         key: this.addKey.keyFor(request),
-      });
-    } catch (error) {
-      this.addFailed(ApiProblem.from(error), store);
-    } finally {
-      this.isAdding.set(false);
+      },
+      store,
+    );
+  }
+
+  /** The same request with the same key: it answers "added" when the first one arrived. */
+  protected async checkAgain(): Promise<void> {
+    const store = this.store();
+
+    if (store && this.sent && !this.isAdding()) {
+      await this.send(this.sent, store);
     }
   }
 
@@ -335,6 +531,49 @@ export class QuestionPage {
 
   private platesOf(code: Question['code']): string[] {
     return this.questions().find((question) => question.code === code)?.plates ?? [];
+  }
+
+  private async send(adding: Adding, store: DraftStore): Promise<void> {
+    this.sent = adding;
+    this.isAdding.set(true);
+    this.addProblem.set(null);
+
+    try {
+      await this.adding.add(adding);
+    } catch (error) {
+      this.addFailed(ApiProblem.from(error), store);
+    } finally {
+      this.isAdding.set(false);
+    }
+  }
+
+  private answersGiven(): Partial<ImportDraft> {
+    const draft = this.draft();
+    const isCleared = !!this.review()?.ticks_cleared;
+    const given = ANSWERS.filter((field) => {
+      const answer = draft[field];
+      const isEmpty = Array.isArray(answer) ? answer.length === 0 : !answer;
+
+      return !isEmpty && !(isCleared && field === 'ticks');
+    });
+
+    return Object.fromEntries(given.map((field) => [field, draft[field]]));
+  }
+
+  private leaveWhenNothingToAsk(): void {
+    effect(() => {
+      const detail = this.detail();
+
+      if (!detail || this.isAdding() || this.stored()?.hasUnsaved()) {
+        return;
+      }
+
+      if (detail.status === 'added' || detail.status === 'discarded') {
+        untracked(() => this.closed.emit());
+      } else if (!detail.next_question && this.isNewByDefault()) {
+        untracked(() => this.checkAsNew.emit());
+      }
+    });
   }
 
   private addFailed(problem: ApiProblem, store: DraftStore): void {
