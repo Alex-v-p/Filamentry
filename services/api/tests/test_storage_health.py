@@ -19,6 +19,7 @@ from filamentry.modules import build_job_registry
 from filamentry.storage import health, service
 from filamentry.storage.contracts import SignOfLife
 from filamentry.storage.models import WorkerPart
+from tests.demo_loaded import demo_counts_as_loaded
 from tests.test_storage_support import Factory
 
 HEALTH = "/api/v1/storage/health"
@@ -38,6 +39,7 @@ def _report(factory: Factory, **silent_for_s: float) -> None:
 @pytest.fixture
 def with_printer_and_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.invalid")
+    demo_counts_as_loaded(monkeypatch)
     monkeypatch.setenv("FILAMENTRY_AI_PROVIDER", "fake")
     get_settings.cache_clear()
 
