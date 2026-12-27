@@ -217,6 +217,9 @@ describe('the drawer of Print again', () => {
 
       expect(document.body.textContent).toContain(CHANGED);
 
+      await press('Add to plan');
+      http.expectNone(`${URL}/plan-item`);
+
       await press('Cancel');
       await press('Save figures');
       http.expectNone(`${URL}/figures`);

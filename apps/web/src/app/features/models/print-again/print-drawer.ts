@@ -235,6 +235,8 @@ export class PrintDrawer {
       !!this.answer()?.can_add &&
       !this.isWaiting() &&
       !this.isStale() &&
+      // Adding stores what was typed too.
+      !this.figuresChanged() &&
       !hasMistake(this.choices()) &&
       !this.connection.isOffline(),
   );
