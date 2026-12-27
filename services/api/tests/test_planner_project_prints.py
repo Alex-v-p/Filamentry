@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -14,13 +14,28 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.settings import get_settings
+from filamentry.library import service as library
 from filamentry.planner import service as planner
-from filamentry.printer import print_acts
+from filamentry.planner import stopping
+from filamentry.planner.models import RunRow
+from filamentry.printer import filament_use, print_acts
 from filamentry.printer.models import Attempt
+from filamentry.spools import service as spools
+from filamentry.spools.administration import EntryKind, NewAdjustment
 from filamentry.spools.contracts import ReservationState
+from tests.filament_scene import follow
 from tests.test_library_parts import wait_until_blocked
-from tests.test_planner_items import BLACK, ITEMS, Shop, add, listed, refused, shop
-from tests.test_planner_stopping import finished, remove, reserve, states_of, stop, undo
+from tests.test_planner_items import BLACK, ITEMS, Shop, add, listed, new_shop, refused, shop
+from tests.test_planner_stopping import (
+    finished,
+    open_again,
+    remove,
+    reserve,
+    states_of,
+    stop,
+    undo,
+)
 
 __all__ = ["shop"]
 
@@ -45,10 +60,54 @@ def link(client: TestClient, attempt: Attempt, plate_id: UUID, **more: Any) -> N
     assert linked.status_code == 200, linked.text
 
 
-def send(client: TestClient, attempt_id: UUID | str, what: str) -> None:
+def send(client: TestClient, attempt_id: UUID | str, what: str) -> str:
+    """Returns the ID that Undo wants."""
     version = client.get(f"{ATTEMPTS}/{attempt_id}").json()["version"]
     done = client.post(f"{ATTEMPTS}/{attempt_id}/{what}", json={"version": version})
     assert done.status_code == 200, done.text
+    undo_id: str = done.json()["undo_id"]
+
+    return undo_id
+
+
+def undo_print(client: TestClient, undo_id: str) -> None:
+    undone = client.post("/api/v1/printer/undo", json={"undo_id": undo_id})
+    assert undone.status_code == 200, undone.text
+
+
+def log_confirmed(
+    client: TestClient,
+    plate_id: UUID,
+    spool_id: str,
+    *,
+    ended: datetime | None = None,
+    grams: str | None = "12.5",
+    **more: Any,
+) -> str:
+    """A print with its result and its grams, that took an hour. Returns its ID."""
+    ended = ended or utc_now()
+    line = {"spool_id": spool_id, "channel": 1, "grams": grams, "provenance": "manual"}
+    body = {
+        "plate_id": str(plate_id),
+        "result": "good",
+        "started_at": (ended - timedelta(hours=1)).isoformat(),
+        "ended_at": ended.isoformat(),
+        "lines": [line],
+        **more,
+    }
+    logged = client.post(ATTEMPTS, json=body)
+    assert logged.status_code == 201, logged.text
+    attempt_id: str = logged.json()["id"]
+
+    return attempt_id
+
+
+def free_on(shop: Shop, spool_id: str) -> tuple[Decimal | None, Decimal, Decimal | None]:
+    """What new plates can get, what is reserved, and how much is short."""
+    shop.session.expire_all()
+    free = spools.free_filament(shop.session, [UUID(spool_id)])[UUID(spool_id)]
+
+    return free.new_plates_g, free.reserved_g, free.short_g
 
 
 # --- Linking at the same moment -------------------------------------------------------------------
@@ -137,6 +196,39 @@ def test_adding_a_removed_plate_keeps_a_print_that_is_linked_at_the_same_moment(
     ]
 
 
+@pytest.mark.parametrize("is_unlinked", [False, True])
+def test_a_print_without_a_planned_print_is_linked_while_its_project_is_stopped(
+    client: TestClient, shop: Shop, session_factory: sessionmaker[Session], is_unlinked: bool
+) -> None:
+    """Both take the spools before the model, or they would wait for each other in a circle."""
+    first, second = shop.plate(BLACK), shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    add(client, shop)
+    [item] = listed(client)
+    # Its fit is taken back with the link, which needs the model.
+    fits = {"revision_id": str(shop.revision_id), "good": 1, "failed": 0, "fit": "fit_confirmed"}
+    attempt_id = log_confirmed(client, first, black, grams=None, contents=[fits])
+    attempt = shop.session.get_one(Attempt, UUID(attempt_id))
+
+    def change() -> None:
+        if is_unlinked:
+            send(client, attempt_id, "match/undo")
+        else:
+            link(client, attempt, second)
+
+    with ThreadPoolExecutor(1) as pool:
+        with unit_of_work(session_factory) as other:
+            spools.lock_for_settlements(other, [], [UUID(black)])
+            changing = pool.submit(change)
+            wait_until_blocked(session_factory)
+            stopping.stop_project(other, OWNER, UUID(item["project_id"]), version=item["version"])
+
+        changing.result(timeout=20)
+
+    assert finished(client)[0]["state"] == "stopped"
+
+
 # --- Unlinking and removing a print after its project was stopped ---------------------------------
 
 
@@ -216,6 +308,130 @@ def test_removing_a_confirmed_print_reserves_nothing_for_a_stopped_project(
     assert states_of(shop, run_id) == [ReservationState.RELEASED]
 
 
+# --- Undo of that ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("has_ended", [False, True])
+def test_undo_of_unlinking_holds_the_filament_of_the_print_again(
+    client: TestClient, shop: Shop, has_ended: bool
+) -> None:
+    plate = shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    reserve(shop, run_id, black, 17)
+    attempt = running_print(shop)
+    link(client, attempt, plate, planned_run_id=str(run_id))
+
+    if has_ended:
+        shop.session.refresh(attempt)
+        shop.scene.end(attempt)
+        # As the tracker does when it sees the end.
+        spools.await_settlement(shop.session, run_id, filament_use.times_of(attempt))
+        shop.saved()
+
+    stop(client, listed(client)[0])
+    states, free = states_of(shop, run_id), free_on(shop, black)
+
+    undo_print(client, send(client, attempt.id, "match/undo"))
+
+    assert states_of(shop, run_id) == states
+    assert free_on(shop, black) == free
+
+
+@pytest.mark.parametrize("status", ["started", "finished"])
+def test_undo_of_removing_holds_the_filament_of_the_print_again(
+    client: TestClient, shop: Shop, status: str
+) -> None:
+    plate = shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    reserve(shop, run_id, black, 17)
+    shop.saved()
+    body = {"plate_id": str(plate), "planned_run_id": str(run_id), "status": status}
+    attempt_id = client.post(ATTEMPTS, json=body).json()["id"]
+    stop(client, listed(client)[0])
+    states, free = states_of(shop, run_id), free_on(shop, black)
+    assert free[1] == 17
+
+    undo_id = send(client, attempt_id, "remove")
+    assert free_on(shop, black)[1] == 0
+    undo_print(client, undo_id)
+
+    assert states_of(shop, run_id) == states
+    assert free_on(shop, black) == free
+
+
+@pytest.mark.parametrize("what", ["match/undo", "remove"])
+def test_undo_gives_a_confirmed_print_its_used_reservation_back(
+    client: TestClient, shop: Shop, what: str
+) -> None:
+    plate = shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    reserve(shop, run_id, black, 17)
+    shop.saved()
+    attempt_id = log_confirmed(client, plate, black, planned_run_id=str(run_id))
+    stop(client, listed(client)[0])
+    free = free_on(shop, black)
+
+    undo_print(client, send(client, attempt_id, what))
+
+    assert states_of(shop, run_id) == [ReservationState.CONSUMED]
+    assert free_on(shop, black) == free
+
+
+@pytest.mark.parametrize("what", ["match/undo", "remove"])
+def test_undo_holds_nothing_that_does_not_fit_any_more(
+    client: TestClient, shop: Shop, what: str
+) -> None:
+    """The print then holds what any print outside the plan holds."""
+    plate = shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    reserve(shop, run_id, black, 17)
+    shop.saved()
+    body = {"plate_id": str(plate), "planned_run_id": str(run_id), "status": "started"}
+    attempt_id = client.post(ATTEMPTS, json=body).json()["id"]
+    stop(client, listed(client)[0])
+    undo_id = send(client, attempt_id, what)
+    # The print that was unlinked may use any spool, so nothing can be reserved on this one.
+    thrown_away = NewAdjustment(EntryKind.DISPOSAL, Decimal(490))
+    spools.adjust_spool(shop.session, OWNER, UUID(black), thrown_away)
+    shop.saved()
+
+    undo_print(client, undo_id)
+
+    assert states_of(shop, run_id) == [ReservationState.RELEASED]
+    # Nobody knows which spool it uses, so new plates get nothing from any of them.
+    assert free_on(shop, black) == (0, 0, 0)
+
+
+def test_undo_leaves_a_newer_reservation_of_the_plate_alone(client: TestClient, shop: Shop) -> None:
+    plate = shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    run_id = UUID(add(client, shop).json()["run_ids"][0])
+    reserve(shop, run_id, black, 17)
+    shop.saved()
+    body = {"plate_id": str(plate), "planned_run_id": str(run_id), "status": "started"}
+    attempt_id = client.post(ATTEMPTS, json=body).json()["id"]
+    [item] = listed(client)
+    version = stop(client, item).json()["version"]
+    undo_id = send(client, attempt_id, "remove")
+    assert open_again(client, item, version).status_code == 200
+    reserve(shop, run_id, black, 18)
+    shop.saved()
+
+    undo_print(client, undo_id)
+
+    assert states_of(shop, run_id) == [ReservationState.RELEASED, ReservationState.HELD]
+    assert free_on(shop, black)[1] == 18
+
+
 # --- A print that was linked to the plate only ----------------------------------------------------
 
 
@@ -267,7 +483,86 @@ def test_a_print_from_before_the_project_is_no_print_of_it(client: TestClient, s
     assert remove(client, item, plate).status_code == 200
 
 
+def has_prints(client: TestClient, item: dict[str, Any]) -> bool:
+    preview = client.get(f"{ITEMS}/{item['project_id']}/stop").json()
+    found: bool = preview["has_prints"]
+
+    return found
+
+
+def test_a_confirmed_print_linked_to_the_plate_only_counts(client: TestClient, shop: Shop) -> None:
+    plate, _ = shop.plate(BLACK), shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    add(client, shop)
+    attempt_id = log_confirmed(client, plate, black, started_at=utc_now().isoformat())
+
+    [item] = listed(client)
+    assert refused(remove(client, item, plate)) == "has_prints"
+    assert has_prints(client, item)
+
+    send(client, attempt_id, "remove")
+    assert not has_prints(client, item)
+    assert remove(client, item, plate).status_code == 200
+
+
+def test_a_confirmed_print_counts_for_the_project_of_its_time(
+    client: TestClient, shop: Shop
+) -> None:
+    plate, _ = shop.plate(BLACK), shop.plate(BLACK)
+    black = shop.spool("Black A")
+    shop.saved()
+    log_confirmed(client, plate, black)
+    client.post(ATTEMPTS, json={"imported": True, "status": "finished", "plate_id": str(plate)})
+    add(client, shop)
+    [older] = listed(client)
+    assert not has_prints(client, older)
+
+    stop(client, older)
+    add(client, shop)
+    [newer] = listed(client)
+    assert newer["project_id"] != older["project_id"]
+    link(client, running_print(shop), plate)
+
+    assert has_prints(client, newer)
+    assert listed(client)[0]["progress"]["is_printing"] is True
+    assert finished(client)[0]["progress"]["is_printing"] is False
+
+
 # --- Copies of a removed plate --------------------------------------------------------------------
+
+
+def test_a_held_sample_print_is_no_copy_of_the_owners_own(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    follow(monkeypatch, is_demo=True)
+
+    with library.recorded_as_demo(datetime(2026, 1, 10, tzinfo=UTC)):
+        sample = new_shop(session, is_demo=True)
+
+    _, second = sample.plate(BLACK), sample.plate(BLACK)
+    black = sample.spool("Black A")
+    sample.saved()
+    held = add(client, sample).json()["run_ids"][1]
+    reserve(sample, UUID(held), black, 17, simulated=True)
+    sample.saved()
+    assert remove(client, listed(client)[0], second).status_code == 200
+
+    monkeypatch.delenv("FILAMENTRY_REPLAY_URL")
+    get_settings.cache_clear()
+    own = add(client, sample, plate_ids=[str(second)])
+
+    assert own.status_code == 201, own.text
+    [own_id] = own.json()["run_ids"]
+    assert own_id != held
+    assert session.get_one(RunRow, UUID(own_id)).is_demo is False
+    assert states_of(sample, UUID(held)) == [ReservationState.HELD]
+    assert [one["run_id"] for one in listed(client)[0]["plates"][1]["prints"]] == [own_id]
+
+    # The next sample print is the one that still holds its filament.
+    follow(monkeypatch, is_demo=True)
+    again = add(client, sample, plate_ids=[str(second)])
+    assert again.json()["run_ids"] == [held]
 
 
 def test_a_removed_plate_that_still_holds_filament_gets_the_copies_that_are_asked(

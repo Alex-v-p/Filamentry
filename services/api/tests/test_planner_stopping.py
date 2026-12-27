@@ -69,7 +69,9 @@ def without_version(item: dict[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in item.items() if name != "version"}
 
 
-def reserve(shop: Shop, run_id: UUID, spool_id: str, grams: int) -> None:
+def reserve(
+    shop: Shop, run_id: UUID, spool_id: str, grams: int, *, simulated: bool = False
+) -> None:
     line = ReservationLine(
         planned_run_id=run_id,
         spool_id=UUID(spool_id),
@@ -78,6 +80,7 @@ def reserve(shop: Shop, run_id: UUID, spool_id: str, grams: int) -> None:
         estimate_g=Decimal("12.50"),
         estimate_provenance=Provenance.MANUAL,
         label="Plate 1",
+        simulated=simulated,
     )
     spools.replace_reservations(shop.session, OWNER, release_runs=[], reserve=[line])
 
