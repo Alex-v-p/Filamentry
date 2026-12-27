@@ -98,7 +98,10 @@ describe('changing what is on a plate', () => {
     });
     await setUpSurfaces({
       providers: [
-        { provide: ModelStore, useValue: { detail: { data: signal(detail) } } },
+        {
+          provide: ModelStore,
+          useValue: { detail: { data: signal(detail) }, page: { updatedAt: signal(null) } },
+        },
         { provide: FORM_SURFACES, useExisting: Surfaces },
       ],
     });
