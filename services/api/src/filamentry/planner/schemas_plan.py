@@ -17,14 +17,14 @@ from filamentry.planner.plan_contracts import (
     BrokenRule,
     CauseCode,
     LeftOutBy,
-    LeftOutReason,
     NightSwitches,
+    PlanLeftOutReason,
     PlanState,
     RowStatus,
 )
 
 
-class SpoolView(BaseModel):
+class SpoolInPlan(BaseModel):
     spool_id: UUID
     label: str
     code: str | None
@@ -66,9 +66,9 @@ class PlannedLineView(BaseModel):
     material: str | None
     colour_name: str | None
     colour_hex: str | None
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
     slot: int | None
-    takes_out: SpoolView | None
+    takes_out: SpoolInPlan | None
     slot_is_loaded: bool  # nothing to do at this slot
     # Look first: the app doesn't know what is in it.
     slot_is_unknown: bool
@@ -81,11 +81,11 @@ class PlannedLineView(BaseModel):
 
 class LeftOutView(BaseModel):
     by: LeftOutBy
-    reason: LeftOutReason | None  # null: you left it out
+    reason: PlanLeftOutReason | None  # null: you left it out
     channel: int | None
     material: str | None
     colour_name: str | None
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
     needed_g: Grams | None
     short_g: Grams | None
     at_least: bool
@@ -198,8 +198,8 @@ class MoveView(BaseModel):
     place_now: int | None
     starts_before_at: UtcInstant | None
     starts_now_at: UtcInstant | None
-    spools_before: list[SpoolView]
-    spools_now: list[SpoolView]
+    spools_before: list[SpoolInPlan]
+    spools_now: list[SpoolInPlan]
 
 
 class BrokenRuleView(BaseModel):

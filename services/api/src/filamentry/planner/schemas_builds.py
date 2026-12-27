@@ -11,9 +11,9 @@ from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.imports.contracts import EstimateState
 from filamentry.library.contracts_page import FitReason
 from filamentry.planner.contracts import MaterialState
-from filamentry.planner.plan_contracts import BuildProgress, DraftKind, FitAnswer, RowStatus
+from filamentry.planner.plan_contracts import BuildProgress, DraftKind, FitCheckAnswer, RowStatus
 from filamentry.planner.schemas_draft import Copies, DraftChange, PartChoice
-from filamentry.planner.schemas_plan import PlateView, SpoolView, TimesView
+from filamentry.planner.schemas_plan import PlateView, SpoolInPlan, TimesView
 
 # --- The draft ------------------------------------------------------------------------------------
 
@@ -310,7 +310,7 @@ class PiecesChanged(BaseModel):
 
 class FitPartAnswer(BaseModel):
     part_id: UUID
-    answer: FitAnswer
+    answer: FitCheckAnswer
 
 
 class FitPlateAnswer(BaseModel):
@@ -341,7 +341,7 @@ class FitPartView(BaseModel):
     revision_id: UUID
     name: str | None
     good_pieces: int | None
-    answer: FitAnswer | None  # null: not answered
+    answer: FitCheckAnswer | None  # null: not answered
 
 
 class FitPlateView(BaseModel):
@@ -390,7 +390,7 @@ class ModelToAdd(BaseModel):
     duration_s: Seconds | None
     estimate_state: EstimateState | None
     fits: MaterialState
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
     added_at: datetime
 
 

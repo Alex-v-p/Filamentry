@@ -24,7 +24,7 @@ from filamentry.planner.follow.filament import PlanFilament
 from filamentry.planner.follow.forecast import calendar_of
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.panels import runs_with_room
-from filamentry.planner.plan_contracts import Forecast, ForecastVisit, LeftOutReason
+from filamentry.planner.plan_contracts import Forecast, ForecastVisit, PlanLeftOutReason
 from filamentry.spools.contracts import SpoolStock
 
 _NEEDED_STEP_S = 5 * 60
@@ -225,7 +225,7 @@ def _report_room(now: PlanNow) -> None:
     with_room = {run.run_id for run in runs_with_room(now, filament)}
 
     for run in now.plan.runs:
-        if run.left_out is None or run.left_out.reason is not LeftOutReason.TOO_LITTLE_FILAMENT:
+        if run.left_out is None or run.left_out.reason is not PlanLeftOutReason.TOO_LITTLE_FILAMENT:
             continue
 
         if run.run_id in with_room:

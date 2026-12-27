@@ -21,7 +21,7 @@ from filamentry.planner.plan_contracts import (
     ForecastRun,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
+    PlanLeftOutReason,
     PlanLine,
     PlanRun,
     RowStatus,
@@ -249,7 +249,7 @@ class PlanRows:
 
     def _shortage_now(self, run: PlanRun, left_out: LeftOut) -> LeftOut:
         """Every shortage is worked out for now: plates that were printed don't count any more."""
-        if left_out.reason is not LeftOutReason.TOO_LITTLE_FILAMENT:
+        if left_out.reason is not PlanLeftOutReason.TOO_LITTLE_FILAMENT:
             return left_out
 
         return replace(

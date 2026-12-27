@@ -72,7 +72,7 @@ class LeftOutBy(StrEnum):
     PLANNER = "planner"
 
 
-class LeftOutReason(StrEnum):
+class PlanLeftOutReason(StrEnum):
     """Why the planner left a plate out: the first that applies, in this order (board K61)."""
 
     NO_ESTIMATE = "no_estimate"
@@ -95,7 +95,7 @@ class LeftOut:
     """``reason`` None: the owner left it out. Only the facts of the reason are filled in."""
 
     by: LeftOutBy
-    reason: LeftOutReason | None = None
+    reason: PlanLeftOutReason | None = None
     channel: int | None = None
     spool_id: UUID | None = None
     needed_g: Grams | None = None
@@ -402,7 +402,7 @@ class PieceReason(StrEnum):
     MOVED = "moved"  # a spare that the owner gave to this project
 
 
-class FitAnswer(StrEnum):
+class FitCheckAnswer(StrEnum):
     FITS = "fits"
     DOES_NOT_FIT = "does_not_fit"
     NOT_SURE = "not_sure"  # the same as no answer: what waits goes on waiting

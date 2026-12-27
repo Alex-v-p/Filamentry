@@ -9,7 +9,7 @@ from filamentry.library import service as library
 from filamentry.library.contracts import FitResult
 from filamentry.library.contracts_page import FitReason
 from filamentry.planner import draft, fit_checks
-from filamentry.planner.plan_contracts import DraftKind, FitAnswer
+from filamentry.planner.plan_contracts import DraftKind, FitCheckAnswer
 from filamentry.planner.schemas_builds import FitAnswers, FitPartAnswer, FitPlateAnswer, FitSaved
 from filamentry.planner.schemas_draft import FitCheckChange
 from filamentry.printer import service as printer
@@ -29,7 +29,7 @@ def answer(
     scene: PartsScene,
     project_id: object,
     number: str,
-    *said: FitAnswer,
+    *said: FitCheckAnswer,
     reason: FitReason | None = None,
     parts: tuple[str, ...] | None = None,
 ) -> FitPlateAnswer:
@@ -55,14 +55,14 @@ def test_when_all_fit_the_others_go_on(scene: PartsScene) -> None:
     scene.print_plate("01", project_id)
     scene.print_plate("02", project_id, started="2026-01-15 14:00")
 
-    first = save(scene, answer(scene, project_id, "01", FitAnswer.FITS))
+    first = save(scene, answer(scene, project_id, "01", FitCheckAnswer.FITS))
     assert (first.all_fit, first.is_open) == (False, True)
     # The page shows both, because the same plates wait for them. Two open projects have a plate 01.
     page = fit_checks.open_checks(scene.session, None)
     assert [plate.plate.number for plate in page.plates] == ["P01", "P02"]
     assert len(page.waiting) == 9
 
-    last = save(scene, answer(scene, project_id, "02", FitAnswer.FITS))
+    last = save(scene, answer(scene, project_id, "02", FitCheckAnswer.FITS))
     assert (last.all_fit, last.is_open, last.needs_new_plan) == (True, False, False)
     assert fit_checks.open_checks(scene.session, None).plates == []
 
@@ -76,7 +76,7 @@ def test_a_misfit_asks_for_a_new_plan_and_confirms_no_print(scene: PartsScene) -
     attempt = scene.print_plate("01", project_id, is_confirmed=False)
 
     with pytest.raises(InvalidInputError):
-        save(scene, answer(scene, project_id, "01", FitAnswer.DOES_NOT_FIT))
+        save(scene, answer(scene, project_id, "01", FitCheckAnswer.DOES_NOT_FIT))
 
     saved = save(
         scene,
@@ -84,8 +84,8 @@ def test_a_misfit_asks_for_a_new_plan_and_confirms_no_print(scene: PartsScene) -
             scene,
             project_id,
             "01",
-            FitAnswer.DOES_NOT_FIT,
-            FitAnswer.FITS,
+            FitCheckAnswer.DOES_NOT_FIT,
+            FitCheckAnswer.FITS,
             reason=FitReason.TOO_TIGHT,
         ),
     )
@@ -103,7 +103,7 @@ def test_not_sure_is_no_answer(scene: PartsScene) -> None:
     project_id = scene.build()
     scene.print_plate("01", project_id)
 
-    saved = save(scene, answer(scene, project_id, "01", FitAnswer.NOT_SURE))
+    saved = save(scene, answer(scene, project_id, "01", FitCheckAnswer.NOT_SURE))
 
     assert (saved.all_fit, saved.is_open, saved.needs_new_plan) == (False, True, False)
     refs = library.revision_refs(scene.session, list(scene.revisions.values()))
@@ -114,7 +114,7 @@ def test_a_print_that_runs_cant_be_answered(scene: PartsScene) -> None:
     project_id = scene.build()
 
     with pytest.raises(ConflictError) as refused:
-        save(scene, answer(scene, project_id, "01", FitAnswer.FITS))
+        save(scene, answer(scene, project_id, "01", FitCheckAnswer.FITS))
 
     assert refused.value.code == "not_ended"
 
@@ -138,7 +138,7 @@ def test_one_good_rail_that_fits_lets_the_others_go(
     scene.print_plate("03", project_id, good={"Drive rail": good})
 
     if good:
-        save(scene, answer(scene, project_id, "03", FitAnswer.FITS, parts=("Drive rail",)))
+        save(scene, answer(scene, project_id, "03", FitCheckAnswer.FITS, parts=("Drive rail",)))
 
     checks = fit_checks.ProjectChecks(session, scene.project(project_id))
     assert (scene.plates["03"] not in checks.open_plates()) == lets_go

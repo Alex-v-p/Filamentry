@@ -26,7 +26,7 @@ from filamentry.planner.builds.runs import run_id_of
 from filamentry.planner.contracts import PlannedSpool
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
-from filamentry.planner.plan_contracts import FitAnswer, LinkKind
+from filamentry.planner.plan_contracts import FitCheckAnswer, LinkKind
 from filamentry.planner.plan_models import (
     FitAnswerRow,
     PieceRow,
@@ -585,7 +585,7 @@ class BookReader:
 
     def _is_misfit(self, run_id: UUID) -> bool:
         return run_id in self._misfits or any(
-            answer.answer == FitAnswer.DOES_NOT_FIT for answer in self._answers[run_id]
+            answer.answer == FitCheckAnswer.DOES_NOT_FIT for answer in self._answers[run_id]
         )
 
     def _went_wrong(self, run: RunInBook) -> bool:
@@ -642,7 +642,7 @@ class BookReader:
         answers = [
             answer
             for answer in self._answers[retry_of_id]
-            if answer.answer == FitAnswer.DOES_NOT_FIT
+            if answer.answer == FitCheckAnswer.DOES_NOT_FIT
         ]
         plate = self._book.plates.get(plate_id)
         in_use = set() if plate is None else {one.revision_id for one in plate.contents}
@@ -778,7 +778,7 @@ class BookReader:
             if content.revision_id in self._book.part_of and content.good != 0
         }
 
-        return all(answers.get(part) == FitAnswer.FITS for part in parts | answers.keys())
+        return all(answers.get(part) == FitCheckAnswer.FITS for part in parts | answers.keys())
 
     # --- The rest ------------------------------------------------------------------------------
 

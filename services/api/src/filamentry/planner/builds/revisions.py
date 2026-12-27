@@ -218,7 +218,7 @@ def _record(
         session,
         ActivityEvent(
             actor=actor,
-            action=REVISION_ANSWERED,
+            action="project.revision_answered",
             target_type=PROJECT,
             target_id=project.id,
             sentence=sentence,

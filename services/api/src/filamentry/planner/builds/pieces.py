@@ -294,7 +294,7 @@ def _record_move(
         session,
         ActivityEvent(
             actor=actor,
-            action=SPARE_MOVED,
+            action="project.spare_moved",
             target_type=PROJECT,
             target_id=taker.id,
             sentence=t"Moved {moved} from {source} to {target}",

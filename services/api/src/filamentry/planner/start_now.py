@@ -41,7 +41,7 @@ from filamentry.planner.schemas_calculate import (
     StartNowRow,
     StartNowView,
 )
-from filamentry.planner.schemas_plan import SpoolView, TimesView
+from filamentry.planner.schemas_plan import SpoolInPlan, TimesView
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotKind, SpoolStock
@@ -376,13 +376,13 @@ class _StartNow:
             waste_missing=candidate.figures.waste_missing,
         )
 
-    def _spool(self, spool_id: UUID) -> SpoolView | None:
+    def _spool(self, spool_id: UUID) -> SpoolInPlan | None:
         stock = self._question.spools.get(spool_id)
 
         if stock is None:
             return None
 
-        return SpoolView(
+        return SpoolInPlan(
             spool_id=stock.spool_id,
             label=stock.label,
             code=stock.code,

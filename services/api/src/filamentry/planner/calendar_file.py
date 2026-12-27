@@ -24,7 +24,7 @@ from filamentry.planner.plan_contracts import PlanRefusal
 from filamentry.planner.schemas_plan import (
     PlannedLineView,
     PlateView,
-    SpoolView,
+    SpoolInPlan,
     VisitStepView,
     VisitView,
 )
@@ -153,7 +153,7 @@ def _slot_act(line: PlannedLineView) -> str:
     return f"load {spool} in slot {line.slot}"
 
 
-def _coded(spool: SpoolView) -> str:
+def _coded(spool: SpoolInPlan) -> str:
     return spool.label if spool.code is None else f"{spool.label} {spool.code}"
 
 

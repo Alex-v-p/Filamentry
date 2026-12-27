@@ -25,7 +25,7 @@ from filamentry.planner.plan_contracts import (
     CauseCode,
     ChangedInput,
     LeftOutBy,
-    LeftOutReason,
+    PlanLeftOutReason,
     PlanRun,
     PlanState,
     StoredPlan,
@@ -48,9 +48,9 @@ from filamentry.spools.contracts import SpoolStock
 # These can still be accepted, as long as nothing changed (D5, "The address of an old proposal").
 _ACCEPTABLE = (PlanState.PROPOSAL, PlanState.TURNED_DOWN)
 _NO_SPOOL_REASONS = (
-    LeftOutReason.NO_SPOOL,
-    LeftOutReason.SPOOL_NOT_WEIGHED,
-    LeftOutReason.SPOOL_IN_USE,
+    PlanLeftOutReason.NO_SPOOL,
+    PlanLeftOutReason.SPOOL_NOT_WEIGHED,
+    PlanLeftOutReason.SPOOL_IN_USE,
 )
 # The page of these is about one plate that can't be planned.
 _ABOUT_ONE_PLATE = (
@@ -249,7 +249,7 @@ class _Proposal:
     def _is_bigger_than_every_spool(self, run: PlanRun) -> bool:
         left_out = run.left_out
 
-        if left_out is None or left_out.reason is not LeftOutReason.TOO_LITTLE_FILAMENT:
+        if left_out is None or left_out.reason is not PlanLeftOutReason.TOO_LITTLE_FILAMENT:
             return False
 
         amounts = [stock.net_g for stock in self._spools_for(run) if stock.simulated == run.is_demo]
@@ -267,10 +267,10 @@ class _Proposal:
         if about is None or about.left_out is None:
             return None
 
-        if about.left_out.reason is LeftOutReason.SPOOL_NOT_WEIGHED:
+        if about.left_out.reason is PlanLeftOutReason.SPOOL_NOT_WEIGHED:
             return NoUsableSpool.NOT_WEIGHED
 
-        if about.left_out.reason is LeftOutReason.SPOOL_IN_USE:
+        if about.left_out.reason is PlanLeftOutReason.SPOOL_IN_USE:
             return NoUsableSpool.IN_USE
 
         same_kind = [
@@ -321,7 +321,9 @@ class _Proposal:
             and totals.fastest_visits is not None
             and totals.visits < totals.fastest_visits
         )
-        is_in_use = any(one.reason is LeftOutReason.SPOOL_IN_USE or one.at_least for one in reasons)
+        is_in_use = any(
+            one.reason is PlanLeftOutReason.SPOOL_IN_USE or one.at_least for one in reasons
+        )
         waste_missing = any(line.waste_missing for run in self._planned for line in run.lines)
         notes = {
             ProposalNote.SAVES_A_VISIT: saves_a_visit,
@@ -330,7 +332,7 @@ class _Proposal:
             ProposalNote.WASTE_MISSING: waste_missing,
             ProposalNote.NOT_PROVEN: not self._plan.is_proven,
             ProposalNote.FIGURES_NOT_CONFIRMED: any(
-                one.reason is LeftOutReason.NOT_CONFIRMED for one in reasons
+                one.reason is PlanLeftOutReason.NOT_CONFIRMED for one in reasons
             ),
             ProposalNote.LATE: bool(self._result.get("late_s")),
         }

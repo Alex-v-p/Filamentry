@@ -33,7 +33,7 @@ from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
+    PlanLeftOutReason,
     PlanLine,
     PlanRun,
     RowStatus,
@@ -42,10 +42,10 @@ from filamentry.planner.plan_models import PlanRow
 from filamentry.planner.schemas_draft import PinChange, field_of
 from filamentry.planner.schemas_follow import (
     HeadlineCode,
-    PageState,
     PageView,
     PanelCode,
-    PlateFilter,
+    PlannerPageState,
+    PlannerPlateFilter,
     PlateSort,
     PlatesView,
 )
@@ -73,7 +73,9 @@ from tests.planner_scene import (
 pytestmark = pytest.mark.postgres
 
 
-def plates(session: Session, chosen: PlateFilter = PlateFilter.ALL, search: str = "") -> PlatesView:
+def plates(
+    session: Session, chosen: PlannerPlateFilter = PlannerPlateFilter.ALL, search: str = ""
+) -> PlatesView:
     return list_plates(
         session, search=search, chosen=chosen, sort=PlateSort.PLAN, limit=24, offset=0
     )
@@ -131,7 +133,7 @@ def with_nut_holder_left_out(scene: PlannerScene) -> None:
             place=None,
             left_out=LeftOut(
                 LeftOutBy.PLANNER,
-                LeftOutReason.TOO_LITTLE_FILAMENT,
+                PlanLeftOutReason.TOO_LITTLE_FILAMENT,
                 channel=1,
                 spool_id=scene.spools["White"],
                 needed_g=Decimal(35),
@@ -152,8 +154,8 @@ def test_without_projects_or_a_plan_the_page_says_so(
     open_project(session, monkeypatch)
     waiting = read_page(session)
 
-    assert (empty.state, empty.headline, empty.panel) == (PageState.FIRST_USE, None, None)
-    assert (waiting.state, waiting.headline) == (PageState.NOTHING_PLANNED, None)
+    assert (empty.state, empty.headline, empty.panel) == (PlannerPageState.FIRST_USE, None, None)
+    assert (waiting.state, waiting.headline) == (PlannerPageState.NOTHING_PLANNED, None)
 
 
 def test_the_accepted_plan_says_when_to_be_back(
@@ -163,7 +165,7 @@ def test_the_accepted_plan_says_when_to_be_back(
     scene.set_clock("2026-01-15 17:50")
     page = read_page(session)
 
-    assert page.state is PageState.PLAN
+    assert page.state is PlannerPageState.PLAN
     assert page.title == "NAS enclosure"
     assert page.headline is not None
     assert page.headline.code is HeadlineCode.BE_BACK_TODAY
@@ -230,12 +232,12 @@ def test_a_plate_that_was_left_out_shows_what_it_misses_now(
     """Criteria 4, 25 and 28: 16 g on Thursday, 9 g on Saturday, and room once 04 is confirmed."""
     scene = accepted_plan(session, monkeypatch)
     with_nut_holder_left_out(scene)
-    [thursday] = plates(session, PlateFilter.LEFT_OUT).items
+    [thursday] = plates(session, PlannerPlateFilter.LEFT_OUT).items
 
     scene.set_clock("2026-01-17 19:00")
 
     saturday_with_named_spools(scene)
-    [saturday] = plates(session, PlateFilter.LEFT_OUT).items
+    [saturday] = plates(session, PlannerPlateFilter.LEFT_OUT).items
     before = panel_code(read_page(session))
     confirm(scene, "04")
     after = read_page(session)
@@ -664,15 +666,15 @@ def test_the_plates_are_found_by_number_and_name_and_counted_over_the_whole_plan
     longest = list_plates(
         session,
         search="",
-        chosen=PlateFilter.TO_PRINT,
+        chosen=PlannerPlateFilter.TO_PRINT,
         sort=PlateSort.LONGEST,
         limit=2,
         offset=0,
     )
 
     assert [row.plate.number for row in found.items] == ["06"]
-    assert found.counts[PlateFilter.ALL] == 11
-    assert found.counts[PlateFilter.TO_PRINT] == 6
+    assert found.counts[PlannerPlateFilter.ALL] == 11
+    assert found.counts[PlannerPlateFilter.TO_PRINT] == 6
     assert (longest.total, len(longest.items)) == (6, 2)
     durations = [row.duration_s or 0 for row in longest.items]
     assert durations == sorted(durations, reverse=True)

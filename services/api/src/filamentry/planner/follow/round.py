@@ -24,7 +24,7 @@ from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.panels import needs_second_try
 from filamentry.planner.follow.risk import is_noted, next_run
 from filamentry.planner.models import RunRow
-from filamentry.planner.plan_contracts import CauseCode, FitAnswer, SeenNote
+from filamentry.planner.plan_contracts import CauseCode, FitCheckAnswer, SeenNote
 from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
 from filamentry.printer import service as printer
@@ -165,7 +165,7 @@ def _did_not_fit(now: PlanNow, one: StartedRun) -> bool:
             select(FitAnswerRow.id)
             .where(
                 FitAnswerRow.run_id == one.run.run_id,
-                FitAnswerRow.answer == FitAnswer.DOES_NOT_FIT,
+                FitAnswerRow.answer == FitCheckAnswer.DOES_NOT_FIT,
             )
             .limit(1)
         )

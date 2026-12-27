@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from filamentry.imports.contracts import EstimateState
-from filamentry.planner.plan_contracts import LeftOut, LeftOutBy, LeftOutReason, RowStatus
+from filamentry.planner.plan_contracts import LeftOut, LeftOutBy, PlanLeftOutReason, RowStatus
 from filamentry.printer.contracts import AttemptState
 
 
@@ -48,18 +48,18 @@ class RowFacts:
 
 
 _OF_REASON = {
-    LeftOutReason.NO_ESTIMATE: RowStatus.NO_ESTIMATE,
-    LeftOutReason.NEEDS_NEW_SLICE: RowStatus.NEEDS_NEW_SLICE,
-    LeftOutReason.OLD_ESTIMATE: RowStatus.OLD_ESTIMATE,
-    LeftOutReason.NOT_CONFIRMED: RowStatus.NOT_CONFIRMED,
-    LeftOutReason.SPOOL_NOT_WEIGHED: RowStatus.SPOOL_NOT_WEIGHED,
-    LeftOutReason.SPOOL_IN_USE: RowStatus.SPOOL_IN_USE,
-    LeftOutReason.NO_SPOOL: RowStatus.NO_SPOOL,
-    LeftOutReason.DEADLINE: RowStatus.DEADLINE,
-    LeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
-    LeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
+    PlanLeftOutReason.NO_ESTIMATE: RowStatus.NO_ESTIMATE,
+    PlanLeftOutReason.NEEDS_NEW_SLICE: RowStatus.NEEDS_NEW_SLICE,
+    PlanLeftOutReason.OLD_ESTIMATE: RowStatus.OLD_ESTIMATE,
+    PlanLeftOutReason.NOT_CONFIRMED: RowStatus.NOT_CONFIRMED,
+    PlanLeftOutReason.SPOOL_NOT_WEIGHED: RowStatus.SPOOL_NOT_WEIGHED,
+    PlanLeftOutReason.SPOOL_IN_USE: RowStatus.SPOOL_IN_USE,
+    PlanLeftOutReason.NO_SPOOL: RowStatus.NO_SPOOL,
+    PlanLeftOutReason.DEADLINE: RowStatus.DEADLINE,
+    PlanLeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
+    PlanLeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
     # K61 has no words for "the time to calculate was up": it could have been planned.
-    LeftOutReason.NOT_FOUND: RowStatus.PLANNED,
+    PlanLeftOutReason.NOT_FOUND: RowStatus.PLANNED,
 }
 
 

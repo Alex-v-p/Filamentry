@@ -28,8 +28,8 @@ from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NightSwitches,
+    PlanLeftOutReason,
     PlanRun,
     PlanState,
 )
@@ -244,7 +244,7 @@ def test_a_plan_is_read_back_as_it_was_stored(scene: PlannerScene) -> None:
         # Nobody knows its figures: that stays unknown.
         left_out=LeftOut(
             LeftOutBy.PLANNER,
-            LeftOutReason.TOO_LITTLE_FILAMENT,
+            PlanLeftOutReason.TOO_LITTLE_FILAMENT,
             channel=1,
             spool_id=scene.spools["White"],
             needed_g=Decimal(35),
@@ -457,6 +457,8 @@ def test_changes_put_one_job_in_the_queue_once_there_is_something_to_follow(
 def test_a_change_that_isnt_saved_is_not_followed(
     scene: PlannerScene, session_factory: sessionmaker[Session]
 ) -> None:
+    # With an open project, adding the scene itself is followed already.
+    scene.session.get_one(ProjectRow, scene.project_id).state = "stopped"
     scene.session.commit()
     plan_store.store_proposal(scene.session, scene.new_plan(), planner_now(scene))
     scene.session.commit()

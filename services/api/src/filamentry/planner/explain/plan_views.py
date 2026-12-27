@@ -16,8 +16,8 @@ from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NewPlan,
+    PlanLeftOutReason,
     PlanLine,
     PlanRun,
     PlanState,
@@ -50,18 +50,18 @@ from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent, SlotKind
 
 _STATUS_OF_REASON = {
-    LeftOutReason.NO_ESTIMATE: RowStatus.NO_ESTIMATE,
-    LeftOutReason.NEEDS_NEW_SLICE: RowStatus.NEEDS_NEW_SLICE,
-    LeftOutReason.OLD_ESTIMATE: RowStatus.OLD_ESTIMATE,
-    LeftOutReason.NOT_CONFIRMED: RowStatus.NOT_CONFIRMED,
-    LeftOutReason.SPOOL_NOT_WEIGHED: RowStatus.SPOOL_NOT_WEIGHED,
-    LeftOutReason.SPOOL_IN_USE: RowStatus.SPOOL_IN_USE,
-    LeftOutReason.NO_SPOOL: RowStatus.NO_SPOOL,
-    LeftOutReason.DEADLINE: RowStatus.DEADLINE,
-    LeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
-    LeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
+    PlanLeftOutReason.NO_ESTIMATE: RowStatus.NO_ESTIMATE,
+    PlanLeftOutReason.NEEDS_NEW_SLICE: RowStatus.NEEDS_NEW_SLICE,
+    PlanLeftOutReason.OLD_ESTIMATE: RowStatus.OLD_ESTIMATE,
+    PlanLeftOutReason.NOT_CONFIRMED: RowStatus.NOT_CONFIRMED,
+    PlanLeftOutReason.SPOOL_NOT_WEIGHED: RowStatus.SPOOL_NOT_WEIGHED,
+    PlanLeftOutReason.SPOOL_IN_USE: RowStatus.SPOOL_IN_USE,
+    PlanLeftOutReason.NO_SPOOL: RowStatus.NO_SPOOL,
+    PlanLeftOutReason.DEADLINE: RowStatus.DEADLINE,
+    PlanLeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
+    PlanLeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
     # K61 has no words of its own for it: the time was up, so no spool or time was found.
-    LeftOutReason.NOT_FOUND: RowStatus.TOO_LITTLE_FILAMENT,
+    PlanLeftOutReason.NOT_FOUND: RowStatus.TOO_LITTLE_FILAMENT,
 }
 
 
@@ -375,7 +375,7 @@ class PlanReader:
         if left_out.spool_id is None:
             return None
 
-        is_about_it = left_out.reason is LeftOutReason.SPOOL_IN_USE or left_out.at_least
+        is_about_it = left_out.reason is PlanLeftOutReason.SPOOL_IN_USE or left_out.at_least
 
         return self._around.in_use_by.get(left_out.spool_id) if is_about_it else None
 

@@ -40,8 +40,8 @@ from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NightSwitches,
+    PlanLeftOutReason,
     StoredPlan,
 )
 from filamentry.planner.problem.bed import Bed, look_at_bed
@@ -423,7 +423,7 @@ class _Builder:
                         gone.add(run_id)
                         waiting[run_id] = LeftOut(
                             LeftOutBy.PLANNER,
-                            LeftOutReason.WAITS_FOR_PLATE,
+                            PlanLeftOutReason.WAITS_FOR_PLATE,
                             waits_for_run_id=check.test_run_id,
                         )
                         grew = True

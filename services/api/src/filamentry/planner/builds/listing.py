@@ -25,7 +25,7 @@ from filamentry.planner.plan_contracts import (
     ForecastRun,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
+    PlanLeftOutReason,
     RowStatus,
     StoredPlan,
 )
@@ -49,16 +49,16 @@ _NEEDS_YOU = (
 _CLOSED = {FINISHED: ProjectStatus.FINISHED, STOPPED: ProjectStatus.STOPPED}
 
 _REASONS = {
-    LeftOutReason.NO_ESTIMATE: "has no estimate",
-    LeftOutReason.NEEDS_NEW_SLICE: "needs a new slice",
-    LeftOutReason.OLD_ESTIMATE: "has an old estimate",
-    LeftOutReason.NOT_CONFIRMED: "has an estimate that isn't confirmed yet",
-    LeftOutReason.SPOOL_NOT_WEIGHED: "waits for a spool that was never weighed",
-    LeftOutReason.SPOOL_IN_USE: "waits for a spool that is in use",
-    LeftOutReason.NO_SPOOL: "has no spool of its filament",
-    LeftOutReason.DEADLINE: "doesn't fit before the deadline",
-    LeftOutReason.TOO_LITTLE_FILAMENT: "has too little filament",
-    LeftOutReason.NOT_FOUND: "got no place in time",
+    PlanLeftOutReason.NO_ESTIMATE: "has no estimate",
+    PlanLeftOutReason.NEEDS_NEW_SLICE: "needs a new slice",
+    PlanLeftOutReason.OLD_ESTIMATE: "has an old estimate",
+    PlanLeftOutReason.NOT_CONFIRMED: "has an estimate that isn't confirmed yet",
+    PlanLeftOutReason.SPOOL_NOT_WEIGHED: "waits for a spool that was never weighed",
+    PlanLeftOutReason.SPOOL_IN_USE: "waits for a spool that is in use",
+    PlanLeftOutReason.NO_SPOOL: "has no spool of its filament",
+    PlanLeftOutReason.DEADLINE: "doesn't fit before the deadline",
+    PlanLeftOutReason.TOO_LITTLE_FILAMENT: "has too little filament",
+    PlanLeftOutReason.NOT_FOUND: "got no place in time",
 }
 
 
@@ -265,7 +265,10 @@ class _Reader:
         name = "A plate" if plate is None else plate.name
         assert left_out.reason is not None  # noqa: S101 - the planner always gives one
 
-        if left_out.reason is LeftOutReason.TOO_LITTLE_FILAMENT and left_out.short_g is not None:
+        if (
+            left_out.reason is PlanLeftOutReason.TOO_LITTLE_FILAMENT
+            and left_out.short_g is not None
+        ):
             short = left_out.short_g.to_integral_value(ROUND_CEILING)
             found = (
                 spools.list_stock(self._session, [left_out.spool_id]) if left_out.spool_id else []

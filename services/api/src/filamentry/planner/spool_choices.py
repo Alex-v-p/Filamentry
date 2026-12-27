@@ -24,7 +24,7 @@ from filamentry.planner.schemas_calculate import (
     SpoolGroupView,
 )
 from filamentry.planner.schemas_draft import SpoolChange
-from filamentry.planner.schemas_plan import SpoolView
+from filamentry.planner.schemas_plan import SpoolInPlan
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotKind, SpoolStock
 from filamentry.spools.free_filament_types import HeldAs
@@ -178,7 +178,7 @@ class _Choices:
         estimate = sum((one.grams or _ZERO for _, one in channels), _ZERO)
 
         return SpoolChoiceView(
-            spool=SpoolView(
+            spool=SpoolInPlan(
                 spool_id=stock.spool_id,
                 label=stock.label,
                 code=stock.code,

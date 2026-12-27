@@ -27,7 +27,7 @@ from filamentry.planner.accepting.undo import undo_accepting
 from filamentry.planner.contracts import NewPlanItem
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import (
-    FitAnswer,
+    FitCheckAnswer,
     NewPlan,
     NightSwitches,
     PlanState,
@@ -186,7 +186,7 @@ def test_accept_a_change_with_fit_answers_and_confirm_a_print(
         plates=[
             FitPlateAnswer(
                 run_id=desk.run("01"),
-                parts=[FitPartAnswer(part_id=part.part_id, answer=FitAnswer.FITS)],
+                parts=[FitPartAnswer(part_id=part.part_id, answer=FitCheckAnswer.FITS)],
             )
         ]
     )

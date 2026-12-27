@@ -14,7 +14,7 @@ from filamentry.planner.follow.row_status import (
     row_status,
 )
 from filamentry.planner.follow.times import local_day
-from filamentry.planner.plan_contracts import LeftOut, LeftOutBy, LeftOutReason, RowStatus
+from filamentry.planner.plan_contracts import LeftOut, LeftOutBy, PlanLeftOutReason, RowStatus
 from filamentry.planner.schemas_follow import HeadlineCode
 from filamentry.printer.contracts import AttemptState
 
@@ -31,7 +31,7 @@ def printed(
     return RowFacts(print=PrintOfRow(True, is_confirmed, outcome, good, pieces), figures=CURRENT)
 
 
-def left_out(reason: LeftOutReason) -> RowFacts:
+def left_out(reason: PlanLeftOutReason) -> RowFacts:
     return RowFacts(left_out=LeftOut(LeftOutBy.PLANNER, reason), figures=CURRENT)
 
 
@@ -50,7 +50,7 @@ ROWS = [
     (RowFacts(left_out=LeftOut(LeftOutBy.OWNER)), RowStatus.LEFT_OUT_BY_YOU),
     # "No estimate" comes before "No red spool".
     (
-        RowFacts(left_out=LeftOut(LeftOutBy.PLANNER, LeftOutReason.NO_SPOOL)),
+        RowFacts(left_out=LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NO_SPOOL)),
         RowStatus.NO_ESTIMATE,
     ),
     (RowFacts(waits_for_slice=True), RowStatus.WAITS_FOR_SLICE),
@@ -61,12 +61,12 @@ ROWS = [
     (RowFacts(figures=FiguresOfRow(EstimateState.OLD)), RowStatus.OLD_ESTIMATE),
     (RowFacts(figures=FiguresOfRow(EstimateState.COULDNT_COMPARE)), RowStatus.OLD_ESTIMATE),
     (RowFacts(figures=FiguresOfRow(EstimateState.NOT_CONFIRMED)), RowStatus.NOT_CONFIRMED),
-    (left_out(LeftOutReason.SPOOL_NOT_WEIGHED), RowStatus.SPOOL_NOT_WEIGHED),
-    (left_out(LeftOutReason.SPOOL_IN_USE), RowStatus.SPOOL_IN_USE),
-    (left_out(LeftOutReason.NO_SPOOL), RowStatus.NO_SPOOL),
-    (left_out(LeftOutReason.DEADLINE), RowStatus.DEADLINE),
-    (left_out(LeftOutReason.TOO_LITTLE_FILAMENT), RowStatus.TOO_LITTLE_FILAMENT),
-    (left_out(LeftOutReason.WAITS_FOR_PLATE), RowStatus.WAITS_FOR_PLATE),
+    (left_out(PlanLeftOutReason.SPOOL_NOT_WEIGHED), RowStatus.SPOOL_NOT_WEIGHED),
+    (left_out(PlanLeftOutReason.SPOOL_IN_USE), RowStatus.SPOOL_IN_USE),
+    (left_out(PlanLeftOutReason.NO_SPOOL), RowStatus.NO_SPOOL),
+    (left_out(PlanLeftOutReason.DEADLINE), RowStatus.DEADLINE),
+    (left_out(PlanLeftOutReason.TOO_LITTLE_FILAMENT), RowStatus.TOO_LITTLE_FILAMENT),
+    (left_out(PlanLeftOutReason.WAITS_FOR_PLATE), RowStatus.WAITS_FOR_PLATE),
     # A planned plate on a spool that fell short, which goes before its fit check.
     (
         RowFacts(figures=CURRENT, is_short=True, waits_for_fit=True),

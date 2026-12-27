@@ -208,7 +208,7 @@ def _record(
         session,
         actor,
         plan,
-        action=history.ACCEPTED if previous is None else history.REPLACED,
+        action="plan.accepted" if previous is None else "plan.replaced",
         sentence=sentence,
         detail=detail,
         note=applied.note,

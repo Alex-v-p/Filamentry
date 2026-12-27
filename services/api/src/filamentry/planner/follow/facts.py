@@ -20,7 +20,7 @@ from filamentry.planner.follow.spoken_ends import SaidMoment, moments_said
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     EndKnownFrom,
-    FitAnswer,
+    FitCheckAnswer,
     LinkKind,
     PlanRun,
     StoredPlan,
@@ -303,7 +303,7 @@ class PlanNow:
             links=links,
             plate_rows={(row.project_id, row.plate_id): row for row in rows},
             runs_that_fit=frozenset(
-                run_id for run_id, said in answers.items() if said == {FitAnswer.FITS}
+                run_id for run_id, said in answers.items() if said == {FitCheckAnswer.FITS}
             ),
         )
 

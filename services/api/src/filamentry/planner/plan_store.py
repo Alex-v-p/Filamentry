@@ -24,10 +24,10 @@ from filamentry.planner.plan_contracts import (
     CauseCode,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NewPlan,
     NightSwitches,
     PlanBasis,
+    PlanLeftOutReason,
     PlanLine,
     PlanMadeWith,
     PlanRefusal,
@@ -272,7 +272,7 @@ def _read_left_out(row: PlanRunRow) -> LeftOut | None:
 
     return LeftOut(
         by=LeftOutBy(row.left_out_by),
-        reason=None if row.left_out_reason is None else LeftOutReason(row.left_out_reason),
+        reason=None if row.left_out_reason is None else PlanLeftOutReason(row.left_out_reason),
         channel=facts.get("channel"),
         spool_id=_uuid(facts.get("spool_id")),
         needed_g=_grams(facts.get("needed_g")),

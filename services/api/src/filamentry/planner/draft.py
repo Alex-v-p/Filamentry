@@ -164,7 +164,7 @@ def discard_draft(session: Session, actor: Actor) -> DraftDiscarded:
         session,
         ActivityEvent(
             actor=actor,
-            action=DISCARDED,
+            action="draft.discarded",
             target_type="plan",
             target_id=None,
             sentence=f"Discarded {counted(number, 'change')} to your plan",

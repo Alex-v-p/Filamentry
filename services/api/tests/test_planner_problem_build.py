@@ -30,8 +30,8 @@ from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NewPlan,
+    PlanLeftOutReason,
 )
 from filamentry.planner.plan_models import DraftChangeRow
 from filamentry.planner.problem.book import run_id_of
@@ -138,7 +138,7 @@ def test_a_first_plan_while_a_print_uses_two_spools(
     assert all(run.left_out is not None and run.left_out.reason is not None for run in left_out)
     frame = run_in(plan, scene.runs["04"]).left_out
     assert frame is not None
-    assert (frame.reason, frame.spool_id) == (LeftOutReason.SPOOL_IN_USE, scene.spools["White"])
+    assert (frame.reason, frame.spool_id) == (PlanLeftOutReason.SPOOL_IN_USE, scene.spools["White"])
 
 
 # --- Next to an accepted plan ---------------------------------------------------------------------
@@ -165,7 +165,7 @@ def test_a_colour_whose_grams_are_unknown_keeps_only_its_own_spool(
     assert scene.spools["Black A"] in used
     assert scene.spools["White"] not in used
     assert [None if one is None else one.reason for one in whites] == [
-        LeftOutReason.SPOOL_IN_USE
+        PlanLeftOutReason.SPOOL_IN_USE
     ] * 3
 
 
@@ -203,7 +203,7 @@ def test_the_nut_holder_is_at_least_16_g_short(
     assert left_out is not None
     assert (left_out.by, left_out.reason) == (
         LeftOutBy.PLANNER,
-        LeftOutReason.TOO_LITTLE_FILAMENT,
+        PlanLeftOutReason.TOO_LITTLE_FILAMENT,
     )
     assert left_out.spool_id == scene.spools["White"]
     assert (left_out.needed_g, left_out.short_g, left_out.at_least) == (
@@ -252,7 +252,7 @@ def test_a_failed_plate_gets_a_second_try_that_is_36_g_short(
     assert retry.plate_id == scene.plates["06"]
     assert retry.left_out is not None
     assert (retry.left_out.reason, retry.left_out.short_g) == (
-        LeftOutReason.TOO_LITTLE_FILAMENT,
+        PlanLeftOutReason.TOO_LITTLE_FILAMENT,
         Decimal(36),
     )
     assert retry.left_out.spool_id == scene.spools["Black B"]
@@ -301,7 +301,7 @@ def test_left_out_by_the_owner_stays_out_with_what_waits_for_it(
     assert {number for number, run in runs.items() if run.left_out} == {"03", "07", "08", "09"}
     assert runs["07"].left_out == LeftOut(
         LeftOutBy.PLANNER,
-        LeftOutReason.WAITS_FOR_PLATE,
+        PlanLeftOutReason.WAITS_FOR_PLATE,
         waits_for_run_id=scene.runs["03"],
     )
 
@@ -532,7 +532,7 @@ def test_a_failed_print_without_its_grams_isnt_planned_again_yet(
     assert {number for number, run in runs.items() if run.place is not None} == {"01", "02"}
     assert runs["04"].left_out == LeftOut(
         LeftOutBy.PLANNER,
-        LeftOutReason.WAITS_FOR_PLATE,
+        PlanLeftOutReason.WAITS_FOR_PLATE,
         waits_for_run_id=scene.runs["01"],
     )
 
@@ -568,7 +568,7 @@ def test_a_plate_without_figures_never_stops_the_others(
     found = new_plan(session)
     [hook] = [run for run in found.runs if run.plate_id == plate_id]
 
-    assert hook.left_out == LeftOut(LeftOutBy.PLANNER, LeftOutReason.NO_ESTIMATE)
+    assert hook.left_out == LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NO_ESTIMATE)
     assert (hook.duration_s, hook.lines[0].estimate_g) == (None, None)
     assert (found.totals.plates_planned, found.totals.plates_total) == (11, 12)
     assert found.totals.reserved_g == 1209

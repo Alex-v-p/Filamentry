@@ -25,7 +25,7 @@ from filamentry.planner.schemas_follow import (
     NewReminder,
     NoteSaved,
     PageView,
-    PlateFilter,
+    PlannerPlateFilter,
     PlateSort,
     PlatesView,
     PrintEndsAt,
@@ -52,7 +52,7 @@ def get_page(session: SessionDep) -> PageView:
 def list_plates(
     session: SessionDep,
     q: Annotated[str, Query(max_length=200)] = "",
-    chosen: Annotated[PlateFilter, Query(alias="filter")] = PlateFilter.ALL,
+    chosen: Annotated[PlannerPlateFilter, Query(alias="filter")] = PlannerPlateFilter.ALL,
     sort: PlateSort = PlateSort.PLAN,
     limit: Limit = 24,
     offset: Offset = 0,

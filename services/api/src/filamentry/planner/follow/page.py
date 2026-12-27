@@ -43,8 +43,8 @@ from filamentry.planner.schemas_follow import (
     FilamentToWeigh,
     HeadlineCode,
     HeadlineView,
-    PageState,
     PageView,
+    PlannerPageState,
     PlanProjectView,
     PlanSpoolView,
     RulesView,
@@ -54,8 +54,6 @@ from filamentry.planner.schemas_follow import (
 from filamentry.planner.schemas_plan import PlanSummaryView, TotalsView
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
-
-# Until ``explain`` writes the whole title of a version.
 
 
 def read_page(session: Session) -> PageView:
@@ -72,10 +70,10 @@ def _without_plan(session: Session) -> PageView:
     has_projects = (
         session.scalar(select(ProjectRow.id).where(ProjectRow.state == "open").limit(1)) is not None
     )
-    state = PageState.NOTHING_PLANNED if has_projects else PageState.FIRST_USE
+    state = PlannerPageState.NOTHING_PLANNED if has_projects else PlannerPageState.FIRST_USE
 
     if last is not None:
-        state = PageState.FINISHED
+        state = PlannerPageState.FINISHED
 
     return PageView(
         state=state,
@@ -183,7 +181,7 @@ class _Page:
         source = PanelSource(now, self._forecast, self._calendar, self._names, self._filament)
 
         return PageView(
-            state=PageState.PLAN,
+            state=PlannerPageState.PLAN,
             now=now.now,
             is_demo=now.plan.is_demo,
             title=_title(now),

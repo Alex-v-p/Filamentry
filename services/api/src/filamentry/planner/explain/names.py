@@ -11,7 +11,7 @@ from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import NewPlan, PlanRun
-from filamentry.planner.schemas_plan import PlateView, SpoolView
+from filamentry.planner.schemas_plan import PlateView, SpoolInPlan
 from filamentry.spools import service as spools
 
 _NOT_THERE = "A deleted plate"
@@ -111,20 +111,20 @@ class PlanNames:
 
         return f"{name}, copy {run.copy_number}" if view.has_copies else name
 
-    def spool(self, spool_id: UUID | None) -> SpoolView | None:
+    def spool(self, spool_id: UUID | None) -> SpoolInPlan | None:
         stock = None if spool_id is None else self.stock.get(spool_id)
 
         if stock is None:
             return None
 
-        return SpoolView(
+        return SpoolInPlan(
             spool_id=stock.spool_id,
             label=stock.label,
             code=stock.code,
             colour_hex=stock.colour_hex,
         )
 
-    def spools(self, run: PlanRun) -> list[SpoolView]:
+    def spools(self, run: PlanRun) -> list[SpoolInPlan]:
         found = [self.spool(line.spool_id) for line in run.lines]
 
         return [spool for spool in found if spool is not None]

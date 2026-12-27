@@ -28,7 +28,7 @@ from filamentry.planner.schemas_plan import (
     NightSwitchesView,
     PlanRowView,
     PlateView,
-    SpoolView,
+    SpoolInPlan,
     TimesView,
     TotalsView,
     VisitView,
@@ -147,7 +147,7 @@ class SmallestChangeView(BaseModel):
     kind: SmallestChangeKind
     plates: list[PlateView]
     channel: int | None
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
     colour_name: str | None
     minimum_g: Grams | None  # what the new or weighed spool must hold
     deadline_at: UtcInstant | None
@@ -163,7 +163,7 @@ class SmallestChangeView(BaseModel):
 class PlateShortageView(BaseModel):
     """A line of "plate by plate" on a spool that falls short (A19, K18, K16)."""
 
-    spool: SpoolView
+    spool: SpoolInPlan
     available_g: Grams | None
     needed_g: Grams
     short_g: Grams | None
@@ -337,7 +337,7 @@ class StartNowRow(BaseModel):
     project_name: str | None
     is_demo: bool
     duration_s: Seconds | None
-    spools: list[SpoolView]
+    spools: list[SpoolInPlan]
     shape_not_checked: bool
     waste_missing: bool
 
@@ -353,7 +353,7 @@ class CanStartView(StartNowRow):
 
 class CannotStartView(StartNowRow):
     reason: NotNow
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
     in_use_by: str | None
     short_g: Grams | None
     ends_at: UtcInstant | None
@@ -384,7 +384,7 @@ class SpoolChoiceVerdict(StrEnum):
 
 
 class SpoolChoiceView(BaseModel):
-    spool: SpoolView
+    spool: SpoolInPlan
     material: str | None
     colour_name: str | None
     brand: str | None

@@ -19,7 +19,7 @@ from filamentry.planner.accepting.applying import hold_all, move_reservations
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import PlanRefusal, PlanState, StoredPlan
 from filamentry.planner.schemas_accept import HeldSpoolView, PlanRemovedView, RemovePlanPreview
-from filamentry.planner.schemas_plan import SpoolView
+from filamentry.planner.schemas_plan import SpoolInPlan
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationLine, SpoolStock
@@ -178,8 +178,8 @@ def _per_spool(
     return [HeldSpoolView(spool=_spool_view(stock[one]), grams=grams[one]) for one in ordered]
 
 
-def _spool_view(stock: SpoolStock) -> SpoolView:
-    return SpoolView(
+def _spool_view(stock: SpoolStock) -> SpoolInPlan:
+    return SpoolInPlan(
         spool_id=stock.spool_id,
         label=stock.label,
         code=stock.code,

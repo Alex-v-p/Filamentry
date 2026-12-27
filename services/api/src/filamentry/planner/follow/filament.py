@@ -14,7 +14,7 @@ from filamentry.imports.contracts import ChannelRequirement, PlateRequirement
 from filamentry.planner.engine.reserve import reserve_grams
 from filamentry.planner.engine.types import ReservePolicy
 from filamentry.planner.follow.facts import OpenPrint, PlanNow
-from filamentry.planner.plan_contracts import LeftOutReason, PlanLine, PlanRun
+from filamentry.planner.plan_contracts import PlanLeftOutReason, PlanLine, PlanRun
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import Reservation, ReservationState, SpoolStock
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs
@@ -181,7 +181,7 @@ class PlanFilament:
 
     def shortage_of_left_out(self, run: PlanRun) -> Decimal | None:
         """How much a plate that was left out misses now. 0: it fits. None: it can't be told."""
-        if run.left_out is None or run.left_out.reason is not LeftOutReason.TOO_LITTLE_FILAMENT:
+        if run.left_out is None or run.left_out.reason is not PlanLeftOutReason.TOO_LITTLE_FILAMENT:
             return None
 
         plate = self._now.plates.get(run.plate_id)

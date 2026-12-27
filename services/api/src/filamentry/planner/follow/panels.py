@@ -39,8 +39,8 @@ from filamentry.planner.plan_contracts import (
     Forecast,
     ForecastRun,
     LeftOutBy,
-    LeftOutReason,
     MissedVisitAnswer,
+    PlanLeftOutReason,
     PlanRun,
     SeenNote,
 )
@@ -888,7 +888,7 @@ def runs_with_room(now: PlanNow, filament: PlanFilament) -> list[PlanRun]:
         and now.is_still_wanted(run)
         and not now.rows[run.run_id].is_left_out
         and run.left_out is not None
-        and run.left_out.reason is LeftOutReason.TOO_LITTLE_FILAMENT
+        and run.left_out.reason is PlanLeftOutReason.TOO_LITTLE_FILAMENT
         and filament.shortage_of_left_out(run) == 0
         and not is_noted(now.session, SeenNote.ROOM_IN_PLAN, str(run.plate_id))
     ]

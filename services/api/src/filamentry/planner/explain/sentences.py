@@ -12,7 +12,7 @@ from filamentry.planner.plan_contracts import (
     Cause,
     CauseCode,
     LeftOut,
-    LeftOutReason,
+    PlanLeftOutReason,
     PlanRun,
     PlanTotals,
     StoredPlan,
@@ -167,34 +167,34 @@ def left_out_text(names: PlanNames, run: PlanRun, left_out: LeftOut) -> str:
     label = "A spool" if spool is None else spool.label
 
     match left_out.reason:
-        case LeftOutReason.TOO_LITTLE_FILAMENT if left_out.short_g is not None:
+        case PlanLeftOutReason.TOO_LITTLE_FILAMENT if left_out.short_g is not None:
             least = "at least " if left_out.at_least else ""
             return f"{label} is {least}{grams_text(left_out.short_g)} short for {plate}"
-        case LeftOutReason.TOO_LITTLE_FILAMENT:
+        case PlanLeftOutReason.TOO_LITTLE_FILAMENT:
             return f"No spool has enough for {plate}"
-        case LeftOutReason.SPOOL_IN_USE:
+        case PlanLeftOutReason.SPOOL_IN_USE:
             return f"{label} is in use, so {plate} isn't planned"
-        case LeftOutReason.SPOOL_NOT_WEIGHED:
+        case PlanLeftOutReason.SPOOL_NOT_WEIGHED:
             return f"{label} waits for a weight, so {plate} isn't planned"
-        case LeftOutReason.NO_SPOOL:
+        case PlanLeftOutReason.NO_SPOOL:
             colour = _colour_of(names, run, left_out)
             return f"No {colour}spool for {plate}"
-        case LeftOutReason.NO_ESTIMATE:
+        case PlanLeftOutReason.NO_ESTIMATE:
             return f"{plate} has no estimate"
-        case LeftOutReason.OLD_ESTIMATE:
+        case PlanLeftOutReason.OLD_ESTIMATE:
             return f"{plate} has an old estimate"
-        case LeftOutReason.NEEDS_NEW_SLICE:
+        case PlanLeftOutReason.NEEDS_NEW_SLICE:
             return f"{plate} needs a new slice"
-        case LeftOutReason.NOT_CONFIRMED:
+        case PlanLeftOutReason.NOT_CONFIRMED:
             return f"{plate} has an estimate you haven't confirmed"
-        case LeftOutReason.DEADLINE:
+        case PlanLeftOutReason.DEADLINE:
             return f"{plate} doesn't fit before the deadline"
-        case LeftOutReason.WAITS_FOR_PLATE:
+        case PlanLeftOutReason.WAITS_FOR_PLATE:
             before = None
             if left_out.waits_for_run_id is not None:
                 before = names.run(left_out.waits_for_run_id)
             return f"{plate} waits for {'another plate' if before is None else names.text(before)}"
-        case LeftOutReason.NOT_FOUND:
+        case PlanLeftOutReason.NOT_FOUND:
             return f"No place was found for {plate} in time"
         case _:
             return f"{plate} is left out by you"

@@ -23,7 +23,7 @@ from filamentry.planner.builds.plate_names import PlateNames
 from filamentry.planner.builds.stored import OPEN, find_project, item_of, lock_projects
 from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.models import ProjectRow, RunRow
-from filamentry.planner.plan_contracts import FitAnswer, ForecastRun
+from filamentry.planner.plan_contracts import FitCheckAnswer, ForecastRun
 from filamentry.planner.plan_models import FitAnswerRow
 from filamentry.planner.projects import PROJECT
 from filamentry.planner.schemas_builds import (
@@ -39,8 +39,8 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState, AttemptSummary
 
 _VERDICTS = {
-    FitAnswer.FITS: FitResult.FIT_CONFIRMED,
-    FitAnswer.DOES_NOT_FIT: FitResult.POOR_FIT,
+    FitCheckAnswer.FITS: FitResult.FIT_CONFIRMED,
+    FitCheckAnswer.DOES_NOT_FIT: FitResult.POOR_FIT,
 }
 
 
@@ -113,7 +113,7 @@ class ProjectChecks:
     def fits(self, run: RunRow) -> bool:
         """At least one good piece, and every part with one fits (D5, "Partly good")."""
         attempt = self.attempts.get(run.id)
-        answers = {part: FitAnswer(row.answer) for part, row in self.answers[run.id].items()}
+        answers = {part: FitCheckAnswer(row.answer) for part, row in self.answers[run.id].items()}
 
         if attempt is None or not answers:
             return False
@@ -125,7 +125,7 @@ class ProjectChecks:
         }
         asked = {ref.part_id for ref in self.parts_on(run)} - failed
 
-        return bool(asked) and all(answers.get(part) is FitAnswer.FITS for part in asked)
+        return bool(asked) and all(answers.get(part) is FitCheckAnswer.FITS for part in asked)
 
     def open_plates(self) -> set[UUID]:
         return {one for one in self.tests() if self.run_to_check(one) is not None}
@@ -225,7 +225,9 @@ def _is_planned(session: Session) -> bool:
 def _plate_view(checks: ProjectChecks, run: RunRow, times: ForecastRun | None) -> FitPlateView:
     attempt = checks.attempts.get(run.id)
     answers = checks.answers[run.id]
-    said = next((row for row in answers.values() if row.answer == FitAnswer.DOES_NOT_FIT), None)
+    said = next(
+        (row for row in answers.values() if row.answer == FitCheckAnswer.DOES_NOT_FIT), None
+    )
     # Reason, note and photo go for all chosen parts, so one row says it.
     any_answer = said or next(iter(answers.values()), None)
     good = {} if attempt is None else {one.revision_id: one.good for one in attempt.contents}
@@ -243,7 +245,7 @@ def _plate_view(checks: ProjectChecks, run: RunRow, times: ForecastRun | None) -
                 good_pieces=good.get(ref.revision_id),
                 answer=None
                 if ref.part_id not in answers
-                else FitAnswer(answers[ref.part_id].answer),
+                else FitCheckAnswer(answers[ref.part_id].answer),
             )
             for ref in checks.parts_on(run)
         ],
@@ -320,7 +322,7 @@ def save_answers(session: Session, actor: Actor, answers: FitAnswers) -> FitSave
         event_id=event_id,
         all_fit=all(now.run_to_check(one) is None for one in tests),
         is_open=any(_is_unanswered(now, one) for one in tests),
-        needs_new_plan=FitAnswer.DOES_NOT_FIT in given or _open_waits(now) - before != set(),
+        needs_new_plan=FitCheckAnswer.DOES_NOT_FIT in given or _open_waits(now) - before != set(),
     )
 
 
@@ -349,7 +351,7 @@ def _is_unanswered(checks: ProjectChecks, plate_id: UUID) -> bool:
 
     said = {row.answer for row in checks.answers[run.id].values()}
 
-    return FitAnswer.DOES_NOT_FIT not in said
+    return FitCheckAnswer.DOES_NOT_FIT not in said
 
 
 def _save_plate(
@@ -369,7 +371,7 @@ def _save_plate(
     if not given.keys() <= on_plate.keys():
         raise InvalidInputError("That part wasn't on this plate.")
 
-    misfits = FitAnswer.DOES_NOT_FIT in given.values()
+    misfits = FitCheckAnswer.DOES_NOT_FIT in given.values()
 
     if misfits and plate.reason is None:
         raise InvalidInputError("Choose what's wrong.", code="choose_a_reason")
@@ -390,7 +392,7 @@ def _save_plate(
             )
             session.add(row)
 
-        fails = answer is FitAnswer.DOES_NOT_FIT
+        fails = answer is FitCheckAnswer.DOES_NOT_FIT
         row.revision_id = ref.revision_id
         row.answer = answer
         row.reason = plate.reason if fails else None
@@ -405,7 +407,9 @@ def _save_plate(
     return news
 
 
-def _note(ref: RevisionRef, answer: FitAnswer, plate: FitPlateAnswer, attempt_id: UUID) -> FitNote:
+def _note(
+    ref: RevisionRef, answer: FitCheckAnswer, plate: FitPlateAnswer, attempt_id: UUID
+) -> FitNote:
     return FitNote(
         revision_id=ref.revision_id,
         verdict=_VERDICTS[answer],
@@ -440,7 +444,9 @@ def _record(
         str(plate.run_id): {str(one.part_id): one.answer for one in plate.parts}
         for plate in answers.plates
     }
-    fitting = sum(one.answer is FitAnswer.FITS for plate in answers.plates for one in plate.parts)
+    fitting = sum(
+        one.answer is FitCheckAnswer.FITS for plate in answers.plates for one in plate.parts
+    )
     total = sum(len(plate.parts) for plate in answers.plates)
 
     return activity.record(

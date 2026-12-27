@@ -26,8 +26,8 @@ from filamentry.planner.plan_contracts import (
     Cause,
     LeftOut,
     LeftOutBy,
-    LeftOutReason,
     NewPlan,
+    PlanLeftOutReason,
     PlanLine,
     PlanMadeWith,
     PlanRun,
@@ -279,25 +279,25 @@ class _Runs:
         )
 
     def _why(self, run: RunInBook, unplaced: Unplaced | None) -> LeftOut:
-        """The first reason that applies, in the order of ``LeftOutReason``."""
+        """The first reason that applies, in the order of ``PlanLeftOutReason``."""
         figures = self._question.figures[run.run_id]
 
         if figures.estimate_id is None:
             return LeftOut(LeftOutBy.PLANNER, _why_no_figures(figures.state, run, self._question))
 
         if unplaced is None:
-            return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NOT_FOUND)
+            return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NOT_FOUND)
 
         reason = unplaced.reason
 
         if reason is UnplacedReason.MISSING_ESTIMATE:
-            return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NO_ESTIMATE)
+            return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NO_ESTIMATE)
 
         if reason is UnplacedReason.OLDER_VERSION:
-            return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NEEDS_NEW_SLICE)
+            return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NEEDS_NEW_SLICE)
 
         if reason is UnplacedReason.UNKNOWN_FILAMENT:
-            return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NO_SPOOL)
+            return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NO_SPOOL)
 
         if reason in (UnplacedReason.WAITS_FOR_UNPLACED, UnplacedReason.GATE_FAILED):
             # A fit check is named after its test, so both kinds are a planned print.
@@ -305,7 +305,7 @@ class _Runs:
 
             return LeftOut(
                 LeftOutBy.PLANNER,
-                LeftOutReason.WAITS_FOR_PLATE,
+                PlanLeftOutReason.WAITS_FOR_PLATE,
                 waits_for_run_id=None if waits_for is None else UUID(waits_for),
             )
 
@@ -313,26 +313,26 @@ class _Runs:
             named = [one for one in unplaced.missing if one.startswith("spool:")]
             spool_id = UUID(named[0].removeprefix("spool:")) if named else None
 
-            return self._about_spool(run, LeftOutReason.SPOOL_NOT_WEIGHED, spool_id)
+            return self._about_spool(run, PlanLeftOutReason.SPOOL_NOT_WEIGHED, spool_id)
 
         if reason is UnplacedReason.OPTIONAL_NO_TIME:
-            return LeftOut(LeftOutBy.PLANNER, LeftOutReason.DEADLINE)
+            return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.DEADLINE)
 
         if reason is UnplacedReason.BLOCKED:
             return self._blocked(run, unplaced, self._blockers.get(unplaced.run_id))
 
-        return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NOT_FOUND)
+        return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NOT_FOUND)
 
     def _blocked(self, run: RunInBook, unplaced: Unplaced, blocker: Blocker | None) -> LeftOut:
         if blocker is not None and blocker.kind is BlockerKind.NO_MATCHING_SPOOL:
-            return self._about_spool(run, LeftOutReason.NO_SPOOL, None)
+            return self._about_spool(run, PlanLeftOutReason.NO_SPOOL, None)
 
         short = unplaced.short_beside_plan or unplaced.shortfalls
 
         if short:
             least = short[0]
             spool_id = UUID(least.spool_id)
-            found = self._about_spool(run, LeftOutReason.TOO_LITTLE_FILAMENT, spool_id)
+            found = self._about_spool(run, PlanLeftOutReason.TOO_LITTLE_FILAMENT, spool_id)
             stock = self._question.stock.get(spool_id)
 
             return replace(
@@ -344,7 +344,7 @@ class _Runs:
         if unplaced.in_use_spool_ids:
             spool_id = UUID(unplaced.in_use_spool_ids[0])
 
-            return self._about_spool(run, LeftOutReason.SPOOL_IN_USE, spool_id)
+            return self._about_spool(run, PlanLeftOutReason.SPOOL_IN_USE, spool_id)
 
         if blocker is not None and blocker.kind in (
             BlockerKind.SPOOL_CAPACITY,
@@ -352,11 +352,13 @@ class _Runs:
         ):
             pinned = None if blocker.spool_id is None else UUID(blocker.spool_id)
 
-            return self._about_spool(run, LeftOutReason.TOO_LITTLE_FILAMENT, pinned)
+            return self._about_spool(run, PlanLeftOutReason.TOO_LITTLE_FILAMENT, pinned)
 
-        return LeftOut(LeftOutBy.PLANNER, LeftOutReason.NOT_FOUND)
+        return LeftOut(LeftOutBy.PLANNER, PlanLeftOutReason.NOT_FOUND)
 
-    def _about_spool(self, run: RunInBook, reason: LeftOutReason, spool_id: UUID | None) -> LeftOut:
+    def _about_spool(
+        self, run: RunInBook, reason: PlanLeftOutReason, spool_id: UUID | None
+    ) -> LeftOut:
         """Names the colour that belongs to the spool, with what it needs."""
         problem_run = next(one for one in self._question.problem.runs if one.id == str(run.run_id))
         needs = [need for need in problem_run.channels if need.reserve_g]
@@ -381,17 +383,17 @@ class _Runs:
 
 def _why_no_figures(
     state: EstimateState | None, run: RunInBook, question: PlanQuestion
-) -> LeftOutReason:
+) -> PlanLeftOutReason:
     if state is EstimateState.NOT_CONFIRMED:
-        return LeftOutReason.NOT_CONFIRMED
+        return PlanLeftOutReason.NOT_CONFIRMED
 
     if state in (EstimateState.OLD, EstimateState.COULDNT_COMPARE):
         is_older = question.figures[run.run_id].holds_older_version
 
-        return LeftOutReason.NEEDS_NEW_SLICE if is_older else LeftOutReason.OLD_ESTIMATE
+        return PlanLeftOutReason.NEEDS_NEW_SLICE if is_older else PlanLeftOutReason.OLD_ESTIMATE
 
     # Without grams or a time as well: "Unknown", never 0.
-    return LeftOutReason.NO_ESTIMATE
+    return PlanLeftOutReason.NO_ESTIMATE
 
 
 def _is_held(one: Reservation) -> bool:

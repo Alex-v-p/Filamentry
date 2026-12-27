@@ -12,7 +12,7 @@ from filamentry.library.contracts import RevisionRef
 from filamentry.planner.follow.facts import PlanNow
 from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import PlanRun
-from filamentry.planner.schemas_plan import PlateView, SpoolView
+from filamentry.planner.schemas_plan import PlateView, SpoolInPlan
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock
 
@@ -137,10 +137,10 @@ class Names:
 
     # --- Spools ---
 
-    def spool(self, spool_id: UUID) -> SpoolView:
+    def spool(self, spool_id: UUID) -> SpoolInPlan:
         stock = self.stock(spool_id)
 
-        return SpoolView(
+        return SpoolInPlan(
             spool_id=spool_id, label=stock.label, code=stock.code, colour_hex=stock.colour_hex
         )
 

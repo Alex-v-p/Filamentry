@@ -6018,6 +6018,19 @@ export interface components {
             /** Undo Id */
             undo_id?: string | null;
         };
+        /**
+         * AcceptPlanRequest
+         * @description A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved.
+         */
+        AcceptPlanRequest: {
+            /** Basis */
+            basis: string;
+            /**
+             * Printed Before
+             * @default []
+             */
+            printed_before: components["schemas"]["PrintedBeforeAnswer"][];
+        };
         /** AcceptPreviewIn */
         AcceptPreviewIn: {
             /** Groups */
@@ -6027,6 +6040,13 @@ export interface components {
         AcceptPreviewOut: {
             /** Accepted Files */
             accepted_files: number;
+        };
+        /** AcceptRequest */
+        AcceptRequest: {
+            library_filter?: components["schemas"]["LibraryFilter"] | null;
+            plate_filter?: components["schemas"]["PlateFilter"] | null;
+            /** Value */
+            value?: string | null;
         };
         /** ActivityChoices */
         ActivityChoices: {
@@ -6727,7 +6747,7 @@ export interface components {
             needs_confirmation: boolean;
             /** Notice */
             notice?: string | null;
-            plate_filter?: components["schemas"]["filamentry__ai__answers__PlateFilter"] | null;
+            plate_filter?: components["schemas"]["PlateFilter"] | null;
             /**
              * Plates
              * @default []
@@ -7455,9 +7475,9 @@ export interface components {
             shape_not_checked: boolean;
             /** Short G */
             short_g: string | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
             /** Spools */
-            spools: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools: components["schemas"]["SpoolInPlan"][];
             /** Waste Missing */
             waste_missing: boolean;
         };
@@ -7497,7 +7517,7 @@ export interface components {
             /** Shape Not Checked */
             shape_not_checked: boolean;
             /** Spools */
-            spools: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools: components["schemas"]["SpoolInPlan"][];
             times: components["schemas"]["TimesView"];
             /** Waste Missing */
             waste_missing: boolean;
@@ -8352,7 +8372,7 @@ export interface components {
             /** Accept */
             accept: boolean;
             library_filter?: components["schemas"]["LibraryFilter"] | null;
-            plate_filter?: components["schemas"]["filamentry__ai__answers__PlateFilter"] | null;
+            plate_filter?: components["schemas"]["PlateFilter"] | null;
             /**
              * Proposal Id
              * Format: uuid
@@ -9178,17 +9198,6 @@ export interface components {
             /** Revisions */
             revisions: components["schemas"]["RevisionComparison"][];
         };
-        /** PlateFilter */
-        filamentry__ai__answers__PlateFilter: {
-            /** Colour Name */
-            colour_name?: string | null;
-            /** Material */
-            material?: string | null;
-            /** Max Duration S */
-            max_duration_s?: number | null;
-            /** Max Grams */
-            max_grams?: string | null;
-        };
         /** Shortfall */
         filamentry__ai__answers__Shortfall: {
             /** After Other Plates */
@@ -9222,13 +9231,6 @@ export interface components {
              * @example 12.5
              */
             shortfall_g: string;
-        };
-        /** AcceptRequest */
-        filamentry__ai__schemas__AcceptRequest: {
-            library_filter?: components["schemas"]["LibraryFilter"] | null;
-            plate_filter?: components["schemas"]["filamentry__ai__answers__PlateFilter"] | null;
-            /** Value */
-            value?: string | null;
         };
         /** SlotOut */
         filamentry__catalogue__schemas__SlotOut: {
@@ -9345,11 +9347,6 @@ export interface components {
          * @enum {string}
          */
         filamentry__imports__folders__schemas__FolderState: "first_look" | "available" | "checking" | "paused" | "offline" | "empty" | "other_disk" | "part_offline" | "part_other_disk";
-        /**
-         * LeftOutReason
-         * @enum {string}
-         */
-        filamentry__imports__folders__schemas__LeftOutReason: "left_out" | "unticked" | "discarded" | "cancelled" | "forgotten" | "ignored" | "waited_90_days" | "turned_down" | "too_big";
         /** NewPlaceIn */
         filamentry__imports__folders__schemas__NewPlaceIn: {
             /** Path */
@@ -9486,26 +9483,6 @@ export interface components {
             size_difference_mm: components["schemas"]["Size"] | null;
         };
         /**
-         * FitAnswer
-         * @description What was saved with "Did it fit?", also while the answer is "Not checked".
-         */
-        filamentry__library__schemas_page__FitAnswer: {
-            /** Attempt Id */
-            attempt_id: string | null;
-            /** Note */
-            note: string | null;
-            /**
-             * Noted On
-             * Format: date
-             */
-            noted_on: string;
-            /** Other Reason */
-            other_reason: string | null;
-            /** Reasons */
-            reasons: components["schemas"]["FitReason"][];
-            verdict: components["schemas"]["FitResult"];
-        };
-        /**
          * Shortfall
          * @description The first plate that fails. ``spool`` None: there is no spool of this filament.
          */
@@ -9545,64 +9522,10 @@ export interface components {
             spool_id: string;
         };
         /**
-         * FitAnswer
-         * @enum {string}
-         */
-        filamentry__planner__plan_contracts__FitAnswer: "fits" | "does_not_fit" | "not_sure";
-        /**
-         * LeftOutReason
-         * @description Why the planner left a plate out: the first that applies, in this order (board K61).
-         * @enum {string}
-         */
-        filamentry__planner__plan_contracts__LeftOutReason: "no_estimate" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "not_found";
-        /**
-         * AcceptRequest
-         * @description A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved.
-         */
-        filamentry__planner__schemas_accept__AcceptRequest: {
-            /** Basis */
-            basis: string;
-            /**
-             * Printed Before
-             * @default []
-             */
-            printed_before: components["schemas"]["PrintedBeforeAnswer"][];
-        };
-        /**
-         * PageState
-         * @enum {string}
-         */
-        filamentry__planner__schemas_follow__PageState: "first_use" | "nothing_planned" | "plan" | "finished";
-        /**
-         * PlateFilter
-         * @enum {string}
-         */
-        filamentry__planner__schemas_follow__PlateFilter: "all" | "to_print" | "left_out" | "to_confirm" | "finished";
-        /** SpoolView */
-        filamentry__planner__schemas_plan__SpoolView: {
-            /** Code */
-            code: string | null;
-            /** Colour Hex */
-            colour_hex: string | null;
-            /** Label */
-            label: string;
-            /**
-             * Spool Id
-             * Format: uuid
-             */
-            spool_id: string;
-        };
-        /**
          * SourceKind
          * @enum {string}
          */
         filamentry__printer__contracts__SourceKind: "off" | "demo" | "own";
-        /**
-         * PageState
-         * @description The rows of "What the Printer page shows per state" (D6). The first that applies.
-         * @enum {string}
-         */
-        filamentry__printer__fact_schemas__PageState: "no_printer" | "paused_by_owner" | "connecting" | "no_free_connection" | "status_lost" | "state_unknown" | "preparing" | "printing" | "paused" | "failed" | "cancelled" | "finished" | "ended_unknown" | "idle";
         /** SpoolRef */
         filamentry__printer__result_contracts__SpoolRef: {
             /** Code */
@@ -9636,99 +9559,6 @@ export interface components {
         filamentry__printer__schemas__UndoResult: {
             /** Attempt Ids */
             attempt_ids: string[];
-        };
-        /**
-         * SpoolView
-         * @description One spool. ``available_g`` is what a plan may use; ``net_g`` can be slightly negative.
-         */
-        filamentry__spools__schemas__SpoolView: {
-            amount_state: components["schemas"]["AmountState"];
-            /** Available G */
-            available_g: string | null;
-            /** Bought Net G */
-            bought_net_g: string | null;
-            /** Brand */
-            brand: string | null;
-            /** Code */
-            code: string;
-            /** Colour Hex */
-            colour_hex: string | null;
-            /** Colour Name */
-            colour_name: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Estimated Since G
-             * Format: decimal
-             * @example 12.5
-             */
-            estimated_since_g: string;
-            /** Expected Leftover G */
-            expected_leftover_g: string | null;
-            /** Family */
-            family: string | null;
-            /** Finish */
-            finish: string | null;
-            /** Gross G */
-            gross_g: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Upper Bound */
-            is_upper_bound: boolean;
-            /** Label */
-            label: string;
-            /** Label Printed At */
-            label_printed_at: string | null;
-            /** Lot */
-            lot: string | null;
-            /** Material */
-            material: string;
-            /** Measured At */
-            measured_at: string | null;
-            /** Net G */
-            net_g: string | null;
-            /** Notes */
-            notes: string | null;
-            /** Over Reserved G */
-            over_reserved_g: string | null;
-            /** Price */
-            price: string | null;
-            /** Prints Miss Waste */
-            prints_miss_waste: boolean;
-            /**
-             * Reserved G
-             * Format: decimal
-             * @example 12.5
-             */
-            reserved_g: string;
-            /** Retired At */
-            retired_at: string | null;
-            /** Saved Tare G */
-            saved_tare_g: string | null;
-            /** Simulated */
-            simulated: boolean;
-            /** Stock Revision */
-            stock_revision: number;
-            /** Tare Copied From */
-            tare_copied_from: string | null;
-            /** Tare G */
-            tare_g: string | null;
-            /** Tare Is Guess */
-            tare_is_guess: boolean;
-            /** Version */
-            version: number;
-            /**
-             * Weighed Holds G
-             * Format: decimal
-             * @example 12.5
-             */
-            weighed_holds_g: string;
         };
         /**
          * FilamentSlots
@@ -9769,7 +9599,7 @@ export interface components {
          */
         FilamentToWeigh: {
             /** Spools */
-            spools: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools: components["schemas"]["SpoolInPlan"][];
         };
         /** FileFacts */
         FileFacts: {
@@ -10006,7 +9836,7 @@ export interface components {
         /** FiltersRequest */
         FiltersRequest: {
             library_filter?: components["schemas"]["LibraryFilter"] | null;
-            plate_filter?: components["schemas"]["filamentry__ai__answers__PlateFilter"] | null;
+            plate_filter?: components["schemas"]["PlateFilter"] | null;
         };
         /**
          * FirstLookAddIn
@@ -10076,14 +9906,34 @@ export interface components {
         FirstLookState: "reading" | "waiting" | "adding" | "done";
         /**
          * FitAnswer
-         * @enum {string}
+         * @description What was saved with "Did it fit?", also while the answer is "Not checked".
          */
-        "FitAnswer-Input": "fits" | "does_not_fit" | "not_sure";
+        FitAnswer: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Note */
+            note: string | null;
+            /**
+             * Noted On
+             * Format: date
+             */
+            noted_on: string;
+            /** Other Reason */
+            other_reason: string | null;
+            /** Reasons */
+            reasons: components["schemas"]["FitReason"][];
+            verdict: components["schemas"]["FitResult"];
+        };
         /** FitAnswers */
         FitAnswers: {
             /** Plates */
             plates: components["schemas"]["FitPlateAnswer"][];
         };
+        /**
+         * FitCheckAnswer
+         * @enum {string}
+         */
+        FitCheckAnswer: "fits" | "does_not_fit" | "not_sure";
         /**
          * FitCheckChange
          * @description The plates that wait until the owner has checked this one. Empty: no check.
@@ -10165,7 +10015,7 @@ export interface components {
         };
         /** FitPartAnswer */
         FitPartAnswer: {
-            answer: components["schemas"]["FitAnswer-Input"];
+            answer: components["schemas"]["FitCheckAnswer"];
             /**
              * Part Id
              * Format: uuid
@@ -10174,7 +10024,7 @@ export interface components {
         };
         /** FitPartView */
         FitPartView: {
-            answer: components["schemas"]["filamentry__planner__plan_contracts__FitAnswer"] | null;
+            answer: components["schemas"]["FitCheckAnswer"] | null;
             /** Good Pieces */
             good_pieces: number | null;
             /** Name */
@@ -10681,7 +10531,7 @@ export interface components {
              * @example 12.5
              */
             grams: string;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
         };
         /**
          * HistoryKind
@@ -11399,8 +11249,13 @@ export interface components {
             left_out_at: string;
             /** Path */
             path: string;
-            reason: components["schemas"]["filamentry__imports__folders__schemas__LeftOutReason"];
+            reason: components["schemas"]["LeftOutReason"];
         };
+        /**
+         * LeftOutReason
+         * @enum {string}
+         */
+        LeftOutReason: "left_out" | "unticked" | "discarded" | "cancelled" | "forgotten" | "ignored" | "waited_90_days" | "turned_down" | "too_big";
         /** LeftOutView */
         LeftOutView: {
             /** At Least */
@@ -11416,10 +11271,10 @@ export interface components {
             material: string | null;
             /** Needed G */
             needed_g: string | null;
-            reason: components["schemas"]["filamentry__planner__plan_contracts__LeftOutReason"] | null;
+            reason: components["schemas"]["PlanLeftOutReason"] | null;
             /** Short G */
             short_g: string | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
             waits_for: components["schemas"]["PlateView"] | null;
         };
         /**
@@ -12521,7 +12376,7 @@ export interface components {
             name: string;
             /** Plates */
             plates: number;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
             /** Why Not */
             why_not: string | null;
         };
@@ -12570,9 +12425,9 @@ export interface components {
             place_now: number | null;
             plate: components["schemas"]["PlateView"];
             /** Spools Before */
-            spools_before: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools_before: components["schemas"]["SpoolInPlan"][];
             /** Spools Now */
-            spools_now: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools_now: components["schemas"]["SpoolInPlan"][];
             /** Starts Before At */
             starts_before_at: string | null;
             /** Starts Now At */
@@ -13349,7 +13204,7 @@ export interface components {
         /** Page[SpoolView] */
         Page_SpoolView_: {
             /** Items */
-            items: components["schemas"]["filamentry__spools__schemas__SpoolView"][];
+            items: components["schemas"]["SpoolView"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -13393,7 +13248,7 @@ export interface components {
             added_at: string;
             /** Delete Refusal */
             delete_refusal: string | null;
-            fit: components["schemas"]["filamentry__library__schemas_page__FitAnswer"] | null;
+            fit: components["schemas"]["FitAnswer"] | null;
             /** Has File */
             has_file: boolean;
             /**
@@ -13435,6 +13290,12 @@ export interface components {
             view_stored_file_id: string | null;
         };
         /**
+         * PageState
+         * @description The rows of "What the Printer page shows per state" (D6). The first that applies.
+         * @enum {string}
+         */
+        PageState: "no_printer" | "paused_by_owner" | "connecting" | "no_free_connection" | "status_lost" | "state_unknown" | "preparing" | "printing" | "paused" | "failed" | "cancelled" | "finished" | "ended_unknown" | "idle";
+        /**
          * PageView
          * @description The planner page in one answer, on the clock of its source.
          */
@@ -13469,7 +13330,7 @@ export interface components {
             running: components["schemas"]["RunningPrintView"] | null;
             /** Spools */
             spools: components["schemas"]["PlanSpoolView"][];
-            state: components["schemas"]["filamentry__planner__schemas_follow__PageState"];
+            state: components["schemas"]["PlannerPageState"];
             /** Title */
             title: string;
             to_confirm: components["schemas"]["ToConfirmView"] | null;
@@ -13508,7 +13369,7 @@ export interface components {
             /** Sentences */
             sentences: string[];
             /** Spools */
-            spools: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            spools: components["schemas"]["SpoolInPlan"][];
             /** Title */
             title: string;
         };
@@ -13989,6 +13850,12 @@ export interface components {
             version: number;
         };
         /**
+         * PlanLeftOutReason
+         * @description Why the planner left a plate out: the first that applies, in this order (board K61).
+         * @enum {string}
+         */
+        PlanLeftOutReason: "no_estimate" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "not_found";
+        /**
          * PlannedLineView
          * @description One colour of a print: its spool, slot and grams.
          */
@@ -14016,8 +13883,8 @@ export interface components {
             slot_is_loaded: boolean;
             /** Slot Is Unknown */
             slot_is_unknown: boolean;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
-            takes_out: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            takes_out: components["schemas"]["SpoolInPlan"] | null;
         };
         /** PlannedSpoolView */
         PlannedSpoolView: {
@@ -14030,6 +13897,16 @@ export interface components {
              */
             spool_id: string;
         };
+        /**
+         * PlannerPageState
+         * @enum {string}
+         */
+        PlannerPageState: "first_use" | "nothing_planned" | "plan" | "finished";
+        /**
+         * PlannerPlateFilter
+         * @enum {string}
+         */
+        PlannerPlateFilter: "all" | "to_print" | "left_out" | "to_confirm" | "finished";
         /** PlanProjectView */
         PlanProjectView: {
             /** End Is Tentative */
@@ -14128,7 +14005,7 @@ export interface components {
             reserved_g: string;
             /** Slot */
             slot: number | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
             /** Waste Missing */
             waste_missing: boolean;
         };
@@ -14242,6 +14119,17 @@ export interface components {
              * Format: uuid
              */
             part_id: string;
+        };
+        /** PlateFilter */
+        PlateFilter: {
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Material */
+            material?: string | null;
+            /** Max Duration S */
+            max_duration_s?: number | null;
+            /** Max Grams */
+            max_grams?: string | null;
         };
         /** PlateIn */
         PlateIn: {
@@ -14432,7 +14320,7 @@ export interface components {
             plates: components["schemas"]["PlateView"][];
             /** Short G */
             short_g: string | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
         };
         /**
          * PlateSort
@@ -14678,7 +14566,7 @@ export interface components {
             printer: components["schemas"]["PrinterView"] | null;
             /** Progress Pct */
             progress_pct: number | null;
-            state: components["schemas"]["filamentry__printer__fact_schemas__PageState"];
+            state: components["schemas"]["PageState"];
             /** Watching Paused Until */
             watching_paused_until: string | null;
         };
@@ -15655,7 +15543,7 @@ export interface components {
              */
             plan_id: string;
             /** Still In Use */
-            still_in_use: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"][];
+            still_in_use: components["schemas"]["SpoolInPlan"][];
         };
         /** RemovePlanRequest */
         RemovePlanRequest: {
@@ -16014,7 +15902,7 @@ export interface components {
              * @example 12.5
              */
             short_g: string;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
         };
         /**
          * RowStatus
@@ -17277,7 +17165,7 @@ export interface components {
             plates_added: components["schemas"]["PlateView"][];
             /** Project Id */
             project_id: string | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
             totals: components["schemas"]["TotalsView"] | null;
         };
         /**
@@ -17420,7 +17308,7 @@ export interface components {
             short_g: string | null;
             /** Slot */
             slot: number | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
             verdict: components["schemas"]["SpoolChoiceVerdict"];
             /** Waste Missing */
             waste_missing: boolean;
@@ -17476,6 +17364,20 @@ export interface components {
             estimate_state: components["schemas"]["EstimateState"] | null;
             /** Material */
             material: string | null;
+        };
+        /** SpoolInPlan */
+        SpoolInPlan: {
+            /** Code */
+            code: string | null;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
         };
         /**
          * SpoolLeft
@@ -17661,6 +17563,99 @@ export interface components {
             spool: components["schemas"]["SpoolRefOut"] | null;
         };
         /**
+         * SpoolView
+         * @description One spool. ``available_g`` is what a plan may use; ``net_g`` can be slightly negative.
+         */
+        SpoolView: {
+            amount_state: components["schemas"]["AmountState"];
+            /** Available G */
+            available_g: string | null;
+            /** Bought Net G */
+            bought_net_g: string | null;
+            /** Brand */
+            brand: string | null;
+            /** Code */
+            code: string;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Estimated Since G
+             * Format: decimal
+             * @example 12.5
+             */
+            estimated_since_g: string;
+            /** Expected Leftover G */
+            expected_leftover_g: string | null;
+            /** Family */
+            family: string | null;
+            /** Finish */
+            finish: string | null;
+            /** Gross G */
+            gross_g: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Upper Bound */
+            is_upper_bound: boolean;
+            /** Label */
+            label: string;
+            /** Label Printed At */
+            label_printed_at: string | null;
+            /** Lot */
+            lot: string | null;
+            /** Material */
+            material: string;
+            /** Measured At */
+            measured_at: string | null;
+            /** Net G */
+            net_g: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Over Reserved G */
+            over_reserved_g: string | null;
+            /** Price */
+            price: string | null;
+            /** Prints Miss Waste */
+            prints_miss_waste: boolean;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Retired At */
+            retired_at: string | null;
+            /** Saved Tare G */
+            saved_tare_g: string | null;
+            /** Simulated */
+            simulated: boolean;
+            /** Stock Revision */
+            stock_revision: number;
+            /** Tare Copied From */
+            tare_copied_from: string | null;
+            /** Tare G */
+            tare_g: string | null;
+            /** Tare Is Guess */
+            tare_is_guess: boolean;
+            /** Version */
+            version: number;
+            /**
+             * Weighed Holds G
+             * Format: decimal
+             * @example 12.5
+             */
+            weighed_holds_g: string;
+        };
+        /**
          * StartEffect
          * @enum {string}
          */
@@ -17737,7 +17732,7 @@ export interface components {
             is_planned: boolean;
             /** Slot */
             slot: number | null;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"];
+            spool: components["schemas"]["SpoolInPlan"];
         };
         /** StatusCounts */
         StatusCounts: {
@@ -18172,7 +18167,7 @@ export interface components {
             plate: components["schemas"]["PlateView"] | null;
             /** Prints */
             prints: number;
-            spool: components["schemas"]["filamentry__planner__schemas_plan__SpoolView"] | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
         };
         /**
          * TotalsOut
@@ -19602,7 +19597,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["filamentry__ai__schemas__AcceptRequest"];
+                "application/json": components["schemas"]["AcceptRequest"];
             };
         };
         responses: {
@@ -27995,7 +27990,7 @@ export interface operations {
     planner_list_plates: {
         parameters: {
             query?: {
-                filter?: components["schemas"]["filamentry__planner__schemas_follow__PlateFilter"];
+                filter?: components["schemas"]["PlannerPlateFilter"];
                 limit?: number;
                 offset?: number;
                 q?: string;
@@ -28382,7 +28377,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["filamentry__planner__schemas_accept__AcceptRequest"];
+                "application/json": components["schemas"]["AcceptPlanRequest"];
             };
         };
         responses: {
@@ -30373,7 +30368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["filamentry__spools__schemas__SpoolView"];
+                    "application/json": components["schemas"]["SpoolView"];
                 };
             };
             /** @description Any failure */
@@ -30404,7 +30399,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["filamentry__spools__schemas__SpoolView"];
+                    "application/json": components["schemas"]["SpoolView"];
                 };
             };
             /** @description Any failure */
@@ -30441,7 +30436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["filamentry__spools__schemas__SpoolView"];
+                    "application/json": components["schemas"]["SpoolView"];
                 };
             };
             /** @description Any failure */

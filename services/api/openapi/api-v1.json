@@ -92,6 +92,28 @@
         "title": "AcceptEstimatesResult",
         "type": "object"
       },
+      "AcceptPlanRequest": {
+        "description": "A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved.",
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "printed_before": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PrintedBeforeAnswer"
+            },
+            "title": "Printed Before",
+            "type": "array"
+          }
+        },
+        "required": [
+          "basis"
+        ],
+        "title": "AcceptPlanRequest",
+        "type": "object"
+      },
       "AcceptPreviewIn": {
         "properties": {
           "groups": {
@@ -123,6 +145,45 @@
           "accepted_files"
         ],
         "title": "AcceptPreviewOut",
+        "type": "object"
+      },
+      "AcceptRequest": {
+        "properties": {
+          "library_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plate_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "AcceptRequest",
         "type": "object"
       },
       "AcceptedFilament": {
@@ -2560,7 +2621,7 @@
           "plate_filter": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__ai__answers__PlateFilter"
+                "$ref": "#/components/schemas/PlateFilter"
               },
               {
                 "type": "null"
@@ -4814,7 +4875,7 @@
           },
           "spools": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools",
             "type": "array"
@@ -5139,7 +5200,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -5148,7 +5209,7 @@
           },
           "spools": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools",
             "type": "array"
@@ -7604,7 +7665,7 @@
           "plate_filter": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__ai__answers__PlateFilter"
+                "$ref": "#/components/schemas/PlateFilter"
               },
               {
                 "type": "null"
@@ -10299,7 +10360,7 @@
         "properties": {
           "spools": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools",
             "type": "array"
@@ -11081,7 +11142,7 @@
           "plate_filter": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__ai__answers__PlateFilter"
+                "$ref": "#/components/schemas/PlateFilter"
               },
               {
                 "type": "null"
@@ -11268,14 +11329,69 @@
         "title": "FirstLookState",
         "type": "string"
       },
-      "FitAnswer-Input": {
-        "enum": [
-          "fits",
-          "does_not_fit",
-          "not_sure"
+      "FitAnswer": {
+        "description": "What was saved with \"Did it fit?\", also while the answer is \"Not checked\".",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "noted_on": {
+            "format": "date",
+            "title": "Noted On",
+            "type": "string"
+          },
+          "other_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Reason"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/FitReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/FitResult"
+          }
+        },
+        "required": [
+          "verdict",
+          "reasons",
+          "other_reason",
+          "noted_on",
+          "attempt_id",
+          "note"
         ],
         "title": "FitAnswer",
-        "type": "string"
+        "type": "object"
       },
       "FitAnswers": {
         "properties": {
@@ -11294,6 +11410,15 @@
         ],
         "title": "FitAnswers",
         "type": "object"
+      },
+      "FitCheckAnswer": {
+        "enum": [
+          "fits",
+          "does_not_fit",
+          "not_sure"
+        ],
+        "title": "FitCheckAnswer",
+        "type": "string"
       },
       "FitCheckChange": {
         "description": "The plates that wait until the owner has checked this one. Empty: no check.",
@@ -11520,7 +11645,7 @@
       "FitPartAnswer": {
         "properties": {
           "answer": {
-            "$ref": "#/components/schemas/FitAnswer-Input"
+            "$ref": "#/components/schemas/FitCheckAnswer"
           },
           "part_id": {
             "format": "uuid",
@@ -11540,7 +11665,7 @@
           "answer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__plan_contracts__FitAnswer"
+                "$ref": "#/components/schemas/FitCheckAnswer"
               },
               {
                 "type": "null"
@@ -13215,7 +13340,7 @@
             "type": "string"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           }
         },
         "required": [
@@ -15531,7 +15656,7 @@
             "type": "string"
           },
           "reason": {
-            "$ref": "#/components/schemas/filamentry__imports__folders__schemas__LeftOutReason"
+            "$ref": "#/components/schemas/LeftOutReason"
           }
         },
         "required": [
@@ -15544,6 +15669,21 @@
         ],
         "title": "LeftOutOut",
         "type": "object"
+      },
+      "LeftOutReason": {
+        "enum": [
+          "left_out",
+          "unticked",
+          "discarded",
+          "cancelled",
+          "forgotten",
+          "ignored",
+          "waited_90_days",
+          "turned_down",
+          "too_big"
+        ],
+        "title": "LeftOutReason",
+        "type": "string"
       },
       "LeftOutView": {
         "properties": {
@@ -15617,7 +15757,7 @@
           "reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__plan_contracts__LeftOutReason"
+                "$ref": "#/components/schemas/PlanLeftOutReason"
               },
               {
                 "type": "null"
@@ -15643,7 +15783,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -18880,7 +19020,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -19172,14 +19312,14 @@
           },
           "spools_before": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools Before",
             "type": "array"
           },
           "spools_now": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools Now",
             "type": "array"
@@ -20576,7 +20716,7 @@
           "fit": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__library__schemas_page__FitAnswer"
+                "$ref": "#/components/schemas/FitAnswer"
               },
               {
                 "type": "null"
@@ -20725,6 +20865,27 @@
         "title": "PageRevision",
         "type": "object"
       },
+      "PageState": {
+        "description": "The rows of \"What the Printer page shows per state\" (D6). The first that applies.",
+        "enum": [
+          "no_printer",
+          "paused_by_owner",
+          "connecting",
+          "no_free_connection",
+          "status_lost",
+          "state_unknown",
+          "preparing",
+          "printing",
+          "paused",
+          "failed",
+          "cancelled",
+          "finished",
+          "ended_unknown",
+          "idle"
+        ],
+        "title": "PageState",
+        "type": "string"
+      },
       "PageView": {
         "description": "The planner page in one answer, on the clock of its source.",
         "properties": {
@@ -20842,7 +21003,7 @@
             "type": "array"
           },
           "state": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_follow__PageState"
+            "$ref": "#/components/schemas/PlannerPageState"
           },
           "title": {
             "title": "Title",
@@ -21568,7 +21729,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__spools__schemas__SpoolView"
+              "$ref": "#/components/schemas/SpoolView"
             },
             "title": "Items",
             "type": "array"
@@ -21786,7 +21947,7 @@
           },
           "spools": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Spools",
             "type": "array"
@@ -23152,6 +23313,24 @@
         "title": "PlanItemView",
         "type": "object"
       },
+      "PlanLeftOutReason": {
+        "description": "Why the planner left a plate out: the first that applies, in this order (board K61).",
+        "enum": [
+          "no_estimate",
+          "needs_new_slice",
+          "old_estimate",
+          "not_confirmed",
+          "spool_not_weighed",
+          "spool_in_use",
+          "no_spool",
+          "deadline",
+          "too_little_filament",
+          "waits_for_plate",
+          "not_found"
+        ],
+        "title": "PlanLeftOutReason",
+        "type": "string"
+      },
       "PlanProjectView": {
         "properties": {
           "end_is_tentative": {
@@ -23499,7 +23678,7 @@
             "title": "Slot"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           },
           "waste_missing": {
             "title": "Waste Missing",
@@ -23734,7 +23913,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -23744,7 +23923,7 @@
           "takes_out": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -23800,6 +23979,27 @@
         ],
         "title": "PlannedSpoolView",
         "type": "object"
+      },
+      "PlannerPageState": {
+        "enum": [
+          "first_use",
+          "nothing_planned",
+          "plan",
+          "finished"
+        ],
+        "title": "PlannerPageState",
+        "type": "string"
+      },
+      "PlannerPlateFilter": {
+        "enum": [
+          "all",
+          "to_print",
+          "left_out",
+          "to_confirm",
+          "finished"
+        ],
+        "title": "PlannerPlateFilter",
+        "type": "string"
       },
       "PlateAnswer": {
         "properties": {
@@ -24027,6 +24227,65 @@
           "copies"
         ],
         "title": "PlateCopiesIn",
+        "type": "object"
+      },
+      "PlateFilter": {
+        "properties": {
+          "colour_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "max_duration_s": {
+            "anyOf": [
+              {
+                "maximum": 2678400.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration S"
+          },
+          "max_grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Grams"
+          }
+        },
+        "title": "PlateFilter",
         "type": "object"
       },
       "PlateIn": {
@@ -24700,7 +24959,7 @@
             "title": "Short G"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           }
         },
         "required": [
@@ -24829,7 +25088,7 @@
               "type": "integer"
             },
             "propertyNames": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_follow__PlateFilter"
+              "$ref": "#/components/schemas/PlannerPlateFilter"
             },
             "title": "Counts",
             "type": "object"
@@ -26278,7 +26537,7 @@
             "title": "Progress Pct"
           },
           "state": {
-            "$ref": "#/components/schemas/filamentry__printer__fact_schemas__PageState"
+            "$ref": "#/components/schemas/PageState"
           },
           "watching_paused_until": {
             "anyOf": [
@@ -28317,7 +28576,7 @@
           },
           "still_in_use": {
             "items": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+              "$ref": "#/components/schemas/SpoolInPlan"
             },
             "title": "Still In Use",
             "type": "array"
@@ -29361,7 +29620,7 @@
             "type": "string"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           }
         },
         "required": [
@@ -32932,7 +33191,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -33368,7 +33627,7 @@
             "title": "Slot"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           },
           "verdict": {
             "$ref": "#/components/schemas/SpoolChoiceVerdict"
@@ -33624,6 +33883,49 @@
           "choices"
         ],
         "title": "SpoolGroupView",
+        "type": "object"
+      },
+      "SpoolInPlan": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "label",
+          "code",
+          "colour_hex"
+        ],
+        "title": "SpoolInPlan",
         "type": "object"
       },
       "SpoolLeft": {
@@ -34189,6 +34491,394 @@
         "title": "SpoolToWeigh",
         "type": "object"
       },
+      "SpoolView": {
+        "description": "One spool. ``available_g`` is what a plan may use; ``net_g`` can be slightly negative.",
+        "properties": {
+          "amount_state": {
+            "$ref": "#/components/schemas/AmountState"
+          },
+          "available_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available G"
+          },
+          "bought_net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bought Net G"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimated_since_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Estimated Since G",
+            "type": "string"
+          },
+          "expected_leftover_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Leftover G"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "gross_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross G"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_upper_bound": {
+            "title": "Is Upper Bound",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "over_reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Reserved G"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "19.95"
+                ],
+                "format": "decimal",
+                "pattern": "^\\d+(\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "prints_miss_waste": {
+            "title": "Prints Miss Waste",
+            "type": "boolean"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "saved_tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Tare G"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "stock_revision": {
+            "title": "Stock Revision",
+            "type": "integer"
+          },
+          "tare_copied_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare Copied From"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "tare_is_guess": {
+            "title": "Tare Is Guess",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weighed_holds_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Weighed Holds G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "label",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "brand",
+          "finish",
+          "family",
+          "lot",
+          "price",
+          "bought_net_g",
+          "notes",
+          "amount_state",
+          "gross_g",
+          "tare_g",
+          "saved_tare_g",
+          "tare_is_guess",
+          "tare_copied_from",
+          "net_g",
+          "reserved_g",
+          "available_g",
+          "expected_leftover_g",
+          "over_reserved_g",
+          "weighed_holds_g",
+          "measured_at",
+          "estimated_since_g",
+          "is_upper_bound",
+          "prints_miss_waste",
+          "simulated",
+          "label_printed_at",
+          "stock_revision",
+          "retired_at",
+          "created_at",
+          "version"
+        ],
+        "title": "SpoolView",
+        "type": "object"
+      },
       "SpoolsRequest": {
         "properties": {
           "spool_ids": {
@@ -34439,7 +35129,7 @@
             "title": "Slot"
           },
           "spool": {
-            "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+            "$ref": "#/components/schemas/SpoolInPlan"
           }
         },
         "required": [
@@ -35742,7 +36432,7 @@
           "spool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_plan__SpoolView"
+                "$ref": "#/components/schemas/SpoolInPlan"
               },
               {
                 "type": "null"
@@ -38128,65 +38818,6 @@
         "title": "Comparison",
         "type": "object"
       },
-      "filamentry__ai__answers__PlateFilter": {
-        "properties": {
-          "colour_name": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "material": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
-          },
-          "max_duration_s": {
-            "anyOf": [
-              {
-                "maximum": 2678400.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Duration S"
-          },
-          "max_grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Grams"
-          }
-        },
-        "title": "PlateFilter",
-        "type": "object"
-      },
       "filamentry__ai__answers__Shortfall": {
         "properties": {
           "after_other_plates": {
@@ -38280,45 +38911,6 @@
           "after_other_plates"
         ],
         "title": "Shortfall",
-        "type": "object"
-      },
-      "filamentry__ai__schemas__AcceptRequest": {
-        "properties": {
-          "library_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LibraryFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plate_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/filamentry__ai__answers__PlateFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "value": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          }
-        },
-        "title": "AcceptRequest",
         "type": "object"
       },
       "filamentry__catalogue__schemas__SlotOut": {
@@ -38703,21 +39295,6 @@
         "title": "FolderState",
         "type": "string"
       },
-      "filamentry__imports__folders__schemas__LeftOutReason": {
-        "enum": [
-          "left_out",
-          "unticked",
-          "discarded",
-          "cancelled",
-          "forgotten",
-          "ignored",
-          "waited_90_days",
-          "turned_down",
-          "too_big"
-        ],
-        "title": "LeftOutReason",
-        "type": "string"
-      },
       "filamentry__imports__folders__schemas__NewPlaceIn": {
         "properties": {
           "path": {
@@ -39082,70 +39659,6 @@
         "title": "Comparison",
         "type": "object"
       },
-      "filamentry__library__schemas_page__FitAnswer": {
-        "description": "What was saved with \"Did it fit?\", also while the answer is \"Not checked\".",
-        "properties": {
-          "attempt_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "noted_on": {
-            "format": "date",
-            "title": "Noted On",
-            "type": "string"
-          },
-          "other_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Other Reason"
-          },
-          "reasons": {
-            "items": {
-              "$ref": "#/components/schemas/FitReason"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "verdict": {
-            "$ref": "#/components/schemas/FitResult"
-          }
-        },
-        "required": [
-          "verdict",
-          "reasons",
-          "other_reason",
-          "noted_on",
-          "attempt_id",
-          "note"
-        ],
-        "title": "FitAnswer",
-        "type": "object"
-      },
       "filamentry__planner__contracts__Shortfall": {
         "description": "The first plate that fails. ``spool`` None: there is no spool of this filament.",
         "properties": {
@@ -39273,119 +39786,6 @@
         "title": "SpoolRef",
         "type": "object"
       },
-      "filamentry__planner__plan_contracts__FitAnswer": {
-        "enum": [
-          "fits",
-          "does_not_fit",
-          "not_sure"
-        ],
-        "title": "FitAnswer",
-        "type": "string"
-      },
-      "filamentry__planner__plan_contracts__LeftOutReason": {
-        "description": "Why the planner left a plate out: the first that applies, in this order (board K61).",
-        "enum": [
-          "no_estimate",
-          "needs_new_slice",
-          "old_estimate",
-          "not_confirmed",
-          "spool_not_weighed",
-          "spool_in_use",
-          "no_spool",
-          "deadline",
-          "too_little_filament",
-          "waits_for_plate",
-          "not_found"
-        ],
-        "title": "LeftOutReason",
-        "type": "string"
-      },
-      "filamentry__planner__schemas_accept__AcceptRequest": {
-        "description": "A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved.",
-        "properties": {
-          "basis": {
-            "title": "Basis",
-            "type": "string"
-          },
-          "printed_before": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PrintedBeforeAnswer"
-            },
-            "title": "Printed Before",
-            "type": "array"
-          }
-        },
-        "required": [
-          "basis"
-        ],
-        "title": "AcceptRequest",
-        "type": "object"
-      },
-      "filamentry__planner__schemas_follow__PageState": {
-        "enum": [
-          "first_use",
-          "nothing_planned",
-          "plan",
-          "finished"
-        ],
-        "title": "PageState",
-        "type": "string"
-      },
-      "filamentry__planner__schemas_follow__PlateFilter": {
-        "enum": [
-          "all",
-          "to_print",
-          "left_out",
-          "to_confirm",
-          "finished"
-        ],
-        "title": "PlateFilter",
-        "type": "string"
-      },
-      "filamentry__planner__schemas_plan__SpoolView": {
-        "properties": {
-          "code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Code"
-          },
-          "colour_hex": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Hex"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "spool_id": {
-            "format": "uuid",
-            "title": "Spool Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spool_id",
-          "label",
-          "code",
-          "colour_hex"
-        ],
-        "title": "SpoolView",
-        "type": "object"
-      },
       "filamentry__printer__contracts__SourceKind": {
         "enum": [
           "off",
@@ -39393,27 +39793,6 @@
           "own"
         ],
         "title": "SourceKind",
-        "type": "string"
-      },
-      "filamentry__printer__fact_schemas__PageState": {
-        "description": "The rows of \"What the Printer page shows per state\" (D6). The first that applies.",
-        "enum": [
-          "no_printer",
-          "paused_by_owner",
-          "connecting",
-          "no_free_connection",
-          "status_lost",
-          "state_unknown",
-          "preparing",
-          "printing",
-          "paused",
-          "failed",
-          "cancelled",
-          "finished",
-          "ended_unknown",
-          "idle"
-        ],
-        "title": "PageState",
         "type": "string"
       },
       "filamentry__printer__result_contracts__SpoolRef": {
@@ -39506,394 +39885,6 @@
           "attempt_ids"
         ],
         "title": "UndoResult",
-        "type": "object"
-      },
-      "filamentry__spools__schemas__SpoolView": {
-        "description": "One spool. ``available_g`` is what a plan may use; ``net_g`` can be slightly negative.",
-        "properties": {
-          "amount_state": {
-            "$ref": "#/components/schemas/AmountState"
-          },
-          "available_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Available G"
-          },
-          "bought_net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bought Net G"
-          },
-          "brand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Brand"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "colour_hex": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Hex"
-          },
-          "colour_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "estimated_since_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Estimated Since G",
-            "type": "string"
-          },
-          "expected_leftover_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Leftover G"
-          },
-          "family": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Family"
-          },
-          "finish": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish"
-          },
-          "gross_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gross G"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_upper_bound": {
-            "title": "Is Upper Bound",
-            "type": "boolean"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "label_printed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label Printed At"
-          },
-          "lot": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lot"
-          },
-          "material": {
-            "title": "Material",
-            "type": "string"
-          },
-          "measured_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured At"
-          },
-          "net_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net G"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "over_reserved_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Over Reserved G"
-          },
-          "price": {
-            "anyOf": [
-              {
-                "examples": [
-                  "19.95"
-                ],
-                "format": "decimal",
-                "pattern": "^\\d+(\\.\\d{1,2})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price"
-          },
-          "prints_miss_waste": {
-            "title": "Prints Miss Waste",
-            "type": "boolean"
-          },
-          "reserved_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Reserved G",
-            "type": "string"
-          },
-          "retired_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retired At"
-          },
-          "saved_tare_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Saved Tare G"
-          },
-          "simulated": {
-            "title": "Simulated",
-            "type": "boolean"
-          },
-          "stock_revision": {
-            "title": "Stock Revision",
-            "type": "integer"
-          },
-          "tare_copied_from": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare Copied From"
-          },
-          "tare_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare G"
-          },
-          "tare_is_guess": {
-            "title": "Tare Is Guess",
-            "type": "boolean"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          },
-          "weighed_holds_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Weighed Holds G",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "label",
-          "material",
-          "colour_name",
-          "colour_hex",
-          "brand",
-          "finish",
-          "family",
-          "lot",
-          "price",
-          "bought_net_g",
-          "notes",
-          "amount_state",
-          "gross_g",
-          "tare_g",
-          "saved_tare_g",
-          "tare_is_guess",
-          "tare_copied_from",
-          "net_g",
-          "reserved_g",
-          "available_g",
-          "expected_leftover_g",
-          "over_reserved_g",
-          "weighed_holds_g",
-          "measured_at",
-          "estimated_since_g",
-          "is_upper_bound",
-          "prints_miss_waste",
-          "simulated",
-          "label_printed_at",
-          "stock_revision",
-          "retired_at",
-          "created_at",
-          "version"
-        ],
-        "title": "SpoolView",
         "type": "object"
       }
     }
@@ -41976,7 +41967,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/filamentry__ai__schemas__AcceptRequest"
+                "$ref": "#/components/schemas/AcceptRequest"
               }
             }
           },
@@ -58063,7 +58054,7 @@
             "name": "filter",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/filamentry__planner__schemas_follow__PlateFilter",
+              "$ref": "#/components/schemas/PlannerPlateFilter",
               "default": "all"
             }
           },
@@ -58747,7 +58738,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/filamentry__planner__schemas_accept__AcceptRequest"
+                "$ref": "#/components/schemas/AcceptPlanRequest"
               }
             }
           },
@@ -62074,7 +62065,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/filamentry__spools__schemas__SpoolView"
+                  "$ref": "#/components/schemas/SpoolView"
                 }
               }
             },
@@ -62305,7 +62296,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/filamentry__spools__schemas__SpoolView"
+                  "$ref": "#/components/schemas/SpoolView"
                 }
               }
             },
@@ -62368,7 +62359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/filamentry__spools__schemas__SpoolView"
+                  "$ref": "#/components/schemas/SpoolView"
                 }
               }
             },

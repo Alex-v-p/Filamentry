@@ -15,7 +15,7 @@ from filamentry.planner.schemas_plan import (
     PlanRowView,
     PlanSummaryView,
     PlateView,
-    SpoolView,
+    SpoolInPlan,
     TotalsView,
     VisitView,
 )
@@ -23,7 +23,7 @@ from filamentry.planner.schemas_plan import (
 # --- The planner page -----------------------------------------------------------------------------
 
 
-class PageState(StrEnum):
+class PlannerPageState(StrEnum):
     FIRST_USE = "first_use"  # no open project
     NOTHING_PLANNED = "nothing_planned"  # open projects, and no accepted plan
     PLAN = "plan"
@@ -92,7 +92,7 @@ class PanelView(BaseModel):
     title: str
     sentences: list[str]
     plates: list[PlateView]
-    spools: list[SpoolView]
+    spools: list[SpoolInPlan]
     attempt_id: UUID | None
     proposal_id: UUID | None
     planned_at: UtcInstant | None  # names the missed visit, for its answer
@@ -116,11 +116,11 @@ class RunningPrintView(BaseModel):
 class FilamentToWeigh(BaseModel):
     """ "Weigh Black A and White": less than 20 g stays free there, or a print outside took some."""
 
-    spools: list[SpoolView]
+    spools: list[SpoolInPlan]
 
 
 class PlanSpoolView(BaseModel):
-    spool: SpoolView
+    spool: SpoolInPlan
     slot: int | None
     reserved_g: Grams  # for this plan
     free_g: Grams | None  # for new plates; null: unknown, see ``free_unknown_until``
@@ -148,7 +148,7 @@ class ToConfirmView(BaseModel):
     plate: PlateView | None
     # Worked out with the slicer's grams. Null: it can't be told.
     free_after_g: Grams | None
-    spool: SpoolView | None
+    spool: SpoolInPlan | None
 
 
 class PlanProjectView(BaseModel):
@@ -165,7 +165,7 @@ class PlanProjectView(BaseModel):
 class PageView(BaseModel):
     """The planner page in one answer, on the clock of its source."""
 
-    state: PageState
+    state: PlannerPageState
     now: UtcInstant
     is_demo: bool
     title: str
@@ -192,7 +192,7 @@ class PageView(BaseModel):
 # --- Plates in order ------------------------------------------------------------------------------
 
 
-class PlateFilter(StrEnum):
+class PlannerPlateFilter(StrEnum):
     ALL = "all"
     TO_PRINT = "to_print"
     LEFT_OUT = "left_out"
@@ -210,7 +210,7 @@ class PlateSort(StrEnum):
 class RowShortageView(BaseModel):
     """ "Black C is 2 g short", of a plate that is planned."""
 
-    spool: SpoolView
+    spool: SpoolInPlan
     short_g: Grams
     at_least: bool
 
@@ -226,7 +226,7 @@ class PlatesView(BaseModel):
     limit: int
     offset: int
     # Over the whole plan, whatever is searched.
-    counts: dict[PlateFilter, int]
+    counts: dict[PlannerPlateFilter, int]
 
 
 # --- A risky plate --------------------------------------------------------------------------------
@@ -260,7 +260,7 @@ class MarkStarted(BaseModel):
 
 class StartSpoolView(BaseModel):
     channel: int
-    spool: SpoolView
+    spool: SpoolInPlan
     is_planned: bool
     slot: int | None
 

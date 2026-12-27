@@ -16,7 +16,7 @@ from filamentry.planner import service as planner
 from filamentry.planner.contracts import MaterialState, MaterialVerdict, ModelNeeds, PlateNeed
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.schemas_builds import AddModelsFilter, ModelsToAdd, ModelToAdd
-from filamentry.planner.schemas_plan import SpoolView
+from filamentry.planner.schemas_plan import SpoolInPlan
 from filamentry.spools import service as spools
 
 
@@ -133,7 +133,7 @@ def _item(
     verdicts: Sequence[MaterialVerdict],
     *,
     is_in_plan: bool,
-    spool: SpoolView | None,
+    spool: SpoolInPlan | None,
 ) -> ModelToAdd:
     known = [one for one in needs.plates if one.plate is not None and one.plate.plate_id in plates]
     why_not = None if known else "no_plates" if needs.has_file else "no_file"
@@ -194,7 +194,7 @@ def _estimate_state(plates: Sequence[PlateNeed]) -> EstimateState | None:
     return next((one for one in states if one is not EstimateState.CURRENT), EstimateState.CURRENT)
 
 
-def _spool_of(session: Session, verdicts: Sequence[MaterialVerdict]) -> SpoolView | None:
+def _spool_of(session: Session, verdicts: Sequence[MaterialVerdict]) -> SpoolInPlan | None:
     """The spool that a model with one plate can print from."""
     if len(verdicts) != 1 or verdicts[0].least_left is None:
         return None
@@ -202,6 +202,6 @@ def _spool_of(session: Session, verdicts: Sequence[MaterialVerdict]) -> SpoolVie
     ref = verdicts[0].least_left.spool
     [stock] = spools.list_stock(session, [ref.spool_id])
 
-    return SpoolView(
+    return SpoolInPlan(
         spool_id=ref.spool_id, label=ref.label, code=ref.code, colour_hex=stock.colour_hex
     )

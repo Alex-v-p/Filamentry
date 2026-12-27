@@ -121,7 +121,7 @@ def _write_state(
         session,
         ActivityEvent(
             actor=APP,
-            action=_FINISHED if now.is_complete else _OPENED_AGAIN,
+            action="project.finished" if now.is_complete else "project.opened_again",
             target_type=PROJECT,
             target_id=project.id,
             sentence=sentence,

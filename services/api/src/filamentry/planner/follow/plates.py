@@ -13,7 +13,7 @@ from filamentry.planner.follow.rows import PlanRows
 from filamentry.planner.plan_contracts import RowStatus
 from filamentry.planner.schemas_follow import (
     AcceptedRowView,
-    PlateFilter,
+    PlannerPlateFilter,
     PlateSort,
     PlatesView,
 )
@@ -26,12 +26,12 @@ _PRINTED = (
     RowStatus.FINISHED,
 )
 
-_BELONGS: dict[PlateFilter, Callable[[AcceptedRowView], bool]] = {
-    PlateFilter.ALL: lambda _: True,
-    PlateFilter.TO_PRINT: lambda row: row.place is not None and not row.has_started,
-    PlateFilter.LEFT_OUT: lambda row: row.place is None,
-    PlateFilter.TO_CONFIRM: lambda row: row.status is RowStatus.TO_CONFIRM,
-    PlateFilter.FINISHED: lambda row: row.status in _PRINTED,
+_BELONGS: dict[PlannerPlateFilter, Callable[[AcceptedRowView], bool]] = {
+    PlannerPlateFilter.ALL: lambda _: True,
+    PlannerPlateFilter.TO_PRINT: lambda row: row.place is not None and not row.has_started,
+    PlannerPlateFilter.LEFT_OUT: lambda row: row.place is None,
+    PlannerPlateFilter.TO_CONFIRM: lambda row: row.status is RowStatus.TO_CONFIRM,
+    PlannerPlateFilter.FINISHED: lambda row: row.status in _PRINTED,
 }
 
 
@@ -39,7 +39,7 @@ def list_plates(
     session: Session,
     *,
     search: str,
-    chosen: PlateFilter,
+    chosen: PlannerPlateFilter,
     sort: PlateSort,
     limit: int,
     offset: int,

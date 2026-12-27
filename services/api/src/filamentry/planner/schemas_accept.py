@@ -14,7 +14,7 @@ from filamentry.planner.schemas_plan import (
     MoveView,
     PlanRowView,
     PlanSummaryView,
-    SpoolView,
+    SpoolInPlan,
     TotalsView,
 )
 
@@ -29,7 +29,7 @@ class PrintedBeforeAnswer(BaseModel):
         return PrintedBefore(self.project_id, self.revision_id, self.use_them, self.offered)
 
 
-class AcceptRequest(BaseModel):
+class AcceptPlanRequest(BaseModel):
     """A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved."""
 
     basis: str  # as in ``ProposalView``
@@ -74,7 +74,7 @@ class TurnedDownView(BaseModel):
 
 
 class HeldSpoolView(BaseModel):
-    spool: SpoolView
+    spool: SpoolInPlan
     grams: Grams
 
 
@@ -89,7 +89,7 @@ class RemovePlanPreview(BaseModel):
     # Names of the plates that keep their filament until their print is confirmed.
     kept_for: list[str]
     # Spools of the plan that stay in use by a print outside it.
-    still_in_use: list[SpoolView]
+    still_in_use: list[SpoolInPlan]
 
 
 class RemovePlanRequest(BaseModel):

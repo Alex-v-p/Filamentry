@@ -17,7 +17,7 @@ from filamentry.planner.accepting import accept, turn_down
 from filamentry.planner.schemas_accept import (
     AcceptChange,
     AcceptedView,
-    AcceptRequest,
+    AcceptPlanRequest,
     PlanRemovedView,
     RemovePlanPreview,
     RemovePlanRequest,
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/planner", tags=["planner"])
 
 @router.post("/proposals/{plan_id}/accept")
 def accept_plan(
-    session: SessionDep, key: IdempotencyKey, plan_id: UUID, request: AcceptRequest
+    session: SessionDep, key: IdempotencyKey, plan_id: UUID, request: AcceptPlanRequest
 ) -> AcceptedView:
     """Reserves everything in the plan, or nothing. A 409 has one of the codes of
     ``PlanRefusal``."""
