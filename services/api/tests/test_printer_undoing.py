@@ -233,3 +233,57 @@ def test_undo_of_a_link_never_moves_a_print_logged_by_hand(workshop: Workshop) -
     with workshop.factory() as session:
         [kept] = session.scalars(select(Attempt))
         assert (kept.started_at, kept.ended_by) == (at("20:00"), at("20:30"))
+
+
+# --- Undo of unlinking ----------------------------------------------------------------------------
+
+
+def partly_good_print(workshop: Workshop) -> tuple[UUID, UUID]:
+    """The print and its plate with two parts, of which the owner said that one came out good."""
+    workshop.model("Tests", "Clip", "Sleeve")
+    plate = workshop.plate("Tests", "01", "21.54", "Clip", "Sleeve")
+    printed = workshop.observed("Tests 01", started="19:45", ended="21:54", plate_id=plate)
+    counts = [
+        {"revision_id": str(workshop.revisions["Clip"]), "good": 1, "failed": 0},
+        {"revision_id": str(workshop.revisions["Sleeve"]), "good": 0, "failed": 1},
+    ]
+    workshop.confirm(
+        printed, "partly_good", contents=counts, lines=[workshop.line("Black A", "21.54")]
+    )
+
+    return printed, plate
+
+
+def counts_of(workshop: Workshop, attempt_id: UUID) -> dict[str, tuple[int | None, int | None]]:
+    names = {str(revision): name for name, revision in workshop.revisions.items()}
+
+    return {
+        names[one["revision_id"]]: (one["good"], one["failed"])
+        for one in workshop.get(attempt_id)["contents"]
+    }
+
+
+def test_undo_of_unlinking_brings_the_typed_counts_back(workshop: Workshop) -> None:
+    """D6, "Partly good": only the owner can say which part it was."""
+    printed, _ = partly_good_print(workshop)
+    unlinked = workshop.unlink(printed)
+    assert counts_of(workshop, printed) == {}
+
+    assert workshop.undo(unlinked["undo_id"]).status_code == 200
+
+    assert counts_of(workshop, printed) == {"Clip": (1, 0), "Sleeve": (0, 1)}
+    assert workshop.good_pieces("Tests") == 1
+
+
+def test_the_typed_counts_come_back_after_linking_once_more(workshop: Workshop) -> None:
+    """D6: linking it asks "What came out?" again. Both undone, the answer is there."""
+    printed, plate = partly_good_print(workshop)
+    unlinked = workshop.unlink(printed)
+    linked = workshop.link(printed, plate)
+    assert counts_of(workshop, printed) == {"Clip": (None, None), "Sleeve": (None, None)}
+
+    assert workshop.undo(linked["undo_id"]).status_code == 200
+    assert workshop.undo(unlinked["undo_id"]).status_code == 200
+
+    assert counts_of(workshop, printed) == {"Clip": (1, 0), "Sleeve": (0, 1)}
+    assert workshop.good_pieces("Tests") == 1
