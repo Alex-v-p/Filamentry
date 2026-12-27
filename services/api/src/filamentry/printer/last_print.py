@@ -27,44 +27,52 @@ from filamentry.spools.contracts import SpoolStock
 _LONG_AGO = datetime.min.replace(tzinfo=UTC)
 
 
-def keep_figures(session: Session, attempt: Attempt) -> None:
-    """After a confirmation, with the models locked. Only a Good print with its grams and time
-    known says something. The same print twice changes nothing."""
-    is_usable = (
-        attempt.owner_result == OwnerResult.GOOD
-        and attempt.settlement_complete
-        and attempt.elapsed_s is not None
-    )
-
-    if not is_usable or attempt.elapsed_s is None:
-        return
-
+def follow(session: Session, attempt: Attempt) -> None:
+    """Whenever what is known of a print changed, with the models locked. The same print twice
+    changes nothing, and one that isn't a good print of this plate any more gives no figures."""
     plate = known_plate(session, attempt.plate_id)
+    found = None if plate is None else _figures_of(session, attempt, plate)
 
-    if plate is None or _is_only_simulated(session, attempt, plate):
+    if plate is None or found is None:
+        forget(session, attempt)
         return
+
+    # It can have been linked to another plate before.
+    imports.forget_last_print(session, attempt.id, keep_plate_id=plate.plate_id)
+    imports.record_last_print(session, plate.plate_id, found)
+
+
+def forget(session: Session, attempt: Attempt) -> None:
+    """Its result was taken back. Its own grams may not be the estimate that holds its spools."""
+    imports.forget_last_print(session, attempt.id)
+
+
+def _figures_of(session: Session, attempt: Attempt, plate: PlateRequirement) -> LastPrint | None:
+    """Only a Good print with its grams and time known says something."""
+    if attempt.owner_result != OwnerResult.GOOD or attempt.elapsed_s is None:
+        return None
+
+    if not attempt.settlement_complete or _is_only_simulated(session, attempt, plate):
+        return None
 
     if _has_newer_good_print(session, attempt):
-        return
+        return None
 
     channels = _channels(session, attempt, plate)
 
     if not channels:
-        return
+        return None
 
     contents = tuple(
         PlateContent(row.revision_id, row.copies) for row in contents_of(session, attempt.id)
     )
-    imports.record_last_print(
-        session,
-        plate.plate_id,
-        LastPrint(
-            attempt_id=attempt.id,
-            channels=channels,
-            duration_s=attempt.elapsed_s,
-            started_at=attempt.started_at,
-            contents=contents if attempt.contents_known else None,
-        ),
+
+    return LastPrint(
+        attempt_id=attempt.id,
+        channels=channels,
+        duration_s=attempt.elapsed_s,
+        started_at=attempt.started_at,
+        contents=contents if attempt.contents_known else None,
     )
 
 

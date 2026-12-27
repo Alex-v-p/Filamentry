@@ -907,6 +907,25 @@
         "title": "AddSpoolRequest",
         "type": "object"
       },
+      "AddToPlan": {
+        "properties": {
+          "basis": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Basis",
+            "type": "string"
+          },
+          "wish": {
+            "$ref": "#/components/schemas/PrintWish"
+          }
+        },
+        "required": [
+          "wish",
+          "basis"
+        ],
+        "title": "AddToPlan",
+        "type": "object"
+      },
       "AddedOut": {
         "properties": {
           "model_id": {
@@ -941,6 +960,29 @@
           "undo_until"
         ],
         "title": "AddedOut",
+        "type": "object"
+      },
+      "AddedToPlan": {
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "run_ids"
+        ],
+        "title": "AddedToPlan",
         "type": "object"
       },
       "AdjustedSpool": {
@@ -4431,6 +4473,16 @@
         "title": "ChangeFolderIn",
         "type": "object"
       },
+      "ChangeKind": {
+        "enum": [
+          "fewer_copies",
+          "fewer_plates",
+          "weigh_spool",
+          "another_spool"
+        ],
+        "title": "ChangeKind",
+        "type": "string"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -4703,6 +4755,224 @@
         ],
         "title": "CheckedAgain",
         "type": "object"
+      },
+      "CheckedLine": {
+        "properties": {
+          "better_spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "doubts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Doubt"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "need_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need G"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spools": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CheckedSpool"
+            },
+            "title": "Spools",
+            "type": "array"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/LineVerdict"
+          },
+          "waste_missing": {
+            "default": false,
+            "title": "Waste Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plate_id",
+          "channel",
+          "need_g",
+          "verdict"
+        ],
+        "title": "CheckedLine",
+        "type": "object"
+      },
+      "CheckedSpool": {
+        "description": "A spool on a line. ``free_g`` None: never weighed, or a print holds the whole spool.",
+        "properties": {
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "copies": {
+            "title": "Copies",
+            "type": "integer"
+          },
+          "free_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free G"
+          },
+          "is_old_reading": {
+            "default": false,
+            "title": "Is Old Reading",
+            "type": "boolean"
+          },
+          "left_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left G"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "needed_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed G"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "spool",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "free_g",
+          "copies"
+        ],
+        "title": "CheckedSpool",
+        "type": "object"
+      },
+      "ChoiceGroup": {
+        "enum": [
+          "enough",
+          "can_be_chosen",
+          "in_use",
+          "another_colour",
+          "another_material",
+          "too_little",
+          "never_weighed"
+        ],
+        "title": "ChoiceGroup",
+        "type": "string"
       },
       "ChoiceOut": {
         "description": "One model, project, revision or plate that the file can belong to, best first.",
@@ -5049,6 +5319,112 @@
           "reported_colour"
         ],
         "title": "ColourAnswerRequest",
+        "type": "object"
+      },
+      "ColourGrams": {
+        "properties": {
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "material",
+          "colour_name",
+          "colour_hex",
+          "grams"
+        ],
+        "title": "ColourGrams",
+        "type": "object"
+      },
+      "ColourIn": {
+        "description": "Without ``colour_name``: any colour of this material.",
+        "properties": {
+          "colour_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "title": "ColourIn",
         "type": "object"
       },
       "ComparedRow": {
@@ -5728,6 +6104,56 @@
         "title": "ContentsRequest",
         "type": "object"
       },
+      "ContentsSaidOut": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "prints_undo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prints Undo Id"
+          },
+          "still_unknown": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Still Unknown",
+            "type": "array"
+          },
+          "to_count": {
+            "items": {
+              "$ref": "#/components/schemas/PrintToCountOut"
+            },
+            "title": "To Count",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prints_undo_id",
+          "to_count"
+        ],
+        "title": "ContentsSaidOut",
+        "type": "object"
+      },
       "ControlsOut": {
         "properties": {
           "ask_enabled": {
@@ -5981,6 +6407,57 @@
           "used"
         ],
         "title": "Correction",
+        "type": "object"
+      },
+      "CostSum": {
+        "properties": {
+          "known": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known"
+          },
+          "prints_at_least": {
+            "title": "Prints At Least",
+            "type": "integer"
+          },
+          "prints_unknown": {
+            "title": "Prints Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prints_unknown",
+          "prints_at_least",
+          "known"
+        ],
+        "title": "CostSum",
+        "type": "object"
+      },
+      "CoverIn": {
+        "properties": {
+          "model_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model File Id"
+          }
+        },
+        "required": [
+          "model_file_id"
+        ],
+        "title": "CoverIn",
         "type": "object"
       },
       "CoverageOut": {
@@ -7032,6 +7509,16 @@
         "title": "DoneSeveral",
         "type": "object"
       },
+      "Doubt": {
+        "description": "Why enough is only probably enough, in the order in which the page says it.",
+        "enum": [
+          "print_leaves_out_waste",
+          "last_print_left_out_waste",
+          "rough_weight"
+        ],
+        "title": "Doubt",
+        "type": "string"
+      },
       "DraftChangeIn": {
         "description": "Only the fields that changed. ``clear`` names those that the app fills in again.",
         "properties": {
@@ -7719,6 +8206,20 @@
         "title": "FigureChannelOut",
         "type": "object"
       },
+      "FigureEventUndone": {
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "FigureEventUndone",
+        "type": "object"
+      },
       "FigureSetOut": {
         "description": "One set of figures of a plate, whether it counts or not.",
         "properties": {
@@ -7983,6 +8484,67 @@
         ],
         "type": "string"
       },
+      "FiguresTotal": {
+        "description": "All plates of a revision together. An unknown part is never 0.",
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TotalKind"
+          },
+          "per_colour": {
+            "items": {
+              "$ref": "#/components/schemas/ColourGrams"
+            },
+            "title": "Per Colour",
+            "type": "array"
+          },
+          "plates_without_grams": {
+            "title": "Plates Without Grams",
+            "type": "integer"
+          },
+          "plates_without_time": {
+            "title": "Plates Without Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "grams",
+          "per_colour",
+          "plates_without_grams",
+          "duration_s",
+          "plates_without_time"
+        ],
+        "title": "FiguresTotal",
+        "type": "object"
+      },
       "Filament": {
         "description": "A filament that a part or a model needs. A value that nobody knows is None.",
         "properties": {
@@ -8072,6 +8634,14 @@
         ],
         "title": "FilamentFacts",
         "type": "object"
+      },
+      "FilamentKind": {
+        "enum": [
+          "colour",
+          "material"
+        ],
+        "title": "FilamentKind",
+        "type": "string"
       },
       "FilamentLeft": {
         "description": "What the weights of a new spool give. Null: unknown, or less than the empty spool.",
@@ -8253,6 +8823,104 @@
         "title": "FilamentNamesIn",
         "type": "object"
       },
+      "FilamentQuestion": {
+        "description": "\"Print it in white?\" for one line. Until the OK the old figures still show.",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "from_colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Colour"
+          },
+          "from_material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Material"
+          },
+          "is_approved": {
+            "title": "Is Approved",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FilamentKind"
+          },
+          "old_grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Grams"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+          },
+          "to_colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Colour"
+          },
+          "to_material": {
+            "title": "To Material",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plate_id",
+          "channel",
+          "kind",
+          "spool",
+          "from_material",
+          "from_colour",
+          "to_material",
+          "to_colour",
+          "is_approved",
+          "old_grams"
+        ],
+        "title": "FilamentQuestion",
+        "type": "object"
+      },
       "FilamentSlots": {
         "description": "The slots of the printer that is followed, and the spool holder. Send ``printer_id`` back\nwith a change.\n\n``now`` is the present for slot changes: the furthest moment of the recorded demo, else the real\ntime. ``active_channel`` null: nobody knows which slot is in use. ``active_seen_at`` is when\nthe printer last said something about its slots.",
         "properties": {
@@ -8323,6 +8991,84 @@
           "active_seen_at"
         ],
         "title": "FilamentSlots",
+        "type": "object"
+      },
+      "FileActionOut": {
+        "description": "What the message says after it.",
+        "properties": {
+          "asks_plate": {
+            "default": false,
+            "title": "Asks Plate",
+            "type": "boolean"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "model_file_id": {
+            "format": "uuid",
+            "title": "Model File Id",
+            "type": "string"
+          },
+          "plates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateStateNow"
+            },
+            "title": "Plates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_file_id"
+        ],
+        "title": "FileActionOut",
+        "type": "object"
+      },
+      "FileChoice": {
+        "description": "A row of \"Change\".",
+        "properties": {
+          "is_chosen": {
+            "title": "Is Chosen",
+            "type": "boolean"
+          },
+          "model_file_id": {
+            "format": "uuid",
+            "title": "Model File Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plate_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plate Ids",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EstimateState"
+          }
+        },
+        "required": [
+          "model_file_id",
+          "name",
+          "plate_ids",
+          "state",
+          "is_chosen"
+        ],
+        "title": "FileChoice",
         "type": "object"
       },
       "FileFacts": {
@@ -8504,6 +9250,20 @@
         "title": "FileKind",
         "type": "string"
       },
+      "FileNameIn": {
+        "properties": {
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FileNameIn",
+        "type": "object"
+      },
       "FileOnItsWayOut": {
         "description": "A file that goes with the import: its sliced file, or a photo, note or CAD file.",
         "properties": {
@@ -8647,6 +9407,44 @@
           "parse_problem"
         ],
         "title": "FileOut",
+        "type": "object"
+      },
+      "FilePlate": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plate_id",
+          "name",
+          "number"
+        ],
+        "title": "FilePlate",
+        "type": "object"
+      },
+      "FileRevisionIn": {
+        "properties": {
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id"
+        ],
+        "title": "FileRevisionIn",
         "type": "object"
       },
       "FileRole": {
@@ -8879,6 +9677,185 @@
         ],
         "title": "FileState",
         "type": "string"
+      },
+      "FileToPrint": {
+        "description": "The original to open in the slicer. What the file doesn't say is null.",
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "missing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Since"
+          },
+          "model_file_id": {
+            "format": "uuid",
+            "title": "Model File Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nozzle_mm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nozzle Mm"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/FilePlate"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "plates_in_file": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plates In File"
+          },
+          "printer_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Printer Model"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "revision_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Label"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "sliced_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateInFileOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slicer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slicer"
+          }
+        },
+        "required": [
+          "model_file_id",
+          "name",
+          "size_bytes",
+          "revision_id",
+          "revision_label",
+          "plates",
+          "plates_in_file",
+          "sliced_at",
+          "slicer",
+          "printer_model",
+          "nozzle_mm",
+          "added_at",
+          "place",
+          "missing_since"
+        ],
+        "title": "FileToPrint",
+        "type": "object"
+      },
+      "FilesToPrint": {
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/FileChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileToPrint"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "slice_first": {
+            "items": {
+              "$ref": "#/components/schemas/SliceNote"
+            },
+            "title": "Slice First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "slice_first",
+          "choices"
+        ],
+        "title": "FilesToPrint",
+        "type": "object"
       },
       "FilledInOut": {
         "description": "What the app fills in while the owner hasn't touched it.",
@@ -9866,6 +10843,25 @@
         "title": "FolderOut",
         "type": "object"
       },
+      "FolderPlace": {
+        "description": "Never the path on the server: the name of the folder and the path inside it.",
+        "properties": {
+          "folder_name": {
+            "title": "Folder Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder_name",
+          "path"
+        ],
+        "title": "FolderPlace",
+        "type": "object"
+      },
       "FolderQuestionOut": {
         "description": "About the folder itself, or about a share inside it.",
         "properties": {
@@ -10182,6 +11178,51 @@
         "title": "FreeUnknownUntil",
         "type": "string"
       },
+      "GoodPieces": {
+        "properties": {
+          "good": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Good",
+            "type": "integer"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "good"
+        ],
+        "title": "GoodPieces",
+        "type": "object"
+      },
+      "GoodPiecesRequest": {
+        "description": "How many of each part were good. \"Don't know\" sends nothing.",
+        "properties": {
+          "contents": {
+            "items": {
+              "$ref": "#/components/schemas/GoodPieces"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Contents",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "contents"
+        ],
+        "title": "GoodPiecesRequest",
+        "type": "object"
+      },
       "GramRow": {
         "description": "One model, for its plate that needs the least of the chosen filament.",
         "properties": {
@@ -10345,6 +11386,15 @@
         "title": "GramsAnswer",
         "type": "object"
       },
+      "GramsFrom": {
+        "enum": [
+          "slicer",
+          "entered",
+          "last_print"
+        ],
+        "title": "GramsFrom",
+        "type": "string"
+      },
       "GramsOrigin": {
         "description": "Where the grams of a line come from.",
         "enum": [
@@ -10364,6 +11414,41 @@
         ],
         "title": "GramsSource",
         "type": "string"
+      },
+      "GramsSum": {
+        "properties": {
+          "known_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known G"
+          },
+          "prints_at_least": {
+            "title": "Prints At Least",
+            "type": "integer"
+          },
+          "prints_unknown": {
+            "title": "Prints Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prints_unknown",
+          "prints_at_least",
+          "known_g"
+        ],
+        "title": "GramsSum",
+        "type": "object"
       },
       "GroupChoiceIn": {
         "properties": {
@@ -10737,6 +11822,123 @@
         "title": "HeldAs",
         "type": "string"
       },
+      "HintReason": {
+        "enum": [
+          "same_name",
+          "almost_same_size"
+        ],
+        "title": "HintReason",
+        "type": "string"
+      },
+      "HistoryChoices": {
+        "description": "What the filters offer, whatever is chosen.",
+        "properties": {
+          "filaments": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryFilament"
+            },
+            "title": "Filaments",
+            "type": "array"
+          },
+          "has_unknown_revision": {
+            "title": "Has Unknown Revision",
+            "type": "boolean"
+          },
+          "plate_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plate Ids",
+            "type": "array"
+          },
+          "revision_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Revision Ids",
+            "type": "array"
+          },
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision_ids",
+          "has_unknown_revision",
+          "filaments",
+          "years",
+          "plate_ids"
+        ],
+        "title": "HistoryChoices",
+        "type": "object"
+      },
+      "HistoryCounts": {
+        "description": "Confirmed prints only, of the chosen filter.",
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "good": {
+            "title": "Good",
+            "type": "integer"
+          },
+          "prints": {
+            "title": "Prints",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prints",
+          "good",
+          "failed",
+          "cancelled"
+        ],
+        "title": "HistoryCounts",
+        "type": "object"
+      },
+      "HistoryFilament": {
+        "properties": {
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "material",
+          "colour_name"
+        ],
+        "title": "HistoryFilament",
+        "type": "object"
+      },
       "HistoryKind": {
         "description": "Every kind of line of H40.",
         "enum": [
@@ -11041,6 +12243,16 @@
         ],
         "title": "HistoryLineOut",
         "type": "object"
+      },
+      "HistoryResult": {
+        "description": "The buttons above the list. Partly good counts as good.",
+        "enum": [
+          "good",
+          "failed",
+          "cancelled"
+        ],
+        "title": "HistoryResult",
+        "type": "string"
       },
       "HoldOut": {
         "description": "One thing that keeps filament on a spool: a plate of the plan, or a print.\n\n``grams`` null: the whole spool. ``counts`` false: still listed until the print is confirmed,\nbut a later weighing already saw the loss. ``other_spools``: where the same print is, or was,\nprinting from.",
@@ -12453,6 +13665,99 @@
         "title": "LabelsPrinted",
         "type": "object"
       },
+      "LastGoodPrint": {
+        "description": "What the last good print of this revision used. Only text when ``is_filled_in`` is false:\nthe plate changed since, or nobody knows which plate it was.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "is_filled_in": {
+            "title": "Is Filled In",
+            "type": "boolean"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "finished_at",
+          "grams",
+          "copies",
+          "material",
+          "colour_name",
+          "is_filled_in"
+        ],
+        "title": "LastGoodPrint",
+        "type": "object"
+      },
       "LastKnown": {
         "description": "What was true when the printer last said something.",
         "properties": {
@@ -13168,6 +14473,164 @@
         ],
         "title": "LicenceGroup",
         "type": "string"
+      },
+      "LineOptions": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SpoolOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          }
+        },
+        "required": [
+          "plate_id",
+          "channel",
+          "options"
+        ],
+        "title": "LineOptions",
+        "type": "object"
+      },
+      "LineVerdict": {
+        "enum": [
+          "enough",
+          "tight",
+          "probably_enough",
+          "too_little",
+          "never_weighed",
+          "in_use",
+          "no_spool_chosen",
+          "no_such_spool",
+          "spool_gone",
+          "grams_unknown",
+          "check_ran_out"
+        ],
+        "title": "LineVerdict",
+        "type": "string"
+      },
+      "LineWish": {
+        "description": "One colour of one plate. A line that is left out goes as the app proposes.",
+        "properties": {
+          "channel": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Channel",
+            "type": "integer"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9999.99,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "is_approved": {
+            "default": false,
+            "title": "Is Approved",
+            "type": "boolean"
+          },
+          "is_typed": {
+            "default": false,
+            "title": "Is Typed",
+            "type": "boolean"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "not_used": {
+            "default": false,
+            "title": "Not Used",
+            "type": "boolean"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Id"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "LineWish",
+        "type": "object"
       },
       "LinkHealthOut": {
         "properties": {
@@ -14080,6 +15543,41 @@
         "title": "MatchView",
         "type": "object"
       },
+      "MatchingGroupIn": {
+        "description": "Every part that must look the same. An empty list ends the group.",
+        "properties": {
+          "colours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ColourIn"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colours"
+          },
+          "part_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Part Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "part_ids"
+        ],
+        "title": "MatchingGroupIn",
+        "type": "object"
+      },
       "MaterialOrigin": {
         "enum": [
           "slicer",
@@ -14354,6 +15852,20 @@
           }
         },
         "title": "MeasuredSides",
+        "type": "object"
+      },
+      "MergeIn": {
+        "properties": {
+          "into_part_id": {
+            "format": "uuid",
+            "title": "Into Part Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "into_part_id"
+        ],
+        "title": "MergeIn",
         "type": "object"
       },
       "MergeInto": {
@@ -15314,6 +16826,61 @@
         "title": "ModelHead",
         "type": "object"
       },
+      "ModelHistory": {
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/HistoryChoices"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/CostSum"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/HistoryCounts"
+          },
+          "grams": {
+            "$ref": "#/components/schemas/GramsSum"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPrintRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPrintRow"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "counts",
+          "grams",
+          "cost",
+          "choices"
+        ],
+        "title": "ModelHistory",
+        "type": "object"
+      },
       "ModelHit": {
         "properties": {
           "best_revisions": {
@@ -15570,6 +17137,168 @@
           "totals"
         ],
         "title": "ModelPlatesOut",
+        "type": "object"
+      },
+      "ModelPrintRow": {
+        "description": "A print of this model. ``print`` is the row of \"All prints\"; null for history from before\nthe app, which has no page of its own and touched no spool.",
+        "properties": {
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_is_minimum": {
+            "title": "Cost Is Minimum",
+            "type": "boolean"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "filaments": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryFilament"
+            },
+            "title": "Filaments",
+            "type": "array"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good"
+          },
+          "is_confirmed": {
+            "title": "Is Confirmed",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "print": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Revision Ids",
+            "type": "array"
+          },
+          "revision_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Revision Labels",
+            "type": "array"
+          },
+          "used_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used G"
+          },
+          "used_is_minimum": {
+            "title": "Used Is Minimum",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "print",
+          "ended_at",
+          "result",
+          "good",
+          "copies",
+          "revision_ids",
+          "revision_labels",
+          "plate_id",
+          "filaments",
+          "used_g",
+          "used_is_minimum",
+          "note",
+          "is_confirmed",
+          "cost",
+          "cost_is_minimum"
+        ],
+        "title": "ModelPrintRow",
         "type": "object"
       },
       "ModelRow": {
@@ -16291,6 +18020,47 @@
         "title": "NameSuggestion",
         "type": "object"
       },
+      "NamedFile": {
+        "properties": {
+          "can_be_downloaded": {
+            "default": true,
+            "title": "Can Be Downloaded",
+            "type": "boolean"
+          },
+          "model_file_id": {
+            "format": "uuid",
+            "title": "Model File Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model_file_id",
+          "name"
+        ],
+        "title": "NamedFile",
+        "type": "object"
+      },
       "NamedItem": {
         "properties": {
           "id": {
@@ -16308,6 +18078,28 @@
           "name"
         ],
         "title": "NamedItem",
+        "type": "object"
+      },
+      "NamedPieceIn": {
+        "description": "The revision that was just named for a piece, and how many of it are on the plate.",
+        "properties": {
+          "copies": {
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Copies",
+            "type": "integer"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "copies"
+        ],
+        "title": "NamedPieceIn",
         "type": "object"
       },
       "NearMisses": {
@@ -16347,6 +18139,99 @@
         ],
         "title": "NearMisses",
         "type": "object"
+      },
+      "Need": {
+        "properties": {
+          "better_spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "code": {
+            "$ref": "#/components/schemas/NeedCode"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "Need",
+        "type": "object"
+      },
+      "NeedCode": {
+        "description": "What is still missing, in the order of the page.",
+        "enum": [
+          "use_revision",
+          "approve_filament",
+          "slice_for_material",
+          "new_estimate",
+          "confirm_estimate",
+          "figures_not_in_use",
+          "choose_spool",
+          "spool_gone",
+          "spool_never_weighed",
+          "spool_in_use",
+          "spool_too_light",
+          "no_such_spool",
+          "check_ran_out",
+          "grams",
+          "print_time"
+        ],
+        "title": "NeedCode",
+        "type": "string"
       },
       "NeededGrams": {
         "description": "What the needed plates take together, without the spare.",
@@ -16628,6 +18513,77 @@
         ],
         "title": "NotMeasuredReason",
         "type": "string"
+      },
+      "ObjectHintOut": {
+        "description": "\"Looks like Drive rail but is 2 mm longer\". Codes and values only.",
+        "properties": {
+          "copies": {
+            "title": "Copies",
+            "type": "integer"
+          },
+          "difference_mm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Mm"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "object_key": {
+            "title": "Object Key",
+            "type": "string"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HintReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "object_key",
+          "name",
+          "copies",
+          "part_id",
+          "reason",
+          "side",
+          "difference_mm"
+        ],
+        "title": "ObjectHintOut",
+        "type": "object"
       },
       "ObservationView": {
         "properties": {
@@ -18053,6 +20009,36 @@
         "title": "PartChoiceIn",
         "type": "object"
       },
+      "PartColoursIn": {
+        "properties": {
+          "colours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ColourIn"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colours"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "colours"
+        ],
+        "title": "PartColoursIn",
+        "type": "object"
+      },
       "PartCount": {
         "enum": [
           "one",
@@ -18098,6 +20084,78 @@
           "name"
         ],
         "title": "PartCreate",
+        "type": "object"
+      },
+      "PartEditIn": {
+        "description": "One row. ``id`` null: a new part. Its ``version`` is the one that the page was read with.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "is_removed": {
+            "default": false,
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PartKind"
+          },
+          "merge_into_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Into Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "quantity": {
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "quantity",
+          "kind"
+        ],
+        "title": "PartEditIn",
         "type": "object"
       },
       "PartKind": {
@@ -18323,6 +20381,16 @@
           },
           "kind": {
             "$ref": "#/components/schemas/PartKind"
+          },
+          "kind_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurposeFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -18757,6 +20825,25 @@
         "title": "PartsBlock",
         "type": "object"
       },
+      "PartsEditIn": {
+        "description": "Every part of the model, also those without a change.",
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartEditIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "PartsEditIn",
+        "type": "object"
+      },
       "PasswordChanged": {
         "properties": {
           "auth_enabled": {
@@ -18928,6 +21015,37 @@
         "title": "PictureOfPrint",
         "type": "string"
       },
+      "PieceToCountOut": {
+        "properties": {
+          "copies": {
+            "title": "Copies",
+            "type": "integer"
+          },
+          "proposed_good": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Good"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "copies",
+          "proposed_good"
+        ],
+        "title": "PieceToCountOut",
+        "type": "object"
+      },
       "PlanFacts": {
         "description": "What the accepted plan says about one model.",
         "properties": {
@@ -19013,6 +21131,30 @@
           "plates"
         ],
         "title": "PlanItemView",
+        "type": "object"
+      },
+      "PlanTimes": {
+        "properties": {
+          "limited": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimesLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prints": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PrintTimes"
+            },
+            "title": "Prints",
+            "type": "array"
+          }
+        },
+        "title": "PlanTimes",
         "type": "object"
       },
       "PlannedSpoolView": {
@@ -19251,6 +21393,30 @@
         "title": "PlateContentsIn",
         "type": "object"
       },
+      "PlateContentsSaidIn": {
+        "description": "Everything that is on the plate.",
+        "properties": {
+          "contents": {
+            "items": {
+              "$ref": "#/components/schemas/PlatePartIn"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Contents",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "contents"
+        ],
+        "title": "PlateContentsSaidIn",
+        "type": "object"
+      },
       "PlateCopiesIn": {
         "additionalProperties": false,
         "properties": {
@@ -19271,6 +21437,100 @@
           "copies"
         ],
         "title": "PlateCopiesIn",
+        "type": "object"
+      },
+      "PlateFiguresOut": {
+        "properties": {
+          "beside": {
+            "items": {
+              "$ref": "#/components/schemas/FigureSetOut"
+            },
+            "title": "Beside",
+            "type": "array"
+          },
+          "contents": {
+            "items": {
+              "$ref": "#/components/schemas/PlateContentModel"
+            },
+            "title": "Contents",
+            "type": "array"
+          },
+          "contents_known": {
+            "title": "Contents Known",
+            "type": "boolean"
+          },
+          "figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureSetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateProjectOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_questions": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectQuestionOut"
+            },
+            "title": "Project Questions",
+            "type": "array"
+          },
+          "slice_first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SliceFirstOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unassigned_objects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unassigned Objects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plate_id",
+          "name",
+          "number",
+          "contents",
+          "contents_known",
+          "unassigned_objects",
+          "figures",
+          "beside",
+          "project",
+          "slice_first",
+          "project_questions"
+        ],
+        "title": "PlateFiguresOut",
         "type": "object"
       },
       "PlateFilter": {
@@ -19408,6 +21668,123 @@
           "name"
         ],
         "title": "PlateIn",
+        "type": "object"
+      },
+      "PlateInFileChannelOut": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "channel",
+          "material",
+          "colour_hex",
+          "grams"
+        ],
+        "title": "PlateInFileChannelOut",
+        "type": "object"
+      },
+      "PlateInFileOut": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/PlateInFileChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "total_grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Grams"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "total_grams",
+          "duration_s",
+          "channels"
+        ],
+        "title": "PlateInFileOut",
         "type": "object"
       },
       "PlateOut": {
@@ -19836,6 +22213,27 @@
         "title": "PlateOutcomeOut",
         "type": "object"
       },
+      "PlatePartIn": {
+        "properties": {
+          "copies": {
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Copies",
+            "type": "integer"
+          },
+          "part_id": {
+            "format": "uuid",
+            "title": "Part Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part_id",
+          "copies"
+        ],
+        "title": "PlatePartIn",
+        "type": "object"
+      },
       "PlatePlace": {
         "description": "What happens to the figures that a file brings to a plate.",
         "enum": [
@@ -19928,6 +22326,102 @@
         "title": "PlateRef",
         "type": "object"
       },
+      "PlateStateNow": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "plate_id",
+          "name",
+          "state"
+        ],
+        "title": "PlateStateNow",
+        "type": "object"
+      },
+      "PlateTime": {
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "maximum": 3596400.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          }
+        },
+        "required": [
+          "duration_s"
+        ],
+        "title": "PlateTime",
+        "type": "object"
+      },
+      "PossiblePrint": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/ModelCandidate"
+          },
+          "print": {
+            "$ref": "#/components/schemas/ModelPrintRow"
+          }
+        },
+        "required": [
+          "print",
+          "candidate"
+        ],
+        "title": "PossiblePrint",
+        "type": "object"
+      },
+      "PossiblePrints": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PossiblePrint"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PossiblePrints",
+        "type": "object"
+      },
       "PreferredState": {
         "properties": {
           "preferred": {
@@ -19978,6 +22472,185 @@
         ],
         "title": "PreviewVersion",
         "type": "string"
+      },
+      "PrintAgain": {
+        "properties": {
+          "add_spool_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add Spool G"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "button": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintButton"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_add": {
+            "title": "Can Add",
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SmallestChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "copies": {
+            "title": "Copies",
+            "type": "integer"
+          },
+          "copies_fitting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies Fitting"
+          },
+          "figures_basis": {
+            "title": "Figures Basis",
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/FilesToPrint"
+          },
+          "has_only_sample_spools": {
+            "title": "Has Only Sample Spools",
+            "type": "boolean"
+          },
+          "last_print": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastGoodPrint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintPlate"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "plates_fitting": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plates Fitting",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/FilamentQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/RevisionChoice"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionChoice"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceThePrint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spool_choices": {
+            "items": {
+              "$ref": "#/components/schemas/LineOptions"
+            },
+            "title": "Spool Choices",
+            "type": "array"
+          },
+          "still_needed": {
+            "items": {
+              "$ref": "#/components/schemas/Need"
+            },
+            "title": "Still Needed",
+            "type": "array"
+          },
+          "times": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanTimes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "basis",
+          "figures_basis",
+          "button",
+          "revision",
+          "revisions",
+          "copies",
+          "files",
+          "plates",
+          "last_print",
+          "lines",
+          "spool_choices",
+          "questions",
+          "changes",
+          "copies_fitting",
+          "plates_fitting",
+          "add_spool_g",
+          "has_only_sample_spools",
+          "since",
+          "still_needed",
+          "can_add",
+          "times"
+        ],
+        "title": "PrintAgain",
+        "type": "object"
       },
       "PrintButton": {
         "enum": [
@@ -20283,6 +22956,84 @@
           "unknown_slot"
         ],
         "title": "PrintInTheWay",
+        "type": "object"
+      },
+      "PrintLine": {
+        "description": "One colour of a plate for one copy.",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "grams_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GramsFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          }
+        },
+        "required": [
+          "channel",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "grams",
+          "grams_from"
+        ],
+        "title": "PrintLine",
         "type": "object"
       },
       "PrintOrder": {
@@ -20646,6 +23397,123 @@
         "title": "PrintPage",
         "type": "object"
       },
+      "PrintPlate": {
+        "properties": {
+          "beside": {
+            "items": {
+              "$ref": "#/components/schemas/FigureSetOut"
+            },
+            "title": "Beside",
+            "type": "array"
+          },
+          "duration_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GramsFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureSetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_ticked": {
+            "title": "Is Ticked",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PrintLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waste_missing": {
+            "title": "Waste Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plate_id",
+          "name",
+          "number",
+          "is_ticked",
+          "lines",
+          "duration_s",
+          "duration_from",
+          "figures",
+          "beside",
+          "state",
+          "waste_missing"
+        ],
+        "title": "PrintPlate",
+        "type": "object"
+      },
       "PrintRef": {
         "properties": {
           "attempt_id": {
@@ -20894,6 +23762,94 @@
         "title": "PrintRow",
         "type": "object"
       },
+      "PrintTimes": {
+        "properties": {
+          "copy": {
+            "title": "Copy",
+            "type": "integer"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "integer"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          },
+          "take_off_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Off At"
+          }
+        },
+        "required": [
+          "copy",
+          "plate",
+          "start_at",
+          "ends_at",
+          "take_off_at"
+        ],
+        "title": "PrintTimes",
+        "type": "object"
+      },
+      "PrintToCountOut": {
+        "description": "Ask \"How many were good?\" for this print, and save it as its good pieces.",
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/PieceToCountOut"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OwnerResult"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "version",
+          "result",
+          "ended_at",
+          "pieces"
+        ],
+        "title": "PrintToCountOut",
+        "type": "object"
+      },
       "PrintTotals": {
         "description": "Per filter, whatever else is chosen.",
         "properties": {
@@ -20932,6 +23888,79 @@
           "to_confirm"
         ],
         "title": "PrintTotals",
+        "type": "object"
+      },
+      "PrintWish": {
+        "description": "Everything that is chosen in the drawer. Nothing of it is stored.",
+        "properties": {
+          "copies": {
+            "default": 1,
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Copies",
+            "type": "integer"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineWish"
+            },
+            "maxItems": 8000,
+            "title": "Lines",
+            "type": "array"
+          },
+          "plate_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Ids"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "times": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateTime"
+            },
+            "maxItems": 500,
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "title": "PrintWish",
         "type": "object"
       },
       "PrintedWithin": {
@@ -21723,6 +24752,14 @@
           "openai_compatible"
         ],
         "title": "ProviderKind",
+        "type": "string"
+      },
+      "PurposeFrom": {
+        "enum": [
+          "part_name",
+          "plate_name"
+        ],
+        "title": "PurposeFrom",
         "type": "string"
       },
       "QuestionCode": {
@@ -22611,6 +25648,30 @@
         "title": "RevisionAnswerIn",
         "type": "object"
       },
+      "RevisionChoice": {
+        "properties": {
+          "is_in_use": {
+            "title": "Is In Use",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "label",
+          "is_in_use"
+        ],
+        "title": "RevisionChoice",
+        "type": "object"
+      },
       "RevisionComparison": {
         "properties": {
           "changes": {
@@ -22934,6 +25995,37 @@
           "grams"
         ],
         "title": "RevisionPlates",
+        "type": "object"
+      },
+      "RevisionPlatesOut": {
+        "properties": {
+          "is_in_use": {
+            "title": "Is In Use",
+            "type": "boolean"
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/PlateFiguresOut"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FiguresTotal"
+          }
+        },
+        "required": [
+          "revision_id",
+          "is_in_use",
+          "plates",
+          "total"
+        ],
+        "title": "RevisionPlatesOut",
         "type": "object"
       },
       "RevisionStatus": {
@@ -23444,6 +26536,25 @@
         "title": "SampleOut",
         "type": "object"
       },
+      "SaveFigures": {
+        "properties": {
+          "figures_basis": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Figures Basis",
+            "type": "string"
+          },
+          "wish": {
+            "$ref": "#/components/schemas/PrintWish"
+          }
+        },
+        "required": [
+          "wish",
+          "figures_basis"
+        ],
+        "title": "SaveFigures",
+        "type": "object"
+      },
       "SaveModelDraftIn": {
         "properties": {
           "outcome_key": {
@@ -23566,6 +26677,32 @@
           "plates"
         ],
         "title": "SavedDraftOut",
+        "type": "object"
+      },
+      "SavedFigures": {
+        "properties": {
+          "event_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Event Ids",
+            "type": "array"
+          },
+          "plate_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plate Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plate_ids",
+          "event_ids"
+        ],
+        "title": "SavedFigures",
         "type": "object"
       },
       "SavedFilters-Input": {
@@ -25298,6 +28435,16 @@
           "kind": {
             "$ref": "#/components/schemas/PartKind"
           },
+          "kind_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurposeFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -25368,6 +28515,15 @@
         "title": "ShownStatus",
         "type": "string"
       },
+      "Side": {
+        "enum": [
+          "shortest",
+          "middle",
+          "longest"
+        ],
+        "title": "Side",
+        "type": "string"
+      },
       "SignInRequest": {
         "properties": {
           "password": {
@@ -25418,6 +28574,115 @@
           "label"
         ],
         "title": "SimilarEmptyWeight",
+        "type": "object"
+      },
+      "SinceFact": {
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          },
+          "row": {
+            "$ref": "#/components/schemas/SinceRow"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SinceState"
+          }
+        },
+        "required": [
+          "row",
+          "state"
+        ],
+        "title": "SinceFact",
+        "type": "object"
+      },
+      "SinceRow": {
+        "enum": [
+          "revision",
+          "file",
+          "nozzle",
+          "settings",
+          "material",
+          "spool",
+          "slot"
+        ],
+        "title": "SinceRow",
+        "type": "string"
+      },
+      "SinceState": {
+        "enum": [
+          "same",
+          "changed",
+          "new",
+          "unknown"
+        ],
+        "title": "SinceState",
+        "type": "string"
+      },
+      "SinceThePrint": {
+        "description": "\"Since the print that fit\", or since the last good print when no fit names one.",
+        "properties": {
+          "attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/SinceFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "is_print_that_fit": {
+            "title": "Is Print That Fit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "is_print_that_fit",
+          "finished_at",
+          "facts"
+        ],
+        "title": "SinceThePrint",
         "type": "object"
       },
       "Size": {
@@ -25677,6 +28942,74 @@
         ],
         "title": "SliceFirstOut",
         "type": "object"
+      },
+      "SliceNote": {
+        "description": "\"Slice sleeve-b.stl first\", for the plates that have no file to print.",
+        "properties": {
+          "because_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gone_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/FilePlate"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SliceReason"
+          },
+          "slice_first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "plates",
+          "reason",
+          "because_of",
+          "slice_first",
+          "gone_project"
+        ],
+        "title": "SliceNote",
+        "type": "object"
+      },
+      "SliceReason": {
+        "description": "Why there is no file to print yet.",
+        "enum": [
+          "figures_from_gcode",
+          "figures_entered",
+          "figures_from_last_print",
+          "sliced_before_change",
+          "only_estimates",
+          "other_filament",
+          "never_sliced"
+        ],
+        "title": "SliceReason",
+        "type": "string"
       },
       "SlicedFileRowOut": {
         "properties": {
@@ -26297,6 +29630,69 @@
         "title": "SlotsView",
         "type": "object"
       },
+      "SmallestChange": {
+        "properties": {
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "may_fit": {
+            "default": false,
+            "title": "May Fit",
+            "type": "boolean"
+          },
+          "plate_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plate Ids",
+            "type": "array"
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "SmallestChange",
+        "type": "object"
+      },
       "SourceFilter": {
         "enum": [
           "computer",
@@ -26628,6 +30024,94 @@
           "left_g"
         ],
         "title": "SpoolLeft",
+        "type": "object"
+      },
+      "SpoolOption": {
+        "properties": {
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "free_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free G"
+          },
+          "group": {
+            "$ref": "#/components/schemas/ChoiceGroup"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "spool",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "group",
+          "free_g"
+        ],
+        "title": "SpoolOption",
         "type": "object"
       },
       "SpoolPage": {
@@ -28667,6 +32151,16 @@
         "title": "TextRange",
         "type": "object"
       },
+      "TimesLimit": {
+        "description": "Why there are no times, or not for every print.",
+        "enum": [
+          "none_within_7_days",
+          "no_hours",
+          "end_unknown"
+        ],
+        "title": "TimesLimit",
+        "type": "string"
+      },
       "TimesRequest": {
         "description": "The times of a print logged by hand, both as they are now in the form. None: unknown.",
         "properties": {
@@ -28701,6 +32195,16 @@
         ],
         "title": "TimesRequest",
         "type": "object"
+      },
+      "TotalKind": {
+        "enum": [
+          "known",
+          "at_least",
+          "per_colour",
+          "unknown"
+        ],
+        "title": "TotalKind",
+        "type": "string"
       },
       "TotalsOut": {
         "description": "Figures that don't count are unknown. Null: nothing is known.",
@@ -30562,6 +34066,40 @@
           "first_part_g"
         ],
         "title": "WeighingQuestion",
+        "type": "object"
+      },
+      "WhichPlateOut": {
+        "description": "``only`` null: ask \"Which plate in this file has 3 × Drive rail?\", with nothing chosen.",
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/PlateInFileOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "none_matches": {
+            "title": "None Matches",
+            "type": "boolean"
+          },
+          "only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only"
+          }
+        },
+        "required": [
+          "choices",
+          "only",
+          "none_matches"
+        ],
+        "title": "WhichPlateOut",
         "type": "object"
       },
       "Whose": {
@@ -37591,6 +41129,512 @@
         ]
       }
     },
+    "/api/v1/catalogue/models/{model_id}/parts": {
+      "put": {
+        "description": "\"Save parts\". 409 `different_shapes` or `shape_unknown` when two can't be merged.",
+        "operationId": "catalogue_save_parts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartsEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Save Parts",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/models/{model_id}/print-again": {
+      "post": {
+        "description": "Everything the drawer shows for these choices. Writes nothing.",
+        "operationId": "catalogue_work_out_print_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintWish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintAgain"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Work Out Print Again",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/models/{model_id}/print-again/figures": {
+      "post": {
+        "description": "\"Save figures\", with the plates of the revision that the drawer shows.",
+        "operationId": "catalogue_save_typed_figures",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFigures"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFigures"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Save Typed Figures",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/models/{model_id}/print-again/plan-item": {
+      "post": {
+        "description": "One planning item, also after a double click. A 409 has a code of ``NeedCode``, one of the\nplanner's ``ItemRefusal``, or ``changed_meanwhile``.",
+        "operationId": "catalogue_add_print_to_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedToPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add Print To Plan",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/parts/{part_id}/merge": {
+      "post": {
+        "description": "Only parts with the same shape. Answers with the model.",
+        "operationId": "catalogue_merge_parts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "part_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Merge Parts",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/parts/{part_id}/split": {
+      "post": {
+        "description": "One part per plate. 409 `already_printed`, `one_plate` or `same_object` when it can't be.",
+        "operationId": "catalogue_split_part",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "part_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Split Part",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/plates/{plate_id}/contents": {
+      "put": {
+        "description": "Also for a plate from a file. Its prints with unknown contents get them too.",
+        "operationId": "catalogue_say_plate_contents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlateContentsSaidIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentsSaidOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Say Plate Contents",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/plates/{plate_id}/named-piece": {
+      "post": {
+        "description": "After a piece on the plate got its part: the prints from before that held it too.",
+        "operationId": "catalogue_add_named_piece",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamedPieceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentsSaidOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add Named Piece",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
     "/api/v1/catalogue/revisions/{revision_id}": {
       "delete": {
         "description": "Only without prints, without a place in the plan, and never the last one.",
@@ -39083,6 +43127,62 @@
           }
         },
         "summary": "Accept Estimate",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/figure-events/{event_id}/undo": {
+      "post": {
+        "description": "Undo of a tick, a choice, typed figures, an answer, or a file that was moved or forgotten.",
+        "operationId": "imports_undo_figure_event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FigureEventUndone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo Figure Event",
         "tags": [
           "imports"
         ]
@@ -41367,6 +45467,223 @@
         ]
       }
     },
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}": {
+      "delete": {
+        "description": "For good, or only forgotten when it is from a watched folder: then ``event_id`` is there.",
+        "operationId": "imports_remove_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Remove File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}/name": {
+      "put": {
+        "description": "Refused for a file from a watched folder. Its Undo is ``POST /library/undo/{event_id}``.",
+        "operationId": "imports_rename_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileNameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Rename File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}/revision": {
+      "put": {
+        "operationId": "imports_put_file_under_revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRevisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Put File Under Revision",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/models/{model_id}/plates": {
       "get": {
         "operationId": "imports_list_model_plates",
@@ -41813,6 +46130,54 @@
           }
         },
         "summary": "Set Filament Names",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/plates/{plate_id}/object-hints": {
+      "get": {
+        "description": "What the pieces on this plate look like that are no part yet.",
+        "operationId": "imports_list_object_hints",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ObjectHintOut"
+                  },
+                  "title": "Response Imports List Object Hints",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Object Hints",
         "tags": [
           "imports"
         ]
@@ -42456,6 +46821,123 @@
           }
         },
         "summary": "Answer Revision",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/records/{record_id}/which-plate": {
+      "get": {
+        "description": "Which plate of a file a new plate can take its figures from. What is on the new plate: every\n``part_id`` with its ``copies``, in the same order.",
+        "operationId": "imports_which_plate_in_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "part_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 200,
+              "title": "Part Id",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "copies",
+            "required": true,
+            "schema": {
+              "items": {
+                "maximum": 99,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 200,
+              "title": "Copies",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhichPlateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Which Plate In File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/revisions/{revision_id}/plates": {
+      "get": {
+        "description": "The plates of one revision with every set of figures, and what they need together.",
+        "operationId": "imports_list_revision_plates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionPlatesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Revision Plates",
         "tags": [
           "imports"
         ]
@@ -45008,6 +49490,71 @@
         ]
       }
     },
+    "/api/v1/library/models/{model_id}/cover": {
+      "put": {
+        "operationId": "library_set_cover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Cover",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/library/models/{model_id}/details": {
       "put": {
         "description": "The form \"Edit\". Changed elsewhere meanwhile: 409 with the present values in ``context``.",
@@ -45191,6 +49738,71 @@
           }
         },
         "summary": "Set Favourite",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/models/{model_id}/matching-group": {
+      "put": {
+        "operationId": "library_set_matching_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchingGroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Matching Group",
         "tags": [
           "library"
         ]
@@ -46739,6 +51351,72 @@
           }
         },
         "summary": "Update Part",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/parts/{part_id}/colours": {
+      "put": {
+        "description": "In a group that must look the same, all parts of it get these colours.",
+        "operationId": "library_set_part_colours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "part_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartColoursIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Part Colours",
         "tags": [
           "library"
         ]
@@ -49646,6 +54324,71 @@
         ]
       }
     },
+    "/api/v1/printer/attempts/{attempt_id}/good-pieces": {
+      "put": {
+        "operationId": "printer_set_good_pieces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoodPiecesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Good Pieces",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
     "/api/v1/printer/attempts/{attempt_id}/match": {
       "put": {
         "operationId": "printer_match_attempt",
@@ -50167,6 +54910,234 @@
           }
         },
         "summary": "Get Demo State",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/models/{model_id}/possible-prints": {
+      "get": {
+        "description": "\"Is this the same model?\": ended prints without a model that match at least two facts.",
+        "operationId": "printer_list_possible_prints",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PossiblePrints"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Possible Prints",
+        "tags": [
+          "printer"
+        ]
+      }
+    },
+    "/api/v1/printer/models/{model_id}/prints": {
+      "get": {
+        "description": "The confirmed prints, the newest first, with counts and totals of what is chosen.",
+        "operationId": "printer_list_model_prints",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_revision_unknown",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Is Revision Unknown",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HistoryResult"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "material",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material"
+            }
+          },
+          {
+            "in": "query",
+            "name": "colour_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Colour Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9999,
+                  "minimum": 1970,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plate_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Plate Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Model Prints",
         "tags": [
           "printer"
         ]

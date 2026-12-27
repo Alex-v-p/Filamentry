@@ -4,7 +4,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from uuid import UUID
 
-from sqlalchemy import select
+from pydantic import TypeAdapter
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP
@@ -29,11 +30,14 @@ from filamentry.imports.models import Estimate, Plate, PlateEvent
 from filamentry.imports.values import channel_to_json
 from filamentry.library import service as library
 
+_RECORDED = TypeAdapter(LastPrintRecorded)
+
 
 def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> None:
     """E6: a print of this plate was confirmed Good, with its grams and time.
 
-    The same print twice changes nothing. Its figures only count while nothing else is current.
+    The same print twice changes nothing; with other grams or another time it replaces what it
+    said before. Its figures only count while nothing else is current.
     """
     plate = session.get(Plate, plate_id)
     file = f"print:{print_.attempt_id}"
@@ -43,8 +47,13 @@ def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> No
 
     catch_up(session, [plate_id])
 
-    if _knows_print(session, plate_id, file):
-        return
+    known = _event_of(session, plate_id, file)
+
+    if known is not None:
+        if _says_the_same(known, print_):
+            return
+
+        figure_store.take_back(session, plate_id, known.task)
 
     made_for = _plate_at_start(session, plate_id, print_)
     # A filament of the plate that the print doesn't name is unknown, not unused.
@@ -76,18 +85,44 @@ def record_last_print(session: Session, plate_id: UUID, print_: LastPrint) -> No
     figure_store.append(session, APP, plate_id, [event], figure_store.new_task())
 
 
-def _knows_print(session: Session, plate_id: UUID, file: str) -> bool:
-    found = session.scalar(
-        select(PlateEvent.id)
+def forget_last_print(
+    session: Session, attempt_id: UUID, *, keep_plate_id: UUID | None = None
+) -> None:
+    """The print isn't a good one of its plate after all. An earlier good print counts again."""
+    found = [
+        event
+        for event in session.scalars(_events_of(f"print:{attempt_id}"))
+        if event.plate_id != keep_plate_id
+    ]
+    figure_store.lock_plates(session, [event.plate_id for event in found])
+
+    for event in found:
+        figure_store.take_back(session, event.plate_id, event.task)
+
+
+def _events_of(file: str) -> Select[PlateEvent]:
+    return (
+        select(PlateEvent)
         .where(
-            PlateEvent.plate_id == plate_id,
             PlateEvent.kind == LastPrintRecorded.__name__,
             PlateEvent.payload["figures"]["file"].as_string() == file,
+            PlateEvent.undone_at.is_(None),
         )
-        .limit(1)
+        .order_by(PlateEvent.plate_id)
     )
 
-    return found is not None
+
+def _event_of(session: Session, plate_id: UUID, file: str) -> PlateEvent | None:
+    return session.scalars(_events_of(file).where(PlateEvent.plate_id == plate_id)).first()
+
+
+def _says_the_same(known: PlateEvent, print_: LastPrint) -> bool:
+    figures = _RECORDED.validate_python(known.payload).figures
+    grams = {line.channel: line.grams for line in figures.lines if line.grams is not None}
+
+    return figures.duration_s == print_.duration_s and grams == {
+        one.channel: one.grams for one in print_.channels if one.grams is not None
+    }
 
 
 def _plate_at_start(session: Session, plate_id: UUID, print_: LastPrint) -> PlateFacts:

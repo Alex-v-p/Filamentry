@@ -193,8 +193,10 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
         NewPlate(prints.sleeve.id, "Plate 1", (PlateContent(prints.sleeve.revisions["b"], 1),)),
     )
 
+    attempts: dict[str | None, Attempt] = {}
+
     def confirm(result: OwnerResult, grams: str | None) -> list[Decimal | None]:
-        attempt = prints.add("b", None)
+        attempt = attempts[grams] = prints.add("b", None)
         attempt.plate_id = plate_id
         attempt.elapsed_s = 3600
         used_g = None if grams is None else Decimal(grams)
@@ -203,6 +205,9 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
             session, OWNER, attempt, Confirmation(result=result, lines=used), str(uuid4())
         )
 
+        return last_prints()
+
+    def last_prints() -> list[Decimal | None]:
         return [
             one.total_grams
             for one in imports.figure_sets(session, [plate_id])[plate_id]
@@ -212,6 +217,11 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
     assert confirm(OwnerResult.FAILED, "9") == []
     assert confirm(OwnerResult.GOOD, None) == []
     assert confirm(OwnerResult.GOOD, "12.7") == [Decimal("12.7")]
+
+    # It wasn't good after all.
+    failed = Confirmation(result=OwnerResult.FAILED)
+    completion.confirm(session, OWNER, attempts["12.7"], failed, str(uuid4()))
+    assert last_prints() == []
 
 
 def test_prints_of_other_models_are_not_there(prints: Prints) -> None:

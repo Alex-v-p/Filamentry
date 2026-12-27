@@ -18,7 +18,6 @@ from filamentry.printer import (
     facts,
     filament_use,
     history,
-    last_print,
     line_origins,
     pieces,
     print_times,
@@ -389,7 +388,6 @@ def _book(
     facts.lock_models(session, [attempt])
     pieces.record_fits(session, actor, attempt, new_verdicts)
     facts.sync(session, actor, attempt, fits_given)
-    last_print.keep_figures(session, attempt)
 
     # One act of the owner is one entry of this print, and the ledger already wrote it with
     # everything else that changed (``PrintChanges``).
