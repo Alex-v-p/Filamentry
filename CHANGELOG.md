@@ -57,6 +57,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Filament pages, fixes:** the question about a late spool swap stays open while you leave the drawer, a weighing result stays on screen, and the focus moves on when a button leaves the page.
 - **Storage and backup:** a page with what takes space, what can be cleared, whether every part works and how the last backups went, also which ones hold other data. Disk warnings show on every page, and new files are refused while the disk is full.
 - **Backup and restore:** `./scripts/backup` and `./scripts/restore` on the server; the setup guide has the steps, also for a new server.
+- **Adding files, on the server:** nothing is filed before you add it, with a draft and one question at a time, and "Undo" right after. The add page isn't built yet.
 - **Model page and 3D view, on the server:** what the model page will need, a full-detail 3D preview and the holes of each shape.
 - **Planning list, on the server:** what you want printed and the first moment it can start. A model in an open project or the accepted plan can't be deleted, and an accepted plan counts before avoiding small leftovers.
 - **Spools of prints, on the server:** a print logged by hand keeps the spools you named unless something about its slots is news, and undoing a slot change also asks about the spool that was there after all.

@@ -713,6 +713,25 @@
         "title": "ActorType",
         "type": "string"
       },
+      "AddIn": {
+        "properties": {
+          "outcome_key": {
+            "maxLength": 100,
+            "title": "Outcome Key",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "outcome_key"
+        ],
+        "title": "AddIn",
+        "type": "object"
+      },
       "AddSpoolRequest": {
         "description": "Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.\n\n``tare_copied_from`` names the similar spool whose empty weight was taken over: a guess.",
         "properties": {
@@ -886,6 +905,42 @@
           "material"
         ],
         "title": "AddSpoolRequest",
+        "type": "object"
+      },
+      "AddedOut": {
+        "properties": {
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "revision_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Revision Ids",
+            "type": "array"
+          },
+          "undo_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Until"
+          }
+        },
+        "required": [
+          "model_id",
+          "revision_ids",
+          "undo_until"
+        ],
+        "title": "AddedOut",
         "type": "object"
       },
       "AdjustedSpool": {
@@ -3367,6 +3422,93 @@
         "title": "BalanceExplanationView",
         "type": "object"
       },
+      "Belongs": {
+        "description": "Where a file goes. It answers the questions about that, and it is \"Add as\" too.",
+        "enum": [
+          "new_model",
+          "whole_model",
+          "project",
+          "older_file",
+          "revision",
+          "new_revision",
+          "first_shape",
+          "plate",
+          "new_plate"
+        ],
+        "title": "Belongs",
+        "type": "string"
+      },
+      "BelongsTo": {
+        "additionalProperties": false,
+        "description": "Which IDs count depends on ``kind``; the others are refused when the file is added.",
+        "properties": {
+          "contents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateCopiesIn"
+            },
+            "maxItems": 200,
+            "title": "Contents",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Belongs"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "BelongsTo",
+        "type": "object"
+      },
       "BelongsToIn": {
         "description": "A plate, a project, or an existing model; with none, a new model.",
         "properties": {
@@ -3462,6 +3604,21 @@
         "title": "Body_ai_add_trial_frame",
         "type": "object"
       },
+      "Body_imports_replace_import_file": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_imports_replace_import_file",
+        "type": "object"
+      },
       "Body_imports_upload_files": {
         "properties": {
           "files": {
@@ -3523,6 +3680,67 @@
           "files"
         ],
         "title": "Body_imports_upload_files",
+        "type": "object"
+      },
+      "Body_imports_upload_import": {
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drop_id": {
+            "format": "uuid",
+            "title": "Drop Id",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "drop_id"
+        ],
+        "title": "Body_imports_upload_import",
+        "type": "object"
+      },
+      "Body_imports_upload_sliced_file": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_imports_upload_sliced_file",
+        "type": "object"
+      },
+      "Body_imports_upload_to_model_draft": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_imports_upload_to_model_draft",
         "type": "object"
       },
       "Body_printer_add_attempt_photo": {
@@ -4154,6 +4372,65 @@
         "title": "Change",
         "type": "object"
       },
+      "ChangeFolderIn": {
+        "description": "A field that isn't sent stays as it is.",
+        "properties": {
+          "collection": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Paused"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ChangeFolderIn",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -4401,6 +4678,16 @@
         "title": "CheckAgain",
         "type": "object"
       },
+      "CheckInterval": {
+        "enum": [
+          "10m",
+          "30m",
+          "1h",
+          "1d"
+        ],
+        "title": "CheckInterval",
+        "type": "string"
+      },
       "CheckedAgain": {
         "properties": {
           "verdicts": {
@@ -4415,6 +4702,138 @@
           "verdicts"
         ],
         "title": "CheckedAgain",
+        "type": "object"
+      },
+      "ChoiceOut": {
+        "description": "One model, project, revision or plate that the file can belong to, best first.",
+        "properties": {
+          "is_archived": {
+            "default": false,
+            "title": "Is Archived",
+            "type": "boolean"
+          },
+          "is_demo": {
+            "default": false,
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Belongs"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShapeMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "plate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Name"
+          },
+          "plate_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Number"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "revision_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Label"
+          }
+        },
+        "required": [
+          "kind",
+          "model_id",
+          "model_name"
+        ],
+        "title": "ChoiceOut",
         "type": "object"
       },
       "ChooseValueIn": {
@@ -6417,6 +6836,14 @@
         "title": "DetectionOut",
         "type": "object"
       },
+      "Device": {
+        "enum": [
+          "computer",
+          "phone"
+        ],
+        "title": "Device",
+        "type": "string"
+      },
       "Difference": {
         "properties": {
           "amount": {
@@ -6478,6 +6905,29 @@
         ],
         "title": "DifferenceUnit",
         "type": "string"
+      },
+      "DiscardedOut": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "undo_until": {
+            "format": "date-time",
+            "title": "Undo Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "undo_until"
+        ],
+        "title": "DiscardedOut",
+        "type": "object"
       },
       "DiskStateOut": {
         "properties": {
@@ -6581,6 +7031,162 @@
         ],
         "title": "DoneSeveral",
         "type": "object"
+      },
+      "DraftChangeIn": {
+        "description": "Only the fields that changed. ``clear`` names those that the app fills in again.",
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/ImportDraft"
+          },
+          "clear": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Clear",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "changes"
+        ],
+        "title": "DraftChangeIn",
+        "type": "object"
+      },
+      "DraftFileOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_printable": {
+            "title": "Is Printable",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Code"
+          },
+          "same_as": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ShownStatus"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "problem_code",
+          "type",
+          "is_printable",
+          "same_as"
+        ],
+        "title": "DraftFileOut",
+        "type": "object"
+      },
+      "DraftPartIn": {
+        "description": "One part of the parts step.",
+        "properties": {
+          "existing_part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Part Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "object_keys": {
+            "items": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Object Keys",
+            "type": "array"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          }
+        },
+        "required": [
+          "name",
+          "object_keys"
+        ],
+        "title": "DraftPartIn",
+        "type": "object"
+      },
+      "DraftPurpose": {
+        "enum": [
+          "files",
+          "revision",
+          "shape",
+          "attach"
+        ],
+        "title": "DraftPurpose",
+        "type": "string"
       },
       "EmptyBecause": {
         "description": "Why no grams are filled in.",
@@ -7318,6 +7924,57 @@
         "title": "FiguresChoiceOut",
         "type": "object"
       },
+      "FiguresOut": {
+        "description": "What a plate has, or gets. Null grams or time: unknown.",
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EstimateState"
+          },
+          "total_grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Grams"
+          }
+        },
+        "required": [
+          "total_grams",
+          "channels",
+          "duration_s",
+          "state"
+        ],
+        "title": "FiguresOut",
+        "type": "object"
+      },
       "FiguresPlace": {
         "enum": [
           "in_use",
@@ -7694,6 +8351,145 @@
         "title": "FileFacts",
         "type": "object"
       },
+      "FileForPlateIn": {
+        "additionalProperties": false,
+        "description": "The plate of one sliced file, or of one plate in it.",
+        "properties": {
+          "contents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateCopiesIn"
+            },
+            "maxItems": 200,
+            "title": "Contents",
+            "type": "array"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "plate": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileRoleHere"
+          },
+          "sliced_plate": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sliced Plate"
+          }
+        },
+        "required": [
+          "import_id",
+          "role"
+        ],
+        "title": "FileForPlateIn",
+        "type": "object"
+      },
+      "FileInGroupOut": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Number"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileInGroupRole"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/FileInGroupRole"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "same_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "file_name",
+          "size_bytes",
+          "role",
+          "roles",
+          "part_name",
+          "revision_number",
+          "same_as"
+        ],
+        "title": "FileInGroupOut",
+        "type": "object"
+      },
+      "FileInGroupRole": {
+        "description": "\"What are these files?\" (B92).",
+        "enum": [
+          "part",
+          "revision",
+          "revision_in_use",
+          "plates",
+          "figures",
+          "goes_along",
+          "separate",
+          "leave_out"
+        ],
+        "title": "FileInGroupRole",
+        "type": "string"
+      },
       "FileKind": {
         "description": "What the page shows a file as, from its name; what it holds was decided when it was read.",
         "enum": [
@@ -7707,6 +8503,40 @@
         ],
         "title": "FileKind",
         "type": "string"
+      },
+      "FileOnItsWayOut": {
+        "description": "A file that goes with the import: its sliced file, or a photo, note or CAD file.",
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShownStatus"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "size_bytes",
+          "role",
+          "status"
+        ],
+        "title": "FileOnItsWayOut",
+        "type": "object"
       },
       "FileOut": {
         "properties": {
@@ -7828,6 +8658,60 @@
           "other"
         ],
         "title": "FileRole",
+        "type": "string"
+      },
+      "FileRoleChoiceIn": {
+        "properties": {
+          "part_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "path": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "revision_number": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Number"
+          },
+          "role": {
+            "$ref": "#/components/schemas/FileInGroupRole"
+          }
+        },
+        "required": [
+          "path",
+          "role"
+        ],
+        "title": "FileRoleChoiceIn",
+        "type": "object"
+      },
+      "FileRoleHere": {
+        "description": "What one sliced file of a drop is for.",
+        "enum": [
+          "plate",
+          "new_plate",
+          "leave_out"
+        ],
+        "title": "FileRoleHere",
         "type": "string"
       },
       "FileRow": {
@@ -7996,6 +8880,88 @@
         "title": "FileState",
         "type": "string"
       },
+      "FilledInOut": {
+        "description": "What the app fills in while the owner hasn't touched it.",
+        "properties": {
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "suggested_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggested Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "collection",
+          "creator",
+          "licence",
+          "source_url",
+          "description",
+          "suggested_tags"
+        ],
+        "title": "FilledInOut",
+        "type": "object"
+      },
       "FilterChoices": {
         "description": "Every choice of the library's own filters. What gives nothing is there with 0.",
         "properties": {
@@ -8139,6 +9105,182 @@
         },
         "title": "FiltersRequest",
         "type": "object"
+      },
+      "FirstLookAddIn": {
+        "description": "\"Add 9 models\", or \"Not now\" when there are no groups. Checks start then.",
+        "properties": {
+          "groups": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Groups",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "FirstLookAddIn",
+        "type": "object"
+      },
+      "FirstLookChoicesIn": {
+        "properties": {
+          "collection": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GroupChoiceIn"
+            },
+            "maxItems": 2000,
+            "title": "Groups",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "FirstLookChoicesIn",
+        "type": "object"
+      },
+      "FirstLookGroupOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileInGroupOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "is_ticked": {
+            "title": "Is Ticked",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/GroupStanding"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "standing",
+          "reasons",
+          "is_ticked",
+          "files"
+        ],
+        "title": "FirstLookGroupOut",
+        "type": "object"
+      },
+      "FirstLookOut": {
+        "properties": {
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "files_read": {
+            "title": "Files Read",
+            "type": "integer"
+          },
+          "files_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Total"
+          },
+          "folder_id": {
+            "format": "uuid",
+            "title": "Folder Id",
+            "type": "string"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/Page_FirstLookGroupOut_"
+          },
+          "other_files": {
+            "title": "Other Files",
+            "type": "integer"
+          },
+          "ready_to_add": {
+            "title": "Ready To Add",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FirstLookState"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder_id",
+          "version",
+          "state",
+          "files_read",
+          "files_total",
+          "other_files",
+          "collection",
+          "ready_to_add",
+          "groups"
+        ],
+        "title": "FirstLookOut",
+        "type": "object"
+      },
+      "FirstLookState": {
+        "enum": [
+          "reading",
+          "waiting",
+          "adding",
+          "done"
+        ],
+        "title": "FirstLookState",
+        "type": "string"
       },
       "FitAnswer": {
         "description": "What was saved with \"Did it fit?\", also while the answer is \"Not checked\".",
@@ -8483,16 +9625,318 @@
         "title": "FoldedRequest",
         "type": "object"
       },
-      "FolderState": {
-        "enum": [
-          "not_scanned",
-          "available",
-          "unavailable",
-          "other_disk",
-          "checking"
+      "FolderAnswerIn": {
+        "properties": {
+          "answer": {
+            "enum": [
+              "use_this_disk",
+              "really_empty",
+              "gone_for_good"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "answer"
         ],
-        "title": "FolderState",
-        "type": "string"
+        "title": "FolderAnswerIn",
+        "type": "object"
+      },
+      "FolderFileOut": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "title": "Seen At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "file_name",
+          "model_id",
+          "import_id",
+          "seen_at"
+        ],
+        "title": "FolderFileOut",
+        "type": "object"
+      },
+      "FolderOut": {
+        "properties": {
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "files_checked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Checked"
+          },
+          "files_to_check": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files To Check"
+          },
+          "first_look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstLookState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/CheckInterval"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "is_paused": {
+            "title": "Is Paused",
+            "type": "boolean"
+          },
+          "last_good_check_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Good Check At"
+          },
+          "left_out_files": {
+            "title": "Left Out Files",
+            "type": "integer"
+          },
+          "missing_files": {
+            "title": "Missing Files",
+            "type": "integer"
+          },
+          "models": {
+            "title": "Models",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "new_files": {
+            "title": "New Files",
+            "type": "integer"
+          },
+          "next_check_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Check At"
+          },
+          "other_files": {
+            "title": "Other Files",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/FolderQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "skipped_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Links",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/filamentry__imports__folders__schemas__FolderState"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "path",
+          "name",
+          "interval",
+          "collection",
+          "state",
+          "is_paused",
+          "is_demo",
+          "questions",
+          "first_look",
+          "models",
+          "new_files",
+          "missing_files",
+          "left_out_files",
+          "other_files",
+          "skipped_links",
+          "last_good_check_at",
+          "next_check_at",
+          "files_checked",
+          "files_to_check"
+        ],
+        "title": "FolderOut",
+        "type": "object"
+      },
+      "FolderQuestionOut": {
+        "description": "About the folder itself, or about a share inside it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "other_disk",
+              "empty",
+              "gone",
+              "unreachable"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_good_check_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Good Check At"
+          },
+          "subfolder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subfolder"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subfolder",
+          "last_good_check_at"
+        ],
+        "title": "FolderQuestionOut",
+        "type": "object"
+      },
+      "FolderTreeOut": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TreeEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "has_location": {
+            "title": "Has Location",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_location",
+          "entries"
+        ],
+        "title": "FolderTreeOut",
+        "type": "object"
       },
       "FormLine": {
         "description": "One spool of the print. ``spool`` None: \"Unknown spool\".",
@@ -8921,6 +10365,67 @@
         "title": "GramsSource",
         "type": "string"
       },
+      "GroupChoiceIn": {
+        "properties": {
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FileRoleChoiceIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "is_ticked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Ticked"
+          },
+          "join_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join With"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "GroupChoiceIn",
+        "type": "object"
+      },
       "GroupModel": {
         "properties": {
           "name": {
@@ -8944,6 +10449,17 @@
         ],
         "title": "GroupModel",
         "type": "object"
+      },
+      "GroupStanding": {
+        "enum": [
+          "ready",
+          "needs_you",
+          "left_out",
+          "already_here",
+          "unsure"
+        ],
+        "title": "GroupStanding",
+        "type": "string"
       },
       "HeaderLastPrint": {
         "properties": {
@@ -9721,6 +11237,508 @@
         "title": "HoursOwner",
         "type": "string"
       },
+      "ImportDetailOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ImportDraft"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "filled_in": {
+            "$ref": "#/components/schemas/FilledInOut"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FoundOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goes_with": {
+            "items": {
+              "$ref": "#/components/schemas/FileOnItsWayOut"
+            },
+            "title": "Goes With",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "next_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__imports__schemas_adding__QuestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShownStatus"
+          },
+          "stored_file_id": {
+            "format": "uuid",
+            "title": "Stored File Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "question",
+          "file_name",
+          "goes_with",
+          "size_bytes",
+          "found",
+          "model_id",
+          "device",
+          "folder_id",
+          "is_demo",
+          "reason_code",
+          "limit",
+          "measured",
+          "created_at",
+          "finished_at",
+          "draft",
+          "filled_in",
+          "stored_file_id",
+          "review",
+          "next_question"
+        ],
+        "title": "ImportDetailOut",
+        "type": "object"
+      },
+      "ImportDraft": {
+        "additionalProperties": false,
+        "description": "A field that isn't there was never touched, so the app fills it in from the file.\n\n``null`` or an empty text is what the owner made of it.",
+        "properties": {
+          "belongs_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BelongsTo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "creator": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "estimates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TypedEstimateIn"
+            },
+            "maxItems": 500,
+            "title": "Estimates",
+            "type": "array"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FileForPlateIn"
+            },
+            "maxItems": 500,
+            "title": "Files",
+            "type": "array"
+          },
+          "keep_figures": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Keep Figures",
+            "type": "array"
+          },
+          "left_out_files": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Left Out Files",
+            "type": "array"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "one_part": {
+            "default": false,
+            "title": "One Part",
+            "type": "boolean"
+          },
+          "parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DraftPartIn"
+            },
+            "maxItems": 1000,
+            "title": "Parts",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionWords"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape_sliced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShapeAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shapes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ShapeRoleIn"
+            },
+            "maxItems": 1000,
+            "title": "Shapes",
+            "type": "array"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
+          },
+          "ticks": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Ticks",
+            "type": "array"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mm",
+                  "inch",
+                  "m"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "use_new_figures": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Use New Figures",
+            "type": "array"
+          },
+          "which_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ImportDraft",
+        "type": "object"
+      },
+      "ImportIdsIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ImportIdsIn",
+        "type": "object"
+      },
+      "ImportListOut": {
+        "properties": {
+          "checker_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Seen At"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StatusCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "counts",
+          "waiting",
+          "checker_seen_at"
+        ],
+        "title": "ImportListOut",
+        "type": "object"
+      },
       "ImportOut": {
         "properties": {
           "batch_id": {
@@ -9811,7 +11829,7 @@
           "question": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/QuestionOut"
+                "$ref": "#/components/schemas/filamentry__imports__schemas__QuestionOut"
               },
               {
                 "type": "null"
@@ -9915,14 +11933,193 @@
         "title": "ImportProgress",
         "type": "object"
       },
+      "ImportRowOut": {
+        "description": "A row of \"All imports\". ``kind``: a turned-down file has no page of its own.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FoundOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goes_with": {
+            "items": {
+              "$ref": "#/components/schemas/FileOnItsWayOut"
+            },
+            "title": "Goes With",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShownStatus"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "question",
+          "file_name",
+          "goes_with",
+          "size_bytes",
+          "found",
+          "model_id",
+          "device",
+          "folder_id",
+          "is_demo",
+          "reason_code",
+          "limit",
+          "measured",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ImportRowOut",
+        "type": "object"
+      },
+      "ImportSort": {
+        "enum": [
+          "newest",
+          "oldest",
+          "name"
+        ],
+        "title": "ImportSort",
+        "type": "string"
+      },
       "ImportStatus": {
         "enum": [
           "queued",
           "parsing",
+          "ready",
           "done",
           "failed",
           "duplicate",
-          "cancelled"
+          "cancelled",
+          "discarded"
         ],
         "title": "ImportStatus",
         "type": "string"
@@ -10753,6 +12950,60 @@
         ],
         "title": "LedgerStepView",
         "type": "object"
+      },
+      "LeftOutOut": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_gone": {
+            "title": "Is Gone",
+            "type": "boolean"
+          },
+          "left_out_at": {
+            "format": "date-time",
+            "title": "Left Out At",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/LeftOutReason"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "file_name",
+          "reason",
+          "is_gone",
+          "left_out_at"
+        ],
+        "title": "LeftOutOut",
+        "type": "object"
+      },
+      "LeftOutReason": {
+        "enum": [
+          "left_out",
+          "unticked",
+          "discarded",
+          "cancelled",
+          "forgotten",
+          "ignored",
+          "waited_90_days",
+          "turned_down",
+          "too_big"
+        ],
+        "title": "LeftOutReason",
+        "type": "string"
       },
       "LibraryCounts": {
         "description": "The numbers of the contents list. Only ``archived`` counts archived models.",
@@ -12724,6 +14975,90 @@
         "title": "ModelDetail",
         "type": "object"
       },
+      "ModelDraftOut": {
+        "properties": {
+          "can_save": {
+            "title": "Can Save",
+            "type": "boolean"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ImportDraft"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DraftFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "outcome_key": {
+            "title": "Outcome Key",
+            "type": "string"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/PlateOutcomeOut"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__imports__schemas_adding__QuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionOutcomeOut"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "ticks_cleared": {
+            "title": "Ticks Cleared",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "waiting_for": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingFor"
+            },
+            "title": "Waiting For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "model_id",
+          "version",
+          "draft",
+          "files",
+          "questions",
+          "outcomes",
+          "revisions",
+          "can_save",
+          "waiting_for",
+          "outcome_key",
+          "ticks_cleared"
+        ],
+        "title": "ModelDraftOut",
+        "type": "object"
+      },
       "ModelFacts": {
         "properties": {
           "filament": {
@@ -14119,18 +16454,89 @@
         "title": "NewActivityOut",
         "type": "object"
       },
-      "NewPlaceIn": {
+      "NewFolderIn": {
         "properties": {
-          "place_id": {
-            "format": "uuid",
-            "title": "Place Id",
+          "inner_folders": {
+            "default": "replace",
+            "enum": [
+              "replace",
+              "keep_both"
+            ],
+            "title": "Inner Folders",
+            "type": "string"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/CheckInterval",
+            "default": "10m"
+          },
+          "path": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Path",
             "type": "string"
           }
         },
         "required": [
-          "place_id"
+          "path"
         ],
-        "title": "NewPlaceIn",
+        "title": "NewFolderIn",
+        "type": "object"
+      },
+      "NewModelDraftIn": {
+        "properties": {
+          "for_filament": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FilamentChoiceModel"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Filament"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/DraftPurpose"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          }
+        },
+        "required": [
+          "model_id",
+          "purpose"
+        ],
+        "title": "NewModelDraftIn",
         "type": "object"
       },
       "NewSpoolStart": {
@@ -15004,6 +17410,68 @@
         "title": "Page[EstimateOut]",
         "type": "object"
       },
+      "Page_FirstLookGroupOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FirstLookGroupOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[FirstLookGroupOut]",
+        "type": "object"
+      },
+      "Page_FolderFileOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[FolderFileOut]",
+        "type": "object"
+      },
       "Page_HistoryLineOut_": {
         "properties": {
           "items": {
@@ -15126,6 +17594,37 @@
           "offset"
         ],
         "title": "Page[LedgerStepView]",
+        "type": "object"
+      },
+      "Page_LeftOutOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LeftOutOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[LeftOutOut]",
         "type": "object"
       },
       "Page_MissingFileOut_": {
@@ -16752,6 +19251,28 @@
         "title": "PlateContentsIn",
         "type": "object"
       },
+      "PlateCopiesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Copies",
+            "type": "integer"
+          },
+          "part_id": {
+            "format": "uuid",
+            "title": "Part Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part_id",
+          "copies"
+        ],
+        "title": "PlateCopiesIn",
+        "type": "object"
+      },
       "PlateFilter": {
         "properties": {
           "colour_name": {
@@ -17198,6 +19719,134 @@
         "title": "PlateOut",
         "type": "object"
       },
+      "PlateOutcomeOut": {
+        "description": "What adding the file does to one plate.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "becomes_project": {
+            "title": "Becomes Project",
+            "type": "boolean"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colour_change_waste": {
+            "anyOf": [
+              {
+                "const": "probably_missing",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Change Waste"
+          },
+          "for_filaments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FilamentChoiceModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Filaments"
+          },
+          "is_in_file": {
+            "title": "Is In File",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "place": {
+            "$ref": "#/components/schemas/PlatePlace"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "shape_not_checked": {
+            "title": "Shape Not Checked",
+            "type": "boolean"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateVerdictOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "plate_id",
+          "number",
+          "name",
+          "is_in_file",
+          "place",
+          "before",
+          "after",
+          "verdict",
+          "shape_not_checked",
+          "colour_change_waste",
+          "for_filaments",
+          "becomes_project"
+        ],
+        "title": "PlateOutcomeOut",
+        "type": "object"
+      },
+      "PlatePlace": {
+        "description": "What happens to the figures that a file brings to a plate.",
+        "enum": [
+          "in_use",
+          "beside",
+          "new_plate",
+          "kept"
+        ],
+        "title": "PlatePlace",
+        "type": "string"
+      },
       "PlateProjectOut": {
         "properties": {
           "gone": {
@@ -17319,6 +19968,15 @@
           "no_preview"
         ],
         "title": "PreviewState",
+        "type": "string"
+      },
+      "PreviewVersion": {
+        "description": "Of the 3D view: ``LIGHT`` can leave triangles out, so that a phone can show it.",
+        "enum": [
+          "light",
+          "full"
+        ],
+        "title": "PreviewVersion",
         "type": "string"
       },
       "PrintButton": {
@@ -18788,6 +21446,15 @@
         "title": "ProjectCandidateOut",
         "type": "object"
       },
+      "ProjectChoice": {
+        "enum": [
+          "new",
+          "here",
+          "later"
+        ],
+        "title": "ProjectChoice",
+        "type": "string"
+      },
       "ProjectOfPlate": {
         "properties": {
           "plate_id": {
@@ -19058,6 +21725,28 @@
         "title": "ProviderKind",
         "type": "string"
       },
+      "QuestionCode": {
+        "description": "One per question page of D3. The first eight say where the file belongs.",
+        "enum": [
+          "same_file",
+          "same_project",
+          "same_shape",
+          "close_shape",
+          "shape_for_model",
+          "which_plate",
+          "saved_link",
+          "which_model",
+          "plate_per_file",
+          "which_part",
+          "new_plate_contents",
+          "which_project",
+          "shape_sliced",
+          "keep_or_new_figures",
+          "tick_sliced_as_now"
+        ],
+        "title": "QuestionCode",
+        "type": "string"
+      },
       "QuestionKind": {
         "enum": [
           "belongs_to",
@@ -19066,99 +21755,6 @@
         ],
         "title": "QuestionKind",
         "type": "string"
-      },
-      "QuestionOut": {
-        "description": "What the owner has to decide. Which fields are filled depends on ``kind``.",
-        "properties": {
-          "candidates": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/ProjectCandidateOut"
-            },
-            "title": "Candidates",
-            "type": "array"
-          },
-          "first_part_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Part Name"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/QuestionKind"
-          },
-          "model_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Id"
-          },
-          "part_ids": {
-            "default": [],
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Part Ids",
-            "type": "array"
-          },
-          "parts": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PartProposalOut"
-            },
-            "title": "Parts",
-            "type": "array"
-          },
-          "plate_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plate Id"
-          },
-          "plates": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PlateChoiceOut"
-            },
-            "title": "Plates",
-            "type": "array"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "QuestionOut",
-        "type": "object"
       },
       "ReadingRequest": {
         "description": "Give ``gross_g`` (the weight on the scale) or ``rough_net_g`` (an estimate), not both.",
@@ -19879,6 +22475,81 @@
         "title": "ResultLayout",
         "type": "string"
       },
+      "ReviewOut": {
+        "description": "Everything a review page shows about where the file goes and what that does.",
+        "properties": {
+          "can_save": {
+            "title": "Can Save",
+            "type": "boolean"
+          },
+          "outcome_key": {
+            "title": "Outcome Key",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartProposalOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/PlateOutcomeOut"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "problem_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Code"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__imports__schemas_adding__QuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionOutcomeOut"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "ticks_cleared": {
+            "default": false,
+            "title": "Ticks Cleared",
+            "type": "boolean"
+          },
+          "waiting_for": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingFor"
+            },
+            "title": "Waiting For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions",
+          "parts",
+          "plates",
+          "revisions",
+          "can_save",
+          "waiting_for",
+          "outcome_key"
+        ],
+        "title": "ReviewOut",
+        "type": "object"
+      },
       "RevisionAction": {
         "enum": [
           "new_revision",
@@ -20200,6 +22871,54 @@
         "title": "RevisionOut",
         "type": "object"
       },
+      "RevisionOutcomeOut": {
+        "description": "A revision that the file adds, and which one its part uses afterwards.",
+        "properties": {
+          "in_use_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Use Label"
+          },
+          "is_in_use": {
+            "title": "Is In Use",
+            "type": "boolean"
+          },
+          "is_new_part": {
+            "title": "Is New Part",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          }
+        },
+        "required": [
+          "part_name",
+          "label",
+          "is_new_part",
+          "is_in_use",
+          "in_use_label"
+        ],
+        "title": "RevisionOutcomeOut",
+        "type": "object"
+      },
       "RevisionPlates": {
         "properties": {
           "count": {
@@ -20264,6 +22983,49 @@
           "archived"
         ],
         "title": "RevisionUpdate",
+        "type": "object"
+      },
+      "RevisionWords": {
+        "additionalProperties": false,
+        "description": "How a new revision is called. ``use_now`` is the answer to \"Use this one from now on\".\n\nFalse: it is added beside the one in use. Null: the owner left the box as it was, so it comes\ninto use unless he chose another one himself or another one fits.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "use_now": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Now"
+          }
+        },
+        "title": "RevisionWords",
         "type": "object"
       },
       "RowDifference": {
@@ -20682,6 +23444,35 @@
         "title": "SampleOut",
         "type": "object"
       },
+      "SaveModelDraftIn": {
+        "properties": {
+          "outcome_key": {
+            "maxLength": 100,
+            "title": "Outcome Key",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionWords"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "outcome_key"
+        ],
+        "title": "SaveModelDraftIn",
+        "type": "object"
+      },
       "SaveOutcome": {
         "description": "What happened to one save. ``result`` belongs to done, ``problem`` to refused.",
         "properties": {
@@ -20735,6 +23526,47 @@
         ],
         "title": "SavedAs",
         "type": "string"
+      },
+      "SavedDraftOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "model_id": {
+            "format": "uuid",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "plates": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "revision_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Revision Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_id",
+          "revision_ids",
+          "files",
+          "plates"
+        ],
+        "title": "SavedDraftOut",
+        "type": "object"
       },
       "SavedFilters-Input": {
         "additionalProperties": false,
@@ -22340,6 +25172,202 @@
         "title": "ShapeAnswerIn",
         "type": "object"
       },
+      "ShapeMatch": {
+        "enum": [
+          "same",
+          "close",
+          "mirrored",
+          "different",
+          "not_compared"
+        ],
+        "title": "ShapeMatch",
+        "type": "string"
+      },
+      "ShapeRole": {
+        "description": "What one shape of the file is, for a model with several parts.",
+        "enum": [
+          "part",
+          "new_part",
+          "leave_out"
+        ],
+        "title": "ShapeRole",
+        "type": "string"
+      },
+      "ShapeRoleIn": {
+        "additionalProperties": false,
+        "description": "What one shape is. ``object_keys`` are those of its row in the question.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PartKind",
+            "default": "needed"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "object_keys": {
+            "items": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Object Keys",
+            "type": "array"
+          },
+          "part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ShapeRole"
+          }
+        },
+        "required": [
+          "object_keys",
+          "role"
+        ],
+        "title": "ShapeRoleIn",
+        "type": "object"
+      },
+      "ShapeRowOut": {
+        "description": "One shape of the file, with the part it probably is.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShapeRoleIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "$ref": "#/components/schemas/PartChange"
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/Confidence"
+          },
+          "existing_part_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Part Id"
+          },
+          "is_same_shape": {
+            "default": false,
+            "title": "Is Same Shape",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PartKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "object_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Object Keys",
+            "type": "array"
+          },
+          "object_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Object Names",
+            "type": "array"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonOut"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "revision_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Label"
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "kind",
+          "object_keys",
+          "object_names",
+          "existing_part_id",
+          "change",
+          "confidence",
+          "reasons"
+        ],
+        "title": "ShapeRowOut",
+        "type": "object"
+      },
+      "ShownStatus": {
+        "description": "\"Behaviour: status of an import\".",
+        "enum": [
+          "waiting",
+          "checking",
+          "ready",
+          "question",
+          "not_read",
+          "added",
+          "turned_down",
+          "discarded"
+        ],
+        "title": "ShownStatus",
+        "type": "string"
+      },
       "SignInRequest": {
         "properties": {
           "password": {
@@ -22580,6 +25608,7 @@
           "mm",
           "cm",
           "inch",
+          "m",
           "unknown"
         ],
         "title": "SizeUnit",
@@ -22647,6 +25676,68 @@
           "gone_file_id"
         ],
         "title": "SliceFirstOut",
+        "type": "object"
+      },
+      "SlicedFileRowOut": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileForPlateIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "best_guess": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Guess"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "sliced_plate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sliced Plate"
+          }
+        },
+        "required": [
+          "import_id",
+          "file_name",
+          "sliced_plate",
+          "best_guess",
+          "reasons",
+          "answer"
+        ],
+        "title": "SlicedFileRowOut",
         "type": "object"
       },
       "SlotAssignmentView": {
@@ -23205,6 +26296,15 @@
         ],
         "title": "SlotsView",
         "type": "object"
+      },
+      "SourceFilter": {
+        "enum": [
+          "computer",
+          "phone",
+          "folder"
+        ],
+        "title": "SourceFilter",
+        "type": "string"
       },
       "SourceKind-Input": {
         "enum": [
@@ -24468,6 +27568,49 @@
         "title": "StartKnown",
         "type": "string"
       },
+      "StatusCounts": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "all": {
+            "title": "All",
+            "type": "integer"
+          },
+          "checking": {
+            "title": "Checking",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "turned_down": {
+            "title": "Turned Down",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "checking",
+          "needs_you",
+          "added",
+          "turned_down"
+        ],
+        "title": "StatusCounts",
+        "type": "object"
+      },
+      "StatusFilter": {
+        "enum": [
+          "checking",
+          "needs_you",
+          "added",
+          "turned_down"
+        ],
+        "title": "StatusFilter",
+        "type": "string"
+      },
       "StatusOut": {
         "properties": {
           "capabilities": {
@@ -25613,6 +28756,40 @@
         "title": "TotalsOut",
         "type": "object"
       },
+      "TreeEntryOut": {
+        "description": "A subfolder in the picker.",
+        "properties": {
+          "has_subfolders": {
+            "title": "Has Subfolders",
+            "type": "boolean"
+          },
+          "is_watched": {
+            "title": "Is Watched",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "readable_files": {
+            "title": "Readable Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "readable_files",
+          "has_subfolders",
+          "is_watched"
+        ],
+        "title": "TreeEntryOut",
+        "type": "object"
+      },
       "TrialCreate": {
         "properties": {
           "interval_s": {
@@ -25787,6 +28964,66 @@
           "disk_question_id"
         ],
         "title": "TrustFolderIn",
+        "type": "object"
+      },
+      "TypedEstimateIn": {
+        "additionalProperties": false,
+        "description": "\"Enter estimates\" for one plate, by its number in the file.",
+        "properties": {
+          "channels": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ChannelIn"
+            },
+            "maxItems": 64,
+            "title": "Channels",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "grams_include_waste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams Include Waste"
+          },
+          "not_used": {
+            "default": [],
+            "items": {
+              "maximum": 64.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "title": "Not Used",
+            "type": "array"
+          },
+          "plate": {
+            "maxLength": 200,
+            "title": "Plate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plate"
+        ],
+        "title": "TypedEstimateIn",
         "type": "object"
       },
       "UndoAvailability": {
@@ -26616,6 +29853,19 @@
         "title": "WaitingBecause",
         "type": "string"
       },
+      "WaitingFor": {
+        "description": "Why the main button can't add yet.",
+        "enum": [
+          "reading",
+          "answer",
+          "parts",
+          "plate",
+          "plate_contents",
+          "nothing_to_add"
+        ],
+        "title": "WaitingFor",
+        "type": "string"
+      },
       "WaitingPrint": {
         "properties": {
           "attempt": {
@@ -26743,7 +29993,7 @@
             "type": "array"
           },
           "state": {
-            "$ref": "#/components/schemas/FolderState"
+            "$ref": "#/components/schemas/filamentry__imports__watched_disk__FolderState"
           },
           "state_since": {
             "anyOf": [
@@ -27334,6 +30584,15 @@
         "title": "WhyNotFree",
         "type": "string"
       },
+      "Within": {
+        "enum": [
+          "today",
+          "7d",
+          "30d"
+        ],
+        "title": "Within",
+        "type": "string"
+      },
       "WithoutFilter": {
         "description": "What the same query finds when one filter goes.",
         "properties": {
@@ -27912,6 +31171,37 @@
         "title": "SlotOut",
         "type": "object"
       },
+      "filamentry__imports__folders__schemas__FolderState": {
+        "description": "What the list of folders shows.",
+        "enum": [
+          "first_look",
+          "available",
+          "checking",
+          "paused",
+          "offline",
+          "empty",
+          "other_disk",
+          "part_offline",
+          "part_other_disk"
+        ],
+        "title": "FolderState",
+        "type": "string"
+      },
+      "filamentry__imports__folders__schemas__NewPlaceIn": {
+        "properties": {
+          "path": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "NewPlaceIn",
+        "type": "object"
+      },
       "filamentry__imports__grouping__ReasonCode": {
         "enum": [
           "same_shape",
@@ -27922,6 +31212,196 @@
           "matches_existing_part"
         ],
         "title": "ReasonCode",
+        "type": "string"
+      },
+      "filamentry__imports__schemas__NewPlaceIn": {
+        "properties": {
+          "place_id": {
+            "format": "uuid",
+            "title": "Place Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place_id"
+        ],
+        "title": "NewPlaceIn",
+        "type": "object"
+      },
+      "filamentry__imports__schemas__QuestionOut": {
+        "description": "What the owner has to decide. Which fields are filled depends on ``kind``.",
+        "properties": {
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProjectCandidateOut"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "first_part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Part Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "part_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Part Ids",
+            "type": "array"
+          },
+          "parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PartProposalOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "plate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Id"
+          },
+          "plates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateChoiceOut"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "QuestionOut",
+        "type": "object"
+      },
+      "filamentry__imports__schemas_adding__QuestionOut": {
+        "description": "One question. ``is_required`` False: the file can be added without an answer.",
+        "properties": {
+          "choices": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "code": {
+            "$ref": "#/components/schemas/QuestionCode"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SlicedFileRowOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "here_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Here File Id"
+          },
+          "is_required": {
+            "title": "Is Required",
+            "type": "boolean"
+          },
+          "plates": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "shapes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ShapeRowOut"
+            },
+            "title": "Shapes",
+            "type": "array"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BelongsTo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "is_required"
+        ],
+        "title": "QuestionOut",
+        "type": "object"
+      },
+      "filamentry__imports__watched_disk__FolderState": {
+        "enum": [
+          "not_scanned",
+          "available",
+          "unavailable",
+          "other_disk",
+          "checking"
+        ],
+        "title": "FolderState",
         "type": "string"
       },
       "filamentry__library__contracts_browse__Choice": {
@@ -35862,6 +39342,2031 @@
         ]
       }
     },
+    "/api/v1/imports/files": {
+      "get": {
+        "description": "All imports. The counts per status follow the other filters.",
+        "operationId": "imports_list_import_files",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StatusFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SourceFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "folder_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "within",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Within"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Within"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImportSort",
+              "default": "newest"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Import Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/discard": {
+      "post": {
+        "description": "Also for a file that waits or is being read, and to take a row out of the list.",
+        "operationId": "imports_discard_imports",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportIdsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Discard Imports",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/put-back": {
+      "post": {
+        "description": "\"Undo\" of discarding, as long as the bytes are there.",
+        "operationId": "imports_put_back_imports",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportIdsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Put Back Imports",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}": {
+      "get": {
+        "operationId": "imports_get_import_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Import File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/add": {
+      "post": {
+        "description": "Files everything in one step, or nothing. 409 `outcome_changed` when it would do something\nelse than the page showed.",
+        "operationId": "imports_add_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/draft": {
+      "patch": {
+        "description": "Saves what the owner typed or chose, and works everything out again.",
+        "operationId": "imports_change_import_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Change Import Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/keep-apart": {
+      "post": {
+        "description": "\"Keep them apart\": the files that go with this one become imports of their own.",
+        "operationId": "imports_keep_imports_apart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Keep Imports Apart",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/read-again": {
+      "post": {
+        "operationId": "imports_read_import_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Read Import Again",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/take-back": {
+      "post": {
+        "description": "\"Undo\" of adding: the file waits for the owner again.",
+        "operationId": "imports_take_back_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Take Back Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/files/{import_id}/undo-replacement": {
+      "post": {
+        "operationId": "imports_undo_import_replacement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Undo Import Replacement",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders": {
+      "get": {
+        "operationId": "imports_list_folders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderOut"
+                  },
+                  "title": "Response Imports List Folders",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Folders",
+        "tags": [
+          "imports"
+        ]
+      },
+      "post": {
+        "operationId": "imports_watch_folder",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFolderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Watch Folder",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/check": {
+      "post": {
+        "operationId": "imports_check_all_folders",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Check All Folders",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/tree": {
+      "get": {
+        "description": "The subfolders of one place in the location; without ``under`` those at its top.",
+        "operationId": "imports_get_folder_tree",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "under",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Under"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderTreeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Folder Tree",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}": {
+      "delete": {
+        "operationId": "imports_unwatch_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Unwatch Folder",
+        "tags": [
+          "imports"
+        ]
+      },
+      "get": {
+        "operationId": "imports_get_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Folder",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "operationId": "imports_change_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFolderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Change Folder",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/answer": {
+      "post": {
+        "operationId": "imports_answer_folder_question",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Answer Folder Question",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/check": {
+      "post": {
+        "operationId": "imports_check_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Check Folder",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/end-check": {
+      "post": {
+        "operationId": "imports_end_folder_check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "End Folder Check",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/place": {
+      "post": {
+        "operationId": "imports_set_folder_file_place",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/filamentry__imports__folders__schemas__NewPlaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Set Folder File Place",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/first-look": {
+      "delete": {
+        "operationId": "imports_drop_first_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Drop First Look",
+        "tags": [
+          "imports"
+        ]
+      },
+      "get": {
+        "operationId": "imports_get_first_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "standing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/GroupStanding"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Standing"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstLookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get First Look",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "operationId": "imports_choose_in_first_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstLookChoicesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Choose In First Look",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/first-look/add": {
+      "post": {
+        "operationId": "imports_add_from_first_look",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstLookAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Add From First Look",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/known-files": {
+      "get": {
+        "description": "\"Already in your library\".",
+        "operationId": "imports_list_known_folder_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FolderFileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Known Folder Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/left-out": {
+      "get": {
+        "operationId": "imports_list_left_out_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_LeftOutOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Left Out Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/left-out/{left_out_id}/bring-back": {
+      "post": {
+        "operationId": "imports_bring_back_folder_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "left_out_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Left Out Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Bring Back Folder File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/folders/{folder_id}/new-files": {
+      "get": {
+        "operationId": "imports_list_new_folder_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FolderFileOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List New Folder Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/model-drafts": {
+      "post": {
+        "operationId": "imports_create_model_draft",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewModelDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Create Model Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/model-drafts/{draft_id}": {
+      "delete": {
+        "description": "The form was closed: its files go.",
+        "operationId": "imports_drop_model_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Drop Model Draft",
+        "tags": [
+          "imports"
+        ]
+      },
+      "get": {
+        "operationId": "imports_get_model_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Model Draft",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "operationId": "imports_change_model_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Change Model Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/model-drafts/{draft_id}/save": {
+      "post": {
+        "description": "409 `outcome_changed` when saving would do something else than the page showed.",
+        "operationId": "imports_save_model_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveModelDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Save Model Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/models/{model_id}/plates": {
       "get": {
         "operationId": "imports_list_model_plates",
@@ -37012,6 +42517,260 @@
         ]
       }
     },
+    "/api/v1/imports/uploads/files": {
+      "post": {
+        "description": "One file of a drop. A refused one is an answer too, with ``turned_down`` and its reason.",
+        "operationId": "imports_upload_import",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_upload_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Upload Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/uploads/files/{import_id}/replacement": {
+      "post": {
+        "description": "\"Replace the file\": the same import and address, and what was typed stays.",
+        "operationId": "imports_replace_import_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_replace_import_file"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Replace Import File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/uploads/files/{import_id}/sliced": {
+      "post": {
+        "description": "\"Add the .gcode\" on a review: only a .gcode can be added here.",
+        "operationId": "imports_upload_sliced_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_upload_sliced_file"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Upload Sliced File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/uploads/model-drafts/{draft_id}": {
+      "post": {
+        "description": "One file per request. A refused one is a 422 with the code of the reason.",
+        "operationId": "imports_upload_to_model_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_imports_upload_to_model_draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Upload To Model Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/imports/watched": {
       "get": {
         "operationId": "imports_get_watched_folder",
@@ -37181,7 +42940,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewPlaceIn"
+                "$ref": "#/components/schemas/filamentry__imports__schemas__NewPlaceIn"
               }
             }
           },
@@ -38467,6 +44226,7 @@
     },
     "/api/v1/library/files/{stored_file_id}/preview": {
       "get": {
+        "description": "The 3D view. `full` has every triangle; a 404 `preview_not_ready` says since when it is being\nmade.",
         "operationId": "library_get_preview",
         "parameters": [
           {
@@ -38477,6 +44237,15 @@
               "format": "uuid",
               "title": "Stored File Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PreviewVersion",
+              "default": "light"
             }
           },
           {
