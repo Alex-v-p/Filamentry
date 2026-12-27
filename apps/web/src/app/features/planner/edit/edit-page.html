@@ -1,0 +1,75 @@
+@if (!viewport.isPhone()) {
+  <h1 class="t1 mb-2" data-page-title>What to print</h1>
+}
+
+@if (parts(); as project) {
+  @if (partsProgress.data()) {
+    <app-parts-choice
+      [modelId]="project.model_id"
+      [initial]="initialParts()"
+      [line]="(project.name ?? 'This project') + '. Your accepted plan doesn’t change yet.'"
+      actionText="Use these choices"
+      [asksPieces]="false"
+      (confirmed)="saveParts($event)"
+      (cancelled)="parts.set(null)"
+    />
+  } @else {
+    <p class="s m" role="status">Loading the parts</p>
+
+    <button type="button" class="btn" (click)="parts.set(null)">Cancel</button>
+  }
+} @else {
+  <p class="s m mb-6">Changes are saved as you make them. Your accepted plan doesn’t change yet.</p>
+
+  <app-load-state
+    [resource]="view"
+    failedTitle="What to print didn’t load"
+    safeText="Your plan and reserved filament are safe."
+    what="Loading what to print"
+  >
+    <ng-template appLoadContent let-shown>
+      <div class="col g32 max-w-[760px]">
+        @if (shown.projects.length === 0) {
+          <app-empty-state heading="Nothing to print" text="Add a model to start a plan.">
+            <a class="btn pri" [routerLink]="addLink">Add models</a>
+          </app-empty-state>
+        } @else {
+          <div class="row g8 wrap">
+            <button
+              appButton
+              kind="primary"
+              [unavailable]="!shown.can_calculate || connection.isOffline()"
+              reasonId="nothing-changed"
+              (click)="seeNewPlan()"
+            >
+              See the new plan
+            </button>
+
+            <button
+              appButton
+              [unavailable]="!shown.has_changes || connection.isOffline()"
+              reasonId="nothing-changed"
+              (click)="discard()"
+            >
+              Discard changes
+            </button>
+
+            <a class="btn" [routerLink]="addLink">Add models</a>
+
+            <a class="btn" [routerLink]="planLink">Back to the plan</a>
+          </div>
+
+          @if (!shown.has_changes) {
+            <p class="s m" id="nothing-changed">Nothing changed yet</p>
+          }
+
+          <app-calculate-run />
+
+          @for (project of shown.projects; track project.project_id) {
+            <app-edit-project [project]="project" (partsAsked)="parts.set($event)" />
+          }
+        }
+      </div>
+    </ng-template>
+  </app-load-state>
+}

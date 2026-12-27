@@ -1,0 +1,263 @@
+/**
+ * Which parts of a model, how many sets, and whether pieces printed before count (board Q21, as far
+ * as adding models and "Parts and colours" need it). Saves nothing: the page around it does.
+ */
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
+
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
+import { Button } from '../../../shared/ui/button/button';
+import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
+import { CheckboxField, ErrorText, RadioField, StepperField } from '../../../shared/ui/forms';
+import {
+  type AskedPieces,
+  type PiecesAnswer,
+  type PiecesQuestion,
+  answersFor,
+  askedPieces,
+  firstAnswerText,
+  openQuestions,
+} from './older-pieces';
+
+type PartOut = components['schemas']['PartOut'];
+
+export interface PartsValue {
+  sets: number;
+
+  /** The ticked parts. Null: as the page opens, without the optional ones. */
+  included: string[] | null;
+
+  chosen: Record<string, boolean>;
+}
+
+export interface PartsDone {
+  value: PartsValue;
+
+  /** Empty for a model with one part. */
+  parts: { part_id: string; is_included: boolean }[];
+
+  answers: PiecesAnswer[];
+
+  questions: PiecesQuestion[];
+}
+
+interface Loaded {
+  name: string;
+
+  parts: PartOut[];
+}
+
+export const freshParts = (): PartsValue => ({ sets: 1, included: null, chosen: {} });
+
+@Component({
+  selector: 'app-parts-choice',
+  imports: [
+    Button,
+    CheckboxField,
+    ErrorText,
+    LoadContent,
+    LoadState,
+    Note,
+    RadioField,
+    StepperField,
+  ],
+  host: { class: 'col g24 max-w-[620px]' },
+  templateUrl: './parts-choice.html',
+})
+export class PartsChoice {
+  private readonly api = inject(ApiClient);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  readonly modelId = input.required<string>();
+
+  readonly initial = input<PartsValue>(freshParts());
+
+  /** The line under the title. */
+  readonly line = input('');
+
+  readonly actionText = input.required<string>();
+
+  /** "Parts and colours" of an existing project asks nothing about old pieces. */
+  readonly asksPieces = input(true);
+
+  readonly busy = input(false);
+
+  /** A refusal of the server, or what went wrong. */
+  readonly problem = input<{ heading: string; body: string } | null>(null);
+
+  readonly confirmed = output<PartsDone>();
+
+  /** With what was chosen so far, so that coming back shows it. */
+  readonly cancelled = output<PartsValue>();
+
+  protected readonly sets = signal<number | null>(1);
+
+  protected readonly ticked = signal<readonly string[] | null>(null);
+
+  protected readonly chosen = signal<Record<string, boolean>>({});
+
+  /** Set by the main button while questions are open. */
+  protected readonly tried = signal(false);
+
+  protected readonly model = createResource<string, Loaded>({
+    params: () => this.modelId(),
+    load: (id) => this.api.get('/api/v1/models/{model_id}', { path: { model_id: id } }),
+  });
+
+  protected readonly parts = computed(() =>
+    (this.model.data()?.parts ?? []).filter((part) => part.best_revision_id !== null),
+  );
+
+  protected readonly hasSeveral = computed(() => this.parts().length > 1);
+
+  protected readonly included = computed(
+    () =>
+      this.ticked() ??
+      this.parts()
+        .filter((part) => part.kind !== 'optional')
+        .map((part) => part.id),
+  );
+
+  private readonly pieces = createResource<
+    { model: string; sets: number; part: string[] } | undefined,
+    { questions: PiecesQuestion[] }
+  >({
+    params: () => {
+      const sets = this.sets();
+      const part = this.hasSeveral() ? [...this.included()] : [];
+      const isReady = this.asksPieces() && this.hasSeveral() && sets !== null && part.length > 0;
+
+      return isReady ? { model: this.modelId(), sets, part } : undefined;
+    },
+    load: ({ model, sets, part }) =>
+      this.api.get('/api/v1/planner/models/{model_id}/printed-before', {
+        path: { model_id: model },
+        query: { sets, part },
+      }),
+    keepPrevious: true,
+  });
+
+  protected readonly asked = computed<AskedPieces[]>(() =>
+    this.hasSeveral() && this.asksPieces() ? askedPieces(this.pieces.data()?.questions ?? []) : [],
+  );
+
+  protected readonly openCount = computed(() => openQuestions(this.asked(), this.chosen()).length);
+
+  protected readonly firstAnswer = computed(() => firstAnswerText(this.openCount()));
+
+  protected readonly noPart = computed(() => this.hasSeveral() && this.included().length === 0);
+
+  constructor() {
+    effect(() => {
+      const initial = this.initial();
+
+      this.modelId();
+      untracked(() => {
+        this.sets.set(initial.sets);
+        this.ticked.set(initial.included);
+        this.chosen.set({ ...initial.chosen });
+        this.tried.set(false);
+      });
+    });
+
+    // Focus moves to the title, so that each next model is announced.
+    afterNextRender(() => this.element.nativeElement.querySelector<HTMLElement>('h2')?.focus());
+  }
+
+  /** For the page around it, after the server said that pieces went elsewhere. */
+  askAgain(): void {
+    this.chosen.set({});
+    this.tried.set(false);
+    this.pieces.reload();
+  }
+
+  focusTitle(): void {
+    this.element.nativeElement.querySelector<HTMLElement>('h2')?.focus();
+  }
+
+  /** "1 already printed, none to print" (Q24.32). */
+  protected printedLine(part: PartOut): string | null {
+    const one = this.asked()
+      .flatMap((asked) =>
+        this.chosen()[asked.key] ? asked.questions : ([] as readonly PiecesQuestion[]),
+      )
+      .find((question) => part.revisions.some((revision) => revision.id === question.revision_id));
+
+    if (!one) {
+      return null;
+    }
+
+    const toPrint = Math.max(0, part.quantity * (this.sets() ?? 1) - one.pieces);
+
+    return `${one.pieces} already printed, ${toPrint === 0 ? 'none' : toPrint} to print`;
+  }
+
+  protected tick(partId: string, isTicked: boolean): void {
+    const others = this.included().filter((id) => id !== partId);
+
+    this.ticked.set(isTicked ? [...others, partId] : others);
+  }
+
+  protected answer(key: string, value: boolean | null): void {
+    if (value !== null) {
+      this.chosen.update((chosen) => ({ ...chosen, [key]: value }));
+    }
+  }
+
+  protected value(): PartsValue {
+    const ticked = this.ticked();
+
+    return {
+      sets: this.sets() ?? 1,
+      included: ticked ? [...ticked] : null,
+      chosen: this.chosen(),
+    };
+  }
+
+  protected confirm(): void {
+    const sets = this.sets();
+
+    if (this.busy() || sets === null || sets < 1 || sets > 99 || this.noPart()) {
+      this.tried.set(true);
+      return;
+    }
+
+    // Not yet known whether there is something to ask.
+    if (this.asksPieces() && this.hasSeveral() && this.pieces.busy()) {
+      return;
+    }
+
+    if (this.openCount() > 0) {
+      this.tried.set(true);
+      this.element.nativeElement.querySelector<HTMLElement>('[data-open-question] input')?.focus();
+      return;
+    }
+
+    this.confirmed.emit({
+      value: this.value(),
+      parts: this.hasSeveral()
+        ? this.parts().map((part) => ({
+            part_id: part.id,
+            is_included: this.included().includes(part.id),
+          }))
+        : [],
+      answers: answersFor(this.asked(), this.chosen()),
+      questions: this.asked().flatMap((asked) =>
+        this.chosen()[asked.key] ? [...asked.questions] : [],
+      ),
+    });
+  }
+}
