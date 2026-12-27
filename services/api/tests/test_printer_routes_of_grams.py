@@ -216,6 +216,32 @@ def test_route_14_and_15_weighed_after_the_print(workshop: Workshop, printed: UU
     assert amounts(workshop) == (161, 147, 14)
 
 
+@pytest.mark.parametrize(("known", "rest"), [("5", "7"), ("12", "0"), ("15", None), (None, None)])
+def test_a_weighing_fills_in_only_what_the_other_lines_of_the_spool_leave(
+    workshop: Workshop, printed: UUID, known: str | None, rest: str | None
+) -> None:
+    """Two colours from Black A, and 12 g came off it in all."""
+    first, second = workshop.line("Black A", known), workshop.line("Black A", None, channel=2)
+    saved = workshop.confirm(printed, lines=[first, second])
+    workshop.weigh("Black A", 171, "22:30")
+
+    lines = {
+        line["channel"]: (line["suggested_g"], line["origin"])
+        for line in workshop.form(printed)["lines"]
+        if line["spool"] is not None and line["spool"]["label"] == "Black A"
+    }
+    assert lines[2] == (rest, None if rest is None else "measured")
+    assert lines[1] == (known, None if known is None else "typed")
+
+    if rest is None:
+        return
+
+    # What is filled in can be saved as it stands.
+    measured = workshop.line("Black A", rest, channel=2, provenance="measured")
+    workshop.confirm(printed, lines=[first, measured], corrects=saved["settlement_number"])
+    assert workshop.net("Black A") == 171
+
+
 def test_route_16_weighed_during_the_print(workshop: Workshop) -> None:
     """Criterion 35, with Black A at 192 g."""
     workshop.weigh("Black A", 192, "09:00")
