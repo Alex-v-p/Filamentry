@@ -19,8 +19,8 @@ from filamentry.alerts.contracts import (
     SpoolSubject,
 )
 from filamentry.core.clock import utc_now
-from filamentry.printer.contracts import AttemptOrigin, AttemptState
-from filamentry.printer.models import Attempt
+from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
+from filamentry.printer.models import Attempt, Job, Printer
 from tests.test_activity_history_support import ask
 
 pytestmark = pytest.mark.postgres
@@ -75,6 +75,21 @@ def _print(factory: Factory, label: str) -> Any:
         session.flush()
 
         return attempt.id
+
+
+def _note(factory: Factory, attempt_id: Any, result: OwnerResult) -> None:
+    """As the result form does."""
+    with factory.begin() as session:
+        session.get_one(Attempt, attempt_id).owner_result = result
+
+        if result is not OwnerResult.UNKNOWN:
+            alerts.handle_print_result(session, OWNER, attempt_id)
+
+
+def _open(client: TestClient, alert_id: str) -> dict[str, Any]:
+    opened: dict[str, Any] = client.get(f"/api/v1/inbox/{alert_id}").json()
+
+    return opened
 
 
 def _inbox(client: TestClient, **filters: Any) -> dict[str, Any]:
@@ -266,3 +281,128 @@ def test_a_cancelled_print_is_a_quiet_row(session_factory: Factory, client: Test
 
 def test_an_alert_that_does_not_exist_is_not_found(client: TestClient) -> None:
     assert client.get(f"/api/v1/inbox/{uuid4()}").status_code == 404
+
+
+def test_a_camera_alert_says_the_result_that_was_noted(
+    session_factory: Factory, client: TestClient
+) -> None:
+    attempt_id = _print(session_factory, "Label")
+    problem = _report(session_factory, VISUAL, attempt_id=attempt_id)
+    _note(session_factory, attempt_id, OwnerResult.UNKNOWN)
+    assert _open(client, problem)["result_noted"] is None
+
+    _note(session_factory, attempt_id, OwnerResult.GOOD)
+    opened = _open(client, problem)
+
+    # Its own answer and dot stay.
+    assert opened["result_noted"] == "good"
+    assert (opened["is_new"], opened["status"]) == (True, "to_look_at")
+
+
+def test_a_cancelled_print_with_its_filament_entered_shows_the_print(
+    session_factory: Factory, client: TestClient
+) -> None:
+    attempt_id = _print(session_factory, "Label")
+    cancelled = _report(session_factory, AlertCategory.PRINT_CANCELLED, attempt_id=attempt_id)
+    assert _open(client, cancelled)["action"] == "enter_filament"
+
+    _note(session_factory, attempt_id, OwnerResult.CANCELLED)
+    opened = _open(client, cancelled)
+    assert (opened["action"], opened["result_noted"]) == ("show_print", "cancelled")
+
+
+def _observed_print(session: Session, printer: Printer, name: str, state: AttemptState) -> Attempt:
+    now = utc_now()
+    job = Job(
+        printer_id=printer.id,
+        external_id=name,
+        occurrence=1,
+        label=name,
+        first_seen_at=now,
+        last_seen_at=now,
+        last_state="printing",
+    )
+    session.add(job)
+    session.flush()
+    has_ended = state is not AttemptState.RUNNING
+    attempt = Attempt(
+        printer_id=printer.id,
+        observed_job_id=job.id,
+        origin=AttemptOrigin.OBSERVED,
+        state=state,
+        label=name,
+        started_at=now - timedelta(hours=1),
+        ended_after=now - timedelta(minutes=10) if has_ended else None,
+        ended_by=now - timedelta(minutes=5) if has_ended else None,
+    )
+    session.add(attempt)
+    session.flush()
+
+    return attempt
+
+
+def test_the_alert_of_an_ended_print_does_not_take_what_the_printer_says_now(
+    session_factory: Factory, client: TestClient
+) -> None:
+    with session_factory.begin() as session:
+        now = utc_now().isoformat()
+        printer = Printer(
+            key="scripted",
+            provider="scripted",
+            display_name="Test printer",
+            simulated=False,
+            verified_hardware=False,
+            capabilities={},
+            signals={
+                "status": {"value": "printing", "observed_at": now, "reported": "fresh"},
+                "progress": {"value": 20, "observed_at": now, "reported": "fresh"},
+            },
+            last_observed_at=utc_now(),
+        )
+        session.add(printer)
+        session.flush()
+        ended = _observed_print(session, printer, "Print A", AttemptState.FAILED).id
+        running = _observed_print(session, printer, "Print B", AttemptState.RUNNING).id
+        printer_id = printer.id
+
+    of_ended = _report(session_factory, VISUAL, attempt_id=ended, printer_id=printer_id)
+    of_running = _report(session_factory, VISUAL, attempt_id=running, printer_id=printer_id)
+    of_none = _report(session_factory, CAMERA, printer_id=printer_id)
+
+    opened = _open(client, of_ended)
+    assert opened["printer"] is None
+    # Nobody saw the end itself: both sides of it are given.
+    assert opened["print_of_alert"]["state"] == "failed"
+    assert opened["print_of_alert"]["ended_after"] < opened["print_of_alert"]["ended_by"]
+
+    opened = _open(client, of_running)
+    assert (opened["printer"]["state"], opened["printer"]["percent"]) == ("printing", 20)
+    assert opened["print_of_alert"] == {"state": "running", "ended_after": None, "ended_by": None}
+
+    opened = _open(client, of_none)
+    assert opened["printer"]["percent"] == 20 and opened["print_of_alert"] is None
+
+
+@pytest.mark.parametrize("was_seen", [False, True])
+def test_a_result_that_is_taken_back_leaves_the_alert_as_it_was(
+    session_factory: Factory, client: TestClient, was_seen: bool
+) -> None:
+    attempt_id = _print(session_factory, "Label")
+    failed = _report(session_factory, FAILED, attempt_id=attempt_id)
+
+    if was_seen:
+        _mark(client, failed, seen=True)
+
+    before = _open(client, failed)
+    count_before = _inbox(client)["new_count"]
+    _note(session_factory, attempt_id, OwnerResult.GOOD)
+    assert _open(client, failed)["status"] == "result_noted"
+
+    for _ in range(2):
+        with session_factory.begin() as session:
+            session.get_one(Attempt, attempt_id).owner_result = None
+            alerts.print_result_taken_back(session, attempt_id)
+
+    assert _open(client, failed) == before
+    assert (before["is_new"], before["is_to_look_at"]) == (not was_seen, not was_seen)
+    assert _inbox(client)["new_count"] == count_before

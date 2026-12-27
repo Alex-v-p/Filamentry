@@ -23,6 +23,7 @@ from filamentry.alerts.contracts import (
 from filamentry.core.clock import local_timezone
 from filamentry.core.errors import InvalidInputError
 from filamentry.inbox.names import Things, alerts_with_words, things_of
+from filamentry.inbox.outcomes import outcome_of
 from filamentry.inbox.schemas import (
     InboxAction,
     InboxDetail,
@@ -37,10 +38,12 @@ from filamentry.inbox.schemas import (
     InboxSubject,
     InboxWhen,
     PrinterKnows,
+    PrintOfAlert,
     RelatedAlert,
 )
 from filamentry.printer import alerting as printer
-from filamentry.printer.alerting import PrinterInAlert
+from filamentry.printer.alerting import PrinterInAlert, PrintInAlert
+from filamentry.printer.contracts import OwnerResult
 
 _LAST_DAYS = {InboxWhen.DAYS_7: 7, InboxWhen.DAYS_30: 30}
 
@@ -162,7 +165,8 @@ class _Printers:
 def _row(alert: AlertRecord, things: Things, printers: _Printers) -> InboxRow:
     title, text = _words(alert, things)
     subjects = _subjects(alert, things)
-    action = _action(alert)
+    is_result_known = _result_of(alert, things) is not None
+    action = _action(alert, is_result_known=is_result_known)
     newest = _newest_picture(alert)
 
     return InboxRow(
@@ -174,6 +178,11 @@ def _row(alert: AlertRecord, things: Things, printers: _Printers) -> InboxRow:
         text=_as_of_last_status(alert, text, things, printers),
         group=InboxGroup(alert.group),
         status=_status(alert),
+        outcome=outcome_of(
+            alert,
+            printers.of(alert),
+            is_result_known=is_result_known or alert.is_result_noted,
+        ),
         action=action,
         action_subject=_action_subject(action, subjects),
         started_at=alert.started_at,
@@ -198,7 +207,7 @@ def _words(alert: AlertRecord, things: Things) -> tuple[str, str]:
 def _as_of_last_status(alert: AlertRecord, text: str, things: Things, printers: _Printers) -> str:
     """While a print runs, a text about the printer never says more than its last status (C40)."""
     known = printers.of(alert)
-    a_print = things.prints.get(alert.attempt_id) if alert.attempt_id else None
+    a_print = _print_of(alert, things)
 
     if known is None or known.reported_at is None or a_print is None or not a_print.is_running:
         return text
@@ -273,12 +282,29 @@ def _status(alert: AlertRecord) -> InboxStatus:
     return InboxStatus.OPEN
 
 
-def _action(alert: AlertRecord) -> InboxAction | None:
+def _print_of(alert: AlertRecord, things: Things) -> PrintInAlert | None:
+    return things.prints.get(alert.attempt_id) if alert.attempt_id else None
+
+
+def _result_of(alert: AlertRecord, things: Things) -> str | None:
+    """What the owner noted about its print, whatever the alert is about. "Don't know yet" is no
+    result."""
+    a_print = _print_of(alert, things)
+
+    if a_print is None or a_print.result == OwnerResult.UNKNOWN:
+        return None
+
+    return a_print.result
+
+
+def _action(alert: AlertRecord, *, is_result_known: bool) -> InboxAction | None:
     if alert.category in _PRINT_ENDS:
         if alert.attempt_id is None:
             return None
 
-        return InboxAction.SHOW_PRINT if alert.is_result_noted else _PRINT_ENDS[alert.category]
+        is_done = is_result_known or alert.is_result_noted
+
+        return InboxAction.SHOW_PRINT if is_done else _PRINT_ENDS[alert.category]
 
     if alert.category is AlertCategory.LOW_STOCK:
         return None if alert.facts is None else _ACTIONS_ABOUT_FILAMENT.get(alert.facts.code)
@@ -305,7 +331,7 @@ def _subjects(alert: AlertRecord, things: Things) -> list[InboxSubject]:
     if alert.attempt_id is not None and names.print is not None:
         found.append(InboxSubject(kind="attempt", id=alert.attempt_id, name=names.print, code=None))
 
-    a_print = things.prints.get(alert.attempt_id) if alert.attempt_id else None
+    a_print = _print_of(alert, things)
 
     if a_print is not None:
         for item in (*a_print.models, *a_print.parts[:_NAMED_PARTS]):
@@ -350,7 +376,9 @@ def detail(session: Session, alert_id: UUID) -> InboxDetail:
     related = [alert] if found.earlier is None else [alert, found.earlier]
     things = things_of(session, related)
     printers = _Printers(session)
-    a_print = things.prints.get(alert.attempt_id) if alert.attempt_id else None
+    a_print = _print_of(alert, things)
+    # What the printer says now is about the print that runs now, perhaps another one.
+    is_about_now = alert.attempt_id is None or (a_print is not None and a_print.is_running)
 
     return InboxDetail(
         **_row(alert, things, printers).model_dump(),
@@ -362,9 +390,14 @@ def detail(session: Session, alert_id: UUID) -> InboxDetail:
         pictures_kept_until=found.pictures_kept_until,
         pictures_in_trial=found.pictures_in_trial,
         found_by=_found_by(alert),
-        printer=_printer_knows(printers.of(alert)),
+        printer=_printer_knows(printers.of(alert)) if is_about_now else None,
+        print_of_alert=None
+        if a_print is None
+        else PrintOfAlert(
+            state=a_print.state, ended_after=a_print.ended_after, ended_by=a_print.ended_by
+        ),
         has_coverage=a_print is not None and alert.printer_id is not None,
-        result_noted=a_print.result if a_print is not None and alert.is_result_noted else None,
+        result_noted=_result_of(alert, things),
         earlier_alert=None
         if found.earlier is None
         else RelatedAlert(

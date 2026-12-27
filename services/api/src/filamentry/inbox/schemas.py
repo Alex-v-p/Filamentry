@@ -15,6 +15,7 @@ from filamentry.alerts.contracts import (
 )
 from filamentry.core.pagination import Page
 from filamentry.core.quantities import UtcInstant
+from filamentry.printer.contracts import AttemptState
 
 
 class InboxWhen(StrEnum):
@@ -47,6 +48,37 @@ class InboxStatus(StrEnum):
     RESULT_NOTED = "result_noted"
     TO_CONFIRM = "to_confirm"
     MUTED = "muted"
+
+
+class InboxOutcome(StrEnum):
+    """How the problem itself stands, in the words of D7 "Inbox order". It says what the statuses
+    ``open`` and ``closed_by_itself`` mean for this kind."""
+
+    # Open
+    RESULT_NOT_NOTED = "result_not_noted"
+    NEEDS_YOU = "needs_you"
+    STILL_LOW = "still_low"
+    UNKNOWN_NOW = "unknown_now"  # there is no status, so nobody knows how warm it is
+    STILL_LOST = "still_lost"
+    LOST_AGAIN = "lost_again"
+    OUTSIDE_YOUR_HOURS = "outside_your_hours"
+    NO_ACTION_NEEDED = "no_action_needed"
+    DOES_NOT_FIT = "does_not_fit"
+    YOUR_REMINDER = "your_reminder"
+    CANCELLED = "cancelled"
+
+    # Ended
+    CAMERA_BACK = "camera_back"
+    STATUS_BACK = "status_back"
+    NORMAL_AGAIN = "normal_again"
+    WENT_ON = "went_on"
+    FITS_AGAIN = "fits_again"
+    PRINT_ENDED = "print_ended"  # before anybody saw the problem end
+    WEIGHED = "weighed"
+    CONFIRMED = "confirmed"
+    PLANNED = "planned"
+    KEPT_OUT = "kept_out"
+    NO_LONGER_FITS = "no_longer_fits"
 
 
 class InboxAction(StrEnum):
@@ -94,6 +126,9 @@ class InboxRow(BaseModel):
     text: str
     group: InboxGroup
     status: InboxStatus
+    # None: the status says it all, or it isn't known, such as a moved finish that nobody compared
+    # with the hours.
+    outcome: InboxOutcome | None
     action: InboxAction | None
     # What the button is about, such as the spool to weigh.
     action_subject: InboxSubject | None
@@ -156,6 +191,17 @@ class PrinterKnows(BaseModel):
     is_fresh: bool
 
 
+class PrintOfAlert(BaseModel):
+    """Whether the print of an alert still runs, and how it ended by the printer. What the owner
+    noted is ``result_noted``."""
+
+    state: AttemptState
+    # The last time it was seen printing, and the first after its end: the same when the end was
+    # seen. Both None while it runs.
+    ended_after: UtcInstant | None
+    ended_by: UtcInstant | None
+
+
 class RelatedAlert(BaseModel):
     id: UUID
     title: str
@@ -175,9 +221,13 @@ class InboxDetail(InboxRow):
     pictures_in_trial: int
     # "recording", "sample" or the name of the model. None: no detector.
     found_by: str | None
+    # Only while the alert's own print runs, or for an alert without a print.
     printer: PrinterKnows | None
+    # None: an alert without a print, or its print is gone.
+    print_of_alert: PrintOfAlert | None
     # Its coverage is at ``GET /ai/detection/prints/{attempt_id}``: one place for a percentage.
     has_coverage: bool
+    # Of the print, for every alert about it. None also for "Don't know yet".
     result_noted: str | None
     earlier_alert: RelatedAlert | None
 
