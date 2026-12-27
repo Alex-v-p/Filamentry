@@ -16,6 +16,7 @@ from filamentry.imports import (
     figure_moves,
     figure_plate_changes,
     figure_views,
+    file_to_print,
     full_preview,
     history,
     locks,
@@ -26,6 +27,7 @@ from filamentry.imports import (
     queries,
     removal,
     review_page,
+    revision_plates,
     shapes,
     undo_values,
 )
@@ -69,6 +71,10 @@ counts = estimate_state.counts
 # All sets of figures of a plate, and how they compare with another choice for one print.
 figure_sets = figure_views.figure_sets
 compare_for = figure_views.compare_for
+
+# The plates of one revision with their figures, and the file to open for a print of them.
+plates_of_revision = revision_plates.revision_plates
+files_to_print = file_to_print.files_to_print
 
 # The only function that gives grams for a new reservation.
 figures_for_new_plan = figure_views.figures_for_new_plan
