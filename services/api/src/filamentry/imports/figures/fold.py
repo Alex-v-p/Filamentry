@@ -64,7 +64,8 @@ def recorded(state: PlateState, event: Event) -> Event:
         case FiguresConfirmed(plate=None) if entry := state.sets.get(event.figures):
             return replace(event, plate=state.plate_for(entry).facts)
         case ShapeAnswered(plate=None) if entry := state.sets.get(event.figures):
-            objects = state.objects_as_told(state.compared_with(entry)) or ()
+            view = state.view_for(entry)
+            objects = view.objects_as_told(state.compared_with(entry)) or ()
 
             return replace(event, plate=state.plate_for(entry).facts, objects=objects)
         case PlateChanged(filled_in=None):

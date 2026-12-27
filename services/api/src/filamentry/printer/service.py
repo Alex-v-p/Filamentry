@@ -26,6 +26,7 @@ from filamentry.printer import (
     history_text,
     holds,
     matching,
+    pieces_later,
     print_filaments,
     registry,
     results,
@@ -54,6 +55,13 @@ from filamentry.printer.models import Attempt, Job, Printer
 
 # Prints that hold filament: the material check and later the planner go by it.
 unsettled_prints = holds.unsettled_prints
+
+# What the owner says about the pieces of a print later on (D10, "Counting").
+was_printed = pieces_later.was_printed
+lock_prints_with_unknown_contents = pieces_later.lock_prints_with_unknown_contents
+fill_contents = pieces_later.fill_contents
+add_named_piece = pieces_later.add_named_piece
+mark_failed_later = pieces_later.mark_failed_later
 
 # Before relying on what is free (a new plan, a weighing), and after a change in ``spools`` that
 # this module didn't make: a weighing, a slot change or an undo.

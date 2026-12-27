@@ -219,4 +219,9 @@ def _refusal(session: Session, model_id: UUID) -> Refusal | None:
 def _revisions_of(session: Session, model_id: UUID) -> list[UUID]:
     context = library.model_context(session, model_id)
 
-    return [revision.ref.revision_id for part in context.parts for revision in part.revisions]
+    return [
+        ref.revision_id
+        for part in context.parts
+        for revision in part.revisions
+        for ref in revision.refs
+    ]

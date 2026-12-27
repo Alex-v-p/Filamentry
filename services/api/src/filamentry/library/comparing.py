@@ -30,7 +30,7 @@ def _side(session: Session, revision_id: UUID) -> ComparedRevision:
     parts = load_standings(session, [model.id]).get(model.id, [])
     standing = _standing_of(parts, part)
     item = next(
-        (one for one in standing.revisions if one.revision.id == revision_id),
+        (one for one in standing.kept_revisions if one.revision.id == revision_id),
         None,
     )
 

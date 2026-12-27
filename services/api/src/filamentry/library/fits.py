@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import CHANGED_SINCE, Actor, LinkedItem
@@ -67,6 +67,14 @@ def current_fit_record(session: Session, revision_id: UUID) -> FitRecord | None:
     ).first()
 
 
+def _that_counts(session: Session, revision_id: UUID) -> Revision:
+    """An older print can be of a revision that became one with another when parts were merged. The
+    verdict is about the one that is left."""
+    revision = get_revision(session, revision_id)
+
+    return get_revision(session, revision.merged_into_id) if revision.merged_into_id else revision
+
+
 def _follow_records(session: Session, revision: Revision) -> None:
     session.flush()
     current = current_fit_record(session, revision.id)
@@ -97,7 +105,7 @@ def values_changed_by_fit(session: Session, note: FitNote) -> dict[str, str]:
 
     It locks nothing, so a caller can also ask it before it locks spools.
     """
-    revision = get_revision(session, note.revision_id)
+    revision = _that_counts(session, note.revision_id)
     has_later_verdict = session.scalar(
         select(
             exists().where(
@@ -131,6 +139,7 @@ def record_fit(
     confirming a print. That entry needs ``values_changed_by_fit`` in its ``ends_undo``.
     """
     model, part, revision = lock_revision(session, note.revision_id)
+    revision = _that_counts(session, revision.id)
     _check_day(note.noted_on)
 
     text = (note.note or "").strip() or None
@@ -340,7 +349,11 @@ def _check_print(session: Session, wanted: FitRecord, earlier: FitRecord | None)
         select(
             exists().where(
                 PrintRecord.attempt_id == wanted.attempt_id,
-                PrintRecord.revision_id == wanted.revision_id,
+                PrintRecord.revision_id == Revision.id,
+                or_(
+                    Revision.id == wanted.revision_id,
+                    Revision.merged_into_id == wanted.revision_id,
+                ),
             )
         )
     )

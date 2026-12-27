@@ -45,6 +45,8 @@ _WELD_MM = 0.0001
 # A first position comes from three points, so it is a little off until all points refine it.
 _ROUGH_MM = 0.02
 _SAMPLE = 200
+# An STL names no unit, and the owner can have said another one than mm (E23).
+_UNITS_OF_STL = ("mm", "inch", "cm", "m")
 
 
 @dataclass(frozen=True)
@@ -61,14 +63,17 @@ def load_shape(path: Path, fingerprint: str, limits: ParseLimits) -> Solid | Non
     except TooComplex, MemoryError:
         return None
 
-    for number, group in measure_groups(instances, unit).items():
-        if group.fingerprint == fingerprint:
+    for one_unit in (unit,) if unit else _UNITS_OF_STL:
+        for number, group in measure_groups(instances, one_unit).items():
+            if group.fingerprint != fingerprint:
+                continue
+
             if group.triangle_count > MAX_TRIANGLES:
                 return None
 
             members = [one for one in instances if one.group == number]
 
-            return solid_of(members, _MM_PER_UNIT.get(unit or "mm", 1.0))
+            return solid_of(members, _MM_PER_UNIT.get(one_unit, 1.0))
 
     return None
 

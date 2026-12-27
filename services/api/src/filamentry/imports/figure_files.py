@@ -1,6 +1,7 @@
 """Files that are read again or give another shape: E17, E22 and E23 of docs/design/D3.md."""
 
 from collections.abc import Collection
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,7 +9,14 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import local_timezone, utc_now
-from filamentry.imports import figure_facts, figure_history, figure_store, figure_takeovers, shapes
+from filamentry.imports import (
+    figure_facts,
+    figure_history,
+    figure_store,
+    figure_takeovers,
+    figure_unit_queue,
+    shapes,
+)
 from filamentry.imports.figure_catch_up import catch_up, plates_with
 from filamentry.imports.figure_facts import JoiningFile, PartLink
 from filamentry.imports.figures.events import (
@@ -17,6 +25,7 @@ from filamentry.imports.figures.events import (
     ShapeGiven,
     UnitChanged,
 )
+from filamentry.imports.figures.facts import PlateObject
 from filamentry.imports.models import ImportRecord, Plate, PlateEvent, ProjectObject
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.values import plate_key
@@ -161,36 +170,58 @@ def shape_given(
     )
     catch_up(session, plates_with(session, [revision_id]))
 
+    if figure_unit_queue.names_no_unit(file.parsed):
+        figure_unit_queue.read_in_unit_later(session, [revision_id], only_with_unit=True)
+
 
 def unit_changed(session: Session, actor: Actor, revision_ids: Collection[UUID]) -> None:
-    """E23: call it once the record of the STL holds its shape in the new unit."""
-    task = figure_store.new_task()
-
+    """E23, for a record that holds the shape of the STL in the new unit."""
     for revision_id in sorted(revision_ids):
-        model_file_id = shapes.shape_file(session, revision_id)
+        model_file_id = shapes.giving_file(session, revision_id)
         record = record_of(session, model_file_id) if model_file_id else None
 
         if model_file_id is None or record is None:
             continue
 
         parsed = ParsedFile.model_validate(record.found)
-        found = shapes.under_known_names(
-            session, tuple(figure_facts.shape_of_object(entry) for entry in parsed.objects)
-        )
-        plate_ids = plates_with(session, [revision_id])
-        catch_up(session, plate_ids)
+        found = tuple(figure_facts.shape_of_object(entry) for entry in parsed.objects)
+        shape_in_unit(session, actor, revision_id, model_file_id, found)
 
-        # The numbers mean something else now, and the shape that was read is still the same.
-        if shapes.holds_already(session, revision_id, model_file_id, found):
+
+def shape_in_unit(
+    session: Session,
+    actor: Actor,
+    revision_id: UUID,
+    model_file_id: UUID,
+    found: tuple[PlateObject, ...],
+) -> None:
+    """E23: the STL that gave the revision its shape, as it was read in the unit that counts now.
+
+    A repeat changes nothing. The project that a plate gets by it has no entry in the history: that
+    of the unit has the undo.
+    """
+    found = shapes.under_known_names(session, found)
+    plate_ids = {*plates_with(session, [revision_id]), *plates_that_know(session, model_file_id)}
+    catch_up(session, plate_ids)
+    shapes.set_in_unit(session, revision_id, model_file_id, found)
+    task = figure_store.new_task()
+
+    for plate_id, state in figure_store.read_states(session, sorted(plate_ids)).items():
+        known = state.revisions.get(str(revision_id))
+
+        if known is None:
             continue
 
-        shapes.replace_shapes(session, revision_id, model_file_id, found)
+        event = UnitChanged(
+            str(revision_id),
+            tuple(replace(one, part=known.part, revision=str(revision_id)) for one in found),
+            str(model_file_id),
+        )
 
-        for plate_id in sorted(plate_ids):
-            event = UnitChanged(str(revision_id), found)
+        if known.in_another_unit(str(model_file_id), event.shapes) != known:
             figure_store.append(session, actor, plate_id, [event], task)
 
 
 def units_changed(session: Session, event: UnitsChanged) -> None:
-    """Listens to the library, which has the unit of a revision."""
-    unit_changed(session, event.actor, event.revision_ids)
+    """Listens to the library, which has the unit of a revision. The page doesn't wait for it."""
+    figure_unit_queue.read_in_unit_later(session, event.revision_ids)

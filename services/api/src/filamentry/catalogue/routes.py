@@ -39,6 +39,7 @@ from filamentry.library.plain_text import Text
 from filamentry.library.saved_filters import LONGEST_SEARCH
 from filamentry.library.schemas import Done
 from filamentry.library.schemas_names import BulkAnswer
+from filamentry.printer.routes_history import router as history_router
 
 catalogue_router = APIRouter(prefix="/catalogue", tags=["catalogue"])
 # Routes of the library that need what only the catalogue can see. The web finds them there.
@@ -240,3 +241,4 @@ router = APIRouter()
 router.include_router(catalogue_router)
 router.include_router(library_router)
 router.include_router(imports_router)
+router.include_router(history_router)

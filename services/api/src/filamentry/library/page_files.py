@@ -4,8 +4,8 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping
 from uuid import UUID
 
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from filamentry.library.files import file_facts
 from filamentry.library.models import FileFacts, Model, ModelFile, Part, Revision, StoredFile
@@ -37,10 +37,13 @@ def files_of_page(session: Session, model_id: UUID) -> list[LibraryFileRow]:
     The files of a deleted revision are left out.
     """
     model = get_model(session, model_id)
+    own = aliased(Revision)
     rows = session.execute(
-        select(ModelFile, StoredFile.size_bytes, Revision.label, Part.name)
+        select(ModelFile, StoredFile.size_bytes, Revision.id, Revision.label, Part.name)
         .join(StoredFile, StoredFile.id == ModelFile.stored_file_id)
-        .outerjoin(Revision, Revision.id == ModelFile.revision_id)
+        .outerjoin(own, own.id == ModelFile.revision_id)
+        # Under the revision that its own one became part of, when parts were merged.
+        .outerjoin(Revision, Revision.id == func.coalesce(own.merged_into_id, own.id))
         .outerjoin(Part, Part.id == Revision.part_id)
         .where(
             ModelFile.model_id == model.id,
@@ -56,11 +59,12 @@ def files_of_page(session: Session, model_id: UUID) -> list[LibraryFileRow]:
             reference,
             facts.get(reference.stored_file_id),
             size_bytes=size_bytes,
+            revision_id=revision_id,
             revision_label=label,
             part_name=part_name,
             same_file=same[reference.stored_file_id],
         )
-        for reference, size_bytes, label, part_name in rows
+        for reference, size_bytes, revision_id, label, part_name in rows
     ]
 
     return sorted(found, key=lambda one: not one.can_print_or_slice)
@@ -71,6 +75,7 @@ def _row(
     facts: FileFacts | None,
     *,
     size_bytes: int,
+    revision_id: UUID | None,
     revision_label: str | None,
     part_name: str | None,
     same_file: list[SameFile],
@@ -90,7 +95,7 @@ def _row(
         name=reference.display_name,
         kind=kind,
         can_print_or_slice=kind in _TO_PRINT,
-        revision_id=reference.revision_id,
+        revision_id=revision_id,
         revision_label=revision_label,
         part_name=part_name,
         added_at=reference.created_at,

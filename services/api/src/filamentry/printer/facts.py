@@ -19,6 +19,7 @@ from filamentry.library.contracts import (
     PrintOutcome,
     UnknownContentsPrint,
 )
+from filamentry.printer import last_print
 from filamentry.printer.contents import contents_of, known_plate, used_channels
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt, AttemptContentRow, Printer
@@ -157,6 +158,7 @@ def report(session: Session, attempt: Attempt) -> None:
 
     if outcome is None:
         library.record_prints(session, attempt.id, [])
+        last_print.follow(session, attempt)
         return
 
     plate = known_plate(session, attempt.plate_id)
@@ -187,6 +189,7 @@ def report(session: Session, attempt: Attempt) -> None:
         _facts(shared, contents),
         unknown_contents=unknown_contents,
     )
+    last_print.follow(session, attempt)
 
 
 def report_again(session: Session, attempt: Attempt) -> None:
@@ -222,6 +225,7 @@ def take_back(
         attempt.reported_to_library = False
         library.record_prints(session, attempt.id, [])
 
+    last_print.forget(session, attempt)
     take_back_fits(session, actor, attempt, fits_given)
 
 

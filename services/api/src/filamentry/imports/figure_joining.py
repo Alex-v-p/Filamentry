@@ -98,6 +98,12 @@ def _refresh_contents(
     rules: LinkRules,
     derived_plate_ids: set[UUID],
 ) -> None:
+    state = figure_store.read_states(session, [plate.id]).get(plate.id)
+
+    # The owner said what is on it, and it still has the same objects.
+    if state is not None and state.names_all_of(plate.objects):
+        return
+
     if refresh_plate(session, plate, rows):
         return
 

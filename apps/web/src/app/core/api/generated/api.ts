@@ -2176,6 +2176,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogue/models/{model_id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Parts
+         * @description "Save parts". 409 `different_shapes` or `shape_unknown` when two can't be merged.
+         */
+        put: operations["catalogue_save_parts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/models/{model_id}/print-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Work Out Print Again
+         * @description Everything the drawer shows for these choices. Writes nothing.
+         */
+        post: operations["catalogue_work_out_print_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/models/{model_id}/print-again/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Typed Figures
+         * @description "Save figures", with the plates of the revision that the drawer shows.
+         */
+        post: operations["catalogue_save_typed_figures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/models/{model_id}/print-again/plan-item": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Print To Plan
+         * @description One planning item, also after a double click. A 409 has a code of ``NeedCode``, one of the
+         *     planner's ``ItemRefusal``, or ``changed_meanwhile``.
+         */
+        post: operations["catalogue_add_print_to_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/parts/{part_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Parts
+         * @description Only parts with the same shape. Answers with the model.
+         */
+        post: operations["catalogue_merge_parts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/parts/{part_id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Part
+         * @description One part per plate. 409 `already_printed`, `one_plate` or `same_object` when it can't be.
+         */
+        post: operations["catalogue_split_part"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/plates/{plate_id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say Plate Contents
+         * @description Also for a plate from a file. Its prints with unknown contents get them too.
+         */
+        put: operations["catalogue_say_plate_contents"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/plates/{plate_id}/named-piece": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Named Piece
+         * @description After a piece on the plate got its part: the prints from before that held it too.
+         */
+        post: operations["catalogue_add_named_piece"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalogue/revisions/{revision_id}": {
         parameters: {
             query?: never;
@@ -2628,6 +2789,26 @@ export interface paths {
         put?: never;
         /** Accept Estimate */
         post: operations["imports_accept_estimate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/figure-events/{event_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Figure Event
+         * @description Undo of a tick, a choice, typed figures, an answer, or a file that was moved or forgotten.
+         */
+        post: operations["imports_undo_figure_event"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3268,6 +3449,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove File
+         * @description For good, or only forgotten when it is from a watched folder: then ``event_id`` is there.
+         */
+        delete: operations["imports_remove_file"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename File
+         * @description Refused for a file from a watched folder. Its Undo is ``POST /library/undo/{event_id}``.
+         */
+        put: operations["imports_rename_file"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/models/{model_id}/files/{model_file_id}/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put File Under Revision */
+        put: operations["imports_put_file_under_revision"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/models/{model_id}/plates": {
         parameters: {
             query?: never;
@@ -3391,6 +3629,26 @@ export interface paths {
          * @description "Set colour" and "Set material": only the names change, the figures stay whose they are.
          */
         post: operations["imports_set_filament_names"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/plates/{plate_id}/object-hints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Object Hints
+         * @description What the pieces on this plate look like that are no part yet.
+         */
+        get: operations["imports_list_object_hints"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3590,6 +3848,47 @@ export interface paths {
         put?: never;
         /** Answer Revision */
         post: operations["imports_answer_revision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/records/{record_id}/which-plate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which Plate In File
+         * @description Which plate of a file a new plate can take its figures from. What is on the new plate: every
+         *     ``part_id`` with its ``copies``, in the same order.
+         */
+        get: operations["imports_which_plate_in_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/revisions/{revision_id}/plates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Revision Plates
+         * @description The plates of one revision with every set of figures, and what they need together.
+         */
+        get: operations["imports_list_revision_plates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4257,6 +4556,23 @@ export interface paths {
         patch: operations["library_update_model"];
         trace?: never;
     };
+    "/api/v1/library/models/{model_id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Cover */
+        put: operations["library_set_cover"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/models/{model_id}/details": {
         parameters: {
             query?: never;
@@ -4307,6 +4623,23 @@ export interface paths {
         get?: never;
         /** Set Favourite */
         put: operations["library_set_favourite"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/models/{model_id}/matching-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Matching Group */
+        put: operations["library_set_matching_group"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4644,6 +4977,26 @@ export interface paths {
         head?: never;
         /** Update Part */
         patch: operations["library_update_part"];
+        trace?: never;
+    };
+    "/api/v1/library/parts/{part_id}/colours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Colours
+         * @description In a group that must look the same, all parts of it get these colours.
+         */
+        put: operations["library_set_part_colours"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/library/parts/{part_id}/merge": {
@@ -6157,6 +6510,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer/attempts/{attempt_id}/good-pieces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Good Pieces */
+        put: operations["printer_set_good_pieces"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer/attempts/{attempt_id}/match": {
         parameters: {
             query?: never;
@@ -6379,6 +6749,46 @@ export interface paths {
         };
         /** Get Demo State */
         get: operations["printer_get_demo_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/models/{model_id}/possible-prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Possible Prints
+         * @description "Is this the same model?": ended prints without a model that match at least two facts.
+         */
+        get: operations["printer_list_possible_prints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer/models/{model_id}/prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Prints
+         * @description The confirmed prints, the newest first, with counts and totals of what is chosen.
+         */
+        get: operations["printer_list_model_prints"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7389,6 +7799,16 @@ export interface components {
             /** Skipped */
             skipped: components["schemas"]["SkippedPictures"][];
         };
+        /** AddedToPlan */
+        AddedToPlan: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Run Ids */
+            run_ids: string[];
+        };
         /** AddIn */
         AddIn: {
             /** Outcome Key */
@@ -7448,6 +7868,12 @@ export interface components {
             tare_copied_from?: string | null;
             /** Tare G */
             tare_g?: string | null;
+        };
+        /** AddToPlan */
+        AddToPlan: {
+            /** Basis */
+            basis: string;
+            wish: components["schemas"]["PrintWish"];
         };
         /**
          * AdjustedSpool
@@ -9095,6 +9521,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * ChangeKind
+         * @enum {string}
+         */
+        ChangeKind: "fewer_copies" | "fewer_plates" | "weigh_spool" | "another_spool";
         /** ChangePanelRequest */
         ChangePanelRequest: {
             /**
@@ -9167,6 +9598,34 @@ export interface components {
             /** Verdicts */
             verdicts: components["schemas"]["MaterialVerdict"][];
         };
+        /** CheckedLine */
+        CheckedLine: {
+            better_spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+            /** Channel */
+            channel: number;
+            /**
+             * Doubts
+             * @default []
+             */
+            doubts: components["schemas"]["Doubt"][];
+            /** Need G */
+            need_g: string | null;
+            /** Plate Id */
+            plate_id: string | null;
+            /** Short G */
+            short_g?: string | null;
+            /**
+             * Spools
+             * @default []
+             */
+            spools: components["schemas"]["CheckedSpool"][];
+            verdict: components["schemas"]["LineVerdict"];
+            /**
+             * Waste Missing
+             * @default false
+             */
+            waste_missing: boolean;
+        };
         /**
          * CheckedPrint
          * @description A print with its coverage. ``coverage`` None: it was never checked.
@@ -9206,10 +9665,42 @@ export interface components {
             last_seen_at: string;
         };
         /**
+         * CheckedSpool
+         * @description A spool on a line. ``free_g`` None: never weighed, or a print holds the whole spool.
+         */
+        CheckedSpool: {
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Copies */
+            copies: number;
+            /** Free G */
+            free_g: string | null;
+            /**
+             * Is Old Reading
+             * @default false
+             */
+            is_old_reading: boolean;
+            /** Left G */
+            left_g?: string | null;
+            /** Material */
+            material: string;
+            /** Needed G */
+            needed_g?: string | null;
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
+            used_by?: components["schemas"]["PrintRef"] | null;
+        };
+        /**
          * CheckInterval
          * @enum {string}
          */
         CheckInterval: "10m" | "30m" | "1h" | "1d";
+        /**
+         * ChoiceGroup
+         * @enum {string}
+         */
+        ChoiceGroup: "enough" | "can_be_chosen" | "in_use" | "another_colour" | "another_material" | "too_little" | "never_weighed";
         /**
          * ChoiceOut
          * @description One model, project, revision or plate that the file can belong to, best first.
@@ -9387,6 +9878,29 @@ export interface components {
             colour_name: string | null;
             /** Plates */
             plates: number;
+        };
+        /** ColourGrams */
+        ColourGrams: {
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Material */
+            material: string | null;
+        };
+        /**
+         * ColourIn
+         * @description Without ``colour_name``: any colour of this material.
+         */
+        ColourIn: {
+            /** Colour Hex */
+            colour_hex?: string | null;
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Material */
+            material?: string | null;
         };
         /**
          * ComparedRow
@@ -9572,6 +10086,20 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ContentsSaidOut */
+        ContentsSaidOut: {
+            /** Event Id */
+            event_id?: string | null;
+            /** Prints Undo Id */
+            prints_undo_id: string | null;
+            /**
+             * Still Unknown
+             * @default []
+             */
+            still_unknown: string[];
+            /** To Count */
+            to_count: components["schemas"]["PrintToCountOut"][];
+        };
         /** ContentView */
         ContentView: {
             /** Copies */
@@ -9727,6 +10255,15 @@ export interface components {
             is_minimum: boolean;
             spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"] | null;
         };
+        /** CostSum */
+        CostSum: {
+            /** Known */
+            known: string | null;
+            /** Prints At Least */
+            prints_at_least: number;
+            /** Prints Unknown */
+            prints_unknown: number;
+        };
         /** CoverageOut */
         CoverageOut: {
             /**
@@ -9783,6 +10320,11 @@ export interface components {
             /** Looks */
             looks: number;
             reason: components["schemas"]["MissReason"] | null;
+        };
+        /** CoverIn */
+        CoverIn: {
+            /** Model File Id */
+            model_file_id: string | null;
         };
         /** DateInFileOut */
         DateInFileOut: {
@@ -10292,6 +10834,12 @@ export interface components {
             /** Event Ids */
             event_ids: string[];
         };
+        /**
+         * Doubt
+         * @description Why enough is only probably enough, in the order in which the page says it.
+         * @enum {string}
+         */
+        Doubt: "print_leaves_out_waste" | "last_print_left_out_waste" | "rough_weight";
         DraftChange: components["schemas"]["CopiesChange"] | components["schemas"]["NeededChange"] | components["schemas"]["AfterChange"] | components["schemas"]["FitCheckChange"] | components["schemas"]["OvernightChange"] | components["schemas"]["FilamentChange"] | components["schemas"]["RemovedChange"] | components["schemas"]["PrintAgainChange"] | components["schemas"]["PinChange"] | components["schemas"]["SpoolChange"] | components["schemas"]["ApprovalChange"] | components["schemas"]["LeftOutChange"] | components["schemas"]["DeadlineChange"] | components["schemas"]["PartsChange"] | components["schemas"]["ProjectFirstChange"];
         /**
          * DraftChangeIn
@@ -10697,6 +11245,14 @@ export interface components {
             /** Material */
             material: string | null;
         };
+        /** FigureEventUndone */
+        FigureEventUndone: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+        };
         /** FiguresChoiceOut */
         FiguresChoiceOut: {
             /**
@@ -10757,6 +11313,23 @@ export interface components {
         };
         /** @enum {string} */
         FiguresPlace: "in_use" | "beside" | "history";
+        /**
+         * FiguresTotal
+         * @description All plates of a revision together. An unknown part is never 0.
+         */
+        FiguresTotal: {
+            /** Duration S */
+            duration_s: number | null;
+            /** Grams */
+            grams: string | null;
+            kind: components["schemas"]["TotalKind"];
+            /** Per Colour */
+            per_colour: components["schemas"]["ColourGrams"][];
+            /** Plates Without Grams */
+            plates_without_grams: number;
+            /** Plates Without Time */
+            plates_without_time: number;
+        };
         /** FigureSummaryOut */
         FigureSummaryOut: {
             /**
@@ -10831,6 +11404,11 @@ export interface components {
             on_hand: components["schemas"]["MaterialVerdict"];
         };
         /**
+         * FilamentKind
+         * @enum {string}
+         */
+        FilamentKind: "colour" | "material";
+        /**
          * FilamentLeft
          * @description What the weights of a new spool give. Null: unknown, or less than the empty spool.
          */
@@ -10886,6 +11464,30 @@ export interface components {
         FilamentNamesIn: {
             /** Channels */
             channels: components["schemas"]["FilamentNameIn"][];
+        };
+        /**
+         * FilamentQuestion
+         * @description "Print it in white?" for one line. Until the OK the old figures still show.
+         */
+        FilamentQuestion: {
+            /** Channel */
+            channel: number;
+            /** From Colour */
+            from_colour: string | null;
+            /** From Material */
+            from_material: string | null;
+            /** Is Approved */
+            is_approved: boolean;
+            kind: components["schemas"]["FilamentKind"];
+            /** Old Grams */
+            old_grams: string | null;
+            /** Plate Id */
+            plate_id: string | null;
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
+            /** To Colour */
+            to_colour: string | null;
+            /** To Material */
+            to_material: string;
         };
         /** Comparison */
         filamentry__ai__answers__Comparison: {
@@ -11304,6 +11906,47 @@ export interface components {
             /** Spools */
             spools: components["schemas"]["SpoolInPlan"][];
         };
+        /**
+         * FileActionOut
+         * @description What the message says after it.
+         */
+        FileActionOut: {
+            /**
+             * Asks Plate
+             * @default false
+             */
+            asks_plate: boolean;
+            /** Event Id */
+            event_id?: string | null;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /**
+             * Plates
+             * @default []
+             */
+            plates: components["schemas"]["PlateStateNow"][];
+        };
+        /**
+         * FileChoice
+         * @description A row of "Change".
+         */
+        FileChoice: {
+            /** Is Chosen */
+            is_chosen: boolean;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /** Name */
+            name: string;
+            /** Plate Ids */
+            plate_ids: string[];
+            state: components["schemas"]["EstimateState"];
+        };
         /** FileFacts */
         FileFacts: {
             /** Folder Offline Since */
@@ -11362,6 +12005,11 @@ export interface components {
          * @enum {string}
          */
         FileKind: "3mf" | "gcode_3mf" | "gcode" | "stl" | "picture" | "picture_without_view" | "other";
+        /** FileNameIn */
+        FileNameIn: {
+            /** Name */
+            name: string;
+        };
         /**
          * FileOnItsWayOut
          * @description A file that goes with the import: its sliced file, or a photo, note or CAD file.
@@ -11409,6 +12057,26 @@ export interface components {
             /** Unit */
             unit: string | null;
             unit_provenance: components["schemas"]["Provenance"] | null;
+        };
+        /** FilePlate */
+        FilePlate: {
+            /** Name */
+            name: string;
+            /** Number */
+            number: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+        };
+        /** FileRevisionIn */
+        FileRevisionIn: {
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
         };
         /**
          * FileRole
@@ -11482,6 +12150,53 @@ export interface components {
          * @enum {string}
          */
         FileState: "ready" | "missing" | "not_read";
+        /** FilesToPrint */
+        FilesToPrint: {
+            /** Choices */
+            choices: components["schemas"]["FileChoice"][];
+            /** Files */
+            files: components["schemas"]["FileToPrint"][];
+            /** Slice First */
+            slice_first: components["schemas"]["SliceNote"][];
+        };
+        /**
+         * FileToPrint
+         * @description The original to open in the slicer. What the file doesn't say is null.
+         */
+        FileToPrint: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Missing Since */
+            missing_since: string | null;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /** Name */
+            name: string;
+            /** Nozzle Mm */
+            nozzle_mm: string | null;
+            place: components["schemas"]["FolderPlace"] | null;
+            /** Plates */
+            plates: components["schemas"]["FilePlate"][];
+            /** Plates In File */
+            plates_in_file: number | null;
+            /** Printer Model */
+            printer_model: string | null;
+            /** Revision Id */
+            revision_id: string | null;
+            /** Revision Label */
+            revision_label: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            sliced_at: components["schemas"]["DateInFileOut"] | null;
+            /** Slicer */
+            slicer: string | null;
+        };
         /**
          * FilledInOut
          * @description What the app fills in while the owner hasn't touched it.
@@ -11996,6 +12711,16 @@ export interface components {
             version: number;
         };
         /**
+         * FolderPlace
+         * @description Never the path on the server: the name of the folder and the path inside it.
+         */
+        FolderPlace: {
+            /** Folder Name */
+            folder_name: string;
+            /** Path */
+            path: string;
+        };
+        /**
          * FolderQuestionOut
          * @description About the folder itself, or about a share inside it.
          */
@@ -12101,6 +12826,26 @@ export interface components {
              */
             saved_print_id: string;
         };
+        /** GoodPieces */
+        GoodPieces: {
+            /** Good */
+            good: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /**
+         * GoodPiecesRequest
+         * @description How many of each part were good. "Don't know" sends nothing.
+         */
+        GoodPiecesRequest: {
+            /** Contents */
+            contents: components["schemas"]["GoodPieces"][];
+            /** Version */
+            version: number;
+        };
         /**
          * GramRow
          * @description One model, for its plate that needs the least of the chosen filament.
@@ -12139,6 +12884,11 @@ export interface components {
             no_estimate: components["schemas"]["GramRow"][];
         };
         /**
+         * GramsFrom
+         * @enum {string}
+         */
+        GramsFrom: "slicer" | "entered" | "last_print";
+        /**
          * GramsOrigin
          * @description Where the grams of a line come from.
          * @enum {string}
@@ -12150,6 +12900,15 @@ export interface components {
          * @enum {string}
          */
         GramsSource: "slicer" | "entered" | "last_print";
+        /** GramsSum */
+        GramsSum: {
+            /** Known G */
+            known_g: string | null;
+            /** Prints At Least */
+            prints_at_least: number;
+            /** Prints Unknown */
+            prints_unknown: number;
+        };
         /** GroupChoiceIn */
         GroupChoiceIn: {
             /** Files */
@@ -12301,6 +13060,48 @@ export interface components {
             spool: components["schemas"]["SpoolInPlan"];
         };
         /**
+         * HintReason
+         * @enum {string}
+         */
+        HintReason: "same_name" | "almost_same_size";
+        /**
+         * HistoryChoices
+         * @description What the filters offer, whatever is chosen.
+         */
+        HistoryChoices: {
+            /** Filaments */
+            filaments: components["schemas"]["HistoryFilament"][];
+            /** Has Unknown Revision */
+            has_unknown_revision: boolean;
+            /** Plate Ids */
+            plate_ids: string[];
+            /** Revision Ids */
+            revision_ids: string[];
+            /** Years */
+            years: number[];
+        };
+        /**
+         * HistoryCounts
+         * @description Confirmed prints only, of the chosen filter.
+         */
+        HistoryCounts: {
+            /** Cancelled */
+            cancelled: number;
+            /** Failed */
+            failed: number;
+            /** Good */
+            good: number;
+            /** Prints */
+            prints: number;
+        };
+        /** HistoryFilament */
+        HistoryFilament: {
+            /** Colour Name */
+            colour_name: string | null;
+            /** Material */
+            material: string | null;
+        };
+        /**
          * HistoryKind
          * @description Every kind of line of H40.
          * @enum {string}
@@ -12360,6 +13161,12 @@ export interface components {
             /** Waste Missing */
             waste_missing: boolean;
         };
+        /**
+         * HistoryResult
+         * @description The buttons above the list. Partly good counts as good.
+         * @enum {string}
+         */
+        HistoryResult: "good" | "failed" | "cancelled";
         /**
          * HoldOut
          * @description One thing that keeps filament on a spool: a plate of the plan, or a print.
@@ -13074,6 +13881,27 @@ export interface components {
             skipped: boolean;
         };
         /**
+         * LastGoodPrint
+         * @description What the last good print of this revision used. Only text when ``is_filled_in`` is false:
+         *     the plate changed since, or nobody knows which plate it was.
+         */
+        LastGoodPrint: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Copies */
+            copies: number | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Is Filled In */
+            is_filled_in: boolean;
+            /** Material */
+            material: string | null;
+        };
+        /**
          * LastKnown
          * @description What was true when the printer last said something.
          */
@@ -13429,6 +14257,55 @@ export interface components {
          * @enum {string}
          */
         LicenceGroup: "own_work" | "credit_maker" | "not_for_sale" | "unknown";
+        /** LineOptions */
+        LineOptions: {
+            /** Channel */
+            channel: number;
+            /** Options */
+            options: components["schemas"]["SpoolOption"][];
+            /** Plate Id */
+            plate_id: string | null;
+        };
+        /**
+         * LineVerdict
+         * @enum {string}
+         */
+        LineVerdict: "enough" | "tight" | "probably_enough" | "too_little" | "never_weighed" | "in_use" | "no_spool_chosen" | "no_such_spool" | "spool_gone" | "grams_unknown" | "check_ran_out";
+        /**
+         * LineWish
+         * @description One colour of one plate. A line that is left out goes as the app proposes.
+         */
+        LineWish: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex?: string | null;
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Grams */
+            grams?: number | string | null;
+            /**
+             * Is Approved
+             * @default false
+             */
+            is_approved: boolean;
+            /**
+             * Is Typed
+             * @default false
+             */
+            is_typed: boolean;
+            /** Material */
+            material?: string | null;
+            /**
+             * Not Used
+             * @default false
+             */
+            not_used: boolean;
+            /** Plate Id */
+            plate_id?: string | null;
+            /** Spool Id */
+            spool_id?: string | null;
+        };
         /** LinkedItemOut */
         LinkedItemOut: {
             /** Code */
@@ -13738,6 +14615,16 @@ export interface components {
              */
             started_at: string;
         };
+        /**
+         * MatchingGroupIn
+         * @description Every part that must look the same. An empty list ends the group.
+         */
+        MatchingGroupIn: {
+            /** Colours */
+            colours?: components["schemas"]["ColourIn"][] | null;
+            /** Part Ids */
+            part_ids: string[];
+        };
         /** MatchRequest */
         MatchRequest: {
             /**
@@ -13894,6 +14781,14 @@ export interface components {
             y?: string | null;
             /** Z */
             z?: string | null;
+        };
+        /** MergeIn */
+        MergeIn: {
+            /**
+             * Into Part Id
+             * Format: uuid
+             */
+            into_part_id: string;
         };
         /** MergeInto */
         MergeInto: {
@@ -14278,6 +15173,23 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ModelHistory */
+        ModelHistory: {
+            choices: components["schemas"]["HistoryChoices"];
+            cost: components["schemas"]["CostSum"];
+            counts: components["schemas"]["HistoryCounts"];
+            grams: components["schemas"]["GramsSum"];
+            /** Items */
+            items: components["schemas"]["ModelPrintRow"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Open */
+            open: components["schemas"]["ModelPrintRow"][];
+            /** Total */
+            total: number;
+        };
         /** ModelHit */
         ModelHit: {
             /** Best Revisions */
@@ -14346,6 +15258,41 @@ export interface components {
             /** Plates */
             plates: components["schemas"]["PlateOut"][];
             totals: components["schemas"]["TotalsOut"];
+        };
+        /**
+         * ModelPrintRow
+         * @description A print of this model. ``print`` is the row of "All prints"; null for history from before
+         *     the app, which has no page of its own and touched no spool.
+         */
+        ModelPrintRow: {
+            /** Copies */
+            copies: number | null;
+            /** Cost */
+            cost: string | null;
+            /** Cost Is Minimum */
+            cost_is_minimum: boolean;
+            /** Ended At */
+            ended_at: string | null;
+            /** Filaments */
+            filaments: components["schemas"]["HistoryFilament"][];
+            /** Good */
+            good: number | null;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** Note */
+            note: string | null;
+            /** Plate Id */
+            plate_id: string | null;
+            print: components["schemas"]["PrintRow"] | null;
+            result: components["schemas"]["OwnerResult"] | null;
+            /** Revision Ids */
+            revision_ids: string[];
+            /** Revision Labels */
+            revision_labels: string[];
+            /** Used G */
+            used_g: string | null;
+            /** Used Is Minimum */
+            used_is_minimum: boolean;
         };
         /**
          * ModelRow
@@ -14656,6 +15603,22 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** NamedFile */
+        NamedFile: {
+            /**
+             * Can Be Downloaded
+             * @default true
+             */
+            can_be_downloaded: boolean;
+            /**
+             * Model File Id
+             * Format: uuid
+             */
+            model_file_id: string;
+            /** Name */
+            name: string | null;
+            place?: components["schemas"]["FolderPlace"] | null;
+        };
         /** NamedItem */
         NamedItem: {
             /**
@@ -14665,6 +15628,19 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * NamedPieceIn
+         * @description The revision that was just named for a piece, and how many of it are on the plate.
+         */
+        NamedPieceIn: {
+            /** Copies */
+            copies: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
         };
         /**
          * NameOffer
@@ -14720,6 +15696,24 @@ export interface components {
             /** Without Filters */
             without_filters: components["schemas"]["WithoutFilter"][];
         };
+        /** Need */
+        Need: {
+            better_spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+            /** Channel */
+            channel?: number | null;
+            code: components["schemas"]["NeedCode"];
+            /** Plate Id */
+            plate_id?: string | null;
+            /** Short G */
+            short_g?: string | null;
+            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+        };
+        /**
+         * NeedCode
+         * @description What is still missing, in the order of the page.
+         * @enum {string}
+         */
+        NeedCode: "use_revision" | "approve_filament" | "slice_for_material" | "new_estimate" | "confirm_estimate" | "figures_not_in_use" | "choose_spool" | "spool_gone" | "spool_never_weighed" | "spool_in_use" | "spool_too_light" | "no_such_spool" | "check_ran_out" | "grams" | "print_time";
         /** NeededChange */
         NeededChange: {
             /** Is Optional */
@@ -14962,6 +15956,24 @@ export interface components {
          * @enum {string}
          */
         NoUsableSpool: "no_spool_of_colour" | "not_weighed" | "no_spools" | "in_use" | "only_sample_spools";
+        /**
+         * ObjectHintOut
+         * @description "Looks like Drive rail but is 2 mm longer". Codes and values only.
+         */
+        ObjectHintOut: {
+            /** Copies */
+            copies: number;
+            /** Difference Mm */
+            difference_mm: string | null;
+            /** Name */
+            name: string;
+            /** Object Key */
+            object_key: string;
+            /** Part Id */
+            part_id: string | null;
+            reason: components["schemas"]["HintReason"] | null;
+            side: components["schemas"]["Side"] | null;
+        };
         /** ObservationView */
         ObservationView: {
             /** Bed C */
@@ -15650,6 +16662,13 @@ export interface components {
             /** Quantity */
             quantity?: number | null;
         };
+        /** PartColoursIn */
+        PartColoursIn: {
+            /** Colours */
+            colours: components["schemas"]["ColourIn"][] | null;
+            /** Version */
+            version: number;
+        };
         /**
          * PartCount
          * @enum {string}
@@ -15668,6 +16687,28 @@ export interface components {
              * @default 1
              */
             quantity: number;
+        };
+        /**
+         * PartEditIn
+         * @description One row. ``id`` null: a new part. Its ``version`` is the one that the page was read with.
+         */
+        PartEditIn: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Is Removed
+             * @default false
+             */
+            is_removed: boolean;
+            kind: components["schemas"]["PartKind"];
+            /** Merge Into Id */
+            merge_into_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Quantity */
+            quantity: number;
+            /** Version */
+            version?: number | null;
         };
         /**
          * PartKind
@@ -15764,6 +16805,7 @@ export interface components {
             /** Existing Part Id */
             existing_part_id: string | null;
             kind: components["schemas"]["PartKind"];
+            kind_from?: components["schemas"]["PurposeFrom"] | null;
             /** Name */
             name: string;
             /** Object Keys */
@@ -15863,6 +16905,14 @@ export interface components {
             project_id: string;
             /** Sets */
             sets: number;
+        };
+        /**
+         * PartsEditIn
+         * @description Every part of the model, also those without a change.
+         */
+        PartsEditIn: {
+            /** Parts */
+            parts: components["schemas"]["PartEditIn"][];
         };
         /** PartSplit */
         PartSplit: {
@@ -16074,6 +17124,18 @@ export interface components {
             attempt_id: string;
             /** Count */
             count: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /** PieceToCountOut */
+        PieceToCountOut: {
+            /** Copies */
+            copies: number;
+            /** Proposed Good */
+            proposed_good: number | null;
             /**
              * Revision Id
              * Format: uuid
@@ -16339,6 +17401,15 @@ export interface components {
             title: string;
             totals: components["schemas"]["TotalsView"];
         };
+        /** PlanTimes */
+        PlanTimes: {
+            limited?: components["schemas"]["TimesLimit"] | null;
+            /**
+             * Prints
+             * @default []
+             */
+            prints: components["schemas"]["PrintTimes"][];
+        };
         /** PlateAnswer */
         PlateAnswer: {
             /** Copies */
@@ -16406,6 +17477,16 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * PlateContentsSaidIn
+         * @description Everything that is on the plate.
+         */
+        PlateContentsSaidIn: {
+            /** Contents */
+            contents: components["schemas"]["PlatePartIn"][];
+            /** Version */
+            version: number;
+        };
         /** PlateCopiesIn */
         PlateCopiesIn: {
             /** Copies */
@@ -16415,6 +17496,31 @@ export interface components {
              * Format: uuid
              */
             part_id: string;
+        };
+        /** PlateFiguresOut */
+        PlateFiguresOut: {
+            /** Beside */
+            beside: components["schemas"]["FigureSetOut"][];
+            /** Contents */
+            contents: components["schemas"]["PlateContentModel"][];
+            /** Contents Known */
+            contents_known: boolean;
+            figures: components["schemas"]["FigureSetOut"] | null;
+            /** Name */
+            name: string;
+            /** Number */
+            number: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            project: components["schemas"]["PlateProjectOut"] | null;
+            /** Project Questions */
+            project_questions: components["schemas"]["ProjectQuestionOut"][];
+            slice_first: components["schemas"]["SliceFirstOut"] | null;
+            /** Unassigned Objects */
+            unassigned_objects: string[];
         };
         /** PlateFilter */
         PlateFilter: {
@@ -16452,6 +17558,30 @@ export interface components {
             slicer_plate_id?: string | null;
             /** Total Grams */
             total_grams?: string | null;
+        };
+        /** PlateInFileChannelOut */
+        PlateInFileChannelOut: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Material */
+            material: string | null;
+        };
+        /** PlateInFileOut */
+        PlateInFileOut: {
+            /** Channels */
+            channels: components["schemas"]["PlateInFileChannelOut"][];
+            /** Duration S */
+            duration_s: number | null;
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string;
+            /** Total Grams */
+            total_grams: string | null;
         };
         /** PlateOut */
         PlateOut: {
@@ -16550,6 +17680,16 @@ export interface components {
             shape_not_checked: boolean;
             verdict: components["schemas"]["EstimateVerdictOut"] | null;
         };
+        /** PlatePartIn */
+        PlatePartIn: {
+            /** Copies */
+            copies: number;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
         /**
          * PlatePlace
          * @description What happens to the figures that a file brings to a plate.
@@ -16623,6 +17763,17 @@ export interface components {
          * @enum {string}
          */
         PlateSort: "plan" | "number" | "longest" | "most_filament";
+        /** PlateStateNow */
+        PlateStateNow: {
+            /** Name */
+            name: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            state: components["schemas"]["EstimateState"] | null;
+        };
         /** PlatesView */
         PlatesView: {
             /** Counts */
@@ -16637,6 +17788,13 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+        };
+        /** PlateTime */
+        PlateTime: {
+            /** Duration S */
+            duration_s: number | null;
+            /** Plate Id */
+            plate_id?: string | null;
         };
         /**
          * PlateView
@@ -16671,6 +17829,16 @@ export interface components {
             run_id: string;
             /** Try Number */
             try_number: number;
+        };
+        /** PossiblePrint */
+        PossiblePrint: {
+            candidate: components["schemas"]["ModelCandidate"];
+            print: components["schemas"]["ModelPrintRow"];
+        };
+        /** PossiblePrints */
+        PossiblePrints: {
+            /** Items */
+            items: components["schemas"]["PossiblePrint"][];
         };
         /** PreferredState */
         PreferredState: {
@@ -16724,6 +17892,45 @@ export interface components {
             took_too_long: boolean;
             totals: components["schemas"]["TotalsView"] | null;
             totals_before: components["schemas"]["TotalsView"] | null;
+        };
+        /** PrintAgain */
+        PrintAgain: {
+            /** Add Spool G */
+            add_spool_g: string | null;
+            /** Basis */
+            basis: string;
+            button: components["schemas"]["PrintButton"] | null;
+            /** Can Add */
+            can_add: boolean;
+            /** Changes */
+            changes: components["schemas"]["SmallestChange"][];
+            /** Copies */
+            copies: number;
+            /** Copies Fitting */
+            copies_fitting: number | null;
+            /** Figures Basis */
+            figures_basis: string;
+            files: components["schemas"]["FilesToPrint"];
+            /** Has Only Sample Spools */
+            has_only_sample_spools: boolean;
+            last_print: components["schemas"]["LastGoodPrint"] | null;
+            /** Lines */
+            lines: components["schemas"]["CheckedLine"][];
+            /** Plates */
+            plates: components["schemas"]["PrintPlate"][];
+            /** Plates Fitting */
+            plates_fitting: string[];
+            /** Questions */
+            questions: components["schemas"]["FilamentQuestion"][];
+            revision: components["schemas"]["RevisionChoice"];
+            /** Revisions */
+            revisions: components["schemas"]["RevisionChoice"][];
+            since: components["schemas"]["SinceThePrint"] | null;
+            /** Spool Choices */
+            spool_choices: components["schemas"]["LineOptions"][];
+            /** Still Needed */
+            still_needed: components["schemas"]["Need"][];
+            times: components["schemas"]["PlanTimes"] | null;
         };
         /** PrintAgainChange */
         PrintAgainChange: {
@@ -17105,6 +18312,23 @@ export interface components {
             unknown_slot: components["schemas"]["SlotRefOut"] | null;
         };
         /**
+         * PrintLine
+         * @description One colour of a plate for one copy.
+         */
+        PrintLine: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Grams */
+            grams: string | null;
+            grams_from: components["schemas"]["GramsFrom"] | null;
+            /** Material */
+            material: string | null;
+        };
+        /**
          * PrintOfAlert
          * @description Whether the print of an alert still runs, and how it ended by the printer. What the owner
          *     noted is ``result_noted``.
@@ -17199,6 +18423,28 @@ export interface components {
             start_is: components["schemas"]["StartKnown"] | null;
             /** Started After */
             started_after: string | null;
+        };
+        /** PrintPlate */
+        PrintPlate: {
+            /** Beside */
+            beside: components["schemas"]["FigureSetOut"][];
+            duration_from: components["schemas"]["GramsFrom"] | null;
+            /** Duration S */
+            duration_s: number | null;
+            figures: components["schemas"]["FigureSetOut"] | null;
+            /** Is Ticked */
+            is_ticked: boolean;
+            /** Lines */
+            lines: components["schemas"]["PrintLine"][];
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /** Plate Id */
+            plate_id: string | null;
+            state: components["schemas"]["EstimateState"] | null;
+            /** Waste Missing */
+            waste_missing: boolean;
         };
         /** PrintRef */
         PrintRef: {
@@ -17300,6 +18546,43 @@ export interface components {
             /** With Estimate */
             with_estimate: components["schemas"]["WaitingPrint"][];
         };
+        /** PrintTimes */
+        PrintTimes: {
+            /** Copy */
+            copy: number;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Plate */
+            plate: number;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+            /** Take Off At */
+            take_off_at: string | null;
+        };
+        /**
+         * PrintToCountOut
+         * @description Ask "How many were good?" for this print, and save it as its good pieces.
+         */
+        PrintToCountOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Pieces */
+            pieces: components["schemas"]["PieceToCountOut"][];
+            result: components["schemas"]["OwnerResult"];
+            /** Version */
+            version: number;
+        };
         /**
          * PrintTotals
          * @description Per filter, whatever else is chosen.
@@ -17317,6 +18600,33 @@ export interface components {
             to_confirm: number;
             /** Without Model */
             without_model: number;
+        };
+        /**
+         * PrintWish
+         * @description Everything that is chosen in the drawer. Nothing of it is stored.
+         */
+        PrintWish: {
+            /**
+             * Copies
+             * @default 1
+             */
+            copies: number;
+            /** File Id */
+            file_id?: string | null;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["LineWish"][];
+            /** Plate Ids */
+            plate_ids?: string[] | null;
+            /** Revision Id */
+            revision_id?: string | null;
+            /**
+             * Times
+             * @default []
+             */
+            times: components["schemas"]["PlateTime"][];
         };
         /**
          * Problem
@@ -17790,6 +19100,11 @@ export interface components {
          */
         ProviderKind: "off" | "fake" | "openai_compatible";
         /**
+         * PurposeFrom
+         * @enum {string}
+         */
+        PurposeFrom: "part_name" | "plate_name";
+        /**
          * QuestionCode
          * @description One per question page of D3. The first eight say where the file belongs.
          * @enum {string}
@@ -18237,6 +19552,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RevisionChoice */
+        RevisionChoice: {
+            /** Is In Use */
+            is_in_use: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
         /** RevisionComparison */
         RevisionComparison: {
             /** Changes */
@@ -18345,6 +19672,19 @@ export interface components {
             /** Count */
             count: number;
             grams: components["schemas"]["EstimatedGrams"];
+        };
+        /** RevisionPlatesOut */
+        RevisionPlatesOut: {
+            /** Is In Use */
+            is_in_use: boolean;
+            /** Plates */
+            plates: components["schemas"]["PlateFiguresOut"][];
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            total: components["schemas"]["FiguresTotal"];
         };
         /**
          * RevisionStatus
@@ -18787,6 +20127,13 @@ export interface components {
             /** Revision Ids */
             revision_ids: string[];
         };
+        /** SavedFigures */
+        SavedFigures: {
+            /** Event Ids */
+            event_ids: string[];
+            /** Plate Ids */
+            plate_ids: string[];
+        };
         /**
          * SavedFilters
          * @description A saved search. The library doesn't know spools, plates and grams.
@@ -19135,6 +20482,12 @@ export interface components {
             name: string | null;
             /** Used G */
             used_g: string | null;
+        };
+        /** SaveFigures */
+        SaveFigures: {
+            /** Figures Basis */
+            figures_basis: string;
+            wish: components["schemas"]["PrintWish"];
         };
         /** SaveModelDraftIn */
         SaveModelDraftIn: {
@@ -19525,6 +20878,7 @@ export interface components {
              */
             is_same_shape: boolean;
             kind: components["schemas"]["PartKind"];
+            kind_from?: components["schemas"]["PurposeFrom"] | null;
             /** Name */
             name: string;
             /** Object Keys */
@@ -19558,6 +20912,11 @@ export interface components {
          */
         ShownStatus: "waiting" | "checking" | "ready" | "question" | "not_read" | "added" | "turned_down" | "discarded";
         /**
+         * Side
+         * @enum {string}
+         */
+        Side: "shortest" | "middle" | "longest";
+        /**
          * SignalState
          * @description Why a live value is, or is not, shown. Only ``fresh`` may look live.
          * @enum {string}
@@ -19584,6 +20943,39 @@ export interface components {
              * @example 12.5
              */
             tare_g: string;
+        };
+        /** SinceFact */
+        SinceFact: {
+            /** Before */
+            before?: string | null;
+            /** Now */
+            now?: string | null;
+            row: components["schemas"]["SinceRow"];
+            state: components["schemas"]["SinceState"];
+        };
+        /**
+         * SinceRow
+         * @enum {string}
+         */
+        SinceRow: "revision" | "file" | "nozzle" | "settings" | "material" | "spool" | "slot";
+        /**
+         * SinceState
+         * @enum {string}
+         */
+        SinceState: "same" | "changed" | "new" | "unknown";
+        /**
+         * SinceThePrint
+         * @description "Since the print that fit", or since the last good print when no fit names one.
+         */
+        SinceThePrint: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Facts */
+            facts: components["schemas"]["SinceFact"][];
+            /** Finished At */
+            finished_at: string | null;
+            /** Is Print That Fit */
+            is_print_that_fit: boolean;
         };
         /**
          * Size
@@ -19696,6 +21088,24 @@ export interface components {
              */
             why: "project" | "newest_project" | "stl" | "none";
         };
+        /**
+         * SliceNote
+         * @description "Slice sleeve-b.stl first", for the plates that have no file to print.
+         */
+        SliceNote: {
+            because_of: components["schemas"]["NamedFile"] | null;
+            gone_project: components["schemas"]["NamedFile"] | null;
+            /** Plates */
+            plates: components["schemas"]["FilePlate"][];
+            reason: components["schemas"]["SliceReason"];
+            slice_first: components["schemas"]["NamedFile"] | null;
+        };
+        /**
+         * SliceReason
+         * @description Why there is no file to print yet.
+         * @enum {string}
+         */
+        SliceReason: "figures_from_gcode" | "figures_entered" | "figures_from_last_print" | "sliced_before_change" | "only_estimates" | "other_filament" | "never_sliced";
         /**
          * SlotAssignmentView
          * @description ``spool_id`` null: the slot is empty. A slot that is not listed is unknown.
@@ -19897,6 +21307,25 @@ export interface components {
             printer_id: string;
             /** Slots */
             slots: components["schemas"]["SlotAssignmentView"][];
+        };
+        /** SmallestChange */
+        SmallestChange: {
+            /** Copies */
+            copies?: number | null;
+            kind: components["schemas"]["ChangeKind"];
+            /**
+             * May Fit
+             * @default false
+             */
+            may_fit: boolean;
+            /**
+             * Plate Ids
+             * @default []
+             */
+            plate_ids: string[];
+            /** Short G */
+            short_g?: string | null;
+            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
         };
         /**
          * SmallestChangeKind
@@ -20180,6 +21609,22 @@ export interface components {
              */
             needed_g: string;
             spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
+        };
+        /** SpoolOption */
+        SpoolOption: {
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Free G */
+            free_g: string | null;
+            group: components["schemas"]["ChoiceGroup"];
+            /** Material */
+            material: string;
+            /** Short G */
+            short_g?: string | null;
+            spool: components["schemas"]["filamentry__planner__contracts__SpoolRef"];
+            used_by?: components["schemas"]["PrintRef"] | null;
         };
         /**
          * SpoolPage
@@ -21097,6 +22542,12 @@ export interface components {
             start: number;
         };
         /**
+         * TimesLimit
+         * @description Why there are no times, or not for every print.
+         * @enum {string}
+         */
+        TimesLimit: "none_within_7_days" | "no_hours" | "end_unknown";
+        /**
          * TimesRequest
          * @description The times of a print logged by hand, both as they are now in the form. None: unknown.
          */
@@ -21133,6 +22584,11 @@ export interface components {
             prints: number;
             spool: components["schemas"]["SpoolInPlan"] | null;
         };
+        /**
+         * TotalKind
+         * @enum {string}
+         */
+        TotalKind: "known" | "at_least" | "per_colour" | "unknown";
         /**
          * TotalsOut
          * @description Figures that don't count are unknown. Null: nothing is known.
@@ -22087,6 +23543,18 @@ export interface components {
              * Format: uuid
              */
             weigh_in_id: string;
+        };
+        /**
+         * WhichPlateOut
+         * @description ``only`` null: ask "Which plate in this file has 3 × Drive rail?", with nothing chosen.
+         */
+        WhichPlateOut: {
+            /** Choices */
+            choices: components["schemas"]["PlateInFileOut"][];
+            /** None Matches */
+            none_matches: boolean;
+            /** Only */
+            only: string | null;
         };
         /**
          * Whose
@@ -26433,6 +27901,296 @@ export interface operations {
             };
         };
     };
+    catalogue_save_parts: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartsEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_work_out_print_again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintWish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintAgain"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_save_typed_figures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveFigures"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedFigures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_add_print_to_plan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddToPlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedToPlan"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_merge_parts: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_split_part: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_say_plate_contents: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlateContentsSaidIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentsSaidOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalogue_add_named_piece: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamedPieceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentsSaidOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     catalogue_delete_revision: {
         parameters: {
             query?: never;
@@ -27265,6 +29023,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_undo_figure_event: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureEventUndone"];
                 };
             };
             /** @description Any failure */
@@ -28664,6 +30455,116 @@ export interface operations {
             };
         };
     };
+    imports_remove_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_file_id: string;
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileActionOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_rename_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_file_id: string;
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileNameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileActionOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_put_file_under_revision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_file_id: string;
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileRevisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileActionOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_list_model_plates: {
         parameters: {
             query?: never;
@@ -28924,6 +30825,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_object_hints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectHintOut"][];
                 };
             };
             /** @description Any failure */
@@ -29299,6 +31231,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_which_plate_in_file: {
+        parameters: {
+            query: {
+                copies: number[];
+                part_id: string[];
+            };
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhichPlateOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_revision_plates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionPlatesOut"];
                 };
             };
             /** @description Any failure */
@@ -30653,6 +32650,43 @@ export interface operations {
             };
         };
     };
+    library_set_cover: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     library_save_details: {
         parameters: {
             query?: never;
@@ -30735,6 +32769,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FavouriteState"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_set_matching_group: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchingGroupIn"];
             };
         };
         responses: {
@@ -31470,6 +33541,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PartUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    library_set_part_colours: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartColoursIn"];
             };
         };
         responses: {
@@ -34814,6 +36922,43 @@ export interface operations {
             };
         };
     };
+    printer_set_good_pieces: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoodPiecesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     printer_match_attempt: {
         parameters: {
             query?: never;
@@ -35245,6 +37390,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoState"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_list_possible_prints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PossiblePrints"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    printer_list_model_prints: {
+        parameters: {
+            query?: {
+                colour_name?: string | null;
+                is_revision_unknown?: boolean;
+                limit?: number;
+                material?: string | null;
+                offset?: number;
+                plate_id?: string | null;
+                result?: components["schemas"]["HistoryResult"] | null;
+                revision_id?: string[] | null;
+                year?: number | null;
+            };
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelHistory"];
                 };
             };
             /** @description Any failure */
