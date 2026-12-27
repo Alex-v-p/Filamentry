@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.core import colours
 from filamentry.imports import (
     adding,
+    as_printed,
     estimate_state,
     figure_answers,
     figure_files,
@@ -16,6 +17,7 @@ from filamentry.imports import (
     figure_moves,
     figure_plate_changes,
     figure_views,
+    file_to_print,
     full_preview,
     history,
     locks,
@@ -26,6 +28,7 @@ from filamentry.imports import (
     queries,
     removal,
     review_page,
+    revision_plates,
     shapes,
     undo_values,
 )
@@ -70,6 +73,10 @@ counts = estimate_state.counts
 figure_sets = figure_views.figure_sets
 compare_for = figure_views.compare_for
 
+# The plates of one revision with their figures, and the file to open for a print of them.
+plates_of_revision = revision_plates.revision_plates
+files_to_print = file_to_print.files_to_print
+
 # The only function that gives grams for a new reservation.
 figures_for_new_plan = figure_views.figures_for_new_plan
 
@@ -91,6 +98,7 @@ unit_changed = figure_files.unit_changed
 
 # The last good print of a plate, as figures that count while nothing else does.
 record_last_print = figure_last_print.record_last_print
+is_as_printed = as_printed.is_as_printed
 
 # The shape of a revision, for merging parts and for the 3D view.
 shapes_of = shapes.shapes_of

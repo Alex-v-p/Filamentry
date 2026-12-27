@@ -49,6 +49,7 @@ from filamentry.planner.material_check import judge, ran_out
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
 from filamentry.planner.preferences import get_preferences, leftovers_go_first, save_preferences
+from filamentry.planner.print_check import check_print, other_filament
 from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
 from filamentry.planner.stored_dates import today
@@ -70,6 +71,7 @@ __all__ = [
     "change_dates",
     "check_models",
     "check_needs",
+    "check_print",
     "count_demo",
     "first_moment",
     "get_dates",
@@ -79,6 +81,7 @@ __all__ = [
     "list_items",
     "load_sample_hours",
     "model_needs",
+    "other_filament",
     "plan_facts",
     "preview_undo",
     "remove_dates",
