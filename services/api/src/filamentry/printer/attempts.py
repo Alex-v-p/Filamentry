@@ -142,8 +142,9 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     note_logged(session, attempt)
     same_ids = filament_use.hold_same_prints(session, attempt)
 
-    if new.planned_run_id is not None or new.form is not None:
-        # Before the first report, which can lock spools: planned runs go before those.
+    if plate is not None or new.planned_run_id is not None or new.form is not None:
+        # Before the first report, which can lock some spools: planned runs go before those, and
+        # linking the plate locks every spool.
         filament_use.lock_spools(session, new.planned_run_id)
 
     filament_use.report(session, attempt)
