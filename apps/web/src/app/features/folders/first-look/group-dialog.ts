@@ -1,11 +1,10 @@
 /** "What are these files?" (B92, B93) and "Change" on a clear group. */
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiProblem } from '../../../core/api/problem';
-import { PendingSaves } from '../../../core/saves/pending-saves';
-import type { TrackedSave } from '../../../core/saves/tracked-save';
-
+import { ClosedForm, PendingSaves } from '../../../core/saves/pending-saves';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -13,6 +12,7 @@ import {
   SurfaceProblem,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
 import type { Group, GroupChoice } from '../data/folder-types';
 import { ROLE_WORDS } from '../data/folder-words';
 import {
@@ -24,6 +24,14 @@ import {
   needsPartName,
 } from './group-words';
 
+/** What was chosen in a dialog that closed before it was known to be saved. */
+export interface KeptChoice {
+  group: Group;
+  name: string;
+  files: FileChoice[];
+  joinWith: string;
+}
+
 export interface GroupDialogData {
   group: Group;
   /** Models of this first look that it can be joined with. */
@@ -33,6 +41,17 @@ export interface GroupDialogData {
   readVersion: () => Promise<number>;
 
   send: (choice: GroupChoice, version: number, idempotencyKey: string) => Observable<unknown>;
+
+  /** What an earlier dialog for this group left behind. */
+  left: ClosedForm<KeptChoice, unknown> | null;
+
+  keptId: string;
+
+  /** "Open again", once this dialog is gone. */
+  reopen: () => void;
+
+  /** It was saved after the dialog had closed. */
+  saved: () => void;
 }
 
 @Component({
@@ -133,6 +152,13 @@ export class GroupDialog {
 
   private readonly pending = inject(PendingSaves);
 
+  private readonly toasts = inject(Toasts);
+
+  /** Sent, and without a result yet. */
+  private underway: TrackedSave<unknown> | null = null;
+
+  private isGone = false;
+
   protected readonly problem = signal<SurfaceProblem | null>(null);
 
   protected readonly isLocked = signal(false);
@@ -144,20 +170,48 @@ export class GroupDialog {
 
   protected readonly needsPartName = needsPartName;
 
-  protected readonly name = signal(this.data.group.name);
+  protected readonly name = signal(this.data.left?.contents.name ?? this.data.group.name);
 
-  protected readonly files = signal(fileChoices(this.data.group));
+  protected readonly files = signal(this.data.left?.contents.files ?? fileChoices(this.data.group));
 
-  protected readonly joinWith = signal('');
+  protected readonly joinWith = signal(this.data.left?.contents.joinWith ?? '');
 
-  private readonly initial = JSON.stringify([this.name(), this.files(), '']);
+  private readonly initial = JSON.stringify([
+    this.data.group.name,
+    fileChoices(this.data.group),
+    '',
+  ]);
 
-  protected readonly unsaved = computed(() =>
+  protected readonly unsaved = computed(() => {
+    const now = JSON.stringify([this.name(), this.files(), this.joinWith()]);
+    // What was opened again always counts as changed.
+    const isChanged = this.data.left !== null || now !== this.initial;
+
     // Without an answer, closing asks nothing.
-    this.waiting() || JSON.stringify([this.name(), this.files(), this.joinWith()]) === this.initial
+    return this.waiting() || !isChanged
       ? null
-      : `Your choices for ${this.data.group.name} aren’t saved.`,
-  );
+      : `Your choices for ${this.data.group.name} aren’t saved.`;
+  });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.isGone = true;
+
+      if (this.underway) {
+        this.keep(this.underway, null);
+      }
+    });
+
+    const { left } = this.data;
+
+    if (left?.problem) {
+      this.problem.set({ title: 'Your choice isn’t saved.', text: left.problem.detail });
+    } else if (left?.save) {
+      this.underway = left.save;
+      this.isLocked.set(true);
+      void this.follow(left.save, null);
+    }
+  }
 
   protected set(index: number, change: Partial<FileChoice>): void {
     this.files.update((files) => changeFile(files, index, change));
@@ -190,22 +244,46 @@ export class GroupDialog {
     try {
       version = await this.data.readVersion();
     } catch (error) {
-      this.notSaved(ApiProblem.from(error));
+      // Nothing was sent.
+      if (this.isGone) {
+        this.keep(null, ApiProblem.from(error));
+      } else {
+        this.notSaved(ApiProblem.from(error));
+      }
+
       return;
     }
 
     const save = this.pending.start<unknown>({
       send: (key) => this.data.send(choice, version, key),
     });
-    let end = await save.send();
 
-    if (!end) {
+    if (this.isGone) {
+      this.keep(save, null);
+    } else {
+      this.underway = save;
+    }
+
+    await this.follow(save, await save.send());
+  }
+
+  /** `end` is null without an answer so far. */
+  private async follow(save: TrackedSave<unknown>, end: SaveEnd<unknown> | null): Promise<void> {
+    if (!end && !this.isGone) {
       this.surface.setSaving(false);
       this.waiting.set(save);
       this.problem.set({ title: 'No answer. It may have worked.', tone: 'no-answer' });
-      end = await save.ended;
-      this.waiting.set(null);
     }
+
+    end ??= await save.ended;
+
+    // Gone: `PendingSaves` goes on with it and says how it ended.
+    if (this.isGone) {
+      return;
+    }
+
+    this.underway = null;
+    this.waiting.set(null);
 
     if (end.kind === 'refused' || end.kind === 'closed') {
       this.notSaved(end.problem);
@@ -214,6 +292,26 @@ export class GroupDialog {
 
     this.surface.setSaving(false);
     this.surface.close();
+  }
+
+  private keep(save: TrackedSave<unknown> | null, problem: ApiProblem | null): void {
+    const { group, keptId, reopen, saved } = this.data;
+
+    this.pending.keep<KeptChoice, unknown>({
+      id: keptId,
+      name: `your choice for ${group.name}`,
+      title: group.name,
+      about: 'What are these files?',
+      reopen,
+      contents: { group, name: this.name(), files: this.files(), joinWith: this.joinWith() },
+      save,
+      problem,
+      saved: () => {
+        saved();
+        this.toasts.success(`Your choice for ${group.name} is saved`);
+      },
+      released: () => undefined,
+    });
   }
 
   private notSaved(problem: ApiProblem): void {

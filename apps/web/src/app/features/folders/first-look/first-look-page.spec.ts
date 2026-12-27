@@ -1,8 +1,14 @@
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
-import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import {
+  fakeSaving,
+  forgetKeptSaves,
+  problemBody,
+  type FakeLookUps,
+} from '../../../core/saves/save-testing';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import {
   CHANGED_ELSEWHERE,
@@ -13,6 +19,7 @@ import {
   press,
   setUpOrganise,
   toastText,
+  type,
 } from '../../library/select/organise-testing';
 import { FirstLookPage } from './first-look-page';
 
@@ -40,10 +47,15 @@ const group = (key: string, name: string) => ({
 describe('FirstLookPage', () => {
   let http: HttpTestingController;
   let look: Record<string, unknown>;
+  let fixture: ComponentFixture<FirstLookPage>;
+  let lookUps: FakeLookUps;
 
   beforeEach(async () => {
     sessionStorage.clear();
-    http = await setUpOrganise(fakeSaving().providers);
+    const saving = fakeSaving();
+
+    lookUps = saving.lookUps;
+    http = await setUpOrganise(saving.providers);
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     look = {
       folder_id: 'f',
@@ -62,7 +74,7 @@ describe('FirstLookPage', () => {
       },
     };
 
-    const fixture = TestBed.createComponent(FirstLookPage);
+    fixture = TestBed.createComponent(FirstLookPage);
 
     fixture.componentRef.setInput('folderId', 'f');
     document.querySelector('main')!.append(fixture.nativeElement);
@@ -130,6 +142,68 @@ describe('FirstLookPage', () => {
 
     expect(box('Knob').checked).toBe(true);
     expect(toastText()).toContain('Your choice isn’t saved.');
+  });
+
+  it('shows the server’s tick when two clicks on one box both fail', async () => {
+    box('Knob').click();
+    box('Knob').click();
+
+    for (let turn = 0; turn < 2; turn += 1) {
+      const [request] = await patches();
+
+      request.flush(CHANGED_ELSEWHERE, { status: 409, statusText: 'Refused' });
+    }
+
+    await read();
+
+    expect(box('Knob').checked).toBe(true);
+  });
+
+  /** Done, no answer, Close. */
+  async function closeWithoutAnswer(): Promise<void> {
+    await press('Change');
+    await type('.cdk-overlay-container input', 'Big knob');
+    await press('Done');
+
+    const [version] = http.match((one) => one.method === 'GET' && one.url === LOOK);
+
+    version.flush(look);
+    await settle();
+    await loseAnswer(http, LOOK);
+    await press('Close');
+  }
+
+  async function refuseLater(): Promise<void> {
+    lookUps.answer = {
+      state: 'refused',
+      result: null,
+      problem: problemBody('changed_elsewhere', 409, 'It was changed on another device.'),
+    };
+    await TestBed.inject(PendingSaves).lookUpNow();
+    await settle();
+  }
+
+  it('keeps the choice of a closed dialog when it is refused later, to open again', async () => {
+    await closeWithoutAnswer();
+    await refuseLater();
+
+    const [thing] = TestBed.inject(PendingSaves).unsaved();
+
+    expect(thing.name).toBe('your choice for Knob');
+
+    thing.reopen();
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith(
+      '/folders/f/first-look?group=knob',
+    );
+
+    fixture.componentRef.setInput('group', 'knob');
+    await settle();
+
+    const name = document.querySelector('.cdk-overlay-container input') as HTMLInputElement;
+
+    expect(name.value).toBe('Big knob');
+    expect(dialogText()).toContain('It was changed on another device.');
+    expect(TestBed.inject(PendingSaves).unsaved()).toEqual([]);
   });
 
   it('adds only after the choice before it is saved, with its version', async () => {

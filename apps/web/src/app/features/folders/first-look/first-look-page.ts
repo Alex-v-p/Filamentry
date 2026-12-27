@@ -1,11 +1,12 @@
 /** The first look at a folder (B13, B90, B91). Choices are saved at once; leaving never asks. */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
+import { ClosedForm, PendingSaves } from '../../../core/saves/pending-saves';
 import { SaveActions } from '../../../core/saves/save-actions';
 import {
   LoadContent,
@@ -20,7 +21,7 @@ import { Toasts } from '../../../shared/ui/toast';
 import type { FirstLook, Group, GroupChoice, GroupStanding } from '../data/folder-types';
 import { STANDING_WORDS } from '../data/folder-words';
 import { keepFresh } from '../data/refresh';
-import { GroupDialog, GroupDialogData } from './group-dialog';
+import { GroupDialog, GroupDialogData, KeptChoice } from './group-dialog';
 
 const STEP = 50;
 
@@ -28,6 +29,9 @@ const STEP = 50;
 const MOST = 200;
 
 const CHIPS: readonly (GroupStanding | 'all')[] = ['all', 'needs_you', 'ready', 'left_out'];
+
+/** Under this name an unsaved choice about one group is kept. */
+const keptId = (folderId: string, key: string): string => `first-look.${folderId}.${key}`;
 
 @Component({
   selector: 'app-first-look-page',
@@ -39,9 +43,14 @@ export class FirstLookPage {
   /** From the address. */
   readonly folderId = input.required<string>();
 
+  /** From "Open again": the group whose unsaved choice opens. */
+  readonly group = input<string>();
+
   private readonly api = inject(ApiClient);
 
   private readonly actions = inject(SaveActions);
+
+  private readonly pending = inject(PendingSaves);
 
   private readonly router = inject(Router);
 
@@ -92,6 +101,14 @@ export class FirstLookPage {
       }),
       () => this.look.reload(),
     );
+
+    effect(() => {
+      const key = this.group();
+
+      if (key && this.look.data()) {
+        untracked(() => void this.openAgain(key));
+      }
+    });
   }
 
   protected filter(standing: GroupStanding | 'all'): void {
@@ -123,10 +140,19 @@ export class FirstLookPage {
     const isTicked = box.checked;
     const isSaved = await this.choose({ groups: [{ key: group.key, is_ticked: isTicked }] });
 
-    // The data didn't change, so the binding alone would leave the box as it was clicked.
-    if (!isSaved) {
-      box.checked = !isTicked;
+    if (isSaved) {
+      return;
     }
+
+    // A later click on the same box may still be on its way.
+    while (this.choosing) {
+      await this.choosing;
+    }
+
+    // The data didn't change, so the binding alone would leave the box as it was clicked.
+    const now = this.groups().find((one) => one.key === group.key) ?? group;
+
+    box.checked = now.is_ticked;
   }
 
   protected bringBack(group: Group): void {
@@ -139,10 +165,39 @@ export class FirstLookPage {
     void this.choose({ collection: collection || null });
   }
 
-  protected async edit(group: Group, origin: HTMLElement): Promise<void> {
+  protected edit(group: Group, origin: HTMLElement): Promise<void> {
+    return this.openDialog(group, this.takeKept(group.key), origin);
+  }
+
+  private async openAgain(key: string): Promise<void> {
+    const left = this.takeKept(key);
+
+    if (!left) {
+      return;
+    }
+
+    // Before the dialog opens: a change of address would close it.
+    await this.router.navigate([], { queryParams: {}, replaceUrl: true });
+    await this.openDialog(left.contents.group, left);
+  }
+
+  private takeKept(key: string): ClosedForm<KeptChoice, unknown> | null {
+    return this.pending.take<KeptChoice, unknown>(keptId(this.folderId(), key));
+  }
+
+  private async openDialog(
+    group: Group,
+    left: ClosedForm<KeptChoice, unknown> | null,
+    origin?: HTMLElement,
+  ): Promise<void> {
     const folderId = this.folderId();
+    const address = `/folders/${folderId}/first-look?group=${encodeURIComponent(group.key)}`;
     const data: GroupDialogData = {
       group,
+      left,
+      keptId: keptId(folderId, group.key),
+      reopen: () => void this.router.navigateByUrl(address),
+      saved: () => this.look.reload(),
       others: this.groups()
         .filter((one) => one.key !== group.key && one.standing !== 'already_here')
         .map(({ key, name }) => ({ key, name })),
@@ -237,6 +292,23 @@ export class FirstLookPage {
     });
   }
 
+  /** The ticks as the server has them now, also when the reload after them doesn't arrive. */
+  private showSaved({ groups = [] }: { groups?: GroupChoice[] }): void {
+    this.look.change((look) => ({
+      ...look,
+      groups: {
+        ...look.groups,
+        items: look.groups.items.map((one) => {
+          const isTicked = groups.find(({ key }) => key === one.key)?.is_ticked;
+
+          return isTicked === undefined || isTicked === null
+            ? one
+            : { ...one, is_ticked: isTicked };
+        }),
+      },
+    }));
+  }
+
   private read(query: { limit: number; offset?: number }): Promise<FirstLook> {
     return firstValueFrom(
       this.api.get('/api/v1/imports/folders/{folder_id}/first-look', {
@@ -309,7 +381,10 @@ export class FirstLookPage {
           body: { version, groups: [], ...choices },
           idempotencyKey: key,
         }),
-      done: () => this.look.reload(),
+      done: () => {
+        this.showSaved(choices);
+        this.look.reload();
+      },
       refused: () => this.look.reload(),
     });
 

@@ -5,9 +5,10 @@ import { firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { ApiProblem } from '../../../core/api/problem';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../core/saves/pending-saves';
-import type { TrackedSave } from '../../../core/saves/tracked-save';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
 import { Toasts } from '../../../shared/ui/toast';
@@ -42,6 +43,14 @@ const EMPTY = {
 
 type Field = keyof typeof EMPTY;
 
+/** What was typed when the page was left before it was known to be saved. */
+interface KeptLink {
+  values: typeof EMPTY;
+  tags: string[];
+}
+
+const KEPT_ID = 'add.link';
+
 @Component({
   selector: 'app-link-page',
   imports: [Note, RouterLink, TagPicker],
@@ -61,6 +70,9 @@ export class LinkPage {
   private asked: { link: string; answer: Promise<void> } | null = null;
 
   private isGone = false;
+
+  /** Sent, and without a result yet. */
+  private underway: TrackedSave<ModelCreated | null> | null = null;
 
   /** The save that got no answer yet; the fields are locked meanwhile. */
   protected readonly waiting = signal<TrackedSave<ModelCreated | null> | null>(null);
@@ -89,7 +101,14 @@ export class LinkPage {
   );
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.isGone = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.isGone = true;
+
+      if (this.underway) {
+        this.keep(this.underway);
+      }
+    });
+    this.takeBack();
     protectChanges(() => {
       // Without an answer, leaving asks nothing.
       if (!this.isDirty() || this.waiting()) {
@@ -180,40 +199,104 @@ export class LinkPage {
       }
     }
 
+    // Left with "Discard changes" during the check: nothing is sent.
+    if (this.isGone) {
+      return;
+    }
+
     const save = this.pending.start<ModelCreated | null>({
       send: (key) => this.api.post('/api/v1/library/models', { body, idempotencyKey: key }),
       readSaved: (result) => of(result as ModelCreated | null),
     });
-    let end = await save.send();
+    this.underway = save;
+    await this.follow(save, await save.send(), andAnother);
+  }
 
-    if (!end) {
+  protected checkAgain(): void {
+    void this.pending.lookUp(this.waiting()!);
+  }
+
+  /** `end` is null without an answer so far. */
+  private async follow(
+    save: TrackedSave<ModelCreated | null>,
+    end: SaveEnd<ModelCreated | null> | null,
+    andAnother: boolean,
+  ): Promise<void> {
+    if (!end && !this.isGone) {
       this.waiting.set(save);
       this.problem.set('No answer. It may have worked.');
-      end = await save.ended;
-      this.waiting.set(null);
-      this.problem.set('');
     }
 
+    end ??= await save.ended;
+
+    // Gone: `PendingSaves` goes on with it and says how it ended.
+    if (this.isGone) {
+      return;
+    }
+
+    this.underway = null;
+    this.waiting.set(null);
+    this.problem.set('');
     this.isSaving.set(false);
 
     if (end.kind === 'refused' || end.kind === 'closed') {
-      this.problem.set(`The link isn’t saved. ${end.problem.detail}`);
+      this.showRefusal(end.problem);
       return;
     }
 
     const modelId = end.kind === 'done' ? end.saved?.model_id : undefined;
+    const name = this.values().name.trim();
 
     this.clear();
 
-    if (!andAnother && modelId && !this.isGone) {
+    if (!andAnother && modelId) {
       await this.router.navigateByUrl(`/models/${modelId}`);
     }
 
     this.toasts.success(`${name} was saved to your library`);
   }
 
-  protected checkAgain(): void {
-    void this.pending.lookUp(this.waiting()!);
+  private keep(save: TrackedSave<ModelCreated | null>): void {
+    const values = this.values();
+    const name = values.name.trim();
+
+    this.pending.keep<KeptLink, ModelCreated | null>({
+      id: KEPT_ID,
+      name: `the link to ${name}`,
+      title: name,
+      about: 'Save a link',
+      reopen: () => void this.router.navigateByUrl('/add/link'),
+      contents: { values, tags: this.tags() },
+      save,
+      problem: null,
+      saved: () => this.toasts.success(`${name} was saved to your library`),
+      released: () => undefined,
+    });
+  }
+
+  /** Shows again what an earlier visit left behind, with its save while that has no answer. */
+  private takeBack(): void {
+    const left = this.pending.take<KeptLink, ModelCreated | null>(KEPT_ID);
+
+    if (!left) {
+      return;
+    }
+
+    this.values.set(left.contents.values);
+    this.tags.set(left.contents.tags);
+    this.nameWasTyped.set(true);
+
+    if (left.problem) {
+      this.showRefusal(left.problem);
+    } else if (left.save) {
+      this.underway = left.save;
+      this.isSaving.set(true);
+      void this.follow(left.save, null, false);
+    }
+  }
+
+  private showRefusal(problem: ApiProblem): void {
+    this.problem.set(`The link isn’t saved. ${problem.detail}`);
   }
 
   /** Looks whether a model has this link already. Only a warning: it never blocks a save. */

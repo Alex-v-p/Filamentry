@@ -1,8 +1,14 @@
 import { HttpTestingController } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
-import { fakeSaving, forgetKeptSaves, type FakeLookUps } from '../../../core/saves/save-testing';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import {
+  fakeSaving,
+  forgetKeptSaves,
+  problemBody,
+  type FakeLookUps,
+} from '../../../core/saves/save-testing';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import {
   answer,
@@ -18,6 +24,7 @@ const CHECK = '/api/v1/library/links/check';
 describe('LinkPage', () => {
   let http: HttpTestingController;
   let lookUps: FakeLookUps;
+  let fixture: ComponentFixture<LinkPage>;
 
   beforeEach(async () => {
     sessionStorage.clear();
@@ -27,7 +34,7 @@ describe('LinkPage', () => {
     http = await setUpOrganise(saving.providers);
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 
-    const fixture = TestBed.createComponent(LinkPage);
+    fixture = TestBed.createComponent(LinkPage);
 
     document.querySelector('main')!.append(fixture.nativeElement);
     await settle();
@@ -97,5 +104,37 @@ describe('LinkPage', () => {
     await press('Check again');
 
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/models/model');
+  });
+
+  it('keeps the link when the page is left and the save is refused later', async () => {
+    await typeAddress('https://example.invalid/guard');
+    await press('Save link');
+    await loseAnswer(http, '/api/v1/library/models');
+    fixture.destroy();
+
+    lookUps.answer = {
+      state: 'refused',
+      result: null,
+      problem: problemBody('disk_full', 507, 'The disk is full.'),
+    };
+    await TestBed.inject(PendingSaves).lookUpNow();
+    await settle();
+
+    const [thing] = TestBed.inject(PendingSaves).unsaved();
+
+    expect(thing.name).toBe('the link to Guard');
+
+    thing.reopen();
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/add/link');
+
+    const again = TestBed.createComponent(LinkPage);
+
+    document.querySelector('main')!.append(again.nativeElement);
+    await settle();
+
+    const address = again.nativeElement.querySelector('input[inputmode="url"]');
+
+    expect(address.value).toBe('https://example.invalid/guard');
+    expect(again.nativeElement.textContent).toContain('The link isn’t saved. The disk is full.');
   });
 });
