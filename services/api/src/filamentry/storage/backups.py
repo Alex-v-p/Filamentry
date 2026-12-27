@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Local date and time, as in 2026-01-15-0300. A second one in the same minute gets "-2".
 NAME = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(-\d{1,3})?")
+NAME_LENGTH = len("2026-01-15-0300")
 RESULT_FILE = "result.json"
 # ``scripts/backup`` and ``scripts/restore`` touch it every 20 s as long as they run. The lock on it
 # is theirs alone: with Docker Desktop a lock on the host can't be seen in a container.
@@ -50,6 +51,18 @@ def is_script_running() -> bool:
         return False
 
     return time.time() - touched_at < RUNS_WITHIN_S
+
+
+def can_read_folder() -> bool:
+    """False when the folder is there and closed to the app. Without a folder there is no backup."""
+    try:
+        next(get_settings().backups_dir.iterdir(), None)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+    return True
 
 
 def list_backups() -> list[Backup]:

@@ -286,6 +286,8 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     step = steps.add_parser("backup-failed")
     step.add_argument("name")
     step.add_argument("problem", type=BackupProblem)
+    # For one without a folder, or without a result in it. Its name is then only a moment.
+    step.add_argument("--no-result", action="store_true")
 
     step = steps.add_parser("knows-revision")
     step.add_argument("revision")
@@ -331,7 +333,12 @@ def run(arguments: argparse.Namespace) -> bool:
             frames.let_go_of_older_pictures()
         case "backup-failed":
             with unit_of_work() as session:
-                history.backup_failed(session, arguments.name, arguments.problem)
+                history.backup_failed(
+                    session,
+                    arguments.name,
+                    arguments.problem,
+                    has_result=not arguments.no_result,
+                )
         case "knows-revision":
             return knows_revision(arguments.revision)
         case "describe":

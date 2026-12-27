@@ -29,6 +29,8 @@ const BACKUPS: Backups = {
   good_size_bytes: 514_000_000,
   other_data_count: 0,
   is_running: false,
+  can_read_folder: true,
+  is_restore_halfway: false,
   last_try: null,
   last_good: {
     name: '2026-01-15-0300',
@@ -72,7 +74,12 @@ describe('the short line of storage', () => {
     ['Nobody watches the printer', { health: STOPPED, disk: full, backups: failed }],
     ['Your files can’t be reached', { health: HEALTH, disk: full, backups: failed }],
     ['Nothing can be saved', { disk: { ...full, can_reach_files: true }, backups: failed }],
+    [
+      'A restore was stopped halfway',
+      { disk: low, backups: { ...failed, is_restore_halfway: true } },
+    ],
     ['Last backup failed', { disk: low, backups: failed }],
+    ['Backups can’t be read', { disk: low, backups: { ...never, can_read_folder: false } }],
     ['No backup yet', { disk: low, backups: never }],
     ['2.1 GB left', { disk: low, backups: BACKUPS }],
   ];

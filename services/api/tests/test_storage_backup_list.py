@@ -7,11 +7,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, make_url, text
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityEvent
 from filamentry.core.clock import utc_now
-from filamentry.storage import history
+from filamentry.core.settings import get_settings
+from filamentry.storage import borrowed, history, server_steps
 from filamentry.storage.contracts import BackupProblem, RestoreProblem
 from filamentry.storage.models import Restore
 from filamentry.storage.restores import note_stopped
@@ -232,6 +234,103 @@ def test_a_stopped_restore_shows_until_the_next_backup(
 
     write_backup(backups_dir, "2026-01-16-0300", state="failed", at=utc_now().isoformat())
     assert _read(client)[0]["shows_stopped_restore"] is False
+
+
+def _fail_without_result(problem: BackupProblem, moment: str = "2026-01-15T02:00:00") -> None:
+    assert server_steps.main(["backup-failed", moment, problem.value, "--no-result"]) == 0
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [BackupProblem.FILE_MISSING, BackupProblem.NO_FOLDER, BackupProblem.RESTORE_HALFWAY],
+)
+def test_a_backup_that_failed_without_a_folder_shows_as_the_last_try(
+    client: TestClient, backups_dir: Path, problem: BackupProblem
+) -> None:
+    write_good_backup(backups_dir, "2026-01-15-0300", YESTERDAY)
+    _fail_without_result(problem)
+
+    backups, newer = _read(client)
+
+    assert (backups["last_try"]["state"], backups["last_try"]["problem"]) == ("failed", problem)
+    assert backups["last_good"]["name"] == "2026-01-15-0300"
+    assert backups["good_count"] == 1
+    assert newer["database"] is False
+
+    write_good_backup(backups_dir, "2026-01-16-0300", utc_now())
+    assert _read(client)[0]["last_try"]["state"] == "good"
+
+
+def test_a_failure_that_left_an_empty_folder_keeps_its_reason(
+    client: TestClient, backups_dir: Path
+) -> None:
+    (backups_dir / "2026-01-15-0300").mkdir()
+    assert _read(client)[0]["last_try"]["problem"] == BackupProblem.CUT_OFF
+
+    _fail_without_result(BackupProblem.NO_ROOM)
+    assert _read(client)[0]["last_try"]["problem"] == BackupProblem.NO_ROOM
+
+
+def test_a_failure_with_a_result_is_told_by_its_folder_only(
+    client: TestClient, backups_dir: Path
+) -> None:
+    assert server_steps.main(["backup-failed", "2026-01-15-0300", "no_room"]) == 0
+
+    assert _read(client)[0]["last_try"] is None
+
+
+@pytest.mark.parametrize("suffix", ["_previous", "_restoring"])
+def test_a_restore_that_was_stopped_halfway_shows_until_it_is_dealt_with(
+    client: TestClient, backups_dir: Path, migrated_database_url: str, suffix: str
+) -> None:
+    server = create_engine(migrated_database_url, isolation_level="AUTOCOMMIT")
+    name = f"{make_url(migrated_database_url).database}{suffix}"
+    assert _read(client)[0]["is_restore_halfway"] is False
+
+    with server.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{name}"'))
+
+        try:
+            assert _read(client)[0]["is_restore_halfway"] is True
+
+            # A restore that runs isn't halfway: it holds these databases itself.
+            (backups_dir / ".lock").touch()
+            assert _read(client)[0]["is_restore_halfway"] is False
+        finally:
+            connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+
+    server.dispose()
+
+
+def test_a_closed_folder_is_not_an_empty_one(client: TestClient, backups_dir: Path) -> None:
+    assert _read(client)[0]["can_read_folder"] is True
+
+    backups_dir.chmod(0)
+
+    try:
+        assert _read(client)[0]["can_read_folder"] is False
+    finally:
+        backups_dir.chmod(0o700)
+
+
+def test_a_picture_that_cannot_be_read_makes_newer_changes_unknown(
+    client: TestClient, backups_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_good_backup(backups_dir, "2026-01-15-0300", TODAY)
+    trials = get_settings().pictures_dir / "trials"
+    trials.mkdir(parents=True)
+    (trials / "one.jpg").write_bytes(b"picture")
+    monkeypatch.setattr(
+        borrowed, "alert_and_trial_pictures", lambda _: {"trials/one.jpg", "gone/two.jpg"}
+    )
+    assert _read(client)[1]["pictures"] is True
+
+    trials.chmod(0)
+
+    try:
+        assert _read(client)[1]["pictures"] is None
+    finally:
+        trials.chmod(0o700)
 
 
 def test_the_answer_holds_no_folder_of_the_server(client: TestClient, backups_dir: Path) -> None:

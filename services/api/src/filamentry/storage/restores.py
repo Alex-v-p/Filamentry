@@ -2,13 +2,34 @@
 
 from datetime import datetime
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from filamentry.auth import service as auth
 from filamentry.core.clock import utc_now
 from filamentry.storage import borrowed, history
+from filamentry.storage.backups import is_script_running
 from filamentry.storage.contracts import RestoreOutcome, RestoreProblem
 from filamentry.storage.models import Restore
+
+
+def is_halfway(session: Session) -> bool:
+    """Whether a restore broke off and nobody finished or undid it. Backups are refused until then.
+
+    The databases that ``scripts/restore`` uses tell it: see restore_state in
+    ``scripts/backup-tools.sh``.
+    """
+    if is_script_running():
+        return False
+
+    is_found: bool = session.execute(
+        text(
+            "SELECT count(*) > 0 FROM pg_database WHERE datname IN "
+            "(current_database() || '_previous', current_database() || '_restoring')"
+        )
+    ).scalar_one()
+
+    return is_found
 
 
 def note_restored(

@@ -128,12 +128,17 @@ own_new_backups_folder() {
   fi
 }
 
+# Set by take_lock: what shows the app that this script runs, and whether another one does.
+life_pid=''
+is_other_running=false
+
 # One script at a time. The lock ends with the script, however that ends.
 take_lock() {
   own_new_backups_folder
   exec 9>>"$backups_dir/.lock"
 
   if ! flock --nonblock 9; then
+    is_other_running=true
     complain "A backup or a restore is already running. Try again when it is done."
     exit 1
   fi

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -66,6 +66,77 @@ for (const [reason, extra] of [
   })
 }
 
+// --- Failures before there is a folder: the page then goes by the history --------------------------
+
+const WITHOUT_RESULT = (reason) => new RegExp(`backup-failed \\S+ ${reason} --no-result$`, 'm')
+
+for (const [title, reason, said, prepare, extra] of [
+  ['the app refuses in its first line', 'file_missing', /library is not on the disk/, null, { FAKE_FIRST: 'failed file_missing' }],
+  ['the app breaks off without a word', 'database_copy', /couldn't be copied/, null, { FAKE_FAIL: 'backup_copy' }],
+  ['a restore is halfway', 'restore_halfway', /Run \.\/scripts\/restore first/, { _restoring: 'half' }, {}],
+  ['the database does not answer', 'database_copy', /doesn't answer/, null, { FAKE_FAIL: 'psql' }],
+]) {
+  test(`a backup that fails before it has a folder tells why: ${title}`, () => {
+    return withFolder((folder) => {
+      if (prepare) setDatabases(folder, prepare)
+
+      const failed = runScript(folder, 'backup', [], extra)
+
+      assert.equal(failed.status, 1)
+      assert.match(failed.output, /The backup failed\./)
+      assert.match(failed.output, said)
+      assert.match(calls(folder), WITHOUT_RESULT(reason))
+      assert.deepEqual(readdirSync(join(folder, 'backups')), ['.lock'])
+    })
+  })
+}
+
+test('a folder that cannot be made is told on the page too', () => {
+  return withFolder((folder) => {
+    chmodSync(join(folder, 'backups'), 0o555)
+
+    const failed = runScript(folder, 'backup')
+
+    assert.equal(failed.status, 1)
+    assert.match(failed.output, /You can't write in the folder for backups/)
+    assert.match(calls(folder), WITHOUT_RESULT('no_folder'))
+  })
+})
+
+test('a lock that cannot be opened is told on the page too', () => {
+  return withFolder((folder) => {
+    mkdirSync(join(folder, 'backups/.lock'))
+
+    assert.equal(runScript(folder, 'backup').status, 1)
+    assert.match(calls(folder), WITHOUT_RESULT('no_folder'))
+  })
+})
+
+test('when the history does not answer either, a folder tells it', () => {
+  return withFolder((folder) => {
+    const failed = runScript(folder, 'backup', [], { FAKE_FIRST: 'failed file_missing', FAKE_FAIL: 'backup-failed' })
+    const [name] = readdirSync(join(folder, 'backups')).filter((entry) => entry !== '.lock')
+    const { state, problem, at } = resultOf(folder, name)
+
+    assert.equal(failed.status, 1)
+    assert.deepEqual({ state, problem }, { state: 'failed', problem: 'file_missing' })
+    assert.ok(Math.abs(Date.parse(at) - Date.now()) < 60_000, at)
+  })
+})
+
+for (const extra of [{ isPiped: true }, { isUnread: true }, { FAKE_STOP_TIMES: '5' }]) {
+  test(`a backup that is stopped tells it: ${JSON.stringify(extra)}`, () => {
+    return withFolder((folder) => {
+      assert.equal(runScript(folder, 'backup', [], { FAKE_STOP_AT: 'pg_restore', ...extra }).status, 1)
+
+      const { state, problem } = resultOf(folder)
+
+      assert.deepEqual({ state, problem }, { state: 'failed', problem: 'stopped' })
+      assert.match(calls(folder), new RegExp(`backup-failed ${NAME} stopped$`, 'm'))
+    })
+  })
+}
+
 test('only one script runs at a time', () =>
   withFolder(async (folder) => {
     const lock = join(folder, 'backups/.lock')
@@ -78,6 +149,7 @@ test('only one script runs at a time', () =>
 
       assert.equal(second.status, 1)
       assert.match(second.output, /already running/)
+      assert.doesNotMatch(calls(folder), /backup-failed/)
       assert.deepEqual(readdirSync(join(folder, 'backups')), ['.lock'])
     } finally {
       holder.kill()

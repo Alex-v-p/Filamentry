@@ -1,6 +1,7 @@
 """What the history says about storage, in the words of docs/design/D9.md."""
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -8,13 +9,14 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     APP,
     ActivityEvent,
+    ActivityFilter,
     ActivityOutcome,
     Actor,
     Wording,
 )
 from filamentry.activity.sentences import moment
 from filamentry.core.clock import local_timezone
-from filamentry.storage.contracts import BackupProblem, RestoreProblem
+from filamentry.storage.contracts import Backup, BackupProblem, BackupState, RestoreProblem
 
 MB = 1_000_000
 
@@ -38,6 +40,8 @@ BACKUP_PROBLEMS = {
     BackupProblem.DATABASE_COPY: "The database couldn't be copied.",
     BackupProblem.FILE_COPY: "The files couldn't be copied.",
     BackupProblem.STOPPED: "It was stopped.",
+    BackupProblem.NO_FOLDER: "The folder for it couldn't be made.",
+    BackupProblem.RESTORE_HALFWAY: "A restore was stopped halfway.",
     BackupProblem.CUT_OFF: "It didn't finish.",
 }
 
@@ -74,6 +78,7 @@ def _record(
     actor: Actor = APP,
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
     dedupe_key: str | None = None,
+    facts: dict[str, Any] | None = None,
 ) -> None:
     activity.record(
         session,
@@ -86,6 +91,7 @@ def _record(
             detail=detail,
             outcome=outcome,
             dedupe_key=dedupe_key,
+            facts=facts or {},
         ),
     )
 
@@ -111,7 +117,10 @@ def backup_finished(session: Session, name: str, size_bytes: int) -> None:
     )
 
 
-def backup_failed(session: Session, name: str, problem: BackupProblem) -> None:
+def backup_failed(
+    session: Session, name: str, problem: BackupProblem, *, has_result: bool = True
+) -> None:
+    """``has_result`` False: no folder tells about it, so the page goes by this entry."""
     beginning = "Couldn't finish the"
     _record(
         session,
@@ -120,6 +129,24 @@ def backup_failed(session: Session, name: str, problem: BackupProblem) -> None:
         BACKUP_PROBLEMS[problem],
         outcome=ActivityOutcome.FAILED,
         dedupe_key=f"backup:{name}",
+        facts={"problem": problem.value, "has_result": has_result},
+    )
+
+
+def failure_without_result(session: Session) -> Backup | None:
+    """The newest failure, when no folder in ``backups`` tells about it."""
+    failures, _ = activity.list_events(session, ActivityFilter(actions=("backup.failed",)), limit=1)
+
+    if not failures or failures[0].facts.get("has_result", True):
+        return None
+
+    [failure] = failures
+
+    return Backup(
+        name=f"{failure.occurred_at.astimezone(local_timezone()):%Y-%m-%d-%H%M}",
+        state=BackupState.FAILED,
+        at=failure.occurred_at,
+        problem=BackupProblem(failure.facts["problem"]),
     )
 
 

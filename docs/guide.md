@@ -80,7 +80,7 @@ Run this on the server, in the Filamentry folder:
 
 It makes a folder in `backups`, named by date and time, such as `2026-01-15-0300`. Filamentry goes on
 meanwhile; what you change after the start is in the next backup. The page "Storage and backup" shows
-within a minute how it went.
+within a minute how it went, and why when it failed.
 
 In a backup: the database, your original files, and the pictures of alerts, trials and prints. Not in
 it: the installation settings, who is signed in, previews and the cache. Previews are made again.
@@ -134,7 +134,8 @@ added after the backup stay on the disk, but not in the library.
 Was it stopped halfway, for example by a power cut? Run the same command again. It finds out how far it
 came, and asks whether to finish or to go back. If Filamentry was already running with the backup, it
 also tells how many changes you made since. When you go back, those are kept in a second database too,
-until the next good backup.
+until the next good backup. Until you did this, no backup can be made, and the page "Storage and
+backup" says so.
 
 A backup of a newer version of Filamentry can't be put back in an older one. Update first.
 

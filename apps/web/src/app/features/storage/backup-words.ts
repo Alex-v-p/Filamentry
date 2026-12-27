@@ -39,6 +39,8 @@ const BACKUP_PROBLEMS: Record<components['schemas']['BackupProblem'], string> = 
   database_copy: 'The database couldn’t be copied.',
   file_copy: 'The files couldn’t be copied.',
   stopped: 'It was stopped.',
+  no_folder: 'The folder for it couldn’t be made.',
+  restore_halfway: 'A restore was stopped halfway.',
   cut_off: 'It didn’t finish.',
 };
 
@@ -55,8 +57,30 @@ const RESTORE_PROBLEMS: Record<components['schemas']['RestoreProblem'], string> 
 
 /** The one note about backups, the worst thing only. Null: there is nothing to say yet. */
 export function backupNote(backups: Backups, nowMs: number): BackupNote | null {
+  if (backups.is_restore_halfway) {
+    return {
+      kind: 'bad',
+      icon: 'x',
+      heading: 'A restore was stopped halfway',
+      body:
+        'The data you had is still there. Run ./scripts/restore on the server: it asks whether ' +
+        'to finish or to go back. Until then no backup can be made.',
+      offersHowTo: false,
+    };
+  }
+
   if (backups.last_try?.state === 'failed') {
     return failedNote(backups.last_try, backups, nowMs);
+  }
+
+  if (!backups.can_read_folder) {
+    return {
+      kind: 'warn',
+      icon: 'warn',
+      heading: 'Whether there is a backup is unknown',
+      body: 'Filamentry can’t read the folder for backups on this server.',
+      offersHowTo: false,
+    };
   }
 
   const good = backups.last_good;
@@ -156,6 +180,10 @@ function failedNote(
 function goodOneBefore(backups: Backups, nowMs: number): string {
   const { last_good: good, none_since_restore_at: restoredAt, other_data_count: others } = backups;
 
+  if (!backups.can_read_folder) {
+    return 'Whether there is a good one is unknown.';
+  }
+
   if (good) {
     return good.at
       ? `The last good one is from ${momentText(good.at, nowMs)}.`
@@ -182,6 +210,10 @@ export function rowBackupText(row: UsageRow, backups: Backups, nowMs: number): s
   const good = backups.last_good;
 
   if (!good) {
+    if (!backups.can_read_folder) {
+      return 'Unknown';
+    }
+
     return 'Not in any backup yet';
   }
 
@@ -234,6 +266,11 @@ function othersText(others: number, count: number): string {
 export function restoredHeading(backups: Backups, nowMs: number): string | null {
   const restore = backups.last_restore;
   const endedAt = parseInstant(restore?.ended_at);
+
+  // It isn't final yet: the owner can still go back.
+  if (backups.is_restore_halfway) {
+    return null;
+  }
 
   if (restore?.outcome !== 'restored' || endedAt === null || nowMs - endedAt > RESTORED_SHOWN_MS) {
     return null;

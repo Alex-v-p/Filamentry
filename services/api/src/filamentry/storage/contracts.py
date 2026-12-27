@@ -40,6 +40,9 @@ class BackupProblem(StrEnum):
     DATABASE_COPY = "database_copy"
     FILE_COPY = "file_copy"
     STOPPED = "stopped"
+    NO_FOLDER = "no_folder"
+    # No backup is made until that restore is finished or undone.
+    RESTORE_HALFWAY = "restore_halfway"
     # It has no end at all: the power went out, or the script was killed.
     CUT_OFF = "cut_off"
 

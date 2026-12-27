@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
-from filamentry.storage import borrowed
-from filamentry.storage.backups import list_backups, time_of
+from filamentry.storage import borrowed, history, restores
+from filamentry.storage.backups import NAME_LENGTH, can_read_folder, list_backups, time_of
 from filamentry.storage.contracts import Backup, BackupState, RestoreOutcome, StoredKind, Whose
 from filamentry.storage.models import Restore
 from filamentry.storage.whose import (
@@ -52,6 +52,9 @@ class BackupFacts:
     # as a choice.
     other_data_count: int
     is_running: bool
+    # False: the folder is closed to the app.
+    can_read_folder: bool
+    is_restore_halfway: bool
     # Also when it failed, or still runs.
     last_try: Backup | None
     # The good one that the table and the note go by.
@@ -60,7 +63,8 @@ class BackupFacts:
     # restore, since when nothing is in a backup.
     none_since_restore_at: datetime | None
     # Per row that a backup holds: whether something came since. Empty without a good one.
-    newer_changes: dict[StoredKind, bool]
+    # None: unknown.
+    newer_changes: dict[StoredKind, bool | None]
     choices: tuple[BackupChoice, ...]
     # Models that the owner added since the last good backup, or at all without one.
     own_models_since: int
@@ -79,6 +83,7 @@ def facts(session: Session) -> BackupFacts:
     good = [backup for backup in backups if backup.state is BackupState.GOOD]
     of_other_data = [backup for backup in good if whose(backup, present) is Whose.OTHER_DATA]
     of_this_data = [backup for backup in backups if whose(backup, present) is not Whose.OTHER_DATA]
+    last_try = _last_try(of_this_data, history.failure_without_result(session))
     last_good = next((one for one in good if whose(one, present) is Whose.YOURS), None)
 
     return BackupFacts(
@@ -86,7 +91,9 @@ def facts(session: Session) -> BackupFacts:
         good_size_bytes=_size_together(good),
         other_data_count=len(of_other_data),
         is_running=any(backup.state is BackupState.RUNNING for backup in backups),
-        last_try=of_this_data[0] if of_this_data else None,
+        can_read_folder=can_read_folder(),
+        is_restore_halfway=restores.is_halfway(session),
+        last_try=last_try,
         last_good=last_good,
         none_since_restore_at=None if last_good else _last_left_behind_at(good, present),
         newer_changes=_newer_changes(session, last_good, present),
@@ -98,7 +105,7 @@ def facts(session: Session) -> BackupFacts:
         shows_stopped_restore=(
             last_restore is not None
             and last_restore.outcome == RestoreOutcome.STOPPED
-            and not _was_tried_after(of_this_data, last_restore.ended_at)
+            and not _was_tried_after([last_try, *of_this_data], last_restore.ended_at)
         ),
     )
 
@@ -125,8 +132,24 @@ def _last_left_behind_at(good: Sequence[Backup], present: PresentData) -> dateti
     return max((moment for moment in moments if moment is not None), default=None)
 
 
-def _was_tried_after(backups: Sequence[Backup], moment: datetime) -> bool:
-    return any(backup.at is not None and backup.at > moment for backup in backups)
+def _was_tried_after(tries: Sequence[Backup | None], moment: datetime) -> bool:
+    return any(one is not None and one.at is not None and one.at > moment for one in tries)
+
+
+def _last_try(backups: Sequence[Backup], failure: Backup | None) -> Backup | None:
+    """The newest of the folders, or a ``failure`` after it that left no result in one."""
+    newest = backups[0] if backups else None
+
+    if newest is None or failure is None or failure.at is None:
+        return newest or failure
+
+    if newest.at is None:
+        # A folder without a result only has its name, which is its time up to the minute.
+        is_later = failure.name >= newest.name[:NAME_LENGTH]
+    else:
+        is_later = failure.at > newest.at
+
+    return failure if is_later else newest
 
 
 def _choices(good: Sequence[Backup], present: PresentData) -> tuple[BackupChoice, ...]:
@@ -193,7 +216,7 @@ def _suggested(backups: Sequence[Backup], restored: Backup | None) -> Backup | N
 
 def _newer_changes(
     session: Session, last_good: Backup | None, present: PresentData
-) -> dict[StoredKind, bool]:
+) -> dict[StoredKind, bool | None]:
     if last_good is None:
         return {}
 
@@ -211,15 +234,19 @@ def _has_newer_originals(session: Session, backup: Backup) -> bool:
     return until > (backup.originals or 0) or borrowed.count_originals(session) > until
 
 
-def _has_newer_pictures(session: Session, moment: datetime) -> bool:
+def _has_newer_pictures(session: Session, moment: datetime) -> bool | None:
+    """None when one of them can't be read, and no other is newer."""
     in_use = borrowed.alert_and_trial_pictures(session) | borrowed.last_pictures_of_prints(session)
     root = get_settings().pictures_dir
+    answer: bool | None = False
 
     for relative in in_use:
         try:
             if (root / relative).stat().st_mtime > moment.timestamp():
                 return True
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError:
+            answer = None
 
-    return False
+    return answer

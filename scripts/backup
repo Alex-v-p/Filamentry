@@ -15,6 +15,9 @@ fi
 
 umask 077
 
+# A backup goes on when nobody reads what it says, as after Ctrl-C on "| tee log" ended the "tee".
+trap '' PIPE
+
 # Room that must stay free on the backup disk.
 SPARE_BYTES=50000000
 
@@ -43,39 +46,81 @@ write_result() {
     fi
   done
 
+  # Readable for the app, which reads this file and nothing else in the folder.
   {
     printf '{\n'
     printf '%s,\n' "${lines[@]:0:${#lines[@]}-1}"
     printf '%s\n}\n' "${lines[-1]}"
-  } >"$folder/.result"
+  } >"$folder/.result" \
+    && chmod 644 "$folder/.result" \
+    && mv "$folder/.result" "$folder/result.json"
+}
 
-  # The app reads this file, and nothing else in the folder.
-  chmod 644 "$folder/.result"
-  mv "$folder/.result" "$folder/result.json"
+# The same reasons as in the history (filamentry/storage/history.py).
+reason_text() {
+  case "$problem" in
+    no_room) say "The backup disk was full." ;;
+    file_missing) say "A file of the library is not on the disk." ;;
+    file_damaged) say "A file was not copied correctly." ;;
+    file_copy) say "The files couldn't be copied." ;;
+    stopped) say "It was stopped." ;;
+    no_folder) say "The folder for it couldn't be made." ;;
+    restore_halfway) say "A restore was stopped halfway. Run ./scripts/restore first, to finish it or go back." ;;
+    *) say "The database couldn't be copied." ;;
+  esac
+}
+
+# For the page and the history. The page reads the folder, and without one the history.
+leave_trace() {
+  local now
+  now="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
+  facts[problem]="$problem"
+  facts[finished_at]="$now"
+
+  if [[ -n "$folder" ]] && write_result failed 2>/dev/null; then
+    app_step backup-failed "$(basename "$folder")" "$problem" >/dev/null 2>&1 || true
+    return
+  fi
+
+  # No folder, or on a full disk not even room for its result.
+  if app_step backup-failed "$now" "$problem" --no-result >/dev/null 2>&1; then
+    return
+  fi
+
+  # The history doesn't answer either, so a folder with only the result is what is left.
+  if [[ -z "$folder" ]] && try_folder "$(date +%Y-%m-%d-%H%M)"; then
+    facts[at]="$now"
+    write_result failed 2>/dev/null || true
+  fi
 }
 
 finish() {
   local status=$?
-  trap - EXIT INT TERM HUP
-  show_that_it_ended
+  # First of all: a second signal would end this script before it says why it failed.
+  trap '' INT TERM HUP
+  trap - EXIT
+
+  # The other one goes on, so nothing failed.
+  if [[ "$is_other_running" == true ]]; then
+    exit 1
+  fi
+
+  if [[ -n "$life_pid" ]]; then
+    show_that_it_ended
+  fi
 
   if [[ "$is_done" == true ]]; then
     exit "$status"
   fi
 
-  if [[ -n "$folder" ]]; then
-    facts[problem]="$problem"
-    facts[finished_at]="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
-    # On a full disk not even this fits. Without an end the app shows the backup as failed too.
-    write_result failed 2>/dev/null || true
-    app_step backup-failed "$(basename "$folder")" "$problem" >/dev/null 2>&1 || true
-    complain "The backup failed ($problem). Your data is as it was, and older backups are still there."
-  fi
-
+  complain "The backup failed. $(reason_text)"
+  complain "Your data is as it was, and older backups are still there."
+  leave_trace
   exit 1
 }
 
 stopped() {
+  trap '' INT TERM HUP
   problem=stopped
   exit 1
 }
@@ -100,27 +145,31 @@ fail_copy() {
 
 # ---------------------------------------------------------------- the steps
 
-make_folder() {
-  local name="${facts[name]}"
+# Makes a new folder with this name, or with a number after it, and sets folder.
+try_folder() {
+  local name="$1"
+  local path="$backups_dir/$name"
   local number=1
 
-  [[ "$name" =~ $BACKUP_NAME ]] || fail database_copy
-  folder="$backups_dir/$name"
-
-  until mkdir "$folder" 2>/dev/null; do
+  until mkdir "$path" 2>/dev/null; do
     number=$((number + 1))
 
-    if ((number > 99)); then
-      folder=''
-      complain "The folder for this backup can't be made."
-      exit 1
+    # Not because there is one already.
+    if [[ ! -e "$path" ]] || ((number > 99)); then
+      return 1
     fi
 
-    folder="$backups_dir/$name-$number"
+    path="$backups_dir/$name-$number"
   done
 
+  folder="$path"
   # Others may pass through to result.json, and see nothing else.
   chmod 711 "$folder"
+}
+
+make_folder() {
+  [[ "${facts[name]:-}" =~ $BACKUP_NAME ]] || fail database_copy
+  try_folder "${facts[name]}" || fail_copy no_folder
 }
 
 # Opens the snapshot, which stays open until close_snapshot, and reads what belongs in the backup.
@@ -151,7 +200,7 @@ open_snapshot() {
 
         if [[ "$key" == at ]]; then
           make_folder
-          write_result running
+          write_result running || fail_copy file_copy
           : >"$folder/.paths"
           : >"$folder/checksums"
           say "Making the backup $(basename "$folder")."
@@ -246,8 +295,12 @@ if ! is_running "$api" || ! is_running "$postgres"; then
   exit 1
 fi
 
-take_lock
+# From here on every failure leaves a trace, also when there is no folder to write in.
 trap finish EXIT
+trap stopped INT TERM HUP
+problem=no_folder
+take_lock
+problem=database_copy
 
 case "$(restore_state)" in
   nothing) ;;
@@ -256,12 +309,9 @@ case "$(restore_state)" in
     exit 1
     ;;
   *)
-    complain "A restore was stopped halfway. Run ./scripts/restore first, to finish it or go back."
-    exit 1
+    fail restore_halfway
     ;;
 esac
-
-trap stopped INT TERM HUP
 
 open_snapshot
 check_room
@@ -274,7 +324,7 @@ problem=file_damaged
 check_copies
 
 facts[finished_at]="$(date --utc +%Y-%m-%dT%H:%M:%S+00:00)"
-write_result good
+write_result good || fail_copy file_copy
 sync --file-system "$folder" || true
 is_done=true
 

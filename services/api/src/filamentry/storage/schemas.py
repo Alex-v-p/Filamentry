@@ -26,7 +26,7 @@ class UsageRow(BaseModel):
     kind: StoredKind
     # None: not added up yet ("Adding up the space used."), or a part of it can't be read.
     size_bytes: int | None
-    # Whether something came since the last good backup. None: not in a backup, or there is none.
+    # Whether something came since the last good backup. None: unknown, not in a backup, or none is.
     has_newer_changes: bool | None
 
 
@@ -66,6 +66,10 @@ class BackupsOut(BaseModel):
     # How many of the good ones hold other data. The last try and the last good one never do.
     other_data_count: int
     is_running: bool
+    # False: the folder is closed to the app, so nothing is known about the backups in it.
+    can_read_folder: bool
+    # A restore broke off. No backup can be made until it is finished or undone.
+    is_restore_halfway: bool
     last_try: BackupOut | None
     last_good: BackupOut | None
     # The time of a restore: there are good ones of this data, but none since then.

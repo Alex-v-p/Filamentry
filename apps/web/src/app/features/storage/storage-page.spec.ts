@@ -36,6 +36,8 @@ const STORAGE: Storage = {
     good_size_bytes: 0,
     other_data_count: 0,
     is_running: false,
+    can_read_folder: true,
+    is_restore_halfway: false,
     last_try: null,
     last_good: null,
     none_since_restore_at: null,

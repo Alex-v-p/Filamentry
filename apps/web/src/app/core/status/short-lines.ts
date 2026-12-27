@@ -102,8 +102,17 @@ export function storageProblemLine({ health, disk, backups }: StorageFacts): str
     return 'Nothing can be saved';
   }
 
+  // Every backup is refused until then.
+  if (backups?.is_restore_halfway) {
+    return 'A restore was stopped halfway';
+  }
+
   if (backups?.last_try?.state === 'failed') {
     return 'Last backup failed';
+  }
+
+  if (backups && !backups.can_read_folder) {
+    return 'Backups can’t be read';
   }
 
   // Demo models alone don't ask for a backup.

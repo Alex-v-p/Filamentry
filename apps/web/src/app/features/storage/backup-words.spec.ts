@@ -28,6 +28,8 @@ function facts(changes: Partial<Backups> = {}): Backups {
     good_size_bytes: 514_000_000,
     other_data_count: 0,
     is_running: false,
+    can_read_folder: true,
+    is_restore_halfway: false,
     last_try: GOOD,
     last_good: GOOD,
     none_since_restore_at: null,
@@ -55,6 +57,49 @@ describe('the note about backups', () => {
         'What changed since then isn’t in it yet. Left out: previews and cache, which can be ' +
         'made again, and the installation settings.',
     );
+  });
+
+  it('says before anything else that a restore was stopped halfway', () => {
+    const last_restore = {
+      backup_name: GOOD.name,
+      backup_at: GOOD.at,
+      ended_at: '2026-01-15T17:05:00+01:00',
+      outcome: 'restored' as const,
+      problem: null,
+    };
+    const halfway = facts({ is_restore_halfway: true, last_restore });
+
+    expect(backupNote(halfway, NOW)).toEqual({
+      kind: 'bad',
+      icon: 'x',
+      heading: 'A restore was stopped halfway',
+      body:
+        'The data you had is still there. Run ./scripts/restore on the server: it asks whether ' +
+        'to finish or to go back. Until then no backup can be made.',
+      offersHowTo: false,
+    });
+    expect(restoredHeading(halfway, NOW)).toBeNull();
+    expect(restoredHeading({ ...halfway, is_restore_halfway: false }, NOW)).not.toBeNull();
+  });
+
+  it.each([
+    ['no_folder', 'The folder for it couldn’t be made.'],
+    ['restore_halfway', 'A restore was stopped halfway.'],
+  ] as const)('tells why there is no folder of the last try: %s', (problem, reason) => {
+    const failed = { ...GOOD, at: '2026-01-15T17:00:00+01:00', state: 'failed' as const, problem };
+    const note = backupNote(facts({ last_try: failed }), NOW)!;
+
+    expect(note.kind).toBe('bad');
+    expect(note.heading).toBe('The backup of today, 17:00 failed');
+    expect(note.body).toBe(`${reason} The last good one is from today, 03:00.`);
+  });
+
+  it('claims nothing about backups that can’t be read', () => {
+    const closed = { ...NONE, can_read_folder: false, own_models_since: 1 };
+    const row = { kind: 'database' as const, size_bytes: 1, has_newer_changes: null };
+
+    expect(backupNote(closed, NOW)!.heading).toBe('Whether there is a backup is unknown');
+    expect(rowBackupText(row, closed, NOW)).toBe('Unknown');
   });
 
   it('says that there is none, from the first model of your own', () => {
