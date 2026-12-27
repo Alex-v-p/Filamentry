@@ -302,15 +302,27 @@ def test_a_restore_that_was_stopped_halfway_shows_until_it_is_dealt_with(
     server.dispose()
 
 
-def test_a_closed_folder_is_not_an_empty_one(client: TestClient, backups_dir: Path) -> None:
+def _close(monkeypatch: pytest.MonkeyPatch, method: str, closed: Path) -> None:
+    """As a folder without rights. Those don't stop root, which the checks run as."""
+    original = getattr(Path, method)
+
+    def refuse(path: Path, *arguments: object, **options: object) -> object:
+        if path == closed:
+            raise PermissionError(closed)
+
+        return original(path, *arguments, **options)
+
+    monkeypatch.setattr(Path, method, refuse)
+
+
+def test_a_closed_folder_is_not_an_empty_one(
+    client: TestClient, backups_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert _read(client)[0]["can_read_folder"] is True
 
-    backups_dir.chmod(0)
+    _close(monkeypatch, "iterdir", backups_dir)
 
-    try:
-        assert _read(client)[0]["can_read_folder"] is False
-    finally:
-        backups_dir.chmod(0o700)
+    assert _read(client)[0]["can_read_folder"] is False
 
 
 def test_a_picture_that_cannot_be_read_makes_newer_changes_unknown(
@@ -325,12 +337,9 @@ def test_a_picture_that_cannot_be_read_makes_newer_changes_unknown(
     )
     assert _read(client)[1]["pictures"] is True
 
-    trials.chmod(0)
+    _close(monkeypatch, "stat", trials / "one.jpg")
 
-    try:
-        assert _read(client)[1]["pictures"] is None
-    finally:
-        trials.chmod(0o700)
+    assert _read(client)[1]["pictures"] is None
 
 
 def test_the_answer_holds_no_folder_of_the_server(client: TestClient, backups_dir: Path) -> None:

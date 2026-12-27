@@ -30,5 +30,11 @@ def test_the_measured_total_replaces_both_lines(session: Session) -> None:
     saved = say_yes(scene, "White", 780, attempt)
 
     assert saved.used_g == 6
-    [line] = attempt.usage_lines
+    white_id, black_id = (str(scene.spools[one]) for one in ("White", "Black A"))
+    [line] = [one for one in attempt.usage_lines if one["spool_id"] == white_id]
     assert (line["grams"], line["provenance"]) == ("6", "measured")
+    # Black A was in slot 1 and the form left it out. That is no answer (D6, "Spool changed during
+    # the print": "Empty isn't allowed"), so its line stays open.
+    [left_out] = [one for one in attempt.usage_lines if one["spool_id"] == black_id]
+    assert left_out["grams"] is None
+    assert not attempt.settlement_complete
