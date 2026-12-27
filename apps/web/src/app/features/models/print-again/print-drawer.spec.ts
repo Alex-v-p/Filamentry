@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { Surfaces } from '../../../shared/ui/surface';
 import { openPrintAgain } from './open-print-again';
@@ -19,8 +19,6 @@ describe('the drawer of Print again', () => {
     });
     http = TestBed.inject(HttpTestingController);
   });
-
-  afterEach(() => TestBed.inject(Surfaces));
 
   async function settle(): Promise<void> {
     TestBed.tick();
