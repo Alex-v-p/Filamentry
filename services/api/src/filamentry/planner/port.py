@@ -157,7 +157,8 @@ class PlannerPort:
     ) -> dict[UUID, FiguresEffect]:
         reading = _read(session) if plate_ids else None
 
-        if reading is None:
+        # A sample plan beside another source: a print of its plates is the owner's own.
+        if reading is None or not reading.now.is_followed:
             return {}
 
         found = {}

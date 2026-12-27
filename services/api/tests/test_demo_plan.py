@@ -82,6 +82,23 @@ def test_its_entry_is_a_sample_that_names_the_grams(session: Session) -> None:
     assert "NAS enclosure" in entry.summary
 
 
+def test_its_plates_offer_their_planned_print_only_beside_the_recorded_demo(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With another source a print of a sample model is the owner's: it fills no sample plate."""
+    load_demo(session)
+    plan = plan_store.accepted_plan(session)
+    assert plan is not None
+    plate_id = plan.runs[0].plate_id
+    assert plate_id is not None
+
+    assert PlannerPort().effects_of_figures(session, [plate_id]) == {}
+
+    follow(monkeypatch, is_demo=True)
+
+    assert plate_id in PlannerPort().effects_of_figures(session, [plate_id])
+
+
 def test_beside_another_accepted_plan_it_is_not_accepted(session: Session) -> None:
     """D9, criterion 41: it stands among the earlier versions and reserves nothing."""
     load_demo(session)
