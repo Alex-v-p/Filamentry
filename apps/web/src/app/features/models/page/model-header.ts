@@ -9,9 +9,11 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ADD_REVISION_IS_BUILT } from '../adding/open-add-revision';
+import { isOpen } from '../builds/build-words';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
 import type { ReasonCode } from '../data/model-types';
+import { plannerLinks } from '../../planner/data/planner-links';
 import { ARCHIVE_REASONS, PRINT_REASONS, printButtonText } from '../data/model-words';
 import { FoldedText } from '../details/folded-text';
 import { ADD_FILES_IS_BUILT } from '../files/open-add-files';
@@ -39,12 +41,32 @@ export class ModelHeader {
 
   private readonly viewport = inject(Viewport);
 
-  /** `null` while there is nothing to open: the drawer isn't built, or a model has parts. */
+  /** `null` while there is nothing to open, or while it isn't known whether a build is open. */
   protected readonly printText = computed(() => {
     const data = this.store.data();
 
+    if (data && this.hasSeveralParts()) {
+      if (data.has_good_print) {
+        return 'Print again';
+      }
+
+      if (!this.store.builds.data()) {
+        return null;
+      }
+
+      // "Plan a print" is only there without an open build (D10).
+      return this.hasOpenBuild() ? 'Open the plan' : 'Plan a print';
+    }
+
     return PRINT_AGAIN_IS_BUILT && data ? printButtonText(data) : null;
   });
+
+  /** The server names no button then; the parts to print are chosen first (Q21). */
+  private readonly hasSeveralParts = computed(
+    () => this.store.data()?.can['print_again'] === 'several_parts',
+  );
+
+  private readonly hasOpenBuild = computed(() => this.store.builds.data()?.some(isOpen) ?? false);
 
   protected readonly printReason = computed(() => {
     const reason = this.store.data()?.can['print_again'];
@@ -63,7 +85,18 @@ export class ModelHeader {
   }
 
   protected printAgain(): void {
-    void this.router.navigate([modelLinks.printAgain(this.store.modelId()!)]);
+    const modelId = this.store.modelId()!;
+
+    if (this.hasSeveralParts()) {
+      if (this.printText() === 'Open the plan') {
+        void this.router.navigateByUrl(plannerLinks.plan);
+        return;
+      }
+
+      void this.router.navigate(...modelLinks.planParts(modelId));
+    } else {
+      void this.router.navigate([modelLinks.printAgain(modelId)]);
+    }
   }
 
   protected openMore(origin: EventTarget | null): void {
@@ -81,10 +114,14 @@ export class ModelHeader {
         title: 'Archive isn’t possible now',
         text: ARCHIVE_REASONS[reason] ?? 'Something still needs this model.',
         keep: 'Close',
-        confirm: null,
+        confirm: reason === 'planned' ? 'Open the planner' : null,
       },
       origin,
-    );
+    ).then((openPlanner) => {
+      if (openPlanner) {
+        void this.router.navigateByUrl(plannerLinks.plan);
+      }
+    });
   }
 
   private moreEntries(origin: HTMLElement): MenuEntry[] {

@@ -2,7 +2,15 @@ import { Component, input, output } from '@angular/core';
 
 import { ErrorText } from '../../ui/forms';
 import { Icon } from '../../ui/icon/icon';
+import type { FitResult } from './api-types';
+import { FitQuestion } from './fit-question';
 import type { PartState } from './form-state';
+
+export interface PartFit {
+  revisionId: string;
+
+  fit: FitResult;
+}
 
 export interface PartGood {
   revisionId: string;
@@ -13,7 +21,7 @@ export interface PartGood {
 /** "What came out?": Good or Failed per part, or the number that is good. */
 @Component({
   selector: 'app-parts-question',
-  imports: [ErrorText, Icon],
+  imports: [ErrorText, FitQuestion, Icon],
   host: { class: 'col g8' },
   template: `
     <p class="lab">What came out?</p>
@@ -102,6 +110,15 @@ export interface PartGood {
               }}
             </p>
           }
+
+          @if (part.showsFit) {
+            <app-fit-question
+              [fit]="part.fit"
+              [part]="nameOf(part)"
+              [locked]="locked()"
+              (chosen)="fitted.emit({ revisionId: part.line.revision_id, fit: $event })"
+            />
+          }
         </li>
       }
 
@@ -128,6 +145,8 @@ export class PartsQuestion {
   readonly error = input<string | null>(null);
 
   readonly answered = output<PartGood>();
+
+  readonly fitted = output<PartFit>();
 
   protected nameOf({ line }: PartState): string {
     return line.part_name ?? line.model_name ?? 'Unnamed part';

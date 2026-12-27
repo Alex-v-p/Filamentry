@@ -78,14 +78,11 @@ export function model(changes: Partial<ModelSummary> = {}): ModelSummary {
   };
 }
 
-const NO_PLATES = { is_demo: false, is_tentative: false, plates: [], spools_in_use: [] };
-
-type Plan = NonNullable<ModelFacts['plan']['value']>;
-
 type Groups = {
   running?: number | null;
   toConfirm?: number;
-  plan?: Pick<Plan, 'next_start_at' | 'has_started'>;
+  plan?: Partial<NonNullable<ModelFacts['plan']['value']>>;
+  pieces?: NonNullable<ModelFacts['pieces']['value']>;
   offlineSince?: string;
   beingAdded?: boolean;
 };
@@ -105,8 +102,21 @@ export function facts(groups: Groups = {}): FactsState {
     facts: {
       model_id: 'model-1',
       prints: { state: 'ready', value: { running, to_confirm: groups.toConfirm ?? 0 } },
-      plan: { state: 'ready', value: groups.plan ? { ...NO_PLATES, ...groups.plan } : null },
-      pieces: { state: 'ready', value: null },
+      plan: {
+        state: 'ready',
+        value: groups.plan
+          ? {
+              next_start_at: null,
+              has_started: false,
+              is_tentative: false,
+              is_demo: false,
+              plates: [],
+              spools_in_use: [],
+              ...groups.plan,
+            }
+          : null,
+      },
+      pieces: { state: 'ready', value: groups.pieces ?? null },
       filament: { state: 'ready', value: null },
       files: {
         state: 'ready',

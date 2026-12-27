@@ -235,7 +235,10 @@ function rowForLimit({ section, row, limit }: KeptGramRow, asked: bigint): Schem
   // Without an estimate the count is of the plates without one, whatever the limit.
   const isSameCount = section === 'no_estimate' || toThousandths(limit) === asked;
 
-  return isSameCount ? row : { ...row, more_matching_plates: 0 };
+  // A copy stored earlier can still hold a plan, which may be gone or past by now.
+  const need = { ...row, planned: null };
+
+  return isSameCount ? need : { ...need, more_matching_plates: 0 };
 }
 
 function gramAnswer(models: ModelSummary[], { filters, order }: LibraryQuestion, facts: KeptFacts) {

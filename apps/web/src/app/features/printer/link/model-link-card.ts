@@ -9,6 +9,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
+import { plannerLinks } from '../../planner/data/planner-links';
 import { printerLinks } from '../printer-links';
 import { attemptName } from '../prints/print-words';
 import { Candidate, candidateSentence } from './candidate-words';
@@ -29,6 +30,11 @@ type AttemptView = components['schemas']['AttemptView'];
           <a class="link b self-start" [routerLink]="links.model(modelId)">{{ linked }}</a>
         } @else {
           <p class="b">{{ linked }}</p>
+        }
+
+        @if (planWords(); as words) {
+          <p class="s m">{{ words }}</p>
+          <a class="link s self-start" [routerLink]="planLink">Open the plan</a>
         }
 
         <div class="row g8 wrap">
@@ -99,6 +105,19 @@ export class ModelLinkCard {
 
   protected readonly links = printerLinks;
 
+  protected readonly planLink = plannerLinks.plan;
+
+  /** Why it is linked, when the plan has to do with it. */
+  protected readonly planWords = computed(() => {
+    const { match, planned_run_id: plannedRun } = this.print();
+
+    if (match?.confirmed_by === 'app' && match.method === 'next_planned') {
+      return 'Linked by itself: it was next in your plan.';
+    }
+
+    return plannedRun ? 'From your plan.' : null;
+  });
+
   private readonly isSaving = signal(false);
 
   protected readonly isOff = computed(() => this.isSaving() || this.connection.isOffline());
@@ -135,7 +154,7 @@ export class ModelLinkCard {
   });
 
   protected accept(candidate: Candidate): void {
-    void this.save(candidate.plate_id, candidate.model_name);
+    void this.save(candidate.plate_id, candidate);
   }
 
   protected notInLibrary(): void {
@@ -154,7 +173,7 @@ export class ModelLinkCard {
     });
   }
 
-  private async save(plateId: string | null, modelName?: string): Promise<void> {
+  private async save(plateId: string | null, model?: Candidate): Promise<void> {
     if (this.isOff()) {
       return;
     }
@@ -163,8 +182,14 @@ export class ModelLinkCard {
 
     this.isSaving.set(true);
     await this.linking.link(
-      { print, name: attemptName(print), plateId, modelName },
-      { ended: () => this.ended(), again: () => void this.save(plateId, modelName) },
+      {
+        print,
+        name: attemptName(print),
+        plateId,
+        modelName: model?.model_name,
+        modelId: model?.model_id,
+      },
+      { ended: () => this.ended(), again: () => void this.save(plateId, model) },
     );
   }
 

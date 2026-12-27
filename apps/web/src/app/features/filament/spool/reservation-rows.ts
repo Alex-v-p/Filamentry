@@ -1,9 +1,19 @@
 /** The rows of "Reserved for your plan" (H1, H33.20). */
+import { localDay } from '../../../core/format/instant';
+import { formatWhen } from '../../../shared/ui/numbers/times';
+import { timeText } from '../../planner/text/tentative';
+import { whenText } from '../../planner/text/when-text';
 import type { SpoolPageData } from '../forms/plan-words';
 import { exactGrams } from '../text/amount-text';
 
 export interface ReservationRow {
   plate: string;
+
+  /** The parts on the plate; empty when the plan doesn't name them. */
+  parts: string;
+
+  /** When the accepted plan starts it; empty outside the plan and once it has started. */
+  starts: string;
 
   estimate: string;
 
@@ -15,15 +25,57 @@ export interface ReservationRow {
 
 type Hold = SpoolPageData['holds'][number];
 
-export function reservationRows(page: SpoolPageData): ReservationRow[] {
+/**
+ * `now` is the clock of the plan, which decides what "Today" is. With `usesFullDates` the starts of
+ * the sample plan are dates of the recording, so they are written in full (D9, "Which clock").
+ */
+export function reservationRows(
+  page: SpoolPageData,
+  now: string,
+  usesFullDates = false,
+): ReservationRow[] {
   return page.holds
     .filter((hold) => hold.grams !== null && hold.held_as !== 'unsplit_total')
     .map((hold) => ({
-      plate: hold.label ?? 'A print',
+      plate: plateText(hold),
+      parts: hold.planned?.part_names.join(', ') ?? '',
+      starts: startsText(hold, now, usesFullDates),
       estimate: hold.estimate_g === null ? 'Unknown' : exactGrams(hold.estimate_g),
       reserved: exactGrams(hold.grams),
       now: nowText(hold),
     }));
+}
+
+function plateText({ planned, label }: Hold): string {
+  const fromPlan = [planned?.number, planned?.name].filter(Boolean).join(' ');
+
+  return fromPlan || (label ?? 'A print');
+}
+
+/** "Today 19:16", "Fri 07:00", "about 19:16, tentative", "Thu 15 Jan 2026, 19:16", "Unknown". */
+function startsText({ planned }: Hold, now: string, usesFullDates: boolean): string {
+  // Place 0 is a print outside the plan, which has no planned start.
+  if (!planned || planned.place === 0 || planned.has_started) {
+    return '';
+  }
+
+  if (planned.starts_at === null) {
+    return 'Unknown';
+  }
+
+  if (planned.is_demo && usesFullDates) {
+    const { full } = formatWhen(planned.starts_at, 0, { fullDate: true })!;
+
+    return timeText(full, planned.is_tentative, 'end');
+  }
+
+  const when = whenText(planned.starts_at, now);
+  const isToday = localDay(planned.starts_at) === localDay(now);
+
+  const text = timeText(when, planned.is_tentative, 'end');
+
+  // "Today" leads, so that a tentative time reads "Today about 19:16, tentative".
+  return isToday ? `Today ${text}` : text;
 }
 
 function nowText(hold: Hold): string {

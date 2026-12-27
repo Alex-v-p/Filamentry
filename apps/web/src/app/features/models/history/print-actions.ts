@@ -75,8 +75,14 @@ export class PrintActions {
     ];
     const page = store.data();
 
-    // None for a model with several parts: the server names no button then.
-    if (page?.button) {
+    // With several parts the server names no button: the parts are chosen first (Q21).
+    if (page?.can['print_again'] === 'several_parts') {
+      entries.push({
+        text: 'Print again',
+        unavailable: offline,
+        run: () => void this.router.navigate(...modelLinks.planParts(modelId)),
+      });
+    } else if (page?.button) {
       entries.push({
         text: 'Print again',
         unavailable: offline ?? (page.can['print_again'] ? 'Not possible now.' : undefined),

@@ -77,7 +77,10 @@ describe('the one note of a spool', () => {
       holds: [hold({ held_as: 'reservation', label: 'Front hood' })],
     });
 
-    expect(short).toMatchObject({ title: '12 g short for your plan', action: null });
+    expect(short).toMatchObject({
+      title: '12 g short for your plan',
+      action: { kind: 'new_plan' },
+    });
     expect(short?.text).toBe('Front hood needs 150 g on this spool.');
   });
 

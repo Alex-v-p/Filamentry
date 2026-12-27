@@ -15,6 +15,7 @@ const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
   weigh: 'Weigh',
   empty_weight: 'Confirm or change',
   confirm: 'Confirm the print',
+  new_plan: 'Make a new plan',
 };
 
 @Component({
@@ -74,6 +75,8 @@ export class SpoolNote {
       const origin = event.currentTarget as HTMLElement;
 
       openEmptyWeightDialog(this.surfaces, { spoolId, origin });
+    } else if (action.kind === 'new_plan') {
+      void this.router.navigateByUrl(filamentLinks.newPlan);
     } else if (action.kind === 'confirm') {
       void this.router.navigateByUrl(filamentLinks.confirmPrint(action.attemptId));
     } else {

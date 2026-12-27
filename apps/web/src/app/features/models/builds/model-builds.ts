@@ -10,15 +10,15 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { forkJoin, map } from 'rxjs';
-
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import { createResource } from '../../../core/data/resource';
 import { formatDate } from '../../../core/format/instant';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
@@ -29,7 +29,6 @@ import { ModelStore } from '../data/model-store';
 import { AnotherBuild } from './another-build';
 import { type BuildRequest, BuildRequests, whenEnded } from './build-requests';
 import {
-  type Build,
   type PartProgress,
   buildText,
   isOpen,
@@ -58,9 +57,6 @@ interface Panel {
 }
 
 type ModelsAdded = components['schemas']['ModelsAdded'];
-
-/** ASSUMPTION(builds-list): a model has at most this many builds among the newest of each list. */
-const MOST_LISTED = 200;
 
 @Component({
   selector: 'app-model-builds',
@@ -111,8 +107,10 @@ export class ModelBuilds {
 
   protected readonly panel = signal<Panel | null>(null);
 
+  private readonly route = inject(ActivatedRoute);
+
   private readonly picked = signal<string | undefined>(
-    inject(ActivatedRoute).snapshot.queryParamMap.get('build') ?? undefined,
+    this.route.snapshot.queryParamMap.get('build') ?? undefined,
   );
 
   protected readonly isFirstAdded = signal(false);
@@ -128,19 +126,7 @@ export class ModelBuilds {
     return panel && panel.kind !== 'plan' ? [panel] : [];
   });
 
-  /** Read again with each read of the model page, also when the model itself is unchanged. */
-  protected readonly builds = createResource({
-    params: () => {
-      const data = this.store.data();
-
-      return data ? { id: data.model.id, readAt: this.store.page.updatedAt() } : undefined;
-    },
-    load: ({ id }) =>
-      forkJoin([this.list('open'), this.list('finished')]).pipe(
-        map(([open, closed]) => [...open, ...closed].filter((build) => build.model_id === id)),
-      ),
-    keepPrevious: true,
-  });
+  protected readonly builds = this.store.builds;
 
   /** The one in the address or the menu, else the newest open one, else the newest. */
   protected readonly build = computed(() => {
@@ -199,7 +185,63 @@ export class ModelBuilds {
     this.panel.set(null);
   }
 
+  /** The header, a print in the history and "Add it and plan the prints" ask with `?plan=1`. */
+  private readonly isPlanAsked = signal(false);
+
+  private watchForAskedPlan(): void {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      if (!params.has('plan')) {
+        return;
+      }
+
+      this.isPlanAsked.set(true);
+      // Taken out of the address, so that asking again opens it again.
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { plan: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    });
+
+    // Which panel it is depends on the builds, so it waits for them.
+    effect(() => {
+      const builds = this.builds.data();
+
+      if (this.isPlanAsked() && builds && this.store.data()) {
+        untracked(() => this.openAskedPlan(builds.some(isOpen)));
+      }
+    });
+  }
+
+  /** A first plan would add its sets to an open build: then it is "Build another one" (D10). */
+  private openAskedPlan(hasOpenBuild: boolean): void {
+    this.isPlanAsked.set(false);
+
+    if (this.store.data()?.model.is_archived) {
+      return;
+    }
+
+    if (hasOpenBuild) {
+      this.openPanel('another', null);
+      return;
+    }
+
+    this.panel.set({
+      kind: 'plan',
+      projectId: '',
+      partId: '',
+      name: '',
+      request: this.planRequest(),
+    });
+    afterNextRender(() => this.element.nativeElement.scrollIntoView?.({ block: 'start' }), {
+      injector: this.injector,
+    });
+  }
+
   constructor() {
+    this.watchForAskedPlan();
+
     whenEnded(
       () => this.planRequest(),
       (end) => {
@@ -289,11 +331,5 @@ export class ModelBuilds {
     await this.planRequest().send(body, (idempotencyKey) =>
       this.api.post('/api/v1/planner/projects', { body, idempotencyKey }),
     );
-  }
-
-  private list(show: 'open' | 'finished') {
-    return this.api
-      .get('/api/v1/planner/projects', { query: { show, sort: 'newest', limit: MOST_LISTED } })
-      .pipe(map((page): Build[] => page.items));
   }
 }

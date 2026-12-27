@@ -49,6 +49,22 @@ export function hold(changes: Partial<HoldOut> = {}): HoldOut {
   };
 }
 
+export function planOfSpool(
+  changes: Partial<NonNullable<WeighPreview['plan']>> = {},
+): NonNullable<WeighPreview['plan']> {
+  return {
+    spool_id: 'black-a',
+    needs_g: '150',
+    still_fits: true,
+    short_g: null,
+    at_least: false,
+    waste_missing: false,
+    used_by: null,
+    plates: [],
+    ...changes,
+  };
+}
+
 export function preview(changes: Partial<WeighPreview> = {}): WeighPreview {
   return {
     spool: spoolRef(),
@@ -64,7 +80,7 @@ export function preview(changes: Partial<WeighPreview> = {}): WeighPreview {
     other_spool_stays_open: false,
     below_empty_by_g: null,
     measures: null,
-    plan: null,
+    plan: planOfSpool(),
     ...changes,
   };
 }
@@ -81,7 +97,7 @@ export function result(changes: Partial<WeighResult> = {}): WeighResult {
     not_counted: null,
     saved_with: null,
     measures: null,
-    plan: null,
+    plan: planOfSpool(),
     ...changes,
   };
 }

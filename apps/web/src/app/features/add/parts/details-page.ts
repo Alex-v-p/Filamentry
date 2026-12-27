@@ -1,11 +1,12 @@
 /** `/add/:importId/details`: name the model with several parts and add it (D10, Q3). */
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
 import { Button } from '../../../shared/ui/button/button';
+import { RadioField } from '../../../shared/ui/forms';
 import { countWords } from '../../models/parts/part-words';
 import type { ImportDetail } from '../data/import-types';
 import { TagPicker } from '../fields/tag-picker';
@@ -15,7 +16,7 @@ import { injectImportDraft } from './import-draft';
 
 @Component({
   selector: 'app-import-details-page',
-  imports: [Button, DraftNotes, OutcomeBlock, RouterLink, TagPicker],
+  imports: [Button, DraftNotes, OutcomeBlock, RadioField, RouterLink, TagPicker],
   host: { class: 'col g20' },
   template: `
     @let item = store()?.detail();
@@ -83,6 +84,15 @@ import { injectImportDraft } from './import-draft';
         </section>
       }
 
+      @if (hasSeveralParts()) {
+        <app-radio-field
+          label="And then"
+          [choices]="planChoices"
+          [value]="planPrints()"
+          (valueChange)="planPrints.set($event ?? false)"
+        />
+      }
+
       @if (waiting()) {
         <p class="s" role="status">{{ waiting() }}</p>
       }
@@ -112,6 +122,26 @@ export class DetailsPage {
   protected readonly store = injectImportDraft(this.importId);
 
   protected readonly isAdding = signal(false);
+
+  protected readonly planChoices = [
+    { value: true, text: 'Add it and plan the prints' },
+    { value: false, text: 'Only add it to the library' },
+  ];
+
+  protected readonly hasSeveralParts = computed(() => {
+    const draft = this.store()?.draft();
+
+    return !draft?.one_part && (draft?.parts?.length ?? 0) > 1;
+  });
+
+  /** Planning is preselected only when every plate has figures that can be planned (D10). */
+  private readonly canPlanAll = computed(() => {
+    const plates = this.store()?.detail()?.review?.plates ?? [];
+
+    return plates.length > 0 && plates.every((plate) => plate.after?.state === 'current');
+  });
+
+  protected readonly planPrints = linkedSignal(() => this.canPlanAll());
 
   protected readonly problem = signal('');
 
@@ -169,6 +199,7 @@ export class DetailsPage {
         name: this.valueOf(detail, 'name') || detail.file_name,
         ...request,
         key: this.key.keyFor(request),
+        planPrints: this.hasSeveralParts() && this.planPrints(),
       });
     } catch (error) {
       const refused = ApiProblem.from(error);

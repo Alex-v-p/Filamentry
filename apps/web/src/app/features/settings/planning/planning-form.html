@@ -107,6 +107,10 @@
         />
       </app-setting-row>
 
+      @if (neverFit() && !switches.state().overnight) {
+        <p class="s pb-2">No plan is possible for {{ neverFit() }} while this is off.</p>
+      }
+
       <app-setting-row
         title="Avoid prints that end at night"
         text="The whole plan may then take longer."

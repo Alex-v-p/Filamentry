@@ -12,6 +12,7 @@ import { MovesFocusOn, Surfaces } from '../../../shared/ui/surface';
 import { DatesView, rowText, rowTitle, shortRange } from './date-words';
 import { DatesChanges } from './dates-changes';
 import { openDatesDialog } from './dates-dialog';
+import { PlanEffect } from './plan-effect';
 import { PlanningRecord } from './planning-record';
 
 /** "I'm away, or home at other times". Dates save from their dialog, outside the save bar. */
@@ -94,6 +95,8 @@ export class DatesSection {
 
   private readonly record = inject(PlanningRecord);
 
+  private readonly planEffect = inject(PlanEffect);
+
   private readonly changes = inject(DatesChanges);
 
   protected readonly connection = inject(Connection);
@@ -113,7 +116,10 @@ export class DatesSection {
 
     effect(() => {
       if (this.changes.count() !== countAtStart) {
-        untracked(() => this.reload());
+        untracked(() => {
+          this.reload();
+          this.askAboutPlan();
+        });
       }
     });
   }
@@ -168,6 +174,15 @@ export class DatesSection {
           }),
         };
       },
+    });
+  }
+
+  /** New dates can fall on a moment at which the accepted plan needs you (F17.12). */
+  private askAboutPlan(): void {
+    this.record.read().subscribe({
+      next: (view) => void this.planEffect.tell(view),
+      // The dates are saved; the page reads the record again by itself.
+      error: () => undefined,
     });
   }
 

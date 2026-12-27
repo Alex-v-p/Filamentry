@@ -76,6 +76,12 @@ function fact(model: ModelSummary, facts: FactsState, options: FactsOptions): st
 
   if (isWholeModel(model)) {
     const needed = model.standing.needed_parts;
+    const build = facts.state === 'ready' ? facts.facts.pieces?.value : null;
+
+    // Something in the build under way needs the owner: the pieces say more than the parts.
+    if (build && !build.is_finished && model.standing.parts_failed > 0) {
+      return `${build.pieces_ready} of ${build.pieces_needed} pieces`;
+    }
 
     return `${needed} ${needed === 1 ? 'part' : 'parts'}`;
   }

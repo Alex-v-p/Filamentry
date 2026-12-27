@@ -7,7 +7,9 @@ import { ApiClient } from '../../../core/api/api-client';
 import { readItemAnswers } from '../../../core/saves/item-answers';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Clipboard } from '../../../shared/ui/feedback';
+import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { CannotDelete, CannotDeleteData } from '../../archived/cannot-delete';
 import { DeviceCopy } from '../data/device-copy';
 import { libraryLinks } from '../data/library-links';
 import { LibraryStore } from '../data/library-store';
@@ -20,6 +22,8 @@ export class ModelActions {
   private readonly saves = inject(SaveActions);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly clipboard = inject(Clipboard);
 
@@ -121,6 +125,18 @@ export class ModelActions {
       readStored: (result) => of(result),
       done: (result) => {
         const refusal = readItemAnswers(result)?.failed[0];
+
+        // The plan's refusal comes with the way to the plan (G43.7).
+        if (refusal?.problem.code === 'planned') {
+          this.surfaces.open<CannotDelete, CannotDeleteData>(CannotDelete, {
+            kind: 'dialog',
+            title: `${model.name} can’t be archived yet`,
+            origin: about,
+            data: { reason: refusal.problem.detail, isPlanned: true },
+          });
+
+          return;
+        }
 
         if (refusal) {
           // The subject lets a later success of the same action take this error away.

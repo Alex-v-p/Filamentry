@@ -1,6 +1,8 @@
 /** The words of a row of "Filament needed" (boards G36 and G37). */
 import type { components } from '../../../core/api/generated/api';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
+import { timeText } from '../../planner/text/tentative';
+import { plannedMoment } from '../tiles/tile-dates';
 import { filamentWords, isLittleLeft, reasonSentence } from '../fits/fit-words';
 
 export type GramRow = components['schemas']['GramRow'];
@@ -92,8 +94,23 @@ function inUseWarning(verdict: NonNullable<GramRow['on_spools']>): string | null
   }
 }
 
-/** What the grams with spare mean for the spools. */
-export function spoolWords(row: GramRow): SpoolWords | null {
+/** "Planned tonight at 19:16, 27 g reserved". */
+function plannedWords(planned: NonNullable<GramRow['planned']>, nowMs: number): string {
+  const moment = planned.starts_at && plannedMoment(planned.starts_at, nowMs);
+  const when = moment
+    ? `Planned ${timeText(moment, planned.is_tentative, 'sentence')}`
+    : 'Planned, time unknown';
+  const reserved = formatGramsAmount(planned.reserved_g, 'reserved');
+
+  return reserved ? `${when}, ${reserved} reserved` : `${when}, not all of it reserved yet`;
+}
+
+/** What the grams with spare mean for the spools, or what the plan holds for the plate. */
+export function spoolWords(row: GramRow, nowMs: number): SpoolWords | null {
+  if (row.planned) {
+    return { text: plannedWords(row.planned, nowMs), isAmber: false, warning: null };
+  }
+
   const amount = formatGramsAmount(row.reserve_g, 'reserved');
 
   if (amount === null) {

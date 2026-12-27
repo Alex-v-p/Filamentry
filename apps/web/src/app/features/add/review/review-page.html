@@ -308,6 +308,10 @@
         </section>
       }
 
+      @if (review()!.plan?.length) {
+        <app-figures-plan [effects]="review()!.plan" [saysKept]="true" />
+      }
+
       @if (tickPlates().length > 0) {
         <app-sliced-as-now
           [plates]="tickPlates()"

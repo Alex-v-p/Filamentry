@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -138,5 +139,86 @@ describe('changing figures that the owner typed', () => {
     expect(values).toContain('15');
     expect(values).toContain('20');
     expect(find('.cdk-overlay-pane').textContent).toContain('Change');
+  });
+});
+
+describe('the plan beside the figures of a plate', () => {
+  afterEach(cleanUpPage);
+
+  const PLAN = '/api/v1/imports/plates/p1';
+
+  const figuresOf = (grams: string) => ({
+    summary: { estimate_id: 'e1', origin: 'typed', state: 'current', for_filaments: null },
+    channels: [{ channel: 1, grams, material: 'PLA', colour_name: 'Black', colour_hex: null }],
+    not_used: [],
+    total_grams: grams,
+    duration_s: 4800,
+    verdict: {
+      state: 'current',
+      differences: [],
+      not_checked: [],
+      not_compared: [],
+      missing_in_both: [],
+    },
+  });
+
+  const plateOf = (grams: string) => ({
+    plate_id: 'p1',
+    name: 'Plate 05',
+    number: '05',
+    beside: [],
+    project_questions: [],
+    slice_first: null,
+    figures: figuresOf(grams),
+  });
+
+  const stillEnough = {
+    plan: {
+      plate: { name: 'Plate 05', number: '05' },
+      can_be_planned: true,
+      still_fits: true,
+      waste_missing: false,
+      lines: [
+        {
+          planned_run_id: 'r1',
+          channel: 1,
+          spool_id: 's1',
+          spool_label: 'Black A',
+          spool_code: null,
+          reserved_g: '147',
+          needed_g: '147',
+          more_g: '0',
+          room_g: '10',
+        },
+      ],
+    },
+  };
+
+  it('never leaves the old sentence beside new figures when the plan does not load', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    await setUpSurfaces();
+
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(PlateFigureList);
+    const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('revisionId', 'r1');
+    fixture.componentRef.setInput('files', []);
+    fixture.componentRef.setInput('plate', plateOf('15.00'));
+    await settle();
+    http.expectOne(PLAN).flush(stillEnough);
+    await settle();
+    expect(text()).toContain('still enough');
+
+    fixture.componentRef.setInput('plate', plateOf('17.00'));
+    await settle();
+    http.expectOne(PLAN).flush({}, { status: 500, statusText: 'Server error' });
+    await settle();
+
+    expect(text()).not.toContain('still enough');
+    expect(text()).toContain('Your plan didn’t load');
   });
 });

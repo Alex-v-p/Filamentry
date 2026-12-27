@@ -176,10 +176,23 @@ export class SelectionActions {
     }),
   );
 
+  private readonly plannedIds = computed(() =>
+    [...this.selection.ids()].filter((id) => {
+      const state = this.facts.of(signal(id))();
+
+      return state.state === 'ready' && !!state.facts.plan.value;
+    }),
+  );
+
+  /** Printing now or in the plan. What isn't known is left to the server. */
+  private readonly blockedIds = computed(
+    () => new Set([...this.printingIds(), ...this.plannedIds()]),
+  );
+
   private readonly noneArchivable = computed(() => {
     const count = this.selection.count();
 
-    return count > 0 && this.printingIds().length === count;
+    return count > 0 && this.blockedIds().size === count;
   });
 
   protected readonly reason = computed(() => {
@@ -355,7 +368,8 @@ export class SelectionActions {
   /** Archiving asks nothing, except when some of the models can't be archived now. */
   private archive(origin: HTMLElement): void {
     const printing = new Set(this.printingIds());
-    const archivable = this.ids().filter((id) => !printing.has(id));
+    const blocked = this.blockedIds();
+    const archivable = this.ids().filter((id) => !blocked.has(id));
     const run = () =>
       this.bulk.run({
         action: { kind: 'archive' },
@@ -368,20 +382,20 @@ export class SelectionActions {
         changed: (modelIds) => this.selection.drop(modelIds),
       });
 
-    if (printing.size === 0) {
+    if (blocked.size === 0) {
       run();
       return;
     }
 
-    const names = this.known()
-      .filter((model) => printing.has(model.id))
-      .map((model) => model.name);
+    const models = this.known().filter((model) => blocked.has(model.id));
+    const names = models.filter((model) => printing.has(model.id)).map((model) => model.name);
+    const planned = models.filter((model) => !printing.has(model.id)).map((model) => model.name);
 
     this.surfaces.open<ArchiveSomeDialog, ArchiveSomeData>(ArchiveSomeDialog, {
       kind: 'dialog',
-      title: `${printing.size} of ${this.selection.count()} can’t be archived`,
+      title: `${blocked.size} of ${this.selection.count()} can’t be archived`,
       origin,
-      data: { names, archivable: archivable.length, archive: run },
+      data: { names, planned, archivable: archivable.length, archive: run },
     });
   }
 }

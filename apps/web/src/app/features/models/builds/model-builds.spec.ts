@@ -1,5 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { loseAnswer, press, setUpOrganise } from '../../library/select/organise-testing';
@@ -123,6 +124,24 @@ describe('ModelBuilds', () => {
     await reply(PROJECTS, { items: builds }, 'open');
     await reply(PROJECTS, { items: [] }, 'finished');
   }
+
+  it('opens "What to build" when the address asks for a plan', async () => {
+    await TestBed.inject(Router).navigateByUrl('/?plan=1');
+    await open([]);
+    await reply(DETAIL, { name: 'NAS enclosure', parts: [] });
+
+    expect(text()).toContain('What to build');
+    expect(TestBed.inject(Router).url).not.toContain('plan=1');
+  });
+
+  it('asks for another build, not a bigger one, while a build is open', async () => {
+    await TestBed.inject(Router).navigateByUrl('/?plan=1');
+    await open([project]);
+
+    expect(text()).not.toContain('What to build');
+    expect(fixture.nativeElement.querySelector('app-another-build')).not.toBeNull();
+    expect(TestBed.inject(Router).url).not.toContain('plan=1');
+  });
 
   it('shows how far the build of this model is and what is left', async () => {
     await open([project, { ...project, project_id: 'other', model_id: 'box' }]);

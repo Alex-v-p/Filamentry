@@ -82,10 +82,12 @@ export function withGrams(
 ): KeptFacts {
   const sections: GramSection[] = ['matches', 'no_estimate', 'material_unknown'];
   const fresh = sections.flatMap((section) =>
-    // What the spools hold changes, so it isn't kept with the need.
-    answer[section].map(
-      (row) => [row.model.id, { section, row: { ...row, on_spools: null }, limit }] as const,
-    ),
+    // What the spools hold and what is planned change, so they aren't kept with the need.
+    answer[section].map((row) => {
+      const need = { ...row, on_spools: null, planned: null };
+
+      return [row.model.id, { section, row: need, limit }] as const;
+    }),
   );
   const before: Record<string, KeptGramRow> = isWholeLibrary ? {} : (facts.grams?.[filament] ?? {});
   const added = fresh.filter(([modelId, row]) => !saysLess(row, before[modelId]));

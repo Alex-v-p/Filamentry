@@ -1,6 +1,6 @@
 import { amount } from '../text/test-amounts';
 import { savedMessage } from './weigh-messages';
-import { result } from './weigh-testing';
+import { planOfSpool, result } from './weigh-testing';
 
 describe('savedMessage', () => {
   it('names what is left', () => {
@@ -13,6 +13,13 @@ describe('savedMessage', () => {
     expect(savedMessage(result({ after }), '339').text).toBe(
       'Black B: 138 g left, 12 g short for your plan',
     );
+  });
+
+  it('offers a new plan when the accepted one is short now', () => {
+    const after = amount({ net_g: '138', short_g: '12' });
+
+    expect(savedMessage(result({ after, plan: planOfSpool() }), '339').offersNewPlan).toBe(true);
+    expect(savedMessage(result({ after, plan: null }), '339').offersNewPlan).toBe(false);
   });
 
   it('asks for the empty weight that was left open', () => {

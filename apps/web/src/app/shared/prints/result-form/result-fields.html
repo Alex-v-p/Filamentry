@@ -24,6 +24,7 @@
     [locked]="isLocked()"
     [error]="form().problems()?.parts ?? null"
     (answered)="answerPart($event)"
+    (fitted)="chooseFit($event.revisionId, $event.fit)"
   />
 }
 

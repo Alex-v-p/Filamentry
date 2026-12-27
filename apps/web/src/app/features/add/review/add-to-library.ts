@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { Toasts } from '../../../shared/ui/toast';
+import { modelLinks } from '../../models/data/model-links';
 import { importLinks } from '../data/import-links';
 import { ImportsApi } from '../data/imports-api';
 
@@ -14,6 +15,8 @@ export interface Adding {
   version: number;
   outcomeKey: string;
   key: string;
+  /** "Add it and plan the prints": the model page opens "What to build" (D10, Q3). */
+  planPrints?: boolean;
 }
 
 /**
@@ -29,10 +32,15 @@ export class AddToLibrary {
   private readonly toasts = inject(Toasts);
 
   /** Rejects with an `ApiProblem` when nothing was added, or nobody knows yet. */
-  async add({ importId, name, version, outcomeKey, key }: Adding): Promise<void> {
+  async add(adding: Adding): Promise<void> {
+    const { importId, name, version, outcomeKey, key } = adding;
     const added = await firstValueFrom(this.api.add(importId, version, outcomeKey, key));
 
-    await this.router.navigateByUrl(importLinks.model(added.model_id));
+    if (adding.planPrints) {
+      await this.router.navigate(...modelLinks.planParts(added.model_id));
+    } else {
+      await this.router.navigateByUrl(importLinks.model(added.model_id));
+    }
 
     const text = `${name} was added to your library`;
 

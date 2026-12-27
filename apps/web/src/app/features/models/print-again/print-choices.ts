@@ -250,7 +250,7 @@ function same(first: unknown, second: unknown): boolean {
 export function closingSentence(
   choices: Choices,
   started: Choices,
-  names: { revision: string; spool: string | null },
+  names: { revision: string; spool: string | null; swap?: string | null },
 ): string | null {
   const chosen: string[] = [];
   const isApproved = Object.values(choices.approved).some(Boolean);
@@ -276,7 +276,7 @@ export function closingSentence(
   }
 
   if (isApproved) {
-    chosen.push('your OK for another filament');
+    chosen.push(names.swap ?? 'your OK for another filament');
   }
 
   const choice =

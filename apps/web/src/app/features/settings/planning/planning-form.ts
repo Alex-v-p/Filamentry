@@ -39,6 +39,7 @@ import { SettingRow } from '../setting-row';
 import { shortRange } from './date-words';
 import { DatesSection } from './dates-section';
 import { NumberField } from './number-field';
+import { PlanEffect, namesOfPlates } from './plan-effect';
 import { PlanningRecord } from './planning-record';
 import {
   PLANNING_FIELDS,
@@ -104,6 +105,8 @@ export class PlanningForm {
 
   private readonly record = inject(PlanningRecord);
 
+  private readonly planEffect = inject(PlanEffect);
+
   private readonly undo = createUndo();
 
   private readonly router = inject(Router);
@@ -150,7 +153,10 @@ export class PlanningForm {
     readCurrent: () => this.record.read().pipe(map((view) => this.currentOf(view))),
     readSaved: (view) => ({ values: valuesOf(view), version: view.version }),
     explain: (problem) => this.explain(problem),
-    onSaved: (view) => this.confirmSaved(view),
+    onSaved: (view) => {
+      this.confirmSaved(view);
+      void this.planEffect.tell(view);
+    },
     whenClosed: {
       name: () => 'Your settings',
       about: 'Settings',
@@ -172,15 +178,26 @@ export class PlanningForm {
       const current = this.record.view();
       const body = requestOf(valuesOf(current), state, current, current.version);
 
-      return this.api
-        .put('/api/v1/planner/settings', { body, idempotencyKey })
-        .pipe(tap((view) => this.record.accept(view)));
+      const turnsOvernightOff = current.prints_may_run_overnight && !state.overnight;
+
+      return this.api.put('/api/v1/planner/settings', { body, idempotencyKey }).pipe(
+        tap((view) => {
+          this.record.accept(view);
+
+          if (turnsOvernightOff && view.plan_effect?.reason === 'prints_at_night') {
+            void this.planEffect.tell(view);
+          }
+        }),
+      );
     },
     readNewest: () => this.record.read().pipe(map(switchesOf)),
   });
 
   /** Fields that save on the server are off without a connection; the banner says why. */
   protected readonly fieldsOff = computed(() => (this.connection.isOffline() ? '' : null));
+
+  /** Plates that are longer than a night allows, while no print may run overnight. */
+  protected readonly neverFit = computed(() => namesOfPlates(this.view().never_fit));
 
   /** The hours can be right while the server refuses them together, such as over dates at home. */
   protected readonly sleepRefusal = computed(

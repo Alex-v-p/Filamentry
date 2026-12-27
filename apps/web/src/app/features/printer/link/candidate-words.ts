@@ -1,4 +1,7 @@
-/** The four facts of a candidate, always in the same order: name, colours, time, file. */
+/**
+ * The four facts of a candidate, always in the same order: name, colours, time, file. A fifth,
+ * "Next in your plan", only when it is true.
+ */
 import type { components } from '../../../core/api/generated/api';
 
 export type Candidate = components['schemas']['ModelCandidate'];
@@ -13,10 +16,16 @@ const FACTS = [
 const ANSWERS = { matches: 'match', differs: 'differs', unknown: 'unknown' } as const;
 
 export function factRows(candidate: Candidate): { label: string; answer: string }[] {
-  return FACTS.map(({ key }) => ({
+  const rows: { label: string; answer: string }[] = FACTS.map(({ key }) => ({
     label: key[0].toUpperCase() + key.slice(1),
     answer: ANSWERS[candidate[key]],
   }));
+
+  if (candidate.is_next_in_plan) {
+    rows.push({ label: 'Next in your plan', answer: 'yes' });
+  }
+
+  return rows;
 }
 
 /** `"Not certain: the name and the colours match. The time differs. The file is unknown."` */
@@ -41,5 +50,7 @@ export function candidateSentence(candidate: Candidate): string {
   });
   const start = list ? `Not certain: ${list} ${verb}.` : 'Not certain.';
 
-  return [start, ...others].join(' ');
+  const next = candidate.is_next_in_plan ? ['It’s next in your plan.'] : [];
+
+  return [start, ...others, ...next].join(' ');
 }

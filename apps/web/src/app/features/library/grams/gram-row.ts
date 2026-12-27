@@ -3,8 +3,12 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { Clock } from '../../../core/format/clock';
+import { ServerClock } from '../../../core/format/server-clock';
+
 import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
+import { plannerLinks } from '../../planner/data/planner-links';
 import { libraryLinks } from '../data/library-links';
 import { ModelRow } from '../list/model-row';
 import { LongPress } from '../tiles/long-press';
@@ -32,6 +36,10 @@ export class GramRowView {
 
   private readonly menu = viewChild(RowMenuButton);
 
+  private readonly clock = inject(Clock);
+
+  private readonly serverClock = inject(ServerClock);
+
   protected readonly shown = computed(() => ({ ...this.row().model, name: rowName(this.row()) }));
 
   protected readonly about = computed(() => aboutPlate(this.row()));
@@ -40,13 +48,23 @@ export class GramRowView {
 
   protected readonly source = computed(() => sourceWords(this.row()));
 
-  protected readonly spools = computed(() => spoolWords(this.row()));
+  protected readonly spools = computed(() =>
+    spoolWords(this.row(), this.clock.now() + this.serverClock.offsetMs()),
+  );
 
   protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
 
-  /** One button: "Print again" after a Good print, else "Plan a print"; none without its page. */
+  /**
+   * One button: "Open plan" for a planned plate, "Print again" after a Good print, else "Plan a
+   * print"; none without its page.
+   */
   protected readonly print = computed(() => {
-    const { model } = this.row();
+    const { model, planned } = this.row();
+
+    if (planned) {
+      return { link: plannerLinks.plan, words: 'Open plan' };
+    }
+
     const isPrinted = model.good_prints > 0;
     const link = isPrinted ? libraryLinks.printAgain(model.id) : libraryLinks.planPrint(model.id);
 

@@ -1,5 +1,5 @@
 /** One model of "Fits filament on hand" as a row: the reason, and its button when there is one. */
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, effect, inject, input, output, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Button } from '../../../shared/ui/button/button';
@@ -8,9 +8,11 @@ import type { FilamentFact } from '../filament-names/filament-name-words';
 import { FilamentNaming } from '../filament-names/filament-naming';
 import { libraryLinks } from '../data/library-links';
 import { LibraryAddress } from '../data/library-address';
+import { LibraryFacts } from '../data/library-facts';
 import { ModelRow } from '../list/model-row';
 import { LibraryStore } from '../data/library-store';
 import type { OfflineFitRow } from '../data/offline-view';
+import { planWarnings } from '../tiles/plan-warning';
 import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-words';
 
 @Component({
@@ -25,6 +27,10 @@ import { fitLine, fitStatus, reasonSentence, shortfallSentence } from './fit-wor
 
       @if (status(); as state) {
         <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
+      }
+
+      @for (warning of warnings(); track $index) {
+        <app-status kind="warn" icon="warn" [words]="warning" />
       }
 
       <!--
@@ -87,6 +93,24 @@ export class FitRowView {
   private readonly store = inject(LibraryStore);
 
   private readonly naming = inject(FilamentNaming);
+
+  private readonly libraryFacts = inject(LibraryFacts);
+
+  private readonly modelId = computed(() => this.row().model.id);
+
+  private readonly facts = this.libraryFacts.of(this.modelId);
+
+  protected readonly warnings = computed(() =>
+    this.row().verdict.state === 'fits' ? planWarnings(this.facts()) : [],
+  );
+
+  constructor() {
+    effect((onCleanup) => {
+      const modelId = this.modelId();
+
+      onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+    });
+  }
 
   protected readonly modelLink = computed(() => libraryLinks.model(this.row().model.id));
 

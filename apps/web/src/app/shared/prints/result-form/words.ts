@@ -2,6 +2,7 @@
 import { formatTime } from '../../../core/format/instant';
 import { toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
+import { planMessage, planSentences, stillToDo } from './plan-words';
 import type { LeftOut } from './answers';
 import type { AttemptView, ResultEffect, ResultFormFacts, SpoolEffect } from './api-types';
 import type { LineEntry } from './form-state';
@@ -42,7 +43,7 @@ export function printName(attempt: AttemptView | null, typed = ''): string {
 }
 
 /** Grams as they were entered or estimated, with up to two decimals. */
-function grams(value: string | null): string {
+export function grams(value: string | null): string {
   return formatGramsAmount(value, 'used') ?? 'Unknown';
 }
 
@@ -101,7 +102,7 @@ export function effectSentences(effect: ResultEffect, isResultUnknown: boolean):
     sentences.push('Nothing counts as good or failed yet.');
   }
 
-  return sentences;
+  return [...sentences, ...planSentences(effect)];
 }
 
 /** "That's 57 g more than Black A should hold." */
@@ -124,6 +125,15 @@ export interface SavedMessageInput {
 }
 
 export function savedMessage(input: SavedMessageInput): string {
+  const { use, view, effect } = input;
+  const message = resultMessage(input);
+  const isCounted = view.waiting_because !== 'same_print' && view.owner_result !== 'unknown';
+  const plan = use !== 'change' && isCounted ? planMessage(effect) : null;
+
+  return plan ? `${message}. ${plan}` : message;
+}
+
+function resultMessage(input: SavedMessageInput): string {
   const { use, name, view, effect, isPhone } = input;
 
   if (view.waiting_because === 'same_print') {
@@ -144,6 +154,12 @@ export function savedMessage(input: SavedMessageInput): string {
 
   if (view.owner_result === 'cancelled') {
     return `${name} confirmed as cancelled`;
+  }
+
+  const open = view.owner_result === 'partly_good' ? stillToDo(effect) : null;
+
+  if (open) {
+    return `${name} confirmed. ${open}`;
   }
 
   const held = effect?.spools.find((one) => one.is_held);
@@ -205,6 +221,11 @@ export function swapNote(lines: readonly LineEntry[]): SwapNote | null {
   };
 }
 
+/** `"Black A, White and Sage 1"` */
+export function listed(names: readonly string[]): string {
+  return names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+}
+
 /** "Colour-change waste probably not included", while an estimate still stands in a field. */
 export function wasteNote(lines: readonly LineEntry[]): string | null {
   const hasEstimate = lines.some(
@@ -216,9 +237,8 @@ export function wasteNote(lines: readonly LineEntry[]): string | null {
   }
 
   const names = lines.flatMap(({ state }) => (state.spool ? [state.spool.label] : []));
-  const list = names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
-  return `The print probably used more than these amounts. Weigh ${list} to know how much.`;
+  return `The print probably used more than these amounts. Weigh ${listed(names)} to know how much.`;
 }
 
 /** "183 g before this print", with the slot's times after a change of spool. */

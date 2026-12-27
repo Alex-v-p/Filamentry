@@ -26,6 +26,7 @@ import { formatDate, formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
+import { plannedName, plannedSpools } from '../../../shared/prints/result-form/planned-words';
 import { Merged, SamePrintQuestion } from '../../../shared/prints/result-form/same-print-question';
 import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import { LoadContent, LoadSkeleton, LoadState, Status } from '../../../shared/ui/feedback';
@@ -47,6 +48,7 @@ import {
   timeNote,
   wasteText,
 } from './print-detail-words';
+import { planRows } from './plan-then-words';
 import { PrintForms } from './print-forms';
 import {
   ResultWords,
@@ -348,6 +350,31 @@ const FITS: Record<string, string> = {
                   <app-model-link-card [print]="data.attempt" (changed)="reload()" />
                 }
 
+                @if (data.planned; as planned) {
+                  <section class="col g8">
+                    <h2 class="t2">In your plan</h2>
+                    <p class="b">{{ plannedName(planned) }}</p>
+
+                    @for (line of plannedSpools(planned); track $index) {
+                      <p class="s m">{{ line }}</p>
+                    }
+                  </section>
+                }
+
+                @if (planThen(); as then) {
+                  <section class="col g8">
+                    <h2 class="t2">
+                      {{ isRunning() ? 'Your plan now' : 'Your plan at that time' }}
+                    </h2>
+
+                    @for (plan of then; track plan.plan_id) {
+                      <p>{{ plan.text }}</p>
+                      <app-demo-mark [demo]="plan.is_demo" />
+                      <a class="link s self-start" [routerLink]="plan.link">{{ plan.linkWords }}</a>
+                    }
+                  </section>
+                }
+
                 @if (data.slots_at_start.length) {
                   <section class="col g8">
                     <h2 class="t2">
@@ -632,6 +659,18 @@ export class PrintPage {
     ];
 
     return lanes[0].pieces.length ? lanes : null;
+  });
+
+  protected readonly plannedName = plannedName;
+
+  protected readonly plannedSpools = plannedSpools;
+
+  /** The plan at the start, and one accepted during the print. Null: the server names none. */
+  protected readonly planThen = computed(() => {
+    const { plans } = this.page.data()!;
+    const found = planRows(plans, this.isRunning());
+
+    return found.length ? found : null;
   });
 
   protected readonly slots = computed(() =>

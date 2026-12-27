@@ -114,6 +114,9 @@ export interface PrintedThing {
 
   plateId?: string;
 
+  /** The print of this plate that the accepted plan still wants. */
+  plannedRunId?: string;
+
   revisionId?: string;
 }
 

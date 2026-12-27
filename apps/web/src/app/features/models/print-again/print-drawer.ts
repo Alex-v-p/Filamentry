@@ -218,7 +218,14 @@ export class PrintDrawer {
       .flatMap((line) => line.options)
       .find((option) => option.spool.spool_id === chosenSpool);
 
+    const approved = answer?.questions.find((question) => question.is_approved);
+    const swap =
+      approved?.kind === 'colour' && approved.to_colour && approved.from_colour
+        ? `${approved.to_colour.toLowerCase()} instead of ${approved.from_colour.toLowerCase()}`
+        : null;
+
     return closingSentence(choices, this.started, {
+      swap,
       revision: answer?.revision.label ?? '',
       spool: spool?.spool.label ?? null,
     });

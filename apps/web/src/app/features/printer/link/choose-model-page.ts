@@ -96,6 +96,10 @@ const MODELS_SHOWN = 8;
                     (change)="pickedPlate.set(plate.plate_id)"
                   />
                   {{ plate.name }}
+
+                  @if (plate.plan?.plate) {
+                    <span class="s m">In your plan</span>
+                  }
                 </label>
               }
             </fieldset>
@@ -285,7 +289,7 @@ export class ChooseModelPage {
     const chosen = this.chosen();
 
     if (chosen) {
-      void this.save(this.plateId(), chosen.model_name);
+      void this.save(this.plateId(), chosen);
     }
   }
 
@@ -293,7 +297,7 @@ export class ChooseModelPage {
     void this.save(null);
   }
 
-  private async save(plateId: string | null, modelName?: string): Promise<void> {
+  private async save(plateId: string | null, model?: Candidate): Promise<void> {
     const print = this.print.data();
 
     if (!print || this.isOff()) {
@@ -303,10 +307,16 @@ export class ChooseModelPage {
     this.isSaving.set(true);
 
     await this.linking.link(
-      { print, name: attemptName(print), plateId, modelName },
+      {
+        print,
+        name: attemptName(print),
+        plateId,
+        modelName: model?.model_name,
+        modelId: model?.model_id,
+      },
       {
         ended: (worked) => this.ended(print.id, worked),
-        again: () => void this.save(plateId, modelName),
+        again: () => void this.save(plateId, model),
       },
     );
   }

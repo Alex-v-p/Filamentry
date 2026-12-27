@@ -21,4 +21,10 @@ export const modelLinks = {
     `/models/${modelId}/prints/${printId}/edit`,
 
   printAgain: (modelId: string): string => `/models/${modelId}/print`,
+
+  /** With `?plan=1` the model page opens "What to build" (Q21): a model with several parts. */
+  planParts: (modelId: string): [string[], { queryParams: { plan: string } }] => [
+    ['/models', modelId],
+    { queryParams: { plan: '1' } },
+  ],
 };

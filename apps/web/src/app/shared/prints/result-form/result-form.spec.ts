@@ -138,6 +138,47 @@ it('logs a print that still runs with its spool and no grams', async () => {
   expect(save.request.body.result).toBeUndefined();
 });
 
+/** Plate 03 was printed before; plate 06 is what the accepted plan still wants. */
+async function openLogOfModel(about: object): Promise<void> {
+  await open({ use: 'log', about });
+  http.expectOne('/api/v1/library/models/model-1').flush({ name: 'Rail', parts: [] });
+  http.expectOne('/api/v1/imports/models/model-1/plates').flush({
+    plates: [
+      { plate_id: 'plate-3', name: 'Plate 03', plan: null },
+      { plate_id: 'plate-6', name: 'Plate 06', plan: { plate: { planned_run_id: 'run-6' } } },
+    ],
+  });
+  await settle();
+}
+
+async function savedStillPrinting(): Promise<unknown> {
+  await press('Still printing');
+  previews(DRAFT_FORM).forEach((request) => request.flush(facts()));
+  await settle();
+  await press('Save print');
+  previews('/api/v1/printer/attempts/preview').forEach((request) => request.flush(effect()));
+  await settle();
+
+  return http.expectOne('/api/v1/printer/attempts').request.body;
+}
+
+it('logs the planned print of the plate that is chosen', async () => {
+  await openLogOfModel({ modelId: 'model-1' });
+  await press('Plate 06, in your plan');
+
+  expect(await savedStillPrinting()).toMatchObject({
+    plate_id: 'plate-6',
+    planned_run_id: 'run-6',
+  });
+});
+
+it('drops the planned print it was opened from when another plate is chosen', async () => {
+  await openLogOfModel({ modelId: 'model-1', plateId: 'plate-9', plannedRunId: 'run-9' });
+  await press('Plate 03');
+
+  expect(await savedStillPrinting()).toMatchObject({ plate_id: 'plate-3', planned_run_id: null });
+});
+
 it('refuses a photo over 25 MB without sending it', async () => {
   await open(confirm);
 

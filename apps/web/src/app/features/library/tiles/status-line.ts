@@ -1,8 +1,8 @@
 /**
  * The one status line of a tile (D1, "Tile"). The first line that applies wins: the table of a
- * model with one part, or the list for a model with several. Lines that wait for a plan or a
- * build (B7) are here too; they simply never get their facts yet.
+ * model with one part, or the list for a model with several.
  */
+import { timeText } from '../../planner/text/tentative';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import type { StatusKind } from '../../../shared/ui/feedback';
 import type { FactsState } from '../data/library-facts';
@@ -15,6 +15,9 @@ export interface StatusLine {
   icon: IconName;
 
   words: string;
+
+  /** The pieces of a build under way, drawn as a bar above the words. */
+  bar?: { ready: number; needed: number };
 }
 
 /** Null while the facts it depends on are still coming: a grey line, never "Not printed yet". */
@@ -110,15 +113,59 @@ export function statusLine(
     return unknown;
   }
 
-  const planned = plannedLine(model, known, options);
+  // Only a model with several parts is built in pieces.
+  if (isWholeModel(model) && known.pieces?.state !== 'ready') {
+    return unknown;
+  }
 
-  if (planned) {
-    return planned;
+  const build = isWholeModel(model) ? known.pieces.value : null;
+  const underWay = build && !build.is_finished ? buildLine(model, build) : null;
+
+  const found = underWay ?? plannedLine(model, known, options) ?? (build && builtLine(build));
+
+  if (found) {
+    return found;
   }
 
   const toConfirm = known.prints.value?.to_confirm ?? 0;
 
   return isWholeModel(model) ? wholeModelLine(model, toConfirm) : onePartLine(model, toConfirm);
+}
+
+type Build = NonNullable<ModelFacts['pieces']['value']>;
+
+/** Status 6 and 7: what needs the owner first, else the bar. Null before the first piece. */
+function buildLine(model: ModelSummary, build: Build): StatusLine | null {
+  const failed = model.standing.parts_failed;
+
+  if (failed > 0) {
+    return line('warn', 'warn', `${count(failed, 'part', 'parts')} failed`);
+  }
+
+  if (build.pieces_ready < 1) {
+    return null;
+  }
+
+  const ready = `${build.pieces_ready} of ${build.pieces_needed} pieces ready`;
+  const unknown = build.plates_unknown
+    ? `, unknown for ${count(build.plates_unknown, 'plate', 'plates')}`
+    : '';
+
+  return {
+    ...neutral('parts', ready + unknown),
+    bar: { ready: build.pieces_ready, needed: build.pieces_needed },
+  };
+}
+
+/** "Built once", "Built twice", "Built 3 times". */
+function builtLine({ is_finished, times_built }: Build): StatusLine | null {
+  if (!is_finished || times_built < 1) {
+    return null;
+  }
+
+  const times = times_built === 1 ? 'once' : times_built === 2 ? 'twice' : `${times_built} times`;
+
+  return neutral('check', `Built ${times}`);
 }
 
 function plannedLine(
@@ -127,12 +174,19 @@ function plannedLine(
   { nowMs, large }: StatusOptions,
 ): StatusLine | null {
   const plan = facts.plan.value;
-  const when = plan?.next_start_at && plannedMoment(plan.next_start_at, nowMs);
 
-  if (!plan || !when) {
+  if (!plan) {
     return null;
   }
 
+  const moment = plan.next_start_at && plannedMoment(plan.next_start_at, nowMs);
+
+  // A plan without clock times is still a plan.
+  if (!moment) {
+    return neutral('plan', 'Planned, time unknown');
+  }
+
+  const when = timeText(moment, plan.is_tentative, 'sentence');
   const plates = facts.filament.value?.on_hand.plates_total ?? 1;
 
   if (!large || plates <= 1) {

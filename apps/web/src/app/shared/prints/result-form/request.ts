@@ -1,7 +1,7 @@
 /**
  * The requests of the form. The page decides no hold, and adds up no grams except in `wholePrint`.
  */
-import type { Answers, PhotoAnswer } from './answers';
+import type { Answers, PhotoAnswer, PrintedThing } from './answers';
 import type {
   ConfirmRequest,
   ContentResultRequest,
@@ -65,7 +65,7 @@ export function draftRequest(input: ResultFormInput, answers: Answers): LogAttem
     name: null,
     plate_id: printed?.plateId ?? null,
     revision_id: printed?.plateId ? null : (printed?.revisionId ?? null),
-    planned_run_id: input.use === 'log' ? (input.about?.plannedRunId ?? null) : null,
+    planned_run_id: plannedRunOf(input, printed),
     copies: 1,
     imported: false,
     started_at: momentInstant(started),
@@ -96,7 +96,7 @@ export function logRequest(
   };
 
   if (context.input.use === 'log') {
-    request.planned_run_id = context.input.about?.plannedRunId ?? null;
+    request.planned_run_id = plannedRunOf(context.input, printed);
   }
 
   if (isStillPrinting) {
@@ -110,6 +110,21 @@ export function logRequest(
   }
 
   return request;
+}
+
+/** The planned print that was asked about, as long as its plate is still the chosen one. */
+function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined): string | null {
+  if (input.use !== 'log') {
+    return null;
+  }
+
+  const about = input.about;
+
+  if (about?.plannedRunId && printed?.plateId === about.plateId) {
+    return about.plannedRunId;
+  }
+
+  return printed?.plannedRunId ?? null;
 }
 
 function linesOf(state: FormState): UsageLineRequest[] {
@@ -136,12 +151,12 @@ function isSaidBefore(line: UsageLineRequest, earlier: readonly UsageLineRequest
 }
 
 function contentsOf(state: FormState): ContentResultRequest[] {
-  return state.parts.flatMap(({ line, good, fit }) => {
+  return state.parts.flatMap(({ line, good, fit, showsFit }) => {
     if (good === null) {
       return [];
     }
 
-    const asks = line.asks_fit && good > 0 && state.shown.fit;
+    const asks = state.shown.parts ? showsFit : line.asks_fit && good > 0 && state.shown.fit;
 
     return [
       {

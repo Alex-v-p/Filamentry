@@ -3,6 +3,7 @@
  * exist. A target that can't be offered yet is null: its button is then left out. A page of
  * another destination that isn't built yet says so itself.
  */
+import { plannerLinks } from '../../planner/data/planner-links';
 import type { SlotAddress } from './filament-types';
 
 /** A link with a query: `[routerLink]="link.path" [queryParams]="link.query"`. */
@@ -48,8 +49,8 @@ export const filamentLinks = {
 
   systemHealth: '/storage',
 
-  /** "Make a new plan" and "Open the plan" come with the planner (D5). */
-  newPlan: null as string | null,
+  /** "Make a new plan" and "Open the plan" (D5): the planner offers both on its own page. */
+  newPlan: plannerLinks.plan,
 
-  openPlan: null as string | null,
+  openPlan: plannerLinks.plan,
 };

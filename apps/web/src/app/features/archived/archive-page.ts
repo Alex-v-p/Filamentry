@@ -22,7 +22,7 @@ import type { ModelSummary } from '../library/data/library-types';
 import { factsLine } from '../library/tiles/facts-line';
 import { ModelPreview } from '../library/tiles/model-preview';
 import { shortDate } from '../library/tiles/tile-dates';
-import { CannotDelete } from './cannot-delete';
+import { CannotDelete, CannotDeleteData, PLANNER_REFUSALS } from './cannot-delete';
 import { DeleteForGood, DeleteForGoodData } from './delete-for-good';
 
 type BulkAnswer = components['schemas']['BulkAnswer'];
@@ -182,11 +182,11 @@ export class ArchivePage {
     this.api.get('/api/v1/catalogue/models/{model_id}/deletion', { path }).subscribe({
       next: ({ preview, refusal }) => {
         if (refusal) {
-          this.surfaces.open<CannotDelete, string>(CannotDelete, {
+          this.surfaces.open<CannotDelete, CannotDeleteData>(CannotDelete, {
             kind: 'dialog',
             title: `${preview.model_name} can’t be deleted yet`,
             origin,
-            data: refusal.detail,
+            data: { reason: refusal.detail, isPlanned: PLANNER_REFUSALS.has(refusal.code) },
           });
           return;
         }

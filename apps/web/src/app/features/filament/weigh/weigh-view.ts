@@ -105,6 +105,7 @@ function summaryOf(preview: WeighPreview): string | null {
 
   const difference = differenceText(preview.delta_g);
   const works =
+    preview.plan?.still_fits === true &&
     Number(preview.after.reserved_g) > 0 &&
     preview.after.free_g !== null &&
     !preview.after.reserved_misses_waste &&

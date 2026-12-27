@@ -1,11 +1,13 @@
 /** What follows a stored weighing: the message with Undo, and the next spool to weigh. */
 import { Injectable, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Surfaces } from '../../../shared/ui/surface';
 import { ToastAction, Toasts } from '../../../shared/ui/toast';
+import { filamentLinks } from '../data/filament-links';
 import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { UndoFilamentEntry } from './undo-entry';
@@ -14,6 +16,8 @@ import { savedMessage } from './weigh-messages';
 @Injectable({ providedIn: 'root' })
 export class AfterWeighing {
   private readonly api = inject(ApiClient);
+
+  private readonly router = inject(Router);
 
   private readonly surfaces = inject(Surfaces);
 
@@ -24,9 +28,13 @@ export class AfterWeighing {
   /** `typed` is the weight as it was typed, for a weighing that waits for the empty weight. */
   tell(result: WeighResult, typed: string): void {
     const message = savedMessage(result, typed.trim());
-    const action = message.asksEmptyWeight
-      ? { label: 'Enter it', run: () => this.enterEmptyWeight(result.spool.id) }
-      : this.undoAction(result);
+    let action = this.undoAction(result);
+
+    if (message.asksEmptyWeight) {
+      action = { label: 'Enter it', run: () => this.enterEmptyWeight(result.spool.id) };
+    } else if (message.offersNewPlan) {
+      action = { label: 'Make a new plan', run: () => this.makeNewPlan() };
+    }
 
     this.toasts.success(message.text, { action });
   }
@@ -82,6 +90,10 @@ export class AfterWeighing {
     const what = `undoing the weighing of ${result.spool.label}`;
 
     return { label: 'Undo', run: () => this.undo.run(what, result.event_id) };
+  }
+
+  private makeNewPlan(): void {
+    void this.router.navigateByUrl(filamentLinks.newPlan);
   }
 
   private enterEmptyWeight(spoolId: string): void {

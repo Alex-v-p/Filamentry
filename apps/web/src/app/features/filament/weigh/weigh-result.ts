@@ -68,7 +68,10 @@ function planNote({ preview, running, printId }: WeighState): Result['note'] {
   const hasPlan = after.reserved_g !== '0' && Number(after.reserved_g) > 0;
   const isShort = Number(after.short_g ?? 0) > 0;
 
-  if (running || printId || !hasPlan || isShort || after.free_g === null) {
+  // The server says whether the accepted plan still fits; null or false is never called "works".
+  const stillFits = preview!.plan?.still_fits === true;
+
+  if (running || printId || !hasPlan || isShort || after.free_g === null || !stillFits) {
     return null;
   }
 

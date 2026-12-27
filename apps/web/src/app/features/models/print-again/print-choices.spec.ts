@@ -53,4 +53,13 @@ describe('choices of Print again', () => {
       ),
     ).toBe('12.70 g and 52 min for revision b aren’t saved.');
   });
+
+  it('names the other colour in the closing question', () => {
+    const started = startChoices({});
+    const chosen = { ...started, approved: { 'p1:1': 'PETG/White' } };
+
+    expect(closingSentence(chosen, started, { ...NAMES, swap: 'white instead of black' })).toBe(
+      'White instead of black isn’t in your plan yet.',
+    );
+  });
 });

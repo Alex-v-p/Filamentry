@@ -1,6 +1,7 @@
 /**
- * The one choice under "Fits filament on hand" (boards G30.3 and G33.16). "Free filament only" and
- * "Everything on the spools" come with the planner.
+ * The one choice under "Fits filament on hand" (boards G30.3 and G33.16). The choice between
+ * "Free filament only" and "Everything on the spools" is left out: the server still counts the
+ * second like the first.
  */
 import { Component, computed, inject, input } from '@angular/core';
 

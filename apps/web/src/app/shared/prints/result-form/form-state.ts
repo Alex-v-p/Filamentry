@@ -41,6 +41,9 @@ export interface PartState {
   good: number | null;
 
   fit: FitResult;
+
+  /** In the list of parts: "Does it fit?" stands under this one. */
+  showsFit: boolean;
 }
 
 export interface LineEntry {
@@ -155,10 +158,15 @@ function partStates(context: FormContext, answers: Answers, result: Choice | nul
     const answer = answers.parts[line.revision_id];
     const savedPart = saved?.parts.find((part) => part.revision_id === line.revision_id);
 
+    const good = answer?.good !== undefined ? answer.good : (filled[line.revision_id] ?? null);
+    // One part with one piece has its own question; here only what the plan waits for.
+    const wasSaved = context.input.use === 'change' && !!savedPart && savedPart.fit !== null;
+
     return {
       line,
-      good: answer?.good !== undefined ? answer.good : (filled[line.revision_id] ?? null),
+      good,
       fit: answer?.fit ?? savedPart?.fit ?? line.fit ?? 'untested',
+      showsFit: hasSeveralPieces(context) && !!good && (line.asks_fit || wasSaved),
     };
   });
 }

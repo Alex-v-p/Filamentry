@@ -22,7 +22,7 @@
           </div>
         }
 
-        @if (panel()?.kind === 'plan') {
+        @if (panel()?.kind === 'plan' && !store.data()?.model.is_archived) {
           <app-parts-choice
             [modelId]="store.modelId()!"
             actionText="Make a plan"

@@ -42,6 +42,8 @@ const PRINT = {
   ],
   cost_lines: [],
   removal: null,
+  planned: null,
+  plans: { at_start: null, accepted_during: null },
 };
 
 const line = (spool: typeof BLACK, channel: number) => ({

@@ -4,7 +4,7 @@
  */
 import type { ModelFacts } from './library-types';
 
-const FACT_PARTS = ['prints', 'plan', 'pieces', 'filament', 'files'] as const;
+const FACT_PARTS = ['prints', 'plan', 'filament', 'files', 'pieces'] as const;
 
 type FactPart = (typeof FACT_PARTS)[number];
 
@@ -31,7 +31,8 @@ export function withAnswer(
   const arrivedAt = {} as KeptTile['arrivedAt'];
 
   for (const part of FACT_PARTS) {
-    if (earlier && answer[part].state !== 'ready' && earlier.facts[part]?.state === 'ready') {
+    // A copy kept before a part existed doesn't have it.
+    if (earlier && answer[part]?.state !== 'ready' && earlier.facts[part]?.state === 'ready') {
       Object.assign(facts, { [part]: earlier.facts[part] });
       arrivedAt[part] = earlier.arrivedAt[part];
     } else {
@@ -47,7 +48,6 @@ export function withAnswer(
  * of the kind leaves the tile to the model's own standing, as old as the list itself.
  */
 function saysSomethingPassing(facts: ModelFacts, part: FactPart): boolean {
-  // A copy that was kept before a part existed doesn't have it.
   if (facts[part]?.state !== 'ready') {
     return true;
   }

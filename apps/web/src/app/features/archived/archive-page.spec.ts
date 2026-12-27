@@ -119,6 +119,13 @@ describe('ArchivePage', () => {
     expect(() => button('Delete for good')).toThrow();
   });
 
+  it('offers the way to the plan when the plan stands in the way', async () => {
+    await openDelete({ code: 'planned', detail: 'It’s in your plan. Take it out first.' });
+
+    expect(dialogText()).toContain('Take it out first');
+    expect(dialogText()).toContain('Open the planner');
+  });
+
   it('shows what the server lists and deletes only after the question', async () => {
     await openDelete(null);
 

@@ -177,5 +177,9 @@
     @if (review()?.plates?.length) {
       <app-outcome-block [plates]="review()!.plates" />
     }
+
+    @if (review()?.plan?.length) {
+      <app-figures-plan [effects]="review()!.plan" [saysKept]="true" />
+    }
   </div>
 }

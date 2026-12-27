@@ -27,6 +27,7 @@ import { UploadItem, UploadQueue } from '../../../shared/adding/upload-queue';
 import { WhichPlate } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
+import { FiguresPlan } from '../../models/plates/figures-plan';
 import { SlicedAsNow } from '../../../shared/figures/sliced-as-now';
 import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
@@ -106,6 +107,7 @@ const PROBLEM_WORDS: Record<string, string> = {
     NewPlate,
     Note,
     OutcomeBlock,
+    FiguresPlan,
     PartPerShape,
     PlatePerFile,
     ProjectQuestion,

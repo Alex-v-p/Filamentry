@@ -26,6 +26,7 @@ import { ShapeQuestion } from '../../../shared/adding/shape-question';
 import { WhichPlate } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
+import { FiguresPlan } from '../../models/plates/figures-plan';
 import { SlicedAsNow } from '../../../shared/figures/sliced-as-now';
 import type { components } from '../../../core/api/generated/api';
 import { Note } from '../../../shared/ui/feedback';
@@ -73,6 +74,7 @@ interface Kept {
     NewPlate,
     Note,
     OutcomeBlock,
+    FiguresPlan,
     PartPerShape,
     PlatePerFile,
     ProjectQuestion,

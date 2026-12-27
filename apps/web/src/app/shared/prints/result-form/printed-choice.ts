@@ -23,8 +23,13 @@ export interface PrintedOption {
 export function printedOptions(model: ModelDetail, plates: readonly Plate[]): PrintedOption[] {
   if (plates.length) {
     return plates.map((plate) => ({
-      label: plate.name,
-      printed: { name: model.name, detail: plate.name, plateId: plate.plate_id },
+      label: plate.plan?.plate ? `${plate.name}, in your plan` : plate.name,
+      printed: {
+        name: model.name,
+        detail: plate.name,
+        plateId: plate.plate_id,
+        plannedRunId: plate.plan?.plate.planned_run_id,
+      },
     }));
   }
 

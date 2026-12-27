@@ -115,6 +115,31 @@ describe('the library without a connection', () => {
     expect(ids(view.grams!.no_estimate)).toEqual(['two']);
   });
 
+  const planned: Schemas['GramRow']['planned'] = {
+    plate_id: 'plate-1',
+    planned_run_id: 'run-1',
+    starts_at: '2026-01-15T18:16:00Z',
+    is_tentative: false,
+    reserved_g: '27',
+  };
+
+  it('keeps nothing about the plan with a gram row', () => {
+    const facts = withGrams({}, ANY_FILAMENT, grams([gramRow('comb', '5', { planned })]), '50');
+
+    expect(facts.grams![ANY_FILAMENT]['comb'].row.planned).toBeNull();
+  });
+
+  it('says nothing about a plan that an older copy still holds', () => {
+    const row = gramRow('comb', '5', { planned });
+    const facts: KeptFacts = {
+      grams: { [ANY_FILAMENT]: { comb: { section: 'matches', row, limit: '50' } } },
+    };
+
+    const view = offlineView(copy(facts), question({ maxg: '50' }));
+
+    expect(view.grams!.matches[0].planned).toBeNull();
+  });
+
   it('never takes the figure of a plate in another or an unnamed filament', () => {
     const all = grams([gramRow('comb', '5', { colour_name: 'Black' }), gramRow('two', '5')]);
     const facts = withGrams({}, ANY_FILAMENT, all, '10000', true);

@@ -32,6 +32,7 @@ import { LongPress } from './long-press';
 import { MarkedText } from './marked-text';
 import { ModelActions } from './model-actions';
 import { ModelPreview } from './model-preview';
+import { planWarnings } from './plan-warning';
 import { statusLine } from './status-line';
 import { TileMenu } from './tile-menu';
 
@@ -92,7 +93,7 @@ export class ModelTile {
 
   private readonly modelId = computed(() => this.model().id);
 
-  private readonly facts = this.libraryFacts.of(this.modelId);
+  protected readonly facts = this.libraryFacts.of(this.modelId);
 
   private readonly now = computed(() => this.clock.now() + this.serverClock.offsetMs());
 
@@ -136,6 +137,9 @@ export class ModelTile {
       showsGrams: this.context() === 'grams',
     }),
   );
+
+  /** Only the large tile carries the warning here; the tiles that fit always do. */
+  protected readonly warnings = computed(() => (this.large() ? planWarnings(this.facts()) : []));
 
   constructor() {
     effect((onCleanup) => {

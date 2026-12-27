@@ -53,7 +53,7 @@
 </div>
 
 <ng-template #button>
-  @if (row().estimate_state === 'old') {
+  @if (row().estimate_state === 'old' && !row().planned) {
     <a class="btn sm relative" [routerLink]="modelLink()">Open model</a>
   } @else if (print(); as action) {
     <a class="btn sm relative" [routerLink]="action.link">{{ action.words }}</a>

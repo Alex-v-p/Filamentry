@@ -7,6 +7,9 @@ export interface SavedMessage {
 
   /** The empty weight was left open, so the toast offers "Enter it" instead of "Undo". */
   asksEmptyWeight: boolean;
+
+  /** The plan is short now, so the toast offers a new one; Undo stays in Activity (H17.6). */
+  offersNewPlan?: boolean;
 }
 
 export function savedMessage(result: WeighResult, typedGrams: string): SavedMessage {
@@ -40,7 +43,10 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
     const grams = roundedGrams(short, 'short').replace(/ short$/, '');
     const atLeast = result.after.short_is_at_least ? 'at least ' : '';
 
-    return message(`${name}: ${left} left, ${atLeast}${grams} short for your plan`);
+    return {
+      ...message(`${name}: ${left} left, ${atLeast}${grams} short for your plan`),
+      offersNewPlan: result.plan !== null,
+    };
   }
 
   return message(`${name}: ${left} left`);

@@ -40,9 +40,19 @@
     </p>
 
     @if (status(); as state) {
+      @if (state.bar; as bar) {
+        <div class="meter my-1 h-2" aria-hidden="true">
+          <span class="bg-ink" [style.width.%]="(100 * bar.ready) / bar.needed"></span>
+        </div>
+      }
+
       <app-status [kind]="state.kind" [icon]="state.icon" [words]="state.words" />
     } @else {
       <span class="skel my-[3px] block h-3.5 w-1/2" aria-hidden="true"></span>
+    }
+
+    @for (warning of warnings(); track $index) {
+      <app-status kind="warn" icon="warn" [words]="warning" />
     }
   </div>
 

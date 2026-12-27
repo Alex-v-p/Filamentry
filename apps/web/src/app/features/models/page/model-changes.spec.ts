@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Router, provideRouter } from '@angular/router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import type { ModelHead, ModelPageView } from '../data/model-types';
@@ -85,5 +85,77 @@ describe('Archive while the model is printing', () => {
 
     expect(element().textContent).toContain('It’s printing now');
     http.expectNone(ARCHIVE_URL);
+  });
+});
+
+describe('the plan on the model page', () => {
+  it('leads to the planner from the reason not to archive', async () => {
+    const page = pageOf({}, undefined, {
+      can: { print_again: null, archive: 'planned', delete_revision: null },
+    });
+    const { element, view } = await show(ModelHeader, page);
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    [...view.querySelectorAll('button')]
+      .find((button) => button.textContent!.includes('More'))!
+      .click();
+    await settle();
+    [...element().querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((one) => one.textContent!.includes('Archive'))!
+      .click();
+    await settle();
+    [...element().querySelectorAll('button')]
+      .find((button) => button.textContent!.includes('Open the planner'))!
+      .click();
+    await settle();
+
+    expect(go).toHaveBeenCalledWith('/planner');
+  });
+
+  const severalParts = (hasGoodPrint: boolean) =>
+    pageOf({}, undefined, {
+      button: null,
+      parts: { parts: [] } as unknown as ModelPageView['parts'],
+      has_good_print: hasGoodPrint,
+      can: { print_again: 'several_parts', archive: null, delete_revision: null },
+    });
+
+  async function showHeader(hasGoodPrint: boolean, builds: object[]) {
+    const opened = await show(ModelHeader, severalParts(hasGoodPrint));
+
+    opened.http
+      .match((request) => request.url === '/api/v1/planner/projects')
+      .forEach((request) =>
+        request.flush({ items: request.request.params.get('show') === 'open' ? builds : [] }),
+      );
+    await settle();
+
+    return opened;
+  }
+
+  const printButton = (view: HTMLElement) =>
+    [...view.querySelectorAll('button')].find((button) =>
+      /Print again|Plan a print|Open the plan/.test(button.textContent!),
+    );
+
+  const openBuild = { project_id: 'build', model_id: 'm1', status: 'not_planned' };
+
+  it('asks which parts before it plans a model with several parts', async () => {
+    const { view } = await showHeader(false, []);
+    const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    printButton(view)!.click();
+
+    expect(go).toHaveBeenCalledWith(['/models', 'm1'], { queryParams: { plan: '1' } });
+  });
+
+  it('does not offer to plan a print while a build is open', async () => {
+    const { view } = await showHeader(false, [openBuild]);
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    expect(view.textContent).not.toContain('Plan a print');
+    printButton(view)!.click();
+
+    expect(go).toHaveBeenCalledWith('/planner');
   });
 });

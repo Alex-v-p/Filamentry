@@ -3,11 +3,21 @@
  * plates on this page"). `PlateFigures` is the row "Estimate" of Details; `PlateFigureList` is the
  * same for one plate that the caller already has.
  */
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
 import { randomId } from '../../../core/api/random-id';
 import { ApiProblem } from '../../../core/api/problem';
 import { Connection } from '../../../core/shell/connection';
@@ -18,9 +28,11 @@ import { Status } from '../../../shared/ui/feedback';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { openAttach } from '../adding/add-drawer';
+import { ModelStore } from '../data/model-store';
 import { ProjectAnswer, ProjectQuestion } from '../../../shared/adding/project-question';
 import { FileRow, SliceFirstNote } from '../files/file-actions';
 import { openEstimate } from './estimate-dialog';
+import { FiguresPlan } from './figures-plan';
 import { FigureRows, figureRows } from './figure-rows';
 import { PlateFiguresData, revisionPlates } from './plate-data';
 
@@ -29,7 +41,7 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
 @Component({
   selector: 'app-plate-figure-list',
-  imports: [ProjectQuestion, SliceFirstNote, Status],
+  imports: [FiguresPlan, ProjectQuestion, SliceFirstNote, Status],
   host: { class: 'col g12' },
   template: `
     @if (current(); as figures) {
@@ -110,6 +122,15 @@ export const PLATE_FIGURES_IS_BUILT = true;
       </div>
     }
 
+    @if (inPlan.problem()) {
+      <p class="s m">
+        Your plan didn’t load.
+        <button type="button" class="link" (click)="inPlan.reload()">Try again</button>
+      </p>
+    } @else if (inPlan.data()?.plan; as effect) {
+      <app-figures-plan [effects]="[effect]" />
+    }
+
     @if (currentNotConfirmed(); as figures) {
       <button
         type="button"
@@ -178,6 +199,22 @@ export class PlateFigureList {
 
   protected readonly isBusy = signal(false);
 
+  private readonly store = inject(ModelStore, { optional: true });
+
+  /**
+   * Read again whenever the plate is, because new figures change what they mean for the plan.
+   * The answer about earlier figures is not kept: it would stand beside the new ones.
+   */
+  protected readonly inPlan = createResource({
+    params: () => {
+      const plate = this.plate();
+
+      return plate.figures || plate.beside.length > 0 ? { plate } : undefined;
+    },
+    load: ({ plate }) =>
+      this.api.get('/api/v1/imports/plates/{plate_id}', { path: { plate_id: plate.plate_id } }),
+  });
+
   protected readonly current = computed(() => {
     const set = this.plate().figures;
 
@@ -217,6 +254,21 @@ export class PlateFigureList {
 
     return { file: this.files().find((file) => file.id === next.model_file_id) ?? null };
   });
+
+  /** The plan or a spool may have changed elsewhere: read it again when the page is. */
+  constructor() {
+    let lastReadAt: number | null = null;
+
+    effect(() => {
+      const readAt = this.store?.page.updatedAt() ?? null;
+
+      if (readAt !== null && lastReadAt !== null && readAt !== lastReadAt) {
+        untracked(() => this.inPlan.reload());
+      }
+
+      lastReadAt = readAt ?? lastReadAt;
+    });
+  }
 
   protected confirm(figures: FigureRows): void {
     this.send('Figures confirmed', () =>

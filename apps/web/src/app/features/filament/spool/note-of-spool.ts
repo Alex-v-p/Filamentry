@@ -10,7 +10,10 @@ import { SpoolData } from './spool-words';
 import { isPositive } from '../text/compare-grams';
 
 export type NoteAction =
-  { kind: 'weigh' } | { kind: 'empty_weight' } | { kind: 'confirm'; attemptId: string };
+  | { kind: 'weigh' }
+  | { kind: 'empty_weight' }
+  | { kind: 'new_plan' }
+  | { kind: 'confirm'; attemptId: string };
 
 export interface SpoolNoteText {
   kind: 'warn' | 'info';
@@ -98,7 +101,6 @@ function atMost({ page }: SpoolData, history: readonly HistoryLine[]): SpoolNote
   return { kind: 'warn', title, text, action: WEIGH };
 }
 
-/** "Make a new plan" comes with the planner, so this note has no button yet. */
 function short({ page }: SpoolData): SpoolNoteText | null {
   const { short_g: shortG, reserved_g: reserved, short_is_at_least: isAtLeast } = page.amount;
 
@@ -124,7 +126,7 @@ function short({ page }: SpoolData): SpoolNoteText | null {
     kind: 'warn',
     title: `${atLeast}${roundedGrams(shortG, 'short')} for your plan`,
     text,
-    action: null,
+    action: { kind: 'new_plan' },
   };
 }
 

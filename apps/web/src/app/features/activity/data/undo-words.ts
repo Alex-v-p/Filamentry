@@ -3,6 +3,7 @@ import type { ApiProblem } from '../../../core/api/problem';
 import { formatDate, formatTime, localDay } from '../../../core/format/instant';
 import { WEEKDAYS } from '../../../shared/ui/forms/values/date-text';
 import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
+import { plannerLinks } from '../../planner/data/planner-links';
 import { printerLinks } from '../../printer/printer-links';
 import type { Entry, UndoPreview } from './activity-types';
 import { FIELD_NAMES, dayAndMonth } from './entry-words';
@@ -62,7 +63,15 @@ export function windowWords(entry: Entry, preview: UndoPreview | null): WindowWo
     };
   }
 
+  if (isAboutAPlan(entry)) {
+    return { title: 'Undo this change?', keep: 'Keep the plan', confirm: 'Undo', note: BOTH_STAY };
+  }
+
   return { title: 'Undo this change?', keep, confirm: 'Undo', note: BOTH_STAY };
+}
+
+function isAboutAPlan(entry: Entry): boolean {
+  return entry.action.startsWith('plan.');
 }
 
 /** "White is back to 566 g", else "Undone". */
@@ -144,7 +153,9 @@ export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): R
   const facts = problem.context as RefusalFacts;
   const { reason, by_event_id, by_occurred_at, newer_changes, newer_detail, day, date } = facts;
   // Any other answer, such as "This was already undone.", has its own sentence.
-  const otherwise = problem.code === 'cannot_be_undone' ? NO_REASON : problem.detail;
+  // The planner writes its own reason, such as "A print of this plan has started."
+  const hasOwnReason = problem.code !== 'cannot_be_undone' || isAboutAPlan(entry);
+  const otherwise = hasOwnReason ? problem.detail : NO_REASON;
   const refusal: Refusal = {
     title: 'This can’t be undone any more',
     reason: knownReason(entry, facts, today) ?? asReason(otherwise),
@@ -284,6 +295,10 @@ function obstacleText(
 }
 
 function openOf(entry: Entry): Refusal['open'] {
+  if (isAboutAPlan(entry)) {
+    return { words: 'Open the plan', page: plannerLinks.plan };
+  }
+
   if (entry.topic === 'settings') {
     return { words: 'Open settings', page: '/settings' };
   }

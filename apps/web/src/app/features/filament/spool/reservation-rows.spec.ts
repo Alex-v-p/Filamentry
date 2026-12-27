@@ -1,4 +1,5 @@
 import { amount } from '../text/test-amounts';
+import type { components } from '../../../core/api/generated/api';
 import { reservationRows } from './reservation-rows';
 import { expectedCaption, freeCaption, reservedCaption } from './spool-words';
 import { hold, spoolData } from './test-spool';
@@ -6,8 +7,60 @@ import { hold, spoolData } from './test-spool';
 const OTHER_SPOOL = { ...spoolData().page.spool, id: 'black-c', label: 'Black C' };
 
 function now(...holds: Parameters<typeof hold>[0][]): string[] {
-  return reservationRows(spoolData({ holds: holds.map(hold) }).page).map((row) => row.now);
+  return reservationRows(spoolData({ holds: holds.map(hold) }).page, NOW).map((row) => row.now);
 }
+
+type PlannedPrint = components['schemas']['PlannedPrintOut'];
+
+const NOW = '2026-01-15T17:16:00Z';
+
+function planned(changes: Partial<PlannedPrint> = {}): PlannedPrint {
+  return {
+    planned_run_id: 'run-1',
+    plate_id: 'plate-1',
+    number: '01',
+    name: 'Clip and sleeve tests',
+    part_names: ['Clip test', 'Sleeve test'],
+    project_id: null,
+    project_name: null,
+    place: 1,
+    copy_number: 1,
+    try_number: 1,
+    starts_at: '2026-01-15T18:16:00Z',
+    latest_start_at: null,
+    has_started: false,
+    is_next: true,
+    is_tentative: false,
+    is_demo: false,
+    lines: [],
+    ...changes,
+  };
+}
+
+function firstRow(changes: Partial<PlannedPrint>) {
+  const holds = [hold({ held_as: 'reservation', planned: planned(changes) })];
+
+  return reservationRows(spoolData({ holds }).page, NOW)[0];
+}
+
+describe('the plate and start of a planned row', () => {
+  it('names the plate and says when it starts', () => {
+    expect(firstRow({})).toMatchObject({
+      plate: '01 Clip and sleeve tests',
+      parts: 'Clip test, Sleeve test',
+      starts: 'Today 19:16',
+    });
+  });
+
+  it('says when a start may still move or is unknown', () => {
+    expect(firstRow({ is_tentative: true }).starts).toBe('Today about 19:16, tentative');
+    expect(firstRow({ starts_at: null }).starts).toBe('Unknown');
+  });
+
+  it('gives no start to a print outside the plan', () => {
+    expect(firstRow({ place: 0 }).starts).toBe('');
+  });
+});
 
 describe('the rows of "Reserved for your plan"', () => {
   const planned = { held_as: 'reservation' as const, planned_run_id: 'run-1' };

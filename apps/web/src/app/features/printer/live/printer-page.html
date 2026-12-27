@@ -136,6 +136,10 @@
           [codeOfFailure]="codeOfFailure()"
         />
       }
+
+      @if (page()!.next_in_plan; as next) {
+        <app-next-in-plan [print]="next" [isBedInUse]="isEnded()" [nowMs]="data.nowMs()" />
+      }
     </div>
 
     <div class="col g24 min-w-0">

@@ -16,7 +16,7 @@ import { bulkAnswer, button, dialogText, press } from './organise-testing';
 const models = ['comb', 'hook'].map((id) => model({ id, name: id }));
 
 /** The library with both models on the page. `total` is how many the list has in all. */
-async function openLibrary(printing: string[] = [], total = models.length) {
+async function openLibrary(printing: string[] = [], total = models.length, planned: string[] = []) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -54,7 +54,10 @@ async function openLibrary(printing: string[] = [], total = models.length) {
   await answer(
     '/api/v1/catalogue/facts',
     models.map((one) => {
-      const state = facts(printing.includes(one.id) ? { running: 24 } : {});
+      const state = facts({
+        ...(printing.includes(one.id) ? { running: 24 } : {}),
+        ...(planned.includes(one.id) ? { plan: {} } : {}),
+      });
 
       return state.state === 'ready' ? { ...state.facts, model_id: one.id } : null;
     }),
@@ -72,8 +75,8 @@ async function openLibrary(printing: string[] = [], total = models.length) {
 }
 
 /** `printing` are the models that the printer is busy with. */
-async function openAndSelectAll(printing: string[] = []) {
-  const library = await openLibrary(printing);
+async function openAndSelectAll(printing: string[] = [], planned: string[] = []) {
+  const library = await openLibrary(printing, models.length, planned);
 
   await press('Select all 2');
   // "Select all" reads the whole list, also what the page doesn't show.
@@ -113,6 +116,21 @@ describe('the bar while selecting', () => {
 
     expect(dialogText()).toContain('1 of 2 can’t be archived');
     http.expectNone('/api/v1/catalogue/archive');
+
+    await press('Archive the other 1');
+
+    const request = http.expectOne('/api/v1/catalogue/archive');
+
+    expect(request.request.body).toEqual({ model_ids: ['comb'], archived: true });
+  });
+
+  it('keeps a planned model out of the archive and offers the way to the plan', async () => {
+    const { http } = await openAndSelectAll([], ['hook']);
+
+    await press('Archive');
+
+    expect(dialogText()).toContain('is in your plan');
+    expect(dialogText()).toContain('Open the planner');
 
     await press('Archive the other 1');
 

@@ -14,6 +14,7 @@ import { LongPress } from '../tiles/long-press';
 import { MarkedText } from '../tiles/marked-text';
 import { ModelPreview } from '../tiles/model-preview';
 import { ModelTile } from '../tiles/model-tile';
+import { planWarnings } from '../tiles/plan-warning';
 import { MaterialVerdict, fitStatus } from './fit-words';
 
 @Component({
@@ -31,4 +32,8 @@ export class FitTile extends ModelTile {
 
     return verdict ? fitStatus(verdict) : null;
   });
+
+  protected override readonly warnings = computed(() =>
+    this.verdict()?.state === 'fits' ? planWarnings(this.facts()) : [],
+  );
 }

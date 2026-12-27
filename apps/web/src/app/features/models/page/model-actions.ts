@@ -1,6 +1,7 @@
 /** What the header and its "More" menu do to the model. */
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -11,6 +12,7 @@ import { Clipboard } from '../../../shared/ui/feedback';
 import { Toasts } from '../../../shared/ui/toast';
 import { modelLinks } from '../data/model-links';
 import { ModelSaves } from '../data/model-saves';
+import { plannerLinks } from '../../planner/data/planner-links';
 import { ModelStore } from '../data/model-store';
 import type { ModelHead } from '../data/model-types';
 
@@ -33,6 +35,12 @@ export class ModelActions {
   private readonly document = inject(DOCUMENT);
 
   private readonly reload = () => this.store.reload();
+
+  private readonly router = inject(Router);
+
+  private openPlanner(): void {
+    void this.router.navigateByUrl(plannerLinks.plan);
+  }
 
   /** The star turns at once. */
   setFavourite(model: ModelHead, favourite: boolean, about: HTMLElement): void {
@@ -85,7 +93,12 @@ export class ModelActions {
         this.reload();
 
         if (refusal) {
-          this.toasts.error(refusal.problem.detail, { about, subject: doing });
+          const way =
+            refusal.problem.code === 'planned'
+              ? { label: 'Open the planner', run: () => this.openPlanner() }
+              : undefined;
+
+          this.toasts.error(refusal.problem.detail, { about, subject: doing, action: way });
           return;
         }
 
