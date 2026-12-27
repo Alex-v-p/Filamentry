@@ -38,7 +38,12 @@ from filamentry.imports.figure_unit_queue import MAX_ATTEMPTS
 from filamentry.imports.figure_unit_reading import KnownShape, ShapeInUnit
 from filamentry.imports.figures.facts import PlateObject
 from filamentry.imports.models import ImportRecord, Shape
-from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
+from filamentry.imports.parsing.types import (
+    ParsedFile,
+    ParsedObject,
+    ParseLimits,
+    ParseRefused,
+)
 from filamentry.imports.shape_matches import Candidate, Match
 from filamentry.library import service as library
 from filamentry.library.contracts import SizeUnit
@@ -57,6 +62,7 @@ class _Stl:
     model_id: UUID
     model_file_id: UUID
     stored_file_id: UUID
+    file_name: str
     parsed: ParsedFile
     unit: SizeUnit | None
 
@@ -109,6 +115,7 @@ def _stl_of(session: Session, revision_id: UUID) -> _Stl | None:
         record.model_id,
         model_file_id,
         record.stored_file_id,
+        record.file_name,
         parsed,
         unit_choices(session, [revision_id]).get(revision_id),
     )
@@ -179,12 +186,7 @@ def _read_shape(
 
 def _shapes_of_that_size(session: Session, stl: _Stl) -> tuple[Candidate, ...]:
     """Known shapes that this one can be the same as, by its size in the new unit."""
-    if stl.parsed.geometry is None or stl.unit is None:
-        return ()
-
-    geometry = stl.parsed.geometry.model_copy(update={"unit": stl.unit.value})
-    parsed = stl.parsed.model_copy(update={"geometry": geometry})
-    found = shape_matches.candidates(session, parsed, stl.stored_file_id)
+    found = shape_matches.candidates(session, _parsed_in_unit(stl), stl.stored_file_id)
 
     return tuple(one for of_shape in found.values() for one in of_shape)
 
@@ -205,10 +207,8 @@ def _objects(session: Session, stl: _Stl, found: _Found | None) -> tuple[PlateOb
         )
 
     fingerprint = found.shape.fingerprint
-    # Its size isn't noted: a later file can't be compared exactly with an STL in another unit.
-    session.execute(
-        insert(Shape).values(fingerprint=fingerprint, same_as=None).on_conflict_do_nothing()
-    )
+    in_unit = entry.model_copy(update={"fingerprint": fingerprint, "mesh_fingerprint": fingerprint})
+    _note_shape(session, stl, in_unit)
     shape_matches.link_same(
         session,
         [
@@ -217,6 +217,32 @@ def _objects(session: Session, stl: _Stl, found: _Found | None) -> tuple[PlateOb
             if result is ShapeMatch.SAME
         ],
     )
-    in_unit = entry.model_copy(update={"fingerprint": fingerprint, "mesh_fingerprint": fingerprint})
 
     return (figure_facts.shape_of_object(in_unit),)
+
+
+def _note_shape(session: Session, stl: _Stl, entry: ParsedObject) -> None:
+    """With its size in that unit and its file, so that a file that comes later is compared with
+    it. Another file that holds the shape stays the one to compare with."""
+    fingerprint = entry.fingerprint
+
+    session.execute(
+        insert(Shape).values(fingerprint=fingerprint, same_as=None).on_conflict_do_nothing()
+    )
+    noted_file = session.scalar(
+        select(Shape.stored_file_id).where(Shape.fingerprint == fingerprint)
+    )
+
+    if noted_file is None:
+        in_unit = _parsed_in_unit(stl).model_copy(update={"objects": (entry,)})
+        shape_matches.note_shapes(session, in_unit, stl.stored_file_id, stl.file_name)
+
+
+def _parsed_in_unit(stl: _Stl) -> ParsedFile:
+    """The numbers of the file with the unit that the owner gave."""
+    if stl.parsed.geometry is None or stl.unit is None:
+        return stl.parsed
+
+    geometry = stl.parsed.geometry.model_copy(update={"unit": stl.unit.value})
+
+    return stl.parsed.model_copy(update={"geometry": geometry})

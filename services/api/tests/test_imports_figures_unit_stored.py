@@ -43,13 +43,21 @@ SMALL = (1.0, 0.5, 0.5)
 LARGE_AGAIN = (25.4007, 12.7007, 12.7007)
 
 
-def a_block(path: Path, size: tuple[float, float, float]) -> bytes:
+def block_points(
+    size: tuple[float, float, float],
+) -> tuple[np.ndarray, list[tuple[int, int, int]]]:
     """A block of which one corner is cut off, so that it fits in one position only."""
     x, y, z = size
     points = np.array(
         [(0, 0, 0), (x, 0, 0), (0, y, 0), (0, 0, z), (x, y / 2, 0), (x / 3, y, z)], dtype=float
     )
     faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 4), (1, 4, 5), (1, 5, 3), (2, 3, 5), (2, 5, 4)]
+
+    return points, faces
+
+
+def a_block(path: Path, size: tuple[float, float, float]) -> bytes:
+    points, faces = block_points(size)
     body = b"".join(
         struct.pack("<12fH", 0, 0, 0, *points[list(face)].reshape(-1), 0) for face in faces
     )
