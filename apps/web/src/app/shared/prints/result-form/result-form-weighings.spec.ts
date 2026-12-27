@@ -107,6 +107,67 @@ it('asks about the weighing of a spool that is chosen in the log', async () => {
   ]);
 });
 
+const LOG = '/api/v1/printer/attempts';
+
+/** Types 30 g on a spool that was weighed, and saves: the question comes only then. */
+async function askedAfterTyping(): Promise<void> {
+  await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
+  await chooseSpool(button('Choose'), blackC);
+  await type('30');
+  await press('Save print');
+  http.match(DRAFT_FORM).forEach((request) =>
+    request.flush(
+      facts({
+        lines: [
+          { ...line, spool: blackC, question: { ...question(AT_18_12), first_part_g: null } },
+        ],
+      }),
+    ),
+  );
+  await settle();
+
+  expect(element.textContent).toContain('Was the print done when you weighed it?');
+  http.expectNone(LOG);
+}
+
+async function saveLog(): Promise<void> {
+  await settle(AFTER_TYPING_MS);
+  await press('Save print');
+  previews(`${LOG}/preview`).forEach((request) =>
+    request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
+  );
+  await settle();
+}
+
+it.each([
+  { answer: 'Yes', at: 0, sent: { grams: '30', after_weigh_in_g: '0' } },
+  { answer: 'No', at: 1, sent: { grams: null, after_weigh_in_g: '30.00' } },
+  { answer: 'I don’t know', at: 2, sent: { grams: '30', part_after_unknown: true } },
+])('keeps typed grams when the question that follows gets "$answer"', async ({ at, sent }) => {
+  await askedAfterTyping();
+  radios()[at].click();
+  await settle();
+
+  expect(gramsField().value).toBe('30');
+
+  await saveLog();
+  const [saved] = http.expectOne(LOG).request.body.lines;
+
+  expect(Number(saved.grams)).toBe(Number(sent.grams));
+  expect(saved).toMatchObject({ ...sent, grams: saved.grams });
+});
+
+it('keeps typed grams when the owner chooses another answer', async () => {
+  await askedAfterTyping();
+
+  for (const at of [1, 0, 2, 1]) {
+    radios()[at].click();
+    await settle();
+
+    expect(gramsField().value).toBe('30');
+  }
+});
+
 it('asks about every chosen or added spool before it is confirmed', async () => {
   await open(confirm, facts({ lines: [{ ...unknownLine, channel: 1 }] }));
   await chooseSpool(button('Choose'), blackC);

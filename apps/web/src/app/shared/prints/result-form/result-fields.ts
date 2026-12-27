@@ -212,7 +212,7 @@ export class ResultFields implements FormChecks {
     this.changeAmount(entry, { isUnknown });
   }
 
-  /** Typed grams of the whole print stay between "Yes" and "I don't know" only. */
+  /** What the owner typed stays in the field; only a value of the app goes with another answer. */
   protected chooseWeighed(entry: LineEntry, answer: WeighedAnswer): void {
     const { state } = entry;
 
@@ -223,10 +223,27 @@ export class ResultFields implements FormChecks {
     // Grams that a new question left out are kept: an answer that asks for them brings them back.
     const isAboutOther = state.leftOut === null && (answer === 'no') !== state.isAfterOnly;
 
+    const typed = this.typedAbout(entry, answer);
+
     this.changeLine(entry, {
       weighed: { answer, weighedAt: state.question.weighed_at },
-      ...(isAboutOther && { amount: undefined }),
+      ...(typed ? { amount: typed } : isAboutOther && { amount: undefined }),
     });
+  }
+
+  /** The typed grams as the answer to what the field asks from now on. */
+  private typedAbout(entry: LineEntry, answer: WeighedAnswer): AmountAnswer | null {
+    const { state, source } = entry;
+    const typed = this.amountOf(entry);
+    const asked = state.question?.weighed_at ?? null;
+    const stay = source ? stayOf(source.server) : null;
+
+    // Grams from before a swap can be of either spool, so they stay under the field.
+    if (!typed?.grams?.trim() || typed.isUnknown || (typed.stay ?? null) !== stay) {
+      return null;
+    }
+
+    return { ...typed, after: answer === 'no' ? asked : null, asked, unknownAfter: undefined };
   }
 
   private changeAmount(entry: LineEntry, change: { grams?: string; isUnknown: boolean }): void {
