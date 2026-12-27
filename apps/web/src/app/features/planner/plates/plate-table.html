@@ -1,0 +1,170 @@
+@if (viewport.isPhone()) {
+  <ul class="panel col px-4">
+    @for (item of view(); track item.row.runId) {
+      <li class="row g8 border-line py-3 not-first:border-t">
+        @if (ticked(); as chosen) {
+          <input
+            type="checkbox"
+            class="h-6 w-6 flex-none"
+            [attr.aria-label]="'Choose ' + item.name"
+            [checked]="chosen.has(item.row.runId)"
+            (change)="tickAsked.emit(item.row.runId)"
+          />
+        }
+
+        <span class="min-w-0 grow [overflow-wrap:anywhere]">
+          <b class="block">{{ item.name }}</b>
+
+          @if (item.under) {
+            <span class="s m block">{{ item.under }}</span>
+          }
+
+          <span class="row g8 wrap">
+            <app-status
+              [kind]="item.status.kind"
+              [icon]="item.status.icon"
+              [words]="item.status.words"
+            />
+
+            @for (tag of item.tags; track tag) {
+              <span class="tag">{{ tag }}</span>
+            }
+          </span>
+        </span>
+
+        <button
+          type="button"
+          class="btn quiet icon flex-none"
+          aria-haspopup="menu"
+          [attr.aria-label]="'Options for ' + item.name"
+          (click)="ask(item.row, $event)"
+        >
+          <app-icon name="more" />
+        </button>
+      </li>
+    }
+  </ul>
+} @else {
+  <div class="panel scroll overflow-x-auto px-4">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="s m">
+          @if (ticked()) {
+            <th scope="col" class="py-3 pr-3">
+              <span class="sr">Chosen</span>
+            </th>
+          }
+
+          <th scope="col" class="py-3 pr-3">Plate</th>
+
+          <th scope="col" class="pr-3">Spool</th>
+
+          <th scope="col" class="pr-3">Slot</th>
+
+          <th scope="col" class="pr-3">Reserve</th>
+
+          <th scope="col" class="pr-3">Print time</th>
+
+          <th scope="col" class="pr-3">Start</th>
+
+          <th scope="col" class="pr-3">Done</th>
+
+          <th scope="col" class="pr-3">Status</th>
+
+          <th scope="col">
+            <span class="sr">Actions</span>
+          </th>
+        </tr>
+      </thead>
+
+      <tbody>
+        @for (item of view(); track item.row.runId) {
+          <tr class="border-t border-line align-top">
+            @if (ticked(); as chosen) {
+              <td class="py-3 pr-3">
+                <input
+                  type="checkbox"
+                  class="h-5 w-5"
+                  [attr.aria-label]="'Choose ' + item.name"
+                  [checked]="chosen.has(item.row.runId)"
+                  (change)="tickAsked.emit(item.row.runId)"
+                />
+              </td>
+            }
+
+            <th scope="row" class="py-3 pr-3 font-normal [overflow-wrap:anywhere]">
+              <b class="block">{{ item.name }}</b>
+
+              @if (item.under) {
+                <span class="s m block">{{ item.under }}</span>
+              }
+
+              <span class="row g8 wrap">
+                @for (tag of item.tags; track tag) {
+                  <span class="tag">{{ tag }}</span>
+                }
+              </span>
+            </th>
+
+            <td class="py-3 pr-3">
+              @for (spool of item.spools; track $index) {
+                <span class="block">{{ spool }}</span>
+              }
+            </td>
+
+            <td class="py-3 pr-3">
+              @for (slot of item.slots; track $index) {
+                <span class="block">{{ slot }}</span>
+              }
+            </td>
+
+            <td class="py-3 pr-3">
+              @for (grams of item.reserve; track $index) {
+                <span class="block">{{ grams }}</span>
+              }
+            </td>
+
+            <td class="nw py-3 pr-3">{{ item.duration }}</td>
+
+            <td class="py-3 pr-3">{{ item.start }}</td>
+
+            <td class="py-3 pr-3">{{ item.end }}</td>
+
+            <td class="py-3 pr-3">
+              <app-status
+                [kind]="item.status.kind"
+                [icon]="item.status.icon"
+                [words]="item.status.words"
+              />
+            </td>
+
+            <td class="py-2">
+              <span class="row g8 justify-end">
+                @if (item.action; as action) {
+                  <button
+                    type="button"
+                    class="btn sm"
+                    [attr.aria-label]="actionWords[action] + ' ' + item.name"
+                    (click)="ask(item.row, $event, action)"
+                  >
+                    {{ actionWords[action] }}
+                  </button>
+                }
+
+                <button
+                  type="button"
+                  class="btn sm quiet icon flex-none"
+                  aria-haspopup="menu"
+                  [attr.aria-label]="'Options for ' + item.name"
+                  (click)="ask(item.row, $event)"
+                >
+                  <app-icon name="more" />
+                </button>
+              </span>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

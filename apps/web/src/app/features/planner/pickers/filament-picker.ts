@@ -90,9 +90,7 @@ export class FilamentPicker {
   });
 
   /** For the host's closing question. */
-  readonly isChanged = computed(
-    () => JSON.stringify(this.rule()) !== JSON.stringify(this.value()),
-  );
+  readonly isChanged = computed(() => JSON.stringify(this.rule()) !== JSON.stringify(this.value()));
 
   private readonly tried = signal(false);
 
