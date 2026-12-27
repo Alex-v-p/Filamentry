@@ -1,10 +1,10 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { Component, computed, inject, input, output } from '@angular/core';
-import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
+import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
@@ -13,10 +13,12 @@ import { ModelChange, ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
-import { askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
+import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
 import { PURPOSE_TEXT, Part, Plate, countWords, partStatus, splitRefusal } from './part-words';
 
 type PartsBlock = components['schemas']['PartsBlock'];
+
+type ContentsSaid = components['schemas']['ContentsSaidOut'];
 
 const NO_CONNECTION = 'No connection.';
 
@@ -95,7 +97,7 @@ const NO_CONNECTION = 'No connection.';
                 <button
                   appButton
                   small
-                  [unavailable]="isOffline()"
+                  [unavailable]="isOffline() || !hasRevisions()"
                   [attr.aria-label]="'Change what is on ' + row.title"
                   (click)="changeContents(row.plate, $event.currentTarget)"
                 >
@@ -127,6 +129,8 @@ export class ModelParts {
 
   private readonly saves = inject(ModelSaves);
 
+  private readonly actions = inject(SaveActions);
+
   private readonly surfaces = inject(Surfaces);
 
   private readonly connection = inject(Connection);
@@ -141,6 +145,9 @@ export class ModelParts {
   });
 
   protected readonly isOffline = computed(() => this.connection.isOffline());
+
+  /** Without the revisions nobody can tell which parts are on a plate. */
+  protected readonly hasRevisions = computed(() => !!this.store.detail.data());
 
   /** Which part every revision is of: the contents of a plate name revisions. */
   private readonly partOfRevision = computed(
@@ -178,10 +185,9 @@ export class ModelParts {
     (this.plates.data()?.plates ?? []).map((plate) => {
       const onIt = plate.contents.map((content) => {
         const partId = this.partOfRevision().get(content.revision_id);
-        const removed = this.parts().removed.find((part) => part.id === partId);
         const name = this.parts().parts.find((part) => part.id === partId)?.name;
 
-        return `${content.copies} × ${name ?? (removed ? `${removed.name} (removed)` : 'a part')}`;
+        return `${content.copies} × ${name ?? 'a part that isn’t in this list'}`;
       });
 
       if (plate.unassigned_objects.length > 0) {
@@ -276,6 +282,10 @@ export class ModelParts {
   }
 
   protected async changeContents(plate: Plate, origin: EventTarget | null): Promise<void> {
+    if (!this.hasRevisions()) {
+      return;
+    }
+
     const rows = this.parts().parts.map((part) => ({
       partId: part.id,
       name: part.name ?? 'Part',
@@ -283,31 +293,101 @@ export class ModelParts {
         .filter((content) => this.partOfRevision().get(content.revision_id) === part.id)
         .reduce((sum, content) => sum + content.copies, 0),
     }));
+    // Removed parts and parts of other models have no row, and saving would drop them.
+    const isUnlisted = plate.contents.some(
+      (content) =>
+        !rows.some((row) => row.partId === this.partOfRevision().get(content.revision_id)),
+    );
+    const onIt = this.plateRows().find((row) => row.plate.plate_id === plate.plate_id)?.contents;
     const title = `plate ${plate.slicer_plate_id}`;
     const chosen = await askPlateContents(
       this.surfaces,
-      { plateName: title, rows },
+      {
+        plateName: title,
+        rows,
+        unrecognised: plate.unassigned_objects.length,
+        blocked: isUnlisted ? (onIt ?? '') : null,
+      },
       origin as HTMLElement,
     );
 
     if (chosen) {
-      await this.run({
-        doing: `changing what is on ${title}`,
-        notDone: `What is on ${title} isn’t changed.`,
-        done: `What is on ${title} is saved`,
-        send: (idempotencyKey) =>
-          this.api
-            .put('/api/v1/catalogue/plates/{plate_id}/contents', {
-              path: { plate_id: plate.plate_id },
-              body: {
-                version: plate.version,
-                contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
-              },
-              idempotencyKey,
-            })
-            .pipe(map((said) => ({ id: plate.plate_id, event_id: said.event_id }))),
-      });
+      await this.saveContents(plate, title, chosen);
     }
+  }
+
+  private saveContents(plate: Plate, title: string, chosen: PlateRow[]): Promise<unknown> {
+    return this.actions.run<ContentsSaid>({
+      doing: `changing what is on ${title}`,
+      notDone: `What is on ${title} isn’t changed.`,
+      send: (idempotencyKey) =>
+        this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
+          path: { plate_id: plate.plate_id },
+          body: {
+            version: plate.version,
+            contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
+          },
+          idempotencyKey,
+        }),
+      refused: () => this.reload(),
+      done: (said) => {
+        this.reload();
+
+        return {
+          text: `What is on ${title} is saved`,
+          undo: said ? this.undoContents(said) : undefined,
+        };
+      },
+    });
+  }
+
+  /** Saving may also have filled in confirmed prints, which have an undo of their own. */
+  private undoContents(said: ContentsSaid): SaveAction<unknown> | undefined {
+    const eventId = said.event_id;
+    const printsUndoId = said.prints_undo_id;
+    const undone = () => {
+      this.reload();
+
+      return { text: 'Undone' };
+    };
+    const plate: SaveAction<unknown> | undefined = eventId
+      ? {
+          doing: 'the undo',
+          notDone: printsUndoId
+            ? 'The prints are changed back, but what is on the plate isn’t.'
+            : 'Couldn’t undo this.',
+          send: (idempotencyKey) =>
+            this.api.post('/api/v1/library/undo/{event_id}', {
+              path: { event_id: eventId },
+              idempotencyKey,
+            }),
+          refused: () => this.reload(),
+          done: undone,
+        }
+      : undefined;
+
+    if (!printsUndoId) {
+      return plate;
+    }
+
+    return {
+      doing: 'the undo of the prints',
+      notDone: 'Nothing is undone.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/printer/undo', {
+          body: { undo_id: printsUndoId },
+          idempotencyKey,
+        }),
+      done: () => {
+        if (!plate) {
+          return undone();
+        }
+
+        void this.actions.run(plate);
+
+        return undefined;
+      },
+    };
   }
 
   private entries(part: Part, origin: HTMLElement): MenuEntry[] {

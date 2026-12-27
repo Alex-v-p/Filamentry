@@ -193,6 +193,23 @@ interface ContentsData {
   plateName: string;
 
   rows: PlateRow[];
+
+  unrecognised: number;
+
+  /** What is on the plate, when it holds something that the rows can't list. Then no saving. */
+  blocked: string | null;
+}
+
+/** Saving names everything on the plate, so the owner has to know about the unnamed pieces. */
+function unrecognisedText(count: number): string {
+  if (count === 0) {
+    return '';
+  }
+
+  const pieces =
+    count === 1 ? '1 piece on this plate isn’t' : `${count} pieces on this plate aren’t`;
+
+  return `${pieces} recognised. Saving counts everything as named, so include it in the numbers below.`;
 }
 
 /** "What's on plate 06" (D10, Q20.5). */
@@ -204,26 +221,47 @@ interface ContentsData {
       [unsaved]="isChanged() ? 'What’s on ' + surface.data.plateName + ' isn’t saved.' : null"
     >
       <div class="col g16">
-        <p class="m">How many of each part are on this plate? 0 means it isn’t on it.</p>
+        @if (surface.data.blocked; as onIt) {
+          <p class="m">On this plate: {{ onIt }}.</p>
 
-        @for (row of surface.data.rows; track row.partId) {
-          <app-stepper-field
-            [label]="row.name"
-            [least]="0"
-            [most]="99"
-            [value]="copies()[row.partId]"
-            (valueChange)="set(row.partId, $event)"
-          />
-        }
+          <p class="err-t">
+            It holds a part that was removed, or a part of another model. Saving here would take
+            that off the plate, so this plate can’t be changed yet.
+          </p>
+        } @else {
+          <p class="m">How many of each part are on this plate? 0 means it isn’t on it.</p>
 
-        @if (isTried() && !chosen()) {
-          <p class="err-t" role="alert">Say at least one part, with 0 to 99 of each.</p>
+          @if (unrecognisedText) {
+            <p class="m">{{ unrecognisedText }}</p>
+          }
+
+          @for (row of surface.data.rows; track row.partId) {
+            <app-stepper-field
+              [label]="row.name"
+              [least]="0"
+              [most]="99"
+              [value]="copies()[row.partId]"
+              (valueChange)="set(row.partId, $event)"
+            />
+          }
+
+          @if (isTried() && !chosen()) {
+            <p class="err-t" role="alert">Say at least one part, with 0 to 99 of each.</p>
+          }
         }
       </div>
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
-      <button surfaceMain appButton kind="primary" (click)="save()">Save</button>
+      <button
+        surfaceMain
+        appButton
+        kind="primary"
+        [unavailable]="!!surface.data.blocked"
+        (click)="save()"
+      >
+        Save
+      </button>
     </app-surface-frame>
   `,
 })
@@ -239,6 +277,8 @@ class PlateContentsDialog {
   );
 
   protected readonly isTried = signal(false);
+
+  protected readonly unrecognisedText = unrecognisedText(this.surface.data.unrecognised);
 
   /** Null while a number is missing or nothing is on the plate. */
   protected readonly chosen = computed<PlateRow[] | null>(() => {
@@ -261,7 +301,7 @@ class PlateContentsDialog {
 
     const chosen = this.chosen();
 
-    if (chosen) {
+    if (chosen && !this.surface.data.blocked) {
       this.surface.close(chosen);
     }
   }

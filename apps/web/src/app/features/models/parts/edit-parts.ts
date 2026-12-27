@@ -72,6 +72,9 @@ class EditParts {
 
   private readonly edits = signal<PartEdit[]>(this.parts.map((part) => editOf(part)));
 
+  /** What each merge added to its target, by the merged part, to take it off again. */
+  private readonly added = new Map<string, number>();
+
   protected readonly problem = signal<string | null>(null);
 
   protected readonly isChanged = computed(
@@ -119,12 +122,14 @@ class EditParts {
     return [
       ...others.map((other) => ({
         text: `Merge into ${other.name}`,
-        unavailable: isTarget ? 'Another part is merged into this one' : undefined,
-        run: () => this.edit(partId, { merge_into_id: other.id }),
+        unavailable: isTarget
+          ? 'Another part is merged into this one'
+          : this.mergeRefusal(partId, other),
+        run: () => this.merge(partId, other.id!),
       })),
       {
         text: 'Remove part',
-        unavailable: reason,
+        unavailable: isTarget ? 'Another part is merged into this one' : reason,
         run: () => this.edit(partId, { is_removed: true }),
       },
     ];
@@ -139,6 +144,16 @@ class EditParts {
   }
 
   protected keep(partId: string): void {
+    const intoId = this.edits().find((edit) => edit.id === partId)?.merge_into_id;
+    const into = this.edits().find((edit) => edit.id === intoId);
+
+    // 0 is an empty field, which stays empty.
+    if (into?.quantity) {
+      const quantity = Math.max(1, into.quantity - this.added.get(partId)!);
+
+      this.edit(into.id!, { quantity });
+    }
+
     this.edit(partId, { is_removed: false, merge_into_id: null });
   }
 
@@ -184,6 +199,26 @@ class EditParts {
           : `The parts aren’t saved. ${refused.detail}`,
       );
     }
+  }
+
+  private mergeRefusal(partId: string, into: PartEdit): string | undefined {
+    const quantity = this.edits().find((edit) => edit.id === partId)!.quantity;
+
+    if (!quantity || !into.quantity) {
+      return 'Give both parts a number first';
+    }
+
+    return quantity + into.quantity > 999 ? 'Together that is more than 999' : undefined;
+  }
+
+  /** The server takes the number of the target row, so the two are added up here (D10). */
+  private merge(partId: string, intoId: string): void {
+    const quantity = this.edits().find((edit) => edit.id === partId)!.quantity;
+    const into = this.edits().find((edit) => edit.id === intoId)!;
+
+    this.added.set(partId, quantity);
+    this.edit(intoId, { quantity: into.quantity + quantity });
+    this.edit(partId, { merge_into_id: intoId });
   }
 
   private edit(partId: string, change: Partial<PartEdit>): void {

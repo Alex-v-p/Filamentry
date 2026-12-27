@@ -1,11 +1,12 @@
 /** The rows of parts that can be edited, on Q2 (saved in the draft) and in "Edit parts". */
-import { Component, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 
 import { Button } from '../../../shared/ui/button/button';
 import { SelectField, StepperField } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
-import { PURPOSE_CHOICES, PartKind } from './part-words';
+import type { SurfaceOpener } from '../../../shared/ui/surface/surface-types';
+import { PURPOSE_CHOICES, PartKind, nameKey } from './part-words';
 
 export interface PartTableRow {
   key: string;
@@ -56,6 +57,8 @@ export interface PartRowChange {
 
           @if (!row.name.trim()) {
             <p class="err-t" role="alert">Give this part a name.</p>
+          } @else if (takenNames().get(nameKey(row.name)); as taken) {
+            <p class="err-t" role="alert">There is already a part called {{ taken }}.</p>
           }
 
           @for (note of row.notes; track note) {
@@ -108,8 +111,34 @@ export class PartTable {
 
   protected readonly purposes = PURPOSE_CHOICES;
 
+  protected readonly nameKey = nameKey;
+
+  /** The names that more than one row has, as the first of those rows writes it. */
+  protected readonly takenNames = computed(() => {
+    const first = new Map<string, string>();
+    const taken = new Map<string, string>();
+
+    for (const row of this.rows()) {
+      const key = nameKey(row.name);
+      const name = first.get(key);
+
+      if (name === undefined) {
+        first.set(key, row.name.trim());
+      } else if (key) {
+        taken.set(key, name);
+      }
+    }
+
+    return taken;
+  });
+
   protected openRowMenu(row: PartTableRow, origin: EventTarget | null): void {
-    openMenu(this.surfaces, {
+    // "Edit parts" is a drawer, and a menu would else take its place.
+    const overDrawer: SurfaceOpener = {
+      open: (component, options) => this.surfaces.open(component, { ...options, keepsBelow: true }),
+    };
+
+    openMenu(overDrawer, {
       title: `More for ${row.name}`,
       origin: origin as HTMLElement,
       entries: this.menu()!(row.key),

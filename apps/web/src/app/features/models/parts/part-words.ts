@@ -19,6 +19,11 @@ export const PURPOSE_TEXT: Record<PartKind, string> = {
   optional: 'Optional',
 };
 
+/** Two parts of a model can't share a name, also not in other capitals. */
+export function nameKey(name: string): string {
+  return name.trim().toLocaleLowerCase();
+}
+
 export function countWords(count: number, one: string): string {
   return `${count} ${one}${count === 1 ? '' : 's'}`;
 }

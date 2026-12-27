@@ -11,6 +11,8 @@ import {
   DraftPart,
   Proposal,
   areSavable,
+  canBeSamePart,
+  canKeepSeparate,
   mergedParts,
   partKey,
   proposedParts,
@@ -53,7 +55,9 @@ import { injectImportDraft } from './import-draft';
       <app-part-table [rows]="rows()" [menu]="rowMenu" (changed)="change($event)" />
 
       @if (isTried() && !isSavable()) {
-        <p class="err-t" role="alert">Give every part a name and a number from 1 to 999.</p>
+        <p class="err-t" role="alert">
+          Give every part a name of its own and a number from 1 to 999.
+        </p>
       }
 
       <div class="row wrap g8">
@@ -132,10 +136,13 @@ export class PartsPage {
       .filter((other) => other !== part)
       .map((other) => ({
         text: `Same part as ${other.name}`,
+        unavailable: canBeSamePart(part, other, this.proposals())
+          ? undefined
+          : 'These parts have different shapes',
         run: () => this.save(mergedParts(this.parts(), key, partKey(other))),
       }));
 
-    if (part.object_keys.length < 2) {
+    if (!canKeepSeparate(part, this.proposals())) {
       return merges;
     }
 
@@ -187,7 +194,7 @@ export class PartsPage {
     );
     const notes: string[] = [];
 
-    if (part.object_keys.length > 1) {
+    if (canKeepSeparate(part, this.proposals())) {
       notes.push(`${countWords(part.object_keys.length, 'piece')} in this file`);
     }
 
