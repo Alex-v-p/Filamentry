@@ -84,6 +84,11 @@ export class SaveActions {
       return this.report(action, end, null);
     }
 
+    // Let go of while its try was still on its way: signed out, or the app closed.
+    if (save.isForgotten) {
+      return 'no_answer';
+    }
+
     const toastId = this.toasts.noAnswer(`No answer about ${action.doing}. It may have worked.`, {
       action: {
         label: 'Check again',
