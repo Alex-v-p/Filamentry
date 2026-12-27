@@ -10,6 +10,7 @@ export type CheckedLine = Schemas['CheckedLine'];
 export type SpoolOption = Schemas['SpoolOption'];
 export type SpoolRef = CheckedLine['spools'][number]['spool'];
 export type SmallestChange = Schemas['SmallestChange'];
+export type FilamentQuestion = Schemas['FilamentQuestion'];
 export type Need = Schemas['Need'];
 export type SinceFact = Schemas['SinceFact'];
 export type PlanTimes = Schemas['PlanTimes'];

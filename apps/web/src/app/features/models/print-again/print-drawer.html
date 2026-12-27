@@ -27,8 +27,23 @@
       }
     </div>
   } @else if (answer(); as answer) {
-    <div class="col g16" [attr.aria-busy]="isWaiting()">
-      @if (isStale()) {
+    <!-- Without an answer to "Add to plan" what was chosen can be read, not changed. -->
+    <fieldset
+      class="col g16 m-0 min-w-0 border-0 p-0"
+      [disabled]="!!unanswered()"
+      [attr.aria-busy]="isWaiting()"
+    >
+      @if (figuresChanged()) {
+        <app-note
+          kind="warn"
+          heading="This changed while you were typing. Check your figures."
+          body="Nothing is saved until you have checked them."
+        >
+          <button noteAction type="button" class="btn sm" (click)="acceptFigures()">
+            I checked them
+          </button>
+        </app-note>
+      } @else if (isStale()) {
         <app-note
           kind="warn"
           heading="This changed while you were looking"
@@ -178,11 +193,11 @@
                       </p>
 
                       <div class="row wrap g8">
-                        <button type="button" class="btn sm pri" (click)="approve(row, true)">
+                        <button type="button" class="btn sm pri" (click)="approve(row, question)">
                           Use {{ question.to_colour ?? question.to_material }}
                         </button>
 
-                        <button type="button" class="btn sm" (click)="approve(row, false)">
+                        <button type="button" class="btn sm" (click)="approve(row, null)">
                           Keep {{ question.from_colour ?? question.from_material }}
                         </button>
                       </div>
@@ -196,7 +211,7 @@
                         }
                       </p>
 
-                      <button type="button" class="link self-start" (click)="approve(row, false)">
+                      <button type="button" class="link self-start" (click)="approve(row, null)">
                         Back to {{ question.from_colour ?? question.from_material }}
                       </button>
                     }
@@ -376,9 +391,16 @@
                 <p class="s m">{{ words.from[plate.duration_from] }}</p>
               }
 
-              <button type="button" class="link self-start" (click)="openForm(plate)">
-                Enter estimate
-              </button>
+              @if (needsSlice(plate)) {
+                <p class="s">
+                  Grams and time come from a file sliced for the other material. Add the sliced file
+                  on the model page, then open this again.
+                </p>
+              } @else {
+                <button type="button" class="link self-start" (click)="openForm(plate)">
+                  Enter estimate
+                </button>
+              }
             }
 
             @if (plate.waste_missing) {
@@ -425,9 +447,8 @@
       @if (limitText(); as text) {
         <p class="s">
           {{ text }}
-          <a class="link" routerLink="/planner/rules" (click)="surface.requestClose()">
-            Change my hours
-          </a>
+          <!-- Going there closes the drawer; closing it here too would step back over it. -->
+          <a class="link" routerLink="/planner/rules">Change my hours</a>
         </p>
       }
 
@@ -483,7 +504,7 @@
       @if (addProblem(); as text) {
         <p class="err-t" role="alert">{{ text }}</p>
       }
-    </div>
+    </fieldset>
   } @else if (problem(); as problem) {
     <p role="alert">Couldn’t work this out. {{ problem }}</p>
 
@@ -497,14 +518,12 @@
   }
 
   @if (added()) {
-    <a surfaceMain class="btn pri" routerLink="/planner" (click)="surface.close()">
-      Open the planner
-    </a>
+    <a surfaceMain class="btn pri" routerLink="/planner">Open the planner</a>
   }
 
   @if (!added()) {
     <button surfaceOther appButton (click)="surface.requestClose()">
-      {{ answer() ? 'Cancel' : 'Close' }}
+      {{ answer() && !unanswered() ? 'Cancel' : 'Close' }}
     </button>
   }
 
@@ -515,7 +534,7 @@
       kind="primary"
       busyText="Adding"
       [saving]="isSaving()"
-      [unavailable]="!canAdd()"
+      [unavailable]="!unanswered() && !canAdd()"
       [reasonId]="answer()!.still_needed.length > 0 ? 'print-needed' : null"
       (click)="add()"
     >

@@ -33,7 +33,8 @@ export interface Choices {
   /** By line, see `lineKey`. */
   spools: Record<string, string>;
 
-  approved: Record<string, boolean>;
+  /** By line: the other filament that the owner said yes to, as material and colour. */
+  approved: Record<string, string>;
 
   typed: Record<string, TypedLine>;
 
@@ -42,6 +43,15 @@ export interface Choices {
 
   /** Colours the owner added to a plate without a slice: their channel numbers. */
   added: Record<string, number[]>;
+
+  /** What was typed for a filament that isn't the plate's now, by plate and filament. */
+  aside: Record<string, TypedFigures>;
+}
+
+export interface TypedFigures {
+  typed: Record<string, TypedLine>;
+
+  time: TypedTime | null;
 }
 
 export const MOST_COPIES = 99;
@@ -67,7 +77,52 @@ export function startChoices(query: Readonly<Record<string, string>>): Choices {
     typed: {},
     times: {},
     added: {},
+    aside: {},
   };
+}
+
+/** Which filaments a plate is asked about: its own, or the ones the owner said yes to. */
+function filamentKey(choices: Choices, plate: string): string {
+  const approved = Object.entries(choices.approved)
+    .filter(([key]) => key.startsWith(`${plate}:`))
+    .sort(([first], [second]) => first.localeCompare(second));
+
+  return JSON.stringify([plate, approved]);
+}
+
+/**
+ * Typed figures belong to the filament they were typed for. When the plate's filament changes they
+ * are set aside, and the ones of the new filament come back, so that none is sent for another.
+ */
+export function withFilament(before: Choices, after: Choices, plate: string): Choices {
+  const left = filamentKey(before, plate);
+  const taken = filamentKey(after, plate);
+
+  if (left === taken) {
+    return after;
+  }
+
+  const isOfPlate = ([key]: [string, TypedLine]) => key.startsWith(`${plate}:`);
+  const lines = Object.entries(after.typed);
+  const leaving = Object.fromEntries(lines.filter(isOfPlate));
+  const typed = Object.fromEntries(lines.filter((line) => !isOfPlate(line)));
+  const times = { ...after.times };
+  const time = times[plate] ?? null;
+  const aside = { ...after.aside };
+  const back = aside[taken];
+
+  delete times[plate];
+  delete aside[taken];
+
+  if (time || Object.keys(leaving).length > 0) {
+    aside[left] = { typed: leaving, time };
+  }
+
+  if (back?.time) {
+    times[plate] = back.time;
+  }
+
+  return { ...after, typed: { ...typed, ...back?.typed }, times, aside };
 }
 
 /** The channels of one plate that the form shows: the answer's, else one, and the added ones. */
@@ -127,7 +182,7 @@ export function wishOf(choices: Choices, answer: PrintAgain | null): PrintWish {
       plate_id: plate || null,
       channel: Number(channel),
       spool_id: choices.spools[key] ?? null,
-      is_approved: choices.approved[key] ?? false,
+      is_approved: !!choices.approved[key],
       is_typed: typed !== undefined,
       grams: typed && !notUsed ? typedGrams(typed) : null,
       not_used: notUsed,
@@ -226,7 +281,10 @@ export function closingSentence(
     return choice ? `${figures} ${choice} and isn’t kept.` : figures;
   }
 
-  const isTouched = !same(choices.typed, started.typed) || !same(choices.added, started.added);
+  const isTouched =
+    !same(choices.typed, started.typed) ||
+    !same(choices.added, started.added) ||
+    !same(choices.aside, started.aside);
 
   if (choice) {
     return `${choice}.`;

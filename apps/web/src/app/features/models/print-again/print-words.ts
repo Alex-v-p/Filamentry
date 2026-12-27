@@ -284,12 +284,17 @@ export interface TimeRow {
   text: string;
 }
 
-export function timeRows(times: PlanTimes, nowMs: number): TimeRow[] {
+/** `ticked`: the plates the times were worked out for; `print.plate` is a place in that list. */
+export function timeRows(
+  times: PlanTimes,
+  ticked: readonly PrintPlate[],
+  nowMs: number,
+): TimeRow[] {
   const when = (value: string) =>
     formatWhen(value, nowMs, { withTime: true, style: 'moment' })?.text ?? 'Unknown';
 
   return times.prints.map((print) => ({
-    label: `Copy ${print.copy}` + (print.plate > 1 ? `, plate ${print.plate}` : ''),
+    label: `Copy ${print.copy}` + (ticked.length > 1 ? `, ${plateTitle(ticked[print.plate])}` : ''),
     text:
       `Start ${when(print.start_at)}, ` +
       (print.take_off_at ? `take off ${when(print.take_off_at)}` : `ends ${when(print.ends_at)}`),

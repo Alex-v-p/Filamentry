@@ -11,6 +11,8 @@ import { Observable, Subscription, firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Connection } from '../../../core/shell/connection';
 import { gramsMistake, tidyTime, timeMistake } from '../../../shared/estimate/estimate-values';
 import { durationText } from '../../../shared/ui/forms/values/duration-text';
@@ -45,11 +47,13 @@ import {
   lineKey,
   plateKey,
   startChoices,
+  withFilament,
   wishOf,
 } from './print-choices';
-import { PrintMemory } from './print-memory';
+import { PrintMemory, TypedAgainst } from './print-memory';
 import type {
   CheckedLine,
+  FilamentQuestion,
   Need,
   PrintAgain,
   PrintPlate,
@@ -77,6 +81,9 @@ const DEBOUNCE_MS = 400;
 const REFRESH_MS = 60_000;
 
 const MOST_LINES = 16;
+
+/** States of figures that a plan can go by; with any other they don't count. */
+const COUNTING: readonly (string | null)[] = ['current', 'incomplete'];
 
 /** One line of a plate as the drawer draws it. */
 interface LineRow {
@@ -124,6 +131,8 @@ export class PrintDrawer {
 
   private readonly memory = inject(PrintMemory);
 
+  private readonly pending = inject(PendingSaves);
+
   private readonly document = inject(DOCUMENT);
 
   protected readonly connection = inject(Connection);
@@ -147,6 +156,17 @@ export class PrintDrawer {
   protected readonly isStale = signal(false);
 
   protected readonly isSaving = signal(false);
+
+  /** The plate's figures are other ones than when the owner started typing. */
+  protected readonly figuresChanged = signal(false);
+
+  private typedAgainst: TypedAgainst | null = this.kept?.typedAgainst ?? null;
+
+  /**
+   * "Add to plan" got no answer. The same request stays, with its key, until its result is known:
+   * a new question or a changed body could add the print a second time.
+   */
+  protected readonly unanswered = signal<TrackedSave<unknown> | null>(null);
 
   protected readonly added = signal<{ answer: PrintAgain; plates: number } | null>(null);
 
@@ -184,7 +204,8 @@ export class PrintDrawer {
   });
 
   protected readonly unsaved = computed(() => {
-    if (this.added()) {
+    // While a save has no answer, closing asks nothing: the look-up goes on (D0).
+    if (this.added() || this.unanswered()) {
       return null;
     }
 
@@ -204,7 +225,7 @@ export class PrintDrawer {
   protected readonly extraChoice = computed<ExtraChoice | null>(() => {
     const choices = this.choices();
 
-    return hasTypedFigures(choices) && !hasMistake(choices)
+    return hasTypedFigures(choices) && !hasMistake(choices) && !this.unanswered()
       ? { label: 'Save figures', run: () => this.saveFigures() }
       : null;
   });
@@ -221,6 +242,9 @@ export class PrintDrawer {
   protected readonly canSave = computed(
     () =>
       !this.isWaiting() &&
+      !this.isStale() &&
+      !this.figuresChanged() &&
+      !this.unanswered() &&
       !hasMistake(this.choices()) &&
       !this.connection.isOffline() &&
       !!this.answer(),
@@ -229,9 +253,10 @@ export class PrintDrawer {
   protected readonly hasTyped = computed(() => hasTypedFigures(this.choices()));
 
   protected readonly times = computed(() => {
-    const times = (this.added()?.answer ?? this.answer())?.times;
+    const answer = this.added()?.answer ?? this.answer();
+    const ticked = answer?.plates.filter((plate) => plate.is_ticked) ?? [];
 
-    return times ? timeRows(times, Date.now()) : [];
+    return answer?.times ? timeRows(answer.times, ticked, Date.now()) : [];
   });
 
   protected readonly limitText = computed(() => {
@@ -293,6 +318,10 @@ export class PrintDrawer {
   // --- Asking -------------------------------------------------------------------------------------
 
   protected ask(): void {
+    if (untracked(this.unanswered)) {
+      return;
+    }
+
     const text = untracked(this.wishText);
 
     clearTimeout(this.timer);
@@ -300,13 +329,44 @@ export class PrintDrawer {
     this.request?.unsubscribe();
     this.request = this.post(untracked(this.wish)).subscribe({
       next: (answer) => {
-        this.answer.set(answer);
+        this.takeAnswer(answer);
         this.answeredFor.set(text);
         this.problem.set(null);
         this.takeAddressSpool(answer);
       },
       error: (problem: ApiProblem) => this.problem.set(problem.detail),
     });
+  }
+
+  private takeAnswer(answer: PrintAgain): void {
+    this.answer.set(answer);
+
+    const choices = untracked(this.choices);
+    const against = this.typedAgainst;
+
+    // Nothing typed, also none set aside: there is nothing to check against older figures.
+    if (!hasTypedFigures(choices) && Object.keys(choices.aside).length === 0) {
+      this.typedAgainst = null;
+      this.figuresChanged.set(false);
+    } else if (
+      against &&
+      against.revision === answer.revision.revision_id &&
+      against.basis !== answer.figures_basis
+    ) {
+      this.figuresChanged.set(true);
+    }
+  }
+
+  private againstNow(answer: PrintAgain): TypedAgainst {
+    return { revision: answer.revision.revision_id, basis: answer.figures_basis };
+  }
+
+  /** The owner has seen the new figures: from now on what is typed goes with them. */
+  protected acceptFigures(): void {
+    this.typedAgainst = this.againstNow(this.answer()!);
+    this.figuresChanged.set(false);
+    this.isStale.set(false);
+    this.addProblem.set(null);
   }
 
   protected lookAgain(): void {
@@ -344,7 +404,9 @@ export class PrintDrawer {
   /** Free filament and figures can change elsewhere: every minute and when the tab comes back. */
   private refreshWhileVisible(): void {
     const refresh = () => {
-      if (this.document.visibilityState !== 'visible' || this.isWaiting() || this.added()) {
+      const isBusy = this.isWaiting() || this.added() || this.unanswered();
+
+      if (this.document.visibilityState !== 'visible' || isBusy) {
         return;
       }
 
@@ -359,7 +421,7 @@ export class PrintDrawer {
           }
 
           this.isStale.update((isStale) => isStale || (!!before && before !== answer.basis));
-          this.answer.set(answer);
+          this.takeAnswer(answer);
         },
         error: () => undefined,
       });
@@ -400,7 +462,10 @@ export class PrintDrawer {
           );
 
           // Old figures show as they are; the owner opens the form for them.
-          if (isTyped || isNewColour || (needsGrams && plate.figures === null)) {
+          if (
+            !this.needsSlice(plate) &&
+            (isTyped || isNewColour || (needsGrams && !plate.figures))
+          ) {
             open.add(key);
           }
         }
@@ -414,8 +479,20 @@ export class PrintDrawer {
 
   // --- What the plates and lines show -------------------------------------------------------------
 
+  /** After the OK for another material only a new sliced file gives figures (D2, M73.7). */
+  protected needsSlice(plate: PrintPlate): boolean {
+    const isOtherMaterial = this.answer()!.questions.some(
+      (question) =>
+        question.is_approved &&
+        question.kind === 'material' &&
+        question.plate_id === plate.plate_id,
+    );
+
+    return isOtherMaterial && (!plate.figures || !COUNTING.includes(plate.state));
+  }
+
   protected isFormOpen(plate: PrintPlate): boolean {
-    return this.openForms().has(plateKey(plate.plate_id));
+    return !this.needsSlice(plate) && this.openForms().has(plateKey(plate.plate_id));
   }
 
   protected openForm(plate: PrintPlate): void {
@@ -516,6 +593,19 @@ export class PrintDrawer {
   private change(changes: Partial<Choices>): void {
     this.addProblem.set(null);
     this.choices.update((choices) => ({ ...choices, ...changes }));
+
+    const answer = this.answer();
+
+    if (!this.typedAgainst && answer && hasTypedFigures(this.choices())) {
+      this.typedAgainst = this.againstNow(answer);
+    }
+  }
+
+  /** A change of the spool or the OK of one line: typed figures stay with their filament. */
+  private changeFilament(key: string, changes: Partial<Choices>): void {
+    const before = this.choices();
+
+    this.change(withFilament(before, { ...before, ...changes }, key.split(':')[0]));
   }
 
   protected setCopies(value: number): void {
@@ -592,20 +682,29 @@ export class PrintDrawer {
     }
   }
 
-  protected approve(row: LineRow, isApproved: boolean): void {
+  /** `question`: what is said yes to; null puts the plate's own filament back ("Keep black"). */
+  protected approve(row: LineRow, question: FilamentQuestion | null): void {
     const approved = { ...this.choices().approved };
     const spools = { ...this.choices().spools };
 
-    if (isApproved) {
-      approved[row.key] = true;
-      this.change({ approved });
+    if (question) {
+      approved[row.key] = `${question.to_material}/${question.to_colour}`;
     } else {
-      // "Keep black": the spool the app proposes comes back.
+      // The spool the app proposes comes back.
       delete approved[row.key];
       delete spools[row.key];
-      this.change({ approved, spools });
     }
 
+    this.changeFilament(row.key, { approved, spools });
+    this.writeAddress();
+  }
+
+  /** Another spool hasn't had the owner's OK yet. */
+  private pickSpool(key: string, spoolId: string): void {
+    this.changeFilament(key, {
+      spools: { ...this.choices().spools, [key]: spoolId },
+      approved: without(this.choices().approved, key),
+    });
     this.writeAddress();
   }
 
@@ -629,11 +728,7 @@ export class PrintDrawer {
 
     void list.closed.then((result) => {
       if (result && 'picked' in result) {
-        this.change({
-          spools: { ...this.choices().spools, [row.key]: result.picked },
-          approved: without(this.choices().approved, row.key),
-        });
-        this.writeAddress();
+        this.pickSpool(row.key, result.picked);
       }
     });
   }
@@ -658,6 +753,8 @@ export class PrintDrawer {
       if (result && 'picked' in result && result.picked !== answer.revision.revision_id) {
         // Another revision has other plates and figures: what belonged to them goes.
         this.openForms.set(new Set());
+        this.typedAgainst = null;
+        this.figuresChanged.set(false);
         this.change({
           ...startChoices({}),
           copies: this.choices().copies,
@@ -706,10 +803,7 @@ export class PrintDrawer {
         const short = this.answer()!.lines.find((line) => line.verdict === 'too_little');
 
         if (short && change.spool) {
-          const key = lineKey(short.plate_id, short.channel);
-
-          this.change({ spools: { ...this.choices().spools, [key]: change.spool.spool_id } });
-          this.writeAddress();
+          this.pickSpool(lineKey(short.plate_id, short.channel), change.spool.spool_id);
         } else {
           (origin as HTMLElement).focus();
         }
@@ -737,7 +831,11 @@ export class PrintDrawer {
     const link = modelLinks.printAgain(this.modelId);
     const queryParams = this.addressQuery();
 
-    this.memory.keep(this.modelId, { choices: this.choices(), started: this.started });
+    this.memory.keep(this.modelId, {
+      choices: this.choices(),
+      started: this.started,
+      typedAgainst: this.typedAgainst,
+    });
     void this.surface.closed.then(async () => {
       await open();
       await router.navigate([link], { queryParams });
@@ -780,6 +878,8 @@ export class PrintDrawer {
       next: () => {
         this.isSaving.set(false);
         this.figuresKey.reset();
+        // The owner's own change of the figures is no reason to warn.
+        this.typedAgainst = null;
         this.toasts.success(message);
         this.ask();
       },
@@ -815,20 +915,22 @@ export class PrintDrawer {
       this.figuresKey.reset();
       this.sayFiguresSaved(answer, saved.event_ids);
       this.openForms.set(new Set());
-      this.change({ typed: {}, times: {}, added: {} });
+      this.typedAgainst = null;
+      this.change({ typed: {}, times: {}, added: {}, aside: {} });
       this.ask();
 
       return true;
     } catch (error) {
       const problem = error as ApiProblem;
 
-      this.addProblem.set(
-        problem.code === 'changed_meanwhile'
-          ? 'This changed while you were typing. Check your figures.'
-          : problem.isConnectionProblem
-            ? 'No answer. It may have worked.'
-            : problem.detail,
-      );
+      if (problem.code === 'changed_meanwhile') {
+        this.figuresChanged.set(true);
+      } else {
+        this.addProblem.set(
+          problem.isConnectionProblem ? 'No answer. It may have worked.' : problem.detail,
+        );
+      }
+
       this.ask();
 
       return false;
@@ -872,48 +974,94 @@ export class PrintDrawer {
     });
   }
 
-  protected add(): void {
-    const answer = this.answer();
+  /** After a lost answer the same button sends the same request again, with the same key. */
+  protected async add(): Promise<void> {
+    const save = this.isSaving() ? null : (this.unanswered() ?? this.newAdd());
 
-    if (!answer || !this.canAdd() || this.isSaving()) {
+    if (!save) {
       return;
     }
-
-    const body = { wish: this.wish(), basis: answer.basis };
 
     this.isSaving.set(true);
     this.surface.setSaving(true);
     this.addProblem.set(null);
-    this.api
-      .post('/api/v1/catalogue/models/{model_id}/print-again/plan-item', {
-        path: { model_id: this.modelId },
-        body,
-        // The same request keeps its key, so a retry or a lost answer adds nothing twice.
-        idempotencyKey: this.addKey.keyFor(body),
-      })
-      .subscribe({
-        next: () => {
-          this.isSaving.set(false);
-          this.surface.setSaving(false);
-          this.added.set({ answer, plates: answer.plates.filter((one) => one.is_ticked).length });
-        },
-        error: (problem: ApiProblem) => {
-          this.isSaving.set(false);
-          this.surface.setSaving(false);
 
-          if (problem.code === 'changed_meanwhile') {
-            this.isStale.set(true);
-            this.ask();
-          } else {
-            this.addProblem.set(
-              problem.isConnectionProblem
-                ? 'No answer. It may have worked. Press “Add to plan” again, nothing is added twice.'
-                : `Not added. ${problem.detail}`,
-            );
-            this.ask();
-          }
-        },
-      });
+    const end = await save.send();
+
+    this.isSaving.set(false);
+    this.surface.setSaving(false);
+
+    if (!end) {
+      clearTimeout(this.timer);
+      this.request?.unsubscribe();
+      this.unanswered.set(save);
+      this.addProblem.set(
+        'No answer. It may have worked. Press “Add to plan” again, nothing is added twice.',
+      );
+    }
+  }
+
+  private newAdd(): TrackedSave<unknown> | null {
+    const answer = this.answer();
+
+    if (!answer || !this.canAdd()) {
+      return null;
+    }
+
+    const body = { wish: this.wish(), basis: answer.basis };
+    const api = this.api;
+    const modelId = this.modelId;
+    // It also looks the result up by the key, until it knows.
+    const save = this.pending.start<unknown>({
+      key: this.addKey.keyFor(body),
+      send: (idempotencyKey) =>
+        api.post('/api/v1/catalogue/models/{model_id}/print-again/plan-item', {
+          path: { model_id: modelId },
+          body,
+          idempotencyKey,
+        }),
+    });
+
+    void save.ended.then((end) => this.addEnded(end, answer));
+
+    return save;
+  }
+
+  /** Also after the drawer was closed without an answer: then a message says how it ended. */
+  private addEnded(end: SaveEnd<unknown>, answer: PrintAgain): void {
+    const isOpen = this.surface.isOpen();
+
+    this.unanswered.set(null);
+    this.addProblem.set(null);
+
+    if (end.kind === 'done' || end.kind === 'removed') {
+      this.addKey.reset();
+
+      if (isOpen) {
+        this.added.set({ answer, plates: answer.plates.filter((one) => one.is_ticked).length });
+      } else {
+        this.toasts.success('Added to your planning list');
+      }
+
+      return;
+    }
+
+    const { problem } = end;
+
+    // A key that was closed or refused for good can't be sent again.
+    if (end.kind === 'closed' || problem.isAboutKey) {
+      this.addKey.reset();
+    }
+
+    if (!isOpen) {
+      this.toasts.error(`Not added to your planning list. ${problem.detail}`);
+    } else if (problem.code === 'changed_meanwhile') {
+      this.isStale.set(true);
+      this.ask();
+    } else {
+      this.addProblem.set(`Not added. ${problem.detail}`);
+      this.ask();
+    }
   }
 
   protected whenText(value: string): string {

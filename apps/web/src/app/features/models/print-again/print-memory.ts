@@ -3,10 +3,19 @@ import { Injectable } from '@angular/core';
 
 import type { Choices } from './print-choices';
 
+/** The figures that were on screen when the owner started typing. */
+export interface TypedAgainst {
+  revision: string;
+
+  basis: string;
+}
+
 export interface Kept {
   choices: Choices;
 
   started: Choices;
+
+  typedAgainst: TypedAgainst | null;
 }
 
 @Injectable({ providedIn: 'root' })
