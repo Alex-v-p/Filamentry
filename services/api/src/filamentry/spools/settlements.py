@@ -120,7 +120,7 @@ def check_lines(lines: Sequence[UsageLine]) -> None:
 
         not_negative_grams(line.after_weigh_in_g, "amount used after the weighing")
 
-        if line.part_after_unknown:
+        if line.part_after_unknown and not line.is_at_least:
             raise InvalidInputError(
                 "Say how much was used after the weighing, or that you don't know."
             )

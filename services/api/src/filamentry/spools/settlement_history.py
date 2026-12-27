@@ -51,7 +51,11 @@ def describe_print(
 
     def told(usage: Sequence[UsageLine]) -> list[UsedFilament]:
         return [
-            UsedFilament(None if line.spool_id is None else spools[line.spool_id], line.grams)
+            UsedFilament(
+                None if line.spool_id is None else spools[line.spool_id],
+                line.grams,
+                at_least_g=line.after_weigh_in_g if line.is_at_least else None,
+            )
             for line in usage
         ]
 
@@ -68,6 +72,9 @@ def describe_print(
         left_after=left_after,
         released=held_filament(session, reservations.released),
         kept=held_filament(session, reservations.kept),
+        moved=None
+        if settlement.moved is None
+        else (spools[settlement.moved.from_spool_id], spools[settlement.moved.to_spool_id]),
     )
 
 

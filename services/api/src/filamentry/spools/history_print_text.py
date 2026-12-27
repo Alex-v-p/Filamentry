@@ -34,6 +34,8 @@ from filamentry.spools.models import Spool
 class UsedFilament:
     spool: Spool | None
     grams: Decimal | None
+    # Of unknown grams, the part that is known.
+    at_least_g: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,8 @@ class SettledPrint:
     released: Sequence[HeldFilament]
     # Reservations that stay, because it is unknown what the print used.
     kept: Sequence[HeldFilament]
+    # The owner moved everything of the first spool to the second.
+    moved: tuple[Spool, Spool] | None = None
 
     @property
     def called(self) -> Wording | LinkedItem:
@@ -77,7 +81,7 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
     if moved is not None:
         return Words(
             sentence=(
-                t"Moved {amount(moved.grams)} of {settled.called}"
+                t"Moved {moved.how_much} of {settled.called}"
                 t" from {spool_item(moved.source)} to {spool_item(moved.target)}"
             ),
             detail=joined(_left_change(settled) or ["What is left stays the same."]),
@@ -100,7 +104,7 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
 
 @dataclass(frozen=True)
 class MovedFilament:
-    grams: Decimal
+    how_much: str
     source: Spool
     target: Spool
 
@@ -113,6 +117,12 @@ def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
     """
     if settled.also.result is not None or settled.also.changes:
         return None
+
+    if settled.moved is not None and settled.used_before:
+        source, target = settled.moved
+        how_much = _amount_on(settled.used_before, source.id, unknown="the filament")
+
+        return MovedFilament(how_much, source, target)
 
     lines = [*(settled.used_before or ()), *settled.used_after]
 
@@ -133,7 +143,7 @@ def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
 
     [(_, source_id), (grams, target_id)] = differing
 
-    return MovedFilament(grams, spools[source_id], spools[target_id])
+    return MovedFilament(amount(grams), spools[source_id], spools[target_id])
 
 
 def _the_print(settled: SettledPrint) -> Wording:
@@ -198,8 +208,7 @@ def _used(used: Sequence[UsedFilament], *, starts: bool = True) -> list[Template
         if spool_id not in totals:
             continue
 
-        grams = totals[spool_id]
-        how_much = "an unknown amount" if grams is None else amount(grams)
+        how_much = _amount_on(used, spool_id)
         source = "an unknown spool" if spool_id is None else spool_item(spools[spool_id])
         first = starts and not pieces
         pieces.append(t"{sentence_case(how_much) if first else how_much} of {source}")
@@ -242,11 +251,25 @@ def _own_usage(settled: SettledPrint, spool_id: UUID) -> str:
 
 
 def _own_amount(used: Sequence[UsedFilament], spool_id: UUID) -> str:
-    totals = _per_used_spool(used)
-
-    if spool_id not in totals:
+    if spool_id not in _per_used_spool(used):
         return "none"
 
-    grams = totals[spool_id]
+    return _amount_on(used, spool_id)
 
-    return "an unknown amount" if grams is None else amount(grams)
+
+def _amount_on(
+    used: Sequence[UsedFilament], spool_id: UUID | None, *, unknown: str = "an unknown amount"
+) -> str:
+    """ "9 g", or "at least 9 g" when a move left only that known."""
+    lines = [line for line in used if (line.spool.id if line.spool else None) == spool_id]
+    grams = _per_used_spool(lines)[spool_id]
+
+    if grams is not None:
+        return amount(grams)
+
+    if any(line.at_least_g is not None for line in lines):
+        known = [line.at_least_g if line.grams is None else line.grams for line in lines]
+
+        return f"at least {amount(sum((one for one in known if one is not None), Decimal(0)))}"
+
+    return unknown

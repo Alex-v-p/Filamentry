@@ -13,11 +13,24 @@ from filamentry.core.errors import ConflictError
 from filamentry.core.idempotency import run_once
 from filamentry.spools import run_outcomes
 from filamentry.spools.attempts import active_lines, lock_attempt
-from filamentry.spools.contracts import AttemptTimes, Settlement, SettlementResult, UsageLine
+from filamentry.spools.contracts import (
+    AttemptTimes,
+    Settlement,
+    SettlementResult,
+    SpoolToSpool,
+    UsageLine,
+)
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.models import AttemptUsage
 from filamentry.spools.placement import Placement, load_placement
-from filamentry.spools.print_contracts import SpoolChange, UsageMove, VoidedUsage, VoidReason
+from filamentry.spools.print_answers import measured_by_weighing
+from filamentry.spools.print_contracts import (
+    Measured,
+    SpoolChange,
+    UsageMove,
+    VoidedUsage,
+    VoidReason,
+)
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.run_links import lock_for_settlements
 from filamentry.spools.settlement_history import left_on
@@ -111,7 +124,8 @@ def move_usage(
 ) -> list[SettlementResult]:
     """Confirmed prints were charged to the wrong spool: all of them move, or none (H33.7).
 
-    A line with unknown grams moves along and stays unknown. One history entry per print. Raises
+    A line with unknown grams moves along and stays unknown. Known grams that it joins on the other
+    spool stay, as "at least" so much. One history entry per print, which can be undone. Raises
     ConflictError: ``settlement_outdated`` when a print was corrected since, ``nothing_to_move``
     when it has no filament of that spool.
     """
@@ -171,6 +185,7 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 request_key="",
                 corrects=move.settlement_number,
                 simulated=attempt.simulated,
+                moved=SpoolToSpool(move.from_spool_id, move.to_spool_id),
             ),
         )
 
@@ -187,38 +202,66 @@ def _moved_lines(
             "This print has no filament of that spool any more.", code="nothing_to_move"
         )
 
-    # What came off after a weighing is about the other spool. Of the new one nobody knows it.
     is_unclear = placement.order_of(move.to_spool_id) is Order.AROUND_ANCHOR
-    moved = [
-        replace(
-            line,
-            spool_id=move.to_spool_id,
-            after_weigh_in_g=None,
-            part_after_unknown=is_unclear and line.grams is not None,
-        )
-        for line in moving
-    ]
+    on_scale = measured_by_weighing(session, attempt.attempt_id).get(move.to_spool_id)
+    measured_g = on_scale.used_g if isinstance(on_scale, Measured) else None
 
-    for line in moved:
-        same = next(
-            (one for one in staying if _place(one) == _place(line)),
-            None,
-        )
+    for line in moving:
+        moved = _on_other_spool(line, move.to_spool_id, is_unclear=is_unclear)
+        same = next((one for one in staying if _place(one) == _place(moved)), None)
 
         if same is None:
-            staying.append(line)
-            continue
-
-        is_unknown = same.grams is None or line.grams is None
-        total_g = None if is_unknown else (same.grams or _ZERO) + (line.grams or _ZERO)
-        staying[staying.index(same)] = replace(
-            line,
-            grams=total_g,
-            part_after_unknown=is_unclear and total_g is not None,
-            waste_missing=same.waste_missing or line.waste_missing,
-        )
+            staying.append(moved)
+        else:
+            staying[staying.index(same)] = _joined(
+                same, moved, is_unclear=is_unclear, measured_g=measured_g
+            )
 
     return tuple(staying)
+
+
+def _on_other_spool(line: UsageLine, spool_id: UUID, *, is_unclear: bool) -> UsageLine:
+    """What came off after a weighing is about the old spool. Of the new one nobody knows it."""
+    if line.grams is None:
+        return _open_line(replace(line, spool_id=spool_id), _known_part(line))
+
+    return replace(line, spool_id=spool_id, after_weigh_in_g=None, part_after_unknown=is_unclear)
+
+
+def _joined(
+    same: UsageLine, moved: UsageLine, *, is_unclear: bool, measured_g: Decimal | None
+) -> UsageLine:
+    """Two lines about one spool and colour. Known grams stay, also beside unknown ones.
+
+    ``measured_g``: what the first weighing after the print says that it took from this spool. When
+    that is what is known, nothing else came off, whatever the open line was about.
+    """
+    known_g = _known_part(same) + _known_part(moved)
+    # Where the grams come from is said by the line that has them.
+    told = moved if _known_part(moved) or not _known_part(same) else same
+    joined = replace(told, waste_missing=same.waste_missing or moved.waste_missing)
+    is_open = same.grams is None or moved.grams is None
+
+    if is_open and known_g != measured_g:
+        return _open_line(joined, known_g)
+
+    return replace(joined, grams=known_g, after_weigh_in_g=None, part_after_unknown=is_unclear)
+
+
+def _known_part(line: UsageLine) -> Decimal:
+    known_g = line.after_weigh_in_g if line.grams is None else line.grams
+
+    return known_g or _ZERO
+
+
+def _open_line(line: UsageLine, known_g: Decimal) -> UsageLine:
+    """ "At least" what is known; without that only "Don't know yet"."""
+    return replace(
+        line,
+        grams=None,
+        after_weigh_in_g=known_g or None,
+        part_after_unknown=known_g > 0,
+    )
 
 
 def _place(line: UsageLine) -> tuple[UUID | None, int | None]:

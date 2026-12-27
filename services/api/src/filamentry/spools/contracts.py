@@ -168,6 +168,9 @@ class UsageLine:
     after that?" (D6, "Weighed during the print"): ``after_weigh_in_g``, or ``part_after_unknown``
     for "I don't know". ``after_weigh_in_g`` may stand without ``grams``: 0 says that the print was
     done by then, more is a total of "at least" that much.
+
+    Both together, without ``grams``, is what moving usage can leave (H33.7): at least
+    ``after_weigh_in_g`` in all, and nobody knows how it lies around a weighing.
     """
 
     spool_id: UUID | None
@@ -182,6 +185,10 @@ class UsageLine:
     waste_missing: bool = field(default=False, compare=False)
     estimate_g: Decimal | None = field(default=None, compare=False)  # when the print started
     estimate_was_current: bool | None = field(default=None, compare=False)
+
+    @property
+    def is_at_least(self) -> bool:
+        return self.grams is None and bool(self.after_weigh_in_g) and self.part_after_unknown
 
 
 @dataclass(frozen=True)
@@ -235,6 +242,12 @@ class ShownSpool:
 
 
 @dataclass(frozen=True)
+class SpoolToSpool:
+    from_spool_id: UUID
+    to_spool_id: UUID
+
+
+@dataclass(frozen=True)
 class Settlement:
     """The complete usage of one attempt, as confirmed by the owner.
 
@@ -260,6 +273,9 @@ class Settlement:
 
     ``books_again``: the owner gave these lines earlier and says nothing about them now. What a
     line says about the part after a weighing is then about the weighing of that time.
+
+    ``moved``: all that this does is move the filament of one spool to another one, so the history
+    says that and offers to undo it.
     """
 
     attempt_id: UUID
@@ -274,6 +290,7 @@ class Settlement:
     record_event: bool = True
     form_showed: tuple[ShownSpool, ...] | None = None
     books_again: bool = False
+    moved: SpoolToSpool | None = None
 
 
 class LineEffect(StrEnum):

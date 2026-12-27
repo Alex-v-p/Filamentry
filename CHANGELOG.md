@@ -32,6 +32,7 @@ First version in progress. The library has its pages; the other parts below work
 - **A clear match** lists the revisions to avoid.
 - **The kept library** appears quickly when the server can't be reached.
 - **Weighing:** it goes through one route, and a "Yes" can still be undone after a newer weighing.
+- **Moving a print to another spool:** can always be undone, also with unknown grams, and grams that were confirmed stay: "at least" so much when the rest is unknown.
 - **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
