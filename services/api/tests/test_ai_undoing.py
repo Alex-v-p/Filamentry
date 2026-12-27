@@ -280,4 +280,4 @@ def test_a_tag_that_ai_added_by_the_older_route_goes_too(
     with session_factory() as session:
         assert get_proposal(session, proposal_id).status == ProposalStatus.UNDONE
 
-    assert _refused(client, added["id"])["context"]["reason"] == "already_undone"
+    assert _refused(client, added["id"])["code"] == "already_undone"

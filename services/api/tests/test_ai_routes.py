@@ -227,20 +227,25 @@ def test_a_step_that_fails_blocks_only_what_needs_it(
 def test_a_step_that_failed_stays_so_until_a_later_test_passes(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, session_factory: sessionmaker[Session]
 ) -> None:
-    def asleep(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
+    is_asleep = False
+
+    def node(request: httpx.Request) -> httpx.Response:
+        if is_asleep:
+            raise httpx.ConnectError("refused", request=request)
+
+        return _working_node(request)
 
     def stopped_by() -> str | None:
         with session_factory() as session:
             return detection_state.model_stopped_by(session)
 
     _set_up_node(monkeypatch, vision="look", embedding="embed")
-    _answer_with(monkeypatch, _working_node)
+    _answer_with(monkeypatch, node)
     client.post("/api/v1/ai/test")
     assert stopped_by() == "no_picture_model"
 
     # The node sleeps: nothing new is known about its pictures.
-    _answer_with(monkeypatch, asleep)
+    is_asleep = True
     tested = client.post("/api/v1/ai/test").json()
     assert _outcomes(tested)["pictures"] == "not_run"
     assert stopped_by() == "no_picture_model"
