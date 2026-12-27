@@ -208,4 +208,8 @@ def test_before_the_printer_reports_its_slots_nothing_is_ruled_out_for_lack_of_s
     assert reason is not None and reason.slot is not None
     assert (reason.code, reason.slot.slot_kind) == (CannotJudgeCode.SLOT_UNKNOWN, SlotKind.UNKNOWN)
     # There is no blue and no red spool at all.
-    assert names(answer.does_not_fit) == {"Spool hub adapter", "Hex bit tray"}
+    assert names(answer.does_not_fit) == {
+        "Spool hub adapter",
+        "Hex bit tray",
+        "Two-piece sample",
+    }

@@ -98,7 +98,7 @@ def test_the_next_plate_has_its_spool_and_its_latest_start(
     # Criterion 1: by then nothing else moves.
     assert times_of(found.latest_start_at) == "Thu 20:35"
     [line] = found.lines
-    assert (line.spool_label, line.reserved_g) == ("Black A", 27)
+    assert (line.spool_label, line.reserved_g) == ("Black A", Decimal(27))
 
 
 def test_without_a_known_end_there_is_an_order_and_no_time(
@@ -213,13 +213,13 @@ def test_a_weighing_says_what_the_plan_still_gets(
     black_b = scene.spools["Black B"]
     before = port.on_spools(session, [black_b])[black_b]
 
-    assert (before.needs_g, before.still_fits, before.short_g) == (150, True, None)
+    assert (before.needs_g, before.still_fits, before.short_g) == (Decimal(150), True, None)
     assert [one.number for one in before.plates] == ["06"]
 
     weigh(scene, "Black B", "139")
     after = port.on_spools(session, [black_b])[black_b]
 
-    assert (after.needs_g, after.still_fits, after.short_g) == (150, False, 11)
+    assert (after.needs_g, after.still_fits, after.short_g) == (Decimal(150), False, Decimal(11))
 
 
 # --- Figures --------------------------------------------------------------------------------------
@@ -233,7 +233,9 @@ def test_figures_that_need_no_more_are_still_enough(
     effect = port.effects_of_figures(session, [plate_id])[plate_id]
     [line] = effect.lines
 
-    assert (effect.still_fits, line.reserved_g, line.needed_g, line.more_g) == (True, 314, 314, 0)
+    assert effect.still_fits
+    assert (line.reserved_g, line.needed_g) == (Decimal(314), Decimal(314))
+    assert line.more_g == 0
 
 
 def test_figures_that_need_more_name_the_difference(
@@ -246,7 +248,8 @@ def test_figures_that_need_more_name_the_difference(
     effect = port.effects_of_figures(session, [plate_id])[plate_id]
     [line] = effect.lines
 
-    assert (line.reserved_g, line.needed_g, line.more_g, line.room_g) == (147, 149, 2, 18)
+    assert (line.reserved_g, line.needed_g) == (Decimal(147), Decimal(149))
+    assert (line.more_g, line.room_g) == (Decimal(2), Decimal(18))
     assert effect.still_fits
 
     # Black B has 8 g left, and this needs 12 g more.

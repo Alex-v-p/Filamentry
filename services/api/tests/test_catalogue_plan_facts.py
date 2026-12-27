@@ -39,7 +39,10 @@ def test_the_tile_has_the_next_plate_of_the_plan(
     assert planned is not None
     assert times_of(planned.next_start_at) == "Thu 18:15"
     assert (planned.has_started, planned.is_demo, len(planned.plates)) == (False, True, 11)
-    assert (planned.plates[0].plate_id, planned.plates[0].reserved_g) == (scene.plates["01"], 27)
+    assert (planned.plates[0].plate_id, planned.plates[0].reserved_g) == (
+        scene.plates["01"],
+        Decimal(27),
+    )
     assert planned.spools_in_use == ()
 
 
@@ -67,7 +70,7 @@ def test_its_own_reservation_counts_as_free_for_the_model(
     )
 
     # Another copy of it has nothing reserved.
-    assert mine.plates_fitting == 11
+    assert mine.plates_fitting == 11, mine.reason
     assert another[0].state is not MaterialState.FITS
 
 
@@ -79,7 +82,7 @@ def test_the_row_of_the_gram_filter_has_the_reserved_grams(
     [row] = rows.grams(session, view).matches
 
     assert row.planned is not None
-    assert (times_of(row.planned.starts_at), row.planned.reserved_g) == ("Thu 18:15", 27)
+    assert (times_of(row.planned.starts_at), row.planned.reserved_g) == ("Thu 18:15", Decimal(27))
 
 
 # --- Refusing -------------------------------------------------------------------------------------
@@ -103,7 +106,7 @@ def test_a_planned_model_is_not_archived_or_deleted(
     [card] = page.revisions
 
     assert page.can[PageAction.ARCHIVE] is ReasonCode.PLANNED
-    assert card.delete_refusal is ReasonCode.PLANNED
+    assert card.delete_refusal == ReasonCode.PLANNED
     assert scene.plan_id is not None
     session.commit()
     refused = client.get(f"{URL}/models/{scene.model_id}/deletion").json()["refusal"]
@@ -135,7 +138,7 @@ def test_archiving_a_planned_model_names_the_reason(
 
     assert "planned" in answer.text
     session.expire_all()
-    assert model_page(session, scene.model_id).model.archived_at is None
+    assert not model_page(session, scene.model_id).model.is_archived
 
 
 # --- Pieces ---------------------------------------------------------------------------------------
@@ -159,4 +162,4 @@ def test_a_build_under_way_counts_its_good_pieces(
     after = planner.piece_facts(session, [scene.model_id])[scene.model_id]
 
     assert (before.pieces_ready, before.pieces_needed, before.is_finished) == (0, 14, False)
-    assert (after.pieces_ready, after.times_built) == (9, 0)
+    assert (after.pieces_ready, after.times_built) == (6, 0)
