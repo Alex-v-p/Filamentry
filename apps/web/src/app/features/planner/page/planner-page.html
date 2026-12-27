@@ -30,3 +30,9 @@
     />
   </ng-template>
 </app-load-state>
+
+@if (store.list.data()) {
+  <p class="mt-8">
+    <a class="btn" [routerLink]="projectsLink">All projects</a>
+  </p>
+}

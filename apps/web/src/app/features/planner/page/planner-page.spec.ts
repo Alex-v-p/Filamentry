@@ -14,6 +14,8 @@ const item = (name: string, waiting = 2): PlanItem => ({
   model_name: name,
   sets: 1,
   added_at: '2026-01-15T17:00:00Z',
+  state: 'open',
+  closed_at: null,
   prints_total: 2,
   prints_waiting: waiting,
   plates: [],
@@ -67,7 +69,7 @@ describe('PlannerPage', () => {
     await answer([]);
 
     expect(text()).toContain('Nothing planned yet');
-    expect(links()).toEqual(['/settings/planning']);
+    expect(links()).toEqual(['/settings/planning', '/projects']);
   });
 
   it('lists the projects that wait, and says nothing is reserved', async () => {
@@ -76,7 +78,11 @@ describe('PlannerPage', () => {
     expect(text()).toContain('2 projects wait for a plan');
     expect(text()).toContain('NAS enclosure and Split sleeve. Nothing is reserved.');
     expect(text()).toContain('2 prints, 1 not started');
-    expect(links()).toEqual(['/models/model-NAS%20enclosure', '/models/model-Split%20sleeve']);
+    expect(links()).toEqual([
+      '/models/model-NAS%20enclosure',
+      '/models/model-Split%20sleeve',
+      '/projects',
+    ]);
   });
 
   it('says that the plan didn’t load', async () => {

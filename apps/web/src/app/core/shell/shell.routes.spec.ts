@@ -58,15 +58,22 @@ describe('shell routes', () => {
   }
 
   it('says that an empty destination is not built yet, with its own title', async () => {
-    const { text, title, page } = await open('/planner');
+    const { text, title, page } = await open('/activity');
 
     expect(text).toContain('isn’t built yet');
-    expect(title).toBe('Planner, Filamentry');
-    expect(page?.destination).toBe('planner');
+    expect(title).toBe('Activity, Filamentry');
+    expect(page?.destination).toBe('more');
   });
 
   it('offers no dead end on the stand-in', async () => {
-    expect((await open('/planner')).links).toEqual(['/']);
+    expect((await open('/activity')).links).toEqual(['/']);
+  });
+
+  it('keeps the Planner tab marked on the projects', async () => {
+    const { title, page } = await open('/projects');
+
+    expect(title).toBe('Projects, Filamentry');
+    expect(page?.destination).toBe('planner');
   });
 
   it('opens the library at the root', async () => {

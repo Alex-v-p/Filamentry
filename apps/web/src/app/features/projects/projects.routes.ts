@@ -1,9 +1,6 @@
 import { Routes } from '@angular/router';
 
-/**
- * The page at `/projects` (docs/design/D5.md). The shell still has to load these routes, with the
- * Planner tab marked; until then the address is unknown and nothing links to it.
- */
+/** The page at `/projects` (docs/design/D5.md). The Planner tab stays marked. */
 export const projectsRoutes: Routes = [
   {
     path: '',

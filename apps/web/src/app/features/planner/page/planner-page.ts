@@ -1,5 +1,6 @@
 /** The planner (boards K24.24 and K41 to K44). The accepted plan joins here once there is one. */
 import { Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
@@ -11,6 +12,7 @@ import {
   SkeletonRows,
   SkeletonText,
 } from '../../../shared/ui/feedback';
+import { plannerLinks } from '../data/planner-links';
 import { PlannerStore } from '../data/planner-store';
 import { FirstUse } from '../states/first-use';
 import { WaitingProjects } from '../states/waiting-projects';
@@ -23,6 +25,7 @@ import { WaitingProjects } from '../states/waiting-projects';
     LoadEmpty,
     LoadSkeleton,
     LoadState,
+    RouterLink,
     SkeletonRows,
     SkeletonText,
     WaitingProjects,
@@ -37,6 +40,9 @@ export class PlannerPage {
   protected readonly connection = inject(Connection);
 
   protected readonly viewport = inject(Viewport);
+
+  /** Also without an open project: a stopped one is opened again there. */
+  protected readonly projectsLink = plannerLinks.projects;
 
   /** A "Show 24 more" that didn't arrive; the earlier rows stay. */
   protected readonly moreFailed = computed(
