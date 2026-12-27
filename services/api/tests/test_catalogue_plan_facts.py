@@ -1,5 +1,6 @@
 """What the library shows of the accepted plan, and what it then refuses (D1)."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -12,7 +13,6 @@ from filamentry.catalogue.address import CatalogueView
 from filamentry.catalogue.model_page import model_page
 from filamentry.catalogue.schemas_model import PageAction, ReasonCode
 from filamentry.planner import service as planner
-from filamentry.planner.contracts import MaterialState
 from filamentry.planner.removing import remove_plan
 from tests.planner_scene import (
     PlannerScene,
@@ -64,14 +64,15 @@ def test_its_own_reservation_counts_as_free_for_the_model(
 ) -> None:
     """D1, criterion 10: everything but the nut holder fits, also while the label prints."""
     scene = label_prints(session, monkeypatch)
-    mine = planner.check_models(session, [scene.model_id], loaded_only=False)[scene.model_id]
-    another = planner.check_needs(
-        session, list(planner.model_needs(session, [scene.model_id]).values()), loaded_only=False
-    )
+    # The enclosure of the scene has plates and no file, and then nothing is judged.
+    needs = replace(planner.model_needs(session, [scene.model_id])[scene.model_id], has_file=True)
+    check = planner.SpoolCheck(session, keeps_reservations=True)
+    [mine] = check.verdicts([needs], loaded_only=False)
+    [another] = planner.check_needs(session, [needs], loaded_only=False)
 
+    assert mine.plates_fitting == 11
     # Another copy of it has nothing reserved.
-    assert mine.plates_fitting == 11, mine.reason
-    assert another[0].state is not MaterialState.FITS
+    assert another.plates_fitting != 11
 
 
 def test_the_row_of_the_gram_filter_has_the_reserved_grams(
