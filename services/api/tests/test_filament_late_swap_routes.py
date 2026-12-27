@@ -1,0 +1,351 @@
+"""Moving the grams of prints that were logged by hand to the spool that was in the slot after all.
+
+Black is in slot 1 and White in slot 2 since 08:05. A print from 10:00 to 11:00 is logged on Black,
+as the form sends it: without a slot on its line. Then White turns out to have been in slot 1 since
+09:00 (D4, H33.7). Everything goes through the routes, with a printer that is followed and without
+one: then the slots exist, but the print belongs to no printer.
+"""
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.core.settings import get_settings
+from filamentry.printer.models import Printer
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
+from tests.filament_scene import at, empty_scene, follow
+
+pytestmark = pytest.mark.postgres
+
+FILAMENT = "/api/v1/filament"
+ATTEMPTS = "/api/v1/printer/attempts"
+
+
+def keyed() -> dict[str, str]:
+    return {"Idempotency-Key": str(uuid4())}
+
+
+@dataclass
+class Desk:
+    """What the owner does in the browser."""
+
+    client: TestClient
+    factory: sessionmaker[Session]
+    has_printer: bool
+    spools: dict[str, UUID] = field(default_factory=dict)
+
+    def slots(self) -> dict[str, Any]:
+        return self._read(self.client.get(f"{FILAMENT}/slots"))
+
+    def put_in(self, slot: int, spool: str, since: str) -> dict[str, Any]:
+        body = {
+            "printer_id": self.slots()["printer_id"],
+            "slot_kind": "feeder",
+            "channel": slot,
+            "content": "spool",
+            "spool_id": str(self.spools[spool]),
+            "since": at(since).isoformat(),
+            "move": True,
+        }
+
+        return self._read(self.client.put(f"{FILAMENT}/slots", json=body, headers=keyed()))
+
+    def log(self, *lines: dict[str, Any], started: str | None = "10:00") -> str:
+        body = {
+            "name": "Demo wedge",
+            "result": "good",
+            "ended_at": at("11:00").isoformat(),
+            "lines": list(lines),
+        }
+
+        if started is not None:
+            body["started_at"] = at(started).isoformat()
+
+        found: str = self._read(self.client.post(ATTEMPTS, json=body, headers=keyed()))["id"]
+
+        return found
+
+    def line(self, spool: str, grams: str | None, **more: Any) -> dict[str, Any]:
+        """The form sends no slot for a print that was logged by hand."""
+        return {
+            "spool_id": str(self.spools[spool]),
+            "channel": None,
+            "grams": grams,
+            "provenance": "manual",
+            "after_weigh_in_g": None,
+            "part_after_unknown": False,
+            **more,
+        }
+
+    def weigh(self, spool: str, net_g: int, clock: str) -> None:
+        with self.factory.begin() as session:
+            reading = NewReading(gross_g=Decimal(net_g) + 200, measured_at=at(clock))
+            spools.record_reading(session, OWNER, self.spools[spool], reading)
+
+    def preview(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """As the dialog asks it: 0 for a line without a slot."""
+        prints = asked["confirmed_prints"]
+        query = {
+            "to_spool_id": asked["grams_can_move_to"]["id"],
+            "attempt_id": [one["attempt_id"] for one in prints],
+            "settlement_number": [one["settlement_number"] for one in prints],
+            "from_spool_id": [one["from_spool"]["id"] for one in prints],
+            "channel": [one["channel"] or 0 for one in prints],
+        }
+
+        return self._read(self.client.get(f"{FILAMENT}/slots/late-swap/preview", params=query))
+
+    def move(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """The main button of the dialog."""
+        body = {
+            "to_spool_id": asked["grams_can_move_to"]["id"],
+            "moves": [
+                {
+                    "attempt_id": one["attempt_id"],
+                    "settlement_number": one["settlement_number"],
+                    "from_spool_id": one["from_spool"]["id"],
+                    "channel": one["channel"],
+                }
+                for one in asked["confirmed_prints"]
+            ],
+        }
+
+        return self._read(
+            self.client.post(f"{FILAMENT}/slots/late-swap", json=body, headers=keyed())
+        )
+
+    def correct(self, print_id: str, line: dict[str, Any]) -> None:
+        shown = self._read(self.client.get(f"{ATTEMPTS}/{print_id}"))
+        body = {
+            "version": shown["version"],
+            "result": "good",
+            "corrects": shown["settlement_number"],
+            "lines": [line],
+        }
+        url = f"{ATTEMPTS}/{print_id}/confirm"
+        self._read(self.client.post(url, json=body, headers=keyed()))
+
+    def last_told(self, action: str) -> str:
+        with self.factory() as session:
+            wanted = ActivityFilter(actions=(action,))
+            [entry], _ = activity.list_events(session, wanted, limit=1)
+
+            return entry.summary
+
+    def undo(self, *event_ids: str) -> None:
+        first, *also = event_ids
+        url = f"{FILAMENT}/undo/{first}"
+        self._read(self.client.post(url, json={"also": also}, headers=keyed()))
+
+    def used(self, print_id: str) -> dict[str, Decimal | None]:
+        """What the page of the print has booked, by spool."""
+        names = {str(spool_id): name for name, spool_id in self.spools.items()}
+        found: dict[str, Decimal | None] = {}
+
+        for line in self._read(self.client.get(f"{ATTEMPTS}/{print_id}"))["usage_lines"]:
+            name = names[line["spool_id"]]
+            grams = None if line["grams"] is None else Decimal(line["grams"])
+            before = found.get(name, Decimal(0))
+            found[name] = None if grams is None or before is None else before + grams
+
+        return found
+
+    def left(self) -> dict[str, Decimal | None]:
+        with self.factory() as session:
+            free = spools.free_filament(session, self.spools.values())
+
+        return {name: free[spool_id].net_g for name, spool_id in self.spools.items()}
+
+    def _read(self, response: Any) -> dict[str, Any]:
+        assert response.status_code in (200, 201), response.text
+        found: dict[str, Any] = response.json()
+
+        return found
+
+
+@pytest.fixture(params=["with a printer", "without a printer"])
+def desk(
+    request: pytest.FixtureRequest,
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Desk]:
+    with session_factory.begin() as session:
+        scene = empty_scene(session)
+        scene.add("Black", 980)
+        scene.add("White", 470)
+        spool_ids = dict(scene.spools)
+
+        if request.param == "without a printer":
+            session.delete(session.get_one(Printer, scene.printer.id))
+
+    if request.param == "with a printer":
+        follow(monkeypatch)
+
+    desk = Desk(client, session_factory, request.param == "with a printer", spool_ids)
+    desk.put_in(1, "Black", "08:05")
+    desk.put_in(2, "White", "08:05")
+
+    yield desk
+
+    get_settings.cache_clear()
+
+
+def grams(**used: int | None) -> dict[str, Decimal | None]:
+    return {name: None if value is None else Decimal(value) for name, value in used.items()}
+
+
+def test_known_grams_move_and_undo_brings_them_back(desk: Desk) -> None:
+    print_id = desk.log(desk.line("Black", "6"))
+    asked = desk.put_in(1, "White", "09:00")
+    [question] = asked["confirmed_prints"]
+    assert (question["attempt_id"], question["channel"]) == (print_id, None)
+
+    preview = desk.preview(asked)
+    assert (preview["moved"], preview["left_out"]) == ([print_id], [])
+    assert desk.left() == grams(Black=974, White=470)
+
+    result = desk.move(asked)
+
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert desk.used(print_id) == grams(White=6)
+    assert desk.left() == grams(Black=980, White=464)
+
+    assert len(result["event_ids"]) == 1
+    desk.undo(*result["event_ids"])
+
+    assert desk.used(print_id) == grams(Black=6)
+    assert desk.left() == grams(Black=974, White=470)
+
+
+def test_a_print_without_a_start_moves_too(desk: Desk) -> None:
+    """The weighing of Black may lie in the print, so the form asked: only 6 g came after it."""
+    print_id = desk.log(desk.line("Black", None, after_weigh_in_g="6"), started=None)
+
+    result = desk.move(desk.put_in(1, "White", "09:00"))
+
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert desk.used(print_id) == grams(White=None)
+    assert desk.left() == grams(Black=980, White=464)
+
+    desk.undo(*result["event_ids"])
+
+    assert desk.left() == grams(Black=974, White=470)
+
+
+def test_unknown_grams_move_and_stay_unknown(desk: Desk) -> None:
+    print_id = desk.log(desk.line("Black", None))
+    asked = desk.put_in(1, "White", "09:00")
+
+    result = desk.move(asked)
+
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert desk.used(print_id) == grams(White=None)
+
+    desk.undo(*result["event_ids"])
+
+    assert desk.used(print_id) == grams(Black=None)
+
+
+def test_what_came_after_a_weighing_moves_as_at_least_so_much(desk: Desk) -> None:
+    """ "No, only what came after the weighing": the whole print is unknown, 5 g of it are not."""
+    desk.weigh("Black", 980, "10:30")
+    print_id = desk.log(desk.line("Black", None, after_weigh_in_g="5"))
+    assert desk.left() == grams(Black=975, White=470)
+    asked = desk.put_in(1, "White", "09:00")
+
+    result = desk.move(asked)
+
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert desk.used(print_id) == grams(White=None)
+    assert desk.left() == grams(Black=980, White=465)
+
+    desk.undo(*result["event_ids"])
+
+    assert desk.used(print_id) == grams(Black=None)
+    assert desk.left() == grams(Black=975, White=470)
+
+
+@pytest.mark.parametrize(
+    ("first", "slot", "moved_from", "expected"),
+    [("White", 1, "Black", (0, 8)), ("Black", 2, "White", (8, 0))],
+)
+def test_only_the_named_grams_of_two_spools_without_a_slot_move(
+    desk: Desk, first: str, slot: int, moved_from: str, expected: tuple[int, int]
+) -> None:
+    """5 g on Black and 3 g on White: what is on the other line stays there."""
+    print_id = desk.log(desk.line("Black", "5"), desk.line("White", "3"))
+    asked = desk.put_in(slot, first, "09:00")
+    [question] = asked["confirmed_prints"]
+    assert question["from_spool"]["label"] == moved_from
+    assert Decimal(question["grams"]) == (5 if moved_from == "Black" else 3)
+
+    result = desk.move(asked)
+
+    assert result["left_out"] == []
+    on_black, on_white = expected
+    assert desk.used(print_id).get("Black", Decimal(0)) == on_black
+    assert desk.used(print_id).get("White", Decimal(0)) == on_white
+    assert desk.left() == grams(Black=980 - on_black, White=470 - on_white)
+
+    desk.undo(*result["event_ids"])
+
+    assert desk.used(print_id) == grams(Black=5, White=3)
+
+
+@pytest.mark.parametrize("order", [("White", "Black"), ("Black", "White")])
+def test_two_swapped_spools_of_one_print_each_move_their_own_grams(
+    desk: Desk, order: tuple[str, str]
+) -> None:
+    """5 g from slot 1 and 3 g from slot 2, while the two spools were in each other's slot."""
+    if not desk.has_printer:
+        pytest.skip("Without a printer no line has a slot.")
+
+    print_id = desk.log(desk.line("Black", "5", channel=1), desk.line("White", "3", channel=2))
+    new_slot = {"White": 1, "Black": 2}
+    moves = [desk.move(desk.put_in(new_slot[name], name, "09:00")) for name in order]
+
+    assert [one["left_out"] for one in moves] == [[], []]
+    assert desk.used(print_id) == grams(Black=3, White=5)
+    assert desk.left() == grams(Black=977, White=465)
+
+    for one in reversed(moves):
+        desk.undo(*one["event_ids"])
+
+    assert desk.used(print_id) == grams(Black=5, White=3)
+
+
+def test_a_slot_change_that_was_undone_meanwhile_moves_nothing(desk: Desk) -> None:
+    print_id = desk.log(desk.line("Black", "6"))
+    asked = desk.put_in(1, "White", "09:00")
+    desk.undo(asked["event_id"])
+
+    result = desk.move(asked)
+
+    assert (result["moved"], result["left_out"], result["event_ids"]) == ([], [print_id], [])
+    assert desk.used(print_id) == grams(Black=6)
+
+
+# --- What Activity says about grams of which only a part is known ---------------------------------
+
+
+def test_activity_names_the_grams_that_came_after_a_weighing(desk: Desk) -> None:
+    desk.weigh("Black", 980, "10:30")
+    print_id = desk.log(desk.line("Black", None, after_weigh_in_g="5"))
+    assert "at least 5 g of Black" in desk.last_told("attempt.logged")
+
+    desk.correct(print_id, desk.line("Black", None, after_weigh_in_g="20"))
+    assert "At least 5 g to at least 20 g." in desk.last_told("ledger.corrected")
+
+    desk.correct(print_id, desk.line("Black", "11.55", after_weigh_in_g="11.55"))
+    desk.correct(print_id, desk.line("Black", None, after_weigh_in_g="20"))
+    assert "11.55 g to at least 20 g." in desk.last_told("ledger.corrected")

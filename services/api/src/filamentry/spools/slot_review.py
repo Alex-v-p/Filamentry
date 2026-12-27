@@ -172,14 +172,14 @@ def charged_beside_no_content(
     return tuple(
         one
         for one in found
-        if _used_without_content(rows, rows.attempts[one.attempt_id], one.charged_spool_id, change)
+        if _used_without_content(rows, rows.attempts[one.attempt_id], one, change)
     )
 
 
 def _used_without_content(
-    rows: PrintRows, attempt: AttemptUsage, spool_id: UUID, change: SlotChange
+    rows: PrintRows, attempt: AttemptUsage, line: AttemptToReview, change: SlotChange
 ) -> bool:
-    """``spool_id``: that of the line. The spool of the change itself can have been recorded in the
+    """The spool of the change itself can have been recorded in the
     slot already, since a moment during the print: until then the slot had no spool."""
     place = (change.slot_kind, change.channel)
     stretch = stretch_of(attempt)
@@ -199,15 +199,20 @@ def _used_without_content(
     if all(use.known_when_named is None for use in uses):
         return any((use.slot_kind, use.channel) == place for use in uses)
 
+    # The line itself says from which slot it came, so it doesn't matter where its spool is now.
+    if line.channel is not None:
+        return line.channel == change.channel
+
     is_in_a_slot_now = any(
-        row.spool_id == spool_id
+        row.spool_id == line.charged_spool_id
         and row.slot_kind != SlotKind.UNKNOWN
         and overlaps(row, start, stretch.ended_by)
         for row in slots
     )
 
     return not is_in_a_slot_now and any(
-        use.chosen_spool_id == spool_id and place in known_places(use, stretch) for use in uses
+        use.chosen_spool_id == line.charged_spool_id and place in known_places(use, stretch)
+        for use in uses
     )
 
 
