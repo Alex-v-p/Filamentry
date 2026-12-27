@@ -16,14 +16,15 @@ First version in progress. The library, filament, the live printer page, activit
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection. One request goes to your AI computer at a time, questions first.
 - **Suggested tags and descriptions:** by fixed rules, also without AI, and by AI. Tags for new models are only suggested when you turn that on. Tags that AI added by itself can be undone and put back, and the app fills in every number of a description itself.
 - **Camera detection:** off for your own printer until you tried it with your model. It says how much of a print was really checked and why the rest wasn't, and it can save the pictures of one print for a trial. Those pictures, and the ones of alerts, are in every backup.
-- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so, among them the planner, alerts and AI.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so: alerts, AI, and the planner pages behind its list of projects.
 - **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
 - **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why.
 - **Model page:** one model with its 3D view, revisions to compare, files, sources, details and print history. Changes made on another device are shown before yours are saved.
 - **Prints pages:** all prints, prints to confirm, one print with its result and filament, linking a print to a model and logging one by hand.
 - **Projects page:** the open, finished and stopped projects. Stop a project, open it again, or take a plate out with Undo; a print that runs or waits for its result is left alone and keeps its filament.
-- **Planner, on the server:** calculates a plan for the open projects within your hours, filament, order and deadlines, and says what doesn't fit and why. Accepting it reserves the filament of every plate, or of none, and can be undone until a print of it starts. While it runs you can mark plates as started, set reminders, get a calendar file, and see what a failure, a weighing or a print outside the plan changes. A plan is advice: Filamentry never starts a print.
+- **Planner, on the server:** calculates a plan for the open projects within your hours, filament, order and deadlines, and says what doesn't fit and why. Accepting it reserves the filament of every plate, or of none, and can be undone until a print of it starts. While it runs you can mark plates as started, set reminders, get a calendar file, and see what a failure, a weighing or a print outside the plan changes. A plan is advice: Filamentry never starts a print. In the web app the planner page only lists your open projects so far.
+- **Alerts from your plan:** when a spool runs short for the plan, when a print will end outside your swap hours or a visit was missed, when a reminder to weigh a spool is due, and when a plate that was left out fits after all. The sample plan gives none while your own printer is on.
 - **Projects with several parts, on the server:** choose parts, sets and colours, count pieces that were printed before, move a spare to another project, and check whether a test print fits before the rest is printed. A project is finished by itself once every piece is good.
 - **Setup guide:** how to set up and run Filamentry, at `/guide`, also before signing in.
 - **Forms and lists:** shared fields, pickers, menus, dialogs and tables. Unsaved changes are asked about before a page closes, also with Back, and Back undoes a filter or closes what is open.
@@ -59,17 +60,16 @@ First version in progress. The library, filament, the live printer page, activit
 - **A slot changed while two prints were merged:** when the merge is undone, a confirmed print asks for the other spool that turns out to have been in its slot, and its grams stay.
 - **A spool that moves** to another slot, or is used up, leaves its old slot empty instead of unknown.
 - **Printer facts, on the server:** one answer for the printer page, a timeline with its gaps, a searchable list of prints, possible models with the facts that match, connection details, a diagnostic file without private details, and one kept camera picture per print.
-- **Result of a print:** the form exists, but no page uses it yet.
 - **Refused undo of hours:** the server says what is in the way.
 - **Keyboard:** after a filter is removed or "Clear all", the focus stays near it, and "Show 24 more" no longer moves the page.
 - **Settings pages:** planning hours and dates, filament, printer, general settings and the password.
-- **Printer page:** what the printer is doing now, never showing old readings as current, and its connection details. The pages for prints to confirm, logging a print and all prints aren't built yet.
+- **Printer page:** what the printer is doing now, never showing old readings as current, and its connection details.
 - **Library fixes:** the focus stays put after filters, menus and list actions, and the collection menus and list columns behave.
 - A question that comes from a late answer now waits instead of being dropped.
 - **Filament pages, fixes:** the question about a late spool swap stays open while you leave the drawer, a weighing result stays on screen, and the focus moves on when a button leaves the page.
 - **Storage and backup:** a page with what takes space, what can be cleared, whether every part works and how the last backups went, also which ones hold other data. Disk warnings show on every page, and new files are refused while the disk is full.
 - **Backup and restore:** `./scripts/backup` and `./scripts/restore` on the server; the setup guide has the steps, also for a new server.
-- **Adding files, on the server:** nothing is filed before you add it, with a draft and one question at a time, and "Undo" right after. The add page isn't built yet.
+- **Adding files, on the server:** nothing is filed before you add it, with a draft and one question at a time, and "Undo" right after.
 - **Model page and 3D view, on the server:** what the model page will need, a full-detail 3D preview and the holes of each shape.
 - **Planning list, on the server:** what you want printed and the first moment it can start. A model in an open project or the accepted plan can't be deleted, and an accepted plan counts before avoiding small leftovers.
 - **Spools of prints, on the server:** a print logged by hand keeps the spools you named unless something about its slots is news, and undoing a slot change also asks about the spool that was there after all.
