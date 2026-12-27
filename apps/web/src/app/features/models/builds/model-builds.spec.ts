@@ -1,0 +1,217 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+
+import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
+import { loseAnswer, press, setUpOrganise } from '../../library/select/organise-testing';
+import { ModelStore } from '../data/model-store';
+import { ModelBuilds } from './model-builds';
+
+const PROJECTS = '/api/v1/planner/projects';
+const PAGE = '/api/v1/catalogue/models/nas/page';
+const DETAIL = '/api/v1/library/models/nas';
+const FAILED = '/api/v1/planner/pieces/failed';
+const EDIT = '/api/v1/planner/edit';
+const DRAFT = '/api/v1/planner/draft';
+
+const project = {
+  project_id: 'build',
+  model_id: 'nas',
+  status: 'not_planned',
+  reason: null,
+  sets: 1,
+  closed_at: null,
+  progress: {
+    pieces_ready: 1,
+    pieces_needed: 2,
+    plates_unknown: 0,
+    plates_done: 1,
+    plates_total: 2,
+    parts: [
+      {
+        part_id: 'rail',
+        name: 'Drive rail',
+        kind: 'needed',
+        needed: 2,
+        ready: 1,
+        printing: 0,
+        to_confirm: 0,
+        planned: 0,
+        still_to_do: 1,
+        spare: 0,
+      },
+    ],
+  },
+};
+
+const plate = (id: string, ...names: string[]) => ({
+  plate_id: id,
+  number: id,
+  name: null,
+  part_names: names,
+});
+
+const twoParts = {
+  ...project,
+  progress: {
+    ...project.progress,
+    parts: [
+      project.progress.parts[0],
+      { ...project.progress.parts[0], part_id: 'grille', name: 'Grille' },
+    ],
+  },
+};
+
+const edit = {
+  projects: [
+    {
+      project_id: 'build',
+      plates: [plate('01', 'Drive rail'), plate('03', 'Drive rail'), plate('05', 'Grille')],
+    },
+  ],
+};
+
+const detail = {
+  parts: [
+    {
+      id: 'rail',
+      revisions: [
+        {
+          prints: [
+            {
+              attempt_id: 'print',
+              revision_id: 'rail-1',
+              copies_good: 1,
+              finished_at: '2026-01-10T10:00:00Z',
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+describe('ModelBuilds', () => {
+  let http: HttpTestingController;
+  let fixture: ComponentFixture<ModelBuilds>;
+
+  beforeEach(async () => {
+    http = await setUpOrganise([ModelStore]);
+    TestBed.inject(ModelStore).modelId.set('nas');
+    fixture = TestBed.createComponent(ModelBuilds);
+    document.querySelector('main')!.append(fixture.nativeElement);
+    await settle();
+  });
+
+  afterEach(cleanUpPage);
+
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+  async function reply(path: string, body: unknown, show?: string): Promise<void> {
+    await settle();
+
+    const requests = http.match(
+      (request) => request.url === path && (!show || request.params.get('show') === show),
+    );
+
+    requests.forEach((request) => request.flush(body as object));
+    await settle();
+  }
+
+  async function open(builds: unknown[]): Promise<void> {
+    await reply(PAGE, { model: { id: 'nas', is_archived: false }, parts: { parts: [] } });
+    await reply(DETAIL, detail);
+    await reply(PROJECTS, { items: builds }, 'open');
+    await reply(PROJECTS, { items: [] }, 'finished');
+  }
+
+  it('shows how far the build of this model is and what is left', async () => {
+    await open([project, { ...project, project_id: 'other', model_id: 'box' }]);
+
+    expect(text()).toContain('1 of 2 pieces');
+    expect(text()).toContain('1 of 2 ready, 1 still to do');
+    expect(fixture.nativeElement.querySelector('select')).toBeNull();
+  });
+
+  it('offers to plan a print when there is no build', async () => {
+    await open([]);
+
+    expect(text()).toContain('Plan a print');
+  });
+
+  it('marks a good piece as failed, with the print it came from', async () => {
+    await open([project]);
+    await press('This one doesn’t work');
+    await press('Mark as failed');
+
+    const sent = http.expectOne((request) => request.url === FAILED);
+
+    expect(sent.request.body).toEqual({ attempt_id: 'print', revision_id: 'rail-1', count: 1 });
+  });
+
+  async function pressNth(label: string, index: number): Promise<void> {
+    const buttons = [...document.querySelectorAll('button')].filter(
+      (one) => one.textContent?.trim() === label,
+    );
+
+    buttons[index]!.click();
+    await settle();
+  }
+
+  const checkedRadios = () => document.querySelectorAll('input[type="radio"]:checked');
+
+  it('starts a new panel for another part, with its own plate', async () => {
+    await open([twoParts]);
+    await pressNth('Print more of this part', 0);
+    await reply(EDIT, edit);
+    document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click();
+    await settle();
+
+    await pressNth('Print more of this part', 1);
+    await reply(EDIT, edit);
+
+    expect(text()).toContain('Print more: Grille');
+    expect(checkedRadios().length).toBe(1);
+
+    await press('Add to the next plan');
+    await reply(DRAFT, { changes: [] });
+
+    const sent = http.expectOne((request) => request.url === DRAFT);
+
+    expect(sent.request.body.changes[0].plate_id).toBe('05');
+  });
+
+  it('never calls a lost answer a no, and doesn’t send it twice', async () => {
+    await open([project]);
+    await press('This one doesn’t work');
+    await press('Mark as failed');
+    await loseAnswer(http, FAILED);
+
+    expect(text()).toContain('No answer. It may have worked.');
+    expect(text()).not.toContain('Nothing was changed');
+
+    await press('Cancel');
+    await press('This one doesn’t work');
+
+    expect(text()).toContain('No answer. It may have worked.');
+
+    await press('Mark as failed');
+
+    expect(http.match((request) => request.url === FAILED).length).toBe(0);
+  });
+
+  it('moves the focus to the panel that opened', async () => {
+    await open([project]);
+    await press('Print more of this part');
+
+    expect(document.activeElement?.tagName).toBe('H3');
+    expect(document.activeElement?.textContent).toContain('Print more: Drive rail');
+  });
+
+  it('reads the builds again with each refresh, also when the model is unchanged', async () => {
+    await open([project]);
+    TestBed.inject(ModelStore).reload();
+    await open([project, { ...project, project_id: 'second' }]);
+
+    expect(fixture.nativeElement.querySelector('select')).not.toBeNull();
+  });
+});

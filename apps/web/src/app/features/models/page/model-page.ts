@@ -6,6 +6,7 @@ import { Connection } from '../../../core/shell/connection';
 import { Note, ProblemBlock } from '../../../shared/ui/feedback';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { ModelBuilds } from '../builds/model-builds';
 import { ModelStore } from '../data/model-store';
 import { DetailsList } from '../details/details-list';
 import { ModelTexts } from '../details/model-texts';
@@ -27,6 +28,7 @@ import { ModelViewer } from './model-viewer';
     DetailsList,
     HistorySection,
     Icon,
+    ModelBuilds,
     ModelFiles,
     ModelHeader,
     ModelParts,
