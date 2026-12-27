@@ -47,7 +47,7 @@ def check_due_folders(factory: sessionmaker[Session], wait: Callable[[], None] =
 
     # What was discarded is remembered soon, not only at the next check.
     for folder_id in set(watched_ids) - set(checked):
-        _settle(factory, folder_id)
+        _settle(factory, folder_id, now)
 
     with unit_of_work(factory) as session:
         fresh = [folder_id for folder_id in checked if _has_fresh_files(session, folder_id)]
@@ -116,7 +116,7 @@ def check_folder(
         except watched.CheckEnded:
             return ScanSummary(did_run=False, available=False)
         finally:
-            _end(factory, folder_id)
+            _end(factory, folder_id, now)
     except FolderGone:
         return ScanSummary(did_run=False, available=False)
 
@@ -144,8 +144,8 @@ def _progress(factory: sessionmaker[Session], folder_id: UUID) -> Callable[[], N
     return before_a_file
 
 
-def _end(factory: sessionmaker[Session], folder_id: UUID) -> None:
-    _settle(factory, folder_id)
+def _end(factory: sessionmaker[Session], folder_id: UUID, now: datetime) -> None:
+    _settle(factory, folder_id, now)
 
     with unit_of_work(factory) as session:
         session.execute(
@@ -160,13 +160,13 @@ def _end(factory: sessionmaker[Session], folder_id: UUID) -> None:
         )
 
 
-def _settle(factory: sessionmaker[Session], folder_id: UUID) -> None:
+def _settle(factory: sessionmaker[Session], folder_id: UUID, now: datetime) -> None:
     try:
         with unit_of_work(factory) as session:
             folder = lock_chosen(session, folder_id)
 
             # Out of reach: what was there at the last good check still counts.
             if folder.state == FolderState.AVAILABLE:
-                left_out.settle(session, folder_id, utc_now())
+                left_out.settle(session, folder_id, now)
     except FolderGone:
         return
