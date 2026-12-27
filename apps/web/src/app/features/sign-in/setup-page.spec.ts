@@ -100,6 +100,15 @@ async function openSetup(
   return { http, harness, page, inputs, fill, finish, answerSession, refuse, press };
 }
 
+const DEMO_NOT_LOADED = {
+  state: 'none',
+  models_done: 0,
+  models_total: 13,
+  spools_total: 7,
+  differences: [],
+  printer: 'none',
+};
+
 function everythingTheBrowserKeeps(): string {
   return JSON.stringify([{ ...sessionStorage }, { ...localStorage }, history.state, location.href]);
 }
@@ -118,7 +127,11 @@ describe('setup page', () => {
     const sent = first.http.expectOne('/api/v1/auth/setup');
     const key = sent.request.headers.get('Idempotency-Key')!;
 
-    expect(sent.request.body).toEqual({ setup_token: CODE, password: PASSWORD.normalize('NFC') });
+    expect(sent.request.body).toEqual({
+      setup_token: CODE,
+      password: PASSWORD.normalize('NFC'),
+      start_with: 'empty',
+    });
     sent.error(new ProgressEvent('error'));
 
     await vi.waitFor(() =>
@@ -218,6 +231,43 @@ describe('setup page', () => {
     await finish();
 
     http.expectNone('/api/v1/auth/setup');
+  });
+
+  it('starts with demo data when that is chosen, and shows how far it is', async () => {
+    const { http, fill, finish, page } = await openSetup('setup_required', { demo_offered: true });
+
+    await fill(CODE, PASSWORD);
+    await finish();
+
+    const sent = http.expectOne('/api/v1/auth/setup');
+
+    expect(sent.request.body).toMatchObject({ start_with: 'demo' });
+    sent.flush(sessionInfo('signed_in'));
+
+    const following = await vi.waitFor(() => http.expectOne('/api/v1/demo'));
+
+    following.flush({
+      state: 'loading',
+      models_done: 6,
+      models_total: 13,
+      spools_total: 7,
+      problem: null,
+      differences: [],
+      printer: 'none',
+    });
+    await vi.waitFor(() => expect(page().textContent).toContain('Adding demo models, 6 of 13'));
+
+    const last = await vi.waitFor(() => http.expectOne('/api/v1/demo'), { timeout: 4000 });
+
+    last.flush({ ...DEMO_NOT_LOADED, problem: 'The disk is full.' });
+    await vi.waitFor(() => expect(page().textContent).toContain('The disk is full.'));
+    expect(page().textContent).toContain('Start empty');
+  });
+
+  it('asks for no start after a reset', async () => {
+    const { page } = await openSetup('setup_required', { setup_reason: 'reset' });
+
+    expect(page().querySelector('input[type="radio"]')).toBeNull();
   });
 
   it('offers a first setup to restore a backup instead', async () => {

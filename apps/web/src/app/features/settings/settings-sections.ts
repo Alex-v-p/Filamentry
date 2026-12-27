@@ -21,4 +21,5 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'ai', label: 'AI', icon: 'ai', path: '/settings/general' },
   { id: 'appearance', label: 'Appearance', icon: 'moon', path: '/settings/general' },
   { id: 'password', label: 'Password', icon: 'lock', path: '/settings/general' },
+  { id: 'demo', label: 'Demo data', icon: 'lib', path: '/settings/general' },
 ];

@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.demo.data import at
+from filamentry.demo.spool_data import SPOOLS, spool_id_of
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotChange, SlotKind
+from filamentry.spools.contracts import SlotChange, SlotKind, SpoolStock
 
 # On the recording's clock: that morning, before "Two-tone label" starts.
 _LOADED_SINCE = "2026-01-15 08:00"
@@ -44,7 +45,7 @@ def fill_recorded_slots(session: Session) -> None:
         spool_id = None
 
         if code is not None:
-            spool = spools.find_by_code(session, code)
+            spool = _sample_spool(session, code)
 
             # The owner used it up: then nobody knows what is in the slot.
             if spool is None or spool.retired:
@@ -57,3 +58,10 @@ def fill_recorded_slots(session: Session) -> None:
         # Refused, before anything is written, when the owner has put the spool elsewhere since.
         with suppress(ConflictError):
             spools.assign_slot(session, OWNER, change, demo_at=since)
+
+
+def _sample_spool(session: Session, code: str) -> SpoolStock | None:
+    """By its ID: with this code it can be a spool of the owner, and the sample got another one."""
+    [data] = [one for one in SPOOLS if one.code == code]
+
+    return next(iter(spools.list_stock(session, [spool_id_of(data)])), None)

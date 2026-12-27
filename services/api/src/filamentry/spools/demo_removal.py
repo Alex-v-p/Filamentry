@@ -142,9 +142,7 @@ def _remove_slots(session: Session, demo_printer_ids: Collection[UUID]) -> set[U
     )
     # An own spool isn't in a printer that is gone. That it was there stays in its history.
     now = utc_now()
-    session.execute(
-        delete(SlotInterval).where(in_demo_printer, SlotInterval.loaded_from >= now)
-    )
+    session.execute(delete(SlotInterval).where(in_demo_printer, SlotInterval.loaded_from >= now))
     session.execute(
         update(SlotInterval)
         .where(in_demo_printer, SlotInterval.loaded_until.is_(None))

@@ -3,7 +3,7 @@ import { defer, map } from 'rxjs';
 
 import { ApiClient } from '../../core/api/api-client';
 import { RequestKey } from '../../core/api/idempotency';
-import { SessionInfo, SessionStore } from '../../core/auth/session-store';
+import { SessionInfo, SessionStore, StartWith } from '../../core/auth/session-store';
 import { SaveEnd, SaveWatcher, TrackedSave } from '../../core/saves/tracked-save';
 
 const LOOK_UP_EVERY_MS = 10_000;
@@ -69,15 +69,15 @@ export function createSetupAttempt(ended: (end: SaveEnd<SessionInfo>) => void) {
 
     hasNoAnswer: computed(() => current()?.isWaiting() ?? false),
 
-    async start(setupCode: string, password: string): Promise<void> {
+    async start(setupCode: string, password: string, startWith: StartWith): Promise<void> {
       if (current()) {
         return;
       }
 
       const save = new TrackedSave<SessionInfo>(
         {
-          key: requestKey.keyFor({ setupCode, password }),
-          send: (key) => defer(() => session.setup(setupCode, password, key)),
+          key: requestKey.keyFor({ setupCode, password, startWith }),
+          send: (key) => defer(() => session.setup(setupCode, password, startWith, key)),
         },
         watcher,
       );

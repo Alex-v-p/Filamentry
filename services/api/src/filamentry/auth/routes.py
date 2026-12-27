@@ -187,6 +187,7 @@ def set_up(
             body.setup_token.get_secret_value(),
             body.password.get_secret_value(),
             transport.client_address(request),
+            start_with=body.start_with,
         )
 
     try:

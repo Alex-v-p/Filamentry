@@ -112,6 +112,7 @@ export class SettingsListPage {
       alerts: kinds ? alertsLine(kinds.items) : '',
       ai: ai ? (ai.enabled ? 'On' : 'Off') : '',
       appearance: THEME_LINES[this.theme.choice()],
+      demo: demo ? (demo.demo_data_loaded ? 'In use' : 'Not loaded') : '',
       password: passwordLine(session?.auth_enabled, session?.other_sessions),
     };
   });

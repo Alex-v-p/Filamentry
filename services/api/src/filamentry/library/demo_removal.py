@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.core.listeners import announce
@@ -92,11 +92,44 @@ def demo_revisions(session: Session) -> dict[UUID, list[UUID]]:
     return {one: list(session.scalars(_revisions_of(one))) for one in model_ids}
 
 
-def shared_now(session: Session) -> Shared:
+@dataclass(frozen=True)
+class SharedBefore:
+    """What was there before the demo data is loaded, so that ``made_since`` knows what is new."""
+
+    ids: Shared
+    collections_used_at: Mapping[UUID, datetime]
+
+
+def shared_now(session: Session) -> SharedBefore:
+    session.flush()
+    used_at = dict(session.execute(select(Collection.id, Collection.last_used_at)).tuples())
+
+    return SharedBefore(
+        ids=Shared(
+            tag_names=frozenset(session.scalars(select(TagName.id))),
+            collections=frozenset(used_at),
+            saved_searches=frozenset(session.scalars(select(SavedSearch.id))),
+        ),
+        collections_used_at=used_at,
+    )
+
+
+def made_since(session: Session, before: SharedBefore) -> Shared:
+    """What loading the demo data added. A collection of the owner that got a sample model in it
+    stands where it stood in his list: he didn't use it."""
+    now = shared_now(session)
+
+    for collection_id, used_at in before.collections_used_at.items():
+        session.execute(
+            update(Collection)
+            .where(Collection.id == collection_id, Collection.last_used_at != used_at)
+            .values(last_used_at=used_at)
+        )
+
     return Shared(
-        tag_names=frozenset(session.scalars(select(TagName.id))),
-        collections=frozenset(session.scalars(select(Collection.id))),
-        saved_searches=frozenset(session.scalars(select(SavedSearch.id))),
+        tag_names=now.ids.tag_names - before.ids.tag_names,
+        collections=now.ids.collections - before.ids.collections,
+        saved_searches=now.ids.saved_searches - before.ids.saved_searches,
     )
 
 
@@ -138,9 +171,7 @@ def added_by_owner(
     ]
 
     return [
-        one
-        for one in added
-        if one.files or one.revisions or one.tags or one.links or one.has_note
+        one for one in added if one.files or one.revisions or one.tags or one.links or one.has_note
     ]
 
 
@@ -197,9 +228,7 @@ def _remove_shared(session: Session, shared: Shared) -> None:
             Collection.id.in_(shared.collections), Collection.id.not_in(is_used)
         )
     ).all()
-    session.execute(
-        delete(Collection).where(Collection.id.in_(_not_searched(session, unused)))
-    )
+    session.execute(delete(Collection).where(Collection.id.in_(_not_searched(session, unused))))
 
     tags = session.scalars(
         select(TagName.id).where(

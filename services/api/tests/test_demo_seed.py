@@ -18,7 +18,6 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.ai import suggestions
 from filamentry.ai.schemas_tags import SuggestionView
 from filamentry.core.database import Base
-from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.demo.__main__ import main
@@ -26,7 +25,8 @@ from filamentry.demo.data import DemoFile
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ENCLOSURE_PLATES, MODELS
 from filamentry.demo.seed import Loaded, load_demo
-from filamentry.demo.spool_data import SPOOLS
+from filamentry.demo.spool_data import SPOOLS, spool_id_of
+from filamentry.demo.state import read_progress
 from filamentry.imports import jobs
 from filamentry.imports import service as imports
 from filamentry.library import service as library
@@ -204,8 +204,8 @@ def test_the_command_says_what_it_did(
         assert library.library_counts(session).all_models == 13
         library.create_model(session, OWNER, NewModel("Corner clip"))
 
-    assert main() == 1
-    assert "models of your own" in capsys.readouterr().err
+    # Beside the owner's own model it was loaded already.
+    assert main() == 0
 
 
 @pytest.mark.postgres
@@ -349,15 +349,17 @@ def test_loading_again_keeps_what_the_owner_put_in_a_slot(
 
 
 @pytest.mark.postgres
-def test_a_library_with_own_models_is_refused_and_stays_as_it_is(session: Session) -> None:
-    library.create_model(session, OWNER, NewModel("Corner clip"))
+def test_it_loads_beside_own_models_with_the_same_name(session: Session) -> None:
+    """D9, "Yours is never touched": both exist."""
+    own = library.create_model(session, OWNER, NewModel("Headphone hook", notes="Mine"))
 
-    with pytest.raises(ConflictError) as refusal:
-        load_demo(session)
+    assert load_demo(session) is Loaded.LOADED
 
-    assert refusal.value.code == "library_in_use"
-    assert library.library_counts(session).all_models == 1
-    assert spools.list_stock(session) == []
+    everything = library.ranked_models(session, LibraryQuery()).model_ids
+    models = library.model_summaries(session, everything)
+    assert library.library_counts(session).all_models == 14
+    assert [one.name for one in models if not one.is_demo] == ["Headphone hook"]
+    assert library.model_context(session, own.model_id).notes == "Mine"
 
 
 @pytest.mark.postgres
@@ -375,15 +377,23 @@ def test_the_demo_comes_back_beside_the_sample_spools_that_stayed(demo: Session)
 
 
 @pytest.mark.postgres
-def test_an_own_spool_with_a_sample_name_is_told(session: Session) -> None:
-    own_id = spools.add_spool(session, OWNER, NewSpool(SpoolDescription("black a", "PETG")))
+def test_a_sample_spool_gets_the_next_free_code_and_name(session: Session, recording: None) -> None:
+    """C41 and D4: the spool of the owner keeps both."""
+    own_id = spools.add_spool(session, OWNER, NewSpool(SpoolDescription("first", "PETG", "White")))
+    spools.add_spool(session, OWNER, NewSpool(SpoolDescription("white", "PETG", "White")))
+    [second] = [one for one in spools.list_stock(session) if one.spool_id != own_id]
+    assert (second.code, second.label) == ("W-02", "white")
 
-    with pytest.raises(ConflictError) as refusal:
-        load_demo(session)
+    load_demo(session)
 
-    assert refusal.value.code == "label_in_use"
-    assert "Rename yours" in refusal.value.detail
-    assert [one.spool_id for one in spools.list_stock(session)] == [own_id]
+    [sample] = spools.list_stock(session, [spool_id_of(SPOOLS[4])])
+    assert (sample.code, sample.label) == ("W-03", "White 2")
+    assert spools.list_stock(session, [second.spool_id]) == [second]
+    assert recorded_slots(session)[1][2] == "W-03"
+    assert read_progress(session).differences == (
+        "The sample spool White is called White 2, because you have a spool with that name"
+        " and has the code W-03, because W-02 is in use.",
+    )
 
 
 @pytest.mark.postgres

@@ -18,6 +18,7 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityEvent, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.ids import new_id
 from filamentry.core.quantities import format_decimal
 from filamentry.core.text import visible_text
 from filamentry.spools import history, history_text, tares, weighing
@@ -160,7 +161,13 @@ def add_spool(
     else:
         code = _fixed_code(session, description, demo.code)
 
-    spool = Spool(**asdict(description), code=code, stock_revision=1, simulated=demo is not None)
+    spool = Spool(
+        id=(demo.spool_id if demo else None) or new_id(),
+        **asdict(description),
+        code=code,
+        stock_revision=1,
+        simulated=demo is not None,
+    )
     save_with_unique_label(session, spool)
 
     reading = None

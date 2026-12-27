@@ -1,10 +1,10 @@
-"""``python -m filamentry.demo``: loads the sample library and spools into an empty library."""
+"""``python -m filamentry.demo``: loads the demo data beside what is there, as Settings does."""
 
 import sys
 
-from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
-from filamentry.demo.seed import Loaded, load_demo
+from filamentry.demo.loading import load
+from filamentry.demo.seed import Loaded
 
 _ANSWERS = {
     Loaded.LOADED: "The demo data is loaded.",
@@ -14,8 +14,7 @@ _ANSWERS = {
 
 def main() -> int:
     try:
-        with unit_of_work() as session:
-            loaded = load_demo(session)
+        loaded = load()
     except ConflictError as refusal:
         sys.stderr.write(f"{refusal.detail}\n")
 

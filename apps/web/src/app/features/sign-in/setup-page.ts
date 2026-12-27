@@ -17,7 +17,7 @@ import { Router } from '@angular/router';
 
 import { PasswordField } from '../../core/auth/password-field';
 import { SIGN_IN_PATH } from '../../core/auth/return-url';
-import { SessionInfo, SessionStore } from '../../core/auth/session-store';
+import { SessionInfo, SessionStore, StartWith } from '../../core/auth/session-store';
 import { createWaitCountdown, inSeconds, waitSecondsOf } from '../../core/auth/wait-countdown';
 import type { ApiProblem } from '../../core/api/problem';
 import type { SaveEnd } from '../../core/saves/tracked-save';
@@ -28,17 +28,22 @@ import { TextField } from '../../shared/ui/forms/fields/text-field';
 import { Icon } from '../../shared/ui/icon/icon';
 import { Toasts } from '../../shared/ui/toast/toasts';
 import { GuideLink, hasGuideSection } from '../guide/guide-link';
+import { DemoData } from '../settings/demo/demo-data';
+import { LoadSteps } from '../settings/demo/load-steps';
 import { Entrance } from './entrance';
 import { ServerBlock, injectServerBlock } from './server-block';
 import { createSetupAttempt } from './setup-attempt';
 import { CODE_HINT, createSetupFields } from './setup-fields';
+import { StartChoice } from './start-choice';
 
 /**
  * - `form`: filling it in, also while finishing and while nobody knows whether it worked.
  * - `already`: a password is set (F6.7).
  * - `saved`: it worked, but this browser isn't signed in (F6.10).
+ * - `loading`: signed in, and the demo data is loading (F6.4).
+ * - `not-loaded`: signed in, but without the demo data (F6.5).
  */
-type Phase = 'form' | 'already' | 'saved';
+type Phase = 'form' | 'already' | 'saved' | 'loading' | 'not-loaded';
 
 /** First setup, and a new password after a reset (docs/design/D9.md, F4 to F6). */
 @Component({
@@ -49,9 +54,11 @@ type Phase = 'form' | 'already' | 'saved';
     FormField,
     GuideLink,
     Icon,
+    LoadSteps,
     Note,
     PasswordField,
     ServerBlock,
+    StartChoice,
     TextField,
   ],
   providers: [{ provide: FORM_CHECKS, useExisting: SetupPage }],
@@ -92,6 +99,17 @@ export class SetupPage implements FormChecks {
   protected readonly setup = createSetupFields(this.codeKind);
 
   protected readonly phase = signal<Phase>('form');
+
+  protected readonly demo = inject(DemoData);
+
+  /** Only a first setup is asked, never a reset. */
+  protected readonly isDemoOffered = computed(() => this.asked()?.demo_offered ?? false);
+
+  protected readonly chosenStart = signal<StartWith>('demo');
+
+  private readonly startsWith = computed<StartWith>(() =>
+    this.isDemoOffered() ? this.chosenStart() : 'empty',
+  );
 
   /** Why it isn't saved, when that is no mistake of one field. */
   protected readonly problem = signal<string | null>(null);
@@ -165,7 +183,29 @@ export class SetupPage implements FormChecks {
     const { code, password } = this.setup.values();
 
     this.hasTried = true;
-    void this.attempt.start(code.trim(), password);
+    void this.attempt.start(code.trim(), password, this.startsWith());
+  }
+
+  /** "Try again" after the demo data didn't load. */
+  protected async loadDemoAgain(): Promise<void> {
+    this.phase.set('loading');
+    void this.demo.load();
+    await this.watchLoading();
+  }
+
+  protected async startEmpty(): Promise<void> {
+    await this.router.navigateByUrl('/');
+  }
+
+  /** The server goes on when this page closes; the library then shows how far it is. */
+  private async watchLoading(): Promise<void> {
+    await this.demo.whenSettled();
+
+    if (this.demo.phase() === 'loaded') {
+      await this.router.navigateByUrl('/');
+    } else if (this.demo.phase() === 'failed') {
+      this.phase.set('not-loaded');
+    }
   }
 
   protected async checkAgain(): Promise<void> {
@@ -222,6 +262,13 @@ export class SetupPage implements FormChecks {
 
     if (this.isReset()) {
       this.toasts.success('New password saved. Every other device was signed out.');
+    }
+
+    if (this.startsWith() === 'demo') {
+      this.phase.set('loading');
+      this.demo.follow();
+      await this.watchLoading();
+      return;
     }
 
     await this.router.navigateByUrl('/');
