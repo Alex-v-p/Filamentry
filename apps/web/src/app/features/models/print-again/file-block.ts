@@ -56,7 +56,11 @@ interface Fact {
             <div class="row wrap g8">
               <a class="btn sm" download [href]="urlOf(file.model_file_id)">Download</a>
 
-              <button type="button" class="btn sm" (click)="copy(file.name ?? '', 'File name copied')">
+              <button
+                type="button"
+                class="btn sm"
+                (click)="copy(file.name ?? '', 'File name copied')"
+              >
                 Copy file name
               </button>
 
@@ -92,7 +96,11 @@ interface Fact {
               <a class="btn sm" download [href]="urlOf(file.model_file_id)">Download</a>
             }
 
-            <button type="button" class="btn sm" (click)="copy(file.name ?? '', 'File name copied')">
+            <button
+              type="button"
+              class="btn sm"
+              (click)="copy(file.name ?? '', 'File name copied')"
+            >
               Copy file name
             </button>
 

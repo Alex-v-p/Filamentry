@@ -26,7 +26,6 @@
         </section>
       }
     </div>
-
   } @else if (answer(); as answer) {
     <div class="col g16" [attr.aria-busy]="isWaiting()">
       @if (isStale()) {
@@ -485,7 +484,6 @@
         <p class="err-t" role="alert">{{ text }}</p>
       }
     </div>
-
   } @else if (problem(); as problem) {
     <p role="alert">Couldn’t work this out. {{ problem }}</p>
 
