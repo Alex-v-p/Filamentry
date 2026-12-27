@@ -1,7 +1,7 @@
 """Merging two parts of a model and splitting one: revisions move with all that hangs on them."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -12,10 +12,11 @@ from filamentry.activity.contracts import CHANGED_SINCE, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
-from filamentry.library import history_text, in_use
+from filamentry.library import history_parts_text, history_text, in_use
+from filamentry.library.contracts import FitResult
 from filamentry.library.history_text import MoveEffects
 from filamentry.library.indexing import reindex
-from filamentry.library.models import Part, Revision
+from filamentry.library.models import FitRecord, Model, Part, PrintRecord, Revision
 from filamentry.library.parts import (
     check_name_is_free,
     name_first_part,
@@ -30,9 +31,14 @@ from filamentry.library.records import (
     part_item,
     revision_item,
 )
+from filamentry.library.revisions import next_revision_label
 from filamentry.library.text import clean_label
 from filamentry.library.undo_rows import rows_of
 from filamentry.library.undo_values import part_revisions, part_value, parts_joined, revision_value
+
+# The shape of a revision, in a form where equal means the same shape. One without a known shape is
+# left out. The library can't know shapes, so whoever merges parts hands these over.
+type Shapes = Mapping[UUID, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -115,9 +121,19 @@ def _move_revisions(
     target: Part,
     *,
     in_use_in_target: UUID | None = None,
+    with_next_numbers: bool = False,
 ) -> RevisionMove:
-    """Moves revisions with their files, verdicts and prints, which all hang on the revision."""
-    in_target = session.scalars(select(Revision).where(Revision.part_id == target.id)).all()
+    """Moves revisions with their files, verdicts and prints, which all hang on the revision.
+
+    ``with_next_numbers``: a name that is taken becomes the next number of the target, instead of
+    getting the name of its old part behind it.
+    """
+    in_target = session.scalars(
+        select(Revision)
+        .where(Revision.part_id == target.id)
+        .order_by(Revision.created_at, Revision.id)
+    ).all()
+    live_labels = [one.label for one in in_target if one.archived_at is None]
     # A name is free whatever its capitals are, and a deleted revision doesn't hold one.
     labels = {one.label.lower() for one in in_target if one.archived_at is None}
     target_preferred = next((one for one in in_target if one.preferred_at is not None), None)
@@ -138,6 +154,9 @@ def _move_revisions(
             old_label = revision.label
             suffix = f" ({source.name or 'merged'})"
 
+            if with_next_numbers:
+                revision.label = next_revision_label(live_labels)
+
             while revision.label.lower() in labels:
                 revision.label += suffix
 
@@ -145,6 +164,7 @@ def _move_revisions(
 
         if revision.archived_at is None:
             labels.add(revision.label.lower())
+            live_labels.append(revision.label)
 
         revision.part_id = target.id
         session.flush()
@@ -152,59 +172,323 @@ def _move_revisions(
     return RevisionMove(source.id, target.id, revisions, renamed, preferred, target_preferred)
 
 
-@in_use.announced(in_use.of_part)
-def merge_parts(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> None:
-    """Moves every revision of one part to another and archives the emptied part."""
-    model, source = lock_part(session, part_id)
-    target = get_part(session, into_part_id)
-    session.refresh(target)
+# --- Merging --------------------------------------------------------------------------------------
 
-    if source.merged_into_id == target.id:
-        return
 
+@dataclass
+class Merged:
+    """What merging one part into another changed, for the entry in the history."""
+
+    revisions: Sequence[Revision]
+    effects: MoveEffects
+    changes: dict[str, dict[str, Any]]
+    changed_values: list[str]
+    needed: int
+
+
+def merge_into(
+    session: Session, model: Model, source: Part, target: Part, shapes: Shapes | None
+) -> Merged:
+    """The change itself, without an entry. The caller holds the lock on the model."""
     if source.id == target.id or target.model_id != model.id:
         raise InvalidInputError("Pick another part of the same model.")
 
     if source.archived_at is not None or target.archived_at is not None:
         raise ConflictError("Only parts in use can be merged.")
 
-    before = rows_of(session, [model.id])
+    if shapes is not None:
+        _check_same_shape(session, source, target, shapes)
+
     revisions = session.scalars(
-        select(Revision).where(Revision.part_id == source.id).order_by(Revision.created_at)
+        select(Revision)
+        .where(Revision.part_id == source.id)
+        .order_by(Revision.created_at, Revision.id)
     ).all()
+    extra_values: list[str] = []
 
     # Only a choice of the owner comes along. Nothing else brings a moved one into use (D2).
-    with in_use.keep_in_use(session, target.id) as kept:
+    with in_use.keep_in_use(session, source.id, target.id) as kept:
+        in_use_in_source = kept.in_use.get(source.id)
+        in_use_in_target = kept.in_use.get(target.id)
         move = _move_revisions(
-            session, revisions, source, target, in_use_in_target=kept.in_use.get(target.id)
+            session,
+            revisions,
+            source,
+            target,
+            in_use_in_target=in_use_in_target,
+            with_next_numbers=shapes is not None,
         )
+
+        if shapes is not None and in_use_in_source and in_use_in_target:
+            extra_values = _take_over_fit(session, in_use_in_source, in_use_in_target)
+
+    changes = move.changes()
+
+    # Pieces of both are pieces of one part now, so the plates give as many as before.
+    if shapes is not None:
+        needed = source.quantity + target.quantity
+        changes["quantity"] = change(target.quantity, needed)
+        extra_values.append(part_value(target.id, "quantity"))
+        target.quantity = needed
 
     source.archived_at = utc_now()
     source.merged_into_id = target.id
-    words = history_text.parts_merged(
-        part_item(model, source), part_item(model, target), move.effects
+    session.flush()
+
+    return Merged(
+        revisions=revisions,
+        effects=move.effects,
+        changes=changes,
+        changed_values=[
+            part_value(source.id, "archived"),
+            *move.changed_values(),
+            *kept.changed_values,
+            *extra_values,
+        ],
+        needed=target.quantity,
     )
-    log(
+
+
+def _check_same_shape(session: Session, source: Part, target: Part, shapes: Shapes) -> None:
+    standings = in_use.standings_of(session, [source.id, target.id])
+    in_use_now = [standings[part.id].best for part in (source, target)]
+    found = [None if one is None else shapes.get(one.revision.id) for one in in_use_now]
+
+    if None in found:
+        raise ConflictError(
+            "The shape of one of these parts isn't known, so they can't be merged.",
+            code="shape_unknown",
+        )
+
+    if found[0] != found[1]:
+        raise ConflictError("These parts have different shapes.", code="different_shapes")
+
+
+def _take_over_fit(session: Session, source_id: UUID, target_id: UUID) -> list[str]:
+    """The fit follows the part merged into; without an answer there, that of the other one."""
+    source, target = (session.get_one(Revision, one) for one in (source_id, target_id))
+
+    if target.fit != FitResult.UNTESTED or source.fit == FitResult.UNTESTED:
+        return []
+
+    for record in session.scalars(select(FitRecord).where(FitRecord.revision_id == source.id)):
+        record.revision_id = target.id
+
+    target.fit = source.fit
+    source.fit = FitResult.UNTESTED
+    session.flush()
+
+    return [revision_value(one, "fit") for one in (source_id, target_id)]
+
+
+@in_use.announced(in_use.of_part)
+def merge_parts(
+    session: Session,
+    actor: Actor,
+    part_id: UUID,
+    into_part_id: UUID,
+    *,
+    shapes: Shapes | None = None,
+) -> UUID | None:
+    """Moves every revision of one part to another and archives the emptied part.
+
+    With ``shapes`` only parts of which the revisions in use have the same shape are merged, and
+    the numbers needed are added. Returns the entry, None when they were merged already.
+    """
+    model, source = lock_part(session, part_id)
+    target = get_part(session, into_part_id)
+    session.refresh(target)
+
+    if source.merged_into_id == target.id:
+        return None
+
+    before = rows_of(session, [model.id])
+    merged = merge_into(session, model, source, target, shapes)
+    words = history_text.parts_merged(
+        part_item(model, source), part_item(model, target), merged.effects
+    )
+    detail = words.detail
+
+    if shapes is not None:
+        detail = history_parts_text.with_number_needed(detail, merged.needed)
+
+    event_id = log(
         session,
         actor,
         "part.merged",
         part_item(model, target),
         words.sentence,
-        words.detail,
+        detail,
         models=[model_item(model)],
         before=before,
         items=[
             part_item(model, source),
-            *[revision_item(model, target, revision) for revision in revisions],
+            *[revision_item(model, target, revision) for revision in merged.revisions],
         ],
-        changes=move.changes(),
-        changed_values=[
-            part_value(source.id, "archived"),
-            *move.changed_values(),
-            *kept.changed_values,
-        ],
+        changes=merged.changes,
+        changed_values=merged.changed_values,
     )
     reindex(session, model.id)
+
+    return event_id
+
+
+# --- Splitting ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PartOfPlate:
+    """What a part becomes on one of its plates."""
+
+    name: str
+    quantity: int
+
+
+@dataclass(frozen=True)
+class SplitByPlate:
+    event_id: UUID
+    old_revision_id: UUID
+    # One per plate, in the order that was given. The first plate keeps the part itself.
+    revision_ids: list[UUID] = field(default_factory=list)
+    part_ids: list[UUID] = field(default_factory=list)
+
+
+@in_use.announced(in_use.of_part)
+def split_by_plate(
+    session: Session, actor: Actor, part_id: UUID, pieces: Sequence[PartOfPlate]
+) -> SplitByPlate:
+    """One part per plate. The first keeps every revision and file; each other one starts with the
+    revision in use, which is a copy of that one.
+
+    Refused after the first print. The library only knows of prints with a result, so the caller
+    looks whether one runs or waits, and links the plates to the new revisions.
+    """
+    model, part = lock_part(session, part_id)
+    check_not_printed(session, part.id)
+    standing = in_use.standings_of(session, [part.id])[part.id]
+
+    if part.archived_at is not None or standing.best is None or len(pieces) < 2:
+        raise InvalidInputError("This part can't be split.")
+
+    shown = standing.best.revision
+    # An undo gives the copies back to the part they came from. They are hidden there, and what
+    # refers to them, such as a plate, is about that part again.
+    copies = [_hidden_copy(session, part, shown) for _ in pieces[1:]]
+    before = rows_of(session, [model.id])
+    old_name, old_quantity = part.name, part.quantity
+    first, *others = pieces
+    part.name = free_name(session, model.id, first.name, part.id)
+    part.quantity = first.quantity
+    session.flush()
+    new_parts = []
+
+    for piece, copy in zip(others, copies, strict=True):
+        new_part = Part(
+            model_id=model.id,
+            name=free_name(session, model.id, piece.name, None),
+            quantity=piece.quantity,
+            kind=part.kind,
+            position=next_position(session, model.id),
+            filaments=part.filaments,
+            shares_colour=part.shares_colour,
+        )
+        session.add(new_part)
+        session.flush()
+        copy.part_id = new_part.id
+        copy.label = shown.label
+        copy.archived_at = None
+        session.flush()
+        new_parts.append(new_part)
+
+    parts = [part, *new_parts]
+    items = [part_item(model, one) for one in parts]
+    words = history_parts_text.part_split_by_plate(model_item(model), old_name or "", items)
+    event_id = log(
+        session,
+        actor,
+        "part.split",
+        items[0],
+        words.sentence,
+        words.detail,
+        models=[model_item(model)],
+        before=before,
+        items=items,
+        changes={
+            "name": change(old_name, part.name),
+            "quantity": change(old_quantity, part.quantity),
+            "new_parts": change(None, [str(one.id) for one in new_parts]),
+        },
+        changed_values=[
+            part_value(part.id, "name"),
+            part_value(part.id, "quantity"),
+            part_revisions(part.id),
+            *[part_value(one.id, "archived") for one in new_parts],
+        ],
+        undo_also_needs=[part_revisions(one.id) for one in new_parts],
+        ends_undo={parts_joined(model.id): CHANGED_SINCE},
+    )
+    reindex(session, model.id)
+
+    return SplitByPlate(
+        event_id,
+        shown.id,
+        [shown.id, *(one.id for one in copies)],
+        [one.id for one in parts],
+    )
+
+
+def check_not_printed(session: Session, part_id: UUID) -> None:
+    printed = session.scalar(
+        select(PrintRecord.id)
+        .join(Revision, Revision.id == PrintRecord.revision_id)
+        .where(Revision.part_id == part_id)
+        .limit(1)
+    )
+
+    if printed is not None:
+        raise already_printed()
+
+
+def already_printed() -> ConflictError:
+    return ConflictError(
+        "This part was printed already, so it can't be split.", code="already_printed"
+    )
+
+
+def _hidden_copy(session: Session, part: Part, shown: Revision) -> Revision:
+    copy = Revision(
+        part_id=part.id,
+        label=shown.label,
+        notes=shown.notes,
+        fit=shown.fit,
+        archived_at=utc_now(),
+        unit_choice=shown.unit_choice,
+        unit_set_at=shown.unit_set_at,
+        entered_size_x=shown.entered_size_x,
+        entered_size_y=shown.entered_size_y,
+        entered_size_z=shown.entered_size_z,
+        entered_size_at=shown.entered_size_at,
+    )
+    session.add(copy)
+    session.flush()
+
+    return copy
+
+
+def free_name(session: Session, model_id: UUID, name: str, own_id: UUID | None) -> str:
+    """The name, with a number behind it when another part has it."""
+    name = clean_label(name, "A part name")
+    candidate = name
+    number = 1
+
+    while True:
+        try:
+            check_name_is_free(session, model_id, candidate, own_id)
+        except ConflictError:
+            number += 1
+            candidate = f"{name} ({number})"
+        else:
+            return candidate
 
 
 @in_use.announced(in_use.of_part)

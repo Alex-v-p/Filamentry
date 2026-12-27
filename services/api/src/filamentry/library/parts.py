@@ -21,6 +21,7 @@ from filamentry.library.models import Model, ModelFile, Part, Revision
 from filamentry.library.records import (
     active_parts,
     get_model,
+    get_part,
     lock_part,
     log,
     model_item,
@@ -382,6 +383,10 @@ def reorder_parts(session: Session, actor: Actor, model_id: UUID, part_ids: Sequ
         },
         changed_values=[model_value(model.id, "part_order")],
     )
+
+
+def model_of_part(session: Session, part_id: UUID) -> UUID:
+    return get_part(session, part_id).model_id
 
 
 def parts_of(session: Session, model_id: UUID) -> list[PartInfo]:
