@@ -13,7 +13,8 @@ from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.follow.spoken_ends import SaidMoment, keep_moment
 from filamentry.planner.plan_contracts import EndKnownFrom, ExtraPrint, Forecast, ForecastRun
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import OwnerResult
+from filamentry.printer.contracts import AttemptState, OwnerResult
+from filamentry.printer.models import Attempt
 from tests.filament_scene import follow
 from tests.planner_scene import (
     BY_NUMBER,
@@ -142,6 +143,7 @@ def test_a_first_plate_that_the_plan_makes_wait_keeps_its_start(scene: PlannerSc
     [
         # The plan had the end of the label at 21:00.
         ("2026-01-15 21:15", 1, "Thu 19:00"),
+        ("2026-01-16 07:15", 3, "Thu 19:00"),
         ("2026-01-16 07:15", 8, "Fri 07:15"),
     ],
 )
@@ -160,6 +162,34 @@ def test_a_print_outside_the_plan_that_ends_early_only_leaves_the_wait_for_the_n
     scene.set_clock("2026-01-15 18:45")
 
     assert times_of(now_for(session).runs[0].starts_at) == starts
+
+
+def test_a_night_after_a_print_outside_the_plan_is_still_waited_for(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3 h end before the night from now on, but not from the end of the label at 21:00."""
+    scene = label_prints(session, monkeypatch)
+    [label] = printer.unsettled_prints(session)
+    keep_moment(session, SaidMoment.ENDS, label.attempt_id, at("2026-01-15 21:00"))
+    first_plate_starts(scene, "2026-01-16 07:15", hours=3)
+
+    accepted = now_for(session)
+    scene.set_clock("2026-01-15 21:05")
+    label_is_over = now_for(session)
+    # Confirmed with its grams, it isn't an open print any more.
+    row = session.get_one(Attempt, label.attempt_id)
+    row.state = AttemptState.SUCCEEDED
+    row.ended_by = at("2026-01-15 21:00")
+    row.owner_result = OwnerResult.GOOD
+    row.usage_confirmed = row.settlement_complete = True
+    session.flush()
+    label_is_settled = now_for(session)
+
+    assert printer.unsettled_prints(session) == []
+
+    for found in (accepted, label_is_over, label_is_settled):
+        assert times_of(found.runs[0].starts_at) == "Fri 07:15"
+        assert times_of(found.runs[0].ends_at) == "Fri 10:15"
 
 
 def test_on_saturday_evening_the_finished_plates_have_their_real_times(

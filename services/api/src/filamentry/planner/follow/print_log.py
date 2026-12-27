@@ -6,6 +6,7 @@ are, so it is the only one that changes when they get a public place.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -74,9 +75,17 @@ def was_ever_linked(session: Session, attempt_id: UUID) -> bool:
     return session.scalar(found) is not None
 
 
-def running_at(session: Session, moment: datetime, *, with_demo: bool) -> list[UUID | None]:
-    """The plate of the planner of each print that ran then. None: it is none of them."""
-    wanted = select(Attempt.planned_run_id).where(
+@dataclass(frozen=True)
+class PrintThen:
+    """A print that ran at some moment. ``ended_by`` None: it still does, or nobody saw its end."""
+
+    attempt_id: UUID
+    planned_run_id: UUID | None
+    ended_by: datetime | None
+
+
+def running_at(session: Session, moment: datetime, *, with_demo: bool) -> list[PrintThen]:
+    wanted = select(Attempt.id, Attempt.planned_run_id, Attempt.ended_by).where(
         Attempt.started_at <= moment,
         or_(Attempt.ended_by.is_(None), Attempt.ended_by > moment),
         Attempt.merged_into_id.is_(None),
@@ -86,7 +95,10 @@ def running_at(session: Session, moment: datetime, *, with_demo: bool) -> list[U
     if not with_demo:
         wanted = wanted.where(Attempt.simulated.is_(False))
 
-    return list(session.scalars(wanted))
+    return [
+        PrintThen(attempt_id, planned_run_id, ended_by)
+        for attempt_id, planned_run_id, ended_by in session.execute(wanted)
+    ]
 
 
 def called(session: Session, attempt_id: UUID) -> tuple[Wording, tuple[LinkedItem, ...]]:

@@ -208,6 +208,11 @@ class _Following:
         if ready is None:
             return 0
 
+        waited_for_another = self._waited_for_another_print(run)
+
+        if waited_for_another:
+            ready = max([ready, *self._ends_of_others])
+
         soonest = first_start(
             self.calendar,
             NextPrint(run.run_id, run.duration_s, is_awake=self._is_awake(run)),
@@ -218,9 +223,9 @@ class _Following:
         if soonest is None or planned <= soonest:
             return 0
 
-        # The plan waited for that other print, and doesn't say how long. Only a night that is
-        # still in the way shows that it waited for something else too.
-        if self._waited_for_another_print(run) and not (
+        # The plan waited for that other print, and doesn't say until when. Only a night that is
+        # still in the way after its end shows that it waited for something else too.
+        if waited_for_another and not (
             self._settings.avoid_night_ends
             and self.calendar.sleep_at(soonest + run.duration_s) is not None
         ):
@@ -246,6 +251,11 @@ class _Following:
         if before is not None and not before.had_started:
             return False
 
+        return bool(self._others_then)
+
+    @cached_property
+    def _others_then(self) -> list[print_log.PrintThen]:
+        """What printed when the plan was made, and isn't in it."""
         planned = {one.run_id for one in self._now.plan.runs}
         running = print_log.running_at(
             self._now.session,
@@ -253,7 +263,15 @@ class _Following:
             with_demo=self._now.source.kind is SourceKind.DEMO,
         )
 
-        return any(run_id not in planned for run_id in running)
+        return [one for one in running if one.planned_run_id not in planned]
+
+    @cached_property
+    def _ends_of_others(self) -> list[int]:
+        """As far as they are known: the real end, else the one that is expected now."""
+        expected = {one.attempt_id: one.ends_at for one in self._now.open_prints}
+        ends = [one.ended_by or expected.get(one.attempt_id) for one in self._others_then]
+
+        return [to_seconds(one) for one in ends if one is not None]
 
     @cached_property
     def _planned_before(self) -> dict[UUID, PlanRun]:
