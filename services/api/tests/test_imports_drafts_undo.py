@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -13,6 +13,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.catalogue import removal
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.imports import discarding, manual
@@ -22,10 +23,11 @@ from filamentry.imports.parsing.types import FileContainer
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
 from filamentry.library.models import DeclinedName, ModelFilament
-from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.printer import attempts
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.models import Attempt
 from tests.test_imports_drafts_rules import add_enclosure, gcode, kit, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
 from tests.test_imports_support import channel, export, plate
@@ -491,6 +493,41 @@ def test_a_planned_revision_of_the_file_stays(incoming: Incoming) -> None:
     assert _refused(incoming, joining.page["id"]) == "planned"
 
 
+@pytest.mark.parametrize("is_planned_before", [True, False])
+def test_a_print_planned_with_the_figures_of_the_file_stays(
+    incoming: Incoming, is_planned_before: bool
+) -> None:
+    """The plate was there. What was planned before the file came goes on as it was."""
+    joining = _a_ticked_gcode(incoming)
+    [known] = incoming.plates(joining.model_id).values()
+
+    def plan() -> None:
+        with unit_of_work(incoming.factory) as session:
+            _plan(session, joining.model_id, plate_id=known["plate_id"])
+            project_id = session.scalars(select(ProjectRow.id)).one()
+            run = RunRow(
+                project_id=project_id,
+                plate_id=UUID(known["plate_id"]),
+                copy_number=1,
+                is_demo=False,
+            )
+            session.add(run)
+
+    if is_planned_before:
+        plan()
+
+    incoming.added(joining.page)
+
+    if is_planned_before:
+        assert _take_back(incoming, joining.page["id"]).status_code == 200
+        return
+
+    plan()
+    before = _everything(incoming)
+    assert _refused(incoming, joining.page["id"]) == "planned"
+    assert _everything(incoming) == before
+
+
 def test_a_new_model_that_is_just_being_planned_stays(incoming: Incoming) -> None:
     page = incoming.one("sleeve.3mf", one_part())
     model_id = incoming.added(page)["model_id"]
@@ -542,6 +579,84 @@ def test_a_new_model_with_something_of_the_owner_stays(
     before = _everything(incoming)
     assert _refused(incoming, page["id"]) is None
     assert _everything(incoming) == before
+
+
+def _upload_to_model(incoming: Incoming, model_id: str) -> Any:
+    """From the page of the model, with the bytes of a file that is known already."""
+    return incoming.client.post(
+        f"{API}/uploads",
+        data={"target": "model", "model_id": model_id},
+        files={"files": ("cap-again.3mf", incoming.contents["cap.3mf"])},
+        headers=incoming.key(),
+    )
+
+
+def test_a_new_model_stays_while_another_file_was_sent_to_it(incoming: Incoming) -> None:
+    """That file waits for "Keep both" or "Cancel", so nothing of the model shows it yet."""
+    incoming.one("cap.3mf", one_part("cap"))
+    page = incoming.one("sleeve.3mf", one_part())
+    model_id = incoming.added(page)["model_id"]
+    sent = _upload_to_model(incoming, model_id)
+    assert sent.status_code == 201, sent.text
+    other_id = sent.json()["records"][0]["id"]
+    other = incoming.record(other_id)
+    assert (other.status, other.model_id) == ("duplicate", None)
+
+    assert _refused(incoming, page["id"]) is None
+    assert incoming.record(other_id) is not None
+    assert incoming.library_rows()["library_models"] == 1
+
+
+def test_a_file_sent_to_a_model_that_is_being_taken_back_is_refused(incoming: Incoming) -> None:
+    """Never accepted and then thrown away together with the model."""
+    incoming.one("cap.3mf", one_part("cap"))
+    page = incoming.one("sleeve.3mf", one_part())
+    model_id = incoming.added(page)["model_id"]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(incoming.factory) as undoing:
+            removal.take_back_file(undoing, OWNER, UUID(page["id"]))
+            sending = pool.submit(_upload_to_model, incoming, model_id)
+            wait_until_blocked(incoming.factory)
+
+        sent = sending.result(timeout=30)
+
+    assert sent.status_code == 404, sent.text
+
+
+@pytest.mark.parametrize("status", ["started", "finished"])
+def test_a_print_logged_while_the_file_is_taken_back_is_not_lost_silently(
+    incoming: Incoming, status: str
+) -> None:
+    """Its plate goes at that moment: the print is kept, or whoever logs it hears that it isn't."""
+    joining = _a_new_plate(incoming)
+    incoming.added(joining.page)
+    plate_id = incoming.plates(joining.model_id)["2"]["plate_id"]
+    body = {
+        "plate_id": plate_id,
+        "status": status,
+        "started_at": (utc_now() - timedelta(minutes=5)).isoformat(),
+    }
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(incoming.factory) as undoing:
+            removal.take_back_file(undoing, OWNER, UUID(joining.page["id"]))
+            logging = pool.submit(
+                incoming.client.post,
+                "/api/v1/printer/attempts",
+                json=body,
+                headers=incoming.key(),
+            )
+            # It waits for the undo, or it is done before that is stored.
+            wait([logging], timeout=3)
+
+        logged = logging.result(timeout=30)
+
+    with incoming.factory() as session:
+        kept = len(session.scalars(select(Attempt)).all())
+
+    assert logged.status_code in (201, 404, 409), logged.text
+    assert kept == (1 if logged.status_code == 201 else 0)
 
 
 # --- The files that went with it ------------------------------------------------------------------

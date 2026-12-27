@@ -53,7 +53,13 @@ from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
 from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
-from filamentry.planner.uses import are_planned, list_items, plan_facts, uses_of
+from filamentry.planner.uses import (
+    are_planned,
+    list_items,
+    plan_facts,
+    uses_of,
+    were_planned_since,
+)
 
 __all__ = [
     "CHECK_ALL_WITHIN_S",
@@ -83,6 +89,7 @@ __all__ = [
     "today",
     "undo",
     "uses_of",
+    "were_planned_since",
 ]
 
 # The page waits 15 s for an answer (D0). The rest of that is for reading and writing it.

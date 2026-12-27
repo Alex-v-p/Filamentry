@@ -36,6 +36,9 @@ class AddedItems:
     is_new_model: bool
     plate_ids: tuple[UUID, ...]
     revision_ids: tuple[UUID, ...]
+    # Plates that were there, and that the file gave other figures or contents.
+    changed_plate_ids: tuple[UUID, ...]
+    added_at: datetime
 
 
 class ImportTargetKind(StrEnum):

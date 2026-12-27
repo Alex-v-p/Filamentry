@@ -162,7 +162,8 @@ def take_back_file(session: Session, actor: Actor, import_id: UUID) -> None:
 
 def _why_not_taken_back(session: Session, added: AddedItems) -> str | None:
     """Only the plates and revisions of the file count: a print or an open project of a model that
-    was there already goes on with the plates that it had."""
+    was there already goes on with the plates that it had. Unless the project got its prints after
+    the file changed the plate: those were chosen by the figures of the file."""
     if _is_any_printing(session, added) or (
         added.is_new_model and printing_now(session, [added.model_id])
     ):
@@ -171,6 +172,9 @@ def _why_not_taken_back(session: Session, added: AddedItems) -> str | None:
     if planner.are_planned(session, plate_ids=added.plate_ids, revision_ids=added.revision_ids) or (
         added.is_new_model and _is_in_a_plan(session, added.model_id)
     ):
+        return PLANNED
+
+    if planner.were_planned_since(session, added.changed_plate_ids, added.added_at):
         return PLANNED
 
     return None

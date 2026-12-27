@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Sequence
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -176,6 +177,19 @@ def are_planned(
     )
 
     return any(session.scalar(query.limit(1)) is not None for query in found)
+
+
+def were_planned_since(session: Session, plate_ids: Collection[UUID], since: datetime) -> bool:
+    """Whether one of these plates got a planned print after this moment, that is still open."""
+    is_open_run = or_(RunRow.project_id.is_(None), _IS_OPEN)
+    found = session.scalar(
+        select(RunRow.id)
+        .outerjoin(ProjectRow, ProjectRow.id == RunRow.project_id)
+        .where(is_open_run, RunRow.plate_id.in_(plate_ids), RunRow.created_at >= since)
+        .limit(1)
+    )
+
+    return found is not None
 
 
 def _waiting_per_model(session: Session, model_ids: Collection[UUID]) -> dict[UUID, int]:

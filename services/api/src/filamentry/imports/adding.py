@@ -150,7 +150,13 @@ def lock_to_take_back(session: Session, import_id: UUID) -> AddedItems | None:
     if record is None:
         return None
 
+    added_at = record.added_at
+
+    if added_at is None:
+        raise _too_late()
+
     model_id, before = _what_was_added(record)
+    changed_plate_ids: list[UUID] = []
     locks.lock_asking(session, model_id, _asking_ids(before))
 
     if _is_new_model(before):
@@ -158,9 +164,15 @@ def lock_to_take_back(session: Session, import_id: UUID) -> AddedItems | None:
         revision_ids = locks.revisions_of(session, model_id)
     else:
         plate_ids, revision_ids = added_rows.new_plates(before), added_rows.new_revisions(before)
+        changed_plate_ids = added_rows.changed_plates(before)
 
     return AddedItems(
-        model_id, _is_new_model(before), tuple(sorted(plate_ids)), tuple(sorted(revision_ids))
+        model_id=model_id,
+        is_new_model=_is_new_model(before),
+        plate_ids=tuple(sorted(plate_ids)),
+        revision_ids=tuple(sorted(revision_ids)),
+        changed_plate_ids=tuple(changed_plate_ids),
+        added_at=added_at,
     )
 
 
@@ -257,6 +269,10 @@ def _remove_new_model(
         raise _changed()
 
     if removal.plates_state(session, model_id) != known_plates:
+        raise _changed()
+
+    # Somebody added another file to it since. Whoever does that locks the model first.
+    if removal.has_files_on_their_way(session, model_id):
         raise _changed()
 
     _let_wait_again(session, removal.release_imports(session, model_id))

@@ -83,6 +83,23 @@ def plates_state(session: Session, model_id: UUID) -> str:
     return hashlib.sha256(repr(shown).encode()).hexdigest()
 
 
+def has_files_on_their_way(session: Session, model_id: UUID) -> bool:
+    """Whether a file was sent to this model that isn't part of it yet, such as a second copy that
+    waits for a choice. ``remove_model`` would throw it away."""
+    is_dropped = ImportRecord.status.in_((ImportStatus.CANCELLED, ImportStatus.DISCARDED))
+    found = session.scalar(
+        select(ImportRecord.id)
+        .where(
+            ImportRecord.model_id.is_(None),
+            ImportRecord.target_model_id == model_id,
+            ~is_dropped,
+        )
+        .limit(1)
+    )
+
+    return found is not None
+
+
 def release_imports(
     session: Session, model_id: UUID, *, only: Collection[UUID] | None = None
 ) -> list[ImportRecord]:

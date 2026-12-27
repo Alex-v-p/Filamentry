@@ -74,6 +74,14 @@ def new_plates(before: dict[str, Any]) -> list[UUID]:
     return _new_rows(before["imports"], Plate.__tablename__)
 
 
+def changed_plates(before: dict[str, Any]) -> list[UUID]:
+    """Plates that were there already, and that aren't the same any more."""
+    of_plates = (Plate.__tablename__, PlateStateRow.__tablename__)
+    touched = {UUID(key[0]) for table, key, _ in before["imports"] if table in of_plates}
+
+    return sorted(touched - set(new_plates(before)))
+
+
 def new_revisions(before: dict[str, Any]) -> list[UUID]:
     return _new_rows(before["library"], "library_revisions")
 
