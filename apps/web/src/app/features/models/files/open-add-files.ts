@@ -1,9 +1,8 @@
-/**
- * Entry of Add files (slice S5a), which another slice builds. Until then the page shows no control that leads here.
- */
+/** Entry of "Add files", from the address of the page and from a revision's menu. */
 import type { SurfaceRef, Surfaces } from '../../../shared/ui/surface';
+import { openAddDrawer } from '../adding/add-drawer';
 
-export const ADD_FILES_IS_BUILT = false;
+export const ADD_FILES_IS_BUILT = true;
 
 export interface AddFilesData {
   modelId: string;
@@ -12,6 +11,10 @@ export interface AddFilesData {
   revisionId: string | null;
 }
 
-export function openAddFiles(_surfaces: Surfaces, _data: AddFilesData): SurfaceRef<void> | null {
-  return null;
+export function openAddFiles(surfaces: Surfaces, data: AddFilesData): SurfaceRef<void> | null {
+  return openAddDrawer(surfaces, {
+    purpose: 'files',
+    modelId: data.modelId,
+    revisionId: data.revisionId,
+  });
 }

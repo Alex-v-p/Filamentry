@@ -1,0 +1,195 @@
+<app-surface-frame [unsaved]="unsaved()">
+  <div class="col g16">
+    <div
+      class="col g8 rounded-[var(--r-l)] border border-dashed border-line p-5 text-center"
+      [class.bg-surface]="isDragOver()"
+      (dragover)="over($event)"
+      (dragleave)="isDragOver.set(false)"
+      (drop)="drop($event)"
+    >
+      <label class="btn self-center">
+        Choose files
+
+        <input
+          type="file"
+          class="sr"
+          multiple
+          [attr.accept]="accept || null"
+          (change)="choose($any($event.target))"
+        />
+      </label>
+
+      <p class="s m">Or drop them here.</p>
+    </div>
+
+    @if (rows().length > 0) {
+      <app-upload-list [rows]="rows()" (act)="retry($event)" (remove)="takeOut($event)" />
+    }
+
+    @if (data.purpose === 'files' && revisions().length > 0 && draft()) {
+      <label class="field">
+        <span class="lab">Belongs to</span>
+
+        <select
+          class="input"
+          [value]="belongsTo()"
+          (change)="setBelongsTo($any($event.target).value)"
+        >
+          <option value="">The whole model</option>
+
+          @for (revision of revisions(); track revision.id) {
+            <option [value]="revision.id" [selected]="revision.id === belongsTo()">
+              Revision {{ revision.label }}
+            </option>
+          }
+        </select>
+      </label>
+
+      @if (typed()?.belongs_to?.kind === 'whole_model') {
+        <p class="s m">Figures in these files aren’t used.</p>
+      }
+    }
+
+    @if (placeQuestion(); as question) {
+      <app-which-plate
+        [question]="question"
+        [answer]="typed()?.belongs_to ?? null"
+        (answered)="change({ belongs_to: $event })"
+      />
+    }
+
+    @for (question of questions(); track question.code) {
+      @switch (question.code) {
+        @case ('plate_per_file') {
+          <app-plate-per-file
+            [question]="question"
+            [plates]="draft()!.outcomes"
+            [answers]="typed()?.files ?? []"
+            (answered)="change({ files: $event })"
+          />
+        }
+        @case ('which_part') {
+          <app-part-per-shape
+            [question]="question"
+            [answers]="typed()?.shapes ?? []"
+            (answered)="change({ shapes: $event })"
+          />
+        }
+        @case ('which_project') {
+          <app-project-question
+            code="which_project"
+            [chosen]="typed()?.which_project"
+            (answered)="change($event)"
+          />
+        }
+        @case ('shape_sliced') {
+          <app-project-question
+            code="shape_sliced"
+            [chosen]="typed()?.shape_sliced"
+            (answered)="change($event)"
+          />
+        }
+      }
+    }
+
+    @if (parts().length > 1 && typed()?.belongs_to?.kind === 'new_plate') {
+      <app-new-plate
+        [parts]="parts()"
+        [contents]="typed()!.belongs_to!.contents ?? []"
+        (answered)="setContents($event)"
+      />
+    }
+
+    @if (figurePlates().length > 0) {
+      <app-choose-figures
+        [plates]="figurePlates()"
+        [useNew]="typed()?.use_new_figures ?? []"
+        [keep]="typed()?.keep_figures ?? []"
+        (answered)="change($event)"
+      />
+    }
+
+    @if (draft()?.outcomes?.length) {
+      <section class="col g8">
+        <h2 class="t3">
+          {{ draft()!.outcomes.length === 1 ? 'Estimate' : 'Estimates, plate by plate' }}
+        </h2>
+
+        <app-outcome-block [plates]="draft()!.outcomes" />
+      </section>
+    }
+
+    @if (tickPlates().length > 0) {
+      <app-sliced-as-now
+        [plates]="tickPlates()"
+        [ticks]="typed()?.ticks ?? []"
+        [isCleared]="!!draft()?.ticks_cleared"
+        (answered)="change({ ticks: $event })"
+      />
+    }
+
+    @if (data.purpose === 'revision' && draft()?.revisions?.length) {
+      <label class="field">
+        <span class="lab">Name of the revision (optional)</span>
+
+        <input
+          class="input"
+          type="text"
+          maxlength="120"
+          [value]="typed()?.revision?.label ?? ''"
+          [placeholder]="draft()!.revisions[0].label"
+          (change)="setWords('label', $any($event.target).value)"
+        />
+      </label>
+
+      <label class="field">
+        <span class="lab">What changed (optional)</span>
+
+        <input
+          class="input"
+          type="text"
+          maxlength="500"
+          [value]="typed()?.revision?.note ?? ''"
+          (change)="setWords('note', $any($event.target).value)"
+        />
+      </label>
+
+      <label class="check">
+        <input
+          type="checkbox"
+          [checked]="usesNow()"
+          (change)="setUseNow($any($event.target).checked)"
+        />
+
+        <span>Use this one from now on</span>
+      </label>
+    }
+
+    @if (store.isOutcomeChanged()) {
+      <app-note
+        kind="warn"
+        heading="This changed while you were looking. Check the choices again."
+      />
+    }
+
+    @if (store.problem()) {
+      <app-note kind="bad" [heading]="store.problem()" />
+    }
+
+    <p class="s m" role="status">{{ waitingWords() }}</p>
+  </div>
+
+  <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+
+  <button
+    surfaceMain
+    appButton
+    kind="primary"
+    busyText="Adding"
+    [saving]="store.isSaving()"
+    [unavailable]="!canAdd()"
+    (click)="add()"
+  >
+    {{ addWords() }}
+  </button>
+</app-surface-frame>

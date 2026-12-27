@@ -3,7 +3,7 @@
  * note that names which file to slice (D2, "The file to print"). Other slices use these.
  */
 import { DOCUMENT } from '@angular/common';
-import { Component, Injectable, computed, inject, input } from '@angular/core';
+import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
 
 import type { components } from '../../../core/api/generated/api';
 import { Clipboard } from '../../../shared/ui/feedback/clipboard';
@@ -12,6 +12,21 @@ import { Toasts } from '../../../shared/ui/toast';
 export type FileRow = components['schemas']['FileRow'];
 
 export type NamedFile = Pick<FileRow, 'id' | 'name' | 'watched_path'>;
+
+/**
+ * Goes up after a form saved files, plates or figures. The files block is always on the model page,
+ * so it tells the page to read itself again, also for a form that was opened from the address.
+ */
+@Injectable({ providedIn: 'root' })
+export class ModelContentChanges {
+  private readonly number = signal(0);
+
+  readonly count = this.number.asReadonly();
+
+  note(): void {
+    this.number.update((number) => number + 1);
+  }
+}
 
 @Injectable({ providedIn: 'root' })
 export class FileActions {
