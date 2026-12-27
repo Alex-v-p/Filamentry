@@ -21,6 +21,7 @@ from filamentry.planner import plan_store
 from filamentry.planner.builds.links import Links
 from filamentry.planner.builds.plate_names import PlateNames
 from filamentry.planner.builds.stored import OPEN, find_project, item_of, lock_projects
+from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitCheckAnswer, ForecastRun
@@ -85,19 +86,8 @@ class ProjectChecks:
         return {before for before, _ in self.links.waiting}
 
     def run_to_check(self, plate_id: UUID) -> RunRow | None:
-        """The print whose fit is still asked. None: a print of this plate fits.
-
-        As in ``problem.book``: one print that fits is enough, however many copies there are, and
-        of the first copy the last try counts.
-        """
-        runs = [run for run in self.runs if run.plate_id == plate_id]
-
-        if not runs or any(self.fits(run) for run in runs):
-            return None
-
-        first = min(run.copy_number for run in runs)
-
-        return [run for run in runs if run.copy_number == first][-1]
+        """The print whose fit is still asked. None: a print of this plate fits."""
+        return open_test((run for run in self.runs if run.plate_id == plate_id), self.fits)
 
     def parts_on(self, run: RunRow) -> list[RevisionRef]:
         attempt = self.attempts.get(run.id)
@@ -111,21 +101,14 @@ class ProjectChecks:
         return [self.refs[one] for one in contents if one in self.refs]
 
     def fits(self, run: RunRow) -> bool:
-        """At least one good piece, and every part with one fits (D5, "Partly good")."""
-        attempt = self.attempts.get(run.id)
-        answers = {part: FitCheckAnswer(row.answer) for part, row in self.answers[run.id].items()}
+        answers = {part_id: row.answer for part_id, row in self.answers[run.id].items()}
 
-        if attempt is None or not answers:
-            return False
+        return print_fits(self.attempts.get(run.id), answers, self._part_of)
 
-        failed = {
-            self.refs[one.revision_id].part_id
-            for one in attempt.contents
-            if one.good == 0 and one.revision_id in self.refs
-        }
-        asked = {ref.part_id for ref in self.parts_on(run)} - failed
+    def _part_of(self, revision_id: UUID) -> UUID | None:
+        ref = self.refs.get(revision_id)
 
-        return bool(asked) and all(answers.get(part) is FitCheckAnswer.FITS for part in asked)
+        return None if ref is None else ref.part_id
 
     def open_plates(self) -> set[UUID]:
         return {one for one in self.tests() if self.run_to_check(one) is not None}

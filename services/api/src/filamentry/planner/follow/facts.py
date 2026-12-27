@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import EstimateState, PlateRequirement
+from filamentry.library import service as library
 from filamentry.planner import plan_store
+from filamentry.planner.builds.stored import STOPPED
+from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.follow.spoken_ends import SaidMoment, moments_said
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     EndKnownFrom,
-    FitCheckAnswer,
     LinkKind,
     PlanRun,
     StoredPlan,
@@ -81,7 +83,8 @@ class _Gates:
 
     links: Sequence[PlateLinkRow]
     plate_rows: Mapping[tuple[UUID, UUID], ProjectPlateRow]
-    runs_that_fit: frozenset[UUID]
+    # Per project and plate the print whose fit isn't answered. Without one that fits.
+    open_tests: Mapping[tuple[UUID, UUID], UUID]
 
 
 class PlanNow:
@@ -161,7 +164,9 @@ class PlanNow:
     @cached_property
     def to_print(self) -> tuple[PlanRun, ...]:
         """In the order of the plan, without a print yet. What was taken off the planning list, or
-        belongs to a stopped project, isn't printed any more."""
+        belongs to a stopped project, isn't printed any more. A finished project keeps its plates:
+        an optional one stands under Next, and the accepted plan never changes by itself, so others
+        give spares until there is a new plan (D10)."""
         return tuple(
             run
             for run in self.plan.runs
@@ -236,8 +241,16 @@ class PlanNow:
     def fit_check_before(self, run: PlanRun) -> UUID | None:
         """The planned print whose fit isn't answered yet, while this one waits for it."""
         for before in self._before(run, LinkKind.FIT):
-            if before.run_id not in self._gates.runs_that_fit:
-                return before.run_id
+            if before.project_id is None:
+                continue
+
+            test_id = self._gates.open_tests.get((before.project_id, before.plate_id))
+
+            if test_id is not None:
+                planned = {one.run_id for one in self.plan.runs if one.place is not None}
+
+                # A second try that is only in the next proposal has no place here.
+                return test_id if test_id in planned else before.run_id
 
         return None
 
@@ -289,23 +302,55 @@ class PlanNow:
         links = self.session.scalars(
             select(PlateLinkRow).where(PlateLinkRow.after_id.in_([row.id for row in rows]))
         ).all()
-        # One good print is enough to go on, once every part that was asked about fits.
-        answers: defaultdict[UUID, set[str]] = defaultdict(set)
-
-        for run_id, answer in self.session.execute(
-            select(FitAnswerRow.run_id, FitAnswerRow.answer).where(
-                FitAnswerRow.project_id.in_(project_ids)
-            )
-        ):
-            answers[run_id].add(answer)
 
         return _Gates(
             links=links,
             plate_rows={(row.project_id, row.plate_id): row for row in rows},
-            runs_that_fit=frozenset(
-                run_id for run_id, said in answers.items() if said == {FitCheckAnswer.FITS}
-            ),
+            open_tests=self._open_tests(rows, links),
         )
+
+    def _open_tests(
+        self, rows: Sequence[ProjectPlateRow], links: Sequence[PlateLinkRow]
+    ) -> dict[tuple[UUID, UUID], UUID]:
+        """Of every print of a test, also one of an earlier plan."""
+        test_ids = {link.before_id for link in links if link.kind == LinkKind.FIT}
+        tests = {(row.project_id, row.plate_id) for row in rows if row.id in test_ids}
+        runs: defaultdict[tuple[UUID, UUID], list[RunRow]] = defaultdict(list)
+
+        for run in self.session.scalars(
+            select(RunRow).where(
+                RunRow.project_id.in_({project_id for project_id, _ in tests}),
+                RunRow.plate_id.in_({plate_id for _, plate_id in tests}),
+            )
+        ):
+            if run.project_id is not None and (run.project_id, run.plate_id) in tests:
+                runs[run.project_id, run.plate_id].append(run)
+
+        run_ids = sorted(run.id for of_test in runs.values() for run in of_test)
+        attempts = {
+            one.planned_run_id: one for one in printer.attempts_for_runs(self.session, run_ids)
+        }
+        answers: defaultdict[UUID, dict[UUID, str]] = defaultdict(dict)
+
+        for answer in self.session.scalars(
+            select(FitAnswerRow).where(FitAnswerRow.run_id.in_(run_ids))
+        ):
+            answers[answer.run_id][answer.part_id] = answer.answer
+
+        refs = library.revision_refs(
+            self.session,
+            sorted({one.revision_id for print_ in attempts.values() for one in print_.contents}),
+        )
+
+        def part_of(revision_id: UUID) -> UUID | None:
+            return refs[revision_id].part_id if revision_id in refs else None
+
+        def fits(run: RunRow) -> bool:
+            return print_fits(attempts.get(run.id), answers[run.id], part_of)
+
+        found = {about: open_test(of_test, fits) for about, of_test in runs.items()}
+
+        return {about: test.id for about, test in found.items() if test is not None}
 
     @cached_property
     def _approved_with_figures(self) -> frozenset[UUID]:
@@ -339,7 +384,7 @@ class PlanNow:
 
         project = self.projects.get(run.project_id)
 
-        return project is not None and project.state == "open"
+        return project is not None and project.state != STOPPED
 
     def _counts(self, one: UnsettledPrint, active: Mapping[UUID, ActiveAttempt]) -> bool:
         """An own printer prints nothing of the demo, and another printer isn't the one of the

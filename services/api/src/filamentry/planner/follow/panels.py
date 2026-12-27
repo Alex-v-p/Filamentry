@@ -886,6 +886,8 @@ def runs_with_room(now: PlanNow, filament: PlanFilament) -> list[PlanRun]:
         if run.place is None
         and run.run_id not in now.attempts
         and now.is_still_wanted(run)
+        # A new plan for a finished project only has what the accepted plan prints.
+        and (run.project_id is None or now.projects[run.project_id].state == "open")
         and not now.rows[run.run_id].is_left_out
         and run.left_out is not None
         and run.left_out.reason is PlanLeftOutReason.TOO_LITTLE_FILAMENT

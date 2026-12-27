@@ -16,6 +16,7 @@ from filamentry.core.ids import new_id
 from filamentry.planner import plan_alerts, plan_store, reminders
 from filamentry.planner.accepting.finishing import finish_if_done
 from filamentry.planner.builds.following import follow_prints
+from filamentry.planner.builds.stored import STOPPED
 from filamentry.planner.calculating.requests import start_calculation
 from filamentry.planner.follow import print_log
 from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun, read_plan_now
@@ -150,7 +151,7 @@ def _waits_for_second_try(now: PlanNow, one: StartedRun) -> bool:
 
     project = None if one.run.project_id is None else now.projects.get(one.run.project_id)
 
-    if project is None or project.state != "open":
+    if project is None or project.state == STOPPED:
         return False
 
     has_one = select(RunRow.id).where(RunRow.retry_of_id == one.run.run_id).limit(1)

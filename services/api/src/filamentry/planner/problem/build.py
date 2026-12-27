@@ -241,11 +241,15 @@ def _printed(session: Session, accepted: StoredPlan | None) -> frozenset[UUID]:
 
 
 def _of_closed_projects(book: Book, accepted: StoredPlan | None) -> frozenset[UUID]:
-    """Finished or stopped. The book only has the open projects."""
+    """Finished or stopped, without what the book still prints for a finished one."""
+    still_open = {one.project_id for one in book.projects.values() if not one.is_finished}
+
     return frozenset(
         run.run_id
         for run in (() if accepted is None else accepted.runs)
-        if run.project_id is not None and run.project_id not in book.projects
+        if run.project_id is not None
+        and run.project_id not in still_open
+        and run.run_id not in book.runs
     )
 
 

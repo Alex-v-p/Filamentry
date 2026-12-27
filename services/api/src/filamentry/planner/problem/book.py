@@ -1,4 +1,5 @@
-"""Every planned print of the open projects as it is now, with the wishes of the owner on top.
+"""Every planned print of the open projects, and what a finished one still prints, as it is now,
+with the wishes of the owner on top.
 
 One plate, one copy, one try is one planned print. What was printed decides whether a copy is done,
 waits to be confirmed or needs another try. Nothing is stored here: a print that has no row yet gets
@@ -22,8 +23,11 @@ from filamentry.library import service as library
 from filamentry.library.contracts import PartKind
 from filamentry.planner.builds import part_choice
 from filamentry.planner.builds.counted import good_piece_rows
+from filamentry.planner.builds.progress import standing_of
 from filamentry.planner.builds.runs import new_run_id, run_id_of
+from filamentry.planner.builds.stored import FINISHED, OPEN, runs_in_accepted_plan
 from filamentry.planner.contracts import PlannedSpool
+from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitCheckAnswer, LinkKind
@@ -115,6 +119,8 @@ class ProjectInBook:
     # Per part the colours that the owner accepts. None: the part has no such list.
     accepted_colours: Mapping[UUID, tuple[tuple[str, str], ...] | None]
     older_revisions_allowed: frozenset[UUID]
+    # Then the book only has the plates that the accepted plan still prints for it.
+    is_finished: bool = False
 
 
 @dataclass
@@ -178,8 +184,11 @@ class _Try:
 
 
 class BookReader:
-    """Reads all open projects at once. ``misfits``: tests that don't fit, not saved yet, each with
-    the moment its new version is ready."""
+    """Reads all open projects at once, and finished ones with something left to print in the
+    accepted plan, such as an optional plate (D10, "A finished build stays finished").
+
+    ``misfits``: tests that don't fit, not saved yet, each with the moment its new version is ready.
+    """
 
     def __init__(
         self,
@@ -200,9 +209,14 @@ class BookReader:
         self._second_try_waits: set[UUID] = set()
 
     def read(self) -> Book:
+        self._in_accepted_plan = runs_in_accepted_plan(self._session)
+        in_plan = select(RunRow.project_id).where(RunRow.id.in_(self._in_accepted_plan))
         rows = self._session.scalars(
             select(ProjectRow)
-            .where(ProjectRow.state == "open")
+            .where(
+                (ProjectRow.state == OPEN)
+                | (ProjectRow.state == FINISHED) & ProjectRow.id.in_(in_plan)
+            )
             .order_by(ProjectRow.created_at, ProjectRow.id)
             .execution_options(populate_existing=True)
         ).all()
@@ -304,6 +318,16 @@ class BookReader:
         deadline_at = row.deadline_at if deadline is None else deadline.deadline_at
         when_late = row.when_late if deadline is None else deadline.when_late
         parts = self._wanted_parts(row)
+        plates = self._wanted_plates(row)
+        runs = self._runs_of_project(row, plates, parts)
+        is_finished = row.state == FINISHED
+
+        if is_finished:
+            runs = self._left_of_finished(row, runs)
+
+            if not any(run.is_open for run in runs):
+                return
+
         self._book.projects[row.id] = ProjectInBook(
             project_id=row.id,
             model_id=row.model_id,
@@ -318,9 +342,8 @@ class BookReader:
                 for answer in self._revision_answers[row.id]
                 if answer.may_be_printed
             ),
+            is_finished=is_finished,
         )
-        plates = self._wanted_plates(row)
-        runs = self._runs_of_project(row, plates, parts)
 
         for run in runs:
             self._book.runs[run.run_id] = run
@@ -411,6 +434,27 @@ class BookReader:
             plates.append(_WantedPlate(link_id=None, plate_id=plate_id, copies=copies))
 
         return plates
+
+    def _left_of_finished(self, row: ProjectRow, runs: list[RunInBook]) -> list[RunInBook]:
+        """Without the plates that the accepted plan doesn't print, and those that would only give
+        spares: a lower number, or a spare of another project, finished it."""
+        missing = standing_of(self._session, row).missing()
+        wanted = {part.part_id for part in self._parts_of[row.id] if part.is_included}
+
+        def is_left(run: RunInBook) -> bool:
+            if not {run.run_id, run.retry_of_id} & self._in_accepted_plan:
+                return False
+
+            plate = self._book.plates.get(run.plate_id)
+
+            if run.is_optional or plate is None or not plate.contents_known:
+                return True
+
+            parts = {self._book.part_of.get(one.revision_id) for one in plate.contents} & wanted
+
+            return any(missing.get(part_id, 0) > 0 for part_id in parts if part_id is not None)
+
+        return [run for run in runs if not run.is_open or is_left(run)]
 
     # --- Its prints ----------------------------------------------------------------------------
 
@@ -729,7 +773,7 @@ class BookReader:
         tests: dict[UUID, RunInBook] = {}
 
         for before, after_plate in sorted(pairs[LinkKind.FIT]):
-            test = self._open_test(of_plate[before])
+            test = open_test(of_plate[before], self._fits)
 
             if test is not None:
                 tests[test.run_id] = test
@@ -742,20 +786,6 @@ class BookReader:
             for run_id, waiting in waiting_for.items()
             if waiting
         ]
-
-    def _open_test(self, runs: list[RunInBook]) -> RunInBook | None:
-        """The print whose fit still has to be checked. None: a print of this plate fits.
-
-        ASSUMPTION(fit-of-copies): one print that fits is enough, however many copies there are.
-        """
-        if not runs or any(self._fits(run) for run in runs):
-            return None
-
-        first_copy = min(run.copy_number for run in runs)
-
-        return max(
-            (run for run in runs if run.copy_number == first_copy), key=lambda run: run.try_number
-        )
 
     def _can_be_checked(self, test: RunInBook) -> bool:
         """A test that went wrong is only the open one while it has no second try."""
@@ -771,16 +801,10 @@ class BookReader:
     def _fits(self, run: RunInBook) -> bool:
         answers = {answer.part_id: answer.answer for answer in self._answers[run.run_id]}
 
-        if run.run_id in self._misfits or run.attempt is None or not answers:
-            return False
-
-        parts = {
-            self._book.part_of[content.revision_id]
-            for content in run.attempt.contents
-            if content.revision_id in self._book.part_of and content.good != 0
-        }
-
-        return all(answers.get(part) == FitCheckAnswer.FITS for part in parts | answers.keys())
+        # An answer that isn't saved yet says that it doesn't.
+        return run.run_id not in self._misfits and print_fits(
+            run.attempt, answers, self._book.part_of.get
+        )
 
     # --- The rest ------------------------------------------------------------------------------
 

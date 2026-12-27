@@ -32,6 +32,7 @@ from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.printer.saved_form import Confirmation, ContentResult
+from filamentry.spools.contracts import UsageLine
 from tests.planner_scene import BY_NUMBER, PlannerScene, open_project
 
 # Name, purpose, how many one model needs, and the copies per plate.
@@ -118,8 +119,10 @@ class PartsScene:
         state: AttemptState = AttemptState.SUCCEEDED,
         started: str = "2026-01-15 12:00",
         is_confirmed: bool = True,
+        lines: tuple[UsageLine, ...] | None = None,
     ) -> Attempt:
-        """Confirmed as good, unless ``good`` says how many pieces per part were."""
+        """Confirmed as good, unless ``good`` says how many pieces per part were. Without
+        ``lines`` nobody knows which spool it used."""
         started_at = at(started)
         plate = imports.plate_requirements(self.session, [self.plates[number]])[self.plates[number]]
         name_of = {revision_id: name for name, revision_id in self.revisions.items()}
@@ -140,7 +143,7 @@ class PartsScene:
                 else (OwnerResult.FAILED)
             )
 
-        form = Confirmation(result=result, contents=contents) if is_confirmed else None
+        form = Confirmation(result=result, contents=contents, lines=lines) if is_confirmed else None
 
         return attempts.log(
             self.session,

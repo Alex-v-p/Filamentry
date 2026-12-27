@@ -28,6 +28,7 @@ from filamentry.core.quantities import format_decimal
 from filamentry.planner import draft, plan_store
 from filamentry.planner.accepting import history, holding, plan_rows, rules
 from filamentry.planner.accepting.applying import apply, hold_all, move_reservations
+from filamentry.planner.builds.stored import FINISHED, OPEN
 from filamentry.planner.contracts import PlannerUndo
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import (
@@ -185,7 +186,8 @@ def _take_back(
     is_sample_gone = replaced is not None and earlier is None
     lines = [] if is_sample_gone else holding.read_lines(kept["held"])
     waiting = {line.planned_run_id for line in lines}
-    _refuse_when_closed(session, _written_projects(plan, earlier, waiting))
+    _refuse_when_closed(session, _projects_in_draft(plan, earlier))
+    _refuse_when_stopped(session, _projects_of(_of_both(plan, earlier, waiting)))
     nothing_changed = (
         replaced is None and basis.basis_now(session).fingerprint == kept["basis_after"]
     )
@@ -287,7 +289,8 @@ def _put_back(
         raise _refusal(CHANGED_SINCE)
 
     # ``apply`` makes the prints that the undo took away, and refuses when one is missing then.
-    _refuse_when_closed(session, _projects_of(history.planned(plan)))
+    _refuse_when_closed(session, _projects_in_draft(plan))
+    _refuse_when_stopped(session, _projects_of(history.planned(plan)))
 
     try:
         applied = apply(
@@ -339,28 +342,43 @@ def _projects_of(runs: Iterable[PlanRun]) -> set[UUID]:
     return {run.project_id for run in runs if run.project_id is not None}
 
 
-def _written_projects(
-    plan: StoredPlan, earlier: StoredPlan | None, waiting: Collection[UUID]
-) -> set[UUID]:
-    """Those that undoing this plan changes: of what is reserved again, and of the draft."""
+def _of_both(
+    plan: StoredPlan, earlier: StoredPlan | None, run_ids: Collection[UUID]
+) -> list[PlanRun]:
     runs = [*plan.runs, *(earlier.runs if earlier else ())]
-    in_draft = {UUID(one["run_id"]) for one in plan.draft.values() if one.get("run_id")}
-    of_draft = {UUID(one["project_id"]) for one in plan.draft.values() if one.get("project_id")}
 
-    return of_draft | _projects_of(
-        run for run in runs if run.run_id in waiting or run.run_id in in_draft
-    )
+    return [run for run in runs if run.run_id in run_ids]
+
+
+def _projects_in_draft(plan: StoredPlan, earlier: StoredPlan | None = None) -> set[UUID]:
+    """Those that the choices of this plan are about, which undoing it takes back."""
+    run_ids = {UUID(one["run_id"]) for one in plan.draft.values() if one.get("run_id")}
+    named = {UUID(one["project_id"]) for one in plan.draft.values() if one.get("project_id")}
+
+    return named | _projects_of(_of_both(plan, earlier, run_ids))
 
 
 def _refuse_when_closed(session: Session, project_ids: Collection[UUID]) -> None:
-    """A project that was stopped, or left the planning list, can't be planned again."""
-    still_open = session.scalar(
+    """A finished project keeps its choices, as a stopped one does."""
+    _refuse_unless(session, project_ids, (OPEN,))
+
+
+def _refuse_when_stopped(session: Session, project_ids: Collection[UUID]) -> None:
+    """A project that was stopped, or left the planning list, can't be planned again. A finished
+    one can still have an optional plate in its plan."""
+    _refuse_unless(session, project_ids, (OPEN, FINISHED))
+
+
+def _refuse_unless(
+    session: Session, project_ids: Collection[UUID], states: Collection[str]
+) -> None:
+    found = session.scalar(
         select(func.count())
         .select_from(ProjectRow)
-        .where(ProjectRow.id.in_(project_ids), ProjectRow.state == "open")
+        .where(ProjectRow.id.in_(project_ids), ProjectRow.state.in_(states))
     )
 
-    if still_open != len(project_ids):
+    if found != len(project_ids):
         raise _refusal(CHANGED_SINCE)
 
 
