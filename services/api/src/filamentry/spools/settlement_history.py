@@ -54,7 +54,8 @@ def describe_print(
             UsedFilament(
                 None if line.spool_id is None else spools[line.spool_id],
                 line.grams,
-                at_least_g=line.after_weigh_in_g if line.is_at_least else None,
+                # Zero after a weighing says nothing about the whole print.
+                at_least_g=(line.after_weigh_in_g or None) if line.grams is None else None,
             )
             for line in usage
         ]

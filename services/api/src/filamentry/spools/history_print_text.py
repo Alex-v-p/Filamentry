@@ -159,7 +159,10 @@ def _usage_change(settled: SettledPrint, before: Sequence[UsedFilament]) -> list
     old = _per_used_spool(before)
     new = _per_used_spool(settled.used_after)
 
-    if old == new:
+    old_told = _told_per_spool(before)
+    new_told = _told_per_spool(settled.used_after)
+
+    if old == new and old_told == new_told:
         if settled.left_before == settled.left_after:
             return ["The grams stay the same."]
 
@@ -167,7 +170,7 @@ def _usage_change(settled: SettledPrint, before: Sequence[UsedFilament]) -> list
 
     if len(old) == 1 and old.keys() == new.keys():
         [spool_id] = old
-        change = f"{known_amount(old[spool_id])} to {known_amount(new[spool_id])}."
+        change = f"{old_told[spool_id]} to {new_told[spool_id]}."
 
         return [sentence_case(change)]
 
@@ -196,6 +199,14 @@ def _per_used_spool(used: Sequence[UsedFilament]) -> dict[UUID | None, Decimal |
         totals[spool_id] = None if known is None or line.grams is None else known + line.grams
 
     return totals
+
+
+def _told_per_spool(used: Sequence[UsedFilament]) -> dict[UUID | None, str]:
+    """ "9 g", "at least 9 g" or "unknown": two unknown totals can still differ in what is known."""
+    return {
+        spool_id: _amount_on(used, spool_id, unknown=known_amount(None))
+        for spool_id in _per_used_spool(used)
+    }
 
 
 def _used(used: Sequence[UsedFilament], *, starts: bool = True) -> list[Template]:

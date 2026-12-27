@@ -6,12 +6,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
-import {
-  DemoMark,
-  formatGramsAmount,
-  formatPrintTime,
-  formatWhen,
-} from '../../../shared/ui/numbers';
+import { DemoMark, formatPrintTime, formatWhen } from '../../../shared/ui/numbers';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -24,7 +19,7 @@ import { Toasts } from '../../../shared/ui/toast';
 import { printCostText } from '../../../shared/prints/print-cost';
 import { modelLinks } from '../data/model-links';
 import type { ModelStore } from '../data/model-store';
-import { filamentOf, historyRows, resultWords, revisionLabels } from './history-values';
+import { filamentOf, historyRows, resultWords, revisionLabels, usedText } from './history-values';
 import { PrintActions, canRemove } from './print-actions';
 
 interface Data {
@@ -143,7 +138,7 @@ class OnePrint {
       { name: 'Ended', value: formatWhen(print.finished_at, Date.now())?.full ?? 'Unknown' },
       { name: 'Print time', value: formatPrintTime(print.duration_s) ?? 'Unknown' },
       { name: 'Filament', value: filamentOf(print) ?? 'Unknown' },
-      { name: 'Used', value: formatGramsAmount(print.grams, 'used') ?? 'Unknown' },
+      { name: 'Used', value: usedText(print.grams, record?.attempt.usage_lines ?? []) },
       { name: 'Cost', value: cost },
       { name: 'Note', value: print.notes ?? 'None' },
     ];

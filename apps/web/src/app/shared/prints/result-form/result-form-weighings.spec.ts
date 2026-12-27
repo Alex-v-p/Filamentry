@@ -107,6 +107,90 @@ it('asks about the weighing of a spool that is chosen in the log', async () => {
   ]);
 });
 
+const LOG = '/api/v1/printer/attempts';
+
+/** Types 30 g on a spool that was weighed, and saves: the question comes only then. */
+async function askedAfterTyping(): Promise<void> {
+  await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
+  await chooseSpool(button('Choose'), blackC);
+  await type('30');
+  await press('Save print');
+  http.match(DRAFT_FORM).forEach((request) =>
+    request.flush(
+      facts({
+        lines: [
+          { ...line, spool: blackC, question: { ...question(AT_18_12), first_part_g: null } },
+        ],
+      }),
+    ),
+  );
+  await settle();
+
+  expect(element.textContent).toContain('Was the print done when you weighed it?');
+  http.expectNone(LOG);
+}
+
+async function saveLog(): Promise<void> {
+  await settle(AFTER_TYPING_MS);
+  await press('Save print');
+  previews(`${LOG}/preview`).forEach((request) =>
+    request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
+  );
+  await settle();
+}
+
+it.each([
+  { answer: 'Yes', at: 0, sent: { grams: '30', after_weigh_in_g: '0' } },
+  { answer: 'I don’t know', at: 2, sent: { grams: '30', part_after_unknown: true } },
+])('keeps typed grams when the question that follows gets "$answer"', async ({ at, sent }) => {
+  await askedAfterTyping();
+  radios()[at].click();
+  await settle();
+
+  expect(gramsField().value).toBe('30');
+
+  await saveLog();
+  const [saved] = http.expectOne(LOG).request.body.lines;
+
+  expect(Number(saved.grams)).toBe(Number(sent.grams));
+  expect(saved).toMatchObject({ ...sent, grams: saved.grams });
+});
+
+it('asks again after "No", and never saves without the grams that were typed', async () => {
+  await askedAfterTyping();
+  radios()[1].click();
+  await settle();
+
+  // The field asks for the part after the weighing now, so the 30 g can't be the answer.
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 30 g for the whole print.');
+
+  await press('Save print');
+  http.expectNone(LOG);
+
+  await type('12');
+  await saveLog();
+  const [saved] = http.expectOne(LOG).request.body.lines;
+
+  expect(saved.grams).toBeNull();
+  expect(Number(saved.after_weigh_in_g)).toBe(12);
+});
+
+it('brings typed grams back when the owner returns to "Yes"', async () => {
+  await askedAfterTyping();
+
+  for (const [at, value] of [
+    [1, ''],
+    [0, '30'],
+    [2, '30'],
+  ] as const) {
+    radios()[at].click();
+    await settle();
+
+    expect(gramsField().value).toBe(value);
+  }
+});
+
 it('asks about every chosen or added spool before it is confirmed', async () => {
   await open(confirm, facts({ lines: [{ ...unknownLine, channel: 1 }] }));
   await chooseSpool(button('Choose'), blackC);

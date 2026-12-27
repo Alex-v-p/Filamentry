@@ -1,10 +1,12 @@
 """How the printer's history writes grams and times. The sentences are in ``history_text``."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from string.templatelib import Template
 
-from filamentry.activity.contracts import Actor, ActorType, Sentence, TextPart, Wording
+from filamentry.activity.contracts import Actor, ActorType, LinkedItem, Sentence, TextPart, Wording
 from filamentry.activity.sentences import SENTENCE_LIMIT, moment, shortened, write
 from filamentry.core.clock import local_timezone
 
@@ -14,6 +16,16 @@ _WHO = {
     ActorType.CONNECTOR: "The printer",
     ActorType.AI: "AI",
 }
+
+
+@dataclass(frozen=True)
+class UsedLine:
+    """A confirmed line, for a sentence. ``grams`` None: unknown, with ``at_least_g`` the part that
+    is known. Without a spool: an unknown one."""
+
+    grams: Decimal | None
+    spool: LinkedItem | None
+    at_least_g: Decimal | None = None
 
 
 def who(actor: Actor) -> str:

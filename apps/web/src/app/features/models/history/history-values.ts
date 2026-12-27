@@ -4,6 +4,8 @@
  */
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { localDay } from '../../../core/format/instant';
+import { formatGramsAmount } from '../../../shared/ui/numbers';
+import type { UsageLineView } from '../../../shared/prints/result-form/api-types';
 import type { HistoryPrint, ModelDetail } from '../data/model-types';
 import { printsText } from '../data/model-words';
 
@@ -109,6 +111,33 @@ function gramsTogether(first: string | null, second: string | null): string | nu
   const [one, other] = [toThousandths(first), toThousandths(second)];
 
   return one === null || other === null ? null : fromThousandths(one + other, 3);
+}
+
+/**
+ * "At least 20 g" when only what came off after a weighing is known. The library doesn't keep that
+ * part, so it comes from the booked lines of the print.
+ */
+export function usedText(
+  grams: string | null,
+  lines: readonly Pick<UsageLineView, 'grams' | 'after_weigh_in_g'>[],
+): string {
+  const whole = formatGramsAmount(grams, 'used');
+
+  if (whole !== null) {
+    return whole;
+  }
+
+  const isPartKnown = lines.some(
+    (line) => line.grams === null && (toThousandths(line.after_weigh_in_g) ?? 0n) > 0n,
+  );
+  const known = lines.reduce(
+    (sum, line) => sum + (toThousandths(line.grams ?? line.after_weigh_in_g) ?? 0n),
+    0n,
+  );
+
+  return isPartKnown
+    ? `At least ${formatGramsAmount(fromThousandths(known, 3), 'used')}`
+    : 'Unknown';
 }
 
 /** "Revision b", "Revisions a and b" */

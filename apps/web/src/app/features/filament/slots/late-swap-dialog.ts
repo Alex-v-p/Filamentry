@@ -1,5 +1,6 @@
 /** "Move Test clip to Black C?": grams of confirmed prints that came off another spool (H33.7). */
 import { Component, computed, inject } from '@angular/core';
+import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -17,7 +18,7 @@ import { planAfterMoveText } from '../forms/plan-words';
 import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
 import { onSpoolText } from '../text/amount-text';
-import type { ConfirmedPrint } from './slot-types';
+import type { ConfirmedPrint, LateSwapResult } from './slot-types';
 import { momentWords } from './slot-words';
 
 export interface LateSwapData {
@@ -52,6 +53,32 @@ function lineOf(print: ConfirmedPrint, startsSeenAtMs: number | null): string {
   return `${name}${started} is confirmed with ${formatGramsAmount(print.grams, 'used')} on ${from}.`;
 }
 
+function namesOf(prints: readonly ConfirmedPrint[]): string {
+  return prints.map((print) => print.name ?? 'A print').join(' and ');
+}
+
+/**
+ * Null when nothing was left out.
+ *
+ * ASSUMPTION(late-swap-left-out): the sentence is ours, D4 has none. The server doesn't say which
+ * of the three it was.
+ */
+function notMovedText(
+  { prints, toSpool }: LateSwapData,
+  leftOut: readonly string[],
+): string | null {
+  const staying = prints.filter((print) => leftOut.includes(print.attempt_id));
+
+  if (!staying.length) {
+    return null;
+  }
+
+  const arent = staying.length === 1 ? 'isn’t' : 'aren’t';
+  const thePrints = staying.length === 1 ? 'the print' : 'the prints';
+
+  return `${namesOf(staying)} ${arent} moved: ${thePrints}, the slot or ${toSpool.label} changed meanwhile.`;
+}
+
 @Component({
   selector: 'app-late-swap-dialog',
   imports: [Button, SurfaceFrame, SurfaceMain, SurfaceOther],
@@ -71,11 +98,17 @@ function lineOf(print: ConfirmedPrint, startsSeenAtMs: number | null): string {
         @if (planText(); as text) {
           <p>Your plan: {{ text }}</p>
         }
+
+        @if (stayingText(); as text) {
+          <p>{{ text }}</p>
+        }
       </div>
 
       <button appButton surfaceOther (click)="surface.close()">Leave it</button>
 
-      <button appButton surfaceMain kind="primary" (click)="move()">{{ moveWords() }}</button>
+      @if (canMove()) {
+        <button appButton surfaceMain kind="primary" (click)="move()">{{ moveWords() }}</button>
+      }
     </app-surface-frame>
   `,
 })
@@ -121,6 +154,16 @@ export class LateSwapDialog {
     ),
   );
 
+  /** The prints that the server wouldn't move now. */
+  private readonly leftOut = computed(() => this.preview.data()?.left_out ?? []);
+
+  protected readonly stayingText = computed(() => notMovedText(this.surface.data, this.leftOut()));
+
+  /** Not known yet counts as yes: the save has the last word. */
+  protected readonly canMove = computed(
+    () => this.leftOut().length < this.surface.data.prints.length,
+  );
+
   /** What the plan of the spool that gets the grams says afterwards. */
   protected readonly planText = computed(() => {
     const { toSpool } = this.surface.data;
@@ -140,8 +183,9 @@ export class LateSwapDialog {
   });
 
   protected move(): void {
-    const { prints, toSpool } = this.surface.data;
-    const names = prints.map((print) => print.name ?? 'A print').join(' and ');
+    const { data } = this.surface;
+    const { prints, toSpool } = data;
+    const names = namesOf(prints);
     const doing = `moving ${names} to ${toSpool.label}`;
     const body = {
       to_spool_id: toSpool.id,
@@ -162,13 +206,23 @@ export class LateSwapDialog {
       notDone: 'The grams aren’t moved.',
       send: (idempotencyKey) =>
         api.post('/api/v1/filament/slots/late-swap', { body, idempotencyKey }),
+      // Which prints moved is only in the answer.
+      readStored: (result) => of(result as unknown as LateSwapResult),
       done: (result) => {
         changes.changed();
 
-        const [first, ...also] = result?.event_ids ?? [];
+        // Nobody knows what moved, so nothing is said about it.
+        if (!result) {
+          return;
+        }
+
+        const [first, ...also] = result.event_ids;
+        const moved = prints.filter((print) => result.moved.includes(print.attempt_id));
+        const movedText = moved.length ? `${namesOf(moved)} moved to ${toSpool.label}` : null;
+        const stayed = notMovedText(data, result.left_out);
 
         return {
-          text: `${names} moved to ${toSpool.label}`,
+          text: [movedText, stayed].filter((text) => text !== null).join('. '),
           undo: first
             ? {
                 doing: `undoing the move of ${names}`,
@@ -189,7 +243,7 @@ export class LateSwapDialog {
 }
 
 export function openLateSwapDialog(surfaces: Surfaces, data: LateSwapData): void {
-  const names = data.prints.map((print) => print.name ?? 'A print').join(' and ');
+  const names = namesOf(data.prints);
 
   surfaces.open<LateSwapDialog, LateSwapData>(LateSwapDialog, {
     kind: 'dialog',

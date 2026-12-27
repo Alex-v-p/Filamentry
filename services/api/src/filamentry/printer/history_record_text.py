@@ -14,16 +14,12 @@ from filamentry.activity.sentences import amount
 from filamentry.core.clock import utc_now
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
-from filamentry.printer.history_format import clock, joined, who
+from filamentry.printer.history_format import UsedLine, clock, joined, who
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_results import Answers, fit_word, outcome_line
 from filamentry.printer.history_subject import PrintSubject
 from filamentry.printer.history_text import Words
 from filamentry.printer.saved_form import WaitingForm
-
-# Grams None: unknown. Without a spool: an unknown one.
-type UsedLine = tuple[Decimal | None, LinkedItem | None]
-
 
 # --- Logged by hand -------------------------------------------------------------------------------
 
@@ -55,11 +51,17 @@ def used_line(used: Sequence[UsedLine]) -> Wording | None:
     """ "22 g of Sage 1 S-01.", with every spool; an unknown one or unknown grams are said."""
     pieces: list[Wording] = []
 
-    for grams, spool in used:
-        what = "unknown grams" if grams is None else amount(grams)
-        pieces.append(t"{what} of {spool or 'an unknown spool'}")
+    for line in used:
+        pieces.append(t"{_how_much(line)} of {line.spool or 'an unknown spool'}")
 
     return t"{pieces}." if pieces else None
+
+
+def _how_much(line: UsedLine) -> str:
+    if line.grams is not None:
+        return amount(line.grams)
+
+    return "unknown grams" if line.at_least_g is None else f"at least {amount(line.at_least_g)}"
 
 
 _NOT_COUNTED = {
@@ -228,7 +230,7 @@ def print_removed(
 def print_put_back(
     actor: Actor, subject: PrintSubject, taken_off: Sequence[UsedLine], not_counted: str | None
 ) -> Words:
-    known = [(grams, spool) for grams, spool in taken_off if grams and spool]
+    known = [(line.grams, line.spool) for line in taken_off if line.grams and line.spool]
 
     return Words(
         sentence=t"Put back {subject.print_of}",

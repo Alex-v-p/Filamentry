@@ -5,8 +5,9 @@ the spool can be used up; then moving the grams no longer applies (D4, "The situ
 the drawer was open").
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import SlotKind
@@ -47,12 +48,22 @@ def _applies(session: Session, rows: PrintRows, move: UsageMove) -> bool:
 
     in_print = [
         row
-        for row in rows.slots_of(attempt)
+        for row in _slots_of(session, rows, attempt, move)
         if _may_be_used(attempt, row)
         and move.channel in (None, row.channel)
         and overlaps(row, start, stretch.ended_by)
     ]
-    was_there_before = any(row.spool_id == move.from_spool_id for row in in_print)
+    charged = [row for row in in_print if row.spool_id == move.from_spool_id]
+    was_there_before = bool(charged)
+
+    # Any slot will do for a line without one, so its own spool still being in the printer is what
+    # says that the change was undone.
+    if (
+        move.channel is None
+        and _is_logged(attempt)
+        and any(row.loaded_from <= start and _stayed_until_the_end(row, attempt) for row in charged)
+    ):
+        return False
 
     return any(
         row.spool_id == move.to_spool_id
@@ -60,6 +71,31 @@ def _applies(session: Session, rows: PrintRows, move: UsageMove) -> bool:
         and (row.loaded_from <= start or not was_there_before)
         for row in in_print
     )
+
+
+def _slots_of(
+    session: Session, rows: PrintRows, attempt: AttemptUsage, move: UsageMove
+) -> Sequence[SlotInterval]:
+    """A print that was logged while no printer was connected belongs to none, but slots can be
+    filled in all the same. The two spools then say where they were: each is in one place at a
+    time."""
+    if attempt.printer_id is not None:
+        return rows.slots_of(attempt)
+
+    return session.scalars(
+        select(SlotInterval)
+        .where(
+            SlotInterval.spool_id.in_((move.from_spool_id, move.to_spool_id)),
+            SlotInterval.voided_at.is_(None),
+        )
+        .order_by(SlotInterval.loaded_from, SlotInterval.id)
+        .execution_options(populate_existing=True)
+    ).all()
+
+
+def _is_logged(attempt: AttemptUsage) -> bool:
+    """By hand: the owner named the spools, and no printer said from which slots."""
+    return any(use.known_when_named is not None for use in uses_of(attempt))
 
 
 def _may_be_used(attempt: AttemptUsage, row: SlotInterval) -> bool:
