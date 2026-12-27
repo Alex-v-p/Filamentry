@@ -10,11 +10,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertNames, AlertRecord
-
-# ASSUMPTION(inbox-printer-door): these two belong behind ``printer.service``, which is not this
-# slice's to change. See the hand-over.
-from filamentry.printer import alerting as printer
-from filamentry.printer.alerting import PrintInAlert
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import PrintInAlert
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock
 

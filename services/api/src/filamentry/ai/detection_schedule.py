@@ -86,7 +86,7 @@ def _settle_start(session: Session, facts: PrintFacts) -> PrintFacts:
 
 
 def _expect_look(session: Session, facts: PrintFacts) -> None:
-    if facts.is_preparing or _has_stopped_by_itself(facts):
+    if detection_print.is_before_first_layer(session, facts) or _has_stopped_by_itself(facts):
         return
 
     due_at = look_due_at(facts.started_at or facts.first_status_at, facts.now)

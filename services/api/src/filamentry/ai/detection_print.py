@@ -32,12 +32,7 @@ from filamentry.printer.contracts import (
 from filamentry.printer.merged_records import merged_into
 from filamentry.printer.models import Attempt, Job, Printer
 
-# ASSUMPTION(recording-problems): how the recording names its two problems. Its alerts don't keep
-# which sort of problem they are about yet.
-_PROBLEMS_OF_RECORDING = {
-    "reflection-A": DetectionKind.LIFTED_CORNER,
-    "strands-A": DetectionKind.LOOSE_STRANDS,
-}
+_KINDS = frozenset(DetectionKind)
 
 
 def source_of(*, simulated: bool) -> DetectionSource:
@@ -47,7 +42,8 @@ def source_of(*, simulated: bool) -> DetectionSource:
 @dataclass(frozen=True)
 class FoundProblem:
     alert_id: UUID
-    kind: DetectionKind
+    # None: the alert doesn't say which. It still means that something was seen.
+    kind: DetectionKind | None
 
 
 @dataclass(frozen=True)
@@ -176,6 +172,21 @@ def watch_of(session: Session, attempt_id: UUID) -> DetectionWatch | None:
     ).one_or_none()
 
 
+def is_before_first_layer(session: Session, facts: PrintFacts) -> bool:
+    """Heating or homing in the middle of a print, after a pause for example, is part of it."""
+    if not facts.is_preparing:
+        return False
+
+    watch = watch_of(session, facts.attempt_id)
+
+    # Both times move along until it is seen printing (``detection_schedule``).
+    return watch is None or watch.attempt_started_at == watch.seen_running_at
+
+
+def demo_prints(session: Session) -> list[UUID]:
+    return list(session.scalars(select(Attempt.id).where(Attempt.simulated)))
+
+
 def has_camera(row: Printer) -> bool:
     return row.capabilities.get(Capability.CAMERA) != CapabilitySupport.UNSUPPORTED
 
@@ -205,19 +216,18 @@ def problems_of(session: Session, record_ids: Sequence[UUID]) -> list[FoundProbl
         .where(DetectionReport.attempt_id.in_(record_ids))
         .order_by(DetectionReport.created_at)
     )
-    found = {row.incident_id: DetectionKind(row.kind) for row in reports}
+    found: dict[UUID, DetectionKind | None] = {
+        row.incident_id: DetectionKind(row.kind) for row in reports
+    }
 
-    for incident_id, key in session.execute(
-        select(Incident.id, Incident.incident_key)
+    for incident_id, code in session.execute(
+        select(Incident.id, Incident.code)
         .where(
             Incident.attempt_id.in_(record_ids),
             Incident.category == AlertCategory.VISUAL_FAILURE,
         )
         .order_by(Incident.first_observed_at, Incident.id)
     ):
-        kind = _PROBLEMS_OF_RECORDING.get(key.rsplit(":", 1)[-1])
-
-        if kind is not None:
-            found.setdefault(incident_id, kind)
+        found.setdefault(incident_id, DetectionKind(code) if code in _KINDS else None)
 
     return [FoundProblem(alert_id, kind) for alert_id, kind in found.items()]

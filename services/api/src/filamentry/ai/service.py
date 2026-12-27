@@ -80,6 +80,13 @@ NEEDED_STEP = {
 
 
 def controls(session: Session, *, lock: bool = False) -> Controls:
+    """Whoever locks this row and runs takes this row first (``runs.save_settings``)."""
+    row = session.get(Controls, SINGLE_ROW, with_for_update=lock)
+
+    # Only without a row: an insert waits for whoever is saving the row that is there.
+    if row is not None:
+        return row
+
     session.execute(
         insert(Controls)
         .values(

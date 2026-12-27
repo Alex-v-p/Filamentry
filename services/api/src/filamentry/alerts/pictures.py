@@ -38,6 +38,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.disk import has_space
 from filamentry.core.errors import ChangedElsewhereError, NotFoundError
 from filamentry.core.ids import new_id
+from filamentry.core.restored_pictures import kept_until as kept_since_restore
 from filamentry.core.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -389,7 +390,20 @@ def _let_go(session: Session, rows: Sequence[PictureRow], why: PictureGone) -> N
         row.gone_why = why
 
     session.flush()
-    _remove_after_commit(session, [row.path for row in rows])
+    paths = [row.path for row in rows]
+
+    if why is PictureGone.TIME:
+        # The data from before a restore may keep them longer. The clean-up takes them later.
+        paths = [path for path in paths if not _is_from_before_restore(path)]
+
+    _remove_after_commit(session, paths)
+
+
+def _is_from_before_restore(path: str) -> bool:
+    try:
+        return (get_settings().pictures_dir / path).stat().st_mtime <= kept_since_restore()
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -508,12 +522,13 @@ def remove_old_ones(factory: sessionmaker[Session]) -> None:
 def _remove_files_without_a_row(factory: sessionmaker[Session]) -> None:
     root = get_settings().pictures_dir
     young = (utc_now() - _UNREFERENCED_AFTER).timestamp()
+    restored_at = kept_since_restore()
     # Files first, then the database: a picture saved in between is in neither list.
     candidates = []
 
     for path in (root / PICTURES_FOLDER).glob("*/*"):
         with contextlib.suppress(OSError):
-            if path.is_file() and path.stat().st_mtime < young:
+            if path.is_file() and restored_at < path.stat().st_mtime < young:
                 candidates.append(path.relative_to(root).as_posix())
 
     if not candidates:

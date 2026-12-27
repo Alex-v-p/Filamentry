@@ -100,7 +100,8 @@ class DetectionSwitchUpdate(BaseModel):
 
 class PrintAlert(BaseModel):
     alert_id: UUID
-    problem: DetectionKind
+    # None: the alert doesn't say which.
+    problem: DetectionKind | None
 
 
 class CheckedPrint(BaseModel):
@@ -155,7 +156,10 @@ class DetectionPage(BaseModel):
 
 
 class DetectionTry(BaseModel):
-    """What "Try again" gave. It adds no expected picture."""
+    """What "Try again" gave. It adds no expected picture.
+
+    Neither checked nor a ``reason``: the print is paused or not printing yet, so nothing is due.
+    """
 
     was_checked: bool
     reason: MissReason | None

@@ -12,11 +12,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
-    ActivityEntry,
-    ActivityFilter,
     ActorType,
     LinkedItem,
     Sentence,
@@ -132,25 +129,3 @@ def facts_of_runs(runs: Sequence[Run]) -> dict[str, Any]:
         "sample": first.sample,
         "run_ids": [str(run.id) for run in runs],
     }
-
-
-# --- Finding the entry that is undone -----------------------------------------------------------
-
-# One request gives a few suggestions about each model, so this is more than there ever are.
-_ENTRIES_OF_A_REQUEST = 100
-
-
-def entry_of_acceptance(
-    session: Session, *, model_id: UUID, correlation_id: str, proposal_id: UUID
-) -> ActivityEntry | None:
-    """None when the tag was accepted in the library itself, which wrote its own entry."""
-    wanted = ActivityFilter(
-        item_ids=(model_id,),
-        actions=("ai.proposal_accepted",),
-        correlation_ids=(UUID(correlation_id),),
-    )
-    entries, _ = activity.list_events(session, wanted, limit=_ENTRIES_OF_A_REQUEST)
-
-    return next(
-        (entry for entry in entries if entry.facts.get("proposal_id") == str(proposal_id)), None
-    )

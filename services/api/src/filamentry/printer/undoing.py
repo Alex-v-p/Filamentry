@@ -25,6 +25,7 @@ from filamentry.activity.sentences import moment
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.printer import (
+    alerting,
     completion,
     facts,
     filament_use,
@@ -137,6 +138,9 @@ def _put_all_back(
 
     for attempt in attempts:
         facts.sync(session, actor, attempt)
+
+        result_before = step.after["prints"][str(attempt.id)]["owner_result"]
+        alerting.print_result_undone(session, actor, attempt, result_before=result_before)
 
 
 def _was_counted(before: Snapshot) -> bool:

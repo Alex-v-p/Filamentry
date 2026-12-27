@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import UUID
 
 from filamentry.core.disk import require_space
+from filamentry.core.restored_pictures import KEPT_MARK, kept_until
 from filamentry.core.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -26,9 +27,6 @@ EXTENSIONS = {
 }
 # What the detector looked at; trials have their own folder.
 EVIDENCE_FOLDER = "evidence"
-# Its time is the moment of the last restore. The data from before that restore is kept until the
-# next good backup and still names older pictures, while the database in use may not.
-KEPT_MARK = ".kept-since-restore"
 RASTER_TYPES = ("image/jpeg", "image/png", "image/webp")
 
 
@@ -90,20 +88,13 @@ def let_go_of_older_pictures() -> None:
     (get_settings().pictures_dir / KEPT_MARK).unlink(missing_ok=True)
 
 
-def _kept_until() -> float:
-    try:
-        return (get_settings().pictures_dir / KEPT_MARK).stat().st_mtime
-    except FileNotFoundError:
-        return float("-inf")
-
-
 def stored_before(folder: str, moment: datetime) -> list[str]:
     """The pictures in this folder that were written before ``moment``, as relative paths.
 
     Those that are kept since a restore are left out.
     """
     root = get_settings().pictures_dir / FOLDER / folder
-    kept_until = _kept_until()
+    restored_at = kept_until()
 
     if not root.is_dir():
         return []
@@ -111,7 +102,7 @@ def stored_before(folder: str, moment: datetime) -> list[str]:
     return [
         f"{FOLDER}/{folder}/{path.name}"
         for path in root.iterdir()
-        if kept_until < path.stat().st_mtime < moment.timestamp()
+        if restored_at < path.stat().st_mtime < moment.timestamp()
     ]
 
 

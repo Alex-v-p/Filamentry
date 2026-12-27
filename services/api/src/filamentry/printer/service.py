@@ -82,6 +82,11 @@ keep_names = contents.keep_names
 # Before it is judged whether a model is printing now, to archive or delete it.
 hold_running_contents = contents.hold_running_contents
 
+# For ``inbox``: the print and the printer of an alert, by the names and readings of now.
+prints_in_alerts = alerting.prints_in_alerts
+names_for_search = alerting.names_for_search
+printer_in_alert = alerting.printer_in_alert
+
 # When "until tomorrow" is over.
 _MORNING = time(7)
 

@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.ai import (
     detection_demo,
     detection_schedule,
-    detection_undo,
     service,
 )
 from filamentry.ai.contracts import DetectionSource, TrialRunState
@@ -369,12 +368,9 @@ def test_try_again_without_a_print_or_while_it_is_off_asks_no_model(
 
 @pytest.fixture
 def undo_client(client: TestClient) -> TestClient:
-    """Until ``ai/undoing.py`` registers them."""
+    """The undo of the app itself, as Activity offers it."""
     assert isinstance(client.app, FastAPI)
-    registry = client.app.state.undo_registry
-
-    if registry.handler_for("ai.detection_changed") is None:
-        detection_undo.register(registry)
+    assert client.app.state.undo_registry.handler_for("ai.detection_changed") is not None
 
     return client
 

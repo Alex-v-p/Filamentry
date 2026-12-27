@@ -12,7 +12,14 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from filamentry.ai.models import DetectionReport, DetectionSample, TrialFrame
+from filamentry.ai.models import (
+    DetectionReport,
+    DetectionSample,
+    SavedPicture,
+    TrialFrame,
+    TrialPicture,
+)
+from filamentry.alerts.models import AlertPicture
 from filamentry.core.jobs import Job, JobStatus, request_cancel
 from filamentry.core.signals import SignalState
 from filamentry.imports import service as imports
@@ -136,7 +143,8 @@ def files_never_drawn(session: Session, added_before: datetime) -> list[tuple[UU
 
 
 def alert_and_trial_pictures(session: Session) -> set[str]:
-    """Paths below the folder for pictures. Looks that no alert uses are left out."""
+    """Paths below the folder for pictures, with those that the owner had saved for a trial. Looks
+    that no alert uses are left out."""
     in_alerts = {
         sample_id
         for sample_ids in session.scalars(select(DetectionReport.sample_ids))
@@ -149,7 +157,16 @@ def alert_and_trial_pictures(session: Session) -> set[str]:
     )
     of_alerts = {path for sample_id, path in evidence if path and str(sample_id) in in_alerts}
 
-    return of_alerts | set(session.scalars(select(TrialFrame.path)))
+    kept = select(AlertPicture.path).where(AlertPicture.gone_at.is_(None))
+    in_trials = select(TrialPicture.path).where(TrialPicture.path.is_not(None))
+
+    return (
+        of_alerts
+        | set(session.scalars(kept))
+        | set(session.scalars(select(TrialFrame.path)))
+        | {path for path in session.scalars(in_trials) if path}
+        | set(session.scalars(select(SavedPicture.path)))
+    )
 
 
 # --- printer ------------------------------------------------------------------------------------

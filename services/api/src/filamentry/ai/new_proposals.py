@@ -34,6 +34,7 @@ from filamentry.core.ids import new_id
 from filamentry.core.quantities import format_decimal
 from filamentry.library import service as library
 from filamentry.library.contracts import ModelContext
+from filamentry.library.deletion import ModelDeleted
 
 
 def _already_decided(session: Session, model_id: UUID, kind: ProposalKind, key: str) -> bool:
@@ -420,7 +421,7 @@ def record_sample_tag(
     session.flush()
 
 
-def forget_model(session: Session, model_id: UUID) -> None:
-    """When a model is deleted for good. The history keeps what it wrote."""
-    session.execute(delete(Suggestion).where(Suggestion.model_id == model_id))
-    session.execute(delete(Proposal).where(Proposal.model_id == model_id))
+def model_deleted(session: Session, event: ModelDeleted) -> None:
+    """A listener (``modules.py``). The history keeps what it wrote."""
+    session.execute(delete(Suggestion).where(Suggestion.model_id == event.model_id))
+    session.execute(delete(Proposal).where(Proposal.model_id == event.model_id))

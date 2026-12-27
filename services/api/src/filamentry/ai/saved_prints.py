@@ -320,7 +320,7 @@ def _follow_one(session: Session, row: SavedPrint) -> None:
         _end(row, SavedPrintState.ENDED)
         return
 
-    if facts.paused_since is not None or facts.is_preparing:
+    if facts.paused_since is not None or detection_print.is_before_first_layer(session, facts):
         return
 
     frame = printer.latest_frame(session, row.printer_id)

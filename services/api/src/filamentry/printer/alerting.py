@@ -5,7 +5,6 @@ say is in ``reading_alerts``.
 """
 
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -13,7 +12,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor, LinkedItem
+from filamentry.activity.contracts import Actor
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import (
     AlertCategory,
@@ -36,7 +35,9 @@ from filamentry.printer.contracts import (
     CameraFrame,
     Capability,
     CapabilitySupport,
+    PrinterInAlert,
     PrinterStatus,
+    PrintInAlert,
     RaisedFinding,
     StartKnown,
     StretchKind,
@@ -52,6 +53,7 @@ from filamentry.printer.models import (
 )
 from filamentry.printer.reading_alerts import check_readings as check_readings
 from filamentry.printer.reading_alerts import name_of_print
+from filamentry.printer.results import says_how_it_went
 
 TELEMETRY = "telemetry"
 CAMERA = "camera"
@@ -500,6 +502,21 @@ def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> tupl
     return changed_values
 
 
+def print_result_undone(
+    session: Session, actor: Actor, attempt: Attempt, *, result_before: str | None
+) -> None:
+    """After an undo or a removal: the alerts follow the result that the print has now.
+
+    Nothing for a result that only became another one: that stays noted.
+    """
+    was_noted, is_noted = says_how_it_went(result_before), says_how_it_went(attempt.owner_result)
+
+    if was_noted and not is_noted:
+        alerts.print_result_taken_back(session, attempt.id)
+    elif is_noted and not was_noted:
+        print_result_noted(session, actor, attempt)
+
+
 def _as_text(at: datetime | None) -> str | None:
     return None if at is None else at.isoformat()
 
@@ -615,25 +632,6 @@ def _picture(frame: CameraFrame, score: float | None) -> AlertPicture:
 # --- What the inbox asks --------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class PrintInAlert:
-    """A print as an alert shows it, by the names of now."""
-
-    attempt_id: UUID
-    name: str | None
-    models: tuple[LinkedItem, ...]
-    parts: tuple[LinkedItem, ...]
-    is_running: bool
-    # How it ended by the printer, or by the owner for a print logged by hand.
-    state: AttemptState
-    # The last time it was seen printing, and the first after its end: the same moment when the end
-    # was seen. Both None while it runs.
-    ended_after: datetime | None
-    ended_by: datetime | None
-    # What the owner said about it: a ``contracts.OwnerResult``.
-    result: str | None
-
-
 def prints_in_alerts(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintInAlert]:
     """The prints that still have a record of their own, whichever printer made them."""
     found = {}
@@ -690,20 +688,6 @@ def names_for_search(
     return {
         attempt_id: tuple(name for name in names if name) for attempt_id, names in found.items()
     }
-
-
-@dataclass(frozen=True)
-class PrinterInAlert:
-    """What a printer last said, with its age. ``status`` None: it never gave one."""
-
-    status: str | None
-    progress_pct: float | None
-    nozzle_c: float | None
-    reported_at: datetime | None
-    is_fresh: bool
-    has_camera: bool
-    last_picture_at: datetime | None
-    is_picture_fresh: bool
 
 
 def printer_in_alert(session: Session, printer_id: UUID) -> PrinterInAlert | None:

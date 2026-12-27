@@ -450,7 +450,9 @@ def _requeue(
                 job.finished_at = utc_now()
             else:
                 job.status = JobStatus.QUEUED
-                job.run_after = run_after
+                # A stopped worker costs it nothing, so it keeps its place before newer jobs.
+                if ended is not _RunEnd.RELEASED:
+                    job.run_after = run_after
 
             job.error = error
             job.lease_until = None

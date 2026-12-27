@@ -4,9 +4,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.ai import service as ai
-from filamentry.ai.contracts import AiState, Feature
-from filamentry.ai.schemas_detection import DetectionBlock
+# The door of camera detection: it builds on ``ai.service``, so it can't stand in there.
+from filamentry.ai import detection_settings
+from filamentry.ai.contracts import DetectionSource
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertKind, PrinterSource
 from filamentry.inbox.schemas import (
@@ -16,15 +16,14 @@ from filamentry.inbox.schemas import (
     WatchedDetection,
     WatchedPrinter,
 )
-from filamentry.printer import alerting, header_status
+from filamentry.printer import header_status
 from filamentry.printer import service as printer
-from filamentry.printer.alerting import PrinterInAlert
 
 
 def watched(session: Session) -> Watched:
     source = printer.source_state(session)
     known = (
-        None if source.printer_id is None else alerting.printer_in_alert(session, source.printer_id)
+        None if source.printer_id is None else printer.printer_in_alert(session, source.printer_id)
     )
 
     return Watched(
@@ -36,7 +35,7 @@ def watched(session: Session) -> Watched:
             last_picture_at=known.last_picture_at,
             is_fresh=known.is_picture_fresh,
         ),
-        detection=_detection(session, source.printer_id, known),
+        detection=_detection(session, source.printer_id),
         kinds=len(AlertKind),
         muted=[
             MutedKind(kind=one.kind, until=one.until, until_attempt_id=one.until_attempt_id)
@@ -64,44 +63,17 @@ def _printer(session: Session) -> WatchedPrinter | None:
     return WatchedPrinter(state=header.state, since=header.last_status_at, paused_until=None)
 
 
-def _detection(
-    session: Session, printer_id: UUID | None, known: PrinterInAlert | None
-) -> WatchedDetection:
-    """ASSUMPTION(detection-switch): the switch per source comes with slice detection-api. Until
-    then the one switch of AI counts, also for the recording."""
+def _detection(session: Session, printer_id: UUID | None) -> WatchedDetection:
+    """Each source has a switch of its own; the findings of the recording need no AI."""
     source = alerts.printer_source()
-    blocked_by = _blocked_by(session, source, known)
-    is_on = ai.feature_is_on(ai.controls(session), Feature.DETECTION)
+    of = DetectionSource.DEMO if source is PrinterSource.DEMO else DetectionSource.OWN
+    blocked_by = detection_settings.blocked_by(session, of)
 
     return WatchedDetection(
-        is_on=is_on and blocked_by is None,
+        is_on=detection_settings.switch(session, of).is_on and blocked_by is None,
         blocked_by=blocked_by,
         attempt_id=_print_it_is_about(session, source, printer_id),
     )
-
-
-def _blocked_by(
-    session: Session, source: PrinterSource, known: PrinterInAlert | None
-) -> DetectionBlock | None:
-    if source is PrinterSource.OFF:
-        return DetectionBlock.NO_PRINTER
-
-    if known is not None and not known.has_camera:
-        return DetectionBlock.NO_CAMERA
-
-    # The findings of the recording come with it, so it needs no AI.
-    if source is PrinterSource.DEMO:
-        return None
-
-    status = ai.status(session)
-
-    if status.state is AiState.SWITCHED_OFF:
-        return DetectionBlock.AI_OFF
-
-    if status.state is AiState.NOT_CONFIGURED:
-        return DetectionBlock.NOT_SET_UP
-
-    return None if status.vision_model else DetectionBlock.NO_PICTURE_MODEL
 
 
 def _print_it_is_about(

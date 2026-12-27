@@ -21,10 +21,11 @@ from PIL import Image
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai.frames import EXTENSIONS, KEPT_MARK
+from filamentry.ai.frames import EXTENSIONS
 from filamentry.alerts.contracts import PICTURES_FOLDER as ALERTS_FOLDER
 from filamentry.core.database import unit_of_work
 from filamentry.core.disk import require_space
+from filamentry.core.restored_pictures import kept_until
 from filamentry.core.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -181,7 +182,7 @@ def _stored_before(folder: str, moment: datetime) -> list[str]:
         raise ValueError("This folder belongs to another module.")
 
     root = get_settings().pictures_dir
-    kept_until = _written_at(root / KEPT_MARK)
+    restored_at = kept_until()
     found = []
 
     for path in (root / folder).glob("*/*"):
@@ -190,9 +191,7 @@ def _stored_before(folder: str, moment: datetime) -> list[str]:
         if written_at is None or not path.is_file():
             continue
 
-        is_kept = kept_until is not None and written_at <= kept_until
-
-        if not is_kept and written_at < moment.timestamp():
+        if restored_at < written_at < moment.timestamp():
             found.append(path.relative_to(root).as_posix())
 
     return found

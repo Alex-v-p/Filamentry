@@ -35,7 +35,7 @@ TAGS = {
 }
 
 DESCRIPTIONS = {
-    "Split Ethernet sleeve": "A sleeve in two halves that takes a network cable through a wall.",
+    "Split Ethernet sleeve": "A sleeve that takes a network cable through a wall.",
     "NAS drive rail": "A rail that holds a drive in the NAS enclosure.",
     "Cable comb, 7 slots": "A comb that keeps cables side by side.",
     "Headphone hook": "A hook for headphones.",

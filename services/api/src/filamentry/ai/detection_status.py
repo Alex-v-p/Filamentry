@@ -90,7 +90,8 @@ def print_coverage(session: Session, attempt_id: UUID) -> CheckedCoverage | None
         not_watched=_paused_by_owner(facts, changes),
         stopped_by_at_start=at_start,
         changes=later,
-        alerted_kinds=frozenset(str(problem.kind) for problem in problems),
+        # One of an unknown kind has to count as well: then it isn't "nothing seen".
+        alerted_kinds=frozenset(str(problem.kind or problem.alert_id) for problem in problems),
         is_demo=facts.is_demo,
     )
 
@@ -249,7 +250,7 @@ class Coverage:
     # True: part of the print before or after the watched time is not in ``expected``.
     start_unknown: bool
     end_unknown: bool
-    # Something reached the limit, too short for an alert.
+    # Something reached the limit too short for an alert, or an alert doesn't say what it saw.
     something_seen: bool = False
 
     @property
@@ -280,13 +281,13 @@ def coverage(session: Session, attempt_id: UUID) -> Coverage:
         expected=result.expected,
         missed_reasons={str(reason): count for reason, count in result.missed},
         last_usable_frame_at=result.last_checked_at,
-        possible_issues=sorted({str(problem.kind) for problem in found.problems}),
+        possible_issues=sorted({str(one.kind) for one in found.problems if one.kind is not None}),
         attempt_started_at=found.facts.started_at,
         watched_from=min(looked_at, default=None),
         watched_until=max(looked_at, default=None),
         start_unknown=not result.start_known,
         end_unknown=result.claim in ("so_far", "until_last_status"),
-        something_seen=result.reached_without_alert > 0,
+        something_seen=result.reached_without_alert > 0 or bool(found.problems),
     )
 
 

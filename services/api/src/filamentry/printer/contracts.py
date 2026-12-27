@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from filamentry.activity.contracts import LinkedItem
 from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.quantities import Seconds, UtcInstant
 from filamentry.core.signals import Reading, SignalState
@@ -475,3 +476,39 @@ class WeighedPrint:
     reading: ReadingResult
     used_g: Decimal | None
     is_complete: bool
+
+
+# --- What an alert shows --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PrintInAlert:
+    """A print as an alert shows it, by the names of now."""
+
+    attempt_id: UUID
+    name: str | None
+    models: tuple[LinkedItem, ...]
+    parts: tuple[LinkedItem, ...]
+    is_running: bool
+    # How it ended by the printer, or by the owner for a print logged by hand.
+    state: AttemptState
+    # The last time it was seen printing, and the first after its end: the same moment when the end
+    # was seen. Both None while it runs.
+    ended_after: datetime | None
+    ended_by: datetime | None
+    # What the owner said about it: an ``OwnerResult``.
+    result: str | None
+
+
+@dataclass(frozen=True)
+class PrinterInAlert:
+    """What a printer last said, with its age. ``status`` None: it never gave one."""
+
+    status: str | None
+    progress_pct: float | None
+    nozzle_c: float | None
+    reported_at: datetime | None
+    is_fresh: bool
+    has_camera: bool
+    last_picture_at: datetime | None
+    is_picture_fresh: bool

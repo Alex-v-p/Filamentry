@@ -271,17 +271,7 @@ def test_one_request_per_model_at_a_time(node: TagNode) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                strict=True, reason='S5-1: "two halves" is a number (providers/sample.py)'
-            )
-            if name == "Split Ethernet sleeve"
-            else (),
-        )
-        for name in DESCRIPTIONS
-    ],
+    list(DESCRIPTIONS),
 )
 def test_the_prepared_descriptions_pass_the_same_rule(name: str) -> None:
     assert check_text(DESCRIPTIONS[name], places=(), known_names=[name]).is_usable

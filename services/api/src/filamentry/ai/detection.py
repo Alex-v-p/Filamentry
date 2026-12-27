@@ -407,6 +407,9 @@ def try_again(session: Session) -> DetectionTry:
     if stopped_by is not None:
         return DetectionTry(was_checked=False, reason=stopped_by)
 
+    if facts is not None and _is_nothing_due(session, facts):
+        return DetectionTry(was_checked=False, reason=None)
+
     frame = printer.latest_frame(session, attempt.printer_id)
 
     if frame is None:
@@ -427,7 +430,7 @@ def try_again(session: Session) -> DetectionTry:
         service.note_failure(session, error)
         return DetectionTry(was_checked=False, reason=_miss_reason(error))
 
-    unanswered = _newest_unanswered(session, attempt.attempt_id)
+    unanswered = _newest_unanswered(session, attempt.attempt_id, frame)
 
     if unanswered is not None:
         _note_picture(unanswered, provider, frame)
@@ -437,8 +440,16 @@ def try_again(session: Session) -> DetectionTry:
     return DetectionTry(was_checked=True, reason=None)
 
 
-def _newest_unanswered(session: Session, attempt_id: UUID) -> DetectionSample | None:
-    """The newest look, when the model gave no answer for it."""
+def _is_nothing_due(session: Session, facts: detection_print.PrintFacts) -> bool:
+    is_paused = facts.paused_since is not None
+
+    return is_paused or detection_print.is_before_first_layer(session, facts)
+
+
+def _newest_unanswered(
+    session: Session, attempt_id: UUID, frame: CameraFrame
+) -> DetectionSample | None:
+    """The newest look, when the model gave no answer for it and ``frame`` can stand for it."""
     newest = session.scalars(
         select(DetectionSample)
         .where(
@@ -450,7 +461,15 @@ def _newest_unanswered(session: Session, attempt_id: UUID) -> DetectionSample | 
         .with_for_update()
     ).first()
 
-    return newest if newest is not None and newest.reason in _WITHOUT_ANSWER else None
+    if newest is None or newest.reason not in _WITHOUT_ANSWER:
+        return None
+
+    # A time in which nobody looked never looks checked: a later picture says nothing about it.
+    is_of_that_time = (
+        abs(frame.received_at - newest.sampled_at) <= detection_status.PICTURE_FRESH_FOR
+    )
+
+    return newest if is_of_that_time else None
 
 
 _WITHOUT_ANSWER = (

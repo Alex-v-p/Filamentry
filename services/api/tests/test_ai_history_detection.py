@@ -41,7 +41,7 @@ def sleeve(session_factory: sessionmaker[Session], camera: Camera) -> UUID:
     return created.model_id
 
 
-def test_a_found_problem_is_one_entry_on_the_clock_of_the_recording(
+def test_a_found_problem_is_one_entry_that_names_the_model(
     session_factory: sessionmaker[Session], camera: Camera, sleeve: UUID
 ) -> None:
     for _ in range(3):
@@ -57,8 +57,7 @@ def test_a_found_problem_is_one_entry_on_the_clock_of_the_recording(
 
         (entry,) = entries
         under = (
-            "Found by: Sample AI, no real detection, in 2 simulated pictures. "
-            "The print result and your filament are unchanged."
+            "Found by: vision-1, in 2 pictures. The print result and your filament are unchanged."
         )
         own = ("AI found possible loose strands", under)
         check_entry(
@@ -69,7 +68,7 @@ def test_a_found_problem_is_one_entry_on_the_clock_of_the_recording(
             own={attempt_id: own, sleeve: own},
         )
         assert (entry.actor_type, entry.outcome) == (ActorType.AI, ActivityOutcome.SEEN)
-        assert entry.sample
+        assert not entry.sample
         # The second look was enough.
         assert (camera.now - entry.occurred_at).total_seconds() == camera.step_s
         (alert,) = [item for item in entry.items if item.kind == "alert"]

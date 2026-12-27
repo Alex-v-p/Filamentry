@@ -41,9 +41,8 @@ from filamentry.inbox.schemas import (
     PrintOfAlert,
     RelatedAlert,
 )
-from filamentry.printer import alerting as printer
-from filamentry.printer.alerting import PrinterInAlert, PrintInAlert
-from filamentry.printer.contracts import OwnerResult
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import OwnerResult, PrinterInAlert, PrintInAlert
 
 _LAST_DAYS = {InboxWhen.DAYS_7: 7, InboxWhen.DAYS_30: 30}
 

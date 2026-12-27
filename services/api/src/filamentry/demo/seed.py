@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, Actor, ActorType
+from filamentry.ai import suggestions as ai_suggestions
 from filamentry.core.colours import SWATCHES
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
@@ -218,6 +219,16 @@ def _add_model(session: Session, data: DemoModel) -> None:
 
     _add_prints(session, revisions, data)
 
+    # Now that all is there: on what a tag is based has to be what the model has.
+    for tag in data.suggested:
+        ai_suggestions.record_sample_tag(
+            session,
+            created.model_id,
+            tag,
+            library_proposal_id=_tag_proposal(data, tag),
+            fields=["name"],
+        )
+
     if data.opened is not None:
         with library.recorded_as_demo(at(data.opened)):
             library.mark_opened(session, created.model_id)
@@ -351,11 +362,15 @@ def _add_plates(session: Session, model_id: UUID, revisions: _Revisions, data: D
         )
 
 
+def _tag_proposal(data: DemoModel, tag: str) -> UUID:
+    return fixed_id(f"tag:{data.key}:{tag}")
+
+
 def _add_ai_tags(session: Session, model_id: UUID, data: DemoModel) -> None:
     """The tags that the sample AI proposed, with what became of them."""
 
     def propose(tag: str) -> UUID:
-        proposal_id = fixed_id(f"tag:{data.key}:{tag}")
+        proposal_id = _tag_proposal(data, tag)
         library.suggest_tag(
             session, TagSuggestion(SuggestionOrigin.SAMPLE_AI, model_id, tag, {}, proposal_id)
         )

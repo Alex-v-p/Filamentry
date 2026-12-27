@@ -16,13 +16,13 @@ from uuid import UUID
 from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from filamentry.ai.contracts import DetectionSource, RunStatus
+from filamentry.ai import detection_demo, detection_print
+from filamentry.ai.contracts import RunStatus
 from filamentry.ai.models import (
     Controls,
     DetectionChange,
     DetectionReport,
     DetectionSample,
-    DetectionSwitch,
     DetectionWatch,
     LibraryChange,
     Proposal,
@@ -52,8 +52,12 @@ def _sample_runs() -> Select[UUID]:
     return select(Run.id).where(Run.sample)
 
 
-def _demo_attempts() -> Select[UUID]:
-    return select(DetectionSample.attempt_id).where(DetectionSample.simulated)
+def _checked_demo_prints(session: Session) -> Select[UUID]:
+    """The recording gets no looks of its own, only the moments when checking went on or off."""
+    return select(DetectionChange.attempt_id).where(
+        DetectionChange.attempt_id.in_(detection_print.demo_prints(session)),
+        DetectionChange.stopped_by.is_(None),
+    )
 
 
 def _demo_trials() -> Select[UUID]:
@@ -76,11 +80,12 @@ def count_demo(session: Session) -> DemoAi:
         suggestions=_count(session, select(Suggestion.id).where(Suggestion.sample))
         + _count(session, select(Proposal.id).where(Proposal.sample)),
         trials=_count(session, _demo_trials()),
-        checked_prints=_count(session, _demo_attempts()),
+        checked_prints=_count(session, _checked_demo_prints(session)),
     )
 
 
 def remove_demo(session: Session) -> None:
+    """Before the printer module removes its part: that knows which prints are of the demo."""
     # A fresh demo starts with the sample AI off.
     session.execute(
         update(Controls)
@@ -104,17 +109,23 @@ def _remove_sample_output(session: Session) -> None:
     for table in (LibraryChange, Suggestion, Proposal):
         session.execute(delete(table).where(table.run_id.in_(run_ids)))
 
+    # Those that came with the demo data have no run.
+    session.execute(delete(Suggestion).where(Suggestion.sample))
     session.execute(delete(Run).where(Run.id.in_(run_ids)))
 
 
 def _remove_recorded_checks(session: Session) -> None:
-    attempt_ids = session.scalars(_demo_attempts().distinct()).all()
+    recorded_looks = select(DetectionSample.attempt_id).where(DetectionSample.simulated)
+    attempt_ids = {
+        *detection_print.demo_prints(session),
+        # Of an earlier version, which did note looks at the recording.
+        *session.scalars(recorded_looks),
+    }
+    detection_demo.remove_demo(session, attempt_ids)
 
-    for table in (DetectionReport, DetectionChange, DetectionWatch, DetectionSample):
+    for table in (DetectionReport, DetectionWatch, DetectionSample):
         session.execute(delete(table).where(table.attempt_id.in_(attempt_ids)))
 
-    # Loaded anew, detection of the recording is on again (D7).
-    session.execute(delete(DetectionSwitch).where(DetectionSwitch.source == DetectionSource.DEMO))
     recorded = select(SavedPicture.saved_print_id).where(
         SavedPicture.origin == PictureOrigin.RECORDING
     )

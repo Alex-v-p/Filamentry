@@ -6,7 +6,7 @@ the printer, or without hours to compare with, nothing is claimed.
 
 from filamentry.alerts.contracts import PERIOD_CATEGORIES, AlertCategory, AlertCode, AlertRecord
 from filamentry.inbox.schemas import InboxOutcome
-from filamentry.printer.alerting import PrinterInAlert
+from filamentry.printer.contracts import PrinterInAlert
 
 _BY_ITSELF = "problem"
 

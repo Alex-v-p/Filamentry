@@ -1,6 +1,5 @@
 """The AI routes for single decisions, retries and detection, over HTTP."""
 
-from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -8,14 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import detection_schedule, runs, service
+from filamentry.ai import runs, service
 from filamentry.ai.contracts import RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import Unreachable
-from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
-from tests.test_ai_fakes import FakeLibrary, FakePrinter, run_jobs, use_fake_ai
+from tests.test_ai_detection_support import Camera, turn_on
+from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
 
 pytestmark = pytest.mark.postgres
 
@@ -114,19 +113,16 @@ def test_only_a_run_that_did_not_succeed_is_retried(
 def test_the_looks_at_a_running_print_can_be_followed(
     client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    use_fake_ai(monkeypatch)
-    printer = FakePrinter()
-    printer.install(monkeypatch)
-    printer.show("clear", utc_now() - timedelta(seconds=1))
-
+    camera = Camera(session_factory, monkeypatch)
     before = client.get(f"{BASE}/detection").json()
 
     with unit_of_work(session_factory) as session:
         service.controls(session).detection_enabled = True
 
-    detection_schedule.schedule_looks(session_factory)
-    run_jobs(session_factory, Lane.DETECTION)
+    turn_on(session_factory)
+    camera.look("clear")
 
+    printer = camera.printer
     attempt_id = str(printer.attempt.attempt_id)
     overview = client.get(f"{BASE}/detection").json()
     coverage = client.get(f"{BASE}/detection/attempts/{attempt_id}").json()
@@ -137,14 +133,14 @@ def test_the_looks_at_a_running_print_can_be_followed(
     assert before["enabled"] is False
     assert before["attempts"][0]["verdict"] == "not_checked"
 
-    assert overview["enabled"] is True and overview["sample"] is True
+    assert overview["enabled"] is True and overview["sample"] is False
     assert overview["attempts"][0]["label"] == "Sleeve"
     assert (coverage["verdict"], coverage["checked"], coverage["expected"]) == (
         "nothing_seen",
         1,
         1,
     )
-    assert samples["total"] == 1 and samples["items"][0]["simulated"] is True
+    assert samples["total"] == 1 and samples["items"][0]["simulated"] is False
     assert printer.frame is not None and picture.content == printer.frame.data
 
 

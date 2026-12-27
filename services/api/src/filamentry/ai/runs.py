@@ -661,6 +661,8 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
 
     A redelivered job finds the run still ``running`` and does it again.
     """
+    # The same lock order as saving the settings.
+    service.controls(session, lock=True)
     run = get(session, run_id, lock=True)
 
     # An older job of a run that was put back has nothing to do any more.
@@ -952,6 +954,8 @@ def _mark_not_done(job: JobContext, run_id: UUID, item_id: UUID, reason: str) ->
 
 def _waits_for_node(session: Session, job: JobContext, run_id: UUID) -> bool:
     """While the node is known not to answer, a run keeps waiting until its time is over."""
+    # The same lock order as saving the settings.
+    service.controls(session, lock=True)
     run = get(session, run_id, lock=True)
     health = session.get(Health, service.SINGLE_ROW)
 

@@ -14,6 +14,7 @@ from filamentry.activity import models as activity_models
 from filamentry.activity import routes as activity_routes
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import models as ai_models
+from filamentry.ai import new_proposals as ai_new_proposals
 from filamentry.ai import routes as ai_routes
 from filamentry.ai import undoing as ai_undoing
 from filamentry.alerts import jobs as alerts_jobs
@@ -45,6 +46,7 @@ from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
+from filamentry.library.deletion import ModelDeleted
 from filamentry.library.in_use import RevisionInUse
 from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.library.units import UnitsChanged
@@ -70,6 +72,9 @@ subscribe(UnitsChanged, imports_figure_files.units_changed)
 
 # The library asks which file holds the shape of a revision; it may not call ``imports`` either.
 subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
+
+# Suggestions about a model that was deleted for good go with it.
+subscribe(ModelDeleted, ai_new_proposals.model_deleted)
 
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]
