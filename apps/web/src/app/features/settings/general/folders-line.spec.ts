@@ -10,4 +10,12 @@ describe('the short line about watched folders', () => {
     expect(foldersLine([folder('offline')])).toBe('1 folder offline');
     expect(foldersLine([folder('offline'), folder('paused')])).toBe('1 folder offline');
   });
+
+  it('counts a folder that lost its files, or a share inside it, as offline', () => {
+    expect(foldersLine([folder('empty')])).toBe('1 folder offline');
+    expect(foldersLine([folder('part_offline'), folder('available')])).toBe('1 folder offline');
+    expect(foldersLine([folder('offline'), folder('empty'), folder('part_offline')])).toBe(
+      '3 folders offline',
+    );
+  });
 });

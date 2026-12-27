@@ -23,13 +23,16 @@ const KIND_NAMES: Record<components['schemas']['AlertKind'], string> = {
   folders: 'Folder out of reach',
 };
 
+/** Files out of reach, whole or in part: the same rule as the offline folders on Storage. */
+const OFFLINE_STATES: readonly Folder['state'][] = ['offline', 'empty', 'part_offline'];
+
 export function foldersLine(folders: readonly Folder[]): string {
   if (folders.length === 0) {
     return 'No watched folder';
   }
 
   const count = (number: number) => (number === 1 ? '1 folder' : `${number} folders`);
-  const offline = folders.filter((folder) => folder.state === 'offline').length;
+  const offline = folders.filter((folder) => OFFLINE_STATES.includes(folder.state)).length;
 
   // The worst thing first (D9, "Short lines on the phone").
   return offline > 0 ? `${count(offline)} offline` : count(folders.length);
