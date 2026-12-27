@@ -66,7 +66,8 @@ class Suggestion(IdMixin, VersionMixin, TimestampMixin, Base):
     state: Mapped[str] = mapped_column(index=True)  # contracts.SuggestionState
     tag: Mapped[str]
     normalised: Mapped[str]  # "25 mm" and "25mm" are the same tag
-    # A code with its named places, never a text that a model wrote as it came.
+    # A code with its named places, never a text that a model wrote as it came. Under "notes" what
+    # the decisions need to be taken back (``tag_closing.notes_of``).
     reason: Mapped[dict[str, Any]]
     # None for a rule.
     run_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_runs.id"), index=True)

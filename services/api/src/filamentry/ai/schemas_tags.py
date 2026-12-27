@@ -42,6 +42,7 @@ class ChangedSince(StrEnum):
     REVISION = "revision"
     TAGS = "tags"
     FILAMENT_OR_PLAN = "filament_or_plan"
+    PRINTS = "prints"  # a print or a fit result; only of a description
 
 
 class TagSuggestionOut(BaseModel):
@@ -114,8 +115,12 @@ class TagDecisionResult(BaseModel):
     """Each is saved by itself. ``error_code`` None: it was saved."""
 
     suggestion_id: UUID
+    # As it is now, also after a refusal. None: there is no such suggestion. A decision on one that
+    # a newer run replaced counts for the new one, which then stands here with its own ID.
     suggestion: TagSuggestionOut | None
     error_code: str | None
+    # Accepted, but the model had the tag already: what to show, without an undo.
+    message: str | None
 
 
 class TagDecisionResults(BaseModel):
@@ -164,12 +169,16 @@ class AutomaticTagsRequest(BaseModel):
 
 class AutomaticTagsChanged(BaseModel):
     changed: int
+    # The entry in Activity. None: nothing changed, or there is one per tag.
     event_id: UUID | None
+    # All entries, for example to undo "Keep as mine" for several tags.
+    event_ids: list[UUID]
 
 
 # ── On a model page ─────────────────────────────────────────────────────────────────────────────
 class SuggestedDescription(BaseModel):
     id: UUID
+    status: ProposalStatus
     parts: list[AnswerPart]
     sample: bool
     model_version: str | None
@@ -183,8 +192,17 @@ class SuggestionsOfModel(BaseModel):
     description_run: RunRow | None
 
 
+class DescriptionChoice(StrEnum):
+    ACCEPT = "accept"
+    REJECT = "reject"
+    DROP = "drop"  # out of date and not wanted; not remembered
+    UNDO = "undo"
+
+
 class DescriptionDecision(BaseModel):
-    accept: bool
+    """A text that the owner edits first is saved with "Edit" of the model, as his own."""
+
+    decision: DescriptionChoice
 
 
 # ── The older routes, until the ones above take over ────────────────────────────────────────────

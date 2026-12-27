@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.ai import proposals, suggestions
+from filamentry.ai import descriptions, library_port, proposals, suggestions
 from filamentry.ai.contracts import Feature, ProposalKind, ProposalStatus
 from filamentry.ai.models import Proposal
 from filamentry.ai.schemas import RunList, RunOut, RunRow
@@ -35,7 +35,6 @@ from filamentry.ai.schemas_tags import (
     TagRunRequest,
     TagRunStarted,
 )
-from filamentry.alerts.contracts import not_built_yet
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import DomainError, InvalidInputError
@@ -53,7 +52,7 @@ def list_tag_suggestions(
     offset: Offset = 0,
 ) -> SuggestedTags:
     """Per model, the newest suggestion first, in a model AI before rules."""
-    not_built_yet()
+    return suggestions.page(session, show, limit=limit, offset=offset)
 
 
 @router.post("/tag-suggestions/decide")
@@ -67,7 +66,7 @@ def decide_tag_suggestions(
         key=key,
         request=body,
         result_type=TagDecisionResults,
-        operation=not_built_yet,
+        operation=lambda: suggestions.decide_several(session, actor, body.decisions),
     )
 
 
@@ -81,7 +80,9 @@ def allow_tags_again(
         key=key,
         request=body,
         result_type=AllowedAgain,
-        operation=not_built_yet,
+        operation=lambda: AllowedAgain(
+            allowed=proposals.allow_again(session, actor, body.suggestion_ids)
+        ),
     )
 
 
@@ -90,7 +91,7 @@ def preview_tag_run(
     session: SessionDep, model_ids: Annotated[list[UUID] | None, Query(max_length=100)] = None
 ) -> TagRunPreview:
     """How many models and how long, for the question before a run."""
-    not_built_yet()
+    return suggestions.preview(session, model_ids)
 
 
 @router.post("/tag-runs")
@@ -104,7 +105,15 @@ def suggest_tags(
         key=key,
         request=body,
         result_type=TagRunStarted,
-        operation=not_built_yet,
+        operation=lambda: suggestions.ask_for_tags(session, actor, body),
+    )
+
+
+def _tags_changed(done: proposals.AddedTagsChange) -> AutomaticTagsChanged:
+    return AutomaticTagsChanged(
+        changed=done.changed,
+        event_id=done.event_ids[0] if len(done.event_ids) == 1 else None,
+        event_ids=done.event_ids,
     )
 
 
@@ -118,7 +127,9 @@ def undo_automatic_tags(
         key=key,
         request=body,
         result_type=AutomaticTagsChanged,
-        operation=not_built_yet,
+        operation=lambda: _tags_changed(
+            proposals.undo_added_tags(session, actor, body.suggestion_ids)
+        ),
     )
 
 
@@ -132,7 +143,9 @@ def put_back_automatic_tags(
         key=key,
         request=body,
         result_type=AutomaticTagsChanged,
-        operation=not_built_yet,
+        operation=lambda: _tags_changed(
+            proposals.put_back_added_tags(session, actor, body.suggestion_ids)
+        ),
     )
 
 
@@ -146,14 +159,16 @@ def keep_automatic_tags(
         key=key,
         request=body,
         result_type=AutomaticTagsChanged,
-        operation=not_built_yet,
+        operation=lambda: _tags_changed(
+            proposals.keep_added_tags(session, actor, body.suggestion_ids)
+        ),
     )
 
 
 # ── On a model page ─────────────────────────────────────────────────────────────────────────────
 @router.get("/models/{model_id}/suggestions")
 def get_suggestions_of_model(model_id: UUID, session: SessionDep) -> SuggestionsOfModel:
-    not_built_yet()
+    return suggestions.of_model(session, model_id)
 
 
 @router.post("/models/{model_id}/description")
@@ -166,7 +181,7 @@ def suggest_description(
         key=key,
         request={},
         result_type=RunRow,
-        operation=not_built_yet,
+        operation=lambda: descriptions.request(session, actor, model_id),
     )
 
 
@@ -184,7 +199,7 @@ def decide_description(
         key=key,
         request=body,
         result_type=SuggestedDescription,
-        operation=not_built_yet,
+        operation=lambda: descriptions.decide(session, actor, suggestion_id, body.decision),
     )
 
 
@@ -327,7 +342,7 @@ def decide_proposals(
 
 @router.get("/models/{model_id}/summary")
 def get_summary(model_id: UUID, session: SessionDep) -> SummaryOut:
-    proposal = proposals.accepted_summary(session, model_id)
+    proposal = library_port.accepted_summary(session, model_id)
 
     if proposal is None or proposal.accepted_value is None:
         return SummaryOut(
