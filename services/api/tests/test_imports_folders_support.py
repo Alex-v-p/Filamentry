@@ -25,6 +25,7 @@ from tests.test_imports_support import fake_reader, plate, project
 __all__ = ["fake_reader", "incoming", "watcher"]
 
 FOLDERS = "/api/v1/imports/folders"
+_LANES = (Lane.PARSING, Lane.DEFAULT)
 
 
 def one_shape(shape: str, *, container: FileContainer = FileContainer.STL) -> ParsedFile:
@@ -133,12 +134,9 @@ class Watcher:
                     .values(run_after=utc_now() - timedelta(seconds=1))
                 )
 
-            if not any(
-                [
-                    run_next_job(self.factory, registry, lane)
-                    for lane in (Lane.PARSING, Lane.DEFAULT)
-                ]
-            ):
+            did_work = [run_next_job(self.factory, registry, lane) for lane in _LANES]
+
+            if not any(did_work):
                 return
 
         raise AssertionError("The worker never got to the end.")

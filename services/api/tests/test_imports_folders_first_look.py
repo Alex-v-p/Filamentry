@@ -1,9 +1,11 @@
 """The first look at a watched folder, from choosing it to the models it adds (F20, C27)."""
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
+from filamentry.core.jobs import Job
 from filamentry.core.settings import get_settings
+from filamentry.imports.folders import checking
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.library import service as library
 from filamentry.library.models import FileHold, ModelFile, Revision
@@ -201,3 +203,49 @@ def test_known_bytes_are_only_listed(watcher: Watcher) -> None:
     [known] = watcher.get(f"/{folder_id}/known-files")["items"]
     assert known["model_id"] is not None
     assert watcher.paths(folder_id, "new-files") == []
+
+
+def test_the_copy_that_was_read_is_added_and_the_change_is_an_import(watcher: Watcher) -> None:
+    watcher.write("share/knob.stl")
+    gone = watcher.write("share/lamp.stl")
+    folder_id = watcher.watch("share")
+    watcher.work()
+    watcher.write("share/knob.stl", unique="changed since")
+    gone.unlink()
+    watcher.add(folder_id)
+
+    assert watcher.models() == ["Knob", "Lamp"]
+
+    watcher.check(folder_id, times=2)
+    assert watcher.paths(folder_id, "new-files") == ["share/knob.stl"]
+    assert watcher.paths(folder_id, "missing") == ["share/lamp.stl"]
+
+
+def test_a_folder_that_goes_away_while_it_is_read_is_read_when_it_is_back(
+    watcher: Watcher,
+) -> None:
+    watcher.write("share/knob.stl")
+    folder_id = watcher.watch("share")
+    (watcher.location / "share").rename(watcher.location / ".away")
+
+    with pytest.raises(AssertionError, match="never got to the end"):
+        watcher.work()
+
+    assert watcher.get(f"/{folder_id}")["state"] == "offline"
+
+    (watcher.location / ".away").rename(watcher.location / "share")
+    watcher.work()
+    assert watcher.get(f"/{folder_id}/first-look")["ready_to_add"] == 1
+
+
+def test_a_lost_job_is_started_again(watcher: Watcher) -> None:
+    watcher.write("share/knob.stl")
+    folder_id = watcher.watch("share")
+
+    with watcher.factory() as session, session.begin():
+        session.execute(delete(Job))
+
+    checking.check_due_folders(watcher.factory, wait=lambda: None)
+    watcher.work()
+
+    assert watcher.get(f"/{folder_id}/first-look")["ready_to_add"] == 1

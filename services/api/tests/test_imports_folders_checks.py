@@ -7,8 +7,9 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select, update
 
+from filamentry.core.clock import utc_now
 from filamentry.imports import watched
-from filamentry.imports.folders import checking
+from filamentry.imports.folders import checking, service
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
 from filamentry.library.models import ModelFile
@@ -36,7 +37,7 @@ def discard(watcher: Watcher, import_id: str) -> None:
         session.execute(
             update(ImportRecord)
             .where(ImportRecord.id == UUID(import_id))
-            .values(gone_at=ImportRecord.gone_at - timedelta(minutes=1))
+            .values(gone_at=utc_now() - timedelta(minutes=1))
         )
 
 
@@ -78,11 +79,8 @@ def test_the_loop_reads_a_new_file_in_one_round_without_counting_an_absence(
 
     def ten_seconds_later() -> None:
         with watcher.factory() as session, session.begin():
-            session.execute(
-                update(WatchedFile).values(
-                    unchanged_since=WatchedFile.unchanged_since - timedelta(seconds=11)
-                )
-            )
+            a_while_ago = utc_now() - timedelta(minutes=1)
+            session.execute(update(WatchedFile).values(unchanged_since=a_while_ago))
 
     checking.check_due_folders(watcher.factory, wait=ten_seconds_later)
     watcher.work()
@@ -233,6 +231,41 @@ def test_a_folder_that_is_lost_marks_nothing_missing(watcher: Watcher, how: str)
     # The one that is out of reach comes first.
     assert next(iter(folders)) == folder_id
     assert watcher.models() == ["Keep", "Lamp"]
+
+
+def test_each_lost_folder_has_its_own_alert_after_a_day(watcher: Watcher) -> None:
+    """Row W9: the same names in two folders are two alerts, and one that is back closes its own."""
+    folder_ids = {}
+
+    for name in ("one", "two"):
+        watcher.write(f"{name}/{name}.stl")
+        folder_ids[name] = watcher.added(name)
+        shutil.move(watcher.location / name, watcher.location / f".{name}")
+        watcher.check(folder_ids[name])
+
+    def alerts() -> dict[str, str]:
+        found = watcher.incoming.client.get("/api/v1/alerts").json()["items"]
+
+        return {one["title"]: one["state"] for one in found}
+
+    assert alerts() == {}
+    watcher.now += timedelta(hours=24)
+
+    for folder_id in folder_ids.values():
+        watcher.check(folder_id, times=2)
+
+    assert set(alerts()) == {"one can't be reached", "two can't be reached"}
+
+    with watcher.factory() as session:
+        assert [name for name, _ in service.offline_folders(session)] == ["one", "two"]
+        model_ids = session.scalars(select(WatchedFile.model_id)).all()
+        assert len(service.offline_since(session, [one for one in model_ids if one])) == 2
+
+    shutil.move(watcher.location / ".one", watcher.location / "one")
+    watcher.check(folder_ids["one"])
+
+    assert alerts()["one can't be reached"] == "closed"
+    assert alerts()["two can't be reached"] != "closed"
 
 
 def test_it_really_is_empty(watcher: Watcher) -> None:

@@ -34,6 +34,7 @@ from filamentry.imports.watched_known import import_of
 from filamentry.imports.watched_moves import DROPPED
 from filamentry.imports.watched_scope import is_in, request_check
 from filamentry.imports.watched_states import FileState
+from filamentry.library import service as library
 
 # "Undo" of discarding can still come, and then the file isn't left out.
 _AFTER_UNDO = timedelta(seconds=UNDO_S + 5)
@@ -322,8 +323,10 @@ def bring_back(session: Session, actor: Actor, folder_id: UUID, left_out_id: UUI
         )
     ).all()
 
+    if one.sha256 is not None:
+        _let_go_of_dropped(session, folder_id, one.sha256)
+
     for row in rows:
-        _let_go_of_dropped(session, folder_id, row)
         row.state = FileState.OBSERVED
         row.sha256 = None
         row.stored_file_id = None
@@ -342,14 +345,17 @@ def bring_back(session: Session, actor: Actor, folder_id: UUID, left_out_id: UUI
     )
 
 
-def _let_go_of_dropped(session: Session, folder_id: UUID, row: WatchedFile) -> None:
+def _let_go_of_dropped(session: Session, folder_id: UUID, sha256: str) -> None:
     """The discarded import can still be there for a moment, and must not leave it out again."""
-    session.execute(
-        update(ImportRecord)
-        .where(
-            ImportRecord.folder_id == folder_id,
-            ImportRecord.status.in_(DROPPED),
-            ImportRecord.watched_path == row.path,
-        )
-        .values(folder_id=None, watched_path=None)
-    )
+    dropped = session.scalars(
+        select(ImportRecord)
+        .where(ImportRecord.folder_id == folder_id, ImportRecord.status.in_(DROPPED))
+        .order_by(ImportRecord.id)
+        .with_for_update()
+    ).all()
+
+    for record in dropped:
+        # Stored bytes are named after their content.
+        if library.stored_file_path(session, record.stored_file_id).name == sha256:
+            record.folder_id = None
+            record.watched_path = None
