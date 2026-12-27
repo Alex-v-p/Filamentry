@@ -2,6 +2,7 @@ import { Component, Type, booleanAttribute, computed, inject, input } from '@ang
 import { RouterLink } from '@angular/router';
 
 import { Icon } from '../../shared/ui/icon/icon';
+import { PhoneForm } from '../../shared/ui/surface/phone-form';
 import { Tooltip } from '../../shared/ui/surface/tooltip';
 import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
 
@@ -49,11 +50,8 @@ export class AlertsBell {
   readonly mutedFailures = input(0);
 
   /**
-   * Opens the newest alerts, as a popover on a computer and a sheet on a phone, once there is
-   * something to open.
-   *
-   * ASSUMPTION(alerts-page): D1 has the phone go to the Alerts page. Until D7 builds it, the
-   * phone shows the same sheet, so that the bell never leads to a page that isn't there.
+   * Opens the newest alerts in a popover, once there is something to open. On a phone the bell
+   * goes to the Alerts page instead (D7).
    */
   readonly opensPopover = input(false, { transform: booleanAttribute });
 
@@ -71,9 +69,13 @@ export class AlertsBell {
 
   private readonly surfaces = inject(SURFACE_OPENER, { optional: true });
 
+  private readonly phoneForm = inject(PhoneForm);
+
   /** Read in the template: without content for it the bell stays a link. */
   protected get popover(): Type<unknown> | null {
-    return this.opensPopover() && this.surfaces ? this.popoverContent : null;
+    const isWanted = this.opensPopover() && !this.phoneForm.isPhone();
+
+    return isWanted && this.surfaces ? this.popoverContent : null;
   }
 
   protected openPopover(origin: HTMLElement): void {

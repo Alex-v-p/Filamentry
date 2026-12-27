@@ -26,6 +26,7 @@ from filamentry.inbox.names import Things, alerts_with_words, things_of
 from filamentry.inbox.outcomes import outcome_of
 from filamentry.inbox.schemas import (
     InboxAction,
+    InboxAnswer,
     InboxDetail,
     InboxGap,
     InboxGroup,
@@ -381,6 +382,7 @@ def detail(session: Session, alert_id: UUID) -> InboxDetail:
 
     return InboxDetail(
         **_row(alert, things, printers).model_dump(),
+        answer=None if alert.answer is None else InboxAnswer(alert.answer),
         shown_periods=_periods(alert),
         not_watched_from=alert.not_watched_from,
         facts=alert.evidence,
