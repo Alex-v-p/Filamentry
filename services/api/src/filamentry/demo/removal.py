@@ -25,7 +25,7 @@ from filamentry.demo.state import DemoStatus, lock_demo, lock_row, made_by_loadi
 from filamentry.imports import demo_removal as imports
 from filamentry.library import demo_removal as library
 from filamentry.library import service as library_service
-from filamentry.planner import demo_removal as planner
+from filamentry.planner import service as planner
 from filamentry.printer import demo_removal as printer
 from filamentry.printer import service as printer_service
 from filamentry.spools import demo_removal as spools

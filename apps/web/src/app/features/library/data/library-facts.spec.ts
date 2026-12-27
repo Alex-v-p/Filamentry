@@ -16,11 +16,12 @@ const kept: StoredLibrary = {
   savedAt: 0,
   tiles: {
     'model-1': {
-      arrivedAt: { prints: 0, plan: 0, filament: 0, files: 0 },
+      arrivedAt: { prints: 0, plan: 0, pieces: 0, filament: 0, files: 0 },
       facts: {
         model_id: 'model-1',
         prints: { state: 'ready', value: { running: null, to_confirm: 1 } },
         plan: { state: 'ready', value: null },
+        pieces: { state: 'ready', value: null },
         filament: { state: 'ready', value: null },
         files: { state: 'ready', value: null },
       },

@@ -8,6 +8,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
+from filamentry.core.plan_port import plan
+from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.filament.schemas_amounts import LastWeighing, SlotRefOut, SpoolRefOut
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import ReportedSlots, SourceKind
@@ -51,6 +53,20 @@ def spool_refs(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, Spoo
         return {}
 
     return {one.spool_id: SpoolRefOut.of(one) for one in spools.list_stock(session, [*spool_ids])}
+
+
+def plan_of_spool(session: Session, spool_id: UUID) -> SpoolPlanOut | None:
+    """What the accepted plan still wants of it, as the spool is now. None: nothing."""
+    return plans_of_spools(session, [spool_id]).get(spool_id)
+
+
+def plans_of_spools(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolPlanOut]:
+    """``plan_of_spool`` for several, with the plan read once. Without those that it wants nothing
+    of."""
+    return {
+        spool_id: SpoolPlanOut.model_validate(found)
+        for spool_id, found in plan().on_spools(session, spool_ids).items()
+    }
 
 
 class FilamentNow:

@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import plan
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateQuery, PlateRequirement
 from filamentry.library import service as library
@@ -61,12 +62,13 @@ class _Candidate:
     time: CandidateFact
     name: CandidateFact = CandidateFact.UNKNOWN
     file: CandidateFact = CandidateFact.UNKNOWN
+    is_next_in_plan: bool = False
 
     @property
     def matches(self) -> int:
         facts = (self.name, self.colours, self.time, self.file)
 
-        return facts.count(CandidateFact.MATCHES)
+        return facts.count(CandidateFact.MATCHES) + self.is_next_in_plan
 
 
 def candidates_for(
@@ -80,12 +82,19 @@ def candidates_for(
     wanted = _print_of(session, attempt)
     plates = _plates(session, model_id)
     is_search = model_id is None
+    next_planned = plan().next_planned(session)
+    next_plate_id = None if next_planned is None else next_planned.plate_id
     per_model: dict[UUID, list[_Candidate]] = defaultdict(list)
 
     for plate in plates:
         if not (is_search and _is_far_off(plate, wanted)):
             per_model[plate.model_id].append(
-                _Candidate(plate, _same_colours(plate, wanted), _same_time(plate, wanted))
+                _Candidate(
+                    plate,
+                    _same_colours(plate, wanted),
+                    _same_time(plate, wanted),
+                    is_next_in_plan=plate.plate_id == next_plate_id,
+                )
             )
 
     models = _models(session, attempt, per_model)
@@ -116,6 +125,7 @@ def candidates_for(
                 colours=one.colours,
                 time=one.time,
                 file=one.file,
+                is_next_in_plan=one.is_next_in_plan,
                 already_printed=one.plate.plate_id in printed,
             )
             for one in chosen

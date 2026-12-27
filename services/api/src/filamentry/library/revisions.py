@@ -530,6 +530,13 @@ class RevisionName:
 
 def every_revision_of(session: Session, model_id: UUID) -> dict[UUID, RevisionName]:
     """By ID, also those of removed parts: their prints stay in the history of the model."""
+    return every_revision_of_models(session, [model_id])
+
+
+def every_revision_of_models(
+    session: Session, model_ids: Collection[UUID]
+) -> dict[UUID, RevisionName]:
+    """``every_revision_of`` for several models together."""
     kept = aliased(Revision)
     rows = session.execute(
         select(
@@ -539,7 +546,7 @@ def every_revision_of(session: Session, model_id: UUID) -> dict[UUID, RevisionNa
         )
         .join(Part, Part.id == Revision.part_id)
         .outerjoin(kept, kept.id == Revision.merged_into_id)
-        .where(Part.model_id == model_id)
+        .where(Part.model_id.in_(model_ids))
     )
 
     return {revision_id: RevisionName(shown_id, label) for revision_id, shown_id, label in rows}

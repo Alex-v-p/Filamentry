@@ -7,6 +7,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import plan
+from filamentry.core.plan_schemas import PlannedPrintOut, PlansOfPrintOut
 from filamentry.core.signals import SignalState
 from filamentry.library import service as library
 from filamentry.printer import attempts, history, removing, views
@@ -70,8 +72,27 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
         cost_is_minimum=cost_is_minimum,
         cost_is_estimate=cost_is_estimate,
         picture=_picture(attempt, has_model=model_id is not None),
+        planned=_planned(session, attempt),
+        plans=PlansOfPrintOut.model_validate(
+            plan().plans_of_print(
+                session,
+                started_at=attempt.started_at,
+                ended_at=attempt.ended_by,
+                recorded_at=attempt.created_at,
+                is_demo=attempt.simulated,
+            )
+        ),
         removal=removal,
     )
+
+
+def _planned(session: Session, attempt: Attempt) -> PlannedPrintOut | None:
+    if attempt.planned_run_id is None:
+        return None
+
+    found = plan().planned_runs(session, [attempt.planned_run_id]).get(attempt.planned_run_id)
+
+    return None if found is None else PlannedPrintOut.model_validate(found)
 
 
 def _finish(session: Session, attempt: Attempt) -> tuple[int | None, datetime | None]:

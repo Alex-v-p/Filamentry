@@ -64,6 +64,7 @@ export function preview(changes: Partial<WeighPreview> = {}): WeighPreview {
     other_spool_stays_open: false,
     below_empty_by_g: null,
     measures: null,
+    plan: null,
     ...changes,
   };
 }
@@ -80,6 +81,7 @@ export function result(changes: Partial<WeighResult> = {}): WeighResult {
     not_counted: null,
     saved_with: null,
     measures: null,
+    plan: null,
     ...changes,
   };
 }

@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from filamentry.core.plan_schemas import PlannedPrintOut, PlansOfPrintOut
 from filamentry.core.quantities import Grams, Seconds, SignedGrams, UtcInstant
 from filamentry.printer.contracts import (
     AttemptState,
@@ -76,6 +77,8 @@ class PrinterPage(BaseModel):
     needs_you_print: AttemptView | None
     # The spools of that print with open grams, once it was confirmed.
     needs_you_spools: list[SpoolRef]
+    # "Next in your plan": only while nothing prints. Null as well without an accepted plan.
+    next_in_plan: PlannedPrintOut | None
     earlier: list[AttemptView]
 
 
@@ -236,6 +239,10 @@ class PrintPage(BaseModel):
     cost_is_minimum: bool
     cost_is_estimate: bool
     picture: PictureOfPrint
+    # The plate of the accepted plan that this print is. Null: of none.
+    planned: PlannedPrintOut | None
+    # The plan at that time, for "Open that plan".
+    plans: PlansOfPrintOut
     # None: it can't be removed, only a print that was logged by hand can.
     removal: RemovalPreview | None
 
@@ -301,6 +308,8 @@ class ModelCandidate(BaseModel):
     colours: CandidateFact
     time: CandidateFact
     file: CandidateFact
+    # The fifth fact, shown only when it is true.
+    is_next_in_plan: bool
     already_printed: bool
 
 

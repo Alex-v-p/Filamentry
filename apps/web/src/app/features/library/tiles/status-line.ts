@@ -127,10 +127,16 @@ function plannedLine(
   { nowMs, large }: StatusOptions,
 ): StatusLine | null {
   const plan = facts.plan.value;
-  const when = plan && plannedMoment(plan.next_start_at, nowMs);
 
-  if (!plan || !when) {
+  if (!plan) {
     return null;
+  }
+
+  const when = plan.next_start_at && plannedMoment(plan.next_start_at, nowMs);
+
+  // Still in the plan, but it can't say when: the print before it has no known end.
+  if (!when) {
+    return neutral('plan', 'Planned');
   }
 
   const plates = facts.filament.value?.on_hand.plates_total ?? 1;

@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.core.pagination import Page
+from filamentry.core.plan_schemas import FiguresEffectOut
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.text import StorableText, VisibleName
 from filamentry.imports.contracts import EstimateState
@@ -294,6 +295,9 @@ class ReviewOut(BaseModel):
     # Why it can't be added like this, such as ``model_archived``. Null: it can, or see
     # ``waiting_for``.
     problem_code: str | None = None
+    # The row "Your plan", for the plates of the file that the accepted plan still has to start. It
+    # isn't in ``outcome_key``: a plan that was accepted meanwhile refuses nothing (D3).
+    plan: list[FiguresEffectOut] = []
 
 
 # --- An import ------------------------------------------------------------------------------------

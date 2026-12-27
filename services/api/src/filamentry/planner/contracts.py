@@ -262,11 +262,69 @@ class MaterialVerdict:
 
 
 @dataclass(frozen=True)
-class PlanFacts:
-    """What the accepted plan says about one model."""
+class PlannedPlate:
+    """A plate in the accepted plan that hasn't started."""
 
-    next_start_at: UtcInstant  # of the next plate that hasn't started
-    has_started: bool
+    planned_run_id: UUID
+    plate_id: UUID
+    starts_at: UtcInstant | None  # None: no clock times
+    is_tentative: bool  # "about"
+    reserved_g: Grams | None  # with the spare. None: not everything is held
+
+
+@dataclass(frozen=True)
+class UsedByPrint:
+    """A print outside the plan that keeps spools of planned plates whole."""
+
+    print: PrintRef
+    spools: tuple[SpoolRef, ...]
+    # Confirmed, and "Don't know yet" for these spools.
+    is_confirmed: bool
+
+
+@dataclass(frozen=True)
+class PlanFacts:
+    """What the accepted plan says about one model with a plate that hasn't started."""
+
+    next_start_at: UtcInstant | None  # of the next one. None: no clock times
+    has_started: bool  # an earlier plate of the model has
+    is_tentative: bool = False
+    is_demo: bool = False
+    plates: tuple[PlannedPlate, ...] = ()  # in the order in which they print
+    spools_in_use: tuple[UsedByPrint, ...] = ()
+
+
+@dataclass(frozen=True)
+class PieceFacts:
+    """How far the newest build of a model with several parts is."""
+
+    project_id: UUID
+    is_finished: bool
+    pieces_ready: int
+    pieces_needed: int
+    # Prints whose contents nobody knows. Their pieces are never counted as 0.
+    plates_unknown: int
+    times_built: int  # finished builds, "Built once"
+
+
+# --- The plan of the demo data --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SamplePlate:
+    plate_id: UUID
+    spool_id: UUID
+    slot: int
+    takes_out_spool_id: UUID | None
+
+
+@dataclass(frozen=True)
+class SamplePlan:
+    model_id: UUID
+    plates: tuple[SamplePlate, ...]  # in the order in which they print, each with one filament
+    spool_loads: int
+    accepted_at: datetime  # on the clock of the recording, like the next one
+    bed_free_at: datetime  # the end of the print that is outside the plan
 
 
 # --- The planning list ----------------------------------------------------------------------------

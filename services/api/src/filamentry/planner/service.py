@@ -7,7 +7,7 @@ The planning list (``items``, ``uses``, ``stopping``, ``plate_removal``) and the
 print could start (``first_moment``): nothing is calculated or reserved yet.
 
 Also the owner's hours, dates, planning and filament values (``preferences``), the sample hours
-of the demo data (``demo_removal``) and undoing those (``undoing``).
+and plan of the demo data (``demo_removal``, ``demo_plan``) and undoing those (``undoing``).
 """
 
 import time
@@ -36,16 +36,28 @@ from filamentry.planner.contracts import (
     ModelNeeds,
     PlannerDate,
 )
+from filamentry.planner.demo_plan import (
+    count_plans,
+    load_sample_plan,
+    lock_for_removal,
+    remove_demo_plans,
+    remove_sample_plan,
+)
 from filamentry.planner.demo_removal import (
     count_demo,
     load_sample_hours,
-    remove_demo,
     remove_sample_hours,
 )
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.first_moment import first_moment
+from filamentry.planner.in_plan import (
+    own_reservations,
+    piece_facts,
+    plan_facts,
+    planned_revisions,
+)
 from filamentry.planner.items import add_item
-from filamentry.planner.material_check import judge, ran_out
+from filamentry.planner.material_check import HeldPlate, judge, ran_out
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
 from filamentry.planner.plate_removal import remove_plate
@@ -59,7 +71,6 @@ from filamentry.planner.undoing import preview_undo, undo
 from filamentry.planner.uses import (
     are_planned,
     list_items,
-    plan_facts,
     uses_of,
     were_planned_since,
 )
@@ -75,6 +86,7 @@ __all__ = [
     "check_needs",
     "check_print",
     "count_demo",
+    "count_plans",
     "first_moment",
     "get_dates",
     "get_preferences",
@@ -82,16 +94,21 @@ __all__ = [
     "list_dates",
     "list_items",
     "load_sample_hours",
+    "load_sample_plan",
+    "lock_for_removal",
     "model_needs",
     "open_project_again",
     "other_filament",
+    "piece_facts",
     "plan_facts",
+    "planned_revisions",
     "preview_stop",
     "preview_undo",
     "remove_dates",
     "remove_demo",
     "remove_plate",
     "remove_sample_hours",
+    "remove_sample_plan",
     "save_preferences",
     "stop_project",
     "today",
@@ -108,19 +125,28 @@ _LEAST_PER_MODEL_S = 1.0
 _STEPS = 10**9
 
 
+# --- The demo data --------------------------------------------------------------------------------
+
+
+def remove_demo(session: Session) -> None:
+    """The plans with a sample model in them, the projects of those models, and the sample hours and
+    dates. The lock of the planner goes before that of the settings."""
+    remove_demo_plans(session)
+    remove_sample_hours(session)
+
+
 # --- The check ------------------------------------------------------------------------------------
 
 
 def check_models(
     session: Session, model_ids: Sequence[UUID], *, loaded_only: bool
 ) -> dict[UUID, MaterialVerdict]:
-    """Whether one copy of each model can be printed with what is free on the spools now."""
+    """Whether one copy of each model can be printed with what is free on the spools now. What the
+    accepted plan reserved for a model counts as free for that model."""
     needs = list(model_needs(session, model_ids).values())
+    check = SpoolCheck(session, keeps_reservations=True)
 
-    return {
-        verdict.model_id: verdict
-        for verdict in check_needs(session, needs, loaded_only=loaded_only)
-    }
+    return {verdict.model_id: verdict for verdict in check.verdicts(needs, loaded_only=loaded_only)}
 
 
 def check_needs(
@@ -137,13 +163,23 @@ class SpoolCheck:
     is made. When it is up, only the models that were not done yet can't be told.
     """
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, keeps_reservations: bool = False) -> None:
+        """``keeps_reservations``: a plate in the accepted plan uses its own. Not for a question
+        about something new, such as another copy of the same plate."""
         self._session = session
+        self._keeps_reservations = keeps_reservations
         self._stop_at = time.monotonic() + CHECK_ALL_WITHIN_S
 
     @cached_property
     def _shelf(self) -> Shelf:
         return Shelf(self._session)
+
+    @cached_property
+    def _held(self) -> dict[UUID, tuple[HeldPlate, ...]]:
+        if not self._keeps_reservations:
+            return {}
+
+        return own_reservations(self._session, self._shelf.extra)
 
     def verdicts(self, needs: Sequence[ModelNeeds], *, loaded_only: bool) -> list[MaterialVerdict]:
         """One verdict per question, in the same order.
@@ -168,8 +204,15 @@ class SpoolCheck:
 
             stop_at = min(now + per_model_s, self._stop_at)
             meter = Meter(_STEPS, clock=time.monotonic, stop_at=stop_at)
-            on_hand = self._shelf.on_hand(for_sample=asked.is_demo, loaded_only=loaded_only)
-            verdicts[index] = judge(asked, on_hand, meter)
+            held = self._held.get(asked.model_id, ())
+            on_hand = self._shelf.on_hand(
+                for_sample=asked.is_demo,
+                loaded_only=loaded_only,
+                own_runs=frozenset(
+                    one.too_little_for for one in held if one.too_little_for is not None
+                ),
+            )
+            verdicts[index] = judge(asked, on_hand, meter, held=held)
 
         return [verdicts[index] for index in range(len(needs))]
 

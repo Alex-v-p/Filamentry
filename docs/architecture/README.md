@@ -30,7 +30,7 @@ infra/                         reverse proxy and database helpers
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
 | `alerts` | Incidents, their pictures, answers and mutes |
 | `ai` | Provider adapter, controls, runs, suggestions, answers, detection and its trial, search by meaning |
-| `demo` | The sample library, spools and slots, and their loader. No tables yet |
+| `demo` | The sample library, spools, slots and plan: loading them in the background, removing them as a whole, and whether they are loaded (`demo_state`) |
 | `storage` | What is stored and how much room it takes, clearing, the health of the parts, what is known about backups and restores |
 | `catalogue` | Nothing of its own: joins what the others know for the library's screens |
 | `filament` | Nothing of its own: joins spools, printer and prints for the Filament screens |
@@ -39,7 +39,7 @@ infra/                         reverse proxy and database helpers
 ## Rules
 
 - A module exposes service functions; routes are thin. Other modules use those functions, never its tables.
-- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`), and `ai` that a model was deleted for good (`library/deletion.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects.
+- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`), and `ai` that a model was deleted for good (`library/deletion.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects; `core/plan_schemas.py` has the one shape in which every route returns those answers. `filament` asks there too.
 - `imports` never imports `printer`, `spools` or `planner`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
@@ -84,8 +84,8 @@ catalogue → library, imports, spools, planner, printer
 filament → spools, printer
 ai      → every module's service functions          alerts → (nobody)
 inbox   → alerts, printer, library, spools, ai
-auth    → library (only whether it is empty)
-demo    → library, imports, spools, printer, ai  (nobody calls it)
+auth    → library (only whether it is empty), demo
+demo    → library, imports, spools, planner, printer, alerts, ai, activity  (only auth calls it, at the first setup)
 storage → library, imports, printer, ai, auth    (only the worker calls it)
 ```
 
@@ -206,8 +206,16 @@ What a plan must do is in `docs/design/D5.md`; this is how the code is divided.
 | `problem/`, `calculating/`, `explain/`, `nights.py` | The question for the engine, the calculation, and what the answer says to the owner. Also `start_now.py` and `spool_choices.py`. The solver runs in a process of its own (`calculating/solver_process.py`), which is stopped on cancel, replacement and time-out |
 | `accepting/`, `removing.py`, `versions.py` | Accepting with all its reservations, undoing that, removing the plan, earlier versions |
 | `builds/`, `draft.py`, `fit_checks.py`, `add_models.py` | Projects, pieces and everything that changes what to print |
+| `in_plan.py`, `port.py`, `settings_effect.py` | What other pages hear about the accepted plan: the facts of a model, the answers behind `core/plan_port.py`, and the first plate that new settings no longer allow |
+| `demo_plan.py` | The plan of the demo data: loading and removing it |
 | `follow/`, `marks.py`, `reminders.py`, `plan_alerts.py`, `calendar_file.py` | The accepted plan while it runs. It never changes by itself: only its times move |
 
+- **A revision that is no longer in use** (`builds/progress.py`): its good pieces don't count in an open project until the owner answers. Progress names them in `revision_questions`, so a page can never show fewer pieces without the question.
+- **What other pages say about the plan** is worked out by `follow` at every read, without a lock. The effect of a result, a weighing or a new file is read inside the save that is tried out and taken back, so a preview can't say something else than the save. A model is "in your plan" while one of its plates still has to start; its own reservation counts as free for that model only in the library (`SpoolCheck(keeps_reservations=True)`), never for another copy.
+- **The plan of the demo** is written only by the loader: accepted at 18:10 when there is no other accepted plan, else among the earlier versions. It isn't accepted either when a sample spool has less on it than the plan would reserve there. It has a fixed project, so loading it again finds that one and touches nothing else. When that project holds a print of the owner's own it stays, stopped, and the next one gets another ID.
+- **Removing the demo** (`planner.service.remove_demo`) goes by the sample models: every plan with one of them goes away as a whole, also one of the owner. What its prints that haven't started held comes free, and what a started print holds stays with that print. The owner's own models stay on the planning list, not planned. A project of a sample model goes too, or stays stopped when it has a planned or real print of the owner's own. A plan without a sample model isn't touched.
+- **More than was reserved.** New figures of a planned print can ask more than its reservation. `accepting/extra_wanted.py` is the one place that works that out, and everybody who says what is free for something new takes it off: `shelf.py` for the library and "Print again", `port.py` for "Your plan" at an import, and the planner's own choices.
+- **A result without its plan.** The pieces of a project and the plates that wait for a fit follow from the planned print, so they are still told when the plan was removed while it printed (`PlanEffect.has_plan` is false then).
 - **A proposal reserves nothing.** Only accepting does, for every line of the plan or for none. At most one plan is accepted and one proposal is open; the database guards both. A stored plan never changes, except for its state and for the prints of a project that is stopped.
 - **A project that finishes** keeps its plates in the accepted plan, with their filament: an optional one stands under Next, and one that isn't needed any more gives spares. A new plan keeps only what still gives something (`problem/book.py`): the optional plates, and the parts that miss a piece. Stopping a project does take its prints out of the plan.
 - **A fit check closes** by one rule (`fit_rule.py`), for the running plan, the calculation and the page: one print of the test has the answer "fits" for every part with a piece that isn't bad, and no "doesn't fit".
@@ -259,7 +267,7 @@ What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
 
 - `GET /api/v1/printer/demo-state` answers whether sample data is loaded (only `demo_state` says so, no installation setting), which printer source is on (`demo` only while that data is loaded and no printer of the owner is on, else `cc2` or `off`; the worker watches the recording only then) and whether the "Demo" marks show. It still lives in `printer/demo_state.py`; the `demo` module only holds and loads the sample data.
 - **A demo print** is one that was stored as such (see "Demo prints" above).
-- **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. Own models, spools and plans don't switch them on yet.
+- **Marks** show with an own printer or none, and beside the recorded demo once a print of the owner's own exists. They don't depend on sample data being loaded, because recorded prints and alerts outlive it. An own model or spool switches them on too; an own plan of sample models alone doesn't yet. Other modules ask whether the data is loaded through `core/demo_port.py`.
 - Prints, printers and alerts say `is_demo`. An alert about a print follows the print; one without a print follows its printer.
 - **Which spools a model uses**: a sample model uses sample spools while the recorded demo is the source, otherwise the owner's own; an own model always the owner's own.
 - **The bell** leaves demo alerts out while the own printer is the source; the lists keep them.

@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import FiguresEffect, plan
 from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
 from filamentry.imports import queries, service, watched
@@ -118,12 +119,14 @@ def _question(
     return question
 
 
-def plate_out(session: Session, requirement: PlateRequirement) -> PlateOut:
+def plate_out(
+    session: Session, requirement: PlateRequirement, in_plan: FiguresEffect | None
+) -> PlateOut:
     version = session.scalars(select(Plate.version).where(Plate.id == requirement.plate_id)).one()
     fields = {
         name: getattr(requirement, name)
         for name in PlateOut.model_fields
-        if name not in ("version", "nozzle_mm")
+        if name not in ("version", "nozzle_mm", "plan")
     }
     nozzle = requirement.nozzle_mm
 
@@ -131,6 +134,7 @@ def plate_out(session: Session, requirement: PlateRequirement) -> PlateOut:
         {
             **fields,
             "version": version,
+            "plan": in_plan,
             "nozzle_mm": None if nozzle is None else format_decimal(nozzle),
         },
         from_attributes=True,
@@ -138,14 +142,18 @@ def plate_out(session: Session, requirement: PlateRequirement) -> PlateOut:
 
 
 def one_plate(session: Session, plate_id: UUID) -> PlateOut:
-    return plate_out(session, service.plate_requirements(session, [plate_id])[plate_id])
+    requirement = service.plate_requirements(session, [plate_id])[plate_id]
+    in_plan = plan().effects_of_figures(session, [plate_id]).get(plate_id)
+
+    return plate_out(session, requirement, in_plan)
 
 
 def model_plates(session: Session, model_id: UUID) -> ModelPlatesOut:
     requirements = service.plates_for_model(session, model_id)
+    in_plan = plan().effects_of_figures(session, [one.plate_id for one in requirements])
 
     return ModelPlatesOut(
-        plates=[plate_out(session, requirement) for requirement in requirements],
+        plates=[plate_out(session, one, in_plan.get(one.plate_id)) for one in requirements],
         totals=TotalsOut.model_validate(queries.totals_of(requirements)),
     )
 

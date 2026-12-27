@@ -57,6 +57,7 @@ describe('DeviceCopy', () => {
       model_id: 'model-1',
       prints: ready,
       plan: ready,
+      pieces: ready,
       filament: ready,
       files: ready,
     };

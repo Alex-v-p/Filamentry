@@ -20,7 +20,9 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
 from filamentry.core.settings import get_settings
+from filamentry.core.signals import Provenance
 from filamentry.demo import removal
+from filamentry.demo.data import at
 from filamentry.demo.loading import load
 from filamentry.demo.seed import NOTHING_MADE, load_demo
 from filamentry.demo.spool_data import SPOOLS, spool_id_of
@@ -49,16 +51,20 @@ from filamentry.planner import service as planner
 from filamentry.planner.accepting import plan_rows
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import PlanState
-from filamentry.planner.plan_models import PlanRow, PlanRunRow
-from filamentry.printer import registry
+from filamentry.planner.plan_models import PlanRow, PlanRunRow, ReminderRow
+from filamentry.printer import attempts, registry
 from filamentry.printer import service as printer
+from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.config import get_printer_settings
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt, AttemptContentRow, Printer
 from filamentry.printer.observer import Observation
+from filamentry.printer.saved_form import Confirmation
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
+from filamentry.spools.contracts import UsageLine
 from filamentry.spools.models import ReservationRow, Spool
+from tests.filament_scene import follow
 from tests.planner_scene import accepted_plan
 from tests.test_printer_results_support import Workshop, workshop
 
@@ -555,6 +561,76 @@ def test_an_own_plan_with_a_sample_model_goes_and_frees_the_own_spools(
     assert scene.amounts("White") == (net_g, Decimal(0), net_g)
     assert session.scalars(select(PlanRow.state)).all() == ["removed"]
     assert session.scalars(select(ProjectRow.state)).all() == ["stopped"]
+
+
+def test_an_own_print_of_the_sample_plan_keeps_its_project_and_removing_goes_twice(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    follow(monkeypatch, is_demo=True)
+    load_demo(session)
+    kept_runs = set()
+
+    # Loaded and removed again: the print of the first time is no obstacle for the second.
+    for time in range(2):
+        plan = plan_store.accepted_plan(session)
+        assert plan is not None and plan.is_demo
+        run = plan.runs[time]
+        spool_id = run.lines[0].spool_id
+        assert spool_id is not None
+        logged = attempts.log(
+            session,
+            OWNER,
+            NewAttempt(
+                AttemptState.SUCCEEDED,
+                plate_id=run.plate_id,
+                planned_run_id=run.run_id,
+                started_at=at("2026-01-15 19:16"),
+                ended_at=at("2026-01-15 20:16"),
+                form=Confirmation(
+                    result=OwnerResult.GOOD,
+                    lines=(UsageLine(spool_id, 1, Decimal(1), Provenance.MANUAL),),
+                ),
+            ),
+            f"own print {time}",
+        )
+        # As a print of the owner's own printer is stored.
+        session.get_one(Attempt, logged.id).simulated = False
+        session.flush()
+        kept_runs.add(run.run_id)
+        shown = removal.preview(session)
+        assert shown.has_sample_plan
+
+        removal.remove(session, shown.seen)
+
+        assert plan_store.accepted_plan(session) is None
+        assert session.scalars(select(PlanRow.id)).all() == []
+        assert session.scalars(select(ReservationRow.id)).all() == []
+        assert session.get_one(Attempt, logged.id).planned_run_id == run.run_id
+        states = session.scalars(select(ProjectRow.state)).all()
+        assert states == ["stopped"] * (time + 1)
+        assert kept_runs <= set(session.scalars(select(RunRow.id)))
+
+        with pytest.raises(ConflictError) as refusal:
+            removal.remove(session, shown.seen)
+
+        assert refusal.value.code == "demo_not_loaded"
+        load_demo(session)
+
+
+def test_a_reminder_about_a_sample_spool_goes_and_an_own_one_stays(session: Session) -> None:
+    load_demo(session)
+    own = spools.add_spool(
+        session,
+        OWNER,
+        NewSpool(SpoolDescription("Own", "PETG"), NewReading(rough_net_g=Decimal(500))),
+    )
+
+    for spool_id in (own, spool_id_of(SPOOLS[0])):
+        session.add(ReminderRow(attempt_id=uuid4(), spool_id=spool_id))
+
+    removal.remove(session, removal.preview(session).seen)
+
+    assert session.scalars(select(ReminderRow.spool_id)).all() == [own]
 
 
 def test_hours_of_the_owner_stay(session_factory: sessionmaker[Session]) -> None:

@@ -8536,6 +8536,7 @@ export interface components {
         AmountPreview: {
             after: components["schemas"]["AmountOut"];
             before: components["schemas"]["AmountOut"];
+            plan: components["schemas"]["SpoolPlanOut"] | null;
         };
         /**
          * AmountState
@@ -9215,6 +9216,27 @@ export interface components {
             /** Possible Place */
             possible_place: number | null;
             rule: components["schemas"]["BrokenRule"];
+        };
+        /**
+         * BuildPiecesOut
+         * @description "9 of 14 pieces", once the result is saved.
+         */
+        BuildPiecesOut: {
+            /** Back To Print */
+            back_to_print: components["schemas"]["PartBackOut"][] | null;
+            /** Pieces Needed */
+            pieces_needed: number;
+            /** Pieces Ready */
+            pieces_ready: number;
+            /** Plates Unknown */
+            plates_unknown: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string | null;
         };
         /**
          * BulkAnswer
@@ -11363,6 +11385,11 @@ export interface components {
             state: components["schemas"]["FactState"];
             value: components["schemas"]["FileFacts"] | null;
         };
+        /** FactGroup[PieceFacts] */
+        FactGroup_PieceFacts_: {
+            state: components["schemas"]["FactState"];
+            value: components["schemas"]["PieceFacts"] | null;
+        };
         /** FactGroup[PlanFacts] */
         FactGroup_PlanFacts_: {
             state: components["schemas"]["FactState"];
@@ -11432,6 +11459,21 @@ export interface components {
             there_id: string;
         };
         /**
+         * FiguresEffectOut
+         * @description The row "Your plan" beside new figures of a plate.
+         */
+        FiguresEffectOut: {
+            /** Can Be Planned */
+            can_be_planned: boolean;
+            /** Lines */
+            lines: components["schemas"]["FiguresLineOut"][];
+            plate: components["schemas"]["PlannedPrintOut"];
+            /** Still Fits */
+            still_fits: boolean | null;
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /**
          * FigureSetOut
          * @description One set of figures of a plate, whether it counts or not.
          */
@@ -11460,6 +11502,37 @@ export interface components {
             /** Total Grams */
             total_grams: string | null;
             verdict: components["schemas"]["EstimateVerdictOut"];
+        };
+        /** FiguresLineOut */
+        FiguresLineOut: {
+            /** Channel */
+            channel: number;
+            /** More G */
+            more_g: string | null;
+            /** Needed G */
+            needed_g: string | null;
+            /**
+             * Planned Run Id
+             * Format: uuid
+             */
+            planned_run_id: string;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Room G */
+            room_g: string | null;
+            /** Spool Code */
+            spool_code: string | null;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+            /** Spool Label */
+            spool_label: string;
         };
         /**
          * FiguresOut
@@ -13025,6 +13098,7 @@ export interface components {
             /** More Matching Plates */
             more_matching_plates: number;
             on_spools: components["schemas"]["MaterialVerdict"] | null;
+            planned: components["schemas"]["PlannedPlate"] | null;
             plate: components["schemas"]["PlateRef"] | null;
             /** Plates Total */
             plates_total: number;
@@ -13359,6 +13433,7 @@ export interface components {
              */
             other_spools: components["schemas"]["SpoolRefOut"][];
             phase: components["schemas"]["HoldPhase"];
+            planned?: components["schemas"]["PlannedPrintOut"] | null;
             /** Planned Run Id */
             planned_run_id: string | null;
             /** Print Id */
@@ -15069,6 +15144,8 @@ export interface components {
             already_printed: boolean;
             colours: components["schemas"]["CandidateFact"];
             file: components["schemas"]["CandidateFact"];
+            /** Is Next In Plan */
+            is_next_in_plan: boolean;
             /**
              * Model Id
              * Format: uuid
@@ -15276,6 +15353,7 @@ export interface components {
              * Format: uuid
              */
             model_id: string;
+            pieces: components["schemas"]["FactGroup_PieceFacts_"];
             plan: components["schemas"]["FactGroup_PlanFacts_"];
             prints: components["schemas"]["FactGroup_PrintFacts_"];
         };
@@ -16297,6 +16375,16 @@ export interface components {
             /** Fits */
             fits: number;
         };
+        /** OpenPrintRefOut */
+        OpenPrintRefOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Name */
+            name: string | null;
+        };
         /** OtherName */
         OtherName: {
             /**
@@ -16809,6 +16897,18 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** PartBackOut */
+        PartBackOut: {
+            /** Name */
+            name: string | null;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+            /** Pieces */
+            pieces: number;
+        };
         /**
          * PartChange
          * @enum {string}
@@ -17258,6 +17358,27 @@ export interface components {
          */
         PictureView: "all" | "not_labelled" | "skipped" | "left_out";
         /**
+         * PieceFacts
+         * @description How far the newest build of a model with several parts is.
+         */
+        PieceFacts: {
+            /** Is Finished */
+            is_finished: boolean;
+            /** Pieces Needed */
+            pieces_needed: number;
+            /** Pieces Ready */
+            pieces_ready: number;
+            /** Plates Unknown */
+            plates_unknown: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Times Built */
+            times_built: number;
+        };
+        /**
          * PieceMove
          * @description Gives a good spare piece of one project to another one.
          */
@@ -17341,17 +17462,57 @@ export interface components {
             run_id: string;
         };
         /**
+         * PlanEffectOut
+         * @description What a result means for the accepted plan, which never changes by itself.
+         */
+        PlanEffectOut: {
+            /** At Most */
+            at_most: string[];
+            /** Has Plan */
+            has_plan: boolean;
+            /** Not Sure Because Of */
+            not_sure_because_of: components["schemas"]["OpenPrintRefOut"][];
+            pieces: components["schemas"]["BuildPiecesOut"] | null;
+            /** Short */
+            short: components["schemas"]["ShortSpoolOut"][];
+            /** Still Fits */
+            still_fits: boolean | null;
+            /** Waiting For Fit */
+            waiting_for_fit: components["schemas"]["PlannedPrintOut"][];
+            /** Waste Missing */
+            waste_missing: boolean;
+            /** Without Filament */
+            without_filament: components["schemas"]["PlannedPrintOut"][];
+        };
+        /**
          * PlanFacts
-         * @description What the accepted plan says about one model.
+         * @description What the accepted plan says about one model with a plate that hasn't started.
          */
         PlanFacts: {
             /** Has Started */
             has_started: boolean;
             /**
-             * Next Start At
-             * Format: date-time
+             * Is Demo
+             * @default false
              */
-            next_start_at: string;
+            is_demo: boolean;
+            /**
+             * Is Tentative
+             * @default false
+             */
+            is_tentative: boolean;
+            /** Next Start At */
+            next_start_at: string | null;
+            /**
+             * Plates
+             * @default []
+             */
+            plates: components["schemas"]["PlannedPlate"][];
+            /**
+             * Spools In Use
+             * @default []
+             */
+            spools_in_use: components["schemas"]["UsedByPrint"][];
         };
         /**
          * PlanItemView
@@ -17426,6 +17587,87 @@ export interface components {
             slot_is_unknown: boolean;
             spool: components["schemas"]["SpoolInPlan"] | null;
             takes_out: components["schemas"]["SpoolInPlan"] | null;
+        };
+        /**
+         * PlannedPlate
+         * @description A plate in the accepted plan that hasn't started.
+         */
+        PlannedPlate: {
+            /** Is Tentative */
+            is_tentative: boolean;
+            /**
+             * Planned Run Id
+             * Format: uuid
+             */
+            planned_run_id: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Starts At */
+            starts_at: string | null;
+        };
+        /**
+         * PlannedPrintOut
+         * @description A plate in the accepted plan, on the times that are expected now.
+         */
+        PlannedPrintOut: {
+            /** Copy Number */
+            copy_number: number;
+            /** Has Started */
+            has_started: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is Next */
+            is_next: boolean;
+            /** Is Tentative */
+            is_tentative: boolean;
+            /** Latest Start At */
+            latest_start_at: string | null;
+            /** Lines */
+            lines: components["schemas"]["PlannedSpoolOut"][];
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /** Part Names */
+            part_names: string[];
+            /** Place */
+            place: number;
+            /**
+             * Planned Run Id
+             * Format: uuid
+             */
+            planned_run_id: string;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** Try Number */
+            try_number: number;
+        };
+        /** PlannedSpoolOut */
+        PlannedSpoolOut: {
+            /** Channel */
+            channel: number;
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Spool Code */
+            spool_code: string | null;
+            /** Spool Id */
+            spool_id: string | null;
+            /** Spool Label */
+            spool_label: string | null;
         };
         /** PlannedSpoolView */
         PlannedSpoolView: {
@@ -17528,6 +17770,11 @@ export interface components {
             /** Waste Missing */
             waste_missing: boolean;
         };
+        /** PlansOfPrintOut */
+        PlansOfPrintOut: {
+            accepted_during: components["schemas"]["PlanThenOut"] | null;
+            at_start: components["schemas"]["PlanThenOut"] | null;
+        };
         /** PlanSpoolView */
         PlanSpoolView: {
             /** Free G */
@@ -17583,6 +17830,36 @@ export interface components {
             /** Title */
             title: string;
             totals: components["schemas"]["TotalsView"];
+        };
+        /**
+         * PlanThenOut
+         * @description An accepted plan, for the link to its version.
+         */
+        PlanThenOut: {
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Is Accepted Now */
+            is_accepted_now: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Number */
+            number: number;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Plates */
+            plates: number;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
         };
         /** PlanTimes */
         PlanTimes: {
@@ -17805,6 +18082,7 @@ export interface components {
             name: string;
             /** Nozzle Mm */
             nozzle_mm: string | null;
+            plan: components["schemas"]["FiguresEffectOut"] | null;
             /**
              * Plate Id
              * Format: uuid
@@ -18353,6 +18631,7 @@ export interface components {
             needs_you_print: components["schemas"]["AttemptView"] | null;
             /** Needs You Spools */
             needs_you_spools: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"][];
+            next_in_plan: components["schemas"]["PlannedPrintOut"] | null;
             printer: components["schemas"]["PrinterView"] | null;
             /** Progress Pct */
             progress_pct: number | null;
@@ -18604,6 +18883,8 @@ export interface components {
             /** Model Name */
             model_name: string | null;
             picture: components["schemas"]["PictureOfPrint"];
+            planned: components["schemas"]["PlannedPrintOut"] | null;
+            plans: components["schemas"]["PlansOfPrintOut"];
             /** Progress Pct */
             progress_pct: number | null;
             /** Remaining S */
@@ -19640,8 +19921,7 @@ export interface components {
             /** Held Unknown Spool */
             held_unknown_spool: boolean;
             is_saved_as: components["schemas"]["SavedAs"];
-            /** Plan */
-            plan?: null;
+            plan: components["schemas"]["PlanEffectOut"] | null;
             /** Spools */
             spools: components["schemas"]["SpoolEffect"][];
         };
@@ -19700,6 +19980,11 @@ export interface components {
             outcome_key: string;
             /** Parts */
             parts: components["schemas"]["PartProposalOut"][];
+            /**
+             * Plan
+             * @default []
+             */
+            plan: components["schemas"]["FiguresEffectOut"][];
             /** Plates */
             plates: components["schemas"]["PlateOutcomeOut"][];
             /** Problem Code */
@@ -20847,6 +21132,27 @@ export interface components {
          */
         SessionStatus: "setup_required" | "signed_out" | "signed_in";
         /**
+         * SettingsPlanEffect
+         * @description The first swap or plate of the accepted plan that the settings don't allow any more.
+         */
+        SettingsPlanEffect: {
+            /** Ends At */
+            ends_at: string | null;
+            /** Is Tentative */
+            is_tentative: boolean;
+            plate: components["schemas"]["PlateView"];
+            reason: components["schemas"]["SettingsPlanReason"];
+            /** Starts At */
+            starts_at: string | null;
+            /** Swap At */
+            swap_at: string | null;
+        };
+        /**
+         * SettingsPlanReason
+         * @enum {string}
+         */
+        SettingsPlanReason: "swap_hours" | "away" | "prints_at_night";
+        /**
          * SettingsRequest
          * @description The whole record. The two switches of the planner's rules page may be left out.
          */
@@ -20910,8 +21216,12 @@ export interface components {
             /** Finish Later S */
             finish_later_s: number;
             hours_owner: components["schemas"]["HoursOwner"] | null;
-            /** Plan Effect */
-            plan_effect?: null;
+            /**
+             * Never Fit
+             * @default []
+             */
+            never_fit: components["schemas"]["PlateRef"][];
+            plan_effect?: components["schemas"]["SettingsPlanEffect"] | null;
             /** Prints May Run Overnight */
             prints_may_run_overnight: boolean;
             sleep_hours: components["schemas"]["HourLineBody"];
@@ -20959,8 +21269,12 @@ export interface components {
             /** Finish Later S */
             finish_later_s: number;
             hours_owner: components["schemas"]["HoursOwner"] | null;
-            /** Plan Effect */
-            plan_effect?: null;
+            /**
+             * Never Fit
+             * @default []
+             */
+            never_fit: components["schemas"]["PlateRef"][];
+            plan_effect?: components["schemas"]["SettingsPlanEffect"] | null;
             /** Prints May Run Overnight */
             prints_may_run_overnight: boolean;
             sleep_hours: components["schemas"]["HourLineBody"];
@@ -21121,6 +21435,27 @@ export interface components {
             reasons: components["schemas"]["ReasonOut"][];
             /** Revision Label */
             revision_label?: string | null;
+        };
+        /** ShortSpoolOut */
+        ShortSpoolOut: {
+            /** At Least */
+            at_least: boolean;
+            plate: components["schemas"]["PlannedPrintOut"];
+            /**
+             * Short G
+             * Format: decimal
+             * @example 12.5
+             */
+            short_g: string;
+            /** Spool Code */
+            spool_code: string | null;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+            /** Spool Label */
+            spool_label: string;
         };
         /**
          * ShownAlert
@@ -21882,6 +22217,34 @@ export interface components {
             slots: components["schemas"]["SlotStay"][];
             spool: components["schemas"]["SpoolRefOut"];
             why_not_free: components["schemas"]["WhyNotFree"] | null;
+        };
+        /**
+         * SpoolPlanOut
+         * @description What the accepted plan still wants of one spool.
+         */
+        SpoolPlanOut: {
+            /** At Least */
+            at_least: boolean;
+            /**
+             * Needs G
+             * Format: decimal
+             * @example 12.5
+             */
+            needs_g: string;
+            /** Plates */
+            plates: components["schemas"]["PlannedPrintOut"][];
+            /** Short G */
+            short_g: string | null;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+            /** Still Fits */
+            still_fits: boolean | null;
+            used_by: components["schemas"]["OpenPrintRefOut"] | null;
+            /** Waste Missing */
+            waste_missing: boolean;
         };
         /**
          * SpoolRefOut
@@ -23225,6 +23588,7 @@ export interface components {
             net_g_after: string | null;
             /** Net G Before */
             net_g_before: string | null;
+            plan: components["schemas"]["SpoolPlanOut"] | null;
             spool: components["schemas"]["SpoolRefOut"];
         };
         /** UndoneChange */
@@ -23416,6 +23780,17 @@ export interface components {
             /** Net G */
             net_g: string | null;
             spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * UsedByPrint
+         * @description A print outside the plan that keeps spools of planned plates whole.
+         */
+        UsedByPrint: {
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            print: components["schemas"]["PrintRef"];
+            /** Spools */
+            spools: components["schemas"]["filamentry__planner__contracts__SpoolRef"][];
         };
         /**
          * UsedThings
@@ -23695,6 +24070,7 @@ export interface components {
             not_counted: components["schemas"]["NotCountedReason"] | null;
             /** Other Spool Stays Open */
             other_spool_stays_open: boolean;
+            plan: components["schemas"]["SpoolPlanOut"] | null;
             /** Prints */
             prints: components["schemas"]["PrintInQuestion"][];
             question: components["schemas"]["WeighQuestion"] | null;
@@ -23769,6 +24145,7 @@ export interface components {
             event_id: string;
             measures: components["schemas"]["MeasuredOut"] | null;
             not_counted: components["schemas"]["NotCountedReason"] | null;
+            plan: components["schemas"]["SpoolPlanOut"] | null;
             /** Reading Net G */
             reading_net_g: string | null;
             saved_with: components["schemas"]["SavedWithPrint"] | null;

@@ -58,7 +58,7 @@ class Browser:
 
     def __init__(self, session: Session) -> None:
         self.session = session
-        self.spool_check = planner.SpoolCheck(session)
+        self.spool_check = planner.SpoolCheck(session, keeps_reservations=True)
         self.cache = library.ModelCache()
         self._needs: dict[UUID, ModelNeeds] = {}
         self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}

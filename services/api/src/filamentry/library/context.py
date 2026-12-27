@@ -1,5 +1,6 @@
 """Everything the library knows about one model, as evidence for summaries and tags."""
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,6 +13,7 @@ from filamentry.library.contracts import (
     ModelContext,
     PartContext,
     PartKind,
+    ReportedPrints,
     RevisionContext,
 )
 from filamentry.library.files import file_facts
@@ -132,3 +134,31 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
             for record in load_unknown_contents(session, [model.id]).get(model.id, [])
         ),
     )
+
+
+def reported_prints(session: Session, model_ids: Collection[UUID]) -> dict[UUID, ReportedPrints]:
+    """The prints of ``model_context``, for many models at once. The number of queries doesn't grow
+    with the number of models. A model without any, or that is gone, is left out."""
+    wanted = sorted(model_ids)
+    standings = load_standings(session, wanted)
+    unknown = load_unknown_contents(session, wanted)
+
+    return {
+        model_id: ReportedPrints(
+            facts=tuple(
+                print_fact(record)
+                for standing in standings.get(model_id, ())
+                for item in standing.kept_revisions
+                if item.revision.archived_at is None
+                for record in item.prints
+                if record.attempt_id is not None
+            ),
+            with_unknown_contents=frozenset(
+                record.attempt_id
+                for record in unknown.get(model_id, ())
+                if record.attempt_id is not None
+            ),
+        )
+        for model_id in wanted
+        if model_id in standings or model_id in unknown
+    }

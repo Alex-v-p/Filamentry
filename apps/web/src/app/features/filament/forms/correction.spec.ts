@@ -34,6 +34,7 @@ describe('correcting an amount', () => {
     const adjustment = {
       before: amount({ net_g: '192', reserved_g: '162' }),
       after: amount({ net_g: '187', reserved_g: '162' }),
+      plan: null,
     };
     const disposal = values({ kind: 'disposal', grams: '5' });
     const text = effectText(disposal, page, undefined, adjustment);

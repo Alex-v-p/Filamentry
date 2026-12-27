@@ -19,6 +19,7 @@ from filamentry.core.signals import SignalState
 from filamentry.demo.data import at
 from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
+from filamentry.planner import service as planner
 from filamentry.planner.contracts import CannotJudgeCode
 from filamentry.printer import service as printer_service
 from filamentry.printer.contracts import (
@@ -106,9 +107,31 @@ def sections(answer: FitsAnswer) -> tuple[int, int, int]:
     return len(answer.fits), len(answer.cannot_judge), len(answer.does_not_fit)
 
 
-def test_free_filament_gives_2_that_fit_9_unknown_and_2_that_do_not(
+def test_c10_free_filament_beside_the_plan_gives_2_7_and_4(
     session: Session, printer_id: UUID
 ) -> None:
+    answer = catalogue.fits(session, CatalogueView())
+    [enclosure] = [one for one in answer.fits if one.model.name == "NAS enclosure"]
+
+    assert names(answer.fits) == {"Cable comb, 7 slots", "NAS enclosure"}
+    assert [part.name for part in enclosure.verdict.left_out_optional] == ["Nut holder"]
+    assert enclosure.verdict.plates_fitting == 11
+    assert sections(answer) == (2, 7, 4)
+
+
+def test_c47_only_spools_in_the_printer_beside_the_plan_gives_0_8_and_5(
+    session: Session, printer_id: UUID
+) -> None:
+    answer = catalogue.fits(session, CatalogueView(loaded_only=True))
+
+    assert "NAS enclosure" in names(answer.does_not_fit)
+    assert sections(answer) == (0, 8, 5)
+
+
+def test_without_a_plan_2_fit_9_are_unknown_and_2_do_not(
+    session: Session, printer_id: UUID
+) -> None:
+    planner.remove_sample_plan(session)
     answer = catalogue.fits(session, CatalogueView())
 
     assert names(answer.fits) == {"Cable comb, 7 slots", "Split Ethernet sleeve"}
@@ -120,9 +143,10 @@ def test_free_filament_gives_2_that_fit_9_unknown_and_2_that_do_not(
     assert (counted.fits, counted.cannot_judge, counted.does_not_fit) == (2, 9, 2)
 
 
-def test_only_spools_in_the_printer_gives_0_that_fit_10_unknown_and_3_that_do_not(
+def test_only_spools_in_the_printer_without_a_plan_gives_0_that_fit_10_unknown_and_3_that_do_not(
     session: Session, printer_id: UUID
 ) -> None:
+    planner.remove_sample_plan(session)
     answer = catalogue.fits(session, CatalogueView(loaded_only=True))
 
     assert names(answer.does_not_fit) == {"NAS enclosure", "Spool hub adapter", "Hex bit tray"}
@@ -184,4 +208,8 @@ def test_before_the_printer_reports_its_slots_nothing_is_ruled_out_for_lack_of_s
     assert reason is not None and reason.slot is not None
     assert (reason.code, reason.slot.slot_kind) == (CannotJudgeCode.SLOT_UNKNOWN, SlotKind.UNKNOWN)
     # There is no blue and no red spool at all.
-    assert names(answer.does_not_fit) == {"Spool hub adapter", "Hex bit tray"}
+    assert names(answer.does_not_fit) == {
+        "Spool hub adapter",
+        "Hex bit tray",
+        "Two-piece sample",
+    }

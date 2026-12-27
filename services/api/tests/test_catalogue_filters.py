@@ -1,7 +1,7 @@
 """The filters that need more than the library: grams, estimates and what fits the spools."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -31,7 +31,7 @@ from filamentry.planner.contracts import (
     PlateNeed,
 )
 from filamentry.planner.engine.meter import Meter
-from filamentry.planner.material_check import judge
+from filamentry.planner.material_check import HeldPlate, judge
 from filamentry.planner.on_hand import OnHand
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind, SourceState
@@ -378,10 +378,17 @@ class SlowChecks:
     def monotonic(self) -> float:
         return self.now
 
-    def judge(self, needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
+    def judge(
+        self,
+        needs: ModelNeeds,
+        on_hand: OnHand,
+        meter: Meter,
+        *,
+        held: Collection[HeldPlate] = (),
+    ) -> MaterialVerdict:
         self.now += self.SECONDS_PER_MODEL
 
-        return judge(needs, on_hand, Meter(10**7))
+        return judge(needs, on_hand, Meter(10**7), held=held)
 
 
 @pytest.mark.parametrize("question", ["grams", "contents", "choices", "fits"])

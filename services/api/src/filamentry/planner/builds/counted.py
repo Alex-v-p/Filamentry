@@ -9,7 +9,7 @@ the owner called good are here, and what nobody knows is never a 0.
 """
 
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
@@ -17,8 +17,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.core.errors import NotFoundError
 from filamentry.library import service as library
+from filamentry.library.contracts import ReportedPrints
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_models import PieceRow
 from filamentry.printer import service as printer
@@ -59,11 +59,35 @@ class CountedPieces:
 
     @classmethod
     def read(cls, session: Session, model_id: UUID) -> CountedPieces:
-        found = cls()
-        found._read_planned(session, model_id)
-        found._read_library(session, model_id)
-        attempt_ids = {attempt_id for attempt_id, _ in found.good}
-        found._given_to = {
+        return cls.read_all(session, [model_id])[model_id]
+
+    @classmethod
+    def read_all(cls, session: Session, model_ids: Collection[UUID]) -> dict[UUID, CountedPieces]:
+        """Per model. The number of queries doesn't grow with the number of models."""
+        found = {model_id: cls() for model_id in model_ids}
+        rows = session.execute(
+            select(RunRow.id, ProjectRow.id, ProjectRow.model_id)
+            .join(ProjectRow, ProjectRow.id == RunRow.project_id)
+            .where(ProjectRow.model_id.in_(found))
+        ).all()
+        model_of_run = {}
+
+        for run_id, project_id, model_id in rows:
+            model_of_run[run_id] = model_id
+            found[model_id].project_of_run[run_id] = project_id
+
+        for attempt in printer.attempts_for_runs(session, sorted(model_of_run)):
+            assert attempt.planned_run_id is not None  # noqa: S101 - found by its planned print
+            found[model_of_run[attempt.planned_run_id]]._add_planned(
+                attempt.planned_run_id, attempt
+            )
+
+        # A model that was deleted for good isn't there. What its projects printed is still known.
+        for model_id, prints in library.reported_prints(session, sorted(found)).items():
+            found[model_id]._add_reported(prints)
+
+        attempt_ids = {attempt_id for of_model in found.values() for attempt_id, _ in of_model.good}
+        given_to = {
             PieceKey(row.attempt_id, row.revision_id, row.piece_number): row.project_id
             for row in session.scalars(
                 select(PieceRow)
@@ -72,51 +96,37 @@ class CountedPieces:
             )
         }
 
+        for of_model in found.values():
+            of_model._given_to = given_to
+
         return found
 
-    def _read_planned(self, session: Session, model_id: UUID) -> None:
-        rows = session.execute(
-            select(RunRow.id, ProjectRow.id)
-            .join(ProjectRow, ProjectRow.id == RunRow.project_id)
-            .where(ProjectRow.model_id == model_id)
-        )
-        self.project_of_run = {row[0]: row[1] for row in rows}
+    def _add_planned(self, run_id: UUID, attempt: AttemptSummary) -> None:
+        self.attempts[run_id] = attempt
+        self._planned_for[attempt.attempt_id] = self.project_of_run[run_id]
 
-        for attempt in printer.attempts_for_runs(session, sorted(self.project_of_run)):
-            assert attempt.planned_run_id is not None  # noqa: S101 - found by its planned print
-            self.attempts[attempt.planned_run_id] = attempt
-            self._planned_for[attempt.attempt_id] = self.project_of_run[attempt.planned_run_id]
+        for content in attempt.contents:
+            if content.good is None:
+                continue
 
-            for content in attempt.contents:
-                if content.good is None:
-                    continue
+            self.confirmed.add(attempt.attempt_id)
+            self.good[attempt.attempt_id, content.revision_id] = content.good
 
-                self.confirmed.add(attempt.attempt_id)
-                self.good[attempt.attempt_id, content.revision_id] = content.good
-
-    def _read_library(self, session: Session, model_id: UUID) -> None:
+    def _add_reported(self, prints: ReportedPrints) -> None:
         """The library hears of every print once the owner has said how it went."""
-        try:
-            model = library.model_context(session, model_id)
-        except NotFoundError:
-            # Deleted for good. What its projects printed is still known.
-            return
+        for fact in prints.facts:
+            self.confirmed.add(fact.attempt_id)
+            # Its own revision: the library lists it under the one that it became one with, and
+            # under that name a piece of a planned print would count twice.
+            key = (fact.attempt_id, fact.revision_id)
 
-        for part in model.parts:
-            for revision in part.revisions:
-                for fact in revision.prints:
-                    self.confirmed.add(fact.attempt_id)
-                    # Its own revision: the library lists it under the one that it became one with,
-                    # and under that name a piece of a planned print would count twice.
-                    key = (fact.attempt_id, fact.revision_id)
+            if fact.copies_good is not None:
+                self.good.setdefault(key, fact.copies_good)
 
-                    if fact.copies_good is not None:
-                        self.good.setdefault(key, fact.copies_good)
+            if fact.attempt_id not in self._planned_for:
+                self.loose[fact.attempt_id] = LoosePrint(fact.finished_at, fact.simulated)
 
-                    if fact.attempt_id not in self._planned_for:
-                        self.loose[fact.attempt_id] = LoosePrint(fact.finished_at, fact.simulated)
-
-        self.confirmed |= {one.attempt_id for one in model.prints_with_unknown_contents}
+        self.confirmed |= prints.with_unknown_contents
 
         for attempt in self.attempts.values():
             is_good = (

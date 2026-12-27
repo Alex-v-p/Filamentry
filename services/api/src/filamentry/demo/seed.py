@@ -1,7 +1,7 @@
 """Loads the sample data through the public functions of the modules, all or nothing.
 
 Everything is marked as a sample and dated on the clock of the recording. There is no running print:
-"Two-tone label" comes from the recording itself. The place for the sample plan is in ``_load``.
+"Two-tone label" comes from the recording itself.
 """
 
 from collections.abc import Callable, Mapping
@@ -29,6 +29,7 @@ from filamentry.demo.data import (
 )
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ARCHIVED, MODELS
+from filamentry.demo.plan_data import load_plan
 from filamentry.demo.printer_slots import fill_recorded_slots
 from filamentry.demo.spool_data import SPOOLS, spool_id_of
 from filamentry.demo.state import DemoStatus, lock_demo, mark_loaded, read_progress
@@ -99,6 +100,9 @@ def load_demo(session: Session, on_model: Callable[[int], None] = lambda done: N
 
         return Loaded.ALREADY_THERE
 
+    # Of a demo whose models were deleted since. The lock of the planner goes before all others.
+    planner.remove_sample_plan(session)
+
     with samples_once(), note_what_is_made() as made:
         _load(session, on_model, made)
 
@@ -125,12 +129,8 @@ def _load(session: Session, on_model: Callable[[int], None], made: MadeByLoading
     search_ids = _add_saved_search(session)
     hours = planner.load_sample_hours(session)
 
-    # --- The sample plan ---
-    # PLACE FOR(plan-returns): the sample plan is loaded here, after the hours that it needs, dated
-    # ``at("2026-01-15 18:10")``. With an accepted plan of the owner it goes into the planner's
-    # history as "Demo, not accepted" and reserves nothing; then add the sentence about it to
-    # ``differences``. Removing it is there already: ``planner/demo_removal.py`` takes away every
-    # plan, project and planned print that is marked as demo.
+    # After the hours, because the plan goes by them.
+    is_plan_accepted = load_plan(session)
 
     if hours.own_hours_kept:
         differences.append("Your hours stay. The sample hours weren’t loaded.")
@@ -139,6 +139,11 @@ def _load(session: Session, on_model: Callable[[int], None], made: MadeByLoading
     if hours.dates_skipped > 1:
         differences.append(
             f"{hours.dates_skipped} sample dates weren’t loaded, because they overlap yours."
+        )
+
+    if is_plan_accepted is False:
+        differences.append(
+            "The demo plan isn’t accepted and reserves nothing. It is in the planner’s history."
         )
 
     shared = Shared(

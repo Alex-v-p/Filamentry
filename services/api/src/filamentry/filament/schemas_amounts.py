@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.core.colours import colour_name
+from filamentry.core.plan_schemas import PlannedPrintOut
 from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.core.text import StorableText
 from filamentry.printer.contracts import AttemptState
@@ -89,6 +90,9 @@ class HoldOut(FromService):
     started_at: UtcInstant | None = None
     result: AttemptState | None = None
     other_phase: HoldPhase | None = None
+    # The plate in the accepted plan, for the rows of "Reserved for your plan". Null: "Not in your
+    # plan".
+    planned: PlannedPrintOut | None = None
 
 
 class LastWeighing(BaseModel):

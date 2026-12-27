@@ -14,6 +14,7 @@ function row(changes: Partial<GramRow> = {}): GramRow {
       has_file: true,
     },
     plate: null,
+    planned: null,
     plates_total: 1,
     more_matching_plates: 0,
     material: 'PETG',

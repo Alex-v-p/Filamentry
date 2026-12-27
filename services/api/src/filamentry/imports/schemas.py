@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from filamentry.core.plan_schemas import FiguresEffectOut
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.signals import Provenance
 from filamentry.core.text import StorableText, VisibleName, visible_text
@@ -323,6 +324,9 @@ class PlateOut(FromAttributes):
     project_questions: list[ProjectQuestionOut]
     choices: list[FiguresChoiceOut]
     replaced_changes: list[ComparedValueOut]
+    # The row "Your plan": what these figures mean for what is reserved. Null: the accepted plan
+    # has no print of this plate that still has to start.
+    plan: FiguresEffectOut | None
 
 
 class TotalsOut(FromAttributes):

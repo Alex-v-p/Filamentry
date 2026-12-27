@@ -1,7 +1,7 @@
 """How far a project is, worked out at every read (docs/design/D10-data.md, "Derived")."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -48,7 +48,15 @@ def progress_of(session: Session, project_id: UUID) -> BuildProgress:
 
 
 def standing_of(session: Session, project: ProjectRow) -> ProjectStanding:
-    return ProjectStanding(session, project, CountedPieces.read(session, project.model_id))
+    return standings_of(session, [project])[project.id]
+
+
+def standings_of(session: Session, projects: Sequence[ProjectRow]) -> dict[UUID, ProjectStanding]:
+    """The number of queries doesn't grow with the number of projects."""
+    counted = CountedPieces.read_all(session, {one.model_id for one in projects})
+    known = KnownOfProjects(session, projects, counted.values())
+
+    return {one.id: ProjectStanding(session, one, counted[one.model_id], known) for one in projects}
 
 
 @dataclass
@@ -68,48 +76,83 @@ class _CopyOfPlate:
     is_optional: bool
 
 
+class KnownOfProjects:
+    """What the standings of some projects are made from, read once for all of them."""
+
+    def __init__(
+        self,
+        session: Session,
+        projects: Collection[ProjectRow],
+        counted: Iterable[CountedPieces],
+    ) -> None:
+        project_ids = {one.id for one in projects}
+        model_ids = sorted({one.model_id for one in projects})
+        self.parts = _rows(session, ProjectPartRow, project_ids, ProjectPartRow.part_id)
+        self.plates = _rows(session, ProjectPlateRow, project_ids, ProjectPlateRow.position)
+        self.answers = _rows(session, ProjectRevisionRow, project_ids, ProjectRevisionRow.id)
+        self.runs = _rows(session, RunRow, project_ids, RunRow.copy_number, RunRow.try_number)
+        plate_ids = {row.plate_id for of_project in self.plates.values() for row in of_project}
+        self.contents = imports.plate_requirements(session, sorted(plate_ids))
+        self.planned = runs_in_accepted_plan(session)
+        revisions = library.every_revision_of_models(session, model_ids)
+        self.kept = {revision_id: name.shown_id for revision_id, name in revisions.items()}
+        self.labels = {revision_id: name.label for revision_id, name in revisions.items()}
+        self.part_names = {
+            part.part_id: part.name
+            for of_model in library.parts_of_models(session, model_ids).values()
+            for part in of_model
+        }
+        self.part_of = {
+            revision_id: ref.part_id
+            for revision_id, ref in library.revision_refs(
+                session, sorted(self._revisions(counted))
+            ).items()
+        }
+
+    def _revisions(self, counted: Iterable[CountedPieces]) -> set[UUID]:
+        found = {one.revision_id for plate in self.contents.values() for one in plate.contents}
+
+        for of_model in counted:
+            found |= {revision_id for _, revision_id in of_model.good}
+            found |= {
+                content.revision_id
+                for attempt in of_model.attempts.values()
+                for content in attempt.contents
+            }
+
+        return found
+
+
 class ProjectStanding:
     """One project with its parts, its answers about revisions, and the pieces that count."""
 
-    def __init__(self, session: Session, project: ProjectRow, counted: CountedPieces) -> None:
+    def __init__(
+        self,
+        session: Session,
+        project: ProjectRow,
+        counted: CountedPieces,
+        known: KnownOfProjects | None = None,
+    ) -> None:
+        """``known``: read before for this project and others. None: read here."""
+        known = known or KnownOfProjects(session, [project], [counted])
         self.project = project
         self.counted = counted
-        self.parts = _rows(session, ProjectPartRow, project.id, ProjectPartRow.part_id)
-        self.plates = _rows(session, ProjectPlateRow, project.id, ProjectPlateRow.position)
-        self.answers = {
-            row.revision_id: row
-            for row in _rows(session, ProjectRevisionRow, project.id, ProjectRevisionRow.id)
-        }
-        self.runs = _rows(session, RunRow, project.id, RunRow.copy_number, RunRow.try_number)
+        self.parts: Sequence[ProjectPartRow] = known.parts[project.id]
+        self.plates: Sequence[ProjectPlateRow] = known.plates[project.id]
+        self.answers = {row.revision_id: row for row in known.answers[project.id]}
+        self.runs: Sequence[RunRow] = known.runs[project.id]
         self.attempts = counted.attempts_of(project.id)
-        self.contents: Mapping[UUID, PlateRequirement] = imports.plate_requirements(
-            session, [row.plate_id for row in self.plates]
-        )
-        self._planned = runs_in_accepted_plan(session)
-        self._part_of = self._find_parts(session)
-        revisions = library.every_revision_of(session, project.model_id)
-        self._kept = {revision_id: name.shown_id for revision_id, name in revisions.items()}
-        self._labels = {revision_id: name.label for revision_id, name in revisions.items()}
-        self.names: dict[UUID, str | None] = {
-            part.part_id: part.name
-            for part in library.parts_of_models(session, [project.model_id]).get(
-                project.model_id, []
-            )
+        self.contents: Mapping[UUID, PlateRequirement] = {
+            row.plate_id: known.contents[row.plate_id]
+            for row in self.plates
+            if row.plate_id in known.contents
         }
-
-    def _find_parts(self, session: Session) -> dict[UUID, UUID]:
-        revision_ids = {revision_id for _, revision_id in self.counted.good}
-        revision_ids |= {
-            content.revision_id for plate in self.contents.values() for content in plate.contents
-        }
-        revision_ids |= {
-            content.revision_id for one in self.attempts.values() for content in one.contents
-        }
-        refs = library.revision_refs(session, sorted(revision_ids))
-        own = {part.revision_id: part.part_id for part in self.parts}
-
+        self._planned = known.planned
+        self._kept = known.kept
+        self._labels = known.labels
         # A part that the library doesn't have any more is still known by the project's own copy.
-        return own | {revision_id: ref.part_id for revision_id, ref in refs.items()}
+        self._part_of = {part.revision_id: part.part_id for part in self.parts} | known.part_of
+        self.names: dict[UUID, str | None] = known.part_names
 
     # --- Parts ---
 
@@ -463,10 +506,18 @@ class ProjectStanding:
         return is_wanted
 
 
-def _rows[Row](session: Session, row: type[Row], project_id: UUID, *order: object) -> Sequence[Row]:
-    return session.scalars(
+def _rows[Row](
+    session: Session, row: type[Row], project_ids: Collection[UUID], *order: object
+) -> defaultdict[UUID, list[Row]]:
+    """By project, each in this order."""
+    found: defaultdict[UUID, list[Row]] = defaultdict(list)
+
+    for one in session.scalars(
         select(row)
-        .where(row.project_id == project_id)  # type: ignore[attr-defined]
+        .where(row.project_id.in_(project_ids))  # type: ignore[attr-defined]
         .order_by(*order)  # type: ignore[arg-type]
         .execution_options(populate_existing=True)
-    ).all()
+    ):
+        found[one.project_id].append(one)  # type: ignore[attr-defined]
+
+    return found

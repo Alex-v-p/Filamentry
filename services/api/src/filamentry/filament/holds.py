@@ -5,6 +5,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import plan
+from filamentry.core.plan_schemas import PlannedPrintOut
 from filamentry.filament.reading import spool_refs
 from filamentry.filament.schemas_amounts import HoldOut
 from filamentry.printer import service as printer
@@ -14,7 +16,8 @@ from filamentry.spools.free_filament_types import Hold, HoldPhase
 
 
 def holds_out(session: Session, spool_id: UUID, holds: Sequence[Hold]) -> list[HoldOut]:
-    """In plan order as far as the plan says one, each with the other spools of its print."""
+    """The plates of the accepted plan in its order, then the rest. Each with the other spools of
+    its print."""
     print_ids = {hold.print_id for hold in holds if hold.print_id is not None}
     of_print = {
         print_id: list(
@@ -29,17 +32,28 @@ def holds_out(session: Session, spool_id: UUID, holds: Sequence[Hold]) -> list[H
     refs = spool_refs(session, {other for others in of_print.values() for other in others})
     answers = printer.print_answers(session, print_ids)
     results = _results(session, holds)
+    planned = plan().planned_runs(
+        session, {hold.planned_run_id for hold in holds if hold.planned_run_id is not None}
+    )
+
+    def place(hold: Hold) -> tuple[bool, int]:
+        found = None if hold.planned_run_id is None else planned.get(hold.planned_run_id)
+
+        return found is None, 0 if found is None else found.place
 
     def out(hold: Hold) -> HoldOut:
+        found = None if hold.planned_run_id is None else planned.get(hold.planned_run_id)
+        of_plan = None if found is None else PlannedPrintOut.model_validate(found)
         print_id = hold.print_id
 
         if print_id is None:
-            return HoldOut.model_validate(hold)
+            return HoldOut.model_validate(hold).model_copy(update={"planned": of_plan})
 
         answer = answers.get(print_id)
 
         return HoldOut.model_validate(hold).model_copy(
             update={
+                "planned": of_plan,
                 "other_spools": [refs[other] for other in of_print[print_id] if other in refs],
                 "started_at": None if answer is None else answer.started_at,
                 "result": results.get(print_id),
@@ -49,7 +63,7 @@ def holds_out(session: Session, spool_id: UUID, holds: Sequence[Hold]) -> list[H
             }
         )
 
-    return [out(hold) for hold in holds]
+    return [out(hold) for hold in sorted(holds, key=place)]
 
 
 def _results(session: Session, holds: Sequence[Hold]) -> dict[UUID, AttemptState]:

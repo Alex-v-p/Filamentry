@@ -49,6 +49,7 @@ describe('statusLine of a model with one part', () => {
     ['a running print', {}, { running: 24 }, 'Printing, 24 %'],
     ['a running print without progress', {}, { running: null }, 'Printing'],
     ['the plan', {}, { plan }, 'Planned tonight at 19:16'],
+    ['a plan without a known time', {}, { plan: { ...plan, next_start_at: null } }, 'Planned'],
     [
       'a fit of the revision in use',
       { in_use: [partInUse({ fit: 'fit_confirmed' })] },

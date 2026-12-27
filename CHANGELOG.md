@@ -57,6 +57,13 @@ First version in progress. The library, filament, the live printer page, activit
 - **Weighing:** it goes through one route, and a "Yes" can still be undone after a newer weighing.
 - **Moving a print to another spool:** can always be undone, also with unknown grams, and grams that were confirmed stay: "at least" so much when the rest is unknown.
 - **Shared folders:** a share inside a watched folder gets its own question, and an alert after 24 hours.
+- **Files and plates of a model:** the model page shows its files and its plates with their estimates, and takes new files, revisions and sliced files. The form shows what adding will do, and "Add" waits while that is being worked out.
+- **Print again and Plan a print:** the file to open, whether your filament is enough, and "Add to plan". Nothing is sent to the printer. The menus of the library lead there; a model without a file opens its page.
+- **Parts:** check the parts of a file while adding it. On the model page you can rename, merge, split, remove and add parts, and say what is on each plate.
+- **Builds:** a model with several parts shows how far each build is and what is left. Print more of a part, build another one, or mark a piece that doesn't work. After a new revision it asks whether the pieces you have still count.
+- **Alerts page:** all alerts with their pictures, search and filters, answers with Undo, and which kinds you get.
+- **Loading and removing demo data:** at the first setup, in Settings or from the empty library, beside your own things. Removing it shows first what goes along and leaves everything of yours. It comes with an accepted plan, unless you have one of your own.
+- **Your plan elsewhere:** the library, the pages of spools and prints, and the forms for a result or a weighing know what the accepted plan says.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
 - **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.

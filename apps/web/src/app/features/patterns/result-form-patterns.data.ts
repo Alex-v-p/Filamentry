@@ -189,6 +189,7 @@ function effect(
     ],
     is_saved_as: 'done',
     held_unknown_spool: false,
+    plan: null,
   };
 }
 

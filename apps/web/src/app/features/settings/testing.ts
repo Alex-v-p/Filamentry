@@ -22,6 +22,7 @@ export function settingsView(
     extra_g: '3.00',
     weigh_old_after_days: 30,
     version: 4,
+    never_fit: [],
     hours_owner: 'owner',
     updated_at: '2026-01-15T17:00:00Z',
     updated_by: 'owner',

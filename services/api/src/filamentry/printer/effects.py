@@ -2,10 +2,14 @@
 
 from collections.abc import Callable
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.plan_port import ResultMeant, plan
+from filamentry.core.plan_schemas import PlanEffectOut
 from filamentry.printer.completion import to_confirm
+from filamentry.printer.contents import contents_of
 from filamentry.printer.form_lines import spool_ref
 from filamentry.printer.models import Attempt
 from filamentry.printer.result_contracts import ResultEffect, SavedAs, SpoolEffect
@@ -28,7 +32,18 @@ def effect_of(session: Session, save: Callable[[], Attempt]) -> ResultEffect:
         session.flush()
         after = spools.free_filament(session, before)
         form = saved_form(session, attempt)
+        used = as_usage(attempt.usage_lines) or (form.lines if form else None) or ()
         named = {line.spool_id for line in (form.lines if form else None) or ()}
+        # Asked before it is taken back, so the plan is compared with what is saved here.
+        of_plan = plan().effect_of_result(
+            session,
+            ResultMeant(
+                attempt_id=attempt.id,
+                planned_run_id=attempt.planned_run_id,
+                good_pieces=_good_pieces(session, attempt),
+                used_g={line.spool_id: line.grams for line in used if line.spool_id is not None},
+            ),
+        )
 
         return ResultEffect(
             spools=[
@@ -37,13 +52,19 @@ def effect_of(session: Session, save: Callable[[], Attempt]) -> ResultEffect:
                 if spool_id in named or before[spool_id] != after[spool_id]
             ],
             is_saved_as=_saved_as(session, attempt),
-            held_unknown_spool=any(
-                line.spool_id is None and line.grams != 0
-                for line in as_usage(attempt.usage_lines) or (form.lines if form else None) or ()
-            ),
+            held_unknown_spool=any(line.spool_id is None and line.grams != 0 for line in used),
+            plan=None if of_plan is None else PlanEffectOut.model_validate(of_plan),
         )
     finally:
         tried.rollback()
+
+
+def _good_pieces(session: Session, attempt: Attempt) -> dict[UUID, int] | None:
+    """None: nobody knows what was on the plate, or how much of it came out good."""
+    rows = contents_of(session, attempt.id)
+    good = {row.revision_id: row.good for row in rows if row.good is not None}
+
+    return good if attempt.contents_known and len(good) == len(rows) else None
 
 
 def _effect_on(stock: SpoolStock, before: FreeFilament, after: FreeFilament) -> SpoolEffect:

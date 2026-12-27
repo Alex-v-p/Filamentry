@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.core.quantities import Grams, SignedGrams
 from filamentry.filament.schemas_amounts import SlotRefOut, SpoolName, SpoolRefOut
 from filamentry.spools.schemas import AmountOut, SpoolView
@@ -58,6 +59,8 @@ class UndoneAmount(BaseModel):
     spool: SpoolRefOut
     net_g_before: SignedGrams | None
     net_g_after: SignedGrams | None
+    # "White is then 12 g short." Null: the plan wants nothing of it.
+    plan: SpoolPlanOut | None
 
 
 class BackInSlot(BaseModel):
@@ -92,6 +95,8 @@ class AmountPreview(BaseModel):
 
     before: AmountOut
     after: AmountOut
+    # "Your plan needs 162 g and still fits." Null: the plan wants nothing of this spool.
+    plan: SpoolPlanOut | None
 
 
 class FilamentLeft(BaseModel):

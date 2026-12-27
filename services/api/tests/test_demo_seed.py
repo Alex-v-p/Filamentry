@@ -20,6 +20,7 @@ from filamentry.ai.schemas_tags import SuggestionView
 from filamentry.core.database import Base
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
 from filamentry.core.settings import get_settings
+from filamentry.demo import seed
 from filamentry.demo.__main__ import main
 from filamentry.demo.data import DemoFile
 from filamentry.demo.files import open_file
@@ -365,7 +366,9 @@ def test_it_loads_beside_own_models_with_the_same_name(session: Session) -> None
 @pytest.mark.postgres
 def test_the_demo_comes_back_beside_the_sample_spools_that_stayed(demo: Session) -> None:
     stock = spools.list_stock(demo)
-    spools.retire_spool(demo, OWNER, stock[0].spool_id)
+    # Nothing is reserved on it, so it can be used up.
+    [orange] = [one for one in stock if one.label == "Orange 1"]
+    spools.retire_spool(demo, OWNER, orange.spool_id)
 
     for model_id in library.ranked_models(demo, LibraryQuery(include_archived=True)).model_ids:
         library.set_archived(demo, OWNER, model_id, True)
@@ -373,7 +376,10 @@ def test_the_demo_comes_back_beside_the_sample_spools_that_stayed(demo: Session)
 
     assert load_demo(demo) is Loaded.LOADED
     assert library.library_counts(demo).all_models == 13
-    assert spools.list_stock(demo) == stock[1:]
+    # Their stock numbers move, because the sample plan reserved on them again.
+    assert [(one.spool_id, one.net_g) for one in spools.list_stock(demo)] == [
+        (one.spool_id, one.net_g) for one in stock if one is not orange
+    ]
 
 
 @pytest.mark.postgres
@@ -393,6 +399,19 @@ def test_a_sample_spool_gets_the_next_free_code_and_name(session: Session, recor
     assert read_progress(session).differences == (
         "The sample spool White is called White 2, because you have a spool with that name"
         " and has the code W-03, because W-02 is in use.",
+    )
+
+
+@pytest.mark.postgres
+def test_a_sample_plan_that_is_not_accepted_is_told(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """C41: beside an accepted plan of the owner."""
+    monkeypatch.setattr(seed, "load_plan", lambda session: False)
+    load_demo(session)
+
+    assert read_progress(session).differences == (
+        "The demo plan isn’t accepted and reserves nothing. It is in the planner’s history.",
     )
 
 

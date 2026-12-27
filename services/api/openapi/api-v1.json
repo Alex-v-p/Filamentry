@@ -3116,11 +3116,22 @@
           },
           "before": {
             "$ref": "#/components/schemas/AmountOut"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "before",
-          "after"
+          "after",
+          "plan"
         ],
         "title": "AmountPreview",
         "type": "object"
@@ -5310,6 +5321,63 @@
           "possible_place"
         ],
         "title": "BrokenRuleView",
+        "type": "object"
+      },
+      "BuildPiecesOut": {
+        "description": "\"9 of 14 pieces\", once the result is saved.",
+        "properties": {
+          "back_to_print": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PartBackOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back To Print"
+          },
+          "pieces_needed": {
+            "title": "Pieces Needed",
+            "type": "integer"
+          },
+          "pieces_ready": {
+            "title": "Pieces Ready",
+            "type": "integer"
+          },
+          "plates_unknown": {
+            "title": "Plates Unknown",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "pieces_ready",
+          "pieces_needed",
+          "plates_unknown",
+          "back_to_print"
+        ],
+        "title": "BuildPiecesOut",
         "type": "object"
       },
       "BulkAnswer": {
@@ -11885,6 +11953,29 @@
         "title": "FactGroup[FileFacts]",
         "type": "object"
       },
+      "FactGroup_PieceFacts_": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/FactState"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PieceFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "value"
+        ],
+        "title": "FactGroup[PieceFacts]",
+        "type": "object"
+      },
       "FactGroup_PlanFacts_": {
         "properties": {
           "state": {
@@ -12263,6 +12354,152 @@
           "reason"
         ],
         "title": "FiguresChoiceOut",
+        "type": "object"
+      },
+      "FiguresEffectOut": {
+        "description": "The row \"Your plan\" beside new figures of a plate.",
+        "properties": {
+          "can_be_planned": {
+            "title": "Can Be Planned",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/FiguresLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "plate": {
+            "$ref": "#/components/schemas/PlannedPrintOut"
+          },
+          "still_fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Fits"
+          },
+          "waste_missing": {
+            "title": "Waste Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plate",
+          "can_be_planned",
+          "still_fits",
+          "waste_missing",
+          "lines"
+        ],
+        "title": "FiguresEffectOut",
+        "type": "object"
+      },
+      "FiguresLineOut": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "more_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "More G"
+          },
+          "needed_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed G"
+          },
+          "planned_run_id": {
+            "format": "uuid",
+            "title": "Planned Run Id",
+            "type": "string"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          },
+          "room_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room G"
+          },
+          "spool_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Code"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          },
+          "spool_label": {
+            "title": "Spool Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planned_run_id",
+          "channel",
+          "spool_id",
+          "spool_label",
+          "spool_code",
+          "reserved_g",
+          "needed_g",
+          "more_g",
+          "room_g"
+        ],
+        "title": "FiguresLineOut",
         "type": "object"
       },
       "FiguresOut": {
@@ -15816,6 +16053,16 @@
               }
             ]
           },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedPlate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plate": {
             "anyOf": [
               {
@@ -15873,7 +16120,8 @@
           "estimate_state",
           "waste_missing",
           "reserve_g",
-          "on_spools"
+          "on_spools",
+          "planned"
         ],
         "title": "GramRow",
         "type": "object"
@@ -16996,6 +17244,16 @@
           },
           "phase": {
             "$ref": "#/components/schemas/HoldPhase"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedPrintOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "planned_run_id": {
             "anyOf": [
@@ -22220,6 +22478,10 @@
           "file": {
             "$ref": "#/components/schemas/CandidateFact"
           },
+          "is_next_in_plan": {
+            "title": "Is Next In Plan",
+            "type": "boolean"
+          },
           "model_id": {
             "format": "uuid",
             "title": "Model Id",
@@ -22272,6 +22534,7 @@
           "colours",
           "time",
           "file",
+          "is_next_in_plan",
           "already_printed"
         ],
         "title": "ModelCandidate",
@@ -22829,6 +23092,9 @@
             "title": "Model Id",
             "type": "string"
           },
+          "pieces": {
+            "$ref": "#/components/schemas/FactGroup_PieceFacts_"
+          },
           "plan": {
             "$ref": "#/components/schemas/FactGroup_PlanFacts_"
           },
@@ -22840,6 +23106,7 @@
           "model_id",
           "prints",
           "plan",
+          "pieces",
           "filament",
           "files"
         ],
@@ -25948,6 +26215,32 @@
         "title": "OnHandCounts",
         "type": "object"
       },
+      "OpenPrintRefOut": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "name"
+        ],
+        "title": "OpenPrintRefOut",
+        "type": "object"
+      },
       "OtherName": {
         "properties": {
           "id": {
@@ -27472,6 +27765,37 @@
         "title": "ParseProblemOut",
         "type": "object"
       },
+      "PartBackOut": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "part_id": {
+            "format": "uuid",
+            "title": "Part Id",
+            "type": "string"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "part_id",
+          "name",
+          "pieces"
+        ],
+        "title": "PartBackOut",
+        "type": "object"
+      },
       "PartChange": {
         "enum": [
           "new",
@@ -28840,6 +29164,46 @@
         "title": "PicturesDeleted",
         "type": "object"
       },
+      "PieceFacts": {
+        "description": "How far the newest build of a model with several parts is.",
+        "properties": {
+          "is_finished": {
+            "title": "Is Finished",
+            "type": "boolean"
+          },
+          "pieces_needed": {
+            "title": "Pieces Needed",
+            "type": "integer"
+          },
+          "pieces_ready": {
+            "title": "Pieces Ready",
+            "type": "integer"
+          },
+          "plates_unknown": {
+            "title": "Plates Unknown",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "times_built": {
+            "title": "Times Built",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "is_finished",
+          "pieces_ready",
+          "pieces_needed",
+          "plates_unknown",
+          "times_built"
+        ],
+        "title": "PieceFacts",
+        "type": "object"
+      },
       "PieceMove": {
         "description": "Gives a good spare piece of one project to another one.",
         "properties": {
@@ -28994,17 +29358,132 @@
         "title": "PinChange",
         "type": "object"
       },
+      "PlanEffectOut": {
+        "description": "What a result means for the accepted plan, which never changes by itself.",
+        "properties": {
+          "at_most": {
+            "items": {
+              "type": "string"
+            },
+            "title": "At Most",
+            "type": "array"
+          },
+          "has_plan": {
+            "title": "Has Plan",
+            "type": "boolean"
+          },
+          "not_sure_because_of": {
+            "items": {
+              "$ref": "#/components/schemas/OpenPrintRefOut"
+            },
+            "title": "Not Sure Because Of",
+            "type": "array"
+          },
+          "pieces": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildPiecesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "short": {
+            "items": {
+              "$ref": "#/components/schemas/ShortSpoolOut"
+            },
+            "title": "Short",
+            "type": "array"
+          },
+          "still_fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Fits"
+          },
+          "waiting_for_fit": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedPrintOut"
+            },
+            "title": "Waiting For Fit",
+            "type": "array"
+          },
+          "waste_missing": {
+            "title": "Waste Missing",
+            "type": "boolean"
+          },
+          "without_filament": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedPrintOut"
+            },
+            "title": "Without Filament",
+            "type": "array"
+          }
+        },
+        "required": [
+          "still_fits",
+          "has_plan",
+          "short",
+          "without_filament",
+          "not_sure_because_of",
+          "at_most",
+          "waste_missing",
+          "waiting_for_fit",
+          "pieces"
+        ],
+        "title": "PlanEffectOut",
+        "type": "object"
+      },
       "PlanFacts": {
-        "description": "What the accepted plan says about one model.",
+        "description": "What the accepted plan says about one model with a plate that hasn't started.",
         "properties": {
           "has_started": {
             "title": "Has Started",
             "type": "boolean"
           },
+          "is_demo": {
+            "default": false,
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "is_tentative": {
+            "default": false,
+            "title": "Is Tentative",
+            "type": "boolean"
+          },
           "next_start_at": {
-            "format": "date-time",
-            "title": "Next Start At",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Start At"
+          },
+          "plates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlannedPlate"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "spools_in_use": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UsedByPrint"
+            },
+            "title": "Spools In Use",
+            "type": "array"
           }
         },
         "required": [
@@ -29578,6 +30057,57 @@
         "title": "PlanSummaryView",
         "type": "object"
       },
+      "PlanThenOut": {
+        "description": "An accepted plan, for the link to its version.",
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "title": "Accepted At",
+            "type": "string"
+          },
+          "is_accepted_now": {
+            "title": "Is Accepted Now",
+            "type": "boolean"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "plates": {
+            "title": "Plates",
+            "type": "integer"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "number",
+          "accepted_at",
+          "plates",
+          "reserved_g",
+          "is_accepted_now",
+          "is_demo"
+        ],
+        "title": "PlanThenOut",
+        "type": "object"
+      },
       "PlanTimes": {
         "properties": {
           "limited": {
@@ -29763,6 +30293,276 @@
         "title": "PlannedLineView",
         "type": "object"
       },
+      "PlannedPlate": {
+        "description": "A plate in the accepted plan that hasn't started.",
+        "properties": {
+          "is_tentative": {
+            "title": "Is Tentative",
+            "type": "boolean"
+          },
+          "planned_run_id": {
+            "format": "uuid",
+            "title": "Planned Run Id",
+            "type": "string"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "planned_run_id",
+          "plate_id",
+          "starts_at",
+          "is_tentative",
+          "reserved_g"
+        ],
+        "title": "PlannedPlate",
+        "type": "object"
+      },
+      "PlannedPrintOut": {
+        "description": "A plate in the accepted plan, on the times that are expected now.",
+        "properties": {
+          "copy_number": {
+            "title": "Copy Number",
+            "type": "integer"
+          },
+          "has_started": {
+            "title": "Has Started",
+            "type": "boolean"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "is_next": {
+            "title": "Is Next",
+            "type": "boolean"
+          },
+          "is_tentative": {
+            "title": "Is Tentative",
+            "type": "boolean"
+          },
+          "latest_start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Start At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSpoolOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "part_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Part Names",
+            "type": "array"
+          },
+          "place": {
+            "title": "Place",
+            "type": "integer"
+          },
+          "planned_run_id": {
+            "format": "uuid",
+            "title": "Planned Run Id",
+            "type": "string"
+          },
+          "plate_id": {
+            "format": "uuid",
+            "title": "Plate Id",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "try_number": {
+            "title": "Try Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "planned_run_id",
+          "plate_id",
+          "project_id",
+          "copy_number",
+          "try_number",
+          "place",
+          "is_next",
+          "starts_at",
+          "latest_start_at",
+          "is_tentative",
+          "has_started",
+          "is_demo",
+          "number",
+          "name",
+          "project_name",
+          "part_names",
+          "lines"
+        ],
+        "title": "PlannedPrintOut",
+        "type": "object"
+      },
+      "PlannedSpoolOut": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "integer"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
+          },
+          "spool_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Code"
+          },
+          "spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Id"
+          },
+          "spool_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Label"
+          }
+        },
+        "required": [
+          "channel",
+          "spool_id",
+          "spool_label",
+          "spool_code",
+          "reserved_g"
+        ],
+        "title": "PlannedSpoolOut",
+        "type": "object"
+      },
       "PlannedSpoolView": {
         "properties": {
           "approved": {
@@ -29813,6 +30613,36 @@
         ],
         "title": "PlannerPlateFilter",
         "type": "string"
+      },
+      "PlansOfPrintOut": {
+        "properties": {
+          "accepted_during": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanThenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanThenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at_start",
+          "accepted_during"
+        ],
+        "title": "PlansOfPrintOut",
+        "type": "object"
       },
       "PlateAnswer": {
         "properties": {
@@ -30562,6 +31392,16 @@
             ],
             "title": "Nozzle Mm"
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiguresEffectOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plate_id": {
             "format": "uuid",
             "title": "Plate Id",
@@ -30718,7 +31558,8 @@
           "slice_first",
           "project_questions",
           "choices",
-          "replaced_changes"
+          "replaced_changes",
+          "plan"
         ],
         "title": "PlateOut",
         "type": "object"
@@ -32778,6 +33619,19 @@
           "picture": {
             "$ref": "#/components/schemas/PictureOfPrint"
           },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedPrintOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plans": {
+            "$ref": "#/components/schemas/PlansOfPrintOut"
+          },
           "progress_pct": {
             "anyOf": [
               {
@@ -32861,6 +33715,8 @@
           "cost_is_minimum",
           "cost_is_estimate",
           "picture",
+          "planned",
+          "plans",
           "removal"
         ],
         "title": "PrintPage",
@@ -33699,6 +34555,16 @@
             "title": "Needs You Spools",
             "type": "array"
           },
+          "next_in_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedPrintOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "printer": {
             "anyOf": [
               {
@@ -33748,6 +34614,7 @@
           "needs_you",
           "needs_you_print",
           "needs_you_spools",
+          "next_in_plan",
           "earlier"
         ],
         "title": "PrinterPage",
@@ -36264,8 +37131,14 @@
             "$ref": "#/components/schemas/SavedAs"
           },
           "plan": {
-            "title": "Plan",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanEffectOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "spools": {
             "items": {
@@ -36278,7 +37151,8 @@
         "required": [
           "spools",
           "is_saved_as",
-          "held_unknown_spool"
+          "held_unknown_spool",
+          "plan"
         ],
         "title": "ResultEffect",
         "type": "object"
@@ -36450,6 +37324,14 @@
               "$ref": "#/components/schemas/PartProposalOut"
             },
             "title": "Parts",
+            "type": "array"
+          },
+          "plan": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FiguresEffectOut"
+            },
+            "title": "Plan",
             "type": "array"
           },
           "plates": {
@@ -39742,6 +40624,76 @@
         "title": "SessionStatus",
         "type": "string"
       },
+      "SettingsPlanEffect": {
+        "description": "The first swap or plate of the accepted plan that the settings don't allow any more.",
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "is_tentative": {
+            "title": "Is Tentative",
+            "type": "boolean"
+          },
+          "plate": {
+            "$ref": "#/components/schemas/PlateView"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SettingsPlanReason"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "swap_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swap At"
+          }
+        },
+        "required": [
+          "reason",
+          "plate",
+          "swap_at",
+          "starts_at",
+          "ends_at",
+          "is_tentative"
+        ],
+        "title": "SettingsPlanEffect",
+        "type": "object"
+      },
+      "SettingsPlanReason": {
+        "enum": [
+          "swap_hours",
+          "away",
+          "prints_at_night"
+        ],
+        "title": "SettingsPlanReason",
+        "type": "string"
+      },
       "SettingsRequest": {
         "description": "The whole record. The two switches of the planner's rules page may be left out.",
         "properties": {
@@ -39915,9 +40867,23 @@
               }
             ]
           },
+          "never_fit": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateRef"
+            },
+            "title": "Never Fit",
+            "type": "array"
+          },
           "plan_effect": {
-            "title": "Plan Effect",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsPlanEffect"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prints_may_run_overnight": {
             "title": "Prints May Run Overnight",
@@ -40068,9 +41034,23 @@
               }
             ]
           },
+          "never_fit": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlateRef"
+            },
+            "title": "Never Fit",
+            "type": "array"
+          },
           "plan_effect": {
-            "title": "Plan Effect",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsPlanEffect"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prints_may_run_overnight": {
             "title": "Prints May Run Overnight",
@@ -40595,6 +41575,56 @@
           "reasons"
         ],
         "title": "ShapeRowOut",
+        "type": "object"
+      },
+      "ShortSpoolOut": {
+        "properties": {
+          "at_least": {
+            "title": "At Least",
+            "type": "boolean"
+          },
+          "plate": {
+            "$ref": "#/components/schemas/PlannedPrintOut"
+          },
+          "short_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Short G",
+            "type": "string"
+          },
+          "spool_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spool Code"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          },
+          "spool_label": {
+            "title": "Spool Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "spool_label",
+          "spool_code",
+          "short_g",
+          "at_least",
+          "plate"
+        ],
+        "title": "ShortSpoolOut",
         "type": "object"
       },
       "ShownAlert": {
@@ -43012,6 +44042,89 @@
           "retired_at"
         ],
         "title": "SpoolPage",
+        "type": "object"
+      },
+      "SpoolPlanOut": {
+        "description": "What the accepted plan still wants of one spool.",
+        "properties": {
+          "at_least": {
+            "title": "At Least",
+            "type": "boolean"
+          },
+          "needs_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Needs G",
+            "type": "string"
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedPrintOut"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "title": "Spool Id",
+            "type": "string"
+          },
+          "still_fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Fits"
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenPrintRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waste_missing": {
+            "title": "Waste Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spool_id",
+          "needs_g",
+          "still_fits",
+          "short_g",
+          "at_least",
+          "waste_missing",
+          "used_by",
+          "plates"
+        ],
+        "title": "SpoolPlanOut",
         "type": "object"
       },
       "SpoolRefOut": {
@@ -47422,6 +48535,16 @@
             ],
             "title": "Net G Before"
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "spool": {
             "$ref": "#/components/schemas/SpoolRefOut"
           }
@@ -47429,7 +48552,8 @@
         "required": [
           "spool",
           "net_g_before",
-          "net_g_after"
+          "net_g_after",
+          "plan"
         ],
         "title": "UndoneAmount",
         "type": "object"
@@ -47968,6 +49092,32 @@
           "net_g"
         ],
         "title": "UseAgainResult",
+        "type": "object"
+      },
+      "UsedByPrint": {
+        "description": "A print outside the plan that keeps spools of planned plates whole.",
+        "properties": {
+          "is_confirmed": {
+            "title": "Is Confirmed",
+            "type": "boolean"
+          },
+          "print": {
+            "$ref": "#/components/schemas/PrintRef"
+          },
+          "spools": {
+            "items": {
+              "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+            },
+            "title": "Spools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "print",
+          "spools",
+          "is_confirmed"
+        ],
+        "title": "UsedByPrint",
         "type": "object"
       },
       "UsedThings": {
@@ -48799,6 +49949,16 @@
             "title": "Other Spool Stays Open",
             "type": "boolean"
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "prints": {
             "items": {
               "$ref": "#/components/schemas/PrintInQuestion"
@@ -48865,7 +50025,8 @@
           "used_g",
           "other_spool_stays_open",
           "below_empty_by_g",
-          "measures"
+          "measures",
+          "plan"
         ],
         "title": "WeighPreview",
         "type": "object"
@@ -49074,6 +50235,16 @@
               }
             ]
           },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reading_net_g": {
             "anyOf": [
               {
@@ -49119,7 +50290,8 @@
           "delta_g",
           "not_counted",
           "saved_with",
-          "measures"
+          "measures",
+          "plan"
         ],
         "title": "WeighResult",
         "type": "object"

@@ -8,6 +8,7 @@ export const PAGE: PrinterPageData = {
   last_end: null,
   last_known: null,
   needs_you: 0,
+  next_in_plan: null,
   needs_you_print: null,
   needs_you_spools: [],
   printer: null,

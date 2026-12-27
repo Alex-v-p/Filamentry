@@ -23,7 +23,13 @@ function spool(changes: Partial<SpoolEffect> = {}): SpoolEffect {
 }
 
 function effect(changes: Partial<ResultEffect> = {}): ResultEffect {
-  return { spools: [spool()], is_saved_as: 'done', held_unknown_spool: false, ...changes };
+  return {
+    spools: [spool()],
+    is_saved_as: 'done',
+    held_unknown_spool: false,
+    plan: null,
+    ...changes,
+  };
 }
 
 const view = { owner_result: 'good', waiting_because: null } as AttemptView;

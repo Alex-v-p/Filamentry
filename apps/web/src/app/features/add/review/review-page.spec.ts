@@ -56,6 +56,7 @@ function detail(changes: Partial<ImportDetail> = {}): ImportDetail {
       outcome_key: 'outcome-1',
       ticks_cleared: false,
       problem_code: null,
+      plan: [],
     },
     next_question: null,
     ...changes,

@@ -24,6 +24,7 @@ function gramRow(id: string, changes: Partial<GramRow> = {}): GramRow {
     colour_name: 'Black',
     material: 'PETG',
     plate: null,
+    planned: null,
     plates_total: 1,
     more_matching_plates: 0,
     on_spools: null,
