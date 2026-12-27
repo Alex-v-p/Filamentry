@@ -27,6 +27,7 @@ from filamentry.imports.parsing.types import (
     ParsedPlate,
 )
 from filamentry.library import service as library
+from filamentry.library.contracts import NewRevision
 from filamentry.printer import service as printer
 from tests.test_imports_figures_story import on
 from tests.test_imports_figures_support import SETTINGS
@@ -316,6 +317,31 @@ def test_other_contents_make_the_figures_of_that_plate_old(rails: Parts) -> None
 
     rails.undo(said["event_id"])
     assert (rails.on("07"), rails.state("07")) == ({"Drive rail": 2}, "current")
+
+
+def test_the_plate_holds_the_revision_in_use_so_saving_it_moves_none(
+    rails: Parts, session_factory: sessionmaker[Session]
+) -> None:
+    """D3 E9: the plate follows when a revision comes into use, so what is saved unchanged under
+    "Change what is on this plate" can't be another revision than the one it holds."""
+    part_id = rails.ids["Drive rail"]
+    [first] = rails.plates["07"].contents
+
+    def assert_held(revision_id: UUID) -> None:
+        [held] = rails.plates["07"].contents
+        assert held.revision_id == revision_id
+        assert rails.say("07", Drive_rail=2)["event_id"] is None
+        assert rails.plates["07"].contents == (held,)
+
+    with unit_of_work(session_factory) as session:
+        second = library.add_revision(session, OWNER, NewRevision(part_id, "2"))
+
+    assert_held(second)
+
+    with unit_of_work(session_factory) as session:
+        library.set_preferred(session, OWNER, first.revision_id, True)
+
+    assert_held(first.revision_id)
 
 
 def test_every_plate_of_the_model_has_its_figures_on_the_page(rails: Parts) -> None:
