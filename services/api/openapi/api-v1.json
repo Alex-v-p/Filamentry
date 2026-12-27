@@ -1299,6 +1299,70 @@
         "title": "AddToPlan",
         "type": "object"
       },
+      "AddedByOwnerOut": {
+        "description": "Something of the owner that can't stay without the sample it is on, so it goes too.",
+        "properties": {
+          "estimates": {
+            "title": "Estimates",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "has_note": {
+            "title": "Has Note",
+            "type": "boolean"
+          },
+          "has_price": {
+            "title": "Has Price",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "spool",
+              "plan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "links": {
+            "title": "Links",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revisions": {
+            "title": "Revisions",
+            "type": "integer"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "integer"
+          },
+          "weighings": {
+            "title": "Weighings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "files",
+          "revisions",
+          "estimates",
+          "tags",
+          "links",
+          "weighings",
+          "has_note",
+          "has_price"
+        ],
+        "title": "AddedByOwnerOut",
+        "type": "object"
+      },
       "AddedOut": {
         "properties": {
           "model_id": {
@@ -9701,6 +9765,143 @@
         "title": "DeletionPreview",
         "type": "object"
       },
+      "DemoOut": {
+        "properties": {
+          "differences": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "models_done": {
+            "title": "Models Done",
+            "type": "integer"
+          },
+          "models_total": {
+            "title": "Models Total",
+            "type": "integer"
+          },
+          "printer": {
+            "$ref": "#/components/schemas/PrinterBesideDemo"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "spools_total": {
+            "title": "Spools Total",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DemoStatus"
+          }
+        },
+        "required": [
+          "state",
+          "models_done",
+          "models_total",
+          "spools_total",
+          "problem",
+          "differences",
+          "printer"
+        ],
+        "title": "DemoOut",
+        "type": "object"
+      },
+      "DemoRemovalOut": {
+        "description": "What removing the demo data takes away and what stays, with real numbers.",
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/AddedByOwnerOut"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "alerts": {
+            "title": "Alerts",
+            "type": "integer"
+          },
+          "archived_models": {
+            "title": "Archived Models",
+            "type": "integer"
+          },
+          "has_own_hours": {
+            "title": "Has Own Hours",
+            "type": "boolean"
+          },
+          "has_sample_hours": {
+            "title": "Has Sample Hours",
+            "type": "boolean"
+          },
+          "has_sample_plan": {
+            "title": "Has Sample Plan",
+            "type": "boolean"
+          },
+          "logged_prints": {
+            "title": "Logged Prints",
+            "type": "integer"
+          },
+          "models": {
+            "title": "Models",
+            "type": "integer"
+          },
+          "own_models": {
+            "title": "Own Models",
+            "type": "integer"
+          },
+          "own_prints": {
+            "title": "Own Prints",
+            "type": "integer"
+          },
+          "own_spools": {
+            "title": "Own Spools",
+            "type": "integer"
+          },
+          "printer": {
+            "$ref": "#/components/schemas/PrinterBesideDemo"
+          },
+          "prints": {
+            "title": "Prints",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "spools": {
+            "title": "Spools",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen",
+          "models",
+          "archived_models",
+          "spools",
+          "has_sample_plan",
+          "prints",
+          "logged_prints",
+          "alerts",
+          "has_sample_hours",
+          "own_models",
+          "own_spools",
+          "own_prints",
+          "has_own_hours",
+          "added",
+          "printer"
+        ],
+        "title": "DemoRemovalOut",
+        "type": "object"
+      },
       "DemoState": {
         "description": "What the strip above every page and the \"Demo\" marks go by.",
         "properties": {
@@ -9723,6 +9924,15 @@
         ],
         "title": "DemoState",
         "type": "object"
+      },
+      "DemoStatus": {
+        "enum": [
+          "none",
+          "loading",
+          "loaded"
+        ],
+        "title": "DemoStatus",
+        "type": "string"
       },
       "DescriptionChoice": {
         "enum": [
@@ -17808,6 +18018,14 @@
         "title": "InboxAction",
         "type": "string"
       },
+      "InboxAnswer": {
+        "enum": [
+          "confirmed",
+          "dismissed"
+        ],
+        "title": "InboxAnswer",
+        "type": "string"
+      },
       "InboxDetail": {
         "properties": {
           "action": {
@@ -17824,6 +18042,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/InboxSubject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxAnswer"
               },
               {
                 "type": "null"
@@ -18058,6 +18286,7 @@
           "attempt_id",
           "subjects",
           "picture",
+          "answer",
           "shown_periods",
           "not_watched_from",
           "facts",
@@ -28289,6 +28518,11 @@
             ],
             "title": "Csrf Token"
           },
+          "demo_offered": {
+            "default": false,
+            "title": "Demo Offered",
+            "type": "boolean"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -33312,6 +33546,16 @@
         "title": "PrintedWithin",
         "type": "string"
       },
+      "PrinterBesideDemo": {
+        "description": "What becomes of the printer when the demo data is loaded or removed.",
+        "enum": [
+          "recording",
+          "own",
+          "none"
+        ],
+        "title": "PrinterBesideDemo",
+        "type": "string"
+      },
       "PrinterKnows": {
         "description": "The printer's own report, with its age. ``state`` None: it never gave one.",
         "properties": {
@@ -35702,6 +35946,19 @@
           "plate_name"
         ],
         "title": "RemovalPreview",
+        "type": "object"
+      },
+      "RemoveDemoRequest": {
+        "properties": {
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "title": "RemoveDemoRequest",
         "type": "object"
       },
       "RemovePlanPreview": {
@@ -39295,6 +39552,11 @@
             ],
             "title": "Csrf Token"
           },
+          "demo_offered": {
+            "default": false,
+            "title": "Demo Offered",
+            "type": "boolean"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -40023,6 +40285,10 @@
             "title": "Setup Token",
             "type": "string",
             "writeOnly": true
+          },
+          "start_with": {
+            "$ref": "#/components/schemas/StartWith",
+            "default": "empty"
           }
         },
         "required": [
@@ -43721,6 +43987,14 @@
         ],
         "title": "StartSpoolView",
         "type": "object"
+      },
+      "StartWith": {
+        "enum": [
+          "empty",
+          "demo"
+        ],
+        "title": "StartWith",
+        "type": "string"
       },
       "StatusCounts": {
         "properties": {
@@ -59945,6 +60219,168 @@
         "summary": "Get Suggestions",
         "tags": [
           "catalogue"
+        ]
+      }
+    },
+    "/api/v1/demo": {
+      "get": {
+        "operationId": "demo_get_demo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Demo",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/load": {
+      "post": {
+        "description": "Starts in the background. ``GET /demo`` says how far it is, and whether it worked.",
+        "operationId": "demo_load",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Load",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/removal": {
+      "get": {
+        "operationId": "demo_get_removal",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoRemovalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Removal",
+        "tags": [
+          "demo"
+        ]
+      },
+      "post": {
+        "description": "All of it, or nothing. Refused when the list that the owner saw isn't true any more.",
+        "operationId": "demo_remove",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveDemoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Remove",
+        "tags": [
+          "demo"
         ]
       }
     },

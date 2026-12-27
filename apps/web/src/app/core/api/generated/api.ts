@@ -2394,6 +2394,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Demo */
+        get: operations["demo_get_demo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load
+         * @description Starts in the background. ``GET /demo`` says how far it is, and whether it worked.
+         */
+        post: operations["demo_load"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Removal */
+        get: operations["demo_get_removal"];
+        put?: never;
+        /**
+         * Remove
+         * @description All of it, or nothing. Refused when the list that the owner saw isn't true any more.
+         */
+        post: operations["demo_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/filament": {
         parameters: {
             query?: never;
@@ -7776,6 +7834,35 @@ export interface components {
          * @enum {string}
          */
         ActorType: "owner" | "app" | "connector" | "ai";
+        /**
+         * AddedByOwnerOut
+         * @description Something of the owner that can't stay without the sample it is on, so it goes too.
+         */
+        AddedByOwnerOut: {
+            /** Estimates */
+            estimates: number;
+            /** Files */
+            files: number;
+            /** Has Note */
+            has_note: boolean;
+            /** Has Price */
+            has_price: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "spool" | "plan";
+            /** Links */
+            links: number;
+            /** Name */
+            name: string;
+            /** Revisions */
+            revisions: number;
+            /** Tags */
+            tags: number;
+            /** Weighings */
+            weighings: number;
+        };
         /** AddedOut */
         AddedOut: {
             /**
@@ -10583,6 +10670,56 @@ export interface components {
             /** Tags */
             tags: number;
         };
+        /** DemoOut */
+        DemoOut: {
+            /** Differences */
+            differences: string[];
+            /** Models Done */
+            models_done: number;
+            /** Models Total */
+            models_total: number;
+            printer: components["schemas"]["PrinterBesideDemo"];
+            /** Problem */
+            problem: string | null;
+            /** Spools Total */
+            spools_total: number;
+            state: components["schemas"]["DemoStatus"];
+        };
+        /**
+         * DemoRemovalOut
+         * @description What removing the demo data takes away and what stays, with real numbers.
+         */
+        DemoRemovalOut: {
+            /** Added */
+            added: components["schemas"]["AddedByOwnerOut"][];
+            /** Alerts */
+            alerts: number;
+            /** Archived Models */
+            archived_models: number;
+            /** Has Own Hours */
+            has_own_hours: boolean;
+            /** Has Sample Hours */
+            has_sample_hours: boolean;
+            /** Has Sample Plan */
+            has_sample_plan: boolean;
+            /** Logged Prints */
+            logged_prints: number;
+            /** Models */
+            models: number;
+            /** Own Models */
+            own_models: number;
+            /** Own Prints */
+            own_prints: number;
+            /** Own Spools */
+            own_spools: number;
+            printer: components["schemas"]["PrinterBesideDemo"];
+            /** Prints */
+            prints: number;
+            /** Seen */
+            seen: string;
+            /** Spools */
+            spools: number;
+        };
         /**
          * DemoState
          * @description What the strip above every page and the "Demo" marks go by.
@@ -10594,6 +10731,11 @@ export interface components {
             /** Show Demo Marks */
             show_demo_marks: boolean;
         };
+        /**
+         * DemoStatus
+         * @enum {string}
+         */
+        DemoStatus: "none" | "loading" | "loaded";
         /**
          * DescriptionChoice
          * @enum {string}
@@ -13492,10 +13634,16 @@ export interface components {
          * @enum {string}
          */
         InboxAction: "review" | "note_result" | "say_how_it_went" | "enter_filament" | "confirm_print" | "show_print" | "open_printer" | "connection_details" | "open_plan" | "see_fixes" | "weigh_spool" | "see_new_plan";
+        /**
+         * InboxAnswer
+         * @enum {string}
+         */
+        InboxAnswer: "confirmed" | "dismissed";
         /** InboxDetail */
         InboxDetail: {
             action: components["schemas"]["InboxAction"] | null;
             action_subject: components["schemas"]["InboxSubject"] | null;
+            answer: components["schemas"]["InboxAnswer"] | null;
             /** Attempt Id */
             attempt_id: string | null;
             category: components["schemas"]["AlertCategory"];
@@ -16968,6 +17116,11 @@ export interface components {
             auth_enabled: boolean;
             /** Csrf Token */
             csrf_token?: string | null;
+            /**
+             * Demo Offered
+             * @default false
+             */
+            demo_offered: boolean;
             /** Expires At */
             expires_at?: string | null;
             /** Https Address */
@@ -18137,6 +18290,12 @@ export interface components {
             /** Ends At */
             ends_at: string | null;
         };
+        /**
+         * PrinterBesideDemo
+         * @description What becomes of the printer when the demo data is loaded or removed.
+         * @enum {string}
+         */
+        PrinterBesideDemo: "recording" | "own" | "none";
         /**
          * PrinterKnows
          * @description The printer's own report, with its age. ``state`` None: it never gave one.
@@ -19333,6 +19492,11 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+        };
+        /** RemoveDemoRequest */
+        RemoveDemoRequest: {
+            /** Seen */
+            seen: string;
         };
         /**
          * RemovePlanPreview
@@ -20592,6 +20756,11 @@ export interface components {
             auth_enabled: boolean;
             /** Csrf Token */
             csrf_token?: string | null;
+            /**
+             * Demo Offered
+             * @default false
+             */
+            demo_offered: boolean;
             /** Expires At */
             expires_at?: string | null;
             /** Https Address */
@@ -20821,6 +20990,8 @@ export interface components {
              * Format: password
              */
             setup_token: string;
+            /** @default empty */
+            start_with: components["schemas"]["StartWith"];
         };
         /**
          * Severity
@@ -21959,6 +22130,11 @@ export interface components {
             slot: number | null;
             spool: components["schemas"]["SpoolInPlan"];
         };
+        /**
+         * StartWith
+         * @enum {string}
+         */
+        StartWith: "empty" | "demo";
         /** StatusCounts */
         StatusCounts: {
             /** Added */
@@ -28274,6 +28450,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogueSuggestions"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    demo_get_demo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    demo_load: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    demo_get_removal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoRemovalOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    demo_remove: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveDemoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoOut"];
                 };
             };
             /** @description Any failure */
