@@ -14,9 +14,11 @@ from filamentry.imports import watched_missing
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.folders import left_out, look_store
 from filamentry.imports.folders.adding_look import model_of_copy
+from filamentry.imports.folders.facts import LookFacts
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.folders.schemas import (
     CheckInterval,
+    FirstLookAnswerOut,
     FirstLookState,
     FolderFileOut,
     FolderFilePlaceOut,
@@ -63,6 +65,7 @@ def one_folder(session: Session, folder: Folder) -> FolderOut:
     look_state = FirstLookState(look.state) if look else None
     shares = _waiting_shares(session, folder)
     is_checking = is_being_checked(folder, utc_now())
+    facts = look_store.facts_in(look) if look else LookFacts()
 
     return FolderOut(
         id=folder.id,
@@ -85,6 +88,8 @@ def one_folder(session: Session, folder: Folder) -> FolderOut:
         left_out_files=left_out.count(session, folder.id),
         other_files=folder.other_files,
         skipped_links=folder.skipped_links,
+        unreadable=facts.unreadable,
+        unreadable_count=facts.unreadable_count,
         last_good_check_at=folder.last_good_check_at,
         next_check_at=folder.next_check_at,
         files_checked=folder.files_checked if is_checking else None,
@@ -197,6 +202,7 @@ def new_files(session: Session, folder_id: UUID, limit: int, offset: int) -> Pag
     records = session.scalars(
         of_folder.order_by(ImportRecord.id.desc()).limit(limit).offset(offset)
     ).all()
+    answers = _first_look_answers(session, folder_id)
 
     return Page(
         items=[
@@ -207,6 +213,7 @@ def new_files(session: Session, folder_id: UUID, limit: int, offset: int) -> Pag
                 model_id=record.model_id,
                 import_id=record.id,
                 seen_at=record.created_at,
+                first_look=answers.get(record.id),
             )
             for record in records
         ],
@@ -214,6 +221,27 @@ def new_files(session: Session, folder_id: UUID, limit: int, offset: int) -> Pag
         limit=limit,
         offset=offset,
     )
+
+
+def _first_look_answers(session: Session, folder_id: UUID) -> dict[UUID, FirstLookAnswerOut]:
+    """By import, so that what the owner answered isn't asked as if he never did."""
+    look = look_store.load(session, folder_id)
+    plan = look_store.choices_in(look).plan if look else None
+
+    if plan is None:
+        return {}
+
+    return {
+        file.import_id: FirstLookAnswerOut(
+            group=group.group_name,
+            role=file.role,
+            part_name=file.part_name,
+            revision_number=file.revision_number,
+        )
+        for group in (*plan.waiting, *plan.taken_over)
+        for file in group.files
+        if file.import_id is not None and file.is_chosen
+    }
 
 
 def known_files(session: Session, folder_id: UUID, limit: int, offset: int) -> Page[FolderFileOut]:

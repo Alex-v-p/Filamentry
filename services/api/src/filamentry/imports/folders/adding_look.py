@@ -20,11 +20,12 @@ from filamentry.core.ids import new_id
 from filamentry.core.jobs import JobContext, enqueue
 from filamentry.imports import adding, history, receiving, review_page
 from filamentry.imports.contracts import ImportStatus
-from filamentry.imports.contracts_adding import Belongs
+from filamentry.imports.contracts_adding import Belongs, FileRoleHere
 from filamentry.imports.folders import first_look, history_words, left_out, look_store
 from filamentry.imports.folders.bringing import check_content, library_file, make_import
 from filamentry.imports.folders.facts import (
     AddPlan,
+    FileThatWaits,
     GroupThatWaits,
     GroupToAdd,
     LookFacts,
@@ -33,15 +34,20 @@ from filamentry.imports.folders.facts import (
 )
 from filamentry.imports.folders.intervals import next_check
 from filamentry.imports.folders.models import FirstLook, Folder
-from filamentry.imports.folders.schemas import CheckInterval, FirstLookState, LeftOutReason
+from filamentry.imports.folders.schemas import (
+    CheckInterval,
+    FileInGroupRole,
+    FirstLookState,
+    LeftOutReason,
+)
 from filamentry.imports.models import ImportRecord, WatchedFile
 from filamentry.imports.pairing import goes_with
-from filamentry.imports.schemas_adding import BelongsTo, ImportDraft, RevisionWords
+from filamentry.imports.schemas_adding import BelongsTo, FileForPlateIn, ImportDraft, RevisionWords
 from filamentry.imports.watched_known import import_of
 from filamentry.imports.watched_scope import FolderGone, lock_chosen
 from filamentry.imports.watched_states import FileState
 from filamentry.library import service as library
-from filamentry.library.contracts import StoredFileInfo
+from filamentry.library.contracts import FileRole, StoredFileInfo
 
 # The files are read by another lane meanwhile.
 LOOK_AGAIN_AFTER = timedelta(seconds=2)
@@ -125,6 +131,7 @@ def _prepare_next(factory: sessionmaker[Session], folder_id: UUID) -> bool:
 
             if rows:
                 _make_waiting_imports(session, folder, waiting, rows)
+                _save_plan(look, plan)
 
                 return True
 
@@ -207,9 +214,52 @@ def _make_waiting_imports(
 ) -> None:
     """One drop, so what surely belongs together becomes one import when it is read."""
     drop_id = new_id()
+    files = {file.path: file for file in group.files}
+    imports: dict[str, ImportRecord] = {}
 
     for row in rows:
-        _make_one(session, folder, row, drop_id=drop_id, name=group.name)
+        file = files[row.path]
+
+        # The app got these bytes in another way meanwhile.
+        if known := import_of(session, row.stored_file_id, None) if row.stored_file_id else None:
+            row.state = FileState.DUPLICATE
+            row.model_id = known.model_id
+            library.release_file(session, look_store.HOLDER, row.id)
+            continue
+
+        main = imports.get(file.goes_with) if file.goes_with else None
+        record = _make_one(
+            session,
+            folder,
+            row,
+            drop_id=drop_id,
+            goes_with_id=main.id if main else None,
+            name=group.name,
+        )
+        imports[file.path] = record
+        file.import_id = record.id
+        _keep_answer(record, main, file)
+
+
+def _keep_answer(record: ImportRecord, main: ImportRecord | None, file: FileThatWaits) -> None:
+    """What the page of the import has a place for. The rest is in the plan, see ``shown.py``."""
+    if not file.is_chosen:
+        return
+
+    if file.role in (FileInGroupRole.REVISION, FileInGroupRole.REVISION_IN_USE):
+        words = RevisionWords(use_now=file.role is FileInGroupRole.REVISION_IN_USE)
+        said = ImportDraft(revision=words)
+        record.draft = {**(record.draft or {}), **said.model_dump(mode="json", exclude_unset=True)}
+
+    # Kept with the model, and none of its plates takes the figures.
+    if (
+        file.role is FileInGroupRole.GOES_ALONG
+        and main is not None
+        and record.role == FileRole.MODEL
+    ):
+        aside = FileForPlateIn(import_id=record.id, role=FileRoleHere.LEAVE_OUT)
+        before = (main.draft or {}).get("files", [])
+        main.draft = {**(main.draft or {}), "files": [*before, aside.model_dump(mode="json")]}
 
 
 def _settle_copies(session: Session, folder_id: UUID, paths: list[str]) -> None:
@@ -362,12 +412,18 @@ def _say_where(session: Session, record: ImportRecord, step: Step, model_id: UUI
 
 
 def _finish(session: Session, folder: Folder, look: FirstLook, now: datetime) -> None:
-    plan = _plan_in(look)
+    choices = look_store.choices_in(look)
+    plan = choices.plan or AddPlan()
+    facts = look_store.facts_in(look)
     look.state = FirstLookState.DONE
-    look_store.save_facts(look, LookFacts())
-    folder.next_check_at = (
-        None if folder.is_paused else next_check(CheckInterval(folder.interval), now)
+    # What couldn't be read still needs the owner.
+    look_store.save_facts(
+        look,
+        LookFacts(unreadable=facts.unreadable, unreadable_count=facts.unreadable_count),
     )
+    # The first look skipped the folders that this one replaced.
+    first_check = now if choices.replaces else next_check(CheckInterval(folder.interval), now)
+    folder.next_check_at = None if folder.is_paused else first_check
 
     if plan.left_out:
         words = history_words.left_out(len(plan.left_out), folder.name)

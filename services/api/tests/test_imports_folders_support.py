@@ -121,12 +121,13 @@ class Watcher:
 
     # --- The worker ---
 
-    def work(self) -> None:
-        """Every job that waits, also those for a moment later."""
+    def work(self, rounds: int | None = None) -> None:
+        """Every job that waits, also those for a moment later. ``rounds``: stop halfway, after this
+        many jobs of the first look."""
         registry = JobRegistry()
         jobs.register(registry)
 
-        for _ in range(1000):
+        for _ in range(rounds or 1000):
             with self.factory() as session, session.begin():
                 session.execute(
                     update(Job)
@@ -138,6 +139,9 @@ class Watcher:
 
             if not any(did_work):
                 return
+
+        if rounds is not None:
+            return
 
         raise AssertionError("The worker never got to the end.")
 

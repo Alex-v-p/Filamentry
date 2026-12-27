@@ -82,7 +82,7 @@ class TreeEntryOut(BaseModel):
 
     path: str
     name: str
-    readable_files: int
+    readable_files: int | None  # null: not counted, never "no files"
     has_subfolders: bool
     is_watched: bool
 
@@ -141,11 +141,24 @@ class FolderOut(BaseModel):
     left_out_files: int
     other_files: int
     skipped_links: list[str]
+    # What the last look at the folder found and couldn't read: the first names, a folder with a "/"
+    # at the end, and how many there are.
+    unreadable: list[str]
+    unreadable_count: int
     last_good_check_at: UtcInstant | None
     next_check_at: UtcInstant | None
     # While a check runs. Null: none does, or the number isn't known yet.
     files_checked: int | None
     files_to_check: int | None
+
+
+class FirstLookAnswerOut(BaseModel):
+    """What the owner said about a file in "What are these files?"."""
+
+    group: str  # files with the same group belong together
+    role: FileInGroupRole
+    part_name: str | None
+    revision_number: int | None
 
 
 class FolderFileOut(BaseModel):
@@ -155,6 +168,7 @@ class FolderFileOut(BaseModel):
     model_id: UUID | None
     import_id: UUID | None
     seen_at: UtcInstant
+    first_look: FirstLookAnswerOut | None = None
 
 
 class LeftOutOut(BaseModel):
@@ -193,6 +207,9 @@ class FirstLookOut(BaseModel):
     files_read: int
     files_total: int | None  # null: still counting
     other_files: int
+    # As in ``FolderOut``. The files count in ``files_total`` and not in ``files_read``.
+    unreadable: list[str]
+    unreadable_count: int
     collection: str | None
     ready_to_add: int  # models that "Add" makes now
     # "Adding 9 models, 4 done", and what the message at its end says.

@@ -31,6 +31,7 @@ class FolderState(StrEnum):
     EMPTY = "empty"  # the last of the two, for a chosen folder: "It really is empty"
     OTHER_DISK = "other_disk"  # waits until the owner says that this is the right folder
     CHECKING = "checking"  # the owner said so; the first check of that disk isn't done yet
+    RESTS = "rests"  # only the whole location: the owner chose folders, so it is never read again
 
 
 def state_of(session: Session, folder: AnyFolder, listing: Listing | None) -> FolderState:

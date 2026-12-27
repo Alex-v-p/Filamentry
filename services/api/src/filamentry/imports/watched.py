@@ -27,7 +27,13 @@ from filamentry.imports import (
     watched_known,
     watched_versions,
 )
-from filamentry.imports.folder_reading import Listing, identity_of, read_folder, read_root
+from filamentry.imports.folder_reading import (
+    Listing,
+    identity_of,
+    is_unreadable,
+    read_folder,
+    read_root,
+)
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.folders.names import stem_of, version_in
 from filamentry.imports.models import WatchedFile, WatchedFolder
@@ -103,7 +109,8 @@ def scan(
     now: datetime | None = None,
     between_files: Callable[[], None] = lambda: None,
 ) -> ScanSummary:
-    """The whole location as one folder, until the owner chooses folders in it."""
+    """The whole location as one folder, until the owner chooses a folder in it. Then never again,
+    also when he stops watching the last one: he didn't ask to watch everything."""
     with unit_of_work(factory) as session:
         if has_chosen_folders(session):
             return ScanSummary(did_run=False)
@@ -134,6 +141,16 @@ def check(
             return ScanSummary(did_run=False)
 
 
+def _lock(session: Session, folder_id: UUID | None) -> AnyFolder:
+    """Also ends a check of the whole location that is under way when a folder is chosen."""
+    folder = lock(session, folder_id)
+
+    if folder.state == FolderState.RESTS:
+        raise FolderGone
+
+    return folder
+
+
 def _read(folder: AnyFolder, location: Path) -> Listing | None:
     if isinstance(folder, Folder):
         return read_folder(location, folder.path, folder_id=folder.id, apart=folder.skips)
@@ -154,13 +171,13 @@ def _scan(
     summary = ScanSummary()
 
     with unit_of_work(factory) as session:
-        folder = lock(session, folder_id)
+        folder = _lock(session, folder_id)
 
     # Without a lock, because a large share takes a while.
     listing = _read(folder, root)
 
     with unit_of_work(factory) as session:
-        folder = lock(session, folder_id)
+        folder = _lock(session, folder_id)
         state = state_of(session, folder, listing)
 
         if listing is None or state is not FolderState.AVAILABLE:
@@ -177,20 +194,21 @@ def _scan(
             folder.files_checked = len(listing.files) - len(candidates)
 
         summary.skipped = list(listing.skipped)
+        summary.without_access.update(listing.unreadable)
 
     try:
         is_same_disk = _take_in_all(factory, root, listing, candidates, summary, between_files)
     except JobCancelled, JobReleased, CheckEnded:
         # The files taken in so far stay, and no later scan counts them as found.
         with unit_of_work(factory) as session:
-            _record_found_files(session, lock(session, folder_id))
+            _record_found_files(session, _lock(session, folder_id))
 
         raise
 
     # After every file was read, so that the order of the files doesn't matter.
     if is_same_disk and listing.is_complete:
         with unit_of_work(factory) as session:
-            lock(session, folder_id)
+            _lock(session, folder_id)
             summary.renamed += watched_versions.follow_swapped_versions(session, root, listing)
 
         for path in watched_known.copies_to_follow(factory, folder_id, summary.copied_to):
@@ -198,14 +216,14 @@ def _scan(
                 continue
 
             with unit_of_work(factory) as session:
-                lock(session, folder_id)
+                _lock(session, folder_id)
                 is_new_copy = path in summary.copied_to
                 summary.renamed += watched_known.follow_copy(
                     session, root, listing, path, is_new_copy
                 )
 
     with unit_of_work(factory) as session:
-        folder = lock(session, folder_id)
+        folder = _lock(session, folder_id)
 
         if is_same_disk:
             if counts_absences:
@@ -233,7 +251,7 @@ def _take_in_all(
 ) -> bool:
     """False when the disk was changed on the way: the list is no longer about these files."""
     with unit_of_work(factory) as session:
-        folder = lock(session, listing.folder_id)
+        folder = _lock(session, listing.folder_id)
 
     for path in paths:
         between_files()
@@ -251,11 +269,14 @@ def _take_in_all(
 
         try:
             with unit_of_work(factory) as session:
-                lock(session, listing.folder_id)
+                _lock(session, listing.folder_id)
                 take_in(session, root, listing, path, summary)
-        except OSError, DomainError:
+        except (OSError, DomainError) as error:
             logger.warning("A watched file could not be read", exc_info=True)
             summary.unreadable.add(path)
+
+            if isinstance(error, OSError) and is_unreadable(error):
+                summary.without_access.add(path)
 
     return True
 

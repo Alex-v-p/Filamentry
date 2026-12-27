@@ -58,3 +58,13 @@ def release_copies(session: Session, rows: list[WatchedFile]) -> None:
         library.release_file(session, HOLDER, row.id)
 
     stored_bytes.remove_unused(session, stored)
+
+
+def take_back_copies(session: Session, rows: list[WatchedFile]) -> None:
+    """As ``release_copies``, for files that will be read again or not at all."""
+    release_copies(session, rows)
+
+    for row in rows:
+        row.stored_file_id = None
+        row.sha256 = None
+        row.model_id = None

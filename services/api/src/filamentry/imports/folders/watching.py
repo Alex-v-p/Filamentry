@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -14,7 +14,7 @@ from filamentry.core.settings import get_settings
 from filamentry.imports import history
 from filamentry.imports.filled_in import DEFAULT_COLLECTION
 from filamentry.imports.folder_reading import folder_inside
-from filamentry.imports.folders import history_words, look_store, reading
+from filamentry.imports.folders import history_words, look_store, reading, taking_over
 from filamentry.imports.folders.facts import LookChoices, LookFacts
 from filamentry.imports.folders.intervals import next_check
 from filamentry.imports.folders.models import FirstLook, Folder, LeftOutFile
@@ -24,15 +24,10 @@ from filamentry.imports.folders.schemas import (
     NewFolderIn,
 )
 from filamentry.imports.history_text import Words
-from filamentry.imports.models import (
-    ImportRecord,
-    TurnedDownFile,
-    WatchedFile,
-    WatchedSubfolder,
-)
+from filamentry.imports.models import ImportRecord, WatchedFile, WatchedSubfolder
 from filamentry.imports.watched_alerts import keep_alert
-from filamentry.imports.watched_disk import FolderState
-from filamentry.imports.watched_scope import FolderGone, is_in, lock_chosen
+from filamentry.imports.watched_disk import FolderState, ask_about_disk, set_state
+from filamentry.imports.watched_scope import FolderGone, is_in, lock_chosen, lock_location
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState
 from filamentry.imports.watched_subfolders import shares_of
 from filamentry.library import service as library
@@ -55,7 +50,7 @@ def _log(session: Session, actor: Actor, action: str, words: Words) -> None:
 
 def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
     # Two folders that hold each other must not be added at the same moment.
-    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("imports:folders", 0))))
+    taking_over.one_change_at_a_time(session)
     path = PurePosixPath(new.path)
     place = str(path)
 
@@ -71,7 +66,8 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
         name=path.name,
         interval=new.interval,
         collection=DEFAULT_COLLECTION,
-        skips=[],
+        # Also those that it replaces, until "Add" or "Not now": see ``taking_over.py``.
+        skips=[one.path for one in inner],
         state=FolderState.NOT_SCANNED,
         skipped_links=[],
     )
@@ -79,15 +75,13 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
     session.flush()
     choices = LookChoices()
 
-    if new.inner_folders == "keep_both":
-        folder.skips = [one.path for one in inner]
-    else:
-        _take_over(session, folder, inner)
+    if new.inner_folders == "replace":
+        choices.replaces = [one.path for one in inner]
 
         if len(inner) == 1:
             choices.collection = folder.collection = inner[0].collection
 
-    _take_over_files(session, None, folder)
+    _take_over_location(session, folder)
     look = FirstLook(folder_id=folder.id, state=FirstLookState.READING, groups={}, choices={})
     look_store.save_facts(look, LookFacts())
     look_store.save_choices(look, choices)
@@ -121,45 +115,13 @@ def _check_others(session: Session, place: str) -> list[Folder]:
     return inner
 
 
-def _take_over(session: Session, outer: Folder, inner: Sequence[Folder]) -> None:
-    """ "Replace": what is known of the inner folders goes to the outer one."""
-    for folder in inner:
-        look = look_store.load(session, folder.id, lock=True)
-
-        if look is not None and look.state == FirstLookState.ADDING:
-            raise _is_adding()
-
-        _forget_first_look(session, folder, look)
-        _end_alerts(session, folder)
-        outer.skips = [*outer.skips, *folder.skips]
-        _take_over_files(session, folder.id, outer)
-        _take_over_left_out(session, folder.id, outer.id)
-
-        for table in (ImportRecord, TurnedDownFile):
-            session.execute(
-                update(table)
-                .where(table.folder_id == folder.id)
-                .values(folder_id=outer.id)
-                .execution_options(synchronize_session=False)
-            )
-
-        session.execute(
-            delete(WatchedSubfolder)
-            .where(shares_of(folder.id))
-            .execution_options(synchronize_session=False)
-        )
-        session.flush()
-        session.execute(delete(Folder).where(Folder.id == folder.id))
-
-
-def _take_over_files(session: Session, folder_id: UUID | None, outer: Folder) -> None:
-    """Paths are relative to the location, so a file only changes folder. What was only seen is
-    left to the first look. ``folder_id`` None: what was found while the whole location was
-    watched as one folder."""
+def _take_over_location(session: Session, folder: Folder) -> None:
+    """What was found here while the whole location was watched as one folder. That ends now, for
+    good. What was only seen is left to the first look."""
+    _stop_location(session, folder)
     session.flush()
-    is_inside = WatchedFile.path.startswith(f"{outer.path}/", autoescape=True)
-    is_apart = _is_under(outer.skips)
-    of_folder = (is_in(folder_id), is_inside, ~is_apart)
+    is_inside = WatchedFile.path.startswith(f"{folder.path}/", autoescape=True)
+    of_folder = (is_in(None), is_inside, ~_is_under(folder.skips))
     is_settled = or_(
         WatchedFile.model_file_id.is_not(None),
         WatchedFile.is_displaced,
@@ -173,45 +135,43 @@ def _take_over_files(session: Session, folder_id: UUID | None, outer: Folder) ->
     session.execute(
         update(WatchedFile)
         .where(*of_folder)
-        .values(folder_id=outer.id)
+        .values(folder_id=folder.id)
         .execution_options(synchronize_session=False)
     )
-
-    if folder_id is None:
-        session.execute(
-            update(ImportRecord)
-            .where(
-                ImportRecord.source == "watched",
-                ImportRecord.folder_id.is_(None),
-                ImportRecord.watched_path.startswith(f"{outer.path}/", autoescape=True),
-            )
-            .values(folder_id=outer.id)
-            .execution_options(synchronize_session=False)
+    session.execute(
+        update(ImportRecord)
+        .where(
+            ImportRecord.source == "watched",
+            ImportRecord.folder_id.is_(None),
+            ImportRecord.watched_path.startswith(f"{folder.path}/", autoescape=True),
         )
-
+        .values(folder_id=folder.id)
+        .execution_options(synchronize_session=False)
+    )
     session.expire_all()
+
+
+def _stop_location(session: Session, folder: Folder) -> None:
+    """Its shares inside this folder go along: they can be out of reach at this moment."""
+    location = lock_location(session)
+    now = utc_now()
+    ask_about_disk(location, None)
+    keep_alert(session, location, location, None, now)
+    set_state(location, FolderState.RESTS, now)
+
+    for share in session.scalars(select(WatchedSubfolder).where(shares_of(None))).all():
+        keep_alert(session, share, location, None, now)
+        is_inside = share.path.startswith(f"{folder.path}/") and share.path != f"{folder.path}/"
+
+        if is_inside and not share.path.startswith(tuple(f"{one}/" for one in folder.skips)):
+            share.folder_id = folder.id
+        else:
+            session.delete(share)
 
 
 def _is_under(places: Sequence[str]) -> ColumnElement[bool]:
     return or_(
         False, *(WatchedFile.path.startswith(f"{place}/", autoescape=True) for place in places)
-    )
-
-
-def _take_over_left_out(session: Session, folder_id: UUID, outer_id: UUID) -> None:
-    known = select(LeftOutFile.sha256).where(
-        LeftOutFile.folder_id == outer_id, LeftOutFile.sha256.is_not(None)
-    )
-    session.execute(
-        delete(LeftOutFile)
-        .where(LeftOutFile.folder_id == folder_id, LeftOutFile.sha256.in_(known))
-        .execution_options(synchronize_session=False)
-    )
-    session.execute(
-        update(LeftOutFile)
-        .where(LeftOutFile.folder_id == folder_id)
-        .values(folder_id=outer_id)
-        .execution_options(synchronize_session=False)
     )
 
 
@@ -261,7 +221,7 @@ def unwatch(session: Session, actor: Actor, folder_id: UUID) -> None:
     look = look_store.load(session, folder_id, lock=True)
 
     if look is not None and look.state == FirstLookState.ADDING:
-        raise _is_adding()
+        raise taking_over.being_added()
 
     name = folder.name
     _forget(session, folder, look)
@@ -278,12 +238,6 @@ def drop_first_look(session: Session, actor: Actor, folder_id: UUID) -> None:
     name = folder.name
     _forget(session, folder, look)
     _log(session, actor, "folder.removed", history_words.removed(name))
-
-
-def _is_adding() -> ConflictError:
-    return ConflictError(
-        "Models from this folder are being added. Try again when that is done.", code="being_added"
-    )
 
 
 def _forget(session: Session, folder: Folder, look: FirstLook | None) -> None:
@@ -331,10 +285,7 @@ def _forget_first_look(session: Session, folder: Folder, look: FirstLook | None)
                 WatchedFile.state.in_([FileState.OBSERVED, FileState.PROPOSED]),
             )
         ).all()
-        look_store.release_copies(session, list(copies))
-
-        for row in copies:
-            row.stored_file_id = None
+        look_store.take_back_copies(session, list(copies))
 
     session.delete(look)
     session.flush()

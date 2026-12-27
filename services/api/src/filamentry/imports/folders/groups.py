@@ -14,6 +14,7 @@ from filamentry.imports.folders.facts import (
     AddPlan,
     FileFacts,
     FileKind,
+    FileThatWaits,
     GroupChoice,
     GroupThatWaits,
     GroupToAdd,
@@ -386,9 +387,41 @@ def plan_of(
         if group.standing in _COUNTED and group.key in keys_to_add:
             plan.to_add.append(GroupToAdd(name=group.name, steps=_steps(kept)))
         else:
-            plan.waiting.append(GroupThatWaits(name=choice.name, paths=[one.path for one in kept]))
+            plan.waiting.append(
+                GroupThatWaits(
+                    group_name=group.name, name=choice.name, files=_files_that_wait(kept)
+                )
+            )
 
     return plan
+
+
+def _files_that_wait(kept: Sequence[LookFile]) -> list[FileThatWaits]:
+    mains = [one for one in kept if _is_main(one)]
+    # With several shapes nobody can say yet which import the others go with.
+    main = mains[0] if len(mains) == 1 else None
+
+    return [
+        FileThatWaits(
+            path=one.path,
+            role=one.role,
+            part_name=one.part_name,
+            revision_number=one.revision_number,
+            is_chosen=one.is_chosen,
+            goes_with=main.path if main is not None and _surely_goes_along(one) else None,
+        )
+        for one in sorted(kept, key=lambda one: one is not main)
+    ]
+
+
+def _surely_goes_along(file: LookFile) -> bool:
+    """A sliced file only when the owner said so. Else its page works out where it belongs."""
+    if file.facts.kind is FileKind.SIDE:
+        return True
+
+    is_said = file.is_chosen and file.role in (Role.FIGURES, Role.GOES_ALONG)
+
+    return file.facts.kind is FileKind.SLICED and is_said
 
 
 def _steps(kept: Sequence[LookFile]) -> list[Step]:

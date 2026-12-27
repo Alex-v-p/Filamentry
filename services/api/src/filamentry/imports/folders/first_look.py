@@ -8,7 +8,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.core.jobs import enqueue
 from filamentry.core.pagination import Page
 from filamentry.imports.folders import groups as look_groups
-from filamentry.imports.folders import look_store
+from filamentry.imports.folders import look_store, taking_over
 from filamentry.imports.folders.facts import FileChoice, GroupChoice, LookChoices
 from filamentry.imports.folders.groups import LookGroup
 from filamentry.imports.folders.models import FirstLook, Folder
@@ -64,6 +64,7 @@ def shown(
         key=lambda one: (_ORDER[one.standing], one.name.casefold(), one.key),
     )
     plan = choices.plan
+    facts = look_store.facts_in(look)
 
     return FirstLookOut(
         folder_id=folder.id,
@@ -72,6 +73,8 @@ def shown(
         files_read=look.files_read,
         files_total=look.files_total,
         other_files=folder.other_files,
+        unreadable=facts.unreadable,
+        unreadable_count=facts.unreadable_count,
         collection=choices.collection,
         ready_to_add=sum(one.is_counted for one in groups),
         models_to_add=len(plan.to_add) if plan else 0,
@@ -217,6 +220,7 @@ def start_adding(session: Session, folder: Folder, given: FirstLookAddIn) -> Non
         )
 
     choices.plan = look_groups.plan_of(groups, choices, keys)
+    taking_over.take_over(session, folder, choices)
     look_store.save_choices(look, choices)
     look.state = FirstLookState.ADDING
     folder.collection = choices.collection

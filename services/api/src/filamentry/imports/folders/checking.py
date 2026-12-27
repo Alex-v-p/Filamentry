@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.imports import watched
-from filamentry.imports.folders import first_look, left_out, reading
+from filamentry.imports.folders import first_look, left_out, look_store, reading
+from filamentry.imports.folders.facts import LookFacts
 from filamentry.imports.folders.intervals import next_check
 from filamentry.imports.folders.models import FirstLook, Folder
 from filamentry.imports.folders.schemas import CheckInterval, FirstLookState
@@ -106,19 +107,37 @@ def check_folder(
             left_out.look_again_at_fitting(session, folder_id)
 
         try:
-            return watched.check(
+            summary = watched.check(
                 factory,
                 folder_id,
                 now,
                 between_files=_progress(factory, folder_id),
                 counts_absences=not is_second_look,
             )
+            _note_unreadable(factory, folder_id, summary)
+
+            return summary
         except watched.CheckEnded:
             return ScanSummary(did_run=False, available=False)
         finally:
             _end(factory, folder_id, now)
     except FolderGone:
         return ScanSummary(did_run=False, available=False)
+
+
+def _note_unreadable(factory: sessionmaker[Session], folder_id: UUID, summary: ScanSummary) -> None:
+    """For the page of the folder. A check that wasn't completed says nothing new."""
+    if not (summary.did_run and summary.available):
+        return
+
+    with unit_of_work(factory) as session:
+        lock_chosen(session, folder_id)
+        look = look_store.load(session, folder_id, lock=True)
+
+        if look is not None:
+            facts = LookFacts()
+            facts.add_unreadable(sorted(summary.without_access))
+            look_store.save_facts(look, facts)
 
 
 def _progress(factory: sessionmaker[Session], folder_id: UUID) -> Callable[[], None]:

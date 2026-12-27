@@ -44,6 +44,8 @@ class ScanSummary:
     copied_to: set[str] = field(default_factory=set)
     # Paths that could not be opened or copied this time. The next scan tries them again.
     unreadable: set[str] = field(default_factory=set)
+    # What is there and can't be read because of the owner's folder: a folder with a "/" at the end.
+    without_access: set[str] = field(default_factory=set)
     # Which new files of this check belong together. Only for a chosen folder.
     drops: Drops = field(default_factory=Drops)
 

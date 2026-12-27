@@ -15,7 +15,15 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.pagination import Page
 from filamentry.imports import watched_missing, watched_subfolder_answers
-from filamentry.imports.folders import checking, left_out, look_store, shown, tree, watching
+from filamentry.imports.folders import (
+    checking,
+    left_out,
+    look_store,
+    shown,
+    taking_over,
+    tree,
+    watching,
+)
 from filamentry.imports.folders import first_look as looks
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.folders.schemas import (
@@ -209,6 +217,7 @@ def add_from_first_look(
     session: Session, actor: Actor, folder_id: UUID, choice: FirstLookAddIn
 ) -> None:
     """The worker adds the models one by one, as the owner."""
+    taking_over.one_change_at_a_time(session)
     looks.start_adding(session, watching.lock_folder(session, folder_id), choice)
 
 

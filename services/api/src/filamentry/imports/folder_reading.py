@@ -4,6 +4,7 @@ Every path is relative to the location that was set at installation, also for a 
 Nothing here can write: files and folders are only listed and opened for reading.
 """
 
+import errno
 import hashlib
 import os
 import stat
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import UUID
 
+from filamentry.core.errors import FilesUnreachableError
 from filamentry.imports.gate import _KEPT
 
 WATCHED_SUFFIXES = (".stl", ".3mf", ".gcode")
@@ -132,6 +134,45 @@ def read_root(root: Path) -> Listing | None:
     _walk(entries, "", root_device, listing)
 
     return listing if identity_of(root) == identity else None
+
+
+def mount_around(location: Path, place: str, top: str) -> tuple[str, str] | None:
+    """The nearest folder, from this place up to the one below ``top``, that is on another file
+    system than the folder around it. With a "/" at the end, and the identity of that file system.
+
+    An ``OSError`` when it can't be said now.
+    """
+    path = PurePosixPath(place)
+
+    while str(path) != top:
+        folder = location / path
+
+        if device_of(folder) != device_of(folder.parent):
+            identity = identity_of(folder)
+
+            if identity is None:
+                raise OSError("The file system of this folder went away.")
+
+            return f"{path}/", identity
+
+        path = path.parent
+
+    return None
+
+
+def is_unreadable(error: OSError) -> bool:
+    """Whether the owner's file is there and can't be read. Not when it went away, and not when
+    Filamentry has no place for its copy: that says nothing about the file."""
+    says_nothing = (
+        None,
+        errno.ENOENT,
+        errno.ENOTDIR,
+        errno.ELOOP,
+        errno.ENOSPC,
+        errno.EDQUOT,
+    )
+
+    return not isinstance(error, FilesUnreachableError) and error.errno not in says_nothing
 
 
 def folder_inside(location: Path, place: str) -> Path | None:

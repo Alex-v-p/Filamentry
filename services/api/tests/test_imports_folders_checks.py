@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 
 from filamentry.core.clock import utc_now
 from filamentry.imports import watched
-from filamentry.imports.folders import checking, service
+from filamentry.imports.folders import checking, service, tree
 from filamentry.imports.folders.models import Folder
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedFolder
 from filamentry.library.models import ModelFile
@@ -390,6 +390,20 @@ def test_the_location_as_one_folder_rests_once_a_folder_is_chosen(watcher: Watch
     assert watcher.get(f"/{folder_id}")["models"] == 1
 
 
+def test_nothing_is_read_after_the_last_folder_is_stopped(watcher: Watcher) -> None:
+    watcher.write("share/knob.stl")
+    watcher.write("private/diary.stl")
+    assert watched.scan(watcher.factory).did_run
+    folder_id = watcher.added("share")
+    watcher.send("DELETE", f"/{folder_id}", status=204)
+
+    assert not watched.scan(watcher.factory).did_run
+
+    with watcher.factory() as session:
+        paths = session.scalars(select(WatchedFile.path)).all()
+        assert not any(path.startswith("share/") for path in paths)
+
+
 def test_stop_watching_keeps_the_models_and_open_imports(watcher: Watcher) -> None:
     watcher.write("share/knob.stl")
     folder_id = watcher.added("share")
@@ -499,6 +513,33 @@ def test_the_picker_shows_names_below_the_location_only(watcher: Watcher) -> Non
     folder_id = watcher.watch("share")
     watcher.work()
     assert watcher.get(f"/{folder_id}")["skipped_links"] == ["share/link"]
+
+
+def test_the_picker_says_when_it_did_not_count(
+    watcher: Watcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(6):
+        watcher.write(f"backups/{number}.stl")
+
+    closed = watcher.write("closed/inner/knob.stl").parent
+    watcher.write("share/knob.stl")
+    (watcher.location / "void").mkdir()
+    monkeypatch.setattr(tree, "_MAX_ENTRIES", 5)
+    monkeypatch.setattr(tree, "_MIN_ENTRIES_EACH", 5, raising=False)
+    closed.chmod(0)
+
+    try:
+        entries = watcher.get("/tree")["entries"]
+    finally:
+        closed.chmod(0o755)
+
+    # Not known is no zero, and a large folder takes nothing from the others.
+    assert {one["name"]: one["readable_files"] for one in entries} == {
+        "backups": None,
+        "closed": None,
+        "share": 1,
+        "void": 0,
+    }
 
 
 def test_every_action_leaves_the_owners_files_as_they_are(watcher: Watcher) -> None:

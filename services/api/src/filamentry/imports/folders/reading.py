@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.errors import FilesUnreachableError
 from filamentry.core.jobs import (
     Job,
     JobCancelled,
@@ -31,10 +32,11 @@ from filamentry.imports.folder_reading import (
     Listing,
     content_hash,
     identity_of,
+    is_unreadable,
     open_inside,
     read_folder,
 )
-from filamentry.imports.folders import left_out, look_store
+from filamentry.imports.folders import left_out, look_store, taking_over
 from filamentry.imports.folders.bringing import check_content
 from filamentry.imports.folders.facts import FileFacts, FileKind, LookFacts, facts_of
 from filamentry.imports.folders.models import FirstLook, Folder
@@ -122,7 +124,10 @@ def _list_files(factory: sessionmaker[Session], folder_id: UUID) -> None:
     with unit_of_work(factory) as session:
         folder, look = _locked(session, folder_id)
 
-        if listing is None:
+        facts = look_store.facts_in(look)
+
+        # Empty after files were read: the folder below a share that isn't connected now.
+        if listing is None or (facts.files and not listing.files):
             _wait_for_folder(session, folder, now)
             return
 
@@ -132,7 +137,12 @@ def _list_files(factory: sessionmaker[Session], folder_id: UUID) -> None:
         folder.other_files = len(listing.other_files)
         folder.last_check_at = now
         listing.block(check_subfolders(session, listing, folder, now))
-        look.files_total = _add_rows(session, folder_id, listing, now)
+        _forget_changed(session, folder_id, listing, facts)
+        facts.unreadable, facts.unreadable_count = [], 0
+        facts.add_unreadable(listing.unreadable)
+        look_store.save_facts(look, facts)
+        look.files_read = len(facts.files)
+        look.files_total = look.files_read + _add_rows(session, folder_id, listing, now)
         # A file that is still being copied changes in this time, and is left for the first check.
         queue_reading(session, folder_id, now + STABLE_AFTER)
 
@@ -141,6 +151,53 @@ def _wait_for_folder(session: Session, folder: Folder, now: datetime) -> None:
     set_state(folder, FolderState.UNAVAILABLE, now)
     folder.last_check_at = now
     queue_reading(session, folder.id, now + TRY_AGAIN_AFTER)
+
+
+def _forget_changed(session: Session, folder_id: UUID, listing: Listing, facts: LookFacts) -> None:
+    """The folder is listed again because it was connected again. What was read stays when its
+    place, size and time are the same; the rest is read again."""
+    rows = {
+        row.path: row
+        for row in session.scalars(
+            select(WatchedFile).where(is_in(folder_id), ~WatchedFile.is_displaced)
+        )
+    }
+    changed = {
+        path
+        for path in facts.files
+        if not listing.may_hold(path)
+        and (
+            path not in rows
+            or listing.files.get(path) != (rows[path].size_bytes, rows[path].mtime_ns)
+        )
+    }
+
+    # Without its first file, the same file at another place counts by itself.
+    while copies := {
+        path
+        for path, file in facts.files.items()
+        if file.same_as in changed and path not in changed
+    }:
+        changed |= copies
+
+    for path in changed:
+        del facts.files[path]
+
+    is_unread = {
+        path
+        for path, row in rows.items()
+        if row.state == FileState.OBSERVED and row.model_file_id is None
+    }
+    again = [rows[path] for path in sorted((changed | is_unread) & rows.keys())]
+    look_store.take_back_copies(session, again)
+
+    for row in again:
+        row.state = FileState.OBSERVED
+
+        if row.path not in listing.files:
+            session.delete(row)
+
+    session.flush()
 
 
 def _add_rows(session: Session, folder_id: UUID, listing: Listing, now: datetime) -> int:
@@ -197,17 +254,33 @@ def _read_next(context: JobContext, folder_id: UUID) -> None:
 
         top = root_of(folder)
 
-        if top is None or identity_of(top) != folder.root_identity:
+        identity = None if top is None else identity_of(top)
+
+        if identity is None:
             _wait_for_folder(session, folder, utc_now())
+            return
+
+        # Connected again, or another disk. Nothing was added yet, so there is nothing to ask: what
+        # is there now is listed again.
+        if identity != folder.root_identity:
+            look.files_total = None
+            queue_reading(session, folder_id)
             return
 
         set_state(folder, FolderState.AVAILABLE, utc_now())
 
         try:
-            role = _copy(session, folder_id, row)
+            role = _copy(session, look, row)
         except OSError as error:
-            if error.errno in (errno.ENOSPC, errno.EDQUOT):
+            is_no_place = error.errno in (errno.ENOSPC, errno.EDQUOT)
+
+            if is_no_place or isinstance(error, FilesUnreachableError):
                 queue_reading(session, folder_id, utc_now() + TRY_AGAIN_AFTER)
+                return
+
+            if is_unreadable(error):
+                _note_unreadable(session, look, row)
+                queue_reading(session, folder_id)
                 return
 
             role = None
@@ -261,7 +334,7 @@ def _read_next(context: JobContext, folder_id: UUID) -> None:
         queue_reading(session, folder_id)
 
 
-def _copy(session: Session, folder_id: UUID, row: WatchedFile) -> FileRole | None:
+def _copy(session: Session, look: FirstLook, row: WatchedFile) -> FileRole | None:
     """The role of a file that has a copy now. None: it takes no part in this look."""
     location = get_settings().watched_dir
     limit = get_settings().max_upload_bytes
@@ -288,10 +361,7 @@ def _copy(session: Session, folder_id: UUID, row: WatchedFile) -> FileRole | Non
 
             return None
 
-        # It was left out of the folder inside this one, which this one took over.
-        if left_out.count(session, folder_id) and left_out.is_left_out(
-            session, folder_id, content_hash(location, row.path)
-        ):
+        if _was_left_out(session, look, row):
             row.state = FileState.LEFT_OUT
 
             return None
@@ -311,6 +381,23 @@ def _copy(session: Session, folder_id: UUID, row: WatchedFile) -> FileRole | Non
     return role
 
 
+def _was_left_out(session: Session, look: FirstLook, row: WatchedFile) -> bool:
+    """Of a folder inside this one that this one replaces, or of the same folder before."""
+    replaced = taking_over.replaced_folders(session, look_store.choices_in(look))
+    lists = [
+        folder_id
+        for folder_id in (look.folder_id, *(folder.id for folder in replaced))
+        if left_out.count(session, folder_id)
+    ]
+
+    if not lists:
+        return False
+
+    sha256 = content_hash(get_settings().watched_dir, row.path)
+
+    return any(left_out.is_left_out(session, folder_id, sha256) for folder_id in lists)
+
+
 def _is_unchanged(descriptor: int, row: WatchedFile) -> bool:
     status = os.fstat(descriptor)
 
@@ -324,11 +411,19 @@ def _turn_down(session: Session, row: WatchedFile, refusal: Refused) -> None:
 
 
 def _pass_over(session: Session, look: FirstLook, row: WatchedFile) -> None:
-    """A file that can't be read now, or changes, is a new file at the first check after this."""
+    """A file that went away, or changes, is a new file at the first check after this."""
     if row.state == FileState.OBSERVED:
         session.delete(row)
 
     look.files_total = max((look.files_total or 0) - 1, look.files_read)
+
+
+def _note_unreadable(session: Session, look: FirstLook, row: WatchedFile) -> None:
+    """The owner is told. The checks after this try it again, as a new file."""
+    facts = look_store.facts_in(look)
+    facts.add_unreadable([row.path])
+    look_store.save_facts(look, facts)
+    session.delete(row)
 
 
 def _first_copy(session: Session, folder_id: UUID, row: WatchedFile) -> str | None:
