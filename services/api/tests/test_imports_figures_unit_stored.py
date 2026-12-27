@@ -34,7 +34,7 @@ __all__ = ["fake_reader", "importer", "library_notes", "story"]
 
 SMALL = (1.0, 0.5, 0.5)
 # In inches 25.4 x 12.7 x 12.7 mm: within 0.001 mm of that, but enough for another fingerprint.
-LARGE_AGAIN = (25.4004, 12.7004, 12.7004)
+LARGE_AGAIN = (25.4007, 12.7007, 12.7007)
 
 
 def a_block(path: Path, size: tuple[float, float, float]) -> bytes:
@@ -47,7 +47,8 @@ def a_block(path: Path, size: tuple[float, float, float]) -> bytes:
     body = b"".join(
         struct.pack("<12fH", 0, 0, 0, *points[list(face)].reshape(-1), 0) for face in faces
     )
-    content = b"\0" * 80 + struct.pack("<I", len(faces)) + body
+    # The name makes the bytes unique: the same content twice is one file.
+    content = path.stem.encode().ljust(80, b"\0") + struct.pack("<I", len(faces)) + body
     path.write_bytes(content)
 
     return content
@@ -230,8 +231,9 @@ def test_criterion_104_the_project_goes_and_comes_back(units: UnitStory) -> None
 
 def test_criterion_104_a_listed_3mf_of_the_new_size_becomes_the_project(units: UnitStory) -> None:
     story = units.story
-    small = units.add("small.3mf", SMALL, units.revision_id, saved=on(10), grams="20")
+    # In this order both are about the one plate of the model.
     large = units.add_large("large.3mf", saved=on(11), grams="300")
+    small = units.add("small.3mf", SMALL, units.revision_id, saved=on(10), grams="20")
     assert (units.project, story.state_of("large.3mf")) == (small, OLD)
 
     entry = units.choose(SizeUnit.INCH)
