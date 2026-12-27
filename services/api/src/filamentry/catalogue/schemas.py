@@ -25,7 +25,9 @@ from filamentry.library.schemas_browse import ModelSummary, PreviewState
 from filamentry.planner.contracts import (
     GramsSource,
     MaterialVerdict,
+    PieceFacts,
     PlanFacts,
+    PlannedPlate,
     PlateRef,
     SpoolRef,
 )
@@ -131,6 +133,9 @@ class GramRow(BaseModel):
     reserve_g: Grams | None  # with the spare
     # What the grams mean for the spools. Null when they are unknown, old or not confirmed.
     on_spools: MaterialVerdict | None
+    # "Planned tonight at 19:16, 27 g reserved", with "Open plan". Null: this plate isn't in the
+    # accepted plan, or it has started.
+    planned: PlannedPlate | None
 
 
 class GramsAnswer(BaseModel):
@@ -192,6 +197,8 @@ class ModelFacts(BaseModel):
     model_id: UUID
     prints: FactGroup[PrintFacts]
     plan: FactGroup[PlanFacts]
+    # Of a model with several parts that is, or was, being built.
+    pieces: FactGroup[PieceFacts]
     filament: FactGroup[FilamentFacts]
     files: FactGroup[FileFacts]
 

@@ -44,7 +44,7 @@ def model_page(session: Session, model_id: UUID, rev: str | None = None) -> Mode
     found = library.model_page(session, model_id, rev)
     plates = imports.plates_for_model(session, model_id)
     prints = _open_prints(session)
-    planned = _planned_revisions(session, [one.id for one in found.revisions])
+    planned = planner.planned_revisions(session, [one.id for one in found.revisions])
     cards = [_card(one, plates, prints, planned) for one in found.revisions]
     shown = next((one for one in cards if one.id == found.shown), None)
 
@@ -143,15 +143,6 @@ def _open_prints(session: Session) -> _OpenPrints:
     return _OpenPrints(frozenset(running), frozenset(waiting))
 
 
-def _planned_revisions(_session: Session, _revision_ids: Collection[UUID]) -> set[UUID]:
-    """The revisions in the accepted plan or the planning list.
-
-    ASSUMPTION(no-plan-yet): nothing is planned until the planner has a list that names revisions
-    (plan B7, ``uses_of``). This is the one place where that joins.
-    """
-    return set()
-
-
 def _deletion_refusal(
     revision_id: UUID, known: str | None, prints: _OpenPrints, planned: Collection[UUID]
 ) -> ReasonCode | None:
@@ -238,7 +229,7 @@ def delete_revision(session: Session, actor: Actor, revision_id: UUID) -> None:
     library.lock_models_of_prints(session, model_ids=[ref.model_id])
     printer.hold_running_contents(session)
     refusal = _deletion_refusal(
-        revision_id, None, _open_prints(session), _planned_revisions(session, [revision_id])
+        revision_id, None, _open_prints(session), planner.planned_revisions(session, [revision_id])
     )
 
     if refusal is not None:

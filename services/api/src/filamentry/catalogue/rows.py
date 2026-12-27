@@ -33,6 +33,7 @@ from filamentry.planner.contracts import (
     MaterialState,
     MaterialVerdict,
     ModelNeeds,
+    PlannedPlate,
 )
 from filamentry.planner.engine.reserve import reserve_grams
 
@@ -179,6 +180,12 @@ class _GramRows:
         self._loaded_only = view.loaded_only and view.fits_on_hand is not None
         self._needs = needs
         self._models = _model_rows(browser.session, model_ids)
+        self._planned: dict[UUID, PlannedPlate] = {}
+
+        for facts in planner.plan_facts(browser.session, model_ids).values():
+            for plate in facts.plates:
+                # The first of several prints is the next one.
+                self._planned.setdefault(plate.plate_id, plate)
 
     def rows(self, found: Mapping[UUID, Sequence[PlateGrams]]) -> list[GramRow]:
         verdicts = self._on_spools(found)
@@ -229,4 +236,9 @@ class _GramRows:
             # Per colour, because every colour has its own spare.
             reserve_g=sum(known, Decimal(0)) if known and len(known) == len(reserves) else None,
             on_spools=verdict,
+            planned=(
+                self._planned.get(shown.plate.plate.plate_id)
+                if shown is not None and shown.plate.plate is not None
+                else None
+            ),
         )

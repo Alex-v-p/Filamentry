@@ -6,7 +6,6 @@ Everything is worked out at the moment it is asked, with the forecast and the fi
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import cached_property
@@ -32,6 +31,7 @@ from filamentry.planner.follow.filament import PlanFilament, spools_of
 from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.risk import next_run
+from filamentry.planner.material_check import HeldPlate
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import Forecast, ForecastRun, PlanLine, PlanRun
 from filamentry.planner.schemas_plan import PlateView
@@ -254,15 +254,7 @@ def planned_revisions(session: Session, revision_ids: Collection[UUID]) -> set[U
 # --- What a model holds itself --------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class OwnReservation:
-    """A planned print of a model that has all its filament reserved, by spool."""
-
-    plate_id: UUID
-    grams: tuple[tuple[UUID, Decimal], ...]
-
-
-def own_reservations(session: Session) -> dict[UUID, tuple[OwnReservation, ...]]:
+def own_reservations(session: Session) -> dict[UUID, tuple[HeldPlate, ...]]:
     """By model, for "what the plan reserved for this same model counts as free for it" (D1). A
     print of the plan keeps its reservation until it is confirmed, so those count too.
 
@@ -274,14 +266,14 @@ def own_reservations(session: Session) -> dict[UUID, tuple[OwnReservation, ...]]
         return {}
 
     reading = PlanReading(now)
-    found: defaultdict[UUID, list[OwnReservation]] = defaultdict(list)
+    found: defaultdict[UUID, list[HeldPlate]] = defaultdict(list)
 
     for run in now.plan.runs:
         model_id = reading.model_of(run)
         grams = _held_everywhere(reading, run)
 
         if run.place is not None and model_id is not None and grams:
-            found[model_id].append(OwnReservation(run.plate_id, grams))
+            found[model_id].append(HeldPlate(run.plate_id, grams))
 
     return {model_id: tuple(of_model) for model_id, of_model in found.items()}
 

@@ -22,7 +22,7 @@ from filamentry.catalogue.schemas import (
 from filamentry.core.signals import Reading, SignalState
 from filamentry.imports import service as imports
 from filamentry.planner import service as planner
-from filamentry.planner.contracts import GramsSource, ModelNeeds, PlanFacts
+from filamentry.planner.contracts import GramsSource, ModelNeeds, PieceFacts, PlanFacts
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd
 
@@ -37,6 +37,7 @@ def facts(session: Session, model_ids: Sequence[UUID]) -> list[ModelFacts]:
     model_ids = list(dict.fromkeys(model_ids))
     prints = _group(session, "prints", lambda: _prints(session, model_ids))
     plan = _group(session, "plan", lambda: planner.plan_facts(session, model_ids))
+    pieces = _group(session, "pieces", lambda: planner.piece_facts(session, model_ids))
     filament = _group(session, "filament", lambda: _filament(session, model_ids))
     files = _group(session, "files", lambda: _files(session, model_ids))
 
@@ -45,6 +46,7 @@ def facts(session: Session, model_ids: Sequence[UUID]) -> list[ModelFacts]:
             model_id=one,
             prints=FactGroup[PrintFacts](**_of(prints, one)),
             plan=FactGroup[PlanFacts](**_of(plan, one)),
+            pieces=FactGroup[PieceFacts](**_of(pieces, one)),
             filament=FactGroup[FilamentFacts](**_of(filament, one)),
             files=FactGroup[FileFacts](**_of(files, one)),
         )
@@ -106,7 +108,8 @@ def _prints(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PrintFact
 
 def _filament(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, FilamentFacts]:
     needs = planner.model_needs(session, model_ids)
-    verdicts = planner.check_needs(session, list(needs.values()), loaded_only=False)
+    check = planner.SpoolCheck(session, keeps_reservations=True)
+    verdicts = check.verdicts(list(needs.values()), loaded_only=False)
 
     return {
         verdict.model_id: FilamentFacts(grams=_needed(needs[verdict.model_id]), on_hand=verdict)

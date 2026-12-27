@@ -12,8 +12,11 @@ as nothing. When the model doesn't fit then, it asks what would happen if they t
 when even that isn't enough, the model surely doesn't fit.
 """
 
-from collections.abc import Iterable
-from dataclasses import replace
+from collections import Counter
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from uuid import UUID
 
 from filamentry.planner.contracts import (
     CannotJudge,
@@ -27,7 +30,7 @@ from filamentry.planner.contracts import (
 from filamentry.planner.engine.material import Fit
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.file_reasons import reason_in_file, reason_on_plates
-from filamentry.planner.on_hand import OnHand
+from filamentry.planner.on_hand import OnHand, SpoolOnHand
 from filamentry.planner.plate_count import most_that_fit
 from filamentry.planner.spool_division import Luck, SpoolDivision
 from filamentry.planner.spool_explanation import ExplainedDivision
@@ -36,13 +39,93 @@ from filamentry.planner.spool_explanation import ExplainedDivision
 _MOST_PRINTS = 200
 
 
-def judge(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
-    """The verdict for one model. ``meter`` bounds the work; when it runs out, nobody can tell."""
-    verdict = _judge_state(needs, on_hand, meter)
+@dataclass(frozen=True)
+class HeldPlate:
+    """A print of a plate of this model that the accepted plan holds all filament for."""
+
+    plate_id: UUID
+    # By spool, with the spare.
+    grams: tuple[tuple[UUID, Decimal], ...]
+
+
+@dataclass(frozen=True)
+class _Kept:
+    """How often each plate has its own reservation, so that it needs nothing more."""
+
+    times: Counter[UUID]
+
+    def others(self, prints: Sequence[PlateNeed]) -> list[PlateNeed]:
+        """These prints without the ones that are held already."""
+        left = Counter(self.times)
+        found = []
+
+        for one in prints:
+            plate_id = None if one.plate is None else one.plate.plate_id
+
+            if plate_id is not None and left[plate_id] > 0:
+                left[plate_id] -= 1
+            else:
+                found.append(one)
+
+        return found
+
+
+def judge(
+    needs: ModelNeeds, on_hand: OnHand, meter: Meter, *, held: Collection[HeldPlate] = ()
+) -> MaterialVerdict:
+    """The verdict for one model. ``meter`` bounds the work; when it runs out, nobody can tell.
+
+    ``held``: what the accepted plan reserved for this same model counts as free for it (D1). With
+    ``loaded_only`` a plate keeps its reservation only on a spool that is in the printer; on another
+    one its grams are free for this model again, and it counts like any other plate.
+    """
+    of_this_kind = {spool.ref.spool_id: spool for spool in on_hand.spools}
+    own = [one for one in held if all(spool_id in of_this_kind for spool_id, _ in one.grams)]
+    in_place = [
+        one
+        for one in own
+        if not on_hand.loaded_only
+        or all(of_this_kind[spool_id].is_loaded for spool_id, _ in one.grams)
+    ]
+    given_back = _given_back(on_hand, [one for one in own if one not in in_place])
+    verdict = _judge_state(needs, given_back, meter, _kept(in_place))
     # The number of plates comes last, so that the answer itself has the budget first.
     all_spools = OnHand(on_hand.spools)
 
-    return replace(verdict, plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter)))
+    return replace(
+        verdict,
+        plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter), _kept(own)),
+    )
+
+
+def _kept(held: Iterable[HeldPlate]) -> _Kept:
+    return _Kept(Counter(one.plate_id for one in held))
+
+
+def _given_back(on_hand: OnHand, held: Sequence[HeldPlate]) -> OnHand:
+    if not held:
+        return on_hand
+
+    more = {spool.ref.spool_id: Decimal(0) for spool in on_hand.spools}
+
+    for one in held:
+        for spool_id, held_g in one.grams:
+            more[spool_id] += held_g
+
+    def with_more(spool: SpoolOnHand) -> SpoolOnHand:
+        more_g = more[spool.ref.spool_id]
+        free_g, at_most_g = spool.free_g, spool.at_most_g
+
+        # While a print keeps the whole spool nothing of it is certain.
+        if free_g is not None and spool.used_by is None:
+            free_g += more_g
+
+        if at_most_g is not None:
+            at_most_g += more_g
+
+        return replace(spool, free_g=free_g, at_most_g=at_most_g)
+
+    return replace(on_hand, spools=tuple(with_more(spool) for spool in on_hand.spools))
 
 
 def ran_out(needs: ModelNeeds) -> MaterialVerdict:
@@ -63,7 +146,7 @@ def _undecided(needs: ModelNeeds) -> MaterialVerdict:
     )
 
 
-def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVerdict:
+def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter, kept: _Kept) -> MaterialVerdict:
     verdict = _undecided(needs)
     file_reason = reason_in_file(needs)
 
@@ -73,17 +156,19 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
         if file_reason.code is not CannotJudgeCode.TOO_FEW_PIECES:
             return undecided
 
-        return _short_even_once(verdict, needs, ExplainedDivision(on_hand, meter)) or undecided
+        check = ExplainedDivision(on_hand, meter)
+
+        return _short_even_once(verdict, needs, check, kept) or undecided
 
     if _takes_too_many_prints(needs):
         return ran_out(needs)
 
     check = ExplainedDivision(on_hand, meter)
-    needed = _every_print(needs.needed_plates)
+    needed = kept.others(_every_print(needs.needed_plates))
     answer = check.fit(needed)
 
     if answer is Fit.FITS:
-        return _fits(verdict, needs, check)
+        return _fits(verdict, needs, check, kept)
 
     # Proven to be too little only when it is so with everything on its side.
     at_best = check.fit(needed, Luck.ALL) if answer is Fit.IMPOSSIBLE else Fit.UNDECIDED
@@ -98,10 +183,10 @@ def _judge_state(needs: ModelNeeds, on_hand: OnHand, meter: Meter) -> MaterialVe
 
 
 def _short_even_once(
-    verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision
+    verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision, kept: _Kept
 ) -> MaterialVerdict | None:
     """With too few pieces: it doesn't fit when there isn't even filament for every plate once."""
-    once = [replace(plate, times=1) for plate in needs.needed_plates]
+    once = kept.others([replace(plate, times=1) for plate in needs.needed_plates])
 
     for luck in (Luck.NONE, Luck.ALL):
         if check.fit(once, luck) is not Fit.IMPOSSIBLE:
@@ -132,17 +217,19 @@ def _takes_too_many_prints(needs: ModelNeeds) -> bool:
     return sum(plate.times for plate in needs.plates) > _MOST_PRINTS
 
 
-def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision) -> MaterialVerdict:
+def _fits(
+    verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision, kept: _Kept
+) -> MaterialVerdict:
     """All needed plates fit. An optional one that can't be told counts like one that doesn't."""
-    printed = _every_print(needs.needed_plates)
+    printed = kept.others(_every_print(needs.needed_plates))
     left_out: list[PartRef] = []
 
     for plate in needs.plates:
-        if plate in printed:
+        if plate in needs.needed_plates:
             continue
 
         is_known = reason_on_plates([plate]) is None
-        with_plate = [*printed, *_every_print([plate])]
+        with_plate = [*printed, *kept.others(_every_print([plate]))]
 
         if is_known and check.fit(with_plate) is Fit.FITS:
             printed = with_plate
@@ -157,7 +244,7 @@ def _fits(verdict: MaterialVerdict, needs: ModelNeeds, check: ExplainedDivision)
     )
 
 
-def _plates_fitting(needs: ModelNeeds, division: SpoolDivision) -> int | None:
+def _plates_fitting(needs: ModelNeeds, division: SpoolDivision, kept: _Kept) -> int | None:
     """How many plates fit together. None when that can't be told for one of them."""
     if not needs.has_file or needs.parts_without_plate or reason_on_plates(needs.plates):
         return None
@@ -165,10 +252,15 @@ def _plates_fitting(needs: ModelNeeds, division: SpoolDivision) -> int | None:
     if _takes_too_many_prints(needs):
         return None
 
-    plates = _every_print(needs.plates)
+    every_print = _every_print(needs.plates)
+    plates = kept.others(every_print)
+
+    if not plates:
+        return len(every_print)
+
     surely = most_that_fit(plates, division, Luck.NONE)
 
     if surely is None or surely != most_that_fit(plates, division, Luck.ALL):
         return None
 
-    return surely
+    return surely + len(every_print) - len(plates)
