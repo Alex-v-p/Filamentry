@@ -143,26 +143,46 @@ class ProjectStanding:
 
     def _pieces_on_wanted_plates(self, part: ProjectPartRow) -> int:
         """The owner chose the plates of a model with one part, so each is wanted for itself.
-        0: nobody knows what is on them."""
+        0: nobody knows what is on one of them.
+
+        What is confirmed counts with what was on that print, so a plate that is changed later
+        never changes a finished project.
+        """
         total = 0
 
-        for row in self.plates:
-            plate = self.contents.get(row.plate_id)
+        for copy in self.copies():
+            contents = self._contents_of(copy)
 
-            if row.is_removed or row.is_optional:
+            if copy.is_optional:
                 continue
 
-            if plate is None or not plate.contents_known:
+            if contents is None:
                 return 0
 
-            copies = sum(
-                content.copies
-                for content in plate.contents
-                if self._part_of.get(content.revision_id) == part.part_id
+            total += sum(
+                copies
+                for revision_id, copies in contents
+                if self._part_of.get(revision_id) == part.part_id
             )
-            total += copies * row.copies
 
         return total
+
+    def _contents_of(self, copy: _CopyOfPlate) -> list[tuple[UUID, int]] | None:
+        """Revisions and copies: of its last confirmed print, else of the plate. None: unknown."""
+        for run in reversed(copy.runs):
+            attempt = self.attempts.get(run.id)
+
+            if attempt is not None and attempt.attempt_id in self.counted.confirmed:
+                known = [(one.revision_id, one.copies) for one in attempt.contents]
+
+                return known if attempt.contents_known else None
+
+        plate = self.contents.get(copy.plate_id)
+
+        if plate is None or not plate.contents_known:
+            return None
+
+        return [(one.revision_id, one.copies) for one in plate.contents]
 
     def ready(self) -> dict[UUID, int]:
         """Good pieces that count, by part. More than needed are spares."""

@@ -12,7 +12,7 @@ from filamentry.activity.contracts import APP, ActivityEvent
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.planner.builds.progress import standing_of
-from filamentry.planner.builds.stored import FINISHED, OPEN, item_of, lock_projects
+from filamentry.planner.builds.stored import FINISHED, OPEN, item_of, lock_projects, model_names
 from filamentry.planner.items import PROJECT
 from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import BuildProgress
@@ -43,9 +43,13 @@ def settle_projects(session: Session, project_ids: Collection[UUID]) -> list[UUI
 
 def settle_all(session: Session) -> list[UUID]:
     """For the round that follows prints: every project that isn't stopped."""
-    ids = session.scalars(select(ProjectRow.id).where(ProjectRow.state.in_((OPEN, FINISHED))))
+    rows = session.execute(
+        select(ProjectRow.id, ProjectRow.model_id).where(ProjectRow.state.in_((OPEN, FINISHED)))
+    ).all()
+    # Of a model that was deleted nobody can tell any more which part a revision was.
+    there = model_names(session, {model_id for _, model_id in rows})
 
-    return settle_projects(session, list(ids))
+    return settle_projects(session, [one for one, model_id in rows if model_id in there])
 
 
 def _write_state(session: Session, project: ProjectRow, now: BuildProgress) -> None:
