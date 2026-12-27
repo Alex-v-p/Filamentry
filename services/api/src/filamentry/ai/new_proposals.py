@@ -3,6 +3,8 @@
 What he already decided, or already has, is not suggested again.
 """
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -10,16 +12,26 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.ai.contracts import ProposalKind, ProposalStatus
-from filamentry.ai.models import Proposal, Run
-from filamentry.ai.proposals import (
+from filamentry.ai import tag_closing
+from filamentry.ai.contracts import (
+    ProposalKind,
+    ProposalStatus,
+    SuggestionMaker,
+    SuggestionState,
+)
+from filamentry.ai.library_port import (
+    ModelFacts,
     current_value,
     has_tag,
     normalise,
     tag_suggestion,
 )
+from filamentry.ai.models import Proposal, Run, Suggestion
+from filamentry.ai.named_places import has_only_known_numbers
+from filamentry.ai.tag_rules import RuleTag, rule_tags
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
+from filamentry.core.quantities import format_decimal
 from filamentry.library import service as library
 from filamentry.library.contracts import ModelContext
 
@@ -124,3 +136,269 @@ def propose(
             return None
 
     return session.get_one(Proposal, proposal_id)
+
+
+# ── Suggested tags (``Suggestion``) ─────────────────────────────────────────────────────────────
+def tag_key(tag: str) -> str:
+    return normalise(ProposalKind.TAG, tag)
+
+
+def suggestions_of(
+    session: Session, model_ids: Sequence[UUID]
+) -> Mapping[UUID, Sequence[Suggestion]]:
+    """Every one there ever was, per model, the newest first."""
+    by_model: dict[UUID, list[Suggestion]] = {model_id: [] for model_id in model_ids}
+
+    for row in session.scalars(
+        select(Suggestion)
+        .where(Suggestion.model_id.in_(model_ids))
+        .order_by(Suggestion.created_at.desc(), Suggestion.id.desc())
+    ):
+        by_model[row.model_id].append(row)
+
+    return by_model
+
+
+def present_fingerprint(facts: ModelFacts, rows: Sequence[Suggestion]) -> dict[str, str]:
+    """What a suggestion made now is based on. ``rows`` are all suggestions of this model.
+
+    A tag that came from a suggestion is no change of the model (D8, "Older data"); one that the
+    owner took off again himself is.
+    """
+    from_suggestions = {
+        tag_key(row.changed_to or row.tag)
+        for row in rows
+        if row.existing_tag is None
+        and row.state in (SuggestionState.ACCEPTED, SuggestionState.CHANGED)
+    }
+    typed = {tag_key(tag) for tag in facts.own_tags} - from_suggestions
+    removed = {
+        f"removed {row.normalised}"
+        for row in rows
+        if tag_closing.notes_of(row).get(tag_closing.REMOVED_BY_HAND)
+    }
+
+    return facts.fingerprint(typed | removed)
+
+
+@dataclass(frozen=True)
+class _New:
+    tag: str
+    maker: SuggestionMaker
+    reason: dict[str, Any]
+    fingerprint: dict[str, str]
+    run: Run | None = None
+
+
+def _add(session: Session, facts: ModelFacts, new: _New) -> Suggestion | None:
+    """None when the model has the tag, or the owner decided about it before."""
+    key = tag_key(new.tag)
+
+    if any(tag_key(tag) == key for tag in facts.tags):
+        return None
+
+    earlier = suggestions_of(session, [facts.model_id])[facts.model_id]
+    same = [row for row in earlier if row.normalised == key]
+
+    if any(row.state not in (SuggestionState.REPLACED, SuggestionState.DROPPED) for row in same):
+        return None
+
+    row = Suggestion(
+        id=new_id(),
+        model_id=facts.model_id,
+        maker=new.maker,
+        state=SuggestionState.OPEN,
+        tag=new.tag,
+        normalised=key,
+        reason=new.reason,
+        run_id=new.run.id if new.run else None,
+        fingerprint=new.fingerprint,
+        sample=new.run is not None and new.run.sample,
+        is_automatic=False,
+        is_kept=False,
+        changed_to=None,
+        existing_tag=None,
+        library_proposal_id=new_id(),
+        decided_at=None,
+        created_at=utc_now(),
+    )
+    session.add(row)
+    session.flush()
+
+    if tag_closing.register(session, row):
+        return row
+
+    # The library keeps every refusal. Only one that he allowed again since doesn't count.
+    if not same or not tag_closing.notes_of(same[0]).get(tag_closing.ALLOWED):
+        session.delete(row)
+        session.flush()
+
+        return None
+
+    tag_closing.note(row, **{tag_closing.ALLOWED: True})
+    session.flush()
+
+    return row
+
+
+def _open_by_key(session: Session, model_id: UUID, maker: SuggestionMaker) -> dict[str, Suggestion]:
+    rows = session.scalars(
+        select(Suggestion).where(
+            Suggestion.model_id == model_id,
+            Suggestion.maker == maker,
+            Suggestion.state == SuggestionState.OPEN,
+        )
+    )
+
+    return {row.normalised: row for row in rows}
+
+
+def store_tags_of_ai(
+    session: Session,
+    run: Run,
+    facts: ModelFacts,
+    fingerprint: dict[str, str],
+    suggested: Sequence[tuple[str, dict[str, Any]]],
+    known_texts: Sequence[str],
+) -> tuple[list[Suggestion], list[Suggestion]]:
+    """Replaces the open AI suggestions of this model by these tags with their reasons.
+
+    Returns those that are new, and those that said the same before. The caller holds
+    ``lock_models``, and writes the history.
+    """
+    if facts.own_tags_only:
+        return [], []
+
+    from_rules = _open_by_key(session, facts.model_id, SuggestionMaker.RULE)
+    waiting = _open_by_key(session, facts.model_id, SuggestionMaker.AI)
+    wanted: dict[str, tuple[str, dict[str, Any]]] = {}
+
+    for tag, reason in suggested:
+        tag = " ".join(tag.split())
+        key = tag_key(tag)
+
+        # A number that isn't on the model is made up, also in words.
+        if key and key not in from_rules and has_only_known_numbers(tag, known_texts):
+            wanted.setdefault(key, (tag, reason))
+
+    for key, row in waiting.items():
+        if key in wanted:
+            row.state = SuggestionState.REPLACED
+            row.decided_at = utc_now()
+        else:
+            tag_closing.take_back(session, row, SuggestionState.REPLACED)
+
+    session.flush()
+    new: list[Suggestion] = []
+    again: list[Suggestion] = []
+
+    for key, (tag, reason) in wanted.items():
+        created = _add(session, facts, _New(tag, SuggestionMaker.AI, reason, fingerprint, run))
+
+        if created is not None:
+            (again if key in waiting else new).append(created)
+
+    return new, again
+
+
+def suggest_by_rules(
+    session: Session, facts: ModelFacts, fingerprint: dict[str, str]
+) -> list[Suggestion]:
+    """Works out the rules again, without AI. Returns what is new.
+
+    A rule stays before AI that says the same. The caller holds ``lock_models``. The library writes
+    the history of what a rule suggests.
+    """
+    if facts.own_tags_only:
+        return []
+
+    waiting = _open_by_key(session, facts.model_id, SuggestionMaker.RULE)
+    from_ai = _open_by_key(session, facts.model_id, SuggestionMaker.AI)
+    wanted = {tag_key(found.tag): found for found in rule_tags(facts.rules)}
+    created = []
+
+    for key, row in waiting.items():
+        if key not in wanted:
+            tag_closing.take_back(session, row, SuggestionState.REPLACED)
+
+    for key, found in wanted.items():
+        reason = _reason_of(found)
+
+        if key in waiting:
+            row = waiting[key]
+            row.reason = {**reason, "notes": tag_closing.notes_of(row)}
+            row.fingerprint = fingerprint
+            continue
+
+        if key in from_ai:
+            from_ai[key].state = SuggestionState.REPLACED
+            from_ai[key].decided_at = utc_now()
+            session.flush()
+
+        new = _add(session, facts, _New(found.tag, SuggestionMaker.RULE, reason, fingerprint))
+
+        if new is not None:
+            created.append(new)
+
+    session.flush()
+
+    return created
+
+
+def _reason_of(found: RuleTag) -> dict[str, Any]:
+    side = found.longest_side_mm
+
+    return {
+        "code": str(found.reason),
+        "tag": found.tag,
+        "longest_side_mm": None if side is None else format_decimal(side),
+        "is_unit_assumed": found.is_unit_assumed,
+        "colours": list(found.colours),
+        "plates": found.plates,
+    }
+
+
+def record_sample_tag(
+    session: Session,
+    model_id: UUID,
+    tag: str,
+    *,
+    library_proposal_id: UUID,
+    reason: dict[str, Any],
+    fingerprint: dict[str, str],
+) -> None:
+    """A suggestion that came with the demo data, which the library already has. Loading the demo
+    again changes nothing."""
+    known = select(Suggestion.id).where(Suggestion.library_proposal_id == library_proposal_id)
+
+    if session.scalar(known) is not None:
+        return
+
+    session.add(
+        Suggestion(
+            id=new_id(),
+            model_id=model_id,
+            maker=SuggestionMaker.AI,
+            state=SuggestionState.OPEN,
+            tag=tag,
+            normalised=tag_key(tag),
+            reason=reason,
+            run_id=None,
+            fingerprint=fingerprint,
+            sample=True,
+            is_automatic=False,
+            is_kept=False,
+            changed_to=None,
+            existing_tag=None,
+            library_proposal_id=library_proposal_id,
+            decided_at=None,
+            created_at=utc_now(),
+        )
+    )
+    session.flush()
+
+
+def forget_model(session: Session, model_id: UUID) -> None:
+    """When a model is deleted for good. The history keeps what it wrote."""
+    session.execute(delete(Suggestion).where(Suggestion.model_id == model_id))
+    session.execute(delete(Proposal).where(Proposal.model_id == model_id))
