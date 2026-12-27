@@ -260,7 +260,8 @@ def test_the_pieces_of_many_models_take_no_more_queries(
 
 def two_part_build(session: Session, name: str) -> UUID:
     model = library.create_model(session, OWNER, NewModel(name))
-    # First, because a new part takes the place of one without a revision.
+    # Only a part with a name and a revision gets a second one beside it.
+    library.rename_part(session, OWNER, model.part_id, "Frame")
     first_revision = library.add_revision(session, OWNER, NewRevision(model.part_id, "1"))
     second_id = library.add_part(session, OWNER, NewPart(model.model_id, "Clip", quantity=2))
     second_revision = library.add_revision(session, OWNER, NewRevision(second_id, "1"))
