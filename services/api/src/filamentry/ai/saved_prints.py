@@ -153,7 +153,8 @@ def save_next(session: Session, actor: Actor, wanted: SavePrintRequest) -> Saved
     )
     session.add(row)
     session.flush()
-    _begin_if_printing(session, row)
+    # The running one from now on, without the pictures that were there already.
+    _begin_if_printing(session, row, since=printer_clock.now_at(session, printer_id))
     detection_history.saving_switched(
         session,
         actor,
@@ -319,7 +320,7 @@ def _follow_one(session: Session, row: SavedPrint) -> None:
         _end(row, SavedPrintState.ENDED)
         return
 
-    if facts.is_paused_now or facts.is_preparing:
+    if facts.paused_since is not None or facts.is_preparing:
         return
 
     frame = printer.latest_frame(session, row.printer_id)
@@ -328,7 +329,8 @@ def _follow_one(session: Session, row: SavedPrint) -> None:
         _save(session, row, frame)
 
 
-def _begin_if_printing(session: Session, row: SavedPrint) -> bool:
+def _begin_if_printing(session: Session, row: SavedPrint, *, since: datetime | None = None) -> bool:
+    """``since`` None: the print began while it was waited for, so all of it counts."""
     running = next(
         (one for one in printer.active_attempts(session) if one.printer_id == row.printer_id),
         None,
@@ -339,7 +341,7 @@ def _begin_if_printing(session: Session, row: SavedPrint) -> bool:
 
     row.attempt_id = running.attempt_id
     row.state = SavedPrintState.SAVING
-    row.started_at = printer_clock.now_at(session, row.printer_id)
+    row.started_at = since or running.started_at or printer_clock.now_at(session, row.printer_id)
     session.flush()
 
     return True

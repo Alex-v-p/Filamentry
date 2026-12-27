@@ -73,6 +73,11 @@ def _see(bench: Bench, seconds: int, status: PrinterStatus = PrinterStatus.PRINT
     run_jobs(bench.factory, Lane.DETECTION)
 
 
+def _turn_on_now(bench: Bench) -> None:
+    turn_on(bench.factory)
+    detection_schedule.schedule_looks(bench.factory)
+
+
 def _page(client: TestClient) -> dict[str, Any]:
     answer = client.get(f"{BASE}/page")
     assert answer.status_code == 200, answer.text
@@ -249,6 +254,7 @@ def test_a_fresh_demo_without_ai_is_checked_and_needs_nothing(
         "lifted_corner",
         "loose_strands",
     }
+
     # The same numbers, wherever they are asked.
     alone = client.get(f"{BASE}/prints/{this_print['attempt_id']}").json()
     assert alone == this_print["coverage"]
@@ -287,7 +293,7 @@ def test_the_page_shows_the_print_the_model_and_the_pictures(
     own_printer: PictureModel,
 ) -> None:
     add_finished_trial(bench.factory)
-    turn_on(bench.factory)
+    _turn_on_now(bench)
 
     for seconds in (30, 60):
         _see(bench, seconds)
@@ -325,7 +331,7 @@ def test_try_again_adds_no_expected_picture_and_takes_the_note_away(
     def asleep(_: ChatRequest) -> str:
         raise TimedOut("slow")
 
-    turn_on(bench.factory)
+    _turn_on_now(bench)
     own_printer.reply = asleep
 
     for seconds in (30, 60, 90):
@@ -472,7 +478,7 @@ def test_no_answer_or_history_holds_what_a_model_wrote(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     marker = "synthetic-marker-7731"
-    turn_on(bench.factory)
+    _turn_on_now(bench)
     own_printer.reply = lambda _: json.dumps({"loose_strands": marker})
     _see(bench, 30)
 

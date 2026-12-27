@@ -88,18 +88,26 @@ class PrintFacts:
         return self.now - self.last_status_at <= STATUS_FRESH_FOR
 
     @property
-    def is_paused_now(self) -> bool:
-        """Without a status nobody knows whether it still is."""
-        return self.has_fresh_status and _is_open(self.pauses)
+    def paused_since(self) -> datetime | None:
+        """None: it isn't paused, or without a status nobody knows whether it still is."""
+        if not self.has_fresh_status:
+            return None
+
+        return next((one.began_at for one in self.pauses if one.ended_at is None), None)
+
+    def was_paused_at(self, moment: datetime) -> bool:
+        """A look at that moment is no part of the count. The first moment of a pause still is."""
+        is_over = any(
+            one.ended_at is not None and one.began_at < moment <= one.ended_at
+            for one in self.pauses
+        )
+
+        return is_over or (self.paused_since is not None and moment > self.paused_since)
 
     @property
     def is_unwatched_now(self) -> bool:
         """Only the owner's pause is still going on: a time that Filamentry missed is over."""
-        return _is_open(self.not_watched)
-
-
-def _is_open(periods: Sequence[Period]) -> bool:
-    return any(period.ended_at is None for period in periods)
+        return any(period.ended_at is None for period in self.not_watched)
 
 
 def facts_of(session: Session, attempt_id: UUID) -> PrintFacts | None:

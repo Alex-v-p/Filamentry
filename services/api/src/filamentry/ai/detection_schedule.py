@@ -86,12 +86,12 @@ def _settle_start(session: Session, facts: PrintFacts) -> PrintFacts:
 
 
 def _expect_look(session: Session, facts: PrintFacts) -> None:
-    if facts.is_paused_now or facts.is_preparing or _has_stopped_by_itself(facts):
+    if facts.is_preparing or _has_stopped_by_itself(facts):
         return
 
     due_at = look_due_at(facts.started_at or facts.first_status_at, facts.now)
 
-    if due_at is None:
+    if due_at is None or facts.was_paused_at(due_at):
         return
 
     # After turning it on, checking begins with the next picture.

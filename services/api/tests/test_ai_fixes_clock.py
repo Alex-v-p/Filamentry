@@ -152,8 +152,9 @@ def test_a_worker_that_was_down_adds_no_looks_to_a_recorded_print(
     _detect(session_factory)
     (after,) = _coverages(session_factory)
 
-    assert after.checked == before.checked + 1
-    assert after.expected - before.expected < 60
+    # The next step is five recorded minutes later, and its picture was there.
+    assert after.checked - before.checked == 10
+    assert after.expected - before.expected == 10
 
 
 def _live(bench: Bench, frame_at: datetime) -> None:

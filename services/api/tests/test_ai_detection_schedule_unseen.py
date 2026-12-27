@@ -185,7 +185,8 @@ def test_a_pause_is_left_out_of_the_count_and_stands_in_the_bar(watched: Watched
     watched.go(330, 900, PrinterStatus.PAUSED)
     paused = watched.coverage()
 
-    assert _numbers(paused) == (10, 10)
+    # The look at the moment it paused is the last one.
+    assert _numbers(paused) == (11, 11)
     assert [stretch.kind for stretch in paused.stretches] == ["checked", "paused"]
 
     asked = len(watched.model.requests)
@@ -193,7 +194,7 @@ def test_a_pause_is_left_out_of_the_count_and_stands_in_the_bar(watched: Watched
     after = watched.coverage()
 
     # Nothing is checked during a pause, and the words say that there was one.
-    assert len(watched.model.requests) == asked + 10
+    assert len(watched.model.requests) == asked + 9
     assert _numbers(after) == (20, 20)
     assert after.claim == "while_it_printed"
     assert (after.pauses, after.paused_s) == (1, 600)
@@ -284,7 +285,8 @@ def test_preparing_is_no_part_of_the_print(watched: Watched) -> None:
     watched.go(0, 300, PrinterStatus.PREPARING)
     assert watched.coverage().expected == 0
 
-    watched.go(330, 600)
+    # The first layer is some moment after the last look that still said preparing.
+    watched.go(335, 605)
     coverage = watched.coverage()
 
     assert _numbers(coverage) == (10, 10)

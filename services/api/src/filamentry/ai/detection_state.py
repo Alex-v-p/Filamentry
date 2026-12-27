@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from filamentry.ai import detection_print, service
 from filamentry.ai.contracts import AiState, DetectionSource, MissReason, ProviderKind
+from filamentry.ai.coverage_rules import look_due_at
 from filamentry.ai.detection_print import PrintFacts
-from filamentry.ai.models import DetectionChange, DetectionSwitch
+from filamentry.ai.models import DetectionChange, DetectionSample, DetectionSwitch
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
 from filamentry.printer import service as printer
@@ -81,7 +82,7 @@ def note(session: Session, facts: PrintFacts) -> MissReason | None:
         .values(
             id=new_id(),
             attempt_id=facts.attempt_id,
-            at=facts.now,
+            at=_changed_at(session, facts, known, reason),
             stopped_by=reason,
             created_at=utc_now(),
         )
@@ -93,6 +94,33 @@ def note(session: Session, facts: PrintFacts) -> MissReason | None:
     )
 
     return reason
+
+
+def _changed_at(
+    session: Session,
+    facts: PrintFacts,
+    known: list[DetectionChange],
+    reason: MissReason | None,
+) -> datetime:
+    """Now; or a moment earlier, when a look came due since the last round.
+
+    Nobody takes that look any more, and it is missed for this reason too.
+    """
+    if facts.is_demo or reason is None:
+        return facts.now
+
+    due_at = look_due_at(facts.started_at or facts.first_status_at, facts.now)
+
+    if due_at is None or (known and due_at <= known[-1].at):
+        return facts.now
+
+    is_noted = session.scalar(
+        select(DetectionSample.id).where(
+            DetectionSample.attempt_id == facts.attempt_id, DetectionSample.sampled_at >= due_at
+        )
+    )
+
+    return due_at if is_noted is None else facts.now
 
 
 def changes_of(session: Session, record_ids: list[UUID]) -> list[DetectionChange]:
