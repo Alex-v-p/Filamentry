@@ -1,3 +1,5 @@
+import type { PlateView } from './page-types';
+
 /** Every address of the planner (docs/design/D5.md), so that no page writes one by hand. */
 export const plannerLinks = {
   plan: '/planner',
@@ -31,3 +33,16 @@ export const plannerLinks = {
 
   model: (modelId: string): string => `/models/${modelId}`,
 } as const;
+
+export interface PlateLink {
+  path: string;
+  query: Record<string, string>;
+}
+
+/** "Add a sliced file" for this plate. Without its model (the plate is gone) the page asks. */
+export function addFileFor(plate: Pick<PlateView, 'plate_id' | 'model_id'>): PlateLink {
+  return {
+    path: '/add',
+    query: plate.model_id ? { plate: plate.plate_id, model: plate.model_id } : {},
+  };
+}

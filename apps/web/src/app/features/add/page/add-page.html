@@ -7,6 +7,13 @@
     </p>
   </div>
 
+  @if (isForPlate()) {
+    <app-note
+      heading="Add one sliced file for the plate you came from"
+      body="You see what it changes before anything is saved."
+    />
+  }
+
   <input #chooser type="file" multiple class="hidden" (change)="onChosen()" />
 
   @if (refusedDrop()) {

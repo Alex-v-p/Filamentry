@@ -1,0 +1,85 @@
+<app-search-field
+  label="Search plates"
+  placeholder="Plate number, name or part"
+  [value]="address.values().q"
+  (searched)="search($event)"
+/>
+
+<app-load-state
+  [resource]="plates"
+  failedTitle="The plates didn’t load"
+  safeText="Your plan and reserved filament are safe."
+  what="Loading the plates"
+>
+  <ng-template appLoadSkeleton>
+    <app-skeleton-rows />
+  </ng-template>
+
+  <ng-template appLoadEmpty>
+    <p>No plates yet.</p>
+  </ng-template>
+
+  <ng-template appLoadContent let-page>
+    <div class="col g12">
+      @if (ticked() !== null) {
+        <div class="row g8 wrap" role="region" aria-label="Chosen plates">
+          <b class="grow" aria-live="polite">{{ chosenCount() }} chosen</b>
+
+          @if (canChooseSpool()) {
+            <button appButton [unavailable]="chosenCount() === 0" (click)="chooseSpool($event)">
+              Choose spool
+            </button>
+          }
+
+          @if (canLeaveOut()) {
+            <button appButton (click)="leaveOut($event)">Leave out</button>
+          }
+
+          <button appButton (click)="stopChoosing()">Clear selection</button>
+        </div>
+      } @else {
+        <div class="row g8 wrap">
+          @for (chip of chips(); track chip.value) {
+            <button
+              type="button"
+              class="chip"
+              [attr.aria-pressed]="chip.value === filter()"
+              (click)="choose(chip.value)"
+            >
+              {{ chip.text }} {{ chip.count }}
+            </button>
+          }
+
+          <span class="grow"></span>
+
+          <button type="button" class="btn sm" aria-haspopup="menu" (click)="openSort($event)">
+            {{ sortText() }}
+          </button>
+
+          <button type="button" class="btn sm" (click)="startChoosing()">Select</button>
+        </div>
+      }
+
+      @if (page.total > 0) {
+        <app-plate-table
+          [rows]="rows()"
+          [ticked]="ticked()"
+          (tickAsked)="tick($event)"
+          (menuAsked)="plateMenus.open($event)"
+        />
+
+        @if (rows().length < page.total) {
+          <button appButton (click)="showMore()">Show 24 more</button>
+        }
+      } @else {
+        <p>No plates match.</p>
+
+        <div class="row g8 wrap">
+          <button appButton (click)="search('')">Clear search</button>
+
+          <button appButton (click)="choose('all')">All plates</button>
+        </div>
+      }
+    </div>
+  </ng-template>
+</app-load-state>

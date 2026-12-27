@@ -77,6 +77,17 @@ def imported_print(record: PrintRecord) -> ImportedPrint:
     )
 
 
+def imported_prints_of(session: Session, revision_ids: Collection[UUID]) -> list[ImportedPrint]:
+    """History from before the app, which has no attempt."""
+    records = session.scalars(
+        select(PrintRecord)
+        .where(PrintRecord.revision_id.in_(revision_ids), PrintRecord.attempt_id.is_(None))
+        .order_by(PrintRecord.finished_at.asc().nulls_first(), PrintRecord.id)
+    )
+
+    return [imported_print(record) for record in records]
+
+
 def unknown_contents_print(record: PrintRecord) -> UnknownContentsPrint:
     """Only for records without a revision; those always have an attempt."""
     assert record.attempt_id is not None  # noqa: S101 - the caller filters

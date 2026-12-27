@@ -33,6 +33,10 @@ _SCALE_DECIMALS = 4
 Hashes = NDArray[np.uint64]
 
 
+def mm_per_unit(unit: str) -> float:
+    return _MM_PER_UNIT[unit]
+
+
 def stretch_of(placement: Matrix) -> tuple[Matrix, bool]:
     """The build item's scaling without its rotation, and whether it mirrors."""
     linear = placement[:3, :3]

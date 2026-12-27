@@ -135,6 +135,8 @@ class Book:
     filament_rules: dict[tuple[UUID, int], FilamentChange] = field(default_factory=dict)
     # Which part a revision belongs to.
     part_of: dict[UUID, UUID] = field(default_factory=dict)
+    # The revision that each one became one with when parts were merged, else itself.
+    kept_as: dict[UUID, UUID] = field(default_factory=dict)
 
     @property
     def open_runs(self) -> list[RunInBook]:
@@ -288,6 +290,10 @@ class BookReader:
         plate_ids = {row.plate_id for of_project in self._plates_of.values() for row in of_project}
         plate_ids |= {row.plate_id for row in run_rows}
         self._book.plates = imports.plate_requirements(self._session, sorted(plate_ids))
+
+        for model_id in {row.model_id for row in rows}:
+            names = library.every_revision_of(self._session, model_id)
+            self._book.kept_as |= {one: name.shown_id for one, name in names.items()}
 
         # Other parts can ask for plates that the project doesn't have yet.
         for row in rows:
@@ -691,8 +697,16 @@ class BookReader:
             if answer.answer == FitCheckAnswer.DOES_NOT_FIT
         ]
         plate = self._book.plates.get(plate_id)
-        in_use = set() if plate is None else {one.revision_id for one in plate.contents}
-        has_new_revision = bool(answers) and not in_use & {one.revision_id for one in answers}
+        kept_as = self._book.kept_as
+        in_use = (
+            set()
+            if plate is None
+            else {kept_as.get(one.revision_id, one.revision_id) for one in plate.contents}
+        )
+        # A merge of parts gives a revision another name, not another shape.
+        has_new_revision = bool(answers) and not in_use & {
+            kept_as.get(one.revision_id, one.revision_id) for one in answers
+        }
         planned_with = self._planned_estimates.get(retry_of_id)
         has_new_figures = (
             plate is not None
@@ -886,7 +900,7 @@ class _Pieces:
         self._book = book
         self._has_several_parts = len(parts) > 1
         self._wanted = {part.part_id: part.pieces for part in parts if part.is_included}
-        self._not_counting = {one.revision_id for one in answers if one.counts is False}
+        self._said = {one.revision_id: one.counts for one in answers if one.counts is not None}
         self._there: defaultdict[UUID, int] = defaultdict(int)
         # Pieces of prints outside this project.
         self._from_elsewhere: defaultdict[UUID, int] = defaultdict(int)
@@ -925,8 +939,14 @@ class _Pieces:
     def _add(self, revision_id: UUID, pieces: int) -> None:
         part_id = self._book.part_of.get(revision_id)
 
-        if part_id is not None and revision_id not in self._not_counting:
+        if part_id is not None and self._is_counting(revision_id):
             self._there[part_id] += pieces
+
+    def _is_counting(self, revision_id: UUID) -> bool:
+        """After a merge the answer about the revision that stays goes first, then its own."""
+        kept = self._book.kept_as.get(revision_id, revision_id)
+
+        return self._said.get(kept, self._said.get(revision_id, True))
 
     def are_missing(self, run: RunInBook, *, is_misfit: bool) -> bool:
         """Whether a print that went wrong leaves something to do."""
@@ -956,7 +976,7 @@ class _Pieces:
         for piece in self._moved:
             part_id = self._book.part_of.get(piece.revision_id)
             is_ours = piece.project_id == self._project_id
-            is_counting = piece.revision_id not in self._not_counting
+            is_counting = self._is_counting(piece.revision_id)
             is_own_print = piece.attempt_id in self._own_attempts
 
             if part_id is not None and is_ours and is_counting and not is_own_print:

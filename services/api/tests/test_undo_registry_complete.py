@@ -21,7 +21,7 @@ from tests.test_activity_sentences_source import (
 )
 
 _PRINTS = "printer: undone from its message only, by POST /printer/undo"
-_IMPORTS = "imports: has no handlers yet"
+_IMPORTS = "imports: has no handler for this yet"
 
 # "Still missing": recorded as undoable, without a handler. Take an action off this list as soon as
 # it has one. A new action belongs in the ``register`` of its module, not here.
@@ -49,7 +49,6 @@ STILL_MISSING = {
     "folder.accepted": _IMPORTS,
     "parts.linked": _IMPORTS,
     "plate.added": _IMPORTS,
-    "plate.changed": _IMPORTS,
     "plate.contents_changed": _IMPORTS,
     "plate.project_chosen": _IMPORTS,
     "plate.project_replaced": _IMPORTS,

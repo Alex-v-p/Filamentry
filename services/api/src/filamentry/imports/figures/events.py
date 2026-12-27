@@ -10,6 +10,7 @@ it carry the plate of their moment: ``fold.recorded`` adds it once, when they ha
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 
 from filamentry.imports.figures.facts import (
@@ -58,6 +59,9 @@ class ContentsSet:
     is_change: bool = False
     # The owner entered them here: these copies count, and the shapes were known all along.
     is_entered: bool = False
+    # The objects of its file, with their copies, when the owner named all there is on the plate.
+    # Whatever is no part then is nothing, for as long as the plate has these same objects.
+    named_objects: Mapping[str, int] | None = None
     # What was on the plate, when nobody knew it before this event.
     filled_in: PlateFacts | None = None
 
@@ -112,10 +116,23 @@ class FiguresTyped:
 
 
 @dataclass(frozen=True)
+class PrintSaid:
+    """All that was known of a print when its figures were made."""
+
+    lines: tuple[Line, ...]
+    duration_s: int
+    started_at: datetime | None = None
+    # The copies of each revision, in the order of their IDs. None: not known.
+    contents: tuple[tuple[str, int], ...] | None = None
+
+
+@dataclass(frozen=True)
 class LastPrintRecorded:
     """E6. ``figures.made_for`` is the plate at the start of that print."""
 
     figures: FigureSet
+    # A correction of any of this makes other figures, also with the same grams and time.
+    said: PrintSaid | None = None
 
 
 @dataclass(frozen=True)
@@ -227,7 +244,10 @@ class UnitChanged:
     """E23: the unit of the STL that gave a revision its shape."""
 
     revision: str
+    # As they are in the new unit.
     shapes: tuple[PlateObject, ...]
+    # That STL. When another file gave the shape since, nothing changes. None: whichever gave it.
+    file: str | None = None
 
 
 type Event = (

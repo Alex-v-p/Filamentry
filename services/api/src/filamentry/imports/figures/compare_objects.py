@@ -34,7 +34,9 @@ def compare_objects(
 
         return ShapeReading.READ
 
-    objects_now, objects_then = _without_undivided(findings, now.objects, made_for.objects)
+    objects_now, objects_then, is_size_unknown = _without_undivided(
+        findings, now.objects, made_for.objects
+    )
     pairs, extra_now, extra_made_for = _paired(objects_now, objects_then)
     unread_here = False
     unread_there = False
@@ -45,7 +47,10 @@ def compare_objects(
             continue
 
         if (pair.now.shape and pair.made_for.shape) or _is_other_shape(pair.now, pair.made_for):
-            findings.differences.append(Difference(Row.SHAPE))
+            if pair.now.is_size_unknown:
+                is_size_unknown = True
+            else:
+                findings.differences.append(Difference(Row.SHAPE))
         elif _are_other_revisions(pair):
             # Without shapes to compare, another revision is another shape.
             findings.differences.append(Difference(Row.SHAPE, key="revision"))
@@ -65,7 +70,10 @@ def compare_objects(
     if unread_here:
         return ShapeReading.NOT_READ_HERE
 
-    return ShapeReading.NOT_READ_THERE if unread_there else ShapeReading.READ
+    if unread_there:
+        return ShapeReading.NOT_READ_THERE
+
+    return ShapeReading.SIZE_UNKNOWN if is_size_unknown else ShapeReading.READ
 
 
 def same_shape(now: PlateObject, made_for: PlateObject) -> bool:
@@ -84,13 +92,15 @@ def same_shape(now: PlateObject, made_for: PlateObject) -> bool:
 
 def _without_undivided(
     findings: Findings, now: Sequence[PlateObject], made_for: Sequence[PlateObject]
-) -> tuple[list[PlateObject], list[PlateObject]]:
+) -> tuple[list[PlateObject], list[PlateObject], bool]:
     """Compares each part of which one side only knows the total, and leaves it out of the rest.
 
-    How many there are of each shape isn't known then, so only another total is a difference.
+    How many there are of each shape isn't known then, so only another total is a difference. Also
+    returns whether a shape differs whose size nobody knows.
     """
     objects_now, objects_then = _by_part(now), _by_part(made_for)
     compared = set()
+    is_size_unknown = False
 
     for key in objects_now.keys() & objects_then.keys():
         here, there = objects_now[key], objects_then[key]
@@ -102,7 +112,10 @@ def _without_undivided(
         copies = [sum(one.copies for one in side) for side in (here, there)]
 
         if any(_is_other_shape(one, other) for one in here for other in there):
-            findings.differences.append(Difference(Row.SHAPE))
+            if any(one.is_size_unknown for one in here):
+                is_size_unknown = True
+            else:
+                findings.differences.append(Difference(Row.SHAPE))
         else:
             _note_missing(findings, Row.SHAPE, here[0].shape, there[0].shape)
 
@@ -112,6 +125,7 @@ def _without_undivided(
     return (
         [one for one in now if (one.part, one.revision) not in compared],
         [one for one in made_for if (one.part, one.revision) not in compared],
+        is_size_unknown,
     )
 
 

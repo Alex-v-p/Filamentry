@@ -55,6 +55,7 @@ def time_blockers(
         tuple(pin for pin in prepared.problem.start_pins if pin.run_id in planned),
         tuple(pin for pin in prepared.problem.place_pins if pin.run_id in planned),
     )
+    wished = fixed
     blamed: list[_Wish] = []
 
     def fits(moments: _Fixed) -> bool:
@@ -76,7 +77,55 @@ def time_blockers(
         blamed.append(culprit)
         fixed = fixed.without(culprit)
 
-    return [_blocker(prepared, printer, planned, fixed, item, meter) for item in blamed]
+    return [
+        replace(
+            _blocker(prepared, printer, planned, fixed, item, meter),
+            leave_out_run_id=_enough_to_leave_out(prepared, printer, planned, wished, item, meter),
+        )
+        for item in blamed
+    ]
+
+
+def _enough_to_leave_out(
+    prepared: Prepared,
+    printer: Printer,
+    planned: list[str],
+    wished: _Fixed,
+    item: _Wish,
+    meter: Meter,
+) -> str | None:
+    """The run of this deadline without which all that the owner fixed can be kept, the one with
+    the highest rank first. Each is tried for real; one that others wait for would take those along,
+    so it isn't offered."""
+    if not isinstance(item, Deadline):
+        return None
+
+    members = set(planned)
+    alone = [
+        run_id
+        for run_id in planned
+        if run_id in item.run_ids and prepared.with_dependents([run_id]) & members == {run_id}
+    ]
+    # Whether runs fit is asked often here, and a narrow search nearly always finds that out.
+    steps = max(_LEAST_STEPS, meter.max_steps // (10 * len(planned)))
+
+    for run_id in sorted(alone, key=lambda one: (-prepared.runs[one].rank, one)):
+        rest = [one for one in planned if one != run_id]
+        kept = _Fixed(
+            wished.deadlines,
+            tuple(pin for pin in wished.pins if pin.run_id != run_id),
+            tuple(pin for pin in wished.places if pin.run_id != run_id),
+        )
+
+        if not rest and not prepared.problem.active:
+            return run_id
+
+        late, _ = _least_late(prepared, kept, printer, rest, meter.aside(steps))
+
+        if late is not None:
+            return run_id
+
+    return None
 
 
 def _hours_blockers(

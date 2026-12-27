@@ -44,6 +44,8 @@ _CHANGES = {
     ("POST", "/attempts/draft-form"),
     ("POST", "/attempts/preview"),
     ("POST", "/attempts/{attempt_id}/confirm/preview"),
+    # How many pieces of a confirmed print were good: only the app's own counts.
+    ("PUT", "/attempts/{attempt_id}/good-pieces"),
     ("PUT", "/attempts/{attempt_id}/folded"),
     ("POST", "/uploads/print-photos"),
     ("DELETE", "/uploads/print-photos/{photo_id}"),

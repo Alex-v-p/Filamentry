@@ -1,11 +1,24 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, linkedSignal, output } from '@angular/core';
+
+import { RadioField, type Choice } from '../../../shared/ui/forms';
 
 export type Overnight = 'rules' | 'always' | 'never';
 
-/** Overnight per plate (boards K26.26 and K26.27). Saves nothing. Draws nothing yet (PL9). */
+/** Overnight per plate (boards K26.26 and K26.27). Saves nothing. */
 @Component({
   selector: 'app-overnight-picker',
-  template: '',
+  imports: [RadioField],
+  template: `
+    <form class="col g12" novalidate (submit)="done($event)">
+      <app-radio-field label="Overnight" [choices]="choices()" [(value)]="pick" />
+
+      <div class="row g8 wrap">
+        <button type="submit" class="btn pri">Done</button>
+
+        <button type="button" class="btn" (click)="cancelled.emit()">Cancel</button>
+      </div>
+    </form>
+  `,
 })
 export class OvernightPicker {
   readonly value = input.required<Overnight>();
@@ -16,4 +29,20 @@ export class OvernightPicker {
   readonly chosen = output<Overnight>();
 
   readonly cancelled = output<void>();
+
+  protected readonly choices = computed<Choice<Overnight>[]>(() => [
+    { value: 'rules', text: 'As in your rules' },
+    { value: 'always', text: 'Always' },
+    { value: 'never', text: 'Never', unavailable: this.neverReason() ?? undefined },
+  ]);
+
+  protected readonly pick = linkedSignal<Overnight | null>(() => this.value());
+
+  /** For the host's closing question. */
+  readonly isChanged = computed(() => this.pick() !== this.value());
+
+  protected done(event: Event): void {
+    event.preventDefault();
+    this.chosen.emit(this.pick() ?? this.value());
+  }
 }

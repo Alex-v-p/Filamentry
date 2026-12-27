@@ -320,8 +320,8 @@ def put_back(session: Session, changes: Sequence[RowChange]) -> None:
 def _make_room(session: Session, changes: Sequence[RowChange]) -> None:
     """Frees values that are unique at every moment, before other rows get them back.
 
-    Revisions may swap parts, names and the mark "in use". A merged or renamed tag has the key of
-    the refused or suggested one that it replaced on the model.
+    Revisions may swap parts, names and the mark "in use", and parts their names. A merged or
+    renamed tag has the key of the refused or suggested one that it replaced on the model.
     """
     for one in changes:
         if one.before is None or one.after is None:
@@ -330,6 +330,14 @@ def _make_room(session: Session, changes: Sequence[RowChange]) -> None:
         if one.row.table == "tag" and "key" in one.before:
             tag = session.get_one(Tag, UUID(one.row.key[0]))
             tag.key = f"undo {tag.id}"
+
+        if one.row.table == "part" and "name" in one.before:
+            part = session.get_one(Part, UUID(one.row.key[0]))
+            part.name = f"undo {part.id}"
+
+        # A model has one chosen picture.
+        if one.row.table == "file" and "is_cover" in one.before:
+            session.get_one(ModelFile, UUID(one.row.key[0])).is_cover = False
 
         if one.row.table != "revision":
             continue

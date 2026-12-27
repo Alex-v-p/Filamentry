@@ -165,7 +165,7 @@ def take_late_pieces(session: Session) -> list[UUID]:
         project = lock_projects(session, [project_id])[project_id]
         standing = standing_of(session, project)
         wanted = {
-            revision_id
+            standing.kept(revision_id)
             for revision_id, answer in standing.answers.items()
             if answer.uses_printed_before and standing.counts(revision_id)
         }

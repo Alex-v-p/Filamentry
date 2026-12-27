@@ -142,7 +142,7 @@ def attach(
         record.question = {
             "kind": QuestionKind.PARTS,
             "model_id": str(model_id),
-            "parts": parts.proposal(session, model_id, proposed),
+            "parts": parts.proposal(session, model_id, proposed, parsed.plates),
             # Kept for the answer: these are the shapes in this file, not always the best revisions.
             "new_revisions": {
                 str(part_id): str(revision_id)

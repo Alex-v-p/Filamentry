@@ -23,7 +23,12 @@ from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import DraftKind
 from filamentry.planner.plan_models import CalculationRow, PlanRow
 from filamentry.planner.schemas_calculate import CalculationRequest
-from filamentry.planner.schemas_draft import NeededChange, OvernightChange, PinChange
+from filamentry.planner.schemas_draft import (
+    DeadlineChange,
+    NeededChange,
+    OvernightChange,
+    PinChange,
+)
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.stock import mark_stock_changed
@@ -162,6 +167,86 @@ def test_two_small_white_spools_name_the_frame(
     assert page["totals"]["last_print_ends_at"].startswith("2026-01-18T14:03")
     assert "partly_planned" in page["notes"]
     assert page["can_accept"]
+
+
+def test_a_plate_in_another_colour_is_planned_with_its_new_figures(
+    client: TestClient, session_factory: Factory, first: PlannerScene
+) -> None:
+    """D5, boards K27.27 and K27.28, with the requests of the page: figures for white, then the
+    spool with the OK for this planned print."""
+    plate = f"/api/v1/imports/plates/{first.plates['05']}"
+    white = {"material": "PETG", "colour_name": "White"}
+    typed = client.post(
+        f"{plate}/estimates",
+        json={
+            "channels": [{"channel": 1, "grams": "20.00", **white}],
+            "duration_s": 3600,
+            "not_used": [],
+            "for_filaments": [white],
+        },
+    )
+    assert typed.status_code < 300, typed.text
+    [figures] = [
+        one
+        for one in client.get(f"{plate}/figures").json()
+        if one["summary"]["for_filaments"] == [white]
+    ]
+    assert figures["verdict"]["state"] == "current"
+
+    about = {"run_id": str(first.runs["05"]), "channel": 1}
+    saved = client.patch(
+        f"{PLANNER}/draft",
+        json={
+            "changes": [
+                {"kind": "spool", "spool_id": str(first.spools["White"]), **about},
+                {
+                    "kind": "approval",
+                    "is_approved": True,
+                    "estimate_id": figures["summary"]["estimate_id"],
+                    **about,
+                    **white,
+                },
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+
+    page = proposal_of(client, calculate(client, session_factory))
+    [row] = [one for one in page["rows"] if one["plate"]["number"] == "05"]
+
+    assert row["left_out"] is None
+    assert row["lines"][0]["spool"]["label"] == "White"
+    # 20 g and the reserve of 8 % and 3 g: never the black figures.
+    assert (row["lines"][0]["reserved_g"], row["duration_s"]) == ("25", 3600)
+
+
+def test_a_missed_deadline_names_the_plate_that_really_helps(
+    client: TestClient, session_factory: Factory, first: PlannerScene
+) -> None:
+    assert first.project_id is not None
+    deadline = DeadlineChange(
+        kind=DraftKind.DEADLINE,
+        project_id=first.project_id,
+        deadline_at=at("2026-01-18 23:00"),
+        when_late="do_not_plan",
+    )
+    change_draft(first.session, deadline)
+    first.session.commit()
+    [broken] = calculate(client, session_factory)["no_plan"]["broken"]
+
+    assert broken["rule"] == "deadline"
+    assert broken["leave_out"] is not None
+
+    left_out = client.patch(
+        f"{PLANNER}/draft",
+        json={
+            "changes": [
+                {"kind": "left_out", "run_id": broken["leave_out"]["run_id"], "is_left_out": True}
+            ]
+        },
+    )
+    assert left_out.status_code == 200, left_out.text
+    assert calculate(client, session_factory)["outcome"] == "new_plan"
 
 
 def test_a_must_rule_on_time_gives_no_plan(

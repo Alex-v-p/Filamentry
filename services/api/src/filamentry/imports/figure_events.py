@@ -333,7 +333,11 @@ def change_contents(
         for one in contents
     )
     event = ContentsSet(
-        objects, local_moment(utc_now()), is_change=bool(state.contents), is_entered=True
+        objects,
+        local_moment(utc_now()),
+        is_change=bool(state.contents),
+        is_entered=True,
+        named_objects=dict(plate.objects) or None,
     )
     figure_store.append(session, actor, plate.id, [event], task)
     # The plate prints the revision in use, also when an older one was entered.

@@ -32,6 +32,7 @@ from filamentry.imports.figure_schemas import (
 )
 from filamentry.imports.grouping import Confidence, PartChange, ReasonCode
 from filamentry.imports.manual import MAX_DURATION_S
+from filamentry.imports.part_purpose import PurposeFrom
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_subfolder_answers import SubfolderAnswer
 from filamentry.imports.watched_subfolders import SubfolderState
@@ -77,6 +78,8 @@ class PartProposalOut(BaseModel):
     name: str
     quantity: int
     kind: PartKind
+    # Set when ``kind`` is only suggested, from the name of the part or of its plate.
+    kind_from: PurposeFrom | None = None
     object_keys: list[str]
     object_names: list[str]
     existing_part_id: UUID | None

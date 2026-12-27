@@ -1,0 +1,69 @@
+<div class="col g8">
+  <div class="row g8 wrap">
+    <h2 class="t2 wrap-anywhere" tabindex="-1">{{ name() }}</h2>
+
+    <app-demo-mark [demo]="project().is_demo" />
+  </div>
+
+  <p class="s m">{{ colours() }}</p>
+
+  <p class="s">Needed: {{ needed() }}</p>
+
+  @if (withOptional(); as all) {
+    <p class="s">With the optional plates: {{ all }}</p>
+  }
+
+  <div class="row g8 wrap">
+    <button
+      appButton
+      small
+      [unavailable]="connection.isOffline()"
+      (click)="pickingDeadline.set(true)"
+    >
+      Last print done by: {{ deadlineText() }}
+    </button>
+
+    @if (project().has_several_parts) {
+      <button
+        appButton
+        small
+        [unavailable]="connection.isOffline()"
+        (click)="partsAsked.emit(project())"
+      >
+        Parts and colours
+      </button>
+    }
+
+    <a class="btn sm" [routerLink]="modelLink()">Open the model</a>
+  </div>
+
+  @if (project().deadline_at) {
+    <app-segmented-field
+      label="If that can’t be met"
+      [choices]="lateChoices"
+      [value]="whenLateShown()"
+      (valueChange)="setWhenLate($event)"
+    />
+  }
+
+  @if (pickingDeadline()) {
+    <app-deadline-picker
+      [value]="deadline()"
+      (chosen)="setDeadline($event)"
+      (cancelled)="pickingDeadline.set(false)"
+    />
+  }
+</div>
+
+<ul class="col g12">
+  @for (plate of project().plates; track plate.plate_id) {
+    <li>
+      <app-edit-plate-row
+        [plate]="plate"
+        [siblings]="project().plates"
+        [projectId]="project().project_id"
+        [modelId]="project().model_id"
+      />
+    </li>
+  }
+</ul>

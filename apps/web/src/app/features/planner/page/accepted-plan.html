@@ -1,0 +1,224 @@
+<div class="row sp wrap g12">
+  <div class="grow">
+    <h2 class="t1">{{ page().title }}</h2>
+
+    <p class="m">{{ subline() }}</p>
+  </div>
+
+  <div class="row wrap g8">
+    @if (page().open_fit_checks > 0 && !offline()) {
+      <a class="btn" [routerLink]="links.fitCheck">Fit check</a>
+    }
+
+    @if (offline()) {
+      <button appButton [unavailable]="true" [reasonId]="offlineReason">Add models</button>
+    } @else {
+      <a class="btn" [routerLink]="links.addModels">
+        <app-icon name="plus" />
+        Add models
+      </a>
+    }
+
+    <button appButton aria-haspopup="menu" (click)="changeAsked.emit($any($event.currentTarget))">
+      Change plan
+    </button>
+  </div>
+</div>
+
+<div class="plan">
+  <div class="top col g24">
+    @if (page().panel; as panel) {
+      <app-plan-panel [panel]="panel" [offline]="offline()" (asked)="commanded.emit($event)" />
+    }
+
+    @if (headline(); as words) {
+      <div class="col g8">
+        <h2 class="display">{{ words.title }}</h2>
+
+        @for (sentence of words.sentences; track $index) {
+          <p>{{ sentence }}</p>
+        }
+      </div>
+    }
+
+    @if (risk(); as found) {
+      <p class="row wrap g8">
+        <span class="st warn">
+          <app-icon name="warn" />
+          {{ found.text }}
+        </span>
+
+        <a class="btn sm" [routerLink]="links.risk" [queryParams]="{ plate: found.plateId }">
+          See what you can do
+        </a>
+      </p>
+    }
+
+    @if (ends(); as text) {
+      <p class="m">{{ text }}</p>
+    }
+
+    <dl class="row wrap g32 s">
+      @for (part of split(); track part.words) {
+        <div>
+          <dt class="sr">{{ part.words }}</dt>
+
+          <dd>
+            <b>{{ part.value }}</b>
+            <span class="m">{{ part.words }}</span>
+          </dd>
+        </div>
+      }
+    </dl>
+
+    @if (toConfirm(); as found) {
+      <div class="note">
+        <app-icon name="scale" />
+
+        <p class="grow">
+          <b>{{ found.title }}.</b>
+          {{ found.free }}
+        </p>
+
+        @if (!offline()) {
+          <a class="btn sm" [routerLink]="found.link">Confirm</a>
+        }
+      </div>
+    }
+
+    @if (toWeigh(); as found) {
+      <div class="note">
+        <app-icon name="scale" />
+
+        <p class="grow">
+          <b>{{ found.title }}</b>
+          A print outside the plan uses filament of this plan.
+        </p>
+
+        <button
+          appButton
+          small
+          [unavailable]="offline()"
+          (click)="!offline() && commanded.emit({ kind: 'weigh', spoolId: found.spoolId })"
+        >
+          Weigh
+        </button>
+      </div>
+    }
+
+    @if (bars().length) {
+      <app-day-timeline
+        [bars]="bars()"
+        [hours]="hours()"
+        [nowAt]="page().now"
+        [description]="description()"
+      />
+    }
+  </div>
+
+  <div class="side col g32">
+    @if (visits().length) {
+      <section class="col g8">
+        <h2 class="t2">When you’re needed</h2>
+
+        @if (awaitsSlice()) {
+          <p class="s">Every time after the second test is tentative until the new slice is in.</p>
+        }
+
+        <app-visit-list [visits]="visits()" [limit]="visitLimit()" [now]="page().now" />
+      </section>
+    }
+
+    @if (leftOut(); as title) {
+      <a class="note warn" [routerLink]="links.plates" [queryParams]="{ filter: 'left_out' }">
+        <app-icon name="warn" />
+
+        <b class="grow">{{ title }}</b>
+
+        <app-icon name="right" />
+      </a>
+    }
+
+    @if (projects().length) {
+      <section class="col g8">
+        <h2 class="t2">Projects</h2>
+
+        <ul class="col g8">
+          @for (project of projects(); track project.id) {
+            <li>
+              <b class="block">{{ project.name }}</b>
+
+              <span class="s m">
+                {{ project.done }}.
+                {{ project.next ? project.next + '.' : '' }}
+                {{ project.end }}.
+              </span>
+            </li>
+          }
+        </ul>
+
+        <a class="btn self-start" [routerLink]="links.projects">All projects</a>
+      </section>
+    }
+
+    <section class="col g12">
+      <div class="row sp">
+        <h2 class="t2">Your rules</h2>
+
+        @if (!offline()) {
+          <a class="btn sm" [routerLink]="links.rules">Change</a>
+        }
+      </div>
+
+      <dl class="kv s">
+        @for (rule of ruleLines(); track rule.label) {
+          <dt>{{ rule.label }}</dt>
+
+          <dd>{{ rule.words }}</dd>
+        }
+      </dl>
+    </section>
+  </div>
+
+  @if (spools().length) {
+    <section class="rest col g16">
+      <h2 class="t2">Filament it reserves</h2>
+
+      <ul class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
+        @for (spool of spools(); track spool.id) {
+          <li class="col g4">
+            <app-filament-dot [size]="40" [colour]="spool.colour" />
+
+            <b>{{ spool.label }}</b>
+
+            @if (spool.plates) {
+              <span class="s m">{{ spool.plates }}</span>
+            }
+
+            @for (line of spool.lines; track $index) {
+              <span class="s m">{{ line }}</span>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</div>
+
+<section class="col g16">
+  <div class="row sp wrap g8">
+    <h2 class="t2">Plates in order</h2>
+
+    <a class="btn sm" [routerLink]="links.plates">Search and filter plates</a>
+  </div>
+
+  <ng-content select="[failedPlate]" />
+
+  <app-plate-table [rows]="tableRows()" (menuAsked)="openPlateMenu($event)" />
+
+  @if (data().platesTotal > tableRows().length) {
+    <p class="s m">
+      The first {{ tableRows().length }} of {{ data().platesTotal }} plates are shown.
+    </p>
+  }
+</section>

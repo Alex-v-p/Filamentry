@@ -60,6 +60,7 @@ from filamentry.library.fits import (
     values_changed_by_fit,
 )
 from filamentry.library.in_use import keep_in_use
+from filamentry.library.in_use_then import revisions_in_use_at
 from filamentry.library.other_names import (
     add_other_name,
     delete_other_name,
@@ -70,9 +71,17 @@ from filamentry.library.other_names import (
 from filamentry.library.own_tags import keep_tag, set_own_tags_only
 from filamentry.library.page import model_page
 from filamentry.library.page_files import files_of_page
-from filamentry.library.part_moves import merge_parts, split_part
+from filamentry.library.part_moves import (
+    PartOfPlate,
+    already_printed,
+    check_not_printed,
+    merge_parts,
+    split_by_plate,
+    split_part,
+)
 from filamentry.library.parts import (
     add_part,
+    model_of_part,
     parts_merged_into,
     parts_of,
     parts_of_models,
@@ -81,7 +90,9 @@ from filamentry.library.parts import (
     suggest_first_part_name,
     update_part,
 )
+from filamentry.library.parts_together import PartEdit, save_parts
 from filamentry.library.prints import (
+    imported_prints_of,
     lock_models_of_prints,
     record_imported_print,
     record_prints,
@@ -97,10 +108,12 @@ from filamentry.library.recent_searches import (
 from filamentry.library.records import recorded_as_demo
 from filamentry.library.related import answer_related, answered_pairs
 from filamentry.library.revisions import (
+    RevisionName,
     add_older_revision,
     add_revision,
     add_revision_with_entry,
     delete_revision,
+    every_revision_of,
     next_revision_label,
     revision_refs,
     save_revision,
@@ -164,6 +177,9 @@ __all__ = [
     "ModelCache",
     "ModelDetails",
     "ModelMatch",
+    "PartEdit",
+    "PartOfPlate",
+    "RevisionName",
     "RowBefore",
     "Rows",
     "RowsWanted",
@@ -176,6 +192,7 @@ __all__ = [
     "add_source",
     "add_tag",
     "added_model_item",
+    "already_printed",
     "answer_related",
     "answered_pairs",
     "attach_file",
@@ -184,6 +201,7 @@ __all__ = [
     "bulk_favourites",
     "bulk_tags",
     "changed_rows",
+    "check_not_printed",
     "clear_fit_of_print",
     "clear_recent_searches",
     "close_suggestion",
@@ -204,11 +222,13 @@ __all__ = [
     "deletion_preview",
     "derived_file",
     "description_value",
+    "every_revision_of",
     "files_of_page",
     "filter_choices",
     "find_source",
     "get_derivative",
     "hold_file",
+    "imported_prints_of",
     "is_as_accepted",
     "is_chosen",
     "is_empty",
@@ -233,6 +253,7 @@ __all__ = [
     "merge_tags",
     "model_context",
     "model_files_of",
+    "model_of_part",
     "model_page",
     "model_summaries",
     "move_file_to_model",
@@ -274,9 +295,11 @@ __all__ = [
     "restore_file",
     "revision_refs",
     "revision_unused",
+    "revisions_in_use_at",
     "rows_of_model",
     "save_details",
     "save_fit",
+    "save_parts",
     "save_revision",
     "saved_elsewhere",
     "search",
@@ -291,6 +314,7 @@ __all__ = [
     "set_tag_lock",
     "set_unit",
     "size_of",
+    "split_by_plate",
     "split_part",
     "state_of_new_model",
     "state_of_rows",

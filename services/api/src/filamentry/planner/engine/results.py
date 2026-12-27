@@ -220,6 +220,9 @@ class Blocker:
     earliest_is_proven: bool = False
     needed_channels: int | None = None
     available_channels: int | None = None
+    # Of a hard deadline: the one run that makes it reachable when it is left out. None: no single
+    # run does, or none was found.
+    leave_out_run_id: str | None = None
     place: int | None = None  # the pinned place, and the nearest one that is possible
     possible_place: int | None = None
     # A must rule on time stops a needed run: then there is no plan at all to offer, although

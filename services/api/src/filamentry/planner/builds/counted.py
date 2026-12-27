@@ -1,5 +1,8 @@
 """Which project every printed piece of a model counts for, worked out at every read.
 
+A piece keeps the revision that its print was made with, also when that revision became one with
+another (D10, "Merge and split"). ``ProjectStanding.kept`` says which one that is now.
+
 A good piece counts for the project of its planned print, unless a ``PieceRow`` names a project:
 that always wins. So a print that is linked late can't make a piece count twice. Only pieces that
 the owner called good are here, and what nobody knows is never a 0.
@@ -103,7 +106,9 @@ class CountedPieces:
             for revision in part.revisions:
                 for fact in revision.prints:
                     self.confirmed.add(fact.attempt_id)
-                    key = (fact.attempt_id, revision.ref.revision_id)
+                    # Its own revision: the library lists it under the one that it became one with,
+                    # and under that name a piece of a planned print would count twice.
+                    key = (fact.attempt_id, fact.revision_id)
 
                     if fact.copies_good is not None:
                         self.good.setdefault(key, fact.copies_good)

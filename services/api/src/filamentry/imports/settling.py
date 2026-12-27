@@ -72,7 +72,10 @@ def model_before(session: Session, model_id: UUID | None) -> ModelBefore:
     return ModelBefore(
         sets=figure_sets(session, [plate.plate_id for plate in plates]),
         revision_ids=frozenset(
-            revision.ref.revision_id for part in parts for revision in part.revisions
+            ref.revision_id
+            for part in parts
+            for revision in part.revisions
+            for ref in revision.refs
         ),
         part_ids=frozenset(part.part_id for part in parts),
     )

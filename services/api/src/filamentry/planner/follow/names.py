@@ -34,6 +34,7 @@ class Names:
             plate_id=run.plate_id,
             project_id=run.project_id,
             project_name=self.project(run.project_id),
+            model_id=None if plate is None else plate.model_id,
             number=self._number(run),
             name=None if plate is None else plate.name,
             part_names=self._parts(run),

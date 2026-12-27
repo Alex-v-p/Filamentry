@@ -49,6 +49,7 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
         set_id: replace(
             entry,
             figures=replace(entry.figures, made_for=change(entry.figures.made_for)),
+            before_unit=entry.before_unit and entry.before_unit.with_change(change),
         )
         for set_id, entry in state.sets.items()
     }
@@ -66,6 +67,9 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
         questions=tuple(
             replace(one, new=replace(one.new, facts=change(one.new.facts)))
             for one in state.questions
+        ),
+        waiting=tuple(
+            replace(one, new=replace(one.new, facts=change(one.new.facts))) for one in state.waiting
         ),
         versions=tuple(replace(one, facts=change(one.facts)) for one in state.versions),
         change_log=tuple(
@@ -88,7 +92,7 @@ def linked_to(links: Sequence[PlateObject], parts: Mapping[str, str] | None = No
         part = parts.get(one.revision or "", one.part)
 
         # Never another revision of the same part: that is a change, and not a link.
-        if known is None or known.part == part or _is_known_as_another(one, known):
+        if known is None or known.part == part or is_known_as_another(one, known):
             return one if part == one.part else replace(one, part=part)
 
         return replace(one, part=known.part, revision=known.revision)
@@ -102,7 +106,7 @@ def linked_to(links: Sequence[PlateObject], parts: Mapping[str, str] | None = No
     return linked
 
 
-def _is_known_as_another(one: PlateObject, known: PlateObject) -> bool:
+def is_known_as_another(one: PlateObject, known: PlateObject) -> bool:
     """An older version of a file can have another shape under the same name."""
     shapes = {place.placed_shape for place in one.placements if place.placed_shape}
     shapes_known = {place.placed_shape for place in known.placements if place.placed_shape}

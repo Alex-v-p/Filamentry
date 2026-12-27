@@ -143,4 +143,4 @@ def check_model_is_there(session: Session, model_id: UUID) -> None:
 def revisions_of(session: Session, model_id: UUID) -> list[UUID]:
     parts = library.model_context(session, model_id).parts
 
-    return [one.ref.revision_id for part in parts for one in part.revisions]
+    return [ref.revision_id for part in parts for one in part.revisions for ref in one.refs]

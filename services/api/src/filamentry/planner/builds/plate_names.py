@@ -80,6 +80,7 @@ class PlateNames:
             plate_id=run.plate_id,
             project_id=run.project_id,
             project_name=self.project_name(run.project_id),
+            model_id=None if plate is None else plate.model_id,
             number=self.number(run.project_id, run.plate_id),
             name=None if plate is None else plate.name,
             part_names=self.part_names(run.plate_id),

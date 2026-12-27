@@ -55,7 +55,7 @@ def no_plan_view(names: PlanNames, question: PlanQuestion, result: PlanResult) -
     """Always with the plate, the rule, what is needed and what is there."""
     return NoPlanView(
         broken=[
-            _broken_rule(plate, question, blocker)
+            _broken_rule(names, plate, question, blocker)
             for blocker in result.blockers
             if blocker.blocks_everything and blocker.kind in _RULES
             for run_id in blocker.run_ids[:1]
@@ -64,7 +64,9 @@ def no_plan_view(names: PlanNames, question: PlanQuestion, result: PlanResult) -
     )
 
 
-def _broken_rule(plate: PlateView, question: PlanQuestion, blocker: Blocker) -> BrokenRuleView:
+def _broken_rule(
+    names: PlanNames, plate: PlateView, question: PlanQuestion, blocker: Blocker
+) -> BrokenRuleView:
     # The engine counts the places over what is still to be printed, the page over all plates.
     started = question.started_places
     deadline_at = None
@@ -83,6 +85,11 @@ def _broken_rule(plate: PlateView, question: PlanQuestion, blocker: Blocker) -> 
         place=None if blocker.place is None else blocker.place + started,
         possible_place=(
             None if blocker.possible_place is None else blocker.possible_place + started
+        ),
+        leave_out=(
+            None
+            if blocker.leave_out_run_id is None
+            else names.plate_of(UUID(blocker.leave_out_run_id))
         ),
     )
 

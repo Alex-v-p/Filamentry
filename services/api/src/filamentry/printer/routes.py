@@ -23,6 +23,7 @@ from filamentry.printer import (
     header_status,
     picture_rhythm,
     result_routes,
+    routes_pieces,
     service,
     signals,
     views,
@@ -160,3 +161,4 @@ def get_camera_frame(session: SessionDep, printer_id: UUID) -> Response:
 router.include_router(result_routes.router)
 router.include_router(fact_routes.router)
 router.include_router(attempt_routes.router)
+router.include_router(routes_pieces.router)

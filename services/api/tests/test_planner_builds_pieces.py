@@ -13,6 +13,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
+from filamentry.library.part_edits import PartsEdited
 from filamentry.planner.builds import following, pieces, undoing
 from filamentry.planner.builds.counted import PieceKey, good_piece_rows
 from filamentry.planner.builds.progress import progress_of
@@ -517,3 +518,81 @@ def forget_contents(scene: PartsScene, attempt_id: UUID) -> None:
     completion.confirm(
         scene.session, OWNER, attempt, Confirmation(result=OwnerResult.GOOD), "unknown contents"
     )
+
+
+# --- Parts that became one ------------------------------------------------------------------------
+
+
+def merge_grille_into_hood(scene: PartsScene) -> UUID:
+    shapes = {scene.revisions[name]: ("same shape",) for name in ("Front hood", "Grille")}
+    event_id = library.merge_parts(
+        scene.session, OWNER, scene.parts["Grille"], scene.parts["Front hood"], shapes=shapes
+    )
+    assert event_id is not None
+    following.follow_edit(
+        scene.session,
+        PartsEdited(
+            model_id=scene.model_id,
+            part_ids=(scene.parts["Front hood"], scene.parts["Grille"]),
+            edit_id=event_id,
+        ),
+    )
+
+    return event_id
+
+
+def test_pieces_of_a_merged_revision_count_once_for_the_one_that_stays(scene: PartsScene) -> None:
+    """The print keeps the revision that it was made with; the project needs 2 hoods now."""
+    project_id = scene.build()
+    scene.print_plate("06", project_id)
+    assert scene.part(project_id, "Front hood").ready == 1
+
+    merge_grille_into_hood(scene)
+    hood = scene.part(project_id, "Front hood")
+
+    assert (hood.needed, hood.ready) == (2, 2)
+
+
+def test_a_print_from_before_the_build_is_offered_once_after_a_merge(scene: PartsScene) -> None:
+    project_id = scene.build()
+    scene.print_plate("06")
+    merge_grille_into_hood(scene)
+    [question] = pieces.printed_before(scene.session, [project_id])
+
+    assert (question.part_name, question.pieces, question.is_in_use) == ("Front hood", 2, True)
+
+    pieces.take_printed_before(
+        scene.session, [yes(scene, project_id, "Front hood", offered=question.pieces)]
+    )
+
+    assert scene.part(project_id, "Front hood").ready == 2
+
+
+def test_a_no_from_before_the_merge_stays_a_no(scene: PartsScene) -> None:
+    project_id = scene.build()
+    scene.print_plate("06")
+    pieces.take_printed_before(
+        scene.session,
+        [
+            yes(scene, project_id, "Front hood"),
+            PrintedBefore(project_id, scene.revisions["Grille"], False, 1),
+        ],
+    )
+    merge_grille_into_hood(scene)
+    pieces.take_late_pieces(scene.session)
+
+    assert pieces.printed_before(scene.session, [project_id]) == []
+    assert scene.part(project_id, "Front hood").ready == 1
+
+
+def test_a_piece_of_a_merged_revision_can_fail_later(scene: PartsScene) -> None:
+    project_id = scene.build()
+    attempt = scene.print_plate("06", project_id)
+    merge_grille_into_hood(scene)
+    pieces.mark_failed(
+        scene.session,
+        OWNER,
+        PiecesFailed(attempt_id=attempt.id, revision_id=scene.revisions["Grille"], count=1),
+    )
+
+    assert scene.part(project_id, "Front hood").ready == 1

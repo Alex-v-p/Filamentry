@@ -58,4 +58,33 @@ describe('AddPage', () => {
 
     http.expectNone(`${FILES}/discard`);
   });
+
+  it('puts the file with the plate that the planner asked it for', async () => {
+    const list = { items: [], total: 0, waiting: 0, checker_seen_at: null };
+
+    fixture.componentRef.setInput('plate', 'plate-1');
+    fixture.componentRef.setInput('model', 'model-1');
+    await answer(http, FILES, list);
+
+    expect(fixture.nativeElement.textContent).toContain('for the plate you came from');
+
+    fixture.componentInstance.queue.add([new File(['G1'], 'rails.gcode')]);
+    await answer(http, '/api/v1/imports/uploads/files', {
+      ...row('gcode', 'rails.gcode', 'question'),
+      found: { plates: 1 },
+    });
+
+    const draft = http.expectOne(`${FILES}/gcode/draft`);
+
+    expect(draft.request.body.changes.belongs_to).toEqual({
+      kind: 'plate',
+      model_id: 'model-1',
+      plate_id: 'plate-1',
+      contents: [],
+    });
+    draft.flush({});
+    await settle();
+
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/add/gcode');
+  });
 });

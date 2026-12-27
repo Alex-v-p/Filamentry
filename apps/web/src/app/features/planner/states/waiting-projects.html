@@ -3,7 +3,27 @@
 
   <p>{{ names() }}.{{ nothingReserved() ? ' Nothing is reserved.' : '' }}</p>
 
-  <p class="s m">Working out the plan isn’t possible yet. Your list is kept.</p>
+  @if (proposalId(); as id) {
+    <p class="row wrap g8">
+      <b>A new plan is ready</b>
+
+      <a class="btn sm" [routerLink]="proposalLink(id)">See it</a>
+    </p>
+  }
+
+  <div class="row wrap g8">
+    <button
+      appButton
+      kind="primary"
+      [unavailable]="offline()"
+      [reasonId]="offline() ? offlineReason : null"
+      (click)="!offline() && planAsked.emit()"
+    >
+      See the new plan
+    </button>
+
+    <a class="btn" [routerLink]="editLink">What to print</a>
+  </div>
 </section>
 
 <app-project-list

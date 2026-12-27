@@ -37,6 +37,13 @@ class RevisionStanding:
     unknown_contents: Sequence[PrintRecord] = ()
     # Of a model that came with the sample data: its demo prints count like any other.
     is_demo: bool = False
+    # Those that became one with it when parts were merged. Its prints are here too (D10).
+    merged: list[Revision] = field(default_factory=list)
+
+    @property
+    def ids(self) -> list[UUID]:
+        """Its own, and those of the revisions that became one with it."""
+        return [self.revision.id, *(one.id for one in self.merged)]
 
     @property
     def fit(self) -> FitResult:
@@ -122,15 +129,17 @@ class PartStanding:
 
     @property
     def live_revisions(self) -> list[RevisionStanding]:
-        """Without archived ones, oldest first."""
-        return [item for item in self.revisions if item.revision.archived_at is None]
+        """Oldest first, without archived ones and without those that became one with another."""
+        return [item for item in self.kept_revisions if item.revision.archived_at is None]
+
+    @property
+    def kept_revisions(self) -> list[RevisionStanding]:
+        """The ones to list, archived ones included: not those that became one with another."""
+        return [item for item in self.revisions if item.revision.merged_into_id is None]
 
     @property
     def is_proven(self) -> bool:
-        return any(
-            item.fit is FitResult.FIT_CONFIRMED and item.revision.archived_at is None
-            for item in self.revisions
-        )
+        return any(item.fit is FitResult.FIT_CONFIRMED for item in self.live_revisions)
 
 
 def counts(record: PrintRecord, *, is_demo: bool) -> bool:
@@ -210,6 +219,9 @@ def load_standings(
     for revision in revisions:
         by_part[revision.part_id].revisions.append(by_revision[revision.id])
 
+        if revision.merged_into_id in by_revision:
+            by_revision[revision.merged_into_id].merged.append(revision)
+
     for record in session.scalars(
         select(FitRecord)
         .where(FitRecord.revision_id.in_(by_revision), FitRecord.replaced_at.is_(None))
@@ -223,7 +235,11 @@ def load_standings(
         .order_by(PrintRecord.finished_at.asc().nulls_first(), PrintRecord.id)
     ):
         if print_record.revision_id is not None:
-            by_revision[print_record.revision_id].prints.append(print_record)
+            printed = by_revision[print_record.revision_id]
+            # Its pieces are pieces of the revision that it became one with.
+            kept_id = printed.revision.merged_into_id
+            counted_for = by_revision.get(kept_id, printed) if kept_id else printed
+            counted_for.prints.append(print_record)
 
     by_model: dict[UUID, list[PartStanding]] = defaultdict(list)
 

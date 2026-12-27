@@ -39,6 +39,8 @@ class PlateView(BaseModel):
     # Null: "Just print it".
     project_id: UUID | None
     project_name: str | None
+    # Null: the plate is gone, or it is from an answer that was stored before this was kept.
+    model_id: UUID | None = None
     # As the slicer wrote it, with the letter of the project in front when two use the same one.
     number: str | None
     name: str | None  # null: the plate doesn't exist any more
@@ -214,6 +216,9 @@ class BrokenRuleView(BaseModel):
     earliest_is_proven: bool
     place: int | None  # of the pin
     possible_place: int | None
+    # Of a deadline: the plate that makes it reachable when it is left out, tried by the planner.
+    # Null: no single plate does, so none is offered.
+    leave_out: PlateView | None = None
 
 
 class PlanSummaryView(BaseModel):

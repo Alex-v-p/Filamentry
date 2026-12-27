@@ -116,7 +116,10 @@ def _in_page_order(part: PartStanding) -> list[RevisionStanding]:
 
 
 def _next_label(part: PartStanding) -> str:
-    return next_revision_label([item.revision.label for item in part.live_revisions])
+    # The names of those that became one with another come back when the merge is undone.
+    merged = [one.label for item in part.live_revisions for one in item.merged]
+
+    return next_revision_label([item.revision.label for item in part.live_revisions], merged)
 
 
 # --- Files and sizes ------------------------------------------------------------------------------
@@ -223,7 +226,7 @@ def _card(part: PartStanding, item: RevisionStanding, files: PageFiles) -> Revis
         prints_failed=failed,
         prints_cancelled=cancelled,
         last_print_material=prints[-1].material if prints else None,
-        has_file=any(one.revision_id == revision.id for one in files.references),
+        has_file=any(one.revision_id in item.ids for one in files.references),
         view_file_id=view_file.id if view_file else None,
         view_stored_file_id=view_file.stored_file_id if view_file else None,
         in_use_after_deleting=_after_deleting(part, item),
@@ -279,7 +282,12 @@ def material_of(
     if of_revision is not None and shown is not None:
         return _from_print(of_revision, MaterialOrigin.PRINT_OF_REVISION, shown.revision.label)
 
-    labels = {item.revision.id: item.revision.label for part in parts for item in part.revisions}
+    labels = {
+        revision_id: item.revision.label
+        for part in parts
+        for item in part.kept_revisions
+        for revision_id in item.ids
+    }
     of_model = _last_with_material(
         [
             record
