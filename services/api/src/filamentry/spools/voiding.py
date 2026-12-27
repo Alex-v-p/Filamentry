@@ -208,6 +208,10 @@ def _moved_lines(
 
     for line in moving:
         moved = _on_other_spool(line, move.to_spool_id, is_unclear=is_unclear)
+
+        if move.named_in is not None:
+            moved = replace(moved, channel=move.named_in)
+
         same = next((one for one in staying if _place(one) == _place(moved)), None)
 
         if same is None:

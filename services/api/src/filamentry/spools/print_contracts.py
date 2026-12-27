@@ -180,6 +180,10 @@ class UsageMove:
 
     ``channel``: only the line of this slot, because the print can have used the spool from another
     one too. None: every line of that spool.
+
+    ``named_in``: for a print logged by hand, the slot that the spool of a line without one was in
+    when the owner named it (``moves_that_apply``). Only that line moves, and it gets this slot, so
+    that a later swap of another slot doesn't move its grams again (D4, criterion 64).
     """
 
     attempt_id: UUID
@@ -187,10 +191,11 @@ class UsageMove:
     from_spool_id: UUID
     to_spool_id: UUID
     channel: int | None = None
+    named_in: int | None = None
 
     @property
     def between(self) -> SpoolToSpool:
-        return SpoolToSpool(self.from_spool_id, self.to_spool_id, self.channel)
+        return SpoolToSpool(self.from_spool_id, self.to_spool_id, self.channel, self.named_in)
 
 
 class ReturnReservation(StrEnum):

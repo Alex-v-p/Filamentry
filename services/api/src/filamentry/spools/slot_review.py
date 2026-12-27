@@ -1,6 +1,6 @@
 """Confirmed prints that a slot change contradicts: charged to a spool that was not there."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -9,16 +9,18 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import AttemptToReview, SlotChange, SlotKind
-from filamentry.spools.logged_uses import known_places
+from filamentry.spools.logged_uses import Place
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
 from filamentry.spools.print_rows import (
-    PrintRows,
     certainly_there_from,
+    is_logged,
     load_prints,
+    places_when_named,
     stretch_of,
     uses_of,
 )
 from filamentry.spools.print_spools import overlaps
+from filamentry.spools.slot_reading import NO_PRINTER
 
 
 @dataclass(frozen=True)
@@ -26,12 +28,13 @@ class WrongContent:
     """What was recorded for a slot until a change contradicted it. ``until`` None: until now."""
 
     spool_id: UUID | None
+    slot_kind: SlotKind
     channel: int | None
     until: datetime | None
 
     @classmethod
     def of(cls, row: SlotInterval) -> WrongContent:
-        return cls(row.spool_id, row.channel, row.loaded_until)
+        return cls(row.spool_id, SlotKind(row.slot_kind), row.channel, row.loaded_until)
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,11 @@ def contradicted_by_content(
     ``left_places`` are the slots that the spool left. The prints on it from there stay as they are,
     because there is no other spool to move their grams to (D4).
     """
-    charged = charged_during(session, wrong_here, since)
+    charged = _from_slot(
+        session,
+        charged_during(session, wrong_here, since),
+        {(one.slot_kind, one.channel) for one in wrong_here},
+    )
     from_left_places = charged_during(session, left_places, since)
 
     if spool_id is None:
@@ -82,9 +89,12 @@ def contradicted_by_later_start(
     charged = _charged_between(session, too_early, since)
     move_to = None if before is None else before.spool_id
     stayed_until = None if before is None else before.loaded_until
+    of_this_slot = _from_slot(
+        session, charged, {(SlotKind(too_early.slot_kind), too_early.channel)}
+    )
     to_ask = tuple(
         one
-        for one in charged
+        for one in of_this_slot
         if move_to is not None and stayed_until is not None and one.ended_by <= stayed_until
     )
 
@@ -144,6 +154,30 @@ def charged_during(
     return _settled(session, or_(*relies_on_it), _changed_before_it_began(since))
 
 
+def _from_slot(
+    session: Session, found: Sequence[AttemptToReview], places: Collection[Place]
+) -> tuple[AttemptToReview, ...]:
+    """Those of which the grams came from one of these slots.
+
+    A line without a slot, of a print logged by hand, belongs to the slot that its spool was in when
+    the owner named it. A spool that was in no known slot then belongs to none (D4, criterion 64).
+    """
+    without_slot = {one.attempt_id for one in found if one.channel is None}
+
+    if not without_slot:
+        return tuple(found)
+
+    attempts = load_prints(session, [AttemptUsage.attempt_id.in_(without_slot)]).attempts
+
+    return tuple(
+        one
+        for one in found
+        if one.channel is not None
+        or not is_logged(attempts[one.attempt_id])
+        or places_when_named(attempts[one.attempt_id], one.charged_spool_id) & set(places)
+    )
+
+
 def charged_beside_no_content(
     session: Session, change: SlotChange, since: datetime
 ) -> tuple[AttemptToReview, ...]:
@@ -159,7 +193,10 @@ def charged_beside_no_content(
 
     found = _settled(
         session,
-        AttemptUsage.printer_id == change.printer_id,
+        # A print that was logged while no printer was connected used the slots of that time.
+        AttemptUsage.printer_id.is_(None)
+        if change.printer_id == NO_PRINTER
+        else AttemptUsage.printer_id == change.printer_id,
         AttemptUsage.uses.is_not(None),
         AttemptUsage.is_removed.is_(False),
         AttemptUsage.effective_at > since,
@@ -167,53 +204,58 @@ def charged_beside_no_content(
         _charged_on_slot(change.channel),
         _changed_before_it_began(since),
     )
-    rows = load_prints(session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})])
+
+    if not found:
+        return ()
+
+    attempts = load_prints(
+        session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})]
+    ).attempts
+    with_spool = session.scalars(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == change.printer_id,
+            SlotInterval.slot_kind == change.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(change.channel),
+            SlotInterval.spool_id.is_not(None),
+            SlotInterval.voided_at.is_(None),
+        )
+    ).all()
 
     return tuple(
         one
         for one in found
-        if _used_without_content(rows, rows.attempts[one.attempt_id], one, change)
+        if _used_without_content(with_spool, attempts[one.attempt_id], one, change)
     )
 
 
 def _used_without_content(
-    rows: PrintRows, attempt: AttemptUsage, line: AttemptToReview, change: SlotChange
+    with_spool: Sequence[SlotInterval],
+    attempt: AttemptUsage,
+    line: AttemptToReview,
+    change: SlotChange,
 ) -> bool:
-    """The spool of the change itself can have been recorded in the
-    slot already, since a moment during the print: until then the slot had no spool."""
+    """``with_spool``: when this slot had one. The spool of the change itself can have been recorded
+    there already, since a moment during the print: until then the slot had no spool."""
     place = (change.slot_kind, change.channel)
     stretch = stretch_of(attempt)
-    slots = rows.slots_of(attempt)
-    uses = uses_of(attempt)
     start = stretch.looked_from
 
     if start is None or any(
-        row.spool_id is not None
-        and (row.slot_kind, row.channel) == place
-        and overlaps(row, start, stretch.ended_by)
+        overlaps(row, start, stretch.ended_by)
         and (row.spool_id != change.spool_id or row.loaded_from <= start)
-        for row in slots
+        for row in with_spool
     ):
         return False
 
-    if all(use.known_when_named is None for use in uses):
-        return any((use.slot_kind, use.channel) == place for use in uses)
+    if not is_logged(attempt):
+        return any((use.slot_kind, use.channel) == place for use in uses_of(attempt))
 
-    # The line itself says from which slot it came, so it doesn't matter where its spool is now.
+    # The line, or else its spool, says from which slot it came. Where that spool is now doesn't
+    # matter: it can have been moved by the first save of a swap.
     if line.channel is not None:
         return line.channel == change.channel
 
-    is_in_a_slot_now = any(
-        row.spool_id == line.charged_spool_id
-        and row.slot_kind != SlotKind.UNKNOWN
-        and overlaps(row, start, stretch.ended_by)
-        for row in slots
-    )
-
-    return not is_in_a_slot_now and any(
-        use.chosen_spool_id == line.charged_spool_id and place in known_places(use, stretch)
-        for use in uses
-    )
+    return place in places_when_named(attempt, line.charged_spool_id)
 
 
 def _charged_between(
