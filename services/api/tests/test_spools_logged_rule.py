@@ -146,6 +146,7 @@ def held(case: Case) -> set[str]:
         lines={CLIP: [line]} if case.is_confirmed else {},
         entries={},
         ended_before=set(),
+        not_before={},
         settlements={},
         slots={PRINTER: sorted(map(_row, case.slots), key=lambda row: row.loaded_from)},
         stock=stock,

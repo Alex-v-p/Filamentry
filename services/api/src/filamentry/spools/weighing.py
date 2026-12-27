@@ -87,10 +87,8 @@ def _record_event(
         words = history_text.spool_weighed(actor, spool, reading, result, during)
 
     if result.is_latest:
-        anchor = history.anchor(spool.id)
-        ends_undo[anchor] = (
-            history.CORRECTED_SINCE if reading.corrects_amount else history.NEWER_AMOUNT
-        )
+        # "The number was wrong" is a newer amount too (D9, "The spool has a newer weighing").
+        ends_undo[history.anchor(spool.id)] = history.NEWER_AMOUNT
 
     if reading.corrects_amount and result.is_latest and before.reading is not None:
         corrected = history.entry_of_reading(session, before.reading)

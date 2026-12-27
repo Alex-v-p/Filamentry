@@ -455,6 +455,21 @@ def test_c62_without_a_start_a_confirmed_print_asks_about_a_spool_from_long_befo
     case.check(is_held=True)
 
 
+def test_c59_an_earlier_unknown_moment_entered_after_an_undo_is_news(case: Case) -> None:
+    """Unknown since 18:20 when it was logged. That is undone, and 18:10 is entered in its place."""
+    case.set_slot(1, "unknown", "18:20")
+    case.log_running("Black A")
+    assert case.asks_about() == {"Black A"}
+    assert case.workshop.new_plates("Black C") == [14]
+
+    case.undo_last("slot.cleared")
+    assert case.asks_about() == {"Black A"}
+    case.set_slot(1, "unknown", "18:10")
+
+    assert case.asks_about() == {"Black A", None}
+    assert case.workshop.new_plates("Black C") == [0]
+
+
 def test_c59_a_slot_that_is_unknown_again_since_a_known_moment_adds_nothing(case: Case) -> None:
     case.set_slot(1, "unknown", "18:05")
     case.set_slot(1, "Black A", "18:10")

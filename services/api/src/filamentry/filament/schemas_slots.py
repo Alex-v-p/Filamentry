@@ -166,8 +166,8 @@ class LateSwapRequest(BaseModel):
 class LateSwapResult(BaseModel):
     """``event_ids``: one entry per print, to undo together; empty when that isn't possible.
 
-    ``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to
-    them.
+    ``left_out``: prints to which this no longer applies, because they were corrected or moved in
+    the meantime, the slot change was undone or corrected, or the spool is used up by now.
     """
 
     event_ids: list[UUID]

@@ -28,10 +28,12 @@ from filamentry.spools.models import (
     SlotInterval,
     Spool,
 )
+from filamentry.spools.open_lines import SpoolsThatLeft
 from filamentry.spools.print_contracts import SpoolChange
 from filamentry.spools.reopened_prints import (
     lock_reopened,
     open_after_undo,
+    prints_reopened,
     slots_before,
     starts_that_count,
 )
@@ -70,6 +72,21 @@ def undo(
     return replace(outcome, event_id=recorded)
 
 
+def prints_of_slot_undo(session: Session, event_id: UUID) -> list[UUID]:
+    """The confirmed prints that undoing this entry can open or close, when it is about a slot. For
+    whoever holds the prints themselves, which comes before everything that ``undo`` locks."""
+    entry = activity.get_event(session, event_id)
+    newer_facts = {} if entry.undoes_event_id is None else entry.facts
+
+    while entry.undoes_event_id is not None:
+        entry = activity.get_event(session, entry.undoes_event_id)
+
+    if entry.action not in _CHANGES_SLOTS:
+        return []
+
+    return prints_reopened(session, {**entry.facts, **newer_facts})
+
+
 def _step(session: Session, event_id: UUID, demo_now: datetime | None) -> UndoStep:
     entry = activity.require_undoable(session, event_id)
     newer_facts = {} if entry.undoes_event_id is None else entry.facts
@@ -102,23 +119,24 @@ def _take_back(
         if attempt.planned_run_id is not None:
             lock_runs(session, [attempt.planned_run_id])
 
-    if step.original.action in _CHANGES_SLOTS:
-        lock_reopened(session, step.facts)
+    changes_slots = step.original.action in _CHANGES_SLOTS
+    prints = lock_reopened(session, step.facts) if changes_slots else []
 
     slots.lock_slots(session)
     named = {item.id for item in step.original.items if item.kind == "spool"}
     existing = set(session.scalars(select(Spool.id).where(Spool.id.in_(named))))
     lock_spools_in_use(session, existing)
     before = load_books(session, existing)
-    is_slot_undone = step.is_undo and step.original.action in _CHANGES_SLOTS
-    said_before = slots_before(session, step.facts) if is_slot_undone else None
+    said_before = slots_before(session, step.facts) if step.is_undo and changes_slots else None
+    left = SpoolsThatLeft(session, prints)
 
     try:
         with StockWatch(session):
             taken_out = TAKE_BACK[step.original.action](session, step)
             session.flush()
 
-            if step.original.action in _CHANGES_SLOTS:
+            if changes_slots:
+                left.close_lines()
                 reopened = open_after_undo(session, step.facts, said_before)
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.
@@ -129,9 +147,7 @@ def _take_back(
         ) from missing
 
     after = load_books(session, existing)
-    back_since = (
-        starts_that_count(session, step.facts) if step.original.action in _CHANGES_SLOTS else []
-    )
+    back_since = starts_that_count(session, step.facts) if changes_slots else []
 
     outcome = UndoOutcome(
         event_id=None,

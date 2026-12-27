@@ -14,7 +14,15 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
-from filamentry.filament.schemas_slots import SlotChanged, SlotChangeRequest, SlotPreview
+from filamentry.filament.schemas_slots import (
+    LateSwapMove,
+    LateSwapRequest,
+    LateSwapResult,
+    SlotChanged,
+    SlotChangeRequest,
+    SlotPreview,
+)
+from filamentry.filament.trial import leaving_nothing
 from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
@@ -156,3 +164,64 @@ def test_c62_a_logged_print_on_a_spool_in_no_slot_asks_nothing(scene: Scene, bef
     assert on_spools(scene) == [183, 176]
     assert scene.free("Black C").new_plates_g == 176
     assert print_.settlement_complete
+
+
+# --- The answer comes when it no longer applies ---------------------------------------------------
+
+
+def answer(scene: Scene, changed: SlotChanged) -> LateSwapResult:
+    assert changed.grams_can_move_to is not None
+    moves = [
+        LateSwapMove(
+            attempt_id=one.attempt_id,
+            settlement_number=one.settlement_number,
+            from_spool_id=one.from_spool.id,
+        )
+        for one in changed.confirmed_prints
+    ]
+    late = LateSwapRequest(to_spool_id=changed.grams_can_move_to.id, moves=moves)
+
+    return filament.move_late_swap(scene.session, OWNER, late, "answer")
+
+
+@pytest.mark.parametrize("meanwhile", ["undone", "used up", "went in during the print"])
+def test_grams_stay_when_the_slot_or_the_spool_changed_meanwhile(
+    scene: Scene, meanwhile: str
+) -> None:
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    changed = put(scene, 1, "Black C")
+    assert asked(changed) == [print_.id]
+
+    if meanwhile == "undone":
+        undo(scene, changed.event_id)
+    elif meanwhile == "used up":
+        filament.mark_used_up(scene.session, OWNER, [scene.spools["Black C"]])
+    else:
+        put(scene, 1, "Black C", "10:30")
+
+    result = answer(scene, changed)
+
+    assert (result.moved, result.left_out, result.event_ids) == ([], [print_.id], [])
+    assert scene.free("Black A").net_g == 183
+
+
+def test_a_later_start_that_is_undone_moves_nothing(scene: Scene) -> None:
+    """Black C was in slot 1 until Black A, since 09:00. That becomes 12:00 and then 09:00 again."""
+    put(scene, 1, "Black C", "08:10")
+    put(scene, 1, "Black A")
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    changed = put(scene, 1, "Black A", "12:00")
+    assert asked(changed) == [print_.id]
+    put_back = undo(scene, changed.event_id)
+
+    assert answer(scene, changed).left_out == [print_.id]
+
+    undo(scene, *put_back)
+    assert preview_answer(scene, changed) == [print_.id]
+
+
+def preview_answer(scene: Scene, changed: SlotChanged) -> list[UUID]:
+    with leaving_nothing(scene.session):
+        return answer(scene, changed).moved
