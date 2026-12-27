@@ -137,7 +137,8 @@ def test_colours_without_the_waste_are_never_added_up(client: TestClient, story:
     )
     story.file("door-sign.gcode", parsed.model_copy(update={"plates": (two,)}))
     story.tick("door-sign.gcode")
-    response = client.get(f"{API}/revisions/{story.revision}/plates")
+    [part] = story.do(library.parts_of, story.model_id)
+    response = client.get(f"{API}/revisions/{part.best_revision.revision_id}/plates")
     total = response.json()["total"]
 
     assert (total["kind"], total["grams"]) == ("per_colour", None)

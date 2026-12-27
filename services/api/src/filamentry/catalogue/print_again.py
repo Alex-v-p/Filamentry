@@ -595,6 +595,11 @@ def _still_needed(drawer: _Drawer, verdict: PrintVerdict) -> list[Need]:
             needs.append(Need(code=_BY_STATE[plate.state], plate_id=plate.key))
 
     needs += [need for line in verdict.lines if (need := _spool_need(line)) is not None]
+    needs += [
+        Need(code=NeedCode.CHOOSE_SPOOL, plate_id=plate.key)
+        for plate in ticked
+        if plate.figures is None and not plate.lines
+    ]
     explained = {
         need.plate_id
         for need in needs
@@ -621,10 +626,6 @@ def _still_needed(drawer: _Drawer, verdict: PrintVerdict) -> list[Need]:
 
 def _spool_need(line: CheckedLine) -> Need | None:
     code = _BY_VERDICT.get(line.verdict)
-
-    # Without grams nothing is said about enough, but a spool has to be chosen all the same.
-    if line.verdict is LineVerdict.GRAMS_UNKNOWN and not line.spools:
-        code = NeedCode.CHOOSE_SPOOL
 
     if code is None:
         return None

@@ -16,6 +16,9 @@ from filamentry.imports.contracts import (
     FilamentChoice,
     PrintChoice,
 )
+from filamentry.imports.estimate_state import judge_plates
+
+_PLACES = ("in_use", "beside", "history")
 
 
 @dataclass(frozen=True)
@@ -25,16 +28,20 @@ class PlateFigures:
     # All others that aren't history, the newest first.
     beside: tuple[FigureSetView, ...]
 
+    # Pushed out by newer ones. Their file can still be the one to print.
+    history: tuple[FigureSetView, ...] = ()
+
     @property
     def sets(self) -> tuple[FigureSetView, ...]:
+        """Without the history."""
         return self.beside if self.shown is None else (self.shown, *self.beside)
 
-    def of_file(self, model_file_id: UUID) -> FigureSetView | None:
-        return next((one for one in self.sets if model_file_id in files_of(one)), None)
-
     def for_filament(self, filaments: Sequence[FilamentChoice] | None) -> list[FigureSetView]:
-        """The sets made for these filaments. None: the plate's own."""
-        return [one for one in self.sets if _is_for(one, filaments)]
+        """The sets made for these filaments, the one in use first and the history last. None: the
+        plate's own."""
+        found = [one for one in (*self.sets, *self.history) if _is_for(one, filaments)]
+
+        return sorted(found, key=lambda one: _PLACES.index(one.summary.place))
 
 
 def files_of(figures: FigureSetView) -> tuple[UUID, ...]:
@@ -67,16 +74,21 @@ def figures_of(
 ) -> dict[UUID, PlateFigures]:
     """``choices``: compares a plate with another revision, copies or filament for one print."""
     found = figure_views.figure_sets(session, plate_ids)
+    # Figures for another filament are "in use" for that one. The plate shows those for its own.
+    in_use = judge_plates(session, plate_ids)
     answers: dict[UUID, PlateFigures] = {}
 
     for plate_id in plate_ids:
-        sets = [one for one in found.get(plate_id, []) if one.summary.place != "history"]
+        sets = found.get(plate_id, [])
         choice = (choices or {}).get(plate_id)
 
         if choice is not None:
             sets = _compared(session, plate_id, sets, choice)
 
-        shown = next((one for one in sets if one.summary.place == "in_use"), None)
+        history = tuple(one for one in sets if one.summary.place == "history")
+        sets = [one for one in sets if one.summary.place != "history"]
+        shown_id = in_use[plate_id].estimate.id if plate_id in in_use else None
+        shown = next((one for one in sets if one.summary.estimate_id == shown_id), None)
 
         # Which figures are in use belongs to the plate as it is. For another revision the ones
         # that were made for it can still be waiting beside those.
@@ -84,7 +96,9 @@ def figures_of(
             made_for_it = (one for one in sets if is_current(one) and _is_for(one, None))
             shown = next(made_for_it, shown)
 
-        answers[plate_id] = PlateFigures(shown, tuple(one for one in sets if one is not shown))
+        answers[plate_id] = PlateFigures(
+            shown, tuple(one for one in sets if one is not shown), history
+        )
 
     return answers
 

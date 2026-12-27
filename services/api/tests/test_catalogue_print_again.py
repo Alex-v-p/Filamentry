@@ -137,7 +137,7 @@ def test_the_first_moment_comes_from_the_planner(drawer: Drawer) -> None:
 
     session = drawer.scene.session
     settings = planner.get_preferences(session)
-    whole_day = (HourLine("00:00", "24:00"),)
+    whole_day = (HourLine("09:00", "22:00"),)
     values = {name: getattr(settings, name) for name in type(settings).__mro__[1].__annotations__}
     wanted = type(settings).__mro__[1](
         **(values | {"weekday_hours": whole_day, "weekend_hours": whole_day})
@@ -278,7 +278,7 @@ def test_a_model_that_was_never_sliced_is_planned_with_typed_figures(drawer: Dra
     [plate] = answer["plates"]
 
     assert (answer["button"], plate["lines"]) == ("plan_a_print", [])
-    assert codes(answer) == ["grams", "print_time"]
+    assert codes(answer) == ["choose_spool", "grams", "print_time"]
 
     def wish(spool: str) -> dict[str, Any]:
         line = {

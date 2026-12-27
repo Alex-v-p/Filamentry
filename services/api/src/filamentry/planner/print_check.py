@@ -290,13 +290,15 @@ class _Check:
 
             return () if at is None else (at,)
 
-        if not self._asked.chooses_spools or None in (
-            line.filament.material,
-            line.filament.colour_name,
-        ):
+        if not self._app_chooses(line):
             return ()
 
         return tuple(at for at, spool in enumerate(self._spools) if self._is_same(line, spool))
+
+    def _app_chooses(self, line: LineToCheck) -> bool:
+        is_known = None not in (line.filament.material, line.filament.colour_name)
+
+        return self._asked.chooses_spools and is_known
 
     def _is_same(self, line: LineToCheck, spool: SpoolOnHand) -> bool:
         """The app only chooses a spool of which it knows that it is the same filament."""
@@ -493,7 +495,14 @@ class _Check:
             return replace(answer, verdict=LineVerdict.SPOOL_GONE)
 
         if at is None:
-            return replace(answer, verdict=LineVerdict.GRAMS_UNKNOWN)
+            return replace(
+                answer,
+                verdict=(
+                    LineVerdict.GRAMS_UNKNOWN
+                    if self._app_chooses(line)
+                    else LineVerdict.NO_SPOOL_CHOSEN
+                ),
+            )
 
         one = self._spools[at]
         verdict = LineVerdict.GRAMS_UNKNOWN
@@ -550,14 +559,13 @@ class _Check:
         usable = [self._spools[at] for at in self._usable[line.key]]
 
         if not usable:
-            is_unknown = not self._asked.chooses_spools or None in (
-                line.filament.material,
-                line.filament.colour_name,
-            )
-
             return replace(
                 answer,
-                verdict=(LineVerdict.NO_SPOOL_CHOSEN if is_unknown else LineVerdict.NO_SUCH_SPOOL),
+                verdict=(
+                    LineVerdict.NO_SUCH_SPOOL
+                    if self._app_chooses(line)
+                    else LineVerdict.NO_SPOOL_CHOSEN
+                ),
             )
 
         def left_on(spool: SpoolOnHand) -> Decimal:
