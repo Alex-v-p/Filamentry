@@ -1,11 +1,11 @@
 """What is on the planning list, and what the planner knows about a model."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
@@ -16,11 +16,16 @@ from filamentry.planner.contracts import (
     ModelInPlan,
     PlanFacts,
     PlanItem,
+    ProjectProgress,
+    ProjectsShown,
+    ProjectState,
 )
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.projects import STILL_RESERVED, prints_of_project
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import PrintEnd
+from filamentry.spools import service as spools
 
 _IS_OPEN = ProjectRow.state == "open"
 
@@ -33,13 +38,18 @@ def plan_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PlanFa
 # --- The planning list ----------------------------------------------------------------------------
 
 
-def list_items(session: Session, *, limit: int, offset: int) -> tuple[list[PlanItem], int]:
-    """The open projects, newest first, and how many there are."""
-    total = session.scalar(select(func.count()).select_from(ProjectRow).where(_IS_OPEN)) or 0
+def list_items(
+    session: Session, *, shown: ProjectsShown = ProjectsShown.OPEN, limit: int, offset: int
+) -> tuple[list[PlanItem], int]:
+    """The open or the finished and stopped projects, newest first, and how many there are."""
+    is_shown = _IS_OPEN if shown is ProjectsShown.OPEN else ~_IS_OPEN
+    closed_at = func.coalesce(ProjectRow.finished_at, ProjectRow.stopped_at)
+    newest = ProjectRow.created_at if shown is ProjectsShown.OPEN else closed_at
+    total = session.scalar(select(func.count()).select_from(ProjectRow).where(is_shown)) or 0
     projects = session.scalars(
         select(ProjectRow)
-        .where(_IS_OPEN)
-        .order_by(ProjectRow.created_at.desc(), ProjectRow.id.desc())
+        .where(is_shown)
+        .order_by(newest.desc(), ProjectRow.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
@@ -52,6 +62,7 @@ def list_items(session: Session, *, limit: int, offset: int) -> tuple[list[PlanI
         )
     }
     plates = _plates_of(session, project_ids)
+    progress = _progress_of(session, projects, plates)
 
     return [
         PlanItem(
@@ -61,10 +72,54 @@ def list_items(session: Session, *, limit: int, offset: int) -> tuple[list[PlanI
             model_name=names.get(project.model_id),
             sets=project.sets,
             added_at=project.created_at,
+            state=ProjectState(project.state),
+            closed_at=project.finished_at or project.stopped_at,
             plates=tuple(plates[project.id]),
+            progress=progress[project.id],
         )
         for project in projects
     ], total
+
+
+def _progress_of(
+    session: Session, projects: Sequence[ProjectRow], plates: Mapping[UUID, Sequence[ListedPlate]]
+) -> dict[UUID, ProjectProgress]:
+    # Also those of removed plates: they can still hold filament.
+    runs: defaultdict[UUID, list[UUID]] = defaultdict(list)
+
+    for run_id, project_id in session.execute(
+        select(RunRow.id, RunRow.project_id).where(
+            RunRow.project_id.in_([project.id for project in projects])
+        )
+    ):
+        assert project_id is not None  # noqa: S101 - found by its project
+        runs[project_id].append(run_id)
+
+    all_runs = [run_id for run_ids in runs.values() for run_id in run_ids]
+    reserved = {
+        run_id
+        for run_id, held in spools.reservations_for_runs(session, all_runs).items()
+        if any(one.state in STILL_RESERVED for one in held)
+    }
+    unsettled = printer.unsettled_prints(session) if projects else []
+    found: dict[UUID, ProjectProgress] = {}
+
+    for project in projects:
+        prints = prints_of_project(
+            unsettled,
+            project,
+            run_ids=runs[project.id],
+            plate_ids={plate.plate_id for plate in plates.get(project.id, ())},
+        )
+        found[project.id] = ProjectProgress(
+            is_printing=any(one.end is not PrintEnd.ENDED for one in prints),
+            has_print_to_confirm=any(one.end is PrintEnd.ENDED for one in prints),
+            # One that waits for its result only, with all grams known, holds nothing.
+            holds_filament=any(not one.usage_confirmed or one.filaments for one in prints)
+            or not reserved.isdisjoint(runs[project.id]),
+        )
+
+    return found
 
 
 def _plates_of(session: Session, project_ids: Sequence[UUID]) -> dict[UUID, list[ListedPlate]]:
@@ -84,7 +139,12 @@ def _plates_of(session: Session, project_ids: Sequence[UUID]) -> dict[UUID, list
                 plate_id=row.plate_id,
                 name=None if plate is None else plate.name,
                 number=None if plate is None else plate.slicer_plate_id,
-                prints=tuple(prints[row.project_id, row.plate_id]),
+                # A higher copy is no longer asked for (``items._add_runs``).
+                prints=tuple(
+                    one
+                    for one in prints[row.project_id, row.plate_id]
+                    if one.copy_number <= row.copies
+                ),
             )
         )
 
@@ -160,7 +220,11 @@ def uses_of(session: Session, model_ids: Collection[UUID]) -> dict[UUID, ModelIn
 def are_planned(
     session: Session, *, plate_ids: Collection[UUID], revision_ids: Collection[UUID]
 ) -> bool:
-    """Whether an open project, or a planned print outside any project, has one of these."""
+    """Whether an open project, or a planned print outside any project, has one of these.
+
+    The planned prints of a removed plate count too: Undo puts that plate back in the project, and
+    can't when the plate itself is gone.
+    """
     is_open_run = or_(RunRow.project_id.is_(None), _IS_OPEN)
     found = (
         select(ProjectRow.id)
@@ -180,7 +244,10 @@ def are_planned(
 
 
 def were_planned_since(session: Session, plate_ids: Collection[UUID], since: datetime) -> bool:
-    """Whether one of these plates got a planned print after this moment, that is still open."""
+    """Whether one of these plates got a planned print after this moment, that is still open.
+
+    Also of a removed plate: Undo brings its prints back, chosen by the figures of that time.
+    """
     is_open_run = or_(RunRow.project_id.is_(None), _IS_OPEN)
     found = session.scalar(
         select(RunRow.id)
@@ -196,7 +263,19 @@ def _waiting_per_model(session: Session, model_ids: Collection[UUID]) -> dict[UU
     rows = session.execute(
         select(RunRow.id, ProjectRow.model_id)
         .join(ProjectRow, ProjectRow.id == RunRow.project_id)
-        .where(_IS_OPEN, ProjectRow.model_id.in_(model_ids))
+        .join(
+            ProjectPlateRow,
+            and_(
+                ProjectPlateRow.project_id == RunRow.project_id,
+                ProjectPlateRow.plate_id == RunRow.plate_id,
+                RunRow.copy_number <= ProjectPlateRow.copies,
+            ),
+        )
+        .where(
+            _IS_OPEN,
+            ProjectPlateRow.is_removed.is_(False),
+            ProjectRow.model_id.in_(model_ids),
+        )
     ).all()
     started = _started(session, [run_id for run_id, _ in rows])
     waiting: defaultdict[UUID, int] = defaultdict(int)

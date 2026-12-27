@@ -64,6 +64,9 @@ export const shellRoutes: Routes = [
   destination('planner', { title: 'Planner', kind: 'main', destination: 'planner' }, () =>
     import('../../features/planner/planner.routes').then((module) => module.plannerRoutes),
   ),
+  destination('projects', inside('Projects', 'planner', '/planner'), () =>
+    import('../../features/projects/projects.routes').then((m) => m.projectsRoutes),
+  ),
   destination('printer', { title: 'Printer', kind: 'main', destination: 'printer' }, () =>
     import('../../features/printer/printer.routes').then((module) => module.printerRoutes),
   ),

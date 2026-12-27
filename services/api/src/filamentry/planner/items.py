@@ -1,4 +1,4 @@
-"""Adding prints to the planning list and taking them off. Nothing is reserved.
+"""Adding prints to the planning list. Nothing is reserved.
 
 One item is a project of a model with one part, or more copies in its open project. Both change the
 model's projects, so both lock the model first. Whatever is about spools and figures belongs to
@@ -6,16 +6,23 @@ model's projects, so both lock the model first. Whatever is about spools and fig
 Services never commit.
 """
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, NoReturn
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor, LinkedItem, NamePart
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    ActivityEvent,
+    Actor,
+    LinkedItem,
+    NamePart,
+)
 from filamentry.activity.sentences import change, counted
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
@@ -39,14 +46,19 @@ from filamentry.planner.contracts import (
     PlannedSpool,
 )
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.projects import (
+    PROJECT,
+    STILL_RESERVED,
+    lock_model,
+    model_item,
+    plate_value,
+)
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState, SpoolStock
+from filamentry.spools.contracts import SpoolStock
 
 MOST_COPIES = 99
-# What the history calls a project of the planner.
-PROJECT = "print_project"
 
 _BY_STATE = {
     None: ItemRefusal.NO_ESTIMATE,
@@ -74,7 +86,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     """
     _check_request(item)
     # Two devices that add the same model wait for each other, so they fill one project.
-    library.lock_models_of_prints(session, model_ids=[item.model_id])
+    lock_model(session, item.model_id)
 
     model, part = _model_to_print(session, item)
     of_model = imports.plates_for_model(session, item.model_id)
@@ -93,8 +105,9 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
         session.flush()
 
     before = _copies_of(session, project.id)
+    put_back = _clear_removed_plates(session, project.id, item.plate_ids)
     _write_part(session, project.id, part)
-    runs = _add_runs(session, project.id, plates, chosen, is_demo=is_demo)
+    runs = _add_runs(session, project.id, plates, chosen, put_back, is_demo=is_demo)
     after = _copies_of(session, project.id)
 
     # A new project has them already. More of only some plates finishes no other model.
@@ -105,7 +118,7 @@ def add_item(session: Session, actor: Actor, item: NewPlanItem) -> PlanItemRef:
     project.updated_at = utc_now()
     session.flush()
 
-    _record_added(session, actor, project, model, plates, before, after, is_new=is_new)
+    _record_added(session, actor, project, model, plates, before, after, put_back, is_new=is_new)
     _record_approvals(session, actor, project, model, choices, has_one_plate=len(of_model) == 1)
 
     return PlanItemRef(project.id, tuple(run.id for run in runs))
@@ -434,6 +447,79 @@ def _copies_of(session: Session, project_id: UUID) -> dict[UUID, int]:
     return {row.plate_id: row.copies for row in rows}
 
 
+def _clear_removed_plates(
+    session: Session, project_id: UUID, plate_ids: Sequence[UUID]
+) -> dict[UUID, int]:
+    """Those of these plates that were removed from the project, each with the copies that it
+    starts again with: only those that have a print by now.
+
+    Their planned prints were only kept for Undo. One that holds filament or has a print stays,
+    because other modules refer to it. The copies that are added now use the former first.
+    """
+    printed: dict[UUID, int] = {}
+    removed = session.scalars(
+        select(ProjectPlateRow).where(
+            ProjectPlateRow.project_id == project_id,
+            ProjectPlateRow.plate_id.in_(plate_ids),
+            ProjectPlateRow.is_removed,
+        )
+    ).all()
+
+    for row in removed:
+        tries: defaultdict[int, list[RunRow]] = defaultdict(list)
+
+        for run in session.scalars(
+            select(RunRow)
+            .where(RunRow.project_id == project_id, RunRow.plate_id == row.plate_id)
+            .order_by(RunRow.copy_number, RunRow.try_number)
+        ):
+            tries[run.copy_number].append(run)
+
+        run_ids = [run.id for runs in tries.values() for run in runs]
+        started = {one.planned_run_id for one in printer.attempts_for_runs(session, run_ids)}
+        holding = {
+            run_id
+            for run_id, held in spools.reservations_for_runs(session, run_ids).items()
+            if any(one.state in STILL_RESERVED for one in held)
+        }
+        with_print = [runs for runs in tries.values() if any(one.id in started for one in runs)]
+        only_holding = [
+            runs
+            for runs in tries.values()
+            if runs not in with_print and any(one.id in holding for one in runs)
+        ]
+        kept = [*with_print, *only_holding]
+
+        for runs in tries.values():
+            if runs not in kept:
+                for run in runs:
+                    session.delete(run)
+
+        printed[row.plate_id] = len(with_print)
+
+        if kept:
+            row.is_removed = False
+            _number_again(session, kept)
+        else:
+            session.delete(row)
+
+    session.flush()
+
+    return printed
+
+
+def _number_again(session: Session, copies: Sequence[Sequence[RunRow]]) -> None:
+    """In this order, from 1. In two steps, because no two may have the same number meanwhile."""
+    for first in (MOST_COPIES * 2, 1):
+        session.flush()
+
+        for number, runs in enumerate(copies, start=first):
+            for run in runs:
+                run.copy_number = number
+
+    session.flush()
+
+
 def _write_part(session: Session, project_id: UUID, part: PartInfo) -> None:
     """Only once: more copies never change what the project is made with.
 
@@ -463,23 +549,33 @@ def _add_runs(
     project_id: UUID,
     plates: Sequence[PlateRequirement],
     chosen: Mapping[UUID, Sequence[tuple[PlannedSpool, ...]]],
+    put_back: Mapping[UUID, int],
     *,
     is_demo: bool,
 ) -> list[RunRow]:
-    """Set by set, so that the first finished model comes first."""
+    """Set by set, so that the first finished model comes first.
+
+    Copy numbers of a plate have no gaps. One above the plate's copies is no longer asked for, but
+    still holds filament for the accepted plan: the next copy uses it again.
+    """
     rows = {
         row.plate_id: row
         for row in session.scalars(
             select(ProjectPlateRow).where(ProjectPlateRow.project_id == project_id)
         )
     }
-    last_copy = _last_copies(session, project_id)
+    spare = {
+        (run.plate_id, run.copy_number): run
+        for run in session.scalars(select(RunRow).where(RunRow.project_id == project_id))
+    }
+    copies_before: dict[UUID, int] = {}
     position = max((row.position for row in rows.values()), default=0)
 
     for plate in plates:
         added = len(chosen[plate.plate_id])
         row = rows.get(plate.plate_id)
-        already = 0 if row is None else row.copies
+        already = 0 if row is None else put_back.get(plate.plate_id, row.copies)
+        copies_before[plate.plate_id] = already
 
         if already + added > MOST_COPIES:
             _refuse_plate(
@@ -498,33 +594,25 @@ def _add_runs(
             )
         else:
             row.copies = already + added
-            row.is_removed = False
 
-    runs = [
-        RunRow(
-            project_id=project_id,
-            plate_id=plate.plate_id,
-            copy_number=last_copy.get(plate.plate_id, 0) + index + 1,
-            is_demo=is_demo,
-            chosen_spools=[_stored(one) for one in chosen[plate.plate_id][index]],
-        )
-        for index in range(len(chosen[plates[0].plate_id]))
-        for plate in plates
-    ]
+    runs = []
+
+    for index in range(len(chosen[plates[0].plate_id])):
+        for plate in plates:
+            copy_number = copies_before[plate.plate_id] + index + 1
+            run = spare.get((plate.plate_id, copy_number)) or RunRow(
+                project_id=project_id,
+                plate_id=plate.plate_id,
+                copy_number=copy_number,
+                is_demo=is_demo,
+            )
+            run.chosen_spools = [_stored(one) for one in chosen[plate.plate_id][index]]
+            runs.append(run)
+
     session.add_all(runs)
     session.flush()
 
     return runs
-
-
-def _last_copies(session: Session, project_id: UUID) -> dict[UUID, int]:
-    rows = session.execute(
-        select(RunRow.plate_id, func.max(RunRow.copy_number))
-        .where(RunRow.project_id == project_id)
-        .group_by(RunRow.plate_id)
-    )
-
-    return {row[0]: row[1] for row in rows}
 
 
 def _stored(choice: PlannedSpool) -> dict[str, Any]:
@@ -547,68 +635,7 @@ def read_spool(stored: Mapping[str, Any]) -> PlannedSpool:
     )
 
 
-# --- Taking an item off the list ------------------------------------------------------------------
-
-
-def remove_item(session: Session, actor: Actor, project_id: UUID, *, version: int) -> None:
-    """Takes the whole item off the list, as if it was never added.
-
-    Only while nothing refers to its prints: once one started or has filament reserved, the
-    project stays and is stopped instead.
-    """
-    model_id = session.scalar(select(ProjectRow.model_id).where(ProjectRow.id == project_id))
-
-    if model_id is not None:
-        # The model first, as when adding.
-        library.lock_models_of_prints(session, model_ids=[model_id])
-
-    project = session.get(ProjectRow, project_id, with_for_update=True, populate_existing=True)
-
-    if project is None or project.state != "open":
-        raise NotFoundError("This isn't on your planning list any more.")
-
-    project.check_version(version)
-    run_ids = list(session.scalars(select(RunRow.id).where(RunRow.project_id == project_id)))
-
-    if printer.attempts_for_runs(session, run_ids):
-        _refuse(ItemRefusal.HAS_PRINTS, "Some of it is printing or printed, so it stays.")
-
-    reserved = spools.reservations_for_runs(session, run_ids)
-
-    is_reserved = any(
-        one.state is not ReservationState.RELEASED for of_run in reserved.values() for one in of_run
-    )
-
-    if is_reserved:
-        _refuse(ItemRefusal.IN_YOUR_PLAN, "It's in your plan. Take it out first.")
-
-    copies = _copies_of(session, project_id)
-    found = library.model_summaries(session, [project.model_id])
-    name = found[0].name if found else None
-    session.delete(project)
-    session.flush()
-
-    # A model that is gone has no name to link to.
-    what = NamePart("a deleted model") if name is None else _model_item(project.model_id, name)
-    activity.record(
-        session,
-        ActivityEvent(
-            actor=actor,
-            action="project.removed",
-            target_type=PROJECT,
-            target_id=project_id,
-            sentence=t"Removed {what} from the planning list",
-            changes={"prints": change(sum(copies.values()), 0)},
-            facts={"model_id": str(project.model_id)},
-        ),
-    )
-
-
 # --- History --------------------------------------------------------------------------------------
-
-
-def _model_item(model_id: UUID, name: str) -> LinkedItem:
-    return LinkedItem("model", model_id, name)
 
 
 def _record_added(
@@ -619,10 +646,11 @@ def _record_added(
     plates: Sequence[PlateRequirement],
     before: Mapping[UUID, int],
     after: Mapping[UUID, int],
+    put_back: Mapping[UUID, int],
     *,
     is_new: bool,
 ) -> None:
-    item = _model_item(model.id, model.name)
+    item = model_item(model.id, model.name)
     prints = counted(sum(after.values()), "print")
 
     if is_new:
@@ -652,6 +680,8 @@ def _record_added(
                     for plate in plates
                 },
             },
+            # A plate that was removed and is added anew can't come back a second time by Undo.
+            ends_undo={plate_value(project.id, one): CHANGED_SINCE for one in put_back},
         ),
     )
 
@@ -665,7 +695,7 @@ def _record_approvals(
     *,
     has_one_plate: bool,
 ) -> None:
-    item = _model_item(model.id, model.name)
+    item = model_item(model.id, model.name)
 
     for one in choices.approvals.values():
         approved = one.choice.approved
