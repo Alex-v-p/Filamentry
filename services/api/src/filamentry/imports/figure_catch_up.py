@@ -286,7 +286,7 @@ def _links(of_plate: _Links, around: _Around) -> tuple[PlateObject, ...]:
 def _facts_in(state: PlateState) -> Iterator[PlateFacts]:
     yield PlateFacts(objects=state.told)
     yield from (here.file.facts for here in state.projects)
-    yield from (question.new.facts for question in state.questions)
+    yield from (question.new.facts for question in (*state.questions, *state.waiting))
     yield from (entry.figures.made_for for entry in state.sets.values())
 
 

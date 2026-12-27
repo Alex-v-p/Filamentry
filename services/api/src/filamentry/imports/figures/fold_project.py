@@ -38,8 +38,8 @@ def join_project(state: PlateState, question: ProjectQuestion) -> PlateState:
     replaces_plate = question.is_same_project_again and _has_revisions_in_use(state, new)
 
     if combination is None and not replaces_plate:
-        # Another shape than its revision has: never the project, and nothing is asked.
-        return state
+        # Another shape than its revision has: not the project, and nothing is asked.
+        return _with_waiting(state, question)
 
     asked_at = now if combination is None or replaces_plate else combination
     here = state.project_at(asked_at)
@@ -113,6 +113,35 @@ def _asked_within_drop(state: PlateState, question: ProjectQuestion) -> PlateSta
     return replace(state, questions=(*state.questions, question))
 
 
+def _with_waiting(state: PlateState, question: ProjectQuestion) -> PlateState:
+    others = tuple(one for one in state.waiting if one.new.file != question.new.file)
+
+    return replace(state, waiting=(*others, question))
+
+
+def with_files_that_fit(state: PlateState, revision: str) -> PlateState:
+    """``revision`` got another size by its unit (E23), so a 3MF that waited can have its shape now.
+
+    They come in the order in which they were added, and the table decides between them. A file that
+    loses here stays lost. The owner changed nothing else: what is set here and what is on the plate
+    stay, whatever the file says.
+    """
+    for question in state.waiting:
+        holds_revision = any(one.revision == revision for one in question.new.facts.objects or ())
+
+        if not holds_revision or _combination_of(state, question.new) is None:
+            continue
+
+        left = tuple(one for one in state.waiting if one is not question)
+        joined = join_project(
+            replace(state, waiting=left),
+            replace(question, is_whole_project=False, is_same_project_again=False),
+        )
+        state = replace(joined, told=state.told, parts=state.parts)
+
+    return state
+
+
 def _with_version(state: PlateState, file: ProjectFile) -> PlateState:
     version = Version(file.file, file.facts, file.saved_at)
 
@@ -127,7 +156,7 @@ def _becomes_project(
 
     if combination is None:
         # It has another shape, so it can only be the project of a revision that is still to come.
-        return state
+        return _with_waiting(state, question)
 
     before = state.now().facts
     changed = _with_version(state, file)
@@ -205,7 +234,8 @@ def file_gone(state: PlateState, event: FileGone, number: int) -> Applied:
         for here in state.projects
     )
     questions = tuple(one for one in state.questions if one.new.file != event.file)
-    changed = replace(state, projects=projects, questions=questions)
+    waiting = tuple(one for one in state.waiting if one.new.file != event.file)
+    changed = replace(state, projects=projects, questions=questions, waiting=waiting)
 
     if event.how is Gone.MOVED:
         # Its figures go along; the plate it leaves loses them.
@@ -259,6 +289,7 @@ def file_read_again(state: PlateState, event: FileReadAgain, number: int) -> App
             for one in state.versions
         ),
         questions=tuple(replace(one, new=read_again(one.new)) for one in state.questions),
+        waiting=tuple(replace(one, new=read_again(one.new)) for one in state.waiting),
         sets={
             set_id: replace(
                 one,

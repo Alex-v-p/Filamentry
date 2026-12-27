@@ -43,6 +43,7 @@ class Reason(StrEnum):
     PROJECT_QUESTION = "project_question_is_open"
     NO_SETTINGS = "neither_file_has_settings"
     SHAPE_NOT_READ = "shape_not_read"
+    SIZE_UNKNOWN = "size_unknown"  # the unit of the STL is "I don't know" (E23)
 
 
 @dataclass(frozen=True)
@@ -197,7 +198,9 @@ def _no_longer_known(figures: FigureSet, now: PlateFacts) -> tuple[Row, ...]:
 def _judge_with_shape(comparison: Comparison) -> Verdict:
     reason = None
 
-    if comparison.shape is not ShapeReading.READ:
+    if comparison.shape is ShapeReading.SIZE_UNKNOWN:
+        reason = Reason.SIZE_UNKNOWN
+    elif comparison.shape is not ShapeReading.READ:
         reason = Reason.SHAPE_NOT_READ
     elif comparison.has_no_settings and not comparison.is_same_content:
         reason = Reason.NO_SETTINGS

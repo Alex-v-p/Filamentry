@@ -18,7 +18,6 @@ from filamentry.imports.figures.facts import (
     FigureSet,
     Moment,
     Origin,
-    Placement,
     PlateFacts,
     PlateFilament,
     PlateObject,
@@ -30,13 +29,16 @@ from filamentry.imports.figures.fill_in import (
     in_all_figures,
     linked_to,
 )
+from filamentry.imports.figures.fold_project import with_files_that_fit
 from filamentry.imports.figures.plate_state import (
+    BeforeUnit,
     Combination,
     PlateState,
     ProjectHere,
     ProjectQuestion,
     RevisionShape,
     RevisionShapes,
+    SetState,
     told,
 )
 
@@ -101,47 +103,80 @@ def _projects_moved_along(before: PlateState, after: PlateState) -> PlateState:
 
 
 def unit_changed(state: PlateState, event: UnitChanged, number: int) -> Applied:
-    shapes = state.revisions.get(event.revision)
+    """The revision has another size, so it counts as another shape: a 3MF of the old size is no
+    longer the project, and one of the new size that waited is it now (E23)."""
+    before = state.revisions.get(event.revision)
 
-    if shapes is None or shapes.current is None:
+    if before is None or before.current is None:
         return state, None
 
-    old = shapes.current
-    new = replace(old, shapes=event.shapes)
-    changed = _with_shapes(state, event.revision, replace(shapes, known=(*shapes.known[:-1], new)))
-    renamed = {
-        one.shape: other
-        for one, other in zip(old.shapes, event.shapes, strict=False)
-        if one.shape is not None
+    file = event.file or before.current.source.file or ""
+    after = before.in_another_unit(file, event.shapes)
+
+    if after == before:
+        return state, None
+
+    changed = _with_shapes(state, event.revision, after)
+
+    if after.current is None or after.current.key == before.current.key:
+        # Only whether its size is known.
+        return changed, None
+
+    changed = with_files_that_fit(changed, event.revision)
+    sets = {
+        set_id: entry
+        if _is_about_size(entry.figures)
+        else _as_before_unit(state, changed, entry, event.revision)
+        for set_id, entry in state.sets.items()
     }
 
-    def in_new_unit(facts: PlateFacts) -> PlateFacts:
-        if facts.objects is None:
-            return facts
+    return replace(changed, sets=sets), None
 
-        objects = tuple(
-            replace(one, shape=renamed[one.shape].shape, placements=_placed_like(one, renamed))
-            if one.shape in renamed
-            else one
-            for one in facts.objects
-        )
 
-        return replace(facts, objects=objects)
+def _is_about_size(figures: FigureSet) -> bool:
+    """Typed figures, a last print and files without a shape were never about the unit."""
+    return figures.holds_shape and figures.origin not in (Origin.TYPED, Origin.LAST_PRINT)
 
-    # Typed figures, a last print and files without a shape were never about the unit.
-    moved = in_all_figures(
-        _projects_moved_along(state, changed),
-        in_new_unit,
-        only=lambda one: not one.holds_shape or one.origin in (Origin.TYPED, Origin.LAST_PRINT),
+
+def _as_before_unit(
+    state: PlateState, changed: PlateState, entry: SetState, revision: str
+) -> SetState:
+    """What the figures are compared with from now on: the plate that they were compared with."""
+    entry = state.as_compared(entry)
+    known = entry.before_unit
+    given_to = state.compared_with(entry)
+    here = state.project_of(state.contents_with(given_to))
+    now = changed.project_of(changed.contents_with(given_to))
+    old, new = state.revisions[revision].current, changed.revisions[revision].current
+
+    if old is None or new is None:
+        return entry
+
+    if known is not None and not state.is_compared_as_before_unit(entry):
+        # Another shape came since.
+        known = None
+
+    project = known.project if known else here
+    shapes = {revision: old, **(known.shapes if known else {})}
+    keys_now = {**(known.keys_now if known else {}), revision: new.key}
+
+    if shapes[revision].key == new.key:
+        # As it was at first.
+        del shapes[revision], keys_now[revision]
+
+    file_before = project.file.file if project else None
+    file_now = now.file.file if now else None
+
+    if not shapes and file_before == file_now:
+        return replace(entry, before_unit=None)
+
+    versions = {one.file for one in state.versions}
+    added = {one.file for one in changed.versions if one.file not in versions}
+    since = (known.versions_since if known else frozenset[str]()) | added
+
+    return replace(
+        entry, before_unit=BeforeUnit(shapes, keys_now, project, file_now, frozenset(since))
     )
-
-    return moved, None
-
-
-def _placed_like(entry: PlateObject, renamed: Mapping[str, PlateObject]) -> tuple[Placement, ...]:
-    new = renamed[entry.shape].placements if entry.shape else ()
-
-    return (replace(new[0], copies=entry.copies),) if new else entry.placements
 
 
 # --- What is on the plate -------------------------------------------------------------------------

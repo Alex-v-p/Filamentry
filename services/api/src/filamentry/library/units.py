@@ -146,6 +146,17 @@ def announce_units(session: Session, actor: Actor, revision_ids: Collection[UUID
         announce(session, UnitsChanged(tuple(sorted(revision_ids)), actor))
 
 
+def unit_choices(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, SizeUnit]:
+    """What the owner said. A revision of which he never said it is left out: mm is assumed."""
+    rows = session.execute(
+        select(Revision.id, Revision.unit_choice).where(
+            Revision.id.in_(revision_ids), Revision.unit_choice.is_not(None)
+        )
+    )
+
+    return {revision_id: SizeUnit(unit) for revision_id, unit in rows if unit is not None}
+
+
 def note_unit(session: Session, actor: Actor, revision_id: UUID, unit: SizeUnit) -> None:
     """The unit that the owner named while he added the file of this revision.
 

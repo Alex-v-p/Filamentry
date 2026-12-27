@@ -1,6 +1,6 @@
 """What the events of a plate add up to, and the plate as it is now."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
@@ -13,6 +13,7 @@ from filamentry.imports.figures.contents import (
     with_copies,
 )
 from filamentry.imports.figures.facts import (
+    FULL_SIZE,
     FigureSet,
     Filament,
     Origin,
@@ -36,6 +37,8 @@ class RevisionShape:
     shapes: tuple[PlateObject, ...]
     files: frozenset[str]
     source: ShapeSource
+    # Of the files that are left when that one gets another unit, and so another size (E23).
+    source_without: ShapeSource | None = None
 
     @property
     def key(self) -> str:
@@ -57,6 +60,8 @@ class RevisionShapes:
     # The last one counts. An earlier one comes back when its file and all like it are gone.
     known: tuple[RevisionShape, ...] = ()
     accepted: frozenset[str] = frozenset()
+    # Those of the sizes that it had in another unit, by the key of its shape then.
+    accepted_before: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # The key of every ``ShapeGiven`` that was applied, also of files that are gone.
     given: frozenset[str] = frozenset()
     # The file that gave the shape is gone, and there is no other.
@@ -70,6 +75,47 @@ class RevisionShapes:
     @property
     def current(self) -> RevisionShape | None:
         return self.known[-1] if self.known else None
+
+    @property
+    def is_size_unknown(self) -> bool:
+        return self.current is not None and any(one.is_size_unknown for one in self.current.shapes)
+
+    def in_another_unit(self, file: str, shapes: tuple[PlateObject, ...]) -> RevisionShapes:
+        """The file that gave the shape is read in another unit (E23). It takes only itself along:
+        files with a unit of their own keep the size that they had."""
+        current = self.current
+
+        if current is None or current.source.file != file or file not in current.files:
+            return self
+
+        new = RevisionShape(shapes, frozenset({file}), current.source)
+
+        if new.key == current.key:
+            return replace(self, known=(*self.known[:-1], replace(current, shapes=shapes)))
+
+        files_left = current.files - {file}
+        others = list(self.known[:-1])
+
+        if files_left:
+            source = current.source_without or current.source
+            others.append(replace(current, files=files_left, source=source, source_without=None))
+
+        there = next((one for one in others if one.key == new.key), None)
+
+        if there is not None:
+            # A size that it had before, or that a file with a unit has.
+            others.remove(there)
+            is_own = there.source.file == file
+            without = there.source_without if is_own else there.source
+            new = replace(new, files=there.files | {file}, source_without=without)
+
+        # An accepted shape is a shape of the size that the revision had.
+        return replace(
+            self,
+            known=(*others, new),
+            accepted=self.accepted_before.get(new.key, frozenset()),
+            accepted_before={**self.accepted_before, current.key: self.accepted},
+        )
 
 
 @dataclass(frozen=True)
@@ -103,12 +149,40 @@ class Changes:
 
 
 @dataclass(frozen=True)
+class BeforeUnit:
+    """The plate for figures that aren't about the unit of an STL, once that changed (E23).
+
+    Typed figures, a last print and figures without a shape keep their state, also when the project
+    of the plate changes by it. So they are compared with the revisions in the size, and with the
+    project, from before. That ends as soon as something else changes the shape or the project.
+    """
+
+    # Per revision its shape before, and the key of the one that it has now.
+    shapes: Mapping[str, RevisionShape]
+    keys_now: Mapping[str, str]
+    project: ProjectHere | None = None
+    # The file that is the project now, by the change of the unit.
+    project_file_now: str | None = None
+    # Files that became a project, or lost, by the change of the unit.
+    versions_since: frozenset[str] = frozenset()
+
+    def with_change(self, change: Callable[[PlateFacts], PlateFacts]) -> BeforeUnit:
+        if self.project is None:
+            return self
+
+        file = replace(self.project.file, facts=change(self.project.file.facts))
+
+        return replace(self, project=replace(self.project, file=file))
+
+
+@dataclass(frozen=True)
 class SetState:
     figures: FigureSet
     place: Place = Place.BESIDE
     chosen: int = 0
     # Files with the same figures; the first one is that of the set.
     more_files: tuple[str, ...] = ()
+    before_unit: BeforeUnit | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +204,9 @@ class PlateState:
     revisions: Mapping[str, RevisionShapes] = field(default_factory=dict)
     projects: tuple[ProjectHere, ...] = ()  # one per combination
     questions: tuple[ProjectQuestion, ...] = ()
+    # Files with another shape than their revision has, in the order in which they came. Another
+    # unit can give the revision that size (E23).
+    waiting: tuple[ProjectQuestion, ...] = ()
     versions: tuple[Version, ...] = ()
     # What was set here, without the copies: those are with the parts.
     filaments_here: tuple[Filament, ...] | None = None
@@ -265,7 +342,14 @@ class PlateState:
         if here.combination != self.combination(contents):
             objects = merged_as_one(self._with_parts_now(objects), contents) or objects
 
-        return tuple(replace(one, accepted=self._accepted(one.revision)) for one in objects)
+        return tuple(
+            replace(
+                one,
+                accepted=self._accepted(one.revision),
+                is_size_unknown=self._is_size_unknown(one.revision),
+            )
+            for one in objects
+        )
 
     def _objects_of_contents(self, contents: tuple[PlateObject, ...]) -> tuple[PlateObject, ...]:
         """Without a project only the shape is known, and not how many there are of each."""
@@ -286,6 +370,11 @@ class PlateState:
             ]
 
         return tuple(objects)
+
+    def _is_size_unknown(self, revision: str | None) -> bool:
+        shapes = self.revisions.get(revision or "")
+
+        return shapes is not None and shapes.is_size_unknown
 
     def _accepted(self, revision: str | None) -> frozenset[str]:
         shapes = self.revisions.get(revision or "")
@@ -334,8 +423,7 @@ class PlateState:
         )
 
     def verdict(self, set_id: str) -> Verdict:
-        entry = self.sets[set_id]
-
+        entry = self.as_compared(self.sets[set_id])
         plate = self.plate_for(entry)
         now = plate.facts.objects or ()
 
@@ -358,7 +446,69 @@ class PlateState:
     def plate_for(self, entry: SetState) -> PlateNow:
         """Figures that wait for a revision are compared with the plate that has it. Once they
         were in use they are about this plate, and old when another revision comes back."""
-        return self.now(self.compared_with(entry))
+        return self.view_for(entry).now(self.compared_with(entry))
+
+    def view_for(self, entry: SetState) -> PlateState:
+        """The plate that these figures are compared with: this one, or as it was before a unit
+        changed that they aren't about (E23)."""
+        before = entry.before_unit
+
+        if before is None or not self._is_by_unit(entry, before):
+            return self
+
+        revisions = {
+            revision: replace(
+                self.revisions[revision], known=(*self.revisions[revision].known[:-1], shape)
+            )
+            for revision, shape in before.shapes.items()
+        }
+        view = replace(
+            self,
+            revisions={**self.revisions, **revisions},
+            versions=tuple(one for one in self.versions if one.file not in before.versions_since),
+        )
+        combination = view.combination(view.contents_with(self.compared_with(entry)))
+        projects = tuple(one for one in view.projects if one.combination != combination)
+
+        if before.project is not None:
+            # As it is now: it can have been read again, or be gone.
+            here = next(
+                (one for one in self.projects if one.file.file == before.project.file.file),
+                before.project,
+            )
+            projects = (*projects, replace(here, combination=combination))
+
+        return replace(view, projects=projects)
+
+    def _is_by_unit(self, entry: SetState, before: BeforeUnit) -> bool:
+        """Whether nothing but the unit changed the shape or the project since."""
+        here = self.project_of(self.contents_with(self.compared_with(entry)))
+
+        return self._has_shapes_of(before) and before.project_file_now == (
+            here.file.file if here else None
+        )
+
+    def is_compared_as_before_unit(self, entry: SetState) -> bool:
+        return entry.before_unit is not None and self._is_by_unit(entry, entry.before_unit)
+
+    def _has_shapes_of(self, before: BeforeUnit) -> bool:
+        return all(self._shape_key(one) == key for one, key in before.keys_now.items())
+
+    def as_compared(self, entry: SetState) -> SetState:
+        """Figures from before a unit changed say the shape as it was. Once they are compared with
+        the plate as it is now, they are about that same shape in its new size."""
+        before = entry.before_unit
+
+        if before is None or self._is_by_unit(entry, before) or not self._has_shapes_of(before):
+            return entry
+
+        figures = entry.figures
+
+        for revision, shape in before.shapes.items():
+            current = self.revisions[revision].current
+            figures = in_another_size(figures, shape.shapes, current.shapes if current else ())
+
+        return replace(entry, figures=figures, before_unit=None)
 
     def compared_with(self, entry: SetState) -> frozenset[str]:
         """The revisions that take the place of the ones in use, for figures that wait for them."""
@@ -372,7 +522,7 @@ class PlateState:
         Typed figures and a last print only ask it about an STL. Of a 3MF they didn't know the
         settings either, so those couldn't be compared.
         """
-        entry = self.sets[set_id]
+        entry = self.as_compared(self.sets[set_id])
         figures = entry.figures
 
         if not figures.joined_without_shape or figures.origin is Origin.PROJECT_3MF:
@@ -422,6 +572,51 @@ class PlateState:
         used = [one for one in self.now().facts.filaments or () if one.is_used]
 
         return key_of(tuple(Filament(one.material, one.colour) for one in used)) or ()
+
+
+def in_another_size(
+    figures: FigureSet, old: Sequence[PlateObject], new: Sequence[PlateObject]
+) -> FigureSet:
+    """Figures that aren't about the unit, with the shapes of a revision in their new size."""
+    renamed = {
+        one.shape: other
+        for one, other in zip(old, new, strict=False)
+        if one.shape is not None and other.shape is not None
+    }
+
+    def in_new_size(one: PlateObject) -> PlateObject:
+        found = renamed.get(one.shape or "")
+
+        if found is None:
+            return one
+
+        placed = found.placements[0].placed_shape if found.placements else None
+        # A scaled one has a shape of its own as it lies there, which nobody read in this unit.
+        placements = tuple(
+            replace(there, placed_shape=placed if there.scale == FULL_SIZE else None)
+            for there in one.placements
+        )
+
+        return replace(one, shape=found.shape, placements=placements)
+
+    def changed(facts: PlateFacts) -> PlateFacts:
+        objects = facts.objects and tuple(in_new_size(one) for one in facts.objects)
+
+        return replace(facts, objects=objects)
+
+    answers = {
+        (renamed[key].shape or key) if key in renamed else key: answer
+        for key, answer in figures.shape_answers.items()
+    }
+
+    return replace(
+        figures,
+        made_for=changed(figures.made_for),
+        confirmations=tuple(
+            replace(one, plate=changed(one.plate)) for one in figures.confirmations
+        ),
+        shape_answers=answers,
+    )
 
 
 def key_of(filaments: tuple[Filament, ...] | None) -> tuple[tuple[str, str], ...] | None:

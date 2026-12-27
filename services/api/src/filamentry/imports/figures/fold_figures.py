@@ -308,7 +308,14 @@ def _named_on_plate(state: PlateState, entry: SetState, name: Change) -> PlateSt
     if entry.figures.for_filaments is not None:
         return state
 
-    here = state.project_of(state.contents_with(state.compared_with(entry)))
+    view = state.view_for(entry)
+    of_view = view.project_of(view.contents_with(state.compared_with(entry)))
+    here = of_view
+
+    if view is not state and of_view is not None:
+        file = of_view.file.file
+        here = next((one for one in state.projects if one.file.file == file), None)
+
     projects = tuple(
         replace(one, file=replace(one.file, facts=name(one.file.facts))) if one is here else one
         for one in state.projects
