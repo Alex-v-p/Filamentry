@@ -1,5 +1,6 @@
 """What the owner says about prints of the plan. Nothing here starts one."""
 
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -9,17 +10,30 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.clock import utc_now
+from filamentry.core.signals import Provenance
 from filamentry.demo.data import at
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel, NewRevision
 from filamentry.planner import marks, plan_alerts, reminders
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.follow.page import read_page
+from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.not_built import not_built
+from filamentry.planner.plan_contracts import PlanLine, PlanRun
 from filamentry.planner.plan_models import ReminderRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
-from filamentry.planner.schemas_follow import PanelCode
+from filamentry.planner.schemas_follow import PanelCode, StartSpool
+from filamentry.printer import attempts
 from filamentry.printer import service as printer
+from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from tests.planner_scene import (
     PlannerScene,
     accepted_plan,
@@ -28,7 +42,7 @@ from tests.planner_scene import (
     saturday_evening,
     times_of,
 )
-from tests.test_planner_follow_page import weigh, with_nut_holder_left_out
+from tests.test_planner_follow_page import accept_again, weigh, with_nut_holder_left_out
 
 pytestmark = pytest.mark.postgres
 PLANNER = "/api/v1/planner"
@@ -68,7 +82,7 @@ def test_the_form_offers_the_planned_spool_first(scene: PlannerScene) -> None:
         "Black C",
         "Black D",
     }
-    assert times_of(facts.earliest_at) == "Fri 01:02"
+    assert times_of(facts.earliest_at) == "Fri 01:01"
 
 
 def test_a_plate_that_was_started_is_a_print_and_moves_the_times(
@@ -126,7 +140,7 @@ def test_a_start_that_cant_be_true_is_refused(
         f"{PLANNER}/runs/{scene.runs['10']}/started", json=start(scene, "10", spool, started)
     )
 
-    assert (answer.status_code, answer.json()["code"]) == (400, code)
+    assert (answer.status_code, answer.json()["code"]) == (422, code)
     assert printer.attempts_for_runs(scene.session, [scene.runs["10"]]) == []
 
 
@@ -153,13 +167,78 @@ def test_undo_of_a_start_puts_the_plate_back(scene: PlannerScene) -> None:
         OWNER,
         scene.runs["10"],
         started_at=at("2026-01-16 07:15"),
-        spools=[marks.StartSpool(channel=1, spool_id=scene.spools["Black D"])],
+        spools=[StartSpool(channel=1, spool_id=scene.spools["Black D"])],
     )
     marks.undo_mark(session, OWNER, marked.event_id)
     session.expire_all()
 
     assert printer.attempts_for_runs(session, [scene.runs["10"]]) == []
-    assert (scene.amounts("Black C")[1], scene.amounts("Black D")[1]) == (162, 158)
+    assert [scene.amounts(name)[1] for name in ("Black C", "Black D")] == [162, 158]
+
+
+def test_an_own_print_beside_the_recorded_demo_has_two_clocks(scene: PlannerScene) -> None:
+    """Criterion 66: the plan has the clock of the recording, and the print the real time."""
+    session = scene.session
+    made = library.create_model(session, OWNER, NewModel("Corner clip"))
+    revision_id = library.add_revision(session, OWNER, NewRevision(made.part_id, "1"))
+    plate_id = imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=made.model_id,
+            name="Corner clip",
+            contents=(PlateContent(revision_id, 1),),
+            channels=(ChannelRequirement(1, "PLA", "Orange", None, Decimal(10)),),
+            total_grams=Decimal(10),
+            duration_s=3600,
+            slicer_plate_id="1",
+            provenance=Provenance.MANUAL,
+        ),
+    )
+    spool_id = spools.add_spool(
+        session,
+        OWNER,
+        NewSpool(
+            SpoolDescription("Own orange", "PLA", colour_name="Orange"),
+            NewReading(rough_net_g=Decimal(500)),
+        ),
+    )
+    project = ProjectRow(model_id=made.model_id, sets=1)
+    session.add(project)
+    session.flush()
+    row = RunRow(project_id=project.id, plate_id=plate_id, copy_number=1, is_demo=False)
+    session.add(row)
+    session.flush()
+    accept_again(
+        scene,
+        PlanRun(
+            run_id=row.id,
+            plate_id=plate_id,
+            project_id=project.id,
+            copy_number=1,
+            try_number=1,
+            is_demo=False,
+            place=12,
+            duration_s=3600,
+            lines=(PlanLine(1, spool_id, None, None, Decimal(10), Decimal(14)),),
+        ),
+    )
+    marked = marks.mark_started(
+        session,
+        OWNER,
+        row.id,
+        started_at=at("2026-01-16 07:10"),
+        spools=[StartSpool(channel=1, spool_id=spool_id)],
+    )
+    found = forecast(session)
+    assert found is not None
+    [started] = [one for one in found.runs if one.run_id == row.id]
+    real_start = session.get_one(Attempt, marked.attempt_id).started_at
+
+    assert (times_of(started.starts_at), times_of(started.ends_at)) == ("Fri 07:10", "Fri 08:10")
+    assert times_of(found.runs[3].starts_at) == "Fri 18:15"
+    assert real_start is not None
+    assert utc_now() - real_start < timedelta(minutes=11)
 
 
 # --- A print outside the plan ---------------------------------------------------------------------
@@ -180,7 +259,7 @@ def test_a_print_is_left_outside_once_and_that_can_be_undone(
     ends = {"ends_at": at("2026-01-15 19:01").isoformat()}
     too_early = {"ends_at": at("2026-01-15 18:10").isoformat()}
 
-    assert client.post(f"{PLANNER}/prints/{label}/ends", json=too_early).status_code == 400
+    assert client.post(f"{PLANNER}/prints/{label}/ends", json=too_early).status_code == 422
     assert client.post(f"{PLANNER}/prints/{label}/ends", json=ends).json()["event_id"]
     assert client.post(f"{PLANNER}/prints/{label}/ends", json=ends).json()["event_id"] is None
     session.expire_all()
@@ -203,9 +282,6 @@ def test_a_print_is_left_outside_once_and_that_can_be_undone(
 
 def test_a_print_that_is_one_of_the_plates_is_linked(scene: PlannerScene) -> None:
     session = scene.session
-    from filamentry.printer import attempts
-    from filamentry.printer.attempts import NewAttempt
-    from filamentry.printer.contracts import AttemptState
 
     printed = attempts.log(
         session,
@@ -305,7 +381,6 @@ def test_without_the_calculation_nothing_is_forgotten(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A step that can't be done is done later: it leaves no mark that it was."""
-    from filamentry.planner.not_built import not_built
 
     plate_06_failed(session, monkeypatch)
     session.commit()
@@ -348,11 +423,13 @@ def test_the_next_plate_is_linked_by_the_name_of_its_file_and_no_other(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     linked: list[tuple[UUID, UUID]] = []
-    monkeypatch.setattr(
-        printer,
-        "link_by_itself",
-        lambda _, attempt_id, plate_id, run_id: linked.append((attempt_id, run_id)) or True,
-    )
+
+    def link(_: Session, attempt_id: UUID, __: UUID, run_id: UUID) -> bool:
+        linked.append((attempt_id, run_id))
+
+        return True
+
+    monkeypatch.setattr(printer, "link_by_itself", link)
     scene = label_prints(session, monkeypatch)
     label = session.get_one(Attempt, the_label(session))
     session.commit()

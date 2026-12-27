@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
+from filamentry.core.signals import Provenance
 from filamentry.demo.data import at
+from filamentry.demo.spool_data import SPOOLS
+from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
 from filamentry.planner import plan_store
@@ -38,14 +41,20 @@ from filamentry.planner.schemas_follow import (
     PlateSort,
     PlatesView,
 )
+from filamentry.printer import completion
 from filamentry.printer import service as printer
+from filamentry.printer.attempts import get_attempt
+from filamentry.printer.contracts import OwnerResult
+from filamentry.printer.saved_form import Confirmation
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
+from filamentry.spools.contracts import UsageLine
 from tests.filament_scene import follow
 from tests.planner_scene import (
     PLANNED,
     PlannerScene,
     accepted_plan,
+    grams_of,
     label_prints,
     open_project,
     plate_06_failed,
@@ -68,6 +77,17 @@ def statuses(session: Session) -> dict[str | None, RowStatus]:
 
 def panel_code(page: PageView) -> PanelCode | None:
     return None if page.panel is None else page.panel.code
+
+
+def saturday_with_named_spools(scene: PlannerScene) -> None:
+    """As ``saturday_evening``, but the owner said which spool Frame prints from."""
+    for number in ("01", "02", "10"):
+        scene.finish(number)
+
+    scene.set_clock("2026-01-16 22:00")
+    scene.start("04")
+    scene.set_clock("2026-01-17 19:00")
+    scene.start("03")
 
 
 def accept_again(scene: PlannerScene, *runs: PlanRun) -> None:
@@ -202,11 +222,7 @@ def test_a_plate_that_was_left_out_shows_what_it_misses_now(
 
     scene.set_clock("2026-01-17 19:00")
 
-    for number in ("01", "02", "10"):
-        scene.finish(number)
-
-    scene.end("04")
-    scene.start("03")
+    saturday_with_named_spools(scene)
     [saturday] = plates(session, PlateFilter.LEFT_OUT).items
     before = panel_code(read_page(session))
     confirm(scene, "04")
@@ -223,13 +239,6 @@ def test_a_plate_that_was_left_out_shows_what_it_misses_now(
 
 def confirm(scene: PlannerScene, number: str) -> None:
     """With the slicer's grams."""
-    from filamentry.printer import completion
-    from filamentry.printer.attempts import get_attempt
-    from filamentry.printer.contracts import OwnerResult
-    from filamentry.printer.saved_form import Confirmation
-    from filamentry.spools.contracts import UsageLine
-    from filamentry.core.signals import Provenance
-    from tests.planner_scene import grams_of
 
     [found] = printer.attempts_for_runs(scene.session, [scene.runs[number]])
     spool = next(spool for one, spool, *_ in PLANNED if one == number)
@@ -246,11 +255,13 @@ def confirm(scene: PlannerScene, number: str) -> None:
 
 def weigh(scene: PlannerScene, spool: str, net_g: str) -> None:
     now = printer.source_state(scene.session).now
+    [tare_g] = [one.tare_g for one in SPOOLS if one.label == spool]
+    assert tare_g is not None
     spools.record_reading(
         scene.session,
         OWNER,
         scene.spools[spool],
-        NewReading(net_g=Decimal(net_g), measured_at=now),
+        NewReading(gross_g=Decimal(net_g) + tare_g, tare_g=tare_g, measured_at=now),
     )
     scene.session.flush()
 
@@ -260,10 +271,10 @@ def test_a_weighing_that_leaves_too_little_asks_and_one_that_doesnt_is_silent(
 ) -> None:
     """Criterion 16 before the calculation: 162 g is reserved on Black C."""
     scene = accepted_plan(session, monkeypatch)
-    scene.set_clock("2026-01-15 18:05")
+    scene.set_clock("2026-01-15 17:45")
     weigh(scene, "Black C", "170")
     silent = read_page(session)
-    scene.set_clock("2026-01-15 18:06")
+    scene.set_clock("2026-01-15 17:50")
     weigh(scene, "Black C", "160")
     short = read_page(session)
 
@@ -350,11 +361,12 @@ def test_a_missed_visit_shows_the_old_and_the_new_end(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Criterion 31."""
-    scene = saturday_evening(session, monkeypatch)
-    late = scene
-    late.set_clock("2026-01-17 21:30")
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-17 19:00")
+    saturday_with_named_spools(scene)
+    scene.set_clock("2026-01-17 21:30")
     still_there = read_page(session)
-    late.set_clock("2026-01-18 09:05")
+    scene.set_clock("2026-01-18 09:05")
     page = read_page(session)
 
     assert panel_code(still_there) is PanelCode.LATER_THAN_PLANNED
@@ -385,7 +397,6 @@ def test_a_plate_whose_part_has_a_new_version_keeps_its_place_and_makes_times_te
     row = plates(session).items[0]
     assert before.visits[0].is_tentative is False
     plate = next(iter(scene.plates.values()))
-    from filamentry.imports import service as imports
 
     revision_id = imports.plate_requirements(session, [plate])[plate].contents[0].revision_id
     part_id = library.revision_refs(session, [revision_id])[revision_id].part_id
@@ -432,7 +443,11 @@ def with_a_repeat(scene: PlannerScene, *, duration_s: int | None) -> None:
         starts_at=None if duration_s is None else at("2026-01-16 18:15"),
         ends_at=None,
         off_bed_at=None,
-        lines=(PlanLine(1, line.spool_id, 1, None, line.estimate_g, line.reserved_g),),
+        lines=(
+            PlanLine(1, line.spool_id, 1, None, line.estimate_g, line.reserved_g)
+            if duration_s is not None
+            else PlanLine(1, line.spool_id, 1, None, None, None),
+        ),
     )
     # 05 prints on Friday during the day, before the repeat.
     by_number = {number: run for (number, *_), run in zip(PLANNED, current.runs, strict=True)}

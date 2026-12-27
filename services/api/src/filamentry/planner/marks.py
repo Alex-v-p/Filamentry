@@ -1,7 +1,7 @@
 """What the owner says about prints and visits. Nothing here reaches a printer."""
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -110,7 +110,7 @@ def mark_started(
         actor,
         plate_id=run.plate_id,
         run_id=run_id,
-        started_at=real_start,
+        started_at=real_start.astimezone(UTC),
         spools=chosen,
     )
 

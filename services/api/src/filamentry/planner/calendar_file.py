@@ -180,7 +180,8 @@ def _file_name(now: PlanNow, names: Names) -> str:
 
 
 def _utc(moment: datetime) -> str:
-    return f"{moment.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+    """Cut to the minute, as everywhere on the page."""
+    return f"{moment.astimezone(UTC):%Y%m%dT%H%M00Z}"
 
 
 def _escaped(text: str) -> str:
