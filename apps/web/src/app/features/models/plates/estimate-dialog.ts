@@ -55,7 +55,7 @@ class EstimateDialog {
 
   private readonly toasts = inject(Toasts);
 
-  private readonly form = viewChild.required(EstimateForm);
+  private readonly form = viewChild(EstimateForm);
 
   private readonly key = new RequestKey();
 
@@ -64,11 +64,11 @@ class EstimateDialog {
   protected readonly problem = signal<SurfaceProblem | null>(null);
 
   protected readonly unsaved = computed(() =>
-    this.form().isChanged() ? 'You haven’t saved these figures.' : null,
+    this.form()?.isChanged() ? 'You haven’t saved these figures.' : null,
   );
 
   protected save(): void {
-    const typed = this.form().read();
+    const typed = this.form()?.read() ?? null;
 
     if (typed === null || this.isSaving()) {
       return;

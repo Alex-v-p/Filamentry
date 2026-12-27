@@ -126,6 +126,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
       />
     }
 
+    @if (asksShape(); as set) {
+      <app-project-question code="shape_sliced" (answered)="answerShape($event, set.estimate_id)" />
+    }
+
     @if (sliceFirst(); as file) {
       <app-slice-first [file]="file.file" />
     }
@@ -190,6 +194,13 @@ export class PlateFigureList {
 
   protected readonly question = computed(() => this.plate().project_questions[0] ?? null);
 
+  protected readonly asksShape = computed(() => {
+    const plate = this.plate();
+    const sets = plate.figures ? [plate.figures, ...plate.beside] : plate.beside;
+
+    return sets.find((set) => set.asks_shape)?.summary ?? null;
+  });
+
   /** Only when what is shown can't be printed as it is. */
   protected readonly sliceFirst = computed(() => {
     const figures = this.current();
@@ -233,6 +244,20 @@ export class PlateFigureList {
       this.api.post('/api/v1/imports/plates/{plate_id}/project-answer', {
         path: { plate_id: this.plate().plate_id },
         body: { new_file_id: newFileId, is_new_file: answer.which_project === 'new' },
+        idempotencyKey: randomId(),
+      }),
+    );
+  }
+
+  protected answerShape(answer: ProjectAnswer, estimateId: string): void {
+    if (!('shape_sliced' in answer)) {
+      return;
+    }
+
+    this.send('Saved', () =>
+      this.api.post('/api/v1/imports/figures/{estimate_id}/shape-answer', {
+        path: { estimate_id: estimateId },
+        body: { answer: answer.shape_sliced },
         idempotencyKey: randomId(),
       }),
     );
