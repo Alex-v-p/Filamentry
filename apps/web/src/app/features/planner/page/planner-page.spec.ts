@@ -1,0 +1,112 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import type { PlanItem } from '../data/planner-store';
+import { LIST_REFRESH_MS } from '../data/planner-store';
+import { PlannerPage } from './planner-page';
+
+const item = (name: string, waiting = 2): PlanItem => ({
+  project_id: name,
+  version: 1,
+  model_id: `model-${name}`,
+  model_name: name,
+  sets: 1,
+  added_at: '2026-01-15T17:00:00Z',
+  prints_total: 2,
+  prints_waiting: waiting,
+  plates: [],
+});
+
+describe('PlannerPage', () => {
+  let fixture: ComponentFixture<PlannerPage>;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(PlannerPage);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+  });
+
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+  const links = () =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('a')].map((link) =>
+      link.getAttribute('href'),
+    );
+
+  async function answer(items: PlanItem[], total = items.length): Promise<void> {
+    http
+      .expectOne((request) => request.url === '/api/v1/planner/items')
+      .flush({ items, total, limit: 24, offset: 0 });
+    await vi.advanceTimersByTimeAsync(500);
+    fixture.detectChanges();
+  }
+
+  async function fail(): Promise<void> {
+    http
+      .expectOne((request) => request.url === '/api/v1/planner/items')
+      .flush(null, { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(500);
+    fixture.detectChanges();
+  }
+
+  it('explains the planner when nothing is on the list', async () => {
+    await answer([]);
+
+    expect(text()).toContain('Nothing planned yet');
+    expect(links()).toEqual(['/settings/planning']);
+  });
+
+  it('lists the projects that wait, and says nothing is reserved', async () => {
+    await answer([item('NAS enclosure'), item('Split sleeve', 1)]);
+
+    expect(text()).toContain('2 projects wait for a plan');
+    expect(text()).toContain('NAS enclosure and Split sleeve. Nothing is reserved.');
+    expect(text()).toContain('2 prints, 1 not started');
+    expect(links()).toEqual(['/models/model-NAS%20enclosure', '/models/model-Split%20sleeve']);
+  });
+
+  it('says that the plan didn’t load', async () => {
+    await fail();
+
+    expect(text()).toContain('The plan didn’t load');
+  });
+
+  it('keeps the list when a refresh fails', async () => {
+    await answer([item('NAS enclosure')]);
+    await vi.advanceTimersByTimeAsync(LIST_REFRESH_MS);
+    await fail();
+
+    expect(text()).toContain('NAS enclosure');
+    expect(text()).toContain('Couldn’t refresh.');
+  });
+
+  it('shows more projects on request', async () => {
+    const items = Array.from({ length: 25 }, (_, index) => item(`project-${index + 1}`));
+
+    await answer(items.slice(0, 24), 25);
+
+    const more = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('Show 1 more'),
+    )!;
+
+    more.click();
+    await vi.advanceTimersByTimeAsync(0);
+    await answer(items, 25);
+
+    expect(text()).toContain('project-25');
+  });
+});
