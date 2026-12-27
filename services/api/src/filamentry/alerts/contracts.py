@@ -126,6 +126,15 @@ class AlertCode(StrEnum):
     ROOM_IN_PLAN = "room_in_plan"
 
 
+class PrintedMeanwhile(StrEnum):
+    """Whether something was printing while there was no camera picture."""
+
+    NO = "no"
+    # Nobody knows: the status was lost too, or Filamentry wasn't looking.
+    UNKNOWN = "unknown"
+    YES = "yes"
+
+
 # Below the folder for pictures. Only ``alerts`` writes and deletes there.
 PICTURES_FOLDER = "alerts"
 
@@ -221,6 +230,8 @@ class OpenAlert:
     evidence: dict[str, Any]
     # Set while the problem is gone but the incident has not closed yet.
     back_since: datetime | None
+    # When the newest period began.
+    began_at: datetime
 
 
 @dataclass(frozen=True)

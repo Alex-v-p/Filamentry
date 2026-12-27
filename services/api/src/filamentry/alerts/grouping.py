@@ -180,10 +180,11 @@ def _moved_again(incident: Incident, signal: AlertSignal) -> bool:
     )
 
 
-# What an alert keeps when a newer finding doesn't say it: when Filamentry was off, and the hours
-# that the plan compared a finish with.
+# What an alert keeps when a newer finding doesn't say it: when Filamentry was off, whether
+# something printed in an earlier period, and the hours that the plan compared a finish with.
 _CARRIED_OVER = (
     unwatched.KEY,
+    "printed_meanwhile",
     "needed_at",
     "window_start_at",
     "window_end_at",

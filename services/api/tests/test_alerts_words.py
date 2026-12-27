@@ -57,6 +57,35 @@ def _iso(minute: float) -> str:
             "From 18:16 to 18:26. The print wasn't checked in that time.",
         ),
         (
+            # A print that started after the picture was lost.
+            _facts(
+                AlertCode.CAMERA_LOST,
+                (16, None),
+                has_print=False,
+                evidence={"is_printing": True},
+            ),
+            "No camera picture",
+            "Since 18:16. The print isn't checked now.",
+        ),
+        (
+            # The print of the outage has ended, and the picture is still gone.
+            _facts(AlertCode.CAMERA_LOST, (16, None), evidence={"is_printing": False}),
+            "No camera picture",
+            "Since 18:16.",
+        ),
+        (
+            # Nobody looked whether something printed: never "nothing".
+            _facts(
+                AlertCode.CAMERA_LOST,
+                (16, 26),
+                has_print=False,
+                is_closed=True,
+                closed_by="problem",
+            ),
+            "No camera picture for 10 min",
+            "From 18:16 to 18:26. Whether something was printing is unknown.",
+        ),
+        (
             _facts(
                 AlertCode.CAMERA_LOST,
                 (21, None),

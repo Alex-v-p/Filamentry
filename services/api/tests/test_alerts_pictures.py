@@ -228,18 +228,24 @@ def test_a_longer_time_can_be_undone(client: TestClient) -> None:
     assert client.get(f"{ALERTS}/picture-keeping").json()["keep_pictures_s"] == 7 * DAY_S
 
 
-def test_looking_at_an_undo_deletes_no_picture(
+def test_an_undo_that_would_delete_pictures_is_refused_and_says_how_many(
     session_factory: Factory, client: TestClient
 ) -> None:
     client.put(f"{ALERTS}/picture-keeping", json={"keep_pictures_s": 30 * DAY_S, "version": 0})
     _see(session_factory, uuid4(), at=utc_now() - timedelta(days=10))
     [entry] = ask(client, action="alerts.picture_keeping_changed")["items"]
 
-    assert client.get(f"/api/v1/activity/{entry['id']}/undo").status_code == 200
-    assert len(_files()) == 1
+    preview = client.get(f"/api/v1/activity/{entry['id']}/undo")
+    undone = client.post(f"/api/v1/activity/{entry['id']}/undo")
 
-    client.post(f"/api/v1/activity/{entry['id']}/undo")
-    assert _files() == []
+    for refused in (preview, undone):
+        problem = refused.json()
+        assert (refused.status_code, problem["code"]) == (409, "cannot_be_undone")
+        assert problem["context"]["reason"] == "pictures_would_go"
+        assert (problem["context"]["alerts"], problem["context"]["pictures"]) == (1, 1)
+
+    assert len(_files()) == 1
+    assert client.get(f"{ALERTS}/picture-keeping").json()["keep_pictures_s"] == 30 * DAY_S
 
 
 def test_deleting_is_for_good_and_leaves_the_alert_and_its_answer(

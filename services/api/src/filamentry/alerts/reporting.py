@@ -140,6 +140,22 @@ def resolve(
     history.contact_is_back(session, incident, period)
 
 
+def note_facts(session: Session, incident_key: str, facts: Mapping[str, Any]) -> None:
+    """Something beside the problem changed, which the text of the open alert says. No news: the
+    dot and the periods stay."""
+    lock_incident_key(session, incident_key)
+    incident = _open_incident(session, incident_key)
+
+    if incident is None:
+        return
+
+    if all(name in incident.evidence and incident.evidence[name] == facts[name] for name in facts):
+        return
+
+    _add_facts(incident, facts)
+    telling.retell(session, incident)
+
+
 def stop_watching(
     session: Session, incident_key: str, at: datetime, *, printer_removed: bool = False
 ) -> None:
@@ -227,7 +243,7 @@ def open_alert(session: Session, incident_key: str) -> OpenAlert | None:
 
     back_since = grouping.latest_period(session, incident).ended_at
 
-    return OpenAlert(incident.id, incident.evidence, back_since)
+    return OpenAlert(incident.id, incident.evidence, back_since, incident.started_at)
 
 
 def unfinished_alert(session: Session, incident_key: str) -> OpenAlert | None:
@@ -239,4 +255,7 @@ def unfinished_alert(session: Session, incident_key: str) -> OpenAlert | None:
 
     incident = grouping.latest_incident(session, incident_key)
 
-    return None if incident is None else OpenAlert(incident.id, incident.evidence, back_since=None)
+    if incident is None:
+        return None
+
+    return OpenAlert(incident.id, incident.evidence, None, incident.started_at)

@@ -211,7 +211,8 @@ def _check_temperature_back(
 
     if before_c - nozzle > _TEMPERATURE_BACK_WITHIN_C:
         if current is not None:
-            alerts.recovering(session, key, None)
+            # It was not back after all, so the text must not go on saying how warm it was then.
+            alerts.recovering(session, key, None, facts={"back_c": None})
 
         return
 

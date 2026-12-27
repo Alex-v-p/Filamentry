@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,7 @@ recovering = reporting.recovering
 stop_watching = reporting.stop_watching
 was_not_watched = reporting.was_not_watched
 is_still_there = reporting.is_still_there
+note_facts = reporting.note_facts
 open_alert = reporting.open_alert
 unfinished_alert = reporting.unfinished_alert
 lock_incident_key = reporting.lock_incident_key
@@ -212,3 +213,30 @@ def handle_print_result(session: Session, actor: Actor, attempt_id: UUID) -> Non
         incident.result_noted_at = noted_at
 
         incident.handled_at = incident.handled_at or noted_at
+
+
+def print_result_taken_back(session: Session, attempt_id: UUID) -> None:
+    """The noted result is undone or removed: its alerts are as they were, each with its dot (D7,
+    "Review"). The other side of ``handle_print_result``. Safe to repeat, and it adds no entry.
+
+    Not for a result that changed into another one: that stays noted.
+    """
+    reporting.hold_off_changes_to_all(session)
+    session.execute(delete(NotedResult).where(NotedResult.attempt_id == attempt_id))
+    noted = session.scalars(
+        select(Incident)
+        .where(Incident.attempt_id == attempt_id, Incident.result_noted_at.is_not(None))
+        .order_by(Incident.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+
+    for incident in noted:
+        # Noting the result took the dot away at that same moment. An alert that was seen before,
+        # or marked by the owner since, has another one, and stays seen.
+        if incident.handled_at == incident.result_noted_at:
+            incident.handled_at = None
+
+        incident.result_noted_at = None
+
+    session.flush()

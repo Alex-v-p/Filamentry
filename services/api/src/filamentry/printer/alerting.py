@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor, LinkedItem
@@ -21,6 +21,7 @@ from filamentry.alerts.contracts import (
     AlertPicture,
     AlertPictureOrigin,
     AlertSignal,
+    PrintedMeanwhile,
     Severity,
 )
 from filamentry.core.clock import utc_now
@@ -35,10 +36,20 @@ from filamentry.printer.contracts import (
     CameraFrame,
     Capability,
     CapabilitySupport,
+    PrinterStatus,
     RaisedFinding,
+    StartKnown,
+    StretchKind,
 )
 from filamentry.printer.history_subject import print_and_models, subject_of
-from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
+from filamentry.printer.models import (
+    Attempt,
+    AttemptContentRow,
+    Job,
+    Observation,
+    Printer,
+    Stretch,
+)
 from filamentry.printer.reading_alerts import check_readings as check_readings
 from filamentry.printer.reading_alerts import name_of_print
 
@@ -204,11 +215,13 @@ def track_outage(
         if not getattr(printer, open_field):
             return
 
+        facts = _printed_facts(session, printer, key, since, settings) if stream == CAMERA else None
+
         if at - since >= timedelta(seconds=settings.recovery_s):
-            alerts.resolve(session, key, at, recovered_at=since)
+            alerts.resolve(session, key, at, recovered_at=since, facts=facts)
             setattr(printer, open_field, False)
         else:
-            alerts.recovering(session, key, since)
+            alerts.recovering(session, key, since, facts=facts)
 
         return
 
@@ -217,9 +230,17 @@ def track_outage(
         settings.telemetry_unavailable_s if stream == TELEMETRY else settings.camera_unavailable_s
     )
 
-    # Lost again before the alert closed: the shorter wait that closing needs applies.
+    # It belongs to the print that runs now, also when it goes on into the next one (D7).
+    attempt = _running_print(session, printer)
+    is_printing = {"is_printing": attempt is not None} if stream == CAMERA else {}
+
     if getattr(printer, open_field):
+        # Lost again before the alert closed: the shorter wait that closing needs applies.
         limit_s = settings.recovery_s
+
+        # A print can start after the picture was lost, and then goes by unchecked.
+        if is_printing:
+            alerts.note_facts(session, key, is_printing)
 
     last_good = getattr(printer, good_at_field) or printer.watch_started_at or at
 
@@ -227,8 +248,6 @@ def track_outage(
         return
 
     category, code = _OUTAGES[stream]
-    # It belongs to the print that runs now, also when it goes on into the next one (D7).
-    attempt = _running_print(session, printer)
     # The key names the last good reading, so one gap is reported once.
     alerts.report(
         session,
@@ -243,6 +262,7 @@ def track_outage(
             started_at=last_good,
             printer_id=printer.id,
             attempt_id=None if attempt is None else attempt.id,
+            evidence=is_printing,
             about=() if attempt is None else print_and_models(session, attempt),
             code=code,
             simulated=printer.simulated,
@@ -261,6 +281,94 @@ def _running_print(session: Session, printer: Printer) -> Attempt | None:
             Attempt.merged_into_id.is_(None),
         )
     ).first()
+
+
+def _printed_facts(
+    session: Session, printer: Printer, key: str, back_at: datetime, settings: PrinterSettings
+) -> dict[str, Any]:
+    """Whether something printed while there was no picture, over every period of the outage."""
+    outage = alerts.unfinished_alert(session, key)
+
+    if outage is None:
+        return {}
+
+    found = _printed_between(session, printer, outage.began_at, back_at, settings)
+    before = outage.evidence.get("printed_meanwhile", PrintedMeanwhile.NO)
+
+    return {"printed_meanwhile": max(found, before, key=list(PrintedMeanwhile).index)}
+
+
+def _printed_between(
+    session: Session, printer: Printer, began: datetime, ended: datetime, settings: PrinterSettings
+) -> PrintedMeanwhile:
+    """Only what was seen is certain. Without a status the whole time, nobody knows it was idle."""
+    attempts = session.scalars(
+        select(Attempt).where(
+            Attempt.printer_id == printer.id,
+            Attempt.observed_job_id.is_not(None),
+            Attempt.merged_into_id.is_(None),
+            or_(Attempt.state == AttemptState.RUNNING, Attempt.ended_by > began),
+        )
+    ).all()
+
+    if any(_was_seen_printing(attempt, began, ended) for attempt in attempts):
+        return PrintedMeanwhile.YES
+
+    is_possible = any(_can_have_begun_before(attempt, ended) for attempt in attempts)
+
+    if is_possible or not _was_status_known(session, printer, began, ended, settings):
+        return PrintedMeanwhile.UNKNOWN
+
+    return PrintedMeanwhile.NO
+
+
+def _was_seen_printing(attempt: Attempt, began: datetime, ended: datetime) -> bool:
+    if attempt.started_at is None or attempt.started_at >= ended:
+        return False
+
+    # An end that nobody saw lies after the last time it was seen printing.
+    last_printing_at = attempt.ended_after or attempt.ended_by
+
+    return attempt.state == AttemptState.RUNNING or (
+        last_printing_at is not None and last_printing_at > began
+    )
+
+
+def _can_have_begun_before(attempt: Attempt, moment: datetime) -> bool:
+    if attempt.start_is == StartKnown.ALREADY_PRINTING:
+        return True
+
+    earliest = attempt.started_after or attempt.started_at
+
+    return earliest is None or earliest < moment
+
+
+def _was_status_known(
+    session: Session, printer: Printer, began: datetime, ended: datetime, settings: PrinterSettings
+) -> bool:
+    """A time without a status before the very first one has no stretch of its own."""
+    had_status = session.scalar(
+        select(Observation.id)
+        .where(
+            Observation.printer_id == printer.id,
+            Observation.observed_at <= began + timedelta(seconds=settings.telemetry_stale_s),
+            Observation.status.is_not(None),
+            Observation.status != PrinterStatus.UNKNOWN,
+        )
+        .limit(1)
+    )
+    unknown_time = session.scalar(
+        select(Stretch.id)
+        .where(
+            Stretch.printer_id == printer.id,
+            Stretch.kind.in_((StretchKind.STATUS_GAP, StretchKind.NOT_WATCHED)),
+            Stretch.began_at < ended,
+            or_(Stretch.ended_at.is_(None), Stretch.ended_at > began),
+        )
+        .limit(1)
+    )
+
+    return had_status is not None and unknown_time is None
 
 
 def close_outages(
@@ -365,6 +473,10 @@ def _as_text(at: datetime | None) -> str | None:
 def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
     """One alert for how the print ended. What only mattered while it ran closes."""
     _close_while_running(session, attempt, at)
+
+    # Without a print nobody needs a picture, so no look may tell the outage about this end.
+    if attempt.printer_id is not None:
+        alerts.note_facts(session, outage_key(CAMERA, attempt.printer_id), {"is_printing": False})
 
     ending = _ENDINGS.get(AttemptState(attempt.state))
 
@@ -478,6 +590,12 @@ class PrintInAlert:
     models: tuple[LinkedItem, ...]
     parts: tuple[LinkedItem, ...]
     is_running: bool
+    # How it ended by the printer, or by the owner for a print logged by hand.
+    state: AttemptState
+    # The last time it was seen printing, and the first after its end: the same moment when the end
+    # was seen. Both None while it runs.
+    ended_after: datetime | None
+    ended_by: datetime | None
     # What the owner said about it: a ``contracts.OwnerResult``.
     result: str | None
 
@@ -490,12 +608,16 @@ def prints_in_alerts(session: Session, attempt_ids: Collection[UUID]) -> dict[UU
         items = subject_of(session, attempt).items
         models = tuple(item for item in items if item.kind == "model")
         parts = tuple(item for item in items if item.kind == "part")
+        is_running = _is_running(session, attempt.id)
         found[attempt.id] = PrintInAlert(
             attempt_id=attempt.id,
             name=name_of_print(session, attempt),
             models=models,
             parts=parts,
-            is_running=_is_running(session, attempt.id),
+            is_running=is_running,
+            state=AttemptState(attempt.state),
+            ended_after=None if is_running else attempt.ended_after,
+            ended_by=None if is_running else attempt.ended_by,
             result=attempt.owner_result,
         )
 

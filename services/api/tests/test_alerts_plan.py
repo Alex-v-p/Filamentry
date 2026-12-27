@@ -155,3 +155,23 @@ def test_a_moved_finish_that_later_falls_outside_the_hours_counts_as_new(session
 
     assert _only(session).resolved_at is None
     assert inbox.new_count(session) == 1
+
+
+@pytest.mark.parametrize("waste_unknown", [False, True])
+def test_enough_again_says_when_the_colour_change_waste_may_be_missing(
+    session: Session, waste_unknown: bool
+) -> None:
+    _short(session, "16", 0)
+    alerts.spool_fits_again(session, WHITE.spool_id, at(1), waste_unknown=waste_unknown)
+
+    line = " Colour-change waste probably not included." if waste_unknown else ""
+    assert _only(session).detail == f"The plates of your plan fit again.{line}"
+
+
+def test_a_short_spool_keeps_whether_the_other_plates_leave_out_waste(session: Session) -> None:
+    for minute, waste_unknown in ((0, False), (1, True)):
+        alerts.report_short_spool(
+            session, WHITE, Decimal(16), (PLATE_09,), at(minute), waste_unknown=waste_unknown
+        )
+
+    assert _only(session).evidence["waste_unknown"] is True

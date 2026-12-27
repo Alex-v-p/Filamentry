@@ -248,11 +248,15 @@ def report_short_spool(
     short_g: Decimal,
     plates: Sequence[LinkedItem],
     observed_at: datetime,
+    *,
+    waste_unknown: bool = False,
 ) -> None:
     """Accepted plates no longer fit their spool. Safe to repeat.
 
     One open alert per spool. More grams short updates its text; another plate counts as new. Short
-    again after it closed is a new alert.
+    again after it closed is a new alert. ``waste_unknown``: the grams of a plate that still fits
+    come from a file that may leave out the filament of a colour change (I186). It is a fact of the
+    alert, for the page that lists those plates.
     """
     incident_key = _short_key(about.spool_id)
     reporting.lock_incident_key(session, incident_key)
@@ -262,7 +266,7 @@ def report_short_spool(
         {"id": str(plate.id), "name": plate.name}
         for plate in sorted(plates, key=lambda plate: (plate.name or "", str(plate.id)))
     ]
-    evidence = {"short_g": str(short_g), "plates": named}
+    evidence = {"short_g": str(short_g), "plates": named, "waste_unknown": waste_unknown}
     known_plates: set[str] = set()
 
     # Delivered late: something newer has already been judged, also when that was "it fits".
@@ -273,6 +277,7 @@ def report_short_spool(
         known_plates = {plate["id"] for plate in current.evidence["plates"]}
 
         if current.evidence["plates"] == named and Decimal(current.evidence["short_g"]) == short_g:
+            reporting.note_facts(session, incident_key, {"waste_unknown": waste_unknown})
             return
 
     plate_ids = ",".join(plate["id"] for plate in named)
@@ -298,8 +303,12 @@ def report_short_spool(
         _count_as_news(session, current, observed_at)
 
 
-def spool_fits_again(session: Session, spool_id: UUID, at: datetime) -> None:
-    reporting.resolve(session, _short_key(spool_id), at)
+def spool_fits_again(
+    session: Session, spool_id: UUID, at: datetime, *, waste_unknown: bool = False
+) -> None:
+    """``waste_unknown``: a plate only fits by the grams of a file that may leave out the filament
+    of a colour change, and the alert says so (I186)."""
+    reporting.resolve(session, _short_key(spool_id), at, facts={"waste_unknown": waste_unknown})
 
 
 def _reminder_key(reminder_id: UUID) -> str:

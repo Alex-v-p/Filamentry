@@ -80,13 +80,12 @@ def _undo_on_alerts(session: Session, actor: Actor, event_id: UUID) -> UndoEffec
 
 
 def _undo_picture_keeping(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
-    """Only the choice comes back. An entry whose choice deleted pictures has no undo."""
+    """Only the choice comes back. An entry whose choice deleted pictures has no undo, and one whose
+    undo would delete some is refused."""
     entry = activity.require_undoable(session, event_id)
     kept = entry.changes["keep_pictures_s"]
 
-    if not pictures.put_keeping_back(session, left=kept["to"], earlier=kept["from"]):
-        raise history.cannot_be_undone(CHANGED_SINCE)
-
+    pictures.put_keeping_back(session, left=kept["to"], earlier=kept["from"])
     undone_id = history.picture_keeping_undone(session, actor, entry)
     line = history_text.keeping_line(kept["to"], kept["from"])
 

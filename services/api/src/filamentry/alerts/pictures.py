@@ -22,7 +22,7 @@ from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityFilter, Actor
+from filamentry.activity.contracts import CHANGED_SINCE, ActivityFilter, Actor
 from filamentry.alerts import grouping, history
 from filamentry.alerts.contracts import (
     PICTURES_FOLDER,
@@ -439,18 +439,25 @@ def _store_keeping(session: Session, row: PictureKeeping, keep_s: int | None) ->
     session.flush()
 
 
-def put_keeping_back(session: Session, *, left: int | None, earlier: int | None) -> bool:
-    """For an undo. False: it was changed since."""
+def put_keeping_back(session: Session, *, left: int | None, earlier: int | None) -> None:
+    """For an undo, which never deletes a picture: a shorter time that would do so is refused.
+
+    Pictures can't come back, so that choice is only made in its own form, which asks first.
+    """
     _hold_the_choice(session)
     row = keeping(session, lock=True)
 
     if row.keep_pictures_s != left:
-        return False
+        raise history.cannot_be_undone(CHANGED_SINCE)
+
+    gone = would_go(session, earlier)
+
+    if gone.pictures:
+        raise history.cannot_be_undone(
+            history.PICTURES_WOULD_GO, alerts=gone.alerts, pictures=gone.pictures
+        )
 
     _store_keeping(session, row, earlier)
-    _let_go_of_old(session, earlier)
-
-    return True
 
 
 def _let_go_of_old(session: Session, keep_s: int | None) -> int:

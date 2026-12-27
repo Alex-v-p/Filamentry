@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, case, func, not_, or_, select, true
+from sqlalchemy import ColumnElement, and_, case, false, func, not_, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import LinkedItem
@@ -23,6 +23,7 @@ from filamentry.alerts.contracts import (
     FoundAlerts,
     KeptPicture,
     MutedUntil,
+    PrinterSource,
     Stretch,
 )
 from filamentry.alerts.models import Incident, PrinterLook
@@ -104,8 +105,14 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
     order = inbox.smallest_age_first(clocks)
 
     if wanted.is_grouped:
-        group = case((Incident.id == large_id, 0), (Incident.resolved_at.is_not(None), 2), else_=1)
-        order = [group, case((inbox.needs_the_owner(), 0), else_=1), *order]
+        group = case(
+            (Incident.id == large_id, 0),
+            (_stands_below(), 1),
+            (Incident.resolved_at.is_not(None), 2),
+            else_=1,
+        )
+        needs_the_owner_first = case((inbox.needs_the_owner(), 0), else_=1)
+        order = [group, *_own_ones_first(clocks), needs_the_owner_first, *order]
 
     incidents = session.scalars(
         select(Incident)
@@ -130,13 +137,27 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
     )
 
 
+def _stands_below() -> ColumnElement[bool]:
+    """A demo alert while the owner's own printer is the source: always under "Also", after the
+    owner's own ones, and never the large one (D7, "Which clock"). With Off it still counts."""
+    return and_(Incident.simulated) if _is_own_printer_on() else false()
+
+
+def _is_own_printer_on() -> bool:
+    return sources.printer_source() is PrinterSource.CC2
+
+
+def _own_ones_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
+    return [Incident.simulated.asc()] if clocks.recording is None else []
+
+
 def _large_one(
     session: Session, conditions: Sequence[ColumnElement[bool]], clocks: sources.Clocks
 ) -> UUID | None:
     return session.scalar(
         select(Incident.id)
-        .where(*conditions, inbox.needs_the_owner())
-        .order_by(_IMPORTANCE, *inbox.smallest_age_first(clocks))
+        .where(*conditions, inbox.needs_the_owner(), not_(_stands_below()))
+        .order_by(*_own_ones_first(clocks), _IMPORTANCE, *inbox.smallest_age_first(clocks))
         .limit(1)
     )
 
@@ -180,6 +201,7 @@ def _records(
         session.scalars(select(PrinterLook.printer_id).where(PrinterLook.recorded_at.is_(None)))
     )
     seen_in = telling.times_seen(session, ids)
+    is_own_printer_on = _is_own_printer_on()
 
     def record(incident: Incident) -> AlertRecord:
         is_on_recording = incident.simulated and incident.printer_id not in real_clock_printers
@@ -198,6 +220,8 @@ def _records(
             is_to_look_at=incident.id in to_look_at,
             is_muted=KIND_OF_CATEGORY[AlertCategory(incident.category)] in muted,
             is_large=incident.id == large_id,
+            # As ``_stands_below``.
+            stands_below=incident.simulated and is_own_printer_on,
             seen_in=seen_in.get(incident.id, 0),
         )
 
@@ -214,10 +238,11 @@ def _record(
     is_to_look_at: bool,
     is_muted: bool,
     is_large: bool,
+    stands_below: bool,
     seen_in: int,
 ) -> AlertRecord:
     is_closed = incident.resolved_at is not None
-    group = AlertGroup.CLOSED if is_closed else AlertGroup.ALSO
+    group = AlertGroup.CLOSED if is_closed and not stands_below else AlertGroup.ALSO
 
     return AlertRecord(
         id=incident.id,

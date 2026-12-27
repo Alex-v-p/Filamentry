@@ -71,6 +71,8 @@ PICTURE_KEEPING_VALUE = "alerts.picture_keeping"
 
 # Kept on an entry that can't be undone because it deleted pictures.
 PICTURES_DELETED = "pictures_deleted"
+# Of an undo that is refused: the shorter time that comes back would delete pictures at once.
+PICTURES_WOULD_GO = "pictures_would_go"
 
 
 # --- What an entry links to ---------------------------------------------------------------------

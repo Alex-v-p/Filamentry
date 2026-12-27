@@ -11,7 +11,13 @@ from decimal import Decimal
 from typing import Any
 
 from filamentry.activity.sentences import amount
-from filamentry.alerts.contracts import AlertCode, AlertFacts, AlertNames, Stretch
+from filamentry.alerts.contracts import (
+    AlertCode,
+    AlertFacts,
+    AlertNames,
+    PrintedMeanwhile,
+    Stretch,
+)
 from filamentry.alerts.history_text import TIMES, clock_time
 
 type Told = tuple[str, str]
@@ -163,14 +169,29 @@ def _outage(facts: AlertFacts, *, lost: str, meanwhile: str, afterwards: str, ba
     return title, _join([_stretches(facts), afterwards if facts.is_closed else _back(facts)])
 
 
+def _printed_meanwhile(facts: AlertFacts) -> str:
+    """Only what is known: a print can start, or go unseen, after the picture was lost."""
+    # It opened while a print ran, so a part of that print went by without a picture.
+    if facts.has_print:
+        return "The print wasn't checked in that time."
+
+    match facts.evidence.get("printed_meanwhile"):
+        case PrintedMeanwhile.YES:
+            return "The print wasn't checked in that time."
+        case PrintedMeanwhile.NO:
+            return "Nothing was printing."
+        case _:
+            return "Whether something was printing is unknown."
+
+
 def _camera_lost(facts: AlertFacts, names: AlertNames) -> Told:
+    is_printing = facts.evidence.get("is_printing", facts.has_print)
+
     return _outage(
         facts,
         lost="No camera picture",
-        meanwhile="The print isn't checked now." if facts.has_print else "",
-        afterwards="The print wasn't checked in that time."
-        if facts.has_print
-        else "Nothing was printing.",
+        meanwhile="The print isn't checked now." if is_printing else "",
+        afterwards=_printed_meanwhile(facts),
         back="camera",
     )
 
@@ -428,7 +449,12 @@ def _spool_short(facts: AlertFacts, names: AlertNames) -> Told:
     spool = names.spool or "A spool"
 
     if facts.is_closed:
-        return f"{spool} has enough again", "The plates of your plan fit again."
+        return f"{spool} has enough again", _join(
+            [
+                "The plates of your plan fit again.",
+                _NO_WASTE if facts.evidence.get("waste_unknown") else None,
+            ]
+        )
 
     plates = [plate["name"] for plate in facts.evidence["plates"] if plate["name"]]
     short = amount(Decimal(facts.evidence["short_g"]))
