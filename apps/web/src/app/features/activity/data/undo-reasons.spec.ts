@@ -31,6 +31,7 @@ describe('why an entry can’t be undone', () => {
   it.each([
     ['sample_entry', 'Can’t be undone: this is a sample entry.'],
     ['pictures_deleted', 'Can’t be undone: the pictures are gone.'],
+    ['pictures_would_go', 'Can’t be undone: it would delete pictures of alerts.'],
     ['demo_removed', 'Can’t be undone: the demo data was removed.'],
     ['mute_ended', 'Can’t be undone: this mute has already ended.'],
     ['mute_end_passed', 'Can’t be undone: the time it was muted for has passed.'],

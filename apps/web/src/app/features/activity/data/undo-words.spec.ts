@@ -51,6 +51,17 @@ const kindNow = (changes: Record<string, unknown> = {}) => ({
 });
 
 describe('the words of the undo window', () => {
+  it('says how many pictures an undo would delete', () => {
+    const reason = 'pictures_would_go';
+
+    expect(textOf({ reason, alerts: 2, pictures: 5 })).toBe(
+      'Can’t be undone: it would delete 5 pictures of alerts.',
+    );
+    expect(textOf({ reason, alerts: 1, pictures: 1 })).toBe(
+      'Can’t be undone: it would delete 1 picture of alerts.',
+    );
+  });
+
   it('asks about a corrected weight as board F12.1', () => {
     expect(windowWords(correction, preview)).toMatchObject({
       title: 'Undo the corrected weight?',

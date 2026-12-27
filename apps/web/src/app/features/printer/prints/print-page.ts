@@ -299,7 +299,8 @@ const FITS: Record<string, string> = {
                           <span class="row g8 min-w-40 flex-1">
                             <app-filament-dot [colour]="row.colour" />
                             <span
-                              ><b>{{ row.spool }}</b> <span class="m">{{ row.code }}</span></span
+                              ><b>{{ row.spool }}</b
+                              >&ngsp;<span class="m">{{ row.code }}</span></span
                             >
                           </span>
 

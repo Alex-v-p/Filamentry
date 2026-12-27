@@ -10,7 +10,10 @@ import { FIELD_NAMES, dayAndMonth } from './entry-words';
 /** What stands in the way. The row has it from its entry, the window from the refusal. */
 export type InTheWay = Partial<
   Pick<UndoState, 'reason' | 'by_event_id' | 'by_occurred_at' | 'by_measured_at' | 'newer_changes'>
->;
+> & {
+  /** How many pictures of alerts the undo would delete. Only a refusal has it. */
+  pictures?: number;
+};
 
 /** One text, in which a time can be a link to the entry of that time. */
 export interface ReasonText {
@@ -43,6 +46,8 @@ export function knownReason(entry: Entry, found: InTheWay, today: LocalDay): Rea
       return plain('Can’t be undone: this is a sample entry.');
     case 'pictures_deleted':
       return plain('Can’t be undone: the pictures are gone.');
+    case 'pictures_would_go':
+      return plain(picturesText(found.pictures));
     case 'demo_removed':
       return plain('Can’t be undone: the demo data was removed.');
     case 'newer_weighing':
@@ -76,6 +81,13 @@ export function asPlainText({ before, link, after }: ReasonText): string {
 
 function plain(text: string): ReasonText {
   return { before: text, link: null, after: '' };
+}
+
+/** An earlier, shorter time to keep pictures: undoing would delete the ones that are older. */
+function picturesText(count: number | undefined): string {
+  const pictures = count === 1 ? '1 picture' : count ? `${count} pictures` : 'pictures';
+
+  return `Can’t be undone: it would delete ${pictures} of alerts.`;
 }
 
 /** "White has a newer weight from 18:15", or "from 14 January, 18:15". */

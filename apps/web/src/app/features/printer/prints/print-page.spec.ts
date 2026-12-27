@@ -88,8 +88,8 @@ describe('the page of one print', () => {
       [...one.children].map(textOf),
     );
 
-    expect(used[0]).toMatch(/^Black A.*Slot 1Before/);
-    expect(used[1]).toMatch(/^White.*Slot 2Before/);
+    expect(used[0]).toMatch(/^Black A B-04.*Slot 1Before/);
+    expect(used[1]).toMatch(/^White W-01.*Slot 2Before/);
     expect(loaded).toEqual([
       ['Slot 1', 'Black A B-04, 192 g'],
       ['Slot 2', 'White W-01, 80 g'],
