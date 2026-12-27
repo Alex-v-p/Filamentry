@@ -10,6 +10,7 @@ import {
   revisionText,
   totals,
   totalsText,
+  usedText,
 } from './history-values';
 
 let lastPrint = 0;
@@ -130,5 +131,27 @@ describe('the print history of a model', () => {
     const partly = print({ outcome: 'failed', copies_good: 1, copies_failed: 1 });
 
     expect(resultWords(partly)).toBe('Partly good, 1 of 2');
+  });
+});
+
+describe('usedText', () => {
+  const line = (grams: string | null, after: string | null) => ({
+    grams,
+    after_weigh_in_g: after,
+  });
+
+  it('gives the grams of the print when they are known', () => {
+    expect(usedText('12.700', [line('12.7', null)])).toBe('12.7 g');
+  });
+
+  it('says at least when only what came after a weighing is known', () => {
+    expect(usedText(null, [line(null, '20')])).toBe('At least 20 g');
+    expect(usedText(null, [line('5', null), line(null, '20')])).toBe('At least 25 g');
+  });
+
+  it('stays unknown without a known part', () => {
+    expect(usedText(null, [line(null, null)])).toBe('Unknown');
+    expect(usedText(null, [line(null, '0')])).toBe('Unknown');
+    expect(usedText(null, [])).toBe('Unknown');
   });
 });
