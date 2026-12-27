@@ -177,8 +177,20 @@ def add_reminder(session: SessionDep, key: IdempotencyKey, request: NewReminder)
         request=request,
         result_type=ReminderView,
         operation=lambda: reminders.add_reminder(
-            session, OWNER, request.attempt_id, request.spool_id
+            session, OWNER, request.attempt_id, request.spool_id, run_id=request.run_id
         ),
+    )
+
+
+@router.post("/reminders/{reminder_id}/remove", status_code=204)
+def remove_reminder(session: SessionDep, key: IdempotencyKey, reminder_id: UUID) -> None:
+    """Undo of "Remind me after Frame"."""
+    change_once(
+        session,
+        scope=f"planner.reminders.remove:{reminder_id}",
+        key=key,
+        request={},
+        operation=lambda: reminders.remove_reminder(session, reminder_id),
     )
 
 

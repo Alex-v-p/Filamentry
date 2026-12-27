@@ -28,7 +28,6 @@ from filamentry.planner.plan_contracts import CauseCode, FitAnswer
 from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import SourceKind
 
 # A plan was calculated for this. The key is the print that failed, or the new figures.
 _CALCULATED = "calculated_for"
@@ -214,7 +213,4 @@ def _tell_alerts(session: Session) -> None:
 
 
 def _follow_reminders(session: Session) -> None:
-    source = printer.source_state(session)
-    # A sample spool is weighed on the clock of the recording, and an own one on the real clock.
-    at = source.now if source.kind is SourceKind.DEMO else utc_now()
-    reminders.follow_reminders(session, at)
+    reminders.follow_reminders(session, reminders.weighing_clock(session))

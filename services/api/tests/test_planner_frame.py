@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -32,8 +32,15 @@ from filamentry.planner.plan_contracts import (
     PlanRun,
     PlanState,
 )
-from filamentry.planner.plan_models import CalculationRow, PieceRow, PlanRow, PlanRunRow
+from filamentry.planner.plan_models import (
+    CalculationRow,
+    PieceRow,
+    PlanRow,
+    PlanRunRow,
+    ReminderRow,
+)
 from filamentry.planner.schemas_draft import DraftChange, field_of
+from filamentry.planner.schemas_follow import NewReminder
 from filamentry.spools.stock import mark_stock_changed
 from tests.planner_scene import (
     PlannerScene,
@@ -158,23 +165,6 @@ NOT_BUILT: list[tuple[str, str, dict[str, Any] | None]] = [
         {"plates": [{"run_id": ONE, "parts": [{"part_id": TWO, "answer": "fits"}]}]},
     ),
     ("GET", "/add/models?filter=has_estimate", None),
-    ("GET", "/page", None),
-    ("GET", "/plates?filter=left_out&sort=number", None),
-    ("GET", "/risk", None),
-    ("GET", f"/runs/{ONE}/started", None),
-    (
-        "POST",
-        f"/runs/{ONE}/started",
-        {"started_at": MOMENT, "spools": [{"channel": 1, "spool_id": TWO}]},
-    ),
-    ("POST", f"/prints/{ONE}/link", {"run_id": TWO}),
-    ("POST", f"/prints/{ONE}/outside", None),
-    ("POST", f"/prints/{ONE}/ends", {"ends_at": MOMENT}),
-    ("POST", f"/visits/{ONE}/missed", {"planned_at": MOMENT, "answer": "not_started"}),
-    ("POST", "/reminders", {"attempt_id": ONE, "spool_id": TWO}),
-    ("POST", f"/runs/{ONE}/keep-out", None),
-    ("POST", f"/runs/{ONE}/keep-risk", None),
-    ("GET", "/calendar.ics", None),
 ]
 
 
@@ -192,6 +182,12 @@ def test_a_route_that_isnt_built_says_so_and_invents_nothing(client: TestClient)
         answers[f"{method} {path}"] = (response.status_code, problem["code"], problem["about_key"])
 
     assert answers == dict.fromkeys(answers, (501, "not_built_yet", False))
+
+
+@pytest.mark.parametrize("about", [{}, {"run_id": ONE, "attempt_id": THREE}])
+def test_a_reminder_is_about_one_print(about: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="one print"):
+        NewReminder.model_validate({**about, "spool_id": TWO})
 
 
 # --- The scene ------------------------------------------------------------------------------------
@@ -421,6 +417,30 @@ def test_a_piece_counts_for_one_project_also_a_stopped_one(scene: PlannerScene) 
     scene.session.add(PieceRow(**piece, project_id=scene.project_id, reason="moved"))
 
     with pytest.raises(IntegrityError, match="uq_planner_pieces"):
+        scene.session.flush()
+
+
+@pytest.mark.postgres
+def test_a_reminder_can_wait_for_a_print_that_has_not_started(scene: PlannerScene) -> None:
+    """ "Remind me after Frame", while Frame is still to print."""
+    white = scene.spools["White"]
+    after_frame = {"run_id": scene.runs["04"], "spool_id": white}
+    scene.session.add(ReminderRow(**after_frame))
+    scene.session.add(ReminderRow(attempt_id=uuid4(), spool_id=white))
+    scene.session.flush()
+    scene.session.add(ReminderRow(**after_frame))
+
+    with pytest.raises(IntegrityError, match="uq_planner_reminders_run_id_spool_id"):
+        scene.session.flush()
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("names_both", [True, False])
+def test_a_stored_reminder_names_one_print(scene: PlannerScene, names_both: bool) -> None:
+    about = {"run_id": scene.runs["04"], "attempt_id": uuid4()} if names_both else {}
+    scene.session.add(ReminderRow(**about, spool_id=scene.spools["White"]))
+
+    with pytest.raises(IntegrityError, match="ck_planner_reminders_about_one_print"):
         scene.session.flush()
 
 

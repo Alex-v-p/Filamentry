@@ -62,6 +62,11 @@ def link(session: Session, actor: Actor, attempt_id: UUID, *, plate_id: UUID, ru
     return _entry_of(session, attempt_id)
 
 
+def planned_run_of(session: Session, attempt_id: UUID) -> UUID | None:
+    """The plate of the planner that this print is."""
+    return attempts.get_attempt(session, attempt_id).planned_run_id
+
+
 def called(session: Session, attempt_id: UUID) -> tuple[Wording, tuple[LinkedItem, ...]]:
     """How the history names this print, and everything it belongs to."""
     subject = subject_of(session, attempts.get_attempt(session, attempt_id))

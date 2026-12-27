@@ -23,6 +23,7 @@ from filamentry.planner.follow.filament import PlanFilament, has_unknown_grams, 
 from filamentry.planner.follow.forecast import end_when_started_at
 from filamentry.planner.follow.missed import LateStart, answer_of, late_start
 from filamentry.planner.follow.names import Names
+from filamentry.planner.follow.reminded_prints import prints_waited_for
 from filamentry.planner.follow.risk import is_noted
 from filamentry.planner.follow.rows import name_of_print
 from filamentry.planner.follow.times import end_is_tentative, local_day
@@ -739,7 +740,7 @@ class _Panels:
             PanelCode.REMINDER,
             f"Weigh {spool.label}{'' if spool.code is None else f' {spool.code}'} now",
             spools=[spool],
-            attempt_id=row.attempt_id,
+            attempt_id=prints_waited_for(self._session, [row]).get(row.id),
         )
 
     def _later_than_planned(self) -> PanelView | None:

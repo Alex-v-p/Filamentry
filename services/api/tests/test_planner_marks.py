@@ -21,6 +21,7 @@ from filamentry.planner import marks, plan_alerts, reminders
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.follow.page import read_page
+from filamentry.planner.follow.reminded_prints import prints_waited_for
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.not_built import not_built
 from filamentry.planner.plan_contracts import PlanLine, PlanRun
@@ -347,6 +348,110 @@ def test_a_reminder_comes_when_the_print_has_ended_and_goes_after_a_weighing(
     assert raised is not None
     assert row.done_how == "weighed"
     assert frame.attempt_id != rail.attempt_id
+
+
+class ReminderAlerts(plan_alerts._NotConnected):
+    """What the alerts are told about reminders, in order."""
+
+    def __init__(self) -> None:
+        self.told: list[tuple[str, UUID]] = []
+
+    def report_reminder(self, session, reminder_id, about, attempt_id, observed_at):  # type: ignore[no-untyped-def]
+        self.told.append(("due", attempt_id))
+
+    def reminder_done(self, session, reminder_id, how, at):  # type: ignore[no-untyped-def]
+        self.told.append((how, reminder_id))
+
+    def reminder_withdrawn(self, session, reminder_id, at):  # type: ignore[no-untyped-def]
+        self.told.append(("withdrawn", reminder_id))
+
+
+def test_a_reminder_waits_for_a_plate_that_has_not_started_and_can_be_taken_back(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Remind me after Frame", set while the plates before it are still to print."""
+    alerts = ReminderAlerts()
+    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    scene = accepted_plan(session, monkeypatch)
+    plate_01 = str(scene.runs["01"])
+    white = str(scene.spools["White"])
+    by_plate = {"run_id": plate_01, "spool_id": white}
+    session.commit()
+    set_first = client.post(f"{PLANNER}/reminders", json=by_plate)
+    set_again = client.post(f"{PLANNER}/reminders", json=by_plate)
+    session.expire_all()
+    reminders.follow_reminders(session, reminders.weighing_clock(session))
+    told_before_the_start = list(alerts.told)
+
+    scene.set_clock("2026-01-16 07:20")
+    scene.finish("01")
+    session.commit()
+    [printed] = printer.attempts_for_runs(session, [scene.runs["01"]])
+    by_attempt = client.post(
+        f"{PLANNER}/reminders", json={"attempt_id": str(printed.attempt_id), "spool_id": white}
+    )
+    reminder_id = UUID(set_first.json()["reminder_id"])
+    row = session.get_one(ReminderRow, reminder_id)
+
+    assert set_first.status_code == 201, set_first.text
+    assert set_again.json() == by_attempt.json() == set_first.json()
+    assert (row.run_id, row.attempt_id) == (scene.runs["01"], None)
+    assert told_before_the_start == []
+
+
+def test_a_reminder_about_a_plate_comes_when_that_print_ends_and_undo_takes_its_alert(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alerts = ReminderAlerts()
+    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    scene = saturday_evening(session, monkeypatch)
+    [rail] = printer.attempts_for_runs(session, [scene.runs["03"]])
+    one = reminders.add_reminder(
+        session, OWNER, None, scene.spools["White"], run_id=scene.runs["03"]
+    )
+    reminders.follow_reminders(session, at("2026-01-17 19:00"))
+    told_while_it_prints = list(alerts.told)
+    scene.set_clock("2026-01-17 21:00")
+    reminders.follow_reminders(session, at("2026-01-17 21:00"))
+    row = session.get_one(ReminderRow, one.reminder_id)
+    attempt_of_the_line = prints_waited_for(session, [row])[row.id]
+    session.commit()
+
+    url = f"{PLANNER}/reminders/{one.reminder_id}/remove"
+    removed = [client.post(url).status_code for _ in range(2)]
+    session.expire_all()
+
+    assert told_while_it_prints == []
+    assert attempt_of_the_line == rail.attempt_id
+    assert removed == [204, 204]
+    assert alerts.told == [("due", rail.attempt_id), ("withdrawn", one.reminder_id)]
+    assert session.scalar(select(func.count()).select_from(ReminderRow)) == 0
+
+
+def test_a_due_reminder_waits_again_when_the_start_is_taken_back(
+    scene: PlannerScene, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alerts = ReminderAlerts()
+    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    session = scene.session
+    marked = marks.mark_started(
+        session,
+        OWNER,
+        scene.runs["10"],
+        started_at=at("2026-01-16 07:15"),
+        spools=[StartSpool(channel=1, spool_id=scene.spools["Black C"])],
+    )
+    one = reminders.add_reminder(
+        session, OWNER, None, scene.spools["Black C"], run_id=scene.runs["10"]
+    )
+    scene.set_clock("2026-01-17 07:00")
+    reminders.follow_reminders(session, at("2026-01-17 07:00"))
+    marks.undo_mark(session, OWNER, marked.event_id)
+    reminders.follow_reminders(session, at("2026-01-17 07:01"))
+    row = session.get_one(ReminderRow, one.reminder_id)
+
+    assert alerts.told == [("due", marked.attempt_id), ("withdrawn", one.reminder_id)]
+    assert (row.raised_at, row.done_at) == (None, None)
 
 
 # --- By itself ------------------------------------------------------------------------------------

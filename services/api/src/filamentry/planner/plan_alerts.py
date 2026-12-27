@@ -2,7 +2,8 @@
 
 ``alerts.service`` has ``report_visit`` already. The others are being built (d7-d8-plan, 1.9), so
 until they are merged ``_alerts`` says nothing. Connecting them is this file alone: import
-``SpoolSubject`` from ``alerts.contracts`` and let ``_alerts`` be ``alerts.service``.
+``SpoolSubject`` from ``alerts.contracts`` and let ``_alerts`` be ``alerts.service``, which still
+needs ``reminder_withdrawn`` for that.
 """
 
 from collections.abc import Sequence
@@ -72,6 +73,10 @@ class AlertsOfPlan(Protocol):
         self, session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime
     ) -> None: ...
 
+    # The owner took the reminder away, or its print hasn't ended after all. ``report_reminder``
+    # with the same reminder may follow, and is news again.
+    def reminder_withdrawn(self, session: Session, reminder_id: UUID, at: datetime) -> None: ...
+
     def report_room(
         self, session: Session, plate_id: UUID, plate: LinkedItem, observed_at: datetime
     ) -> None: ...
@@ -106,6 +111,9 @@ class _NotConnected:
     def reminder_done(
         self, session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime
     ) -> None:
+        return None
+
+    def reminder_withdrawn(self, session: Session, reminder_id: UUID, at: datetime) -> None:
         return None
 
     def report_room(
@@ -246,6 +254,10 @@ def remind(
 
 def reminder_is_done(session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime) -> None:
     _alerts.reminder_done(session, reminder_id, how, at)
+
+
+def reminder_is_withdrawn(session: Session, reminder_id: UUID, at: datetime) -> None:
+    _alerts.reminder_withdrawn(session, reminder_id, at)
 
 
 def subject_of(spool: SpoolStock) -> SpoolSubject:
