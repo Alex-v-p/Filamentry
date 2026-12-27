@@ -27,7 +27,17 @@
       }
     </div>
   } @else if (answer(); as answer) {
-    <!-- Without an answer to "Add to plan" what was chosen can be read, not changed. -->
+    @if (unanswered()?.action === 'figures') {
+      <app-note
+        kind="warn"
+        heading="No answer about saving the figures"
+        body="It may have worked. Nothing else is saved until that is known."
+      >
+        <button noteAction type="button" class="btn sm" (click)="checkAgain()">Check again</button>
+      </app-note>
+    }
+
+    <!-- Without an answer to a save what was chosen can be read, not changed. -->
     <fieldset
       class="col g16 m-0 min-w-0 border-0 p-0"
       [disabled]="!!unanswered()"
@@ -534,7 +544,7 @@
       kind="primary"
       busyText="Adding"
       [saving]="isSaving()"
-      [unavailable]="!unanswered() && !canAdd()"
+      [unavailable]="unanswered() ? unanswered()!.action !== 'add' : !canAdd()"
       [reasonId]="answer()!.still_needed.length > 0 ? 'print-needed' : null"
       (click)="add()"
     >

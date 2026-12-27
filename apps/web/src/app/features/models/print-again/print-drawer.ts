@@ -6,13 +6,13 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Observable, Subscription, firstValueFrom } from 'rxjs';
+import { Observable, Subscription, firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { PendingSaves } from '../../../core/saves/pending-saves';
-import { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
+import { SaveEnd } from '../../../core/saves/tracked-save';
 import { Connection } from '../../../core/shell/connection';
 import { gramsMistake, tidyTime, timeMistake } from '../../../shared/estimate/estimate-values';
 import { durationText } from '../../../shared/ui/forms/values/duration-text';
@@ -51,7 +51,7 @@ import {
   withFilament,
   wishOf,
 } from './print-choices';
-import { PrintMemory, TypedAgainst } from './print-memory';
+import { Kept, PrintMemory, TypedAgainst, UnsettledSave } from './print-memory';
 import type {
   CheckedLine,
   FilamentQuestion,
@@ -86,6 +86,13 @@ const MOST_LINES = 16;
 
 /** States of figures that a plan can go by; with any other they don't count. */
 const COUNTING: readonly (string | null)[] = ['current', 'incomplete'];
+
+/** What the server answers when the figures are saved; also what a look-up finds stored. */
+interface SavedFigures {
+  event_ids: string[];
+
+  plate_ids: string[];
+}
 
 /** One line of a plate as the drawer draws it. */
 interface LineRow {
@@ -139,7 +146,10 @@ export class PrintDrawer {
 
   protected readonly connection = inject(Connection);
 
-  private readonly kept = this.memory.take(this.modelId);
+  /** A save from before the drawer was closed, of which the outcome isn't known. */
+  private readonly earlier = this.memory.unsettledOf(this.modelId);
+
+  private readonly kept = this.earlier?.shown ?? this.memory.take(this.modelId);
 
   private readonly started: Choices = this.kept?.started ?? startChoices(this.surface.data.query);
 
@@ -147,7 +157,7 @@ export class PrintDrawer {
     this.kept?.choices ?? startChoices(this.surface.data.query),
   );
 
-  protected readonly answer = signal<PrintAgain | null>(null);
+  protected readonly answer = signal<PrintAgain | null>(this.earlier?.shown.answer ?? null);
 
   /** What the answer was asked for, to know whether it is the newest one. */
   private readonly answeredFor = signal('');
@@ -165,10 +175,10 @@ export class PrintDrawer {
   private typedAgainst: TypedAgainst | null = this.kept?.typedAgainst ?? null;
 
   /**
-   * "Add to plan" got no answer. The same request stays, with its key, until its result is known:
-   * a new question or a changed body could add the print a second time.
+   * A save got no answer. The same request stays, with its key, until its result is known: a new
+   * question or a changed body could add the print, or store the figures, a second time.
    */
-  protected readonly unanswered = signal<TrackedSave<unknown> | null>(null);
+  protected readonly unanswered = signal<UnsettledSave | null>(null);
 
   protected readonly added = signal<{ answer: PrintAgain; plates: number } | null>(null);
 
@@ -316,6 +326,10 @@ export class PrintDrawer {
   protected readonly mostCopies = MOST_COPIES;
 
   constructor() {
+    if (this.earlier) {
+      this.showUnsettled(this.earlier);
+    }
+
     this.askAfterChanges();
     this.keepFormsOpen();
     this.refreshWhileVisible();
@@ -912,62 +926,148 @@ export class PrintDrawer {
     }
 
     const body = { wish: this.wish(), figures_basis: answer.figures_basis };
+    const api = this.api;
+    const modelId = this.modelId;
+    const save = this.pending.start<unknown>({
+      key: this.figuresKey.keyFor(body),
+      send: (idempotencyKey) =>
+        api.post('/api/v1/catalogue/models/{model_id}/print-again/figures', {
+          path: { model_id: modelId },
+          body,
+          idempotencyKey,
+        }),
+      readSaved: (result) => of(result),
+    });
+    const held = this.hold('figures', save, answer);
 
     this.isSaving.set(true);
 
-    try {
-      const saved = await firstValueFrom(
-        this.api.post('/api/v1/catalogue/models/{model_id}/print-again/figures', {
-          path: { model_id: this.modelId },
-          body,
-          idempotencyKey: this.figuresKey.keyFor(body),
-        }),
-      );
+    const end = await save.send();
 
-      this.figuresKey.reset();
-      this.sayFiguresSaved(answer, saved.event_ids);
+    this.isSaving.set(false);
 
-      const { typed, times, added } = this.choices();
-      const left = {
-        typed: ofOtherPlates(typed, saved.plate_ids),
-        times: ofOtherPlates(times, saved.plate_ids),
-        added: ofOtherPlates(added, saved.plate_ids),
-        aside: {},
-      };
-      const isAllSaved = !hasTypedFigures({ ...this.choices(), ...left });
-
-      if (isAllSaved) {
-        this.openForms.set(new Set());
-        this.typedAgainst = null;
-        this.change({ typed: {}, times: {}, added: {}, aside: {} });
-      } else {
-        this.typedAgainst = null;
-        this.change(left);
-        this.addProblem.set(
-          'The figures you typed for a plate that isn’t ticked aren’t saved. Tick it to save them.',
-        );
-      }
-
-      this.ask();
-
-      return isAllSaved;
-    } catch (error) {
-      const problem = error as ApiProblem;
-
-      if (problem.code === 'changed_meanwhile') {
-        this.figuresChanged.set(true);
-      } else {
-        this.addProblem.set(
-          problem.isConnectionProblem ? 'No answer. It may have worked.' : problem.detail,
-        );
-      }
-
-      this.ask();
+    if (!end) {
+      this.showUnsettled(held);
 
       return false;
-    } finally {
-      this.isSaving.set(false);
     }
+
+    return held.outcome;
+  }
+
+  private figuresEnded(end: SaveEnd<unknown>, answer: PrintAgain): boolean {
+    const isOpen = this.surface.isOpen();
+
+    this.unanswered.set(null);
+    this.addProblem.set(null);
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      const { problem } = end;
+
+      if (end.kind === 'closed' || problem.isAboutKey) {
+        this.figuresKey.reset();
+      }
+
+      if (!isOpen) {
+        this.toasts.error(`The figures aren’t saved. ${problem.detail}`);
+      } else {
+        if (problem.code === 'changed_meanwhile') {
+          this.figuresChanged.set(true);
+        } else {
+          this.addProblem.set(problem.detail);
+        }
+
+        this.ask();
+      }
+
+      return false;
+    }
+
+    this.figuresKey.reset();
+
+    // A look-up can know that it is saved without the answer: then there is no Undo.
+    const saved = end.kind === 'done' ? (end.saved as SavedFigures | null) : null;
+    const plateIds =
+      saved?.plate_ids ??
+      answer.plates.filter((plate) => plate.is_ticked).map((plate) => plate.plate_id ?? '');
+
+    this.sayFiguresSaved(answer, saved?.event_ids ?? []);
+
+    if (!isOpen) {
+      return true;
+    }
+
+    const { typed, times, added } = this.choices();
+    const left = {
+      typed: ofOtherPlates(typed, plateIds),
+      times: ofOtherPlates(times, plateIds),
+      added: ofOtherPlates(added, plateIds),
+      aside: {},
+    };
+    const isAllSaved = !hasTypedFigures({ ...this.choices(), ...left });
+
+    this.typedAgainst = null;
+
+    if (isAllSaved) {
+      this.openForms.set(new Set());
+      this.change({ typed: {}, times: {}, added: {}, aside: {} });
+    } else {
+      this.change(left);
+      this.addProblem.set(
+        'The figures you typed for a plate that isn’t ticked aren’t saved. Tick it to save them.',
+      );
+    }
+
+    this.ask();
+
+    return isAllSaved;
+  }
+
+  // --- A save of which the outcome isn't known ----------------------------------------------------
+
+  private hold(
+    action: UnsettledSave['action'],
+    save: UnsettledSave['save'],
+    answer: PrintAgain,
+  ): UnsettledSave {
+    const shown: Kept & { answer: PrintAgain } = {
+      answer,
+      choices: this.choices(),
+      started: this.started,
+      typedAgainst: this.typedAgainst,
+    };
+
+    return this.memory.hold(this.modelId, {
+      action,
+      save,
+      shown,
+      tell: this.tellerOf(action, answer),
+    });
+  }
+
+  private tellerOf(action: UnsettledSave['action'], answer: PrintAgain): UnsettledSave['tell'] {
+    return (end) =>
+      action === 'add' ? this.addEnded(end, answer) : this.figuresEnded(end, answer);
+  }
+
+  /** Nothing is asked or sent anew; this drawer now says how it ends. */
+  private showUnsettled(held: UnsettledSave): void {
+    clearTimeout(this.timer);
+    this.request?.unsubscribe();
+    held.tell = this.tellerOf(held.action, held.shown.answer);
+    this.unanswered.set(held);
+    this.answeredFor.set(untracked(this.wishText));
+
+    // "Add to plan" is pressed again by the owner; the figures are only looked up.
+    this.addProblem.set(
+      held.action === 'add'
+        ? 'No answer. It may have worked. Press “Add to plan” again, nothing is added twice.'
+        : null,
+    );
+  }
+
+  protected checkAgain(): void {
+    void this.pending.lookUp(this.unanswered()!.save);
   }
 
   private sayFiguresSaved(answer: PrintAgain, eventIds: readonly string[]): void {
@@ -1007,9 +1107,9 @@ export class PrintDrawer {
 
   /** After a lost answer the same button sends the same request again, with the same key. */
   protected async add(): Promise<void> {
-    const save = this.isSaving() ? null : (this.unanswered() ?? this.newAdd());
+    const held = this.isSaving() ? null : (this.unanswered() ?? this.newAdd());
 
-    if (!save) {
+    if (held?.action !== 'add') {
       return;
     }
 
@@ -1017,22 +1117,17 @@ export class PrintDrawer {
     this.surface.setSaving(true);
     this.addProblem.set(null);
 
-    const end = await save.send();
+    const end = await held.save.send();
 
     this.isSaving.set(false);
     this.surface.setSaving(false);
 
     if (!end) {
-      clearTimeout(this.timer);
-      this.request?.unsubscribe();
-      this.unanswered.set(save);
-      this.addProblem.set(
-        'No answer. It may have worked. Press “Add to plan” again, nothing is added twice.',
-      );
+      this.showUnsettled(held);
     }
   }
 
-  private newAdd(): TrackedSave<unknown> | null {
+  private newAdd(): UnsettledSave | null {
     const answer = this.answer();
 
     if (!answer || !this.canAdd()) {
@@ -1053,13 +1148,11 @@ export class PrintDrawer {
         }),
     });
 
-    void save.ended.then((end) => this.addEnded(end, answer));
-
-    return save;
+    return this.hold('add', save, answer);
   }
 
   /** Also after the drawer was closed without an answer: then a message says how it ended. */
-  private addEnded(end: SaveEnd<unknown>, answer: PrintAgain): void {
+  private addEnded(end: SaveEnd<unknown>, answer: PrintAgain): boolean {
     const isOpen = this.surface.isOpen();
 
     this.unanswered.set(null);
@@ -1074,7 +1167,7 @@ export class PrintDrawer {
         this.toasts.success('Added to your planning list');
       }
 
-      return;
+      return true;
     }
 
     const { problem } = end;
@@ -1093,6 +1186,8 @@ export class PrintDrawer {
       this.addProblem.set(`Not added. ${problem.detail}`);
       this.ask();
     }
+
+    return false;
   }
 
   protected whenText(value: string): string {

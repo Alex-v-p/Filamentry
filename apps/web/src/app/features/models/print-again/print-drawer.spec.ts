@@ -200,6 +200,86 @@ describe('the drawer of Print again', () => {
     expect(document.body.textContent).toContain('Added to your planning list');
   });
 
+  /** Closes the drawer and opens it anew; an answer that is asked for is given. */
+  async function reopen(ref: { close: () => void; closed: Promise<unknown> }) {
+    ref.close();
+    await ref.closed;
+    openPrintAgain(TestBed.inject(Surfaces), { modelId: 'm1', query: {} });
+    await settle();
+    http.match(URL).forEach((one) => one.flush(answerOf({ basis: 'basis-2' })));
+    await settle();
+  }
+
+  it('keeps the key of an unanswered add when the drawer is opened again', async () => {
+    const ref = await open(answerOf());
+
+    await press('Add to plan');
+
+    const first = http.expectOne(`${URL}/plan-item`);
+
+    first.error(new ProgressEvent('error'));
+    await settle();
+    await reopen(ref);
+
+    expect(document.body.textContent).toContain('No answer. It may have worked.');
+
+    await press('Add to plan');
+
+    const second = http.expectOne(`${URL}/plan-item`);
+
+    expect(second.request.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+    expect(second.request.body).toEqual(first.request.body);
+
+    second.flush({ project_id: 'x', run_ids: ['r'] });
+    await settle();
+
+    expect(document.body.textContent).toContain('Added to your planning list');
+  });
+
+  it('stores figures with a lost answer no second time', async () => {
+    const ref = await open(answerOf());
+
+    await press('Enter estimate');
+    await type('Grams of', '12');
+    await answerWith(answerOf());
+    await press('Cancel');
+    await press('Save figures');
+
+    const first = http.expectOne(`${URL}/figures`);
+
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(document.body.textContent).toContain('No answer about saving the figures');
+    expect(button('Add to plan').getAttribute('aria-disabled')).toBe('true');
+
+    await reopen(ref);
+
+    expect(document.body.textContent).toContain('No answer about saving the figures');
+
+    await press('Add to plan');
+    await press('Close');
+
+    http.expectNone(`${URL}/figures`);
+    http.expectNone(`${URL}/plan-item`);
+
+    openPrintAgain(TestBed.inject(Surfaces), { modelId: 'm1', query: {} });
+    await settle();
+
+    const key = first.request.headers.get('Idempotency-Key');
+    const lookUps = http.match(`/api/v1/system/saves/${key}/outcome`);
+
+    lookUps.at(-1)!.flush({ state: 'done', result: { event_ids: ['e1'], plate_ids: ['p1'] } });
+    await settle();
+    http.match(URL).forEach((one) => one.flush(answerOf()));
+    await settle();
+
+    expect(document.body.textContent).toContain('Estimate saved for revision b');
+    expect(document.body.textContent).not.toContain('No answer about saving the figures');
+  });
+
   for (const route of ['the answer to what was typed', 'the refresh']) {
     it(`saves nothing over figures that changed elsewhere, seen by ${route}`, async () => {
       const elsewhere = answerOf({ figures_basis: 'figures-2' });
