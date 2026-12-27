@@ -121,14 +121,7 @@ def test_without_a_plan_the_other_modules_hear_that_there_is_none() -> None:
 # --- Routes that aren't built yet -----------------------------------------------------------------
 
 NOT_BUILT: list[tuple[str, str, dict[str, Any] | None]] = [
-    ("POST", f"/proposals/{ONE}/accept", {"basis": "seen"}),
-    ("POST", f"/proposals/{ONE}/turn-down", {"basis": "seen"}),
     ("POST", "/plan/accept-change", {"offer": "seen"}),
-    ("GET", "/plan/remove", None),
-    ("POST", "/plan/remove", {"plan_id": ONE}),
-    ("GET", "/versions", None),
-    ("GET", f"/versions/{ONE}", None),
-    ("POST", f"/versions/{ONE}/propose", None),
 ]
 
 
