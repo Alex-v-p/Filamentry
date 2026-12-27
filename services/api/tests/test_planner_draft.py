@@ -1,5 +1,6 @@
 """The one draft: a value per field, what is refused, discarding, and storing it with a plan."""
 
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, FilamentChoice
 from filamentry.planner import draft, plan_store
 from filamentry.planner.builds import links, undoing
 from filamentry.planner.builds.adding import add_projects
@@ -166,6 +169,43 @@ def test_never_overnight_cant_be_chosen_for_the_frame(scene: PlannerScene) -> No
     assert refused.value.context["available_s"] == 15 * 3600 + 45 * 60
     assert not on_page(scene, "04").never_overnight_is_possible
     assert change(scene.session, about(scene, "11", "overnight", overnight="never")).count == 1
+
+
+def test_typed_figures_are_enough_for_a_colour_and_never_for_a_material(
+    scene: PlannerScene,
+) -> None:
+    """D5, criterion 37."""
+
+    def approve(material: str, colour: str) -> DraftView:
+        typed = imports.set_manual_estimate(
+            scene.session,
+            OWNER,
+            scene.plates["10"],
+            channels=[ChannelRequirement(1, material, colour, None, Decimal(140))],
+            total_grams=Decimal(140),
+            duration_s=50_000,
+            for_filaments=[FilamentChoice(material, colour)],
+        )
+
+        return change(
+            scene.session,
+            {
+                "kind": "approval",
+                "run_id": str(scene.runs["10"]),
+                "channel": 1,
+                "is_approved": True,
+                "material": material,
+                "colour_name": colour,
+                "estimate_id": str(typed),
+            },
+        )
+
+    assert approve("PETG", "White").count == 1
+
+    with pytest.raises(ConflictError) as refused:
+        approve("PLA", "White")
+
+    assert refused.value.code == "needs_new_slice"
 
 
 # --- Order and fit checks -------------------------------------------------------------------------

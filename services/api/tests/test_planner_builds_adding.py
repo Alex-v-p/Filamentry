@@ -27,7 +27,7 @@ from filamentry.planner.schemas_builds import (
     ProjectStatus,
     ProjectsView,
 )
-from tests.planner_scene import PlannerScene, saturday_evening
+from tests.planner_scene import PLANNED, PlannerScene, saturday_evening
 from tests.test_planner_builds_support import PartsScene, enclosure_with_parts
 
 pytestmark = pytest.mark.postgres
@@ -173,7 +173,9 @@ def planned_order(scene: PlannerScene) -> Forecast:
             number in ("01", "02", "10", "04", "03"),
             number in ("01", "02", "10", "04"),
         )
-        for place, (number, run_id) in enumerate(scene.runs.items(), start=1)
+        for place, (number, run_id) in enumerate(
+            ((number, scene.runs[number]) for number, *_ in PLANNED), start=1
+        )
     )
 
     return Forecast(
@@ -212,3 +214,23 @@ def test_a_project_without_a_plan_is_not_planned(scene: PartsScene) -> None:
     assert found[project_id].status in (ProjectStatus.NOT_PLANNED, ProjectStatus.FITS_NOW)
     assert found[project_id].next_print is None
     assert listed(scene.session, ProjectFilter.FINISHED).items == []
+
+
+def test_every_page_answers_over_http(scene: PartsScene, client: TestClient) -> None:
+    project_id = scene.build()
+    scene.session.commit()
+    planner = "/api/v1/planner"
+    paths = [
+        "/draft",
+        "/edit",
+        "/projects?show=needs_you&sort=deadline",
+        f"/projects/{project_id}/progress",
+        "/fit",
+        f"/fit?plate={scene.plates['04']}",
+        "/add/models?q=enclosure&filter=fits_filament",
+    ]
+
+    assert {path: client.get(f"{planner}{path}").status_code for path in paths} == dict.fromkeys(
+        paths, 200
+    )
+    assert client.get(f"{planner}/projects/{uuid4()}/progress").status_code == 404
