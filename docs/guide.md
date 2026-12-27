@@ -188,7 +188,9 @@ that is swapped for another one with the same numbers isn't noticed.
 Filamentry only watches a printer. It never starts, pauses, stops, moves or heats it, and sends it no
 files and no settings.
 
-The demo printer plays a recording. Its address is `FILAMENTRY_REPLAY_URL`.
+The demo printer plays a recording. Its address is `FILAMENTRY_REPLAY_URL`. It goes away when you
+remove the demo data in the settings, and comes back when you load that again. With your own printer
+turned on as below, that one is watched, and the demo data doesn't change it.
 
 The connection to the ELEGOO Centauri Carbon 2 is not yet tested on a real printer, and is off unless
 you turn it on:
