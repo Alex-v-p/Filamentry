@@ -227,7 +227,10 @@ class UnitChanged:
     """E23: the unit of the STL that gave a revision its shape."""
 
     revision: str
+    # As they are in the new unit.
     shapes: tuple[PlateObject, ...]
+    # That STL. When another file gave the shape since, nothing changes. None: whichever gave it.
+    file: str | None = None
 
 
 type Event = (

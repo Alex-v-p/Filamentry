@@ -49,6 +49,7 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
         set_id: replace(
             entry,
             figures=replace(entry.figures, made_for=change(entry.figures.made_for)),
+            before_unit=entry.before_unit and entry.before_unit.with_change(change),
         )
         for set_id, entry in state.sets.items()
     }
@@ -66,6 +67,9 @@ def in_all_facts(state: PlateState, change: Change) -> PlateState:
         questions=tuple(
             replace(one, new=replace(one.new, facts=change(one.new.facts)))
             for one in state.questions
+        ),
+        waiting=tuple(
+            replace(one, new=replace(one.new, facts=change(one.new.facts))) for one in state.waiting
         ),
         versions=tuple(replace(one, facts=change(one.facts)) for one in state.versions),
         change_log=tuple(

@@ -1,5 +1,6 @@
 """Acceptance criteria of docs/design/D3.md that need more than one file or one step."""
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -7,7 +8,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from filamentry.imports import figure_unit_reading
 from filamentry.imports import service as imports
+from filamentry.imports.figure_unit_reading import ShapeInUnit
 from filamentry.imports.models import ImportRecord
 from filamentry.imports.parsing.types import (
     FileContainer,
@@ -285,7 +288,9 @@ def test_the_same_shape_again_keeps_the_unit_that_the_owner_gave_before(incoming
     assert revision.unit_choice == "inch"
 
 
-def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
+def test_the_figures_hear_that_a_unit_changed(
+    incoming: Incoming, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """E23, from the form of the revision, and from its undo."""
     model_id = incoming.new_model("knob.stl", _stl())
     [known] = incoming.plates(model_id).values()
@@ -298,11 +303,18 @@ def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
     [before] = incoming.plates(model_id).values()
     assert before["state"] is not None
 
+    # The message right after adding it is gone, and with it the undo.
     with incoming.factory() as session, session.begin():
         [revision] = session.scalars(select(Revision)).all()
         [record] = session.scalars(select(ImportRecord)).all()
-        # As a reader finds it that knows the unit.
-        record.found = _stl("in inches").model_dump(mode="json")
+        assert record.added_at is not None
+        record.added_at -= timedelta(minutes=1)
+
+    monkeypatch.setattr(
+        figure_unit_reading,
+        "read_in_unit",
+        lambda *_, **__: ShapeInUnit(fingerprint="in inches", matches=()),
+    )
 
     def shape_now() -> tuple[str, ...]:
         with incoming.factory() as session:
@@ -315,16 +327,16 @@ def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
         headers=incoming.key(),
     )
     assert saved.status_code == 200, saved.text
+    # It is read in the background, and the page shows the state from before until then.
+    assert shape_now() == ("shape-sleeve",)
+    incoming.read()
     assert shape_now() == ("in inches",)
-
-    with incoming.factory() as session, session.begin():
-        [record] = session.scalars(select(ImportRecord)).all()
-        record.found = _stl().model_dump(mode="json")
 
     undone = incoming.client.post(
         f"/api/v1/library/undo/{saved.json()['event_id']}", headers=incoming.key()
     )
     assert undone.status_code == 200, undone.text
+    incoming.read()
     assert shape_now() == ("shape-sleeve",)
     [after] = incoming.plates(model_id).values()
     # Typed figures keep their state (D3, chain 103).

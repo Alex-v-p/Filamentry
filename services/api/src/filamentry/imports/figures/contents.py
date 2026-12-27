@@ -472,7 +472,10 @@ def parted_as(
 
 def _is_one_shape(objects: Sequence[PlateObject]) -> bool:
     """Whether they are known to print the same, whichever part each of them is."""
-    bare = [replace(one, part=None, revision=None, accepted=frozenset()) for one in objects]
+    bare = [
+        replace(one, part=None, revision=None, accepted=frozenset(), is_size_unknown=False)
+        for one in objects
+    ]
 
     return bool(bare) and bare[0].shape is not None and len(_alike(bare)) == 1
 

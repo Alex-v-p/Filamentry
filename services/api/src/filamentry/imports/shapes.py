@@ -12,15 +12,15 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.ids import new_id
-from filamentry.imports import figure_facts
+from filamentry.imports import figure_facts, figure_unit_queue
 from filamentry.imports.contracts import ShapeRef
 from filamentry.imports.figure_facts import JoiningFile
 from filamentry.imports.figures.events import Event, FileGone, Numbered, ShapeGiven
 from filamentry.imports.figures.facts import PlateFacts, PlateObject
 from filamentry.imports.figures.fold import fold
-from filamentry.imports.figures.plate_state import RevisionShapes
+from filamentry.imports.figures.plate_state import RevisionShape, RevisionShapes
 from filamentry.imports.figures.which_project import Gone
-from filamentry.imports.models import RevisionShapeRow, Shape
+from filamentry.imports.models import ImportRecord, RevisionShapeRow, Shape
 
 _SHAPES: TypeAdapter[tuple[PlateObject, ...]] = TypeAdapter(tuple[PlateObject, ...])
 
@@ -152,6 +152,10 @@ def note_file(
                 comes_back=comes_back,
             )
 
+    if figure_unit_queue.names_no_unit(file.parsed):
+        # It was read as mm, and the owner can have said another unit for the revision before.
+        figure_unit_queue.read_in_unit_later(session, linked, only_with_unit=True)
+
 
 def _objects_by_revision(
     file: JoiningFile, objects: Mapping[str, PlateObject]
@@ -165,32 +169,69 @@ def _objects_by_revision(
     return found
 
 
-def replace_shapes(
-    session: Session, revision_id: UUID, model_file_id: UUID, found: Sequence[PlateObject]
-) -> None:
-    """The same file in another unit (E23)."""
-    session.execute(
-        update(RevisionShapeRow)
-        .where(
-            RevisionShapeRow.revision_id == revision_id,
-            RevisionShapeRow.model_file_id == model_file_id,
-        )
-        .values(shapes=_SHAPES.dump_python(tuple(found), mode="json"))
+def giving_file(session: Session, revision_id: UUID) -> UUID | None:
+    """The file that gave the revision its shape. None: it has no shape, or that file is gone."""
+    shapes = of_revisions(session, [revision_id]).get(revision_id)
+    current = shapes.current if shapes else None
+    file = current.source.file if current else None
+
+    return (
+        UUID(file) if current is not None and file is not None and file in current.files else None
     )
 
 
-def holds_already(
+def set_in_unit(
     session: Session, revision_id: UUID, model_file_id: UUID, found: Sequence[PlateObject]
-) -> bool:
-    stored = session.scalars(
-        select(RevisionShapeRow.shapes).where(
-            RevisionShapeRow.revision_id == revision_id,
-            RevisionShapeRow.model_file_id == model_file_id,
-        )
-    ).all()
-    wanted = [one.shape for one in found]
+) -> None:
+    """The file that gave the shape, as it is in another unit (E23)."""
+    known = of_revisions(session, [revision_id]).get(revision_id)
+    rows = [
+        row
+        for row in rows_of(session, [revision_id]).get(revision_id, [])
+        if not row.is_accepted_beside
+    ]
 
-    return all([one.shape for one in _SHAPES.validate_python(row)] == wanted for row in stored)
+    if known is None:
+        return
+
+    for row in rows:
+        if row.model_file_id == model_file_id:
+            row.shapes = _SHAPES.dump_python(tuple(found), mode="json")
+
+    session.flush()
+    _put_in_order(session, rows, known.in_another_unit(str(model_file_id), tuple(found)))
+
+
+def _put_in_order(
+    session: Session, rows: Sequence[RevisionShapeRow], shapes: RevisionShapes
+) -> None:
+    """The order of the rows says which shape counts and which file gave it, so the files of the
+    shape that counts now go last, the one that gave it before the others."""
+
+    def place(row: RevisionShapeRow) -> tuple[int, bool]:
+        file = str(row.model_file_id)
+
+        for index, one in enumerate(shapes.known):
+            if file in one.files:
+                return index, one.source.file != file
+
+        return -1, False
+
+    ordered = sorted(rows, key=place)
+
+    if ordered == list(rows):
+        return
+
+    for row in ordered:
+        session.execute(
+            update(RevisionShapeRow)
+            .where(RevisionShapeRow.id == row.id)
+            .values(id=new_id())
+            .execution_options(synchronize_session=False)
+        )
+
+    for row in rows:
+        session.expunge(row)
 
 
 def mark_gone(session: Session, model_file_id: UUID) -> list[UUID]:
@@ -326,16 +367,26 @@ def of_revisions(session: Session, revision_ids: Collection[UUID]) -> dict[UUID,
 
 
 def shapes_of(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, ShapeRef]:
-    """For merging parts and for the 3D view. A revision without a shape is left out."""
-    refs = {}
+    """For merging parts and for the 3D view. A revision without a shape is left out.
 
-    for revision_id, shapes in of_revisions(session, revision_ids).items():
+    An STL without a unit that gave the shape goes last, as the newest does otherwise: its unit is
+    the owner's to say, also when a file with the same shape and a unit came after it (E23).
+    """
+    refs = {}
+    found = of_revisions(session, revision_ids)
+    without_unit = _without_unit(session, [one.current for one in found.values() if one.current])
+
+    for revision_id, shapes in found.items():
         current = shapes.current
 
         if current is not None:
+            gave_it = current.source.file if current.source.file in without_unit else None
             refs[revision_id] = ShapeRef(
                 fingerprints=tuple(sorted(one.shape for one in current.shapes if one.shape)),
-                model_file_ids=tuple(sorted(UUID(file) for file in current.files)),
+                model_file_ids=tuple(
+                    UUID(file)
+                    for file in sorted(current.files, key=lambda one: (one == gave_it, one))
+                ),
                 was_read=all(one.shape is not None for one in current.shapes),
                 is_file_gone=shapes.is_file_gone,
             )
@@ -343,8 +394,27 @@ def shapes_of(session: Session, revision_ids: Collection[UUID]) -> dict[UUID, Sh
     return refs
 
 
+def _without_unit(session: Session, found: Sequence[RevisionShape]) -> set[str]:
+    """The files that gave these shapes and name no unit, where another file has the shape too."""
+    file_ids = [UUID(one.source.file) for one in found if one.source.file and len(one.files) > 1]
+
+    if not file_ids:
+        return set()
+
+    geometry = ImportRecord.found["geometry"]
+    rows = session.scalars(
+        select(ImportRecord.model_file_id).where(
+            ImportRecord.model_file_id.in_(file_ids),
+            geometry["triangle_count"].as_string().is_not(None),
+            geometry["unit"].as_string().is_(None),
+        )
+    )
+
+    return {str(one) for one in rows}
+
+
 def shape_file(session: Session, revision_id: UUID) -> UUID | None:
-    """The newest file with the shape of the revision, which its 3D view and size come from."""
+    """The file with the shape of the revision that its 3D view and size come from."""
     ref = shapes_of(session, [revision_id]).get(revision_id)
 
     return ref.model_file_ids[-1] if ref and ref.model_file_ids else None

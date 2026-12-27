@@ -21,6 +21,8 @@ class ShapeReading(StrEnum):
     NOT_READ_HERE = "not_read_here"
     NOT_READ_THERE = "not_read_there"
     NOT_READ_IN_BOTH = "not_read_in_both"
+    # The numbers of the plate were read, but nobody knows their unit, and as mm they differ.
+    SIZE_UNKNOWN = "size_unknown"
 
 
 @dataclass

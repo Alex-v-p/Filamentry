@@ -86,6 +86,8 @@ class PlateObject:
     height_profile: str | None = None
     # Print settings of this object that differ from those of its plate. None: not known.
     settings: Settings | None = None
+    # The owner doesn't know the unit of the STL that gave the shape, so it is read as mm (E23).
+    is_size_unknown: bool = False
 
     @property
     def copies(self) -> int:
