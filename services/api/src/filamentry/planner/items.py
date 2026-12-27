@@ -499,7 +499,7 @@ def _clear_removed_plates(
 
         if kept:
             row.is_removed = False
-            _number_again(session, kept)
+            _number_again(session, dict(enumerate(kept, start=1)))
         else:
             session.delete(row)
 
@@ -508,14 +508,16 @@ def _clear_removed_plates(
     return printed
 
 
-def _number_again(session: Session, copies: Sequence[Sequence[RunRow]]) -> None:
-    """In this order, from 1. In two steps, because no two may have the same number meanwhile."""
-    for first in (MOST_COPIES * 2, 1):
+def _number_again(session: Session, copies: Mapping[int, Sequence[RunRow]]) -> None:
+    """By their new number. In two steps, because no two may have the same number meanwhile."""
+    highest = max(*copies, *(run.copy_number for runs in copies.values() for run in runs))
+
+    for aside in (highest, 0):
         session.flush()
 
-        for number, runs in enumerate(copies, start=first):
+        for number, runs in copies.items():
             for run in runs:
-                run.copy_number = number
+                run.copy_number = number + aside
 
     session.flush()
 
@@ -564,10 +566,7 @@ def _add_runs(
             select(ProjectPlateRow).where(ProjectPlateRow.project_id == project_id)
         )
     }
-    spare = {
-        (run.plate_id, run.copy_number): run
-        for run in session.scalars(select(RunRow).where(RunRow.project_id == project_id))
-    }
+    spare: dict[tuple[UUID, int], RunRow] = {}
     copies_before: dict[UUID, int] = {}
     position = max((row.position for row in rows.values()), default=0)
 
@@ -576,6 +575,9 @@ def _add_runs(
         row = rows.get(plate.plate_id)
         already = 0 if row is None else put_back.get(plate.plate_id, row.copies)
         copies_before[plate.plate_id] = already
+        spare |= _spare_runs(
+            session, project_id, plate.plate_id, already, already + added, is_demo=is_demo
+        )
 
         if already + added > MOST_COPIES:
             _refuse_plate(
@@ -613,6 +615,44 @@ def _add_runs(
     session.flush()
 
     return runs
+
+
+def _spare_runs(
+    session: Session,
+    project_id: UUID,
+    plate_id: UUID,
+    already: int,
+    wanted: int,
+    *,
+    is_demo: bool,
+) -> dict[tuple[UUID, int], RunRow]:
+    """The planned prints above the plate's copies that can be used again, by plate and copy.
+
+    One of the other kind can't: a sample print uses sample spools. It keeps its filament, and
+    gets a number above the ``wanted`` copies.
+    """
+    copies: defaultdict[int, list[RunRow]] = defaultdict(list)
+
+    for run in session.scalars(
+        select(RunRow)
+        .where(
+            RunRow.project_id == project_id,
+            RunRow.plate_id == plate_id,
+            RunRow.copy_number > already,
+        )
+        .order_by(RunRow.copy_number, RunRow.try_number)
+    ):
+        copies[run.copy_number].append(run)
+
+    usable = [runs for runs in copies.values() if all(run.is_demo == is_demo for run in runs)]
+    others = [runs for runs in copies.values() if runs not in usable]
+
+    if others:
+        first_other = max(wanted, already + len(usable)) + 1
+        numbered = dict(enumerate(usable, start=already + 1))
+        _number_again(session, numbered | dict(enumerate(others, start=first_other)))
+
+    return {(plate_id, runs[-1].copy_number): runs[-1] for runs in usable}
 
 
 def _stored(choice: PlannedSpool) -> dict[str, Any]:
