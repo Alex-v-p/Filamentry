@@ -117,7 +117,7 @@ describe('ReviewPage', () => {
     expect(TestBed.inject(Router).navigateByUrl).not.toHaveBeenCalled();
   });
 
-  it('asks where the file belongs and sends the choice with "Use this one from now on"', async () => {
+  it('asks where the file belongs and sends the choice without answering "Use this one from now on"', async () => {
     await answer(
       http,
       FILE,
@@ -167,7 +167,187 @@ describe('ReviewPage', () => {
     const request = http.expectOne(`${FILE}/draft`);
 
     expect(request.request.body.changes.belongs_to.kind).toBe('new_revision');
-    expect(request.request.body.changes.revision).toEqual({ use_now: true });
+    expect(request.request.body.changes.revision).toBeNull();
     request.flush(detail({ version: 2 }));
+  });
+
+  const revision = {
+    part_name: 'Sleeve',
+    label: 'c',
+    is_new_part: false,
+    is_in_use: false,
+    in_use_label: 'b',
+  };
+
+  const place = { kind: 'new_revision' as const, model_id: 'model', contents: [] };
+
+  const model = {
+    id: 'model',
+    name: 'Fan guard',
+    is_demo: false,
+    parts: [
+      { id: 'front', name: 'Front sleeve' },
+      { id: 'rear', name: 'Rear sleeve' },
+    ],
+  };
+
+  const MODEL = '/api/v1/library/models/model';
+
+  const shape = (key: string, name: string, guess: string | null) => ({
+    name,
+    quantity: 1,
+    kind: 'needed' as const,
+    object_keys: [key],
+    object_names: [name],
+    existing_part_id: guess,
+    change: 'new' as const,
+    confidence: 'unsure' as const,
+    reasons: [],
+    revision_label: null,
+    is_same_shape: false,
+    answer: null,
+  });
+
+  const whichPart = {
+    code: 'which_part' as const,
+    is_required: true,
+    suggested: null,
+    choices: [],
+    files: [],
+    plates: [],
+    here_file_id: null,
+    shapes: [shape('1', 'body_1', 'rear'), shape('2', 'body_2', null)],
+  };
+
+  const stored = (changes: Record<string, unknown>) =>
+    ({ tags: [], ...changes }) as unknown as ImportDetail['draft'];
+
+  const text = () => fixture.nativeElement.textContent as string;
+
+  it('leaves the box unticked while another revision stays in use', async () => {
+    await answer(
+      http,
+      FILE,
+      detail({
+        draft: stored({ belongs_to: place }),
+        review: { ...detail().review!, revisions: [revision] },
+      }),
+    );
+
+    const box = fixture.nativeElement.querySelector('input[type="checkbox"]') as HTMLInputElement;
+
+    expect(box.checked).toBe(false);
+  });
+
+  it('names the chosen model after a reload', async () => {
+    await answer(http, FILE, detail({ draft: stored({ belongs_to: place }) }));
+    await answer(http, MODEL, model);
+
+    expect(button('Add to Fan guard')).toBeTruthy();
+    expect(text()).toContain('It will be added to Fan guard.');
+  });
+
+  it('offers every part of the model, and keeps the question when it is refused', async () => {
+    const twice = ['1', '2'].map((key) => ({
+      object_keys: [key],
+      role: 'part',
+      part_id: 'rear',
+    }));
+
+    await answer(
+      http,
+      FILE,
+      detail({
+        draft: stored({ belongs_to: place }),
+        review: { ...detail().review!, can_save: false, questions: [whichPart] },
+      }),
+    );
+    await answer(http, MODEL, model);
+
+    const options = () =>
+      [...fixture.nativeElement.querySelectorAll('select option')].map((one) =>
+        (one as HTMLOptionElement).textContent!.trim(),
+      );
+
+    expect(options()).toContain('Front sleeve');
+    expect(options()).toContain('Rear sleeve');
+    expect(options()).not.toContain('body_1');
+
+    const select = fixture.nativeElement.querySelectorAll('select')[1] as HTMLSelectElement;
+
+    select.value = 'rear';
+    select.dispatchEvent(new Event('change'));
+    await settle();
+    await answer(
+      http,
+      `${FILE}/draft`,
+      detail({
+        version: 2,
+        draft: stored({ belongs_to: place, shapes: twice }),
+        review: {
+          ...detail().review!,
+          can_save: false,
+          waiting_for: ['answer'],
+          problem_code: 'part_chosen_twice',
+        },
+      }),
+    );
+
+    expect(text()).toContain('Rear sleeve is chosen twice.');
+    expect(fixture.nativeElement.querySelectorAll('select')).toHaveLength(2);
+  });
+
+  it('keeps typed part names when the file is loaded again', async () => {
+    const parts = ['1', '2'].map((key) => ({
+      name: `Object ${key}`,
+      quantity: 1,
+      kind: 'needed' as const,
+      object_keys: [key],
+      object_names: [key],
+      existing_part_id: null,
+      change: 'new' as const,
+      confidence: 'unsure' as const,
+      reasons: [],
+    }));
+    const withParts = () =>
+      detail({ review: { ...detail().review!, parts: structuredClone(parts) } });
+    const firstName = () =>
+      fixture.nativeElement.querySelector('input[maxlength="200"]') as HTMLInputElement;
+
+    await answer(http, FILE, withParts());
+    await type('input[maxlength="200"]', 'Lid');
+
+    // Any newer answer brings new arrays, such as after accepting a tag.
+    fixture.componentInstance['store']()!.set(withParts());
+    await settle();
+
+    expect(firstName().value).toBe('Lid');
+  });
+
+  it('sends the .gcode again with the same key after a lost answer', async () => {
+    const sliced = `/api/v1/imports/uploads/files/one/sliced`;
+    const file = new File(['G1'], 'knob.gcode', { lastModified: 1 });
+    const drop = () => fixture.componentInstance['addSliced'](file);
+
+    await answer(http, FILE, detail());
+    void drop();
+    await settle();
+
+    const first = http.expectOne(sliced);
+
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(text()).not.toContain('wasn’t added');
+
+    await press('Try now');
+
+    const second = http.expectOne(sliced);
+
+    expect(second.request.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+    second.flush(detail({ version: 2 }));
+    await settle();
   });
 });

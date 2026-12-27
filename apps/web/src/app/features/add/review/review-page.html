@@ -59,6 +59,59 @@
       </app-note>
     }
 
+    @if (store()!.conflicts().length > 0) {
+      <app-note
+        kind="warn"
+        [heading]="'Changed on another device too: ' + conflictWords()"
+        body="Nothing of these is saved yet."
+      >
+        <button noteAction type="button" class="btn sm" (click)="store()!.settle('mine')">
+          Use mine
+        </button>
+
+        <button noteAction type="button" class="btn sm" (click)="store()!.settle('theirs')">
+          Use the other
+        </button>
+      </app-note>
+    }
+
+    @if (slicedUpload(); as upload) {
+      @if (upload.state === 'retrying') {
+        <app-note
+          kind="warn"
+          [heading]="'Connection lost while adding ' + upload.file.name"
+          [body]="'Starts again in ' + upload.retryInSeconds + ' s, from the start of the file.'"
+        >
+          <button noteAction type="button" class="btn sm" (click)="retrySliced(upload)">
+            Try now
+          </button>
+        </app-note>
+      } @else if (upload.state === 'stopped') {
+        <app-note
+          kind="bad"
+          [heading]="
+            upload.problem?.isConnectionProblem
+              ? 'No answer. ' + upload.file.name + ' may have been added.'
+              : upload.file.name + ' wasn’t added'
+          "
+          [body]="upload.problem?.detail ?? ''"
+        >
+          <button noteAction type="button" class="btn sm" (click)="retrySliced(upload)">
+            Try again
+          </button>
+
+          <button noteAction type="button" class="btn sm quiet" (click)="removeSliced(upload)">
+            Close
+          </button>
+        </app-note>
+      } @else {
+        <app-note
+          [heading]="'Adding ' + upload.file.name"
+          [body]="fileSize(upload.loaded) + ' of ' + fileSize(upload.file.size) + ' uploaded.'"
+        />
+      }
+    }
+
     @if (addProblem(); as problem) {
       @if (problem.isConnectionProblem) {
         <app-note kind="warn" heading="No answer. It may have been added." [body]="problem.detail">
@@ -107,11 +160,11 @@
 
       <div class="col g8 items-start">
         @if (!isSearching()) {
-          <p class="s" [hidden]="!!placeQuestion()">
+          <p class="s" [hidden]="!!placeQuestion() && !draft().belongs_to">
             @if (isNewModel()) {
               It will be added as a new model.
             } @else {
-              It will be added to {{ targetName() || 'the model you chose' }}.
+              It will be added to {{ targetWords() }}.
             }
           </p>
 
@@ -139,12 +192,20 @@
         }
       </div>
 
+      @if (problemWords()) {
+        <div class="row wrap g8">
+          <span class="s">{{ problemWords() }}</span>
+
+          <button type="button" class="btn sm" (click)="chooseAgain()">Choose again</button>
+        </div>
+      }
+
       @for (question of questions(); track question.code) {
         @switch (question.code) {
           @case ('plate_per_file') {
             <app-plate-per-file
               [question]="question"
-              [plates]="review()!.plates"
+              [plates]="asked()!.plates"
               [answers]="draft().files ?? []"
               (answered)="change({ files: $event })"
             />
@@ -203,7 +264,10 @@
         <app-parts-block
           [proposals]="review()!.parts"
           [confirmed]="draft().parts ?? []"
-          (answered)="change($event)"
+          [typed]="store()!.partNames()"
+          (typedChanged)="store()!.partNames.set($event)"
+          (renamed)="renameParts($event)"
+          (answered)="confirmParts($event)"
         />
       }
 
@@ -237,7 +301,7 @@
         <label class="check">
           <input
             type="checkbox"
-            [checked]="draft().revision?.use_now ?? true"
+            [checked]="usesNewRevision()"
             (change)="setUseNow($any($event.target).checked)"
           />
 

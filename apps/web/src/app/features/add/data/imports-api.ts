@@ -1,6 +1,6 @@
-import { HttpClient, HttpEventType, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpEventType, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, filter, map, throwError } from 'rxjs';
+import { Observable, OperatorFunction, catchError, filter, map, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
@@ -11,6 +11,26 @@ import type { Added, ImportDetail, ImportList, ImportRow } from './import-types'
 type DraftChange = components['schemas']['DraftChangeIn'];
 
 const FILES = '/api/v1/imports/files';
+
+/** How far an upload is, then its answer; errors as `ApiProblem`. */
+function asSendEvents<Result>(): OperatorFunction<HttpEvent<Result>, SendEvent<Result>> {
+  return (events) =>
+    events.pipe(
+      map((event): SendEvent<Result> | null => {
+        if (event.type === HttpEventType.UploadProgress) {
+          return { kind: 'progress', loaded: event.loaded };
+        }
+
+        if (event.type === HttpEventType.Response && event.body) {
+          return { kind: 'done', result: event.body };
+        }
+
+        return null;
+      }),
+      filter((event) => event !== null),
+      catchError((error: unknown) => throwError(() => ApiProblem.from(error))),
+    );
+}
 
 /** The calls of adding files. Changes take the `Idempotency-Key` of the button that makes them. */
 @Injectable({ providedIn: 'root' })
@@ -33,34 +53,22 @@ export class ImportsApi {
         reportProgress: true,
         observe: 'events',
       })
-      .pipe(
-        map((event): SendEvent<ImportRow> | null => {
-          if (event.type === HttpEventType.UploadProgress) {
-            return { kind: 'progress', loaded: event.loaded };
-          }
-
-          if (event.type === HttpEventType.Response && event.body) {
-            return { kind: 'done', result: event.body };
-          }
-
-          return null;
-        }),
-        filter((event) => event !== null),
-        catchError((error: unknown) => throwError(() => ApiProblem.from(error))),
-      );
+      .pipe(asSendEvents());
   }
 
   /** "Add the .gcode" on a review. */
-  addSliced(importId: string, file: File, key: string): Observable<ImportDetail> {
+  addSliced(importId: string, upload: Upload): Observable<SendEvent<ImportDetail>> {
     const body = new FormData();
 
-    body.append('file', file);
+    body.append('file', upload.file);
 
     return this.http
       .post<ImportDetail>(`/api/v1/imports/uploads/files/${importId}/sliced`, body, {
-        headers: new HttpHeaders({ 'Idempotency-Key': key }),
+        headers: new HttpHeaders({ 'Idempotency-Key': upload.key }),
+        reportProgress: true,
+        observe: 'events',
       })
-      .pipe(catchError((error: unknown) => throwError(() => ApiProblem.from(error))));
+      .pipe(asSendEvents());
   }
 
   list(query: { ids?: string[]; limit?: number }): Observable<ImportList> {

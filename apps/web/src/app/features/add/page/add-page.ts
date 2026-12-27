@@ -25,7 +25,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { importLinks } from '../data/import-links';
-import type { ImportList, ImportRow } from '../data/import-types';
+import type { ImportDetail, ImportList, ImportRow } from '../data/import-types';
 import { ImportsApi } from '../data/imports-api';
 import { reasonFor } from '../text/reason-words';
 import { isBeingRead, rowAction, statusWords } from '../text/status-words';
@@ -117,6 +117,9 @@ export class AddPage {
 
   private hasOpened = false;
 
+  /** Uploads that turned out to go with another file, by the id of the upload row. */
+  private readonly joined = signal<ReadonlyMap<number, { id: string; name: string }>>(new Map());
+
   constructor() {
     inject(DestroyRef).onDestroy(() => this.queue.destroy());
     this.keepFresh();
@@ -197,7 +200,9 @@ export class AddPage {
     }
 
     if (item.state === 'done' && item.result) {
-      void this.router.navigateByUrl(this.links.review(item.result.id));
+      const importId = this.joined().get(id)?.id ?? item.result.id;
+
+      void this.router.navigateByUrl(this.links.review(importId));
     } else {
       this.queue.retry(id);
     }
@@ -214,7 +219,7 @@ export class AddPage {
     this.queue.remove(id);
 
     if (item.result && isBeingRead(item.result.status)) {
-      void this.cancelRead(item.result);
+      void this.cancelIfStillRead(item.result);
     }
   }
 
@@ -248,6 +253,25 @@ export class AddPage {
         },
       },
     });
+  }
+
+  /**
+   * What the row shows may be old. A file that joined another one meanwhile must stay: discarding
+   * it would take it off that import.
+   */
+  private async cancelIfStillRead(row: ImportRow): Promise<void> {
+    let detail: ImportDetail;
+
+    try {
+      detail = await firstValueFrom(this.api.detail(row.id));
+    } catch (error) {
+      this.toasts.error(`${row.file_name} isn’t cancelled. ${ApiProblem.from(error).detail}`);
+      return;
+    }
+
+    if (detail.id === row.id && isBeingRead(detail.status)) {
+      await this.cancelRead(row);
+    }
   }
 
   private take(files: File[]): void {
@@ -310,6 +334,15 @@ export class AddPage {
 
     const result = item.result;
     const word = statusWords(result.status).word;
+    const main = this.joined().get(item.id);
+
+    if (main) {
+      return {
+        line: `Goes with ${main.name}. Nothing is in your library until you add it.`,
+        word,
+        action: 'Open',
+      };
+    }
 
     if (isRepeat) {
       return { line: 'The same file as another one here. One of them is used.', word };
@@ -385,11 +418,34 @@ export class AddPage {
 
         if (newer) {
           this.queue.setResult(item.id, newer);
+        } else {
+          await this.followMissing(item.id, item.result!);
         }
       }
     } catch {
       // Asked again in a moment; the list of recent imports says when the server is away.
     }
+  }
+
+  /** The list leaves out a file that goes with another one; its page leads to that one. */
+  private async followMissing(itemId: number, row: ImportRow): Promise<void> {
+    const detail = await firstValueFrom(this.api.detail(row.id));
+
+    if (detail.id === row.id) {
+      this.queue.setResult(itemId, detail);
+      return;
+    }
+
+    const own = detail.goes_with.find((file) => file.id === row.id);
+
+    if (!own) {
+      return;
+    }
+
+    this.joined.update((all) =>
+      new Map(all).set(itemId, { id: detail.id, name: detail.file_name }),
+    );
+    this.queue.setResult(itemId, { ...row, status: own.status });
   }
 
   /** One dropped file goes to its own page; a turned-down one stays here with its reason. */

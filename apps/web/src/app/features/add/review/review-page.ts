@@ -1,16 +1,28 @@
 /** Check and add (B3, B82, B94, B28, B78) and the questions about one file. */
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, tap } from 'rxjs';
 
+import { ApiClient } from '../../../core/api/api-client';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { randomId } from '../../../core/api/random-id';
+import { createResource } from '../../../core/data/resource';
 import { formatFileSize } from '../../../shared/adding/file-size';
 import { PartPerShape } from '../../../shared/adding/part-per-shape';
 import { PlatePerFile } from '../../../shared/adding/plate-per-file';
 import { ProjectQuestion } from '../../../shared/adding/project-question';
 import { questionTitle } from '../../../shared/adding/question-words';
+import { UploadItem, UploadQueue } from '../../../shared/adding/upload-queue';
 import { WhichPlate } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
@@ -22,12 +34,20 @@ import { ModelSearch, FoundModel } from '../fields/model-search';
 import { TagPicker } from '../fields/tag-picker';
 import { DraftStore } from '../data/draft-store';
 import { importLinks } from '../data/import-links';
-import type { BelongsTo, ImportDetail, ImportDraft, Question } from '../data/import-types';
+import type {
+  BelongsTo,
+  ImportDetail,
+  ImportDraft,
+  ModelDetail,
+  Question,
+  Review,
+} from '../data/import-types';
 import { ImportsApi } from '../data/imports-api';
 import { reasonFor } from '../text/reason-words';
 import { isBeingRead } from '../text/status-words';
 import { AddToLibrary } from './add-to-library';
 import { PartsBlock } from './parts-block';
+import { partChosenTwice, withAllParts } from './shape-choices';
 
 const WHILE_READING_MS = 2_000;
 
@@ -46,6 +66,32 @@ const ABOUT_THE_PLACE = new Set([
   'saved_link',
   'which_model',
 ]);
+
+const FIELD_WORDS: Partial<Record<keyof ImportDraft, string>> = {
+  name: 'Name',
+  collection: 'Collection',
+  creator: 'Maker',
+  licence: 'Licence',
+  source_url: 'Source link',
+  description: 'Description',
+  tags: 'Tags',
+  belongs_to: 'Where it belongs',
+  parts: 'Parts',
+};
+
+/** Why the answers in the draft are refused, by the code of the API. */
+const PROBLEM_WORDS: Record<string, string> = {
+  model_archived: 'That model is archived. Choose another one.',
+  model_gone: 'That model is gone. Choose another one.',
+  part_chosen_twice: 'One part is chosen twice. Choose another one for one of the shapes.',
+  part_gone: 'One of these parts is gone. Choose again.',
+  part_archived: 'One of these parts is archived. Choose again.',
+  plate_gone: 'That plate is gone. Choose again.',
+  plate_contents_needed: 'Saying what is on a new plate comes later. Choose another plate.',
+  revision_gone: 'That revision is gone. Choose again.',
+  revision_deleted: 'That revision was deleted. Choose again.',
+  revision_archived: 'That revision is archived. Choose again.',
+};
 
 @Component({
   selector: 'app-review-page',
@@ -76,6 +122,8 @@ export class ReviewPage {
 
   private readonly api = inject(ImportsApi);
 
+  private readonly client = inject(ApiClient);
+
   private readonly router = inject(Router);
 
   private readonly toasts = inject(Toasts);
@@ -101,6 +149,8 @@ export class ReviewPage {
 
   private readonly chosenName = signal('');
 
+  private readonly sliced = signal<UploadQueue<ImportDetail> | null>(null);
+
   protected readonly store = this.stored.asReadonly();
 
   protected readonly detail = computed(() => this.stored()?.detail() ?? null);
@@ -108,6 +158,80 @@ export class ReviewPage {
   protected readonly draft = computed(() => this.stored()?.draft() ?? {});
 
   protected readonly review = computed(() => this.detail()?.review ?? null);
+
+  /** The last review that wasn't refused, so the answers can still be corrected. */
+  private readonly lastGoodReview = linkedSignal<
+    { place: string; review: Review | null },
+    Review | null
+  >({
+    source: () => ({
+      place: `${this.importId()} ${JSON.stringify(this.detail()?.draft.belongs_to ?? null)}`,
+      review: this.review(),
+    }),
+    computation: ({ place, review }, previous) => {
+      if (review && !review.problem_code) {
+        return review;
+      }
+
+      return previous?.source.place === place ? previous.value : null;
+    },
+  });
+
+  /** What the questions are drawn from: a refused review has none of its own. */
+  protected readonly asked = computed(() => {
+    const review = this.review();
+    // Read every time, or a good review is never remembered.
+    const lastGood = this.lastGoodReview();
+    const isRefused = !!review?.problem_code && review.questions.length === 0;
+
+    return isRefused ? lastGood : review;
+  });
+
+  protected readonly questions = computed<readonly Question[]>(() => {
+    const model = this.model();
+
+    return (this.asked()?.questions ?? []).map((question) =>
+      question.code === 'which_part' ? withAllParts(question, model) : question,
+    );
+  });
+
+  /** It stays on the page once answered, so that the answer can be seen and changed. */
+  protected readonly placeQuestion = linkedSignal<
+    { importId: string; question: Question | null },
+    Question | null
+  >({
+    source: () => ({
+      importId: this.importId(),
+      question: this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
+    }),
+    computation: ({ importId, question }, previous) => {
+      if (question) {
+        return question;
+      }
+
+      return previous?.source.importId === importId ? previous.value : null;
+    },
+  });
+
+  /** The model the file goes to, chosen or suggested: its name and its parts. */
+  private readonly modelId = computed(() => {
+    const chosen = this.draft().belongs_to;
+    const suggested = this.review()?.questions.find((question) => question.suggested)?.suggested;
+
+    return (chosen ?? suggested)?.model_id ?? null;
+  });
+
+  private readonly modelResource = createResource<string, ModelDetail>({
+    params: () => this.modelId() ?? undefined,
+    load: (modelId) =>
+      this.client.get('/api/v1/library/models/{model_id}', { path: { model_id: modelId } }),
+  });
+
+  private readonly model = computed(() => {
+    const model = this.modelResource.data() ?? null;
+
+    return model?.id === this.modelId() ? model : null;
+  });
 
   protected readonly isReading = computed(() => {
     const detail = this.detail();
@@ -127,14 +251,6 @@ export class ReviewPage {
     return !kind || kind === 'new_model';
   });
 
-  protected readonly placeQuestion = computed(
-    () => this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
-  );
-
-  protected readonly questions = computed<readonly Question[]>(
-    () => this.review()?.questions ?? [],
-  );
-
   protected readonly tickPlates = computed(() => this.platesOf('tick_sliced_as_now'));
 
   protected readonly figurePlates = computed(() => this.platesOf('keep_or_new_figures'));
@@ -148,10 +264,61 @@ export class ReviewPage {
   protected readonly targetName = computed(() => {
     const modelId = this.draft().belongs_to?.model_id;
     const choices = this.questions().flatMap((question) => question.choices ?? []);
-    const known = choices.find((choice) => choice.model_id === modelId);
+    const known = this.placeQuestion()?.choices?.concat(choices) ?? choices;
 
-    return known?.model_name ?? this.chosenName();
+    return (
+      this.model()?.name ??
+      known.find((choice) => choice.model_id === modelId)?.model_name ??
+      this.chosenName()
+    );
   });
+
+  /** The model, and the part when one was chosen. */
+  protected readonly targetWords = computed(() => {
+    const partId = this.draft().belongs_to?.part_id;
+    const part = this.model()?.parts.find((one) => one.id === partId);
+    const name = this.targetName() || 'the model you chose';
+
+    return part?.name ? `${name}, ${part.name}` : name;
+  });
+
+  /** "Use this one from now on" as the server's outcome has it, until the owner clicks it. */
+  protected readonly usesNewRevision = computed(
+    () =>
+      this.draft().revision?.use_now ??
+      (this.review()?.revisions ?? []).every((revision) => revision.is_in_use),
+  );
+
+  protected readonly problemWords = computed(() => {
+    const code = this.review()?.problem_code;
+
+    if (!code) {
+      return '';
+    }
+
+    if (code === 'part_chosen_twice') {
+      const question = this.asked()?.questions.find((one) => one.code === 'which_part');
+      const name = partChosenTwice(question, this.draft().shapes, this.model());
+
+      if (name) {
+        return `${name} is chosen twice.`;
+      }
+    }
+
+    return PROBLEM_WORDS[code] ?? 'It can’t be added like this. Choose another answer.';
+  });
+
+  protected readonly conflictWords = computed(() =>
+    (this.stored()?.conflicts() ?? []).map((field) => FIELD_WORDS[field] ?? 'A choice').join(', '),
+  );
+
+  /** The .gcode that is on its way, or that didn't get there. */
+  protected readonly slicedUpload = computed(
+    () =>
+      this.sliced()
+        ?.items()
+        .find((item) => item.state !== 'done') ?? null,
+  );
 
   protected readonly addWords = computed(() => {
     if (this.reason()) {
@@ -170,6 +337,7 @@ export class ReviewPage {
       !!this.review()?.can_save &&
       !this.isAdding() &&
       !this.stored()?.hasUnsaved() &&
+      !this.sliced()?.isSending() &&
       !this.isReading(),
   );
 
@@ -195,9 +363,7 @@ export class ReviewPage {
       return words[first];
     }
 
-    return review.problem_code === 'model_archived'
-      ? 'That model is archived. Choose another one.'
-      : 'It can’t be added like this. Choose another answer.';
+    return this.problemWords() || 'It can’t be added like this. Choose another answer.';
   });
 
   protected readonly canAddSliced = computed(() => {
@@ -210,7 +376,7 @@ export class ReviewPage {
   constructor() {
     this.openStore();
     this.keepFresh();
-    protectChanges(() => (this.stored()?.notSaved() ? 'Your last change isn’t saved.' : null));
+    protectChanges(() => this.whatIsLost());
   }
 
   protected titleOf(question: Question): string {
@@ -234,15 +400,32 @@ export class ReviewPage {
     void this.store()?.flush();
   }
 
-  /** A model that is there gets "Use this one from now on", which the owner can untick. */
+  /** "Use this one from now on" was about the place before, so it starts again. */
   protected choosePlace(belongsTo: BelongsTo): void {
-    const isNew = belongsTo.kind === 'new_model';
-
     this.isSearching.set(false);
-    this.change({
-      belongs_to: belongsTo,
-      revision: isNew ? null : { use_now: this.draft().revision?.use_now ?? true },
-    });
+    this.change({ belongs_to: belongsTo, revision: null });
+  }
+
+  /** For answers the server refuses and that can't be changed in their own block. */
+  protected chooseAgain(): void {
+    this.change({ belongs_to: null, shapes: [], files: [], revision: null });
+  }
+
+  protected confirmParts(changes: Partial<ImportDraft>): void {
+    this.store()?.partNames.set({});
+    this.change(changes);
+  }
+
+  protected renameParts(parts: NonNullable<ImportDraft['parts']>): void {
+    this.store()?.change({ parts, one_part: false });
+  }
+
+  protected retrySliced(item: UploadItem<ImportDetail>): void {
+    this.sliced()?.retry(item.id);
+  }
+
+  protected removeSliced(item: UploadItem<ImportDetail>): void {
+    this.sliced()?.remove(item.id);
   }
 
   protected chooseModel(model: FoundModel): void {
@@ -384,17 +567,56 @@ export class ReviewPage {
 
   private async addSliced(file: File): Promise<void> {
     const store = this.store();
+    const queue = this.sliced();
 
-    if (!store || !(await store.flush())) {
-      store?.say(`${file.name} wasn’t added. Your last change isn’t saved yet.`);
+    if (!store || !queue) {
       return;
     }
 
-    try {
-      store.set(await firstValueFrom(this.api.addSliced(this.importId(), file, randomId())));
-    } catch (error) {
-      store.say(`${file.name} wasn’t added. ${ApiProblem.from(error).detail}`);
+    const before = this.slicedUpload();
+
+    if (queue.isSending()) {
+      this.toasts.error(`Wait until ${before!.file.name} is added. Nothing else was added.`);
+      return;
     }
+
+    if (!(await store.flush())) {
+      store.say(`${file.name} wasn’t added. Your last change isn’t saved yet.`);
+      return;
+    }
+
+    // The same file again goes with the same key, so it can't be stored twice.
+    if (before && isSameFile(before.file, file)) {
+      queue.retry(before.id);
+      return;
+    }
+
+    if (before) {
+      queue.remove(before.id);
+    }
+
+    queue.add([file]);
+  }
+
+  private whatIsLost(): string | null {
+    const store = this.stored();
+
+    if (!store) {
+      return null;
+    }
+
+    if (store.notSaved() || store.conflicts().length > 0) {
+      return 'Your last change isn’t saved.';
+    }
+
+    if (this.sliced()?.isSending()) {
+      return 'The .gcode is still uploading.';
+    }
+
+    const hasTypedNames = Object.keys(store.partNames()).length > 0;
+    const areSaved = (this.draft().parts?.length ?? 0) > 0;
+
+    return hasTypedNames && !areSaved ? 'The part names you typed aren’t saved.' : null;
   }
 
   private platesOf(code: Question['code']): string[] {
@@ -421,9 +643,22 @@ export class ReviewPage {
     effect((onCleanup) => {
       const importId = this.importId();
       const store = untracked(() => new DraftStore(this.api, importId));
+      const queue = new UploadQueue<ImportDetail>((upload) =>
+        this.api.addSliced(importId, upload).pipe(
+          tap((event) => {
+            if (event.kind === 'done') {
+              store.set(event.result);
+            }
+          }),
+        ),
+      );
 
       this.stored.set(store);
-      onCleanup(() => store.destroy());
+      this.sliced.set(queue);
+      onCleanup(() => {
+        queue.destroy();
+        store.destroy();
+      });
     });
   }
 
@@ -453,4 +688,12 @@ export class ReviewPage {
       onCleanup(() => clearInterval(timer));
     });
   }
+}
+
+function isSameFile(first: File, second: File): boolean {
+  return (
+    first.name === second.name &&
+    first.size === second.size &&
+    first.lastModified === second.lastModified
+  );
 }

@@ -1,4 +1,4 @@
-import { Component, input, linkedSignal, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 
 import type { components } from '../../../core/api/generated/api';
 import type { ImportDraft } from '../data/import-types';
@@ -16,7 +16,7 @@ type DraftPart = components['schemas']['DraftPartIn'];
   template: `
     <h2 class="t2">{{ rows().length }} parts</h2>
 
-    @for (part of rows(); track $index) {
+    @for (part of rows(); track part.key) {
       <div class="row g12">
         <label class="field grow">
           <span class="lab">Name of part {{ $index + 1 }}</span>
@@ -26,7 +26,7 @@ type DraftPart = components['schemas']['DraftPartIn'];
               type="text"
               maxlength="200"
               [value]="part.name"
-              (input)="rename($index, $any($event.target).value)"
+              (input)="rename(part.key, $any($event.target).value)"
             />
           </span>
         </label>
@@ -55,35 +55,59 @@ export class PartsBlock {
 
   readonly confirmed = input<readonly DraftPart[]>([]);
 
+  /** Names as typed, by `keyOf` the part. They are kept outside, so nothing here resets them. */
+  readonly typed = input<Readonly<Record<string, string>>>({});
+
   readonly answered = output<Pick<ImportDraft, 'parts' | 'one_part'>>();
 
-  protected readonly rows = linkedSignal(() =>
-    this.proposals().map((proposal) => ({
-      name:
-        this.confirmed().find((part) => part.object_keys[0] === proposal.object_keys[0])?.name ??
-        proposal.name,
-      quantity: proposal.quantity,
-      proposal,
-    })),
+  readonly typedChanged = output<Record<string, string>>();
+
+  /** A name typed after the parts were confirmed, to be saved after a short rest. */
+  readonly renamed = output<DraftPart[]>();
+
+  protected readonly rows = computed(() =>
+    this.proposals().map((proposal) => {
+      const key = keyOf(proposal);
+      const confirmed = this.confirmed().find(
+        (part) => part.object_keys[0] === proposal.object_keys[0],
+      );
+
+      return {
+        key,
+        name: this.typed()[key] ?? confirmed?.name ?? proposal.name,
+        quantity: proposal.quantity,
+        proposal,
+      };
+    }),
   );
 
   protected isConfirmed(): boolean {
     return this.confirmed().length > 0;
   }
 
-  protected rename(index: number, name: string): void {
-    this.rows.update((rows) => rows.map((row, at) => (at === index ? { ...row, name } : row)));
+  protected rename(key: string, name: string): void {
+    this.typedChanged.emit({ ...this.typed(), [key]: name });
+
+    if (this.isConfirmed()) {
+      this.renamed.emit(this.asDraft({ [key]: name }));
+    }
   }
 
   protected confirm(): void {
-    const parts = this.rows().map(({ name, proposal }) => ({
-      name: name.trim() || proposal.name,
+    this.answered.emit({ parts: this.asDraft({}), one_part: false });
+  }
+
+  private asDraft(changed: Record<string, string>): DraftPart[] {
+    return this.rows().map(({ key, name, proposal }) => ({
+      name: (changed[key] ?? name).trim() || proposal.name,
       quantity: proposal.quantity,
       kind: proposal.kind,
       object_keys: proposal.object_keys,
       existing_part_id: proposal.existing_part_id,
     }));
-
-    this.answered.emit({ parts, one_part: false });
   }
+}
+
+function keyOf(proposal: Proposal): string {
+  return proposal.object_keys.join('|');
 }

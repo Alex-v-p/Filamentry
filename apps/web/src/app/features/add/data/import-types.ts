@@ -13,3 +13,4 @@ export type PlateOutcome = Schemas['PlateOutcomeOut'];
 export type BelongsTo = Schemas['BelongsTo'];
 export type QuestionCode = Schemas['QuestionCode'];
 export type Added = Schemas['AddedOut'];
+export type ModelDetail = Schemas['ModelDetail'];
