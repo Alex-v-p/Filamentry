@@ -1,31 +1,106 @@
-"""Status, switches, runs and questions."""
+"""Status, switches and runs."""
 
 from uuid import UUID
 
 from fastapi import APIRouter
 
-from filamentry.ai import ask, runs, service, suggestions
-from filamentry.ai.answers import Answer
-from filamentry.ai.contracts import Feature, RunStatus
+from filamentry.ai import runs, service
+from filamentry.ai.contracts import RunStatus
 from filamentry.ai.schemas import (
-    AskRequest,
+    AiSettingsPage,
+    AiSettingsSaved,
+    AiSettingsUpdate,
+    ConnectionTest,
     ControlsOut,
     ControlsUpdate,
-    FiltersRequest,
-    RunList,
+    LatestRuns,
+    RunDetails,
     RunOut,
+    RunRow,
+    RunsPutBack,
+    RunsPutBackRequest,
     StatusOut,
-    SuggestRequest,
 )
+from filamentry.alerts.contracts import not_built_yet
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep, unit_of_work
-from filamentry.core.errors import InvalidInputError
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 
 router = APIRouter()
 
 
+@router.get("/settings")
+def get_ai_settings(session: SessionDep) -> AiSettingsPage:
+    not_built_yet()
+
+
+@router.put("/settings")
+def update_ai_settings(
+    body: AiSettingsUpdate, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> AiSettingsSaved:
+    return run_once(
+        session,
+        scope="ai.settings",
+        key=key,
+        request=body,
+        result_type=AiSettingsSaved,
+        operation=not_built_yet,
+    )
+
+
+@router.post("/test")
+def test_connection(session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> ConnectionTest:
+    """Four steps, at most 30 seconds together. Takes no turn (``turns``)."""
+    return run_once(
+        session,
+        scope="ai.test",
+        key=key,
+        request={},
+        result_type=ConnectionTest,
+        operation=not_built_yet,
+    )
+
+
+@router.get("/latest-runs")
+def get_latest_runs(session: SessionDep, all_waiting: bool = False) -> LatestRuns:
+    not_built_yet()
+
+
+@router.get("/runs/{run_id}/details")
+def get_run_details(run_id: UUID, session: SessionDep) -> RunDetails:
+    not_built_yet()
+
+
+@router.post("/runs/{run_id}/continue")
+def continue_run(run_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey) -> RunRow:
+    """A new run for the models that weren't done. It names the first one."""
+    return run_once(
+        session,
+        scope=f"ai.continue:{run_id}",
+        key=key,
+        request={},
+        result_type=RunRow,
+        operation=not_built_yet,
+    )
+
+
+@router.post("/runs/put-back")
+def put_back_runs(
+    body: RunsPutBackRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
+) -> RunsPutBack:
+    """Undo of cancelling: the same runs, in their old place, with their old 24 hours."""
+    return run_once(
+        session,
+        scope="ai.put_back_runs",
+        key=key,
+        request=body,
+        result_type=RunsPutBack,
+        operation=not_built_yet,
+    )
+
+
+# ── The older routes; ``/settings`` takes the place of ``/controls`` ────────────────────────────
 @router.get("/status")
 def get_status(session: SessionDep) -> StatusOut:
     return StatusOut.model_validate(service.status(session))
@@ -105,48 +180,4 @@ def retry_run(run_id: UUID, session: SessionDep, actor: OwnerDep, key: Idempoten
         request={},
         result_type=RunOut,
         operation=lambda: RunOut.model_validate(runs.retry(session, actor, run_id)),
-    )
-
-
-@router.post("/ask")
-def ask_question(
-    body: AskRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
-) -> ask.AskResult:
-    return run_once(
-        session,
-        scope="ai.ask",
-        key=key,
-        request=body,
-        result_type=ask.AskResult,
-        operation=lambda: ask.ask(session, body.question, body.model_id, actor=actor),
-    )
-
-
-@router.get("/ask/{run_id}")
-def get_answer(run_id: UUID, session: SessionDep) -> ask.AskResult:
-    return ask.result_of(session, run_id)
-
-
-@router.post("/ask/filters")
-def apply_filters(body: FiltersRequest, session: SessionDep) -> Answer:
-    """Runs filters the owner edited. Works without AI."""
-    return ask.answer_filters(session, body.library_filter, body.plate_filter)
-
-
-@router.post("/suggestions")
-def request_suggestions(
-    body: SuggestRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
-) -> RunList:
-    allowed = (Feature.TAGS, Feature.SUMMARIES)
-
-    if any(feature not in allowed for feature in body.features):
-        raise InvalidInputError("Suggestions are for tags and summaries.")
-
-    def queue() -> RunList:
-        queued = suggestions.request_for_models(session, body.model_ids, body.features, actor=actor)
-
-        return RunList(runs=[RunOut.model_validate(run) for run in queued])
-
-    return run_once(
-        session, scope="ai.suggest", key=key, request=body, result_type=RunList, operation=queue
     )

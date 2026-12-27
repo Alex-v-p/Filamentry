@@ -2,10 +2,10 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.alerts.contracts import AlertCategory, AlertKind, Severity
 from filamentry.core.pagination import Page
@@ -131,3 +131,52 @@ class KindChoiceRequest(BaseModel):
     until: UtcInstant | None = None
     attempt_id: UUID | None = None
     version: int
+
+
+# ── Marking exactly these alerts, one or many ───────────────────────────────────────────────────
+class ShownAlert(BaseModel):
+    """An alert as the page showed it. With more periods by now it stays as it is."""
+
+    id: UUID
+    periods: Annotated[int, Field(ge=1)]
+
+
+class MarksRequest(BaseModel):
+    items: Annotated[list[ShownAlert], Field(min_length=1, max_length=1000)]
+    seen: bool
+
+
+class MarksResult(BaseModel):
+    changed: int
+    # Changed since the page was read, so they were left alone.
+    left_alone: list[UUID]
+    # The entry in Activity that "Undo" takes back; None when nothing changed.
+    event_id: UUID | None
+
+
+# ── Pictures of alerts ──────────────────────────────────────────────────────────────────────────
+# 1, 7 or 30 days; None: until the owner deletes them.
+KeepPictures = Annotated[int, Field(ge=86_400, le=2_592_000, multiple_of=86_400)] | None
+
+
+class PictureKeepingView(BaseModel):
+    keep_pictures_s: KeepPictures
+    version: int
+
+
+class PictureKeepingRequest(BaseModel):
+    keep_pictures_s: KeepPictures
+    version: int
+
+
+class PictureKeepingPreview(BaseModel):
+    """What would go at once with another choice."""
+
+    alerts: int
+    pictures: int
+
+
+class PicturesDeleted(BaseModel):
+    deleted: int
+    # Copies of them that a trial has. Those stay.
+    in_trial: int

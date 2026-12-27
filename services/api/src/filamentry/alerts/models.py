@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Text, text
+from sqlalchemy import ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -58,6 +58,15 @@ class Incident(IdMixin, TimestampMixin, Base):
     handled_by_answer: Mapped[bool] = mapped_column(default=False)
     # When the owner noted how the print ended; such an alert is never "to look at" again.
     result_noted_at: Mapped[datetime | None]
+    # What it is about besides a print: a spool, or a planned visit, reminder or left-out plate.
+    spool_id: Mapped[UUID | None] = mapped_column(index=True)
+    subject_id: Mapped[UUID | None]
+    # Which sentence its title and text were made with.
+    code: Mapped[str | None]
+    # Closed without knowing how it went on: nobody looked from then on.
+    not_watched_from: Mapped[datetime | None]
+    # The finding came with the recording or the sample data; no detector made it.
+    is_scripted: Mapped[bool] = mapped_column(default=False)
 
 
 class Period(IdMixin, Base):
@@ -69,6 +78,8 @@ class Period(IdMixin, Base):
     started_at: Mapped[datetime]
     # Empty while the problem is there, or when nobody saw it end.
     ended_at: Mapped[datetime | None]
+    # When Filamentry itself wasn't running, as ``from`` and ``to``. Not part of the duration.
+    unwatched: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class Finding(IdMixin, CreatedMixin, Base):
@@ -79,6 +90,36 @@ class Finding(IdMixin, CreatedMixin, Base):
     detail: Mapped[str] = mapped_column(Text)
     observed_at: Mapped[datetime]
     evidence: Mapped[dict[str, Any]]
+
+
+class AlertPicture(IdMixin, CreatedMixin, Base):
+    """A picture that belongs to an alert. The row stays when the file goes, so the times stay."""
+
+    __tablename__ = "alerts_pictures"
+    __table_args__ = (UniqueConstraint("incident_id", "sha256"),)
+
+    incident_id: Mapped[UUID] = mapped_column(ForeignKey("alerts_incidents.id"))
+    # None: "Picture after the alert".
+    finding_id: Mapped[UUID | None] = mapped_column(ForeignKey("alerts_findings.id"))
+    origin: Mapped[str]  # contracts.AlertPictureOrigin
+    taken_at: Mapped[datetime]
+    score: Mapped[float | None]
+    media_type: Mapped[str]
+    size_bytes: Mapped[int]
+    sha256: Mapped[str]
+    path: Mapped[str]  # relative to the folder for pictures
+    gone_at: Mapped[datetime | None]
+    gone_why: Mapped[str | None]  # contracts.PictureGone
+
+
+class PictureKeeping(VersionMixin, TimestampMixin, Base):
+    """One row: how long pictures stay with an alert. Without it the start value counts."""
+
+    __tablename__ = "alerts_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    # None: until the owner deletes them.
+    keep_pictures_s: Mapped[int | None]
 
 
 class KindChoice(VersionMixin, TimestampMixin, Base):

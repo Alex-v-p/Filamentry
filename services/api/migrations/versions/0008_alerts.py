@@ -40,6 +40,11 @@ def upgrade() -> None:
         sa.Column("answer", sa.String(), nullable=True),
         sa.Column("handled_by_answer", sa.Boolean(), nullable=False),
         sa.Column("result_noted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("spool_id", sa.Uuid(), nullable=True),
+        sa.Column("subject_id", sa.Uuid(), nullable=True),
+        sa.Column("code", sa.String(), nullable=True),
+        sa.Column("not_watched_from", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("is_scripted", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -53,6 +58,9 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_alerts_incidents_incident_key"), "alerts_incidents", ["incident_key"], unique=False
+    )
+    op.create_index(
+        op.f("ix_alerts_incidents_spool_id"), "alerts_incidents", ["spool_id"], unique=False
     )
     op.create_index(
         op.f("ix_alerts_incidents_started_at"), "alerts_incidents", ["started_at"], unique=False
@@ -88,6 +96,7 @@ def upgrade() -> None:
         sa.Column("incident_id", sa.Uuid(), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("unwatched", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.ForeignKeyConstraint(
             ["incident_id"], ["alerts_incidents.id"], name=op.f("fk_alerts_periods_incident_id")
@@ -96,6 +105,41 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_alerts_periods_incident_id"), "alerts_periods", ["incident_id"], unique=False
+    )
+    op.create_table(
+        "alerts_pictures",
+        sa.Column("incident_id", sa.Uuid(), nullable=False),
+        sa.Column("finding_id", sa.Uuid(), nullable=True),
+        sa.Column("origin", sa.String(), nullable=False),
+        sa.Column("taken_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("score", sa.Float(), nullable=True),
+        sa.Column("media_type", sa.String(), nullable=False),
+        sa.Column("size_bytes", sa.Integer(), nullable=False),
+        sa.Column("sha256", sa.String(), nullable=False),
+        sa.Column("path", sa.String(), nullable=False),
+        sa.Column("gone_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("gone_why", sa.String(), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["incident_id"], ["alerts_incidents.id"], name=op.f("fk_alerts_pictures_incident_id")
+        ),
+        sa.ForeignKeyConstraint(
+            ["finding_id"], ["alerts_findings.id"], name=op.f("fk_alerts_pictures_finding_id")
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_pictures")),
+        sa.UniqueConstraint(
+            "incident_id", "sha256", name=op.f("uq_alerts_pictures_incident_id_sha256")
+        ),
+    )
+    op.create_table(
+        "alerts_settings",
+        sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
+        sa.Column("keep_pictures_s", sa.Integer(), nullable=True),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts_settings")),
     )
     op.create_table(
         "alerts_kind_choices",
@@ -136,6 +180,8 @@ def downgrade() -> None:
     op.drop_table("alerts_printer_looks")
     op.drop_table("alerts_noted_results")
     op.drop_table("alerts_kind_choices")
+    op.drop_table("alerts_settings")
+    op.drop_table("alerts_pictures")
     op.drop_table("alerts_periods")
     op.drop_table("alerts_findings")
     op.drop_table("alerts_incidents")

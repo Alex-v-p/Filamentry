@@ -2,8 +2,9 @@
 
 Every module has the same entry points, so a module can grow without touching this file:
 ``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
-``catalogue`` and ``filament`` have no jobs and no tables: they join what the others know. A module
-whose changes can be undone from the history also has ``undoing.register`` (``core/undo.py``).
+``catalogue``, ``filament`` and ``inbox`` have no jobs and no tables: they join what the others
+know. A module whose changes can be undone from the history also has ``undoing.register``
+(``core/undo.py``).
 """
 
 from fastapi import APIRouter
@@ -38,6 +39,7 @@ from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
 from filamentry.imports import undoing as imports_undoing
+from filamentry.inbox import routes as inbox_routes
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
@@ -77,6 +79,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     planner_routes.router,
     printer_routes.router,
     alerts_routes.router,
+    inbox_routes.router,
     ai_routes.router,
     demo_routes.router,
     storage_routes.router,
