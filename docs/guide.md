@@ -14,6 +14,13 @@ docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
 `compose.lan.yaml` makes the app reachable on your home network, on port 4600 unless you set
 `WEB_PORT`. Use `compose.dev.yaml` in its place to reach it on the server itself only.
 
+Before the very first start, make the folder for backups. Otherwise Docker makes it, and then you
+can't write in it:
+
+```
+./scripts/make-backups-folder
+```
+
 <!-- section: https -->
 ## The secure address (https)
 
@@ -73,7 +80,7 @@ Run this on the server, in the Filamentry folder:
 
 It makes a folder in `backups`, named by date and time, such as `2026-01-15-0300`. Filamentry goes on
 meanwhile; what you change after the start is in the next backup. The page "Storage and backup" shows
-within a minute how it went.
+within a minute how it went, and why when it failed.
 
 In a backup: the database, your original files, and the pictures of alerts, trials and prints. Not in
 it: the installation settings, who is signed in, previews and the cache. Previews are made again.
@@ -115,6 +122,9 @@ name of the folder of your backup:
 It checks the whole backup, tells how many changes you lose, and asks. Type `yes` to go on. After
 that, sign in with the password you had then.
 
+A backup can also hold other data, for example when it comes from another Filamentry. Then
+everything in this one is replaced, and you sign in with the password of that data.
+
 Your present data stays in use until the backup turned out to work, so there must be room for both. If
 anything goes wrong, Filamentry goes on with the data it had. Nobody watches the printer meanwhile,
 and near the end Filamentry is away for a moment. After a good restore the replaced data is kept in a
@@ -124,7 +134,8 @@ added after the backup stay on the disk, but not in the library.
 Was it stopped halfway, for example by a power cut? Run the same command again. It finds out how far it
 came, and asks whether to finish or to go back. If Filamentry was already running with the backup, it
 also tells how many changes you made since. When you go back, those are kept in a second database too,
-until the next good backup.
+until the next good backup. Until you did this, no backup can be made, and the page "Storage and
+backup" says so.
 
 A backup of a newer version of Filamentry can't be put back in an older one. Update first.
 
@@ -136,10 +147,12 @@ For this you need a backup on another disk and your copy of the installation set
 1. Install Filamentry on the new server, the same version or a newer one.
 2. Put your copy of the installation settings in place, as `.env` in the Filamentry folder. Without a
    copy, fill them in again as at a first installation: nothing in your library depends on them.
-3. Start Filamentry with the command at the top of this guide.
+3. Start Filamentry with the commands at the top of this guide.
 4. Copy the folder of your backup into `backups`.
 5. Run the command below, with the name of that folder.
 6. Open Filamentry and sign in with the password you had then. You don't have to set it up first.
+7. Stop using the old server once this one works. Two servers that go on with the same data can't be
+   told apart.
 
 ```
 ./scripts/restore 2026-01-15-0300

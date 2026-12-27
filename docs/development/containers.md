@@ -1,6 +1,6 @@
 # Container-first development
 
-From the root, `./scripts/up-dev` starts the hot-reloading development stack; `docker compose --env-file .env up --build` starts the production-style stack. In a worktree use `npm run wt:up -- <name>`. Add `--profile demo` to the production-style stack for the synthetic printer.
+From the root, `./scripts/up-dev` starts the hot-reloading development stack; `./scripts/make-backups-folder && docker compose --env-file .env up --build` starts the production-style stack. In a worktree use `npm run wt:up -- <name>`. Add `--profile demo` to the production-style stack for the synthetic printer.
 
 | Activity | Where |
 | --- | --- |
@@ -19,6 +19,7 @@ From the root, `./scripts/up-dev` starts the hot-reloading development stack; `d
 - `postgres`, `mock-printer` and other infrastructure stay on the internal network; published ports bind to loopback by default.
 - Separate volumes for the database, original files, derived files, kept camera pictures and caches, so each can be backed up or cleared on its own.
 - A fresh demo needs no NAS mount, printer or AI node.
+- The folder for backups (`FILAMENTRY_BACKUPS_PATH`, `./backups` by default) must exist before the first start: Docker would make it as root, and `scripts/backup` couldn't write in it. `up-dev` and `wt:up` make it with `scripts/make-backups-folder`.
 - Example values live in `.env.example`; real credentials never enter Git or images. Locked dependencies, pinned images, health checks and graceful shutdown.
 
 Use a unique Compose project for tests and remove only what the current run created. If Docker is unavailable, report the blocked checks.

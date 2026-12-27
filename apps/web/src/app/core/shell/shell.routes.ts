@@ -1,7 +1,10 @@
 /** One lazy route file per destination; later slices fill them. */
-import type { Route, Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Route, Router, Routes } from '@angular/router';
 
 import { libraryLinks } from '../../features/library/data/library-links';
+
+import { PhoneForm } from '../../shared/ui/surface/phone-form';
 
 import { guardPages } from './guard-pages';
 import type { PageInfo } from './page-info';
@@ -43,6 +46,10 @@ function destination(
   };
 }
 
+/** More is the phone's tab. From 900 px its items are in the header menu (D9, "Screens"). */
+const onlyOnPhone: CanActivateFn = () =>
+  inject(PhoneForm).isPhone() ? true : inject(Router).createUrlTree(['/']);
+
 function inside(title: string, destinationName: PageInfo['destination'], up: string): PageInfo {
   return { title, kind: 'inside', destination: destinationName, up };
 }
@@ -74,8 +81,11 @@ export const shellRoutes: Routes = [
   destination('settings', inside('Settings', 'more', '/more'), () =>
     import('../../features/settings/settings.routes').then((module) => module.settingsRoutes),
   ),
-  destination('storage', inside('Storage and backup', 'more', '/more'), () =>
-    import('../../features/storage/storage.routes').then((module) => module.storageRoutes),
+  // The arrow goes back to the list you came from: More, or the list of settings.
+  destination(
+    'storage',
+    { ...inside('Storage and backup', 'more', '/more'), alsoUp: ['/settings'] },
+    () => import('../../features/storage/storage.routes').then((module) => module.storageRoutes),
   ),
   // ASSUMPTION(collections-page): opened directly the arrow should lead to Collections, which does
   // not exist yet, so it leads to More.
@@ -95,6 +105,7 @@ export const shellRoutes: Routes = [
   ),
   {
     path: 'more',
+    canActivate: [onlyOnPhone],
     data: { page: { title: 'More', kind: 'main', destination: 'more' } satisfies PageInfo },
     loadComponent: () => import('./more-page').then((module) => module.MorePage),
   },

@@ -21,16 +21,27 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import make_url, select, text
 from sqlalchemy.orm import Session
 
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import ActivityFilter, ActorType
 from filamentry.activity.sentences import moment
 from filamentry.ai import frames
+from filamentry.auth import service as auth
+from filamentry.auth.contracts import SetupReason
 from filamentry.core import database, disk
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.storage import history, restores
-from filamentry.storage.backup_facts import entries_since
-from filamentry.storage.contracts import BackupProblem, RestoreOutcome, RestoreProblem
+from filamentry.storage.backups import time_of
+from filamentry.storage.contracts import (
+    Backup,
+    BackupProblem,
+    BackupState,
+    RestoreOutcome,
+    RestoreProblem,
+)
 from filamentry.storage.models import Restore
+from filamentry.storage.whose import changes_since, left_behind_at, present_data, whose
 
 # The image holds the migrations beside the app, and Compose starts every process there.
 ALEMBIC_FILE = Path("alembic.ini")
@@ -56,11 +67,38 @@ def knows_revision(revision: str) -> bool:
     return revision in {script.revision for script in known}
 
 
-def describe(session: Session, at: datetime, entries: int) -> str:
-    """What the question in the terminal says: when it was, and how much is lost."""
-    changes = entries_since(session, entries)
+def describe(session: Session, backup: Backup) -> str:
+    """What the question in the terminal goes by: when it was, whose it is, and what is lost."""
+    present = present_data(session)
+    changes = changes_since(backup, present)
+    restored_at = left_behind_at(backup, present)
+    facts = {
+        "when": moment(time_of(backup)),
+        "whose": whose(backup, present),
+        "changes": "unknown" if changes is None else changes,
+        "restored_at": moment(restored_at) if restored_at else "",
+        "is_set_up": "yes" if _is_set_up(session) else "no",
+    }
 
-    return f"when {moment(at)}\nchanges {'unknown' if changes is None else changes}\n"
+    return "".join(f"{key} {value}\n" for key, value in facts.items())
+
+
+def _is_set_up(session: Session) -> bool:
+    """False only when there is nothing to lose: no password was ever chosen and nothing done.
+
+    There can be data without a password: with sign-in turned off, now or before, or after a reset.
+    """
+    if not get_settings().auth_enabled:
+        return True
+
+    needed = auth.setup_needed(session)
+
+    if needed is None or needed.reason is SetupReason.RESET:
+        return True
+
+    by_owner = ActivityFilter(actor_types=(ActorType.OWNER,))
+
+    return activity.list_events(session, by_owner, limit=1)[1] > 0
 
 
 def has_room(lines: IO[str], database_bytes: int) -> bool:
@@ -200,7 +238,9 @@ def use_database(name: str) -> None:
     database.get_session_factory.cache_clear()
 
 
-def prepare_database(name: str, backup_name: str, at: datetime) -> None:
+def prepare_database(
+    name: str, backup_name: str, at: datetime, *, replaces_other_data: bool
+) -> None:
     """Brings the copy up to date and writes the restore down in it, before it is taken into use.
 
     So nothing is left to do after the switch that could be forgotten when the power goes out.
@@ -209,7 +249,7 @@ def prepare_database(name: str, backup_name: str, at: datetime) -> None:
     command.upgrade(Config(str(ALEMBIC_FILE)), "head")
 
     with unit_of_work() as session:
-        restores.note_restored(session, backup_name, at)
+        restores.note_restored(session, backup_name, at, replaces_other_data=replaces_other_data)
 
 
 def is_in_use(backup_name: str) -> bool:
@@ -246,13 +286,18 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     step = steps.add_parser("backup-failed")
     step.add_argument("name")
     step.add_argument("problem", type=BackupProblem)
+    # For one without a folder, or without a result in it. Its name is then only a moment.
+    step.add_argument("--no-result", action="store_true")
 
     step = steps.add_parser("knows-revision")
     step.add_argument("revision")
 
     step = steps.add_parser("describe")
+    step.add_argument("name")
     step.add_argument("at", type=datetime.fromisoformat)
     step.add_argument("entries", type=int)
+    # Left out for a backup without one.
+    step.add_argument("--mark")
 
     step = steps.add_parser("has-room")
     step.add_argument("database_bytes", type=int)
@@ -264,6 +309,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     step.add_argument("database")
     step.add_argument("name")
     step.add_argument("at", type=datetime.fromisoformat)
+    step.add_argument("--replaces-other-data", action="store_true")
 
     step = steps.add_parser("is-in-use")
     step.add_argument("name")
@@ -287,12 +333,25 @@ def run(arguments: argparse.Namespace) -> bool:
             frames.let_go_of_older_pictures()
         case "backup-failed":
             with unit_of_work() as session:
-                history.backup_failed(session, arguments.name, arguments.problem)
+                history.backup_failed(
+                    session,
+                    arguments.name,
+                    arguments.problem,
+                    has_result=not arguments.no_result,
+                )
         case "knows-revision":
             return knows_revision(arguments.revision)
         case "describe":
+            backup = Backup(
+                arguments.name,
+                BackupState.GOOD,
+                arguments.at,
+                entries=arguments.entries,
+                mark=arguments.mark,
+            )
+
             with unit_of_work() as session:
-                sys.stdout.write(describe(session, arguments.at, arguments.entries))
+                sys.stdout.write(describe(session, backup))
         case "has-room":
             return has_room(sys.stdin, arguments.database_bytes)
         case "put-back-files":
@@ -302,7 +361,12 @@ def run(arguments: argparse.Namespace) -> bool:
         case "keep-pictures":
             frames.keep_older_pictures()
         case "prepare-database":
-            prepare_database(arguments.database, arguments.name, arguments.at)
+            prepare_database(
+                arguments.database,
+                arguments.name,
+                arguments.at,
+                replaces_other_data=arguments.replaces_other_data,
+            )
         case "is-in-use":
             return is_in_use(arguments.name)
         case "restore-stopped":

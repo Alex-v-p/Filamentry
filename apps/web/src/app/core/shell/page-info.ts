@@ -62,4 +62,7 @@ export interface PageOverride extends Partial<PageInfo> {
   smallTitle?: boolean;
 
   line?: PageLine;
+
+  /** The page says what is wrong with the disk itself, so the bar offers no way there. */
+  tellsAboutDisk?: boolean;
 }

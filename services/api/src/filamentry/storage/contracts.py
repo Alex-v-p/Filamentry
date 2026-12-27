@@ -1,6 +1,6 @@
 """What the storage module knows, without SQLAlchemy or HTTP. No other module calls it."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
@@ -22,6 +22,15 @@ class BackupState(StrEnum):
     FAILED = "failed"
 
 
+class Whose(StrEnum):
+    """Which data a backup holds, compared with the data in use."""
+
+    YOURS = "yours"
+    # Of this data, from before a restore of an older backup: it holds what that restore left out.
+    BEFORE_RESTORE = "before_restore"
+    OTHER_DATA = "other_data"
+
+
 class BackupProblem(StrEnum):
     """Why a backup failed. ``scripts/backup`` writes these words."""
 
@@ -31,6 +40,9 @@ class BackupProblem(StrEnum):
     DATABASE_COPY = "database_copy"
     FILE_COPY = "file_copy"
     STOPPED = "stopped"
+    NO_FOLDER = "no_folder"
+    # No backup is made until that restore is finished or undone.
+    RESTORE_HALFWAY = "restore_halfway"
     # It has no end at all: the power went out, or the script was killed.
     CUT_OFF = "cut_off"
 
@@ -67,6 +79,8 @@ class Backup:
     entries: int | None = None
     originals: int | None = None
     problem: BackupProblem | None = None
+    # Which set of data it is of. For comparing only, so it stays out of every message.
+    mark: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
