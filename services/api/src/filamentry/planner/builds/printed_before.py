@@ -120,11 +120,22 @@ def pieces_before(session: Session, standing: ProjectStanding) -> list[PiecesBef
     by_revision: defaultdict[UUID, list[PieceKey]] = defaultdict(list)
 
     for key in standing.counted.free():
+        kept = standing.kept(key.revision_id)
+        own_answer = standing.answers.get(key.revision_id)
+
+        # The owner said no to these before their revision became one with another.
+        if (
+            kept != key.revision_id
+            and own_answer is not None
+            and own_answer.uses_printed_before is False
+        ):
+            continue
+
         started_at = started.get(key.attempt_id)
 
         # When nobody knows when it was printed, nobody can say that it was before.
         if started_at is not None and started_at < begin:
-            by_revision[standing.kept(key.revision_id)].append(key)
+            by_revision[kept].append(key)
 
     found = []
 

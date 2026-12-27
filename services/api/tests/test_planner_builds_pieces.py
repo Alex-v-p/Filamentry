@@ -568,6 +568,23 @@ def test_a_print_from_before_the_build_is_offered_once_after_a_merge(scene: Part
     assert scene.part(project_id, "Front hood").ready == 2
 
 
+def test_a_no_from_before_the_merge_stays_a_no(scene: PartsScene) -> None:
+    project_id = scene.build()
+    scene.print_plate("06")
+    pieces.take_printed_before(
+        scene.session,
+        [
+            yes(scene, project_id, "Front hood"),
+            PrintedBefore(project_id, scene.revisions["Grille"], False, 1),
+        ],
+    )
+    merge_grille_into_hood(scene)
+    pieces.take_late_pieces(scene.session)
+
+    assert pieces.printed_before(scene.session, [project_id]) == []
+    assert scene.part(project_id, "Front hood").ready == 1
+
+
 def test_a_piece_of_a_merged_revision_can_fail_later(scene: PartsScene) -> None:
     project_id = scene.build()
     attempt = scene.print_plate("06", project_id)
