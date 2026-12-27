@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity.contracts import OWNER, ActorType
 from filamentry.ai import detection, detection_rules, detection_schedule, jobs_trials, trials
 from filamentry.ai.contracts import DetectionKind, Sensitivity
 from filamentry.ai.models import DetectionSample, Trial, TrialFrame
@@ -24,7 +24,8 @@ from filamentry.core.jobs import Job, JobStatus, Lane
 from filamentry.planner import service as planner_service
 from filamentry.printer import service as printer_service
 from filamentry.spools import service as spools_service
-from tests.test_ai_detection_support import START, Camera, PictureModel, turn_on
+from tests.test_activity_sentences_support import the_entry, written_out
+from tests.test_ai_detection_support import MODEL, START, Camera, PictureModel, turn_on
 from tests.test_ai_fakes import run_jobs, use_fake_ai
 
 pytestmark = pytest.mark.postgres
@@ -168,6 +169,21 @@ def test_persisting_strands_make_one_incident_that_stays_quiet_once_dismissed(
 
     assert _incidents(camera.factory) == (1, 2)
     assert not camera.coverage().nothing_seen
+
+
+def test_the_history_names_the_model_that_found_it(camera: Camera) -> None:
+    camera.look("loose_strands")
+    camera.look("loose_strands")
+
+    with unit_of_work(camera.factory) as session:
+        entry = the_entry(session, "detection.finding_raised")
+
+        assert written_out(entry.sentence) == "Found possible loose strands on [Sleeve]"
+        assert written_out(entry.detail) == (
+            f"Found by: {MODEL}, in 2 pictures. The print result and your filament are unchanged."
+        )
+        assert entry.actor_type == ActorType.AI
+        assert not entry.sample
 
 
 def test_an_open_alert_gets_the_next_pictures_too(camera: Camera) -> None:

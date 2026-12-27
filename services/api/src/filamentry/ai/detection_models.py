@@ -70,7 +70,7 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
     reason: Mapped[str | None]
     frame_key: Mapped[str | None]
     frame_at: Mapped[datetime | None]
-    evidence_path: Mapped[str | None]  # relative to the cache folder
+    evidence_path: Mapped[str | None]  # relative to the folder for pictures
     findings: Mapped[dict[str, Any]]  # of ``scores`` those in ``reached``, for the older routes
     # Every kind with its score, also below the limit. None: not checked.
     scores: Mapped[dict[str, Any] | None]
