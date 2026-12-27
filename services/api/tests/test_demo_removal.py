@@ -42,7 +42,7 @@ from filamentry.printer import registry
 from filamentry.printer import service as printer
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import AttemptState
-from filamentry.printer.models import Attempt, Printer
+from filamentry.printer.models import Attempt, AttemptContentRow, Printer
 from filamentry.printer.observer import Observation
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
@@ -311,8 +311,13 @@ def test_an_own_print_of_a_sample_model_stays_with_its_grams_and_name(
     remove(factory)
 
     assert own_things.net("Black A") == net
-    kept = own_things.get(logged["id"])
-    assert "Hex bit tray" in str(kept["contents"])
+    assert own_things.get(logged["id"])["owner_result"] == "good"
+
+    with factory() as session:
+        [content] = session.scalars(
+            select(AttemptContentRow).where(AttemptContentRow.attempt_id == UUID(logged["id"]))
+        )
+        assert content.model_name == "Hex bit tray"
 
 
 def test_a_removal_that_fails_halfway_leaves_everything(
