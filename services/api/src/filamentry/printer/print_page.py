@@ -33,7 +33,7 @@ from filamentry.spools.contracts import SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
 
 # STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
-from filamentry.spools.usage_report import filament_cost
+from filamentry.spools.usage_report import filament_cost, in_cents, line_use
 
 # Far more than one spool ever has.
 _ALL = 10_000
@@ -68,7 +68,8 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
         finish_at=finish_at,
         slots_at_start=_slots_at_start(session, attempt, lines),
         cost_lines=cost_lines,
-        cost=cost,
+        cost=None if cost is None else str(in_cents(cost)),
+        cost_exact=cost,
         cost_is_minimum=cost_is_minimum,
         cost_is_estimate=cost_is_estimate,
         picture=_picture(attempt, has_model=model_id is not None),
@@ -141,21 +142,14 @@ def _cost_lines(session: Session, attempt: Attempt, lines: Sequence[FormLine]) -
         found = []
 
         for line in booked:
-            # Of a spool that was weighed during the print sometimes only the part after it is
-            # known, and 0 g after it says nothing about the whole print.
-            grams = line.grams if line.grams is not None else line.after_weigh_in_g or None
-            # 0 g on an unknown spool: there was no other spool, so it cost nothing.
-            cost = (
-                Decimal(0)
-                if line.spool_id is None and grams == 0
-                else _cost_of(session, line.spool_id, grams)
-            )
+            used = line_use(line, *_price_of(session, line.spool_id))
             found.append(
                 CostLine(
                     spool=None if line.spool_id is None else refs.get(line.spool_id),
                     channel=line.channel,
-                    grams=grams,
-                    cost=cost,
+                    grams=used.grams,
+                    cost=used.cost,
+                    is_minimum=used.is_minimum,
                 )
             )
 
@@ -169,21 +163,24 @@ def _cost_lines(session: Session, attempt: Attempt, lines: Sequence[FormLine]) -
             spool=line.spool,
             channel=line.channel,
             grams=line.suggested_g,
-            cost=_cost_of(
-                session, None if line.spool is None else line.spool.spool_id, line.suggested_g
+            cost=filament_cost(
+                *_price_of(session, None if line.spool is None else line.spool.spool_id),
+                line.suggested_g,
             ),
+            is_minimum=False,
         )
         for line in lines
     ]
 
 
-def _cost_of(session: Session, spool_id: UUID | None, grams: Decimal | None) -> Decimal | None:
+def _price_of(session: Session, spool_id: UUID | None) -> tuple[Decimal | None, Decimal | None]:
+    """The price of a spool and the grams it is for."""
     if spool_id is None:
-        return None
+        return None, None
 
     bought = spools.get_spool(session, spool_id).description
 
-    return filament_cost(bought.price, bought.bought_net_g, grams)
+    return bought.price, bought.bought_net_g
 
 
 def _cost(

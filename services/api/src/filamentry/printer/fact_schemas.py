@@ -185,6 +185,8 @@ class CostLine(BaseModel):
     grams: Grams | None
     # None: no price or no grams.
     cost: ExactCost | None
+    # ``grams`` and ``cost`` are only a part: show them as "at least".
+    is_minimum: bool
 
 
 class ReturnedGrams(BaseModel):
@@ -230,7 +232,9 @@ class PrintPage(BaseModel):
     slots_at_start: list[SlotAtStart]
     # Empty while it runs, or while nothing says which grams it takes.
     cost_lines: list[CostLine]
-    cost: ExactCost | None
+    # In whole cents, for a page that shows it as it comes; ``cost_exact`` is not rounded.
+    cost: str | None
+    cost_exact: ExactCost | None
     cost_is_minimum: bool
     cost_is_estimate: bool
     picture: PictureOfPrint

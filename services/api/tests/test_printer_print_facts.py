@@ -69,9 +69,35 @@ def test_each_filament_has_its_cost_in_the_answers(workshop: Workshop) -> None:
         ("White", None),
     ]
     assert (found["cost"], found["cost_is_minimum"]) == ("0.20", True)
+    assert [line["is_minimum"] for line in found["cost_lines"]] == [False, False]
 
     [row] = workshop.client.get(f"{URL}/prints").json()["items"]
     assert (row["cost"], row["cost_is_minimum"], row["picture_file_id"]) == ("0.20", True, None)
+
+
+@pytest.mark.postgres
+def test_a_line_says_when_its_grams_and_cost_are_only_a_part(workshop: Workshop) -> None:
+    _price(workshop, "Black A", "21.99")
+    _price(workshop, "White", "20")
+    lines = [
+        # Only what came off after a weighing is known.
+        workshop.line("Black A", None, after_weigh_in_g="6"),
+        workshop.line("White", "12.7", channel=2),
+    ]
+    workshop.weigh("Black A", 180, "19:10")
+    logged = workshop.log(name="Hook", started_at="19:00", ended_at="19:30", lines=lines)
+    found = _open(workshop, logged["id"])
+
+    assert [(line["grams"], line["cost"], line["is_minimum"]) for line in found["cost_lines"]] == [
+        ("6", "0.13194", True),
+        ("12.7", "0.254", False),
+    ]
+    # ``cost`` stays in cents for the pages that show it as it comes.
+    assert (found["cost"], found["cost_exact"], found["cost_is_minimum"]) == (
+        "0.39",
+        "0.38594",
+        True,
+    )
 
 
 @pytest.mark.postgres
