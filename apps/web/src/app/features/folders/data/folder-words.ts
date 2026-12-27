@@ -8,8 +8,10 @@ import type {
   Folder,
   FolderQuestion,
   FolderState,
+  Group,
   GroupStanding,
   LeftOutFile,
+  TreeEntry,
 } from './folder-types';
 
 export interface FolderStatusWords {
@@ -61,6 +63,34 @@ export const STANDING_WORDS: Record<GroupStanding, string> = {
   already_here: 'Already in your library',
   unsure: 'Files without a shared name',
 };
+
+/** The codes of `groups.py`: why the owner has to look at a group. */
+const REASON_WORDS: Record<string, string> = {
+  several_shapes: 'It isn’t clear what the files are to each other.',
+  parts: 'It has several parts. Check them after adding, in All imports.',
+  not_read: 'A file couldn’t be read.',
+  which_revision: 'It isn’t clear which version you use.',
+  which_figures: 'It isn’t clear which plate the grams and time are for.',
+  no_model: 'There is no model file in it.',
+  known_model: 'It looks like a model you have.',
+};
+
+export function reasonsOf(group: Group): string[] {
+  if (group.standing !== 'needs_you') {
+    return [];
+  }
+
+  return group.reasons.flatMap((code) => REASON_WORDS[code] ?? []);
+}
+
+/** Null: it couldn't be counted, which isn't the same as empty. */
+export function fileCount(entry: TreeEntry): string {
+  if (entry.readable_files === null) {
+    return 'Not counted';
+  }
+
+  return entry.readable_files === 1 ? '1 file' : `${entry.readable_files} files`;
+}
 
 const LEFT_OUT_WORDS: Record<LeftOutFile['reason'], string> = {
   left_out: 'You left it out',

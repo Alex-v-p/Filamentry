@@ -19,7 +19,7 @@ import { SearchField } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import type { FirstLook, Group, GroupChoice, GroupStanding } from '../data/folder-types';
-import { STANDING_WORDS } from '../data/folder-words';
+import { STANDING_WORDS, reasonsOf } from '../data/folder-words';
 import { keepFresh } from '../data/refresh';
 import { GroupDialog, GroupDialogData, KeptChoice } from './group-dialog';
 
@@ -61,6 +61,8 @@ export class FirstLookPage {
   protected readonly chips = CHIPS;
 
   protected readonly standingWords = STANDING_WORDS;
+
+  protected readonly reasonsOf = reasonsOf;
 
   protected readonly standing = signal<GroupStanding | 'all'>('all');
 

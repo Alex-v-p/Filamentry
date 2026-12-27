@@ -5,8 +5,14 @@ import { libraryLinks } from '../data/library-links';
 import { FirstUse } from './first-use';
 
 describe('the library before the first model', () => {
+  const links = { ...libraryLinks };
+
+  beforeEach(() => {
+    Object.assign(libraryLinks, { addModel: null, saveLink: null, watchFolder: null });
+  });
+
   afterEach(() => {
-    libraryLinks.addModel = null;
+    Object.assign(libraryLinks, links);
   });
 
   async function open(): Promise<HTMLElement> {
@@ -32,5 +38,14 @@ describe('the library before the first model', () => {
     const ways = [...page.querySelectorAll('a')].map((link) => link.getAttribute('href'));
 
     expect(ways).toEqual(['/add']);
+  });
+
+  it('leads to the pages for files, a link and a folder', async () => {
+    Object.assign(libraryLinks, links);
+
+    const page = await open();
+    const ways = [...page.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+
+    expect(ways).toEqual(['/add', '/add/link', '/folders/new']);
   });
 });

@@ -336,6 +336,132 @@ describe('ReviewPage', () => {
     expect(text()).toContain('Rear sleeve is chosen twice.');
   });
 
+  it('keeps the questions when the proposed place is accepted after a refusal', async () => {
+    const whichPlace = {
+      ...whichPart,
+      code: 'close_shape' as const,
+      suggested: place,
+      shapes: [],
+      choices: [
+        {
+          kind: 'new_revision' as const,
+          model_id: 'model',
+          model_name: 'Fan guard',
+          is_archived: false,
+          is_demo: false,
+          part_id: null,
+          part_name: null,
+          revision_id: null,
+          revision_label: null,
+          plate_id: null,
+          plate_number: null,
+          plate_name: null,
+          match: 'close' as const,
+          reasons: [],
+        },
+      ],
+    };
+    const twice = ['1', '2'].map((key) => ({ object_keys: [key], role: 'part', part_id: 'rear' }));
+    const asking = { ...detail().review!, can_save: false, waiting_for: ['answer' as const] };
+
+    await answer(http, FILE, detail({ review: { ...asking, questions: [whichPlace, whichPart] } }));
+    await answer(http, MODEL, model);
+    fixture.componentInstance['store']()!.set(
+      detail({
+        version: 2,
+        draft: stored({ shapes: twice }),
+        review: { ...asking, questions: [whichPlace], problem_code: 'part_chosen_twice' },
+      }),
+    );
+    await settle();
+
+    (
+      fixture.nativeElement.querySelector('app-which-plate input[type="radio"]') as HTMLElement
+    ).click();
+    await settle();
+
+    const request = http.expectOne(`${FILE}/draft`);
+
+    expect(request.request.body.changes.shapes).toEqual(twice);
+    request.flush(
+      detail({
+        version: 3,
+        draft: stored({ belongs_to: { ...place, plate_id: null }, shapes: twice }),
+        review: { ...asking, problem_code: 'part_chosen_twice' },
+      }),
+    );
+    await settle();
+
+    expect(fixture.nativeElement.querySelectorAll('app-part-per-shape select')).toHaveLength(2);
+    expect(text()).toContain('Rear sleeve is chosen twice.');
+
+    // Another place has its own questions.
+    fixture.componentInstance['store']()!.set(
+      detail({
+        version: 4,
+        draft: stored({ belongs_to: { ...place, model_id: 'other' }, shapes: twice }),
+        review: { ...asking, problem_code: 'part_gone' },
+      }),
+    );
+    await settle();
+
+    expect(fixture.nativeElement.querySelectorAll('app-part-per-shape select')).toHaveLength(0);
+  });
+
+  it('shows a tick that no longer counts as unticked, and says why', async () => {
+    const tick = {
+      ...whichPart,
+      code: 'tick_sliced_as_now' as const,
+      is_required: false,
+      shapes: [],
+      plates: ['plate'],
+    };
+
+    await answer(
+      http,
+      FILE,
+      detail({
+        draft: stored({ belongs_to: place, ticks: ['plate'] }),
+        review: { ...detail().review!, questions: [tick], ticks_cleared: true },
+      }),
+    );
+    await answer(http, MODEL, model);
+
+    const box = fixture.nativeElement.querySelector(
+      'app-sliced-as-now input[type="checkbox"]',
+    ) as HTMLInputElement;
+
+    expect(box.checked).toBe(false);
+    expect(text()).toContain('Fan guard changed meanwhile. Check the choices again.');
+
+    box.click();
+    await settle();
+
+    expect(http.expectOne(`${FILE}/draft`).request.body.changes.ticks).toEqual(['plate']);
+  });
+
+  it('asks what is on a new plate', async () => {
+    await answer(
+      http,
+      FILE,
+      detail({
+        draft: stored({ belongs_to: { ...place, kind: 'new_plate' } }),
+        review: { ...detail().review!, can_save: false, waiting_for: ['plate_contents'] },
+      }),
+    );
+    await answer(http, MODEL, model);
+
+    const copies = fixture.nativeElement.querySelector('app-new-plate input') as HTMLInputElement;
+
+    copies.value = '2';
+    copies.dispatchEvent(new Event('change'));
+    await settle();
+
+    expect(http.expectOne(`${FILE}/draft`).request.body.changes.belongs_to.contents).toEqual([
+      { part_id: 'front', copies: 2 },
+    ]);
+  });
+
   it('keeps typed part names when the file is loaded again', async () => {
     const parts = ['1', '2'].map((key) => ({
       name: `Object ${key}`,

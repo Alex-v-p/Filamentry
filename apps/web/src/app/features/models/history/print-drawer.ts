@@ -9,7 +9,6 @@ import { Button } from '../../../shared/ui/button/button';
 import {
   DemoMark,
   formatGramsAmount,
-  formatMoney,
   formatPrintTime,
   formatWhen,
 } from '../../../shared/ui/numbers';
@@ -22,9 +21,9 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { printCostText } from '../../../shared/prints/print-cost';
 import { modelLinks } from '../data/model-links';
 import type { ModelStore } from '../data/model-store';
-import { costText } from './cost-text';
 import { filamentOf, historyRows, resultWords, revisionLabels } from './history-values';
 import { PrintActions, canRemove } from './print-actions';
 
@@ -133,7 +132,7 @@ class OnePrint {
     const { print, revisions } = row;
     const record = this.record.data();
     const cost = record
-      ? costText(record, formatMoney)
+      ? printCostText(record.cost_exact, record.cost_is_minimum)
       : this.record.problem()
         ? 'Didn’t load'
         : 'Loading';

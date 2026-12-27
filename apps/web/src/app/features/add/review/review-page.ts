@@ -13,15 +13,16 @@ import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { randomId } from '../../../core/api/random-id';
 import { createResource } from '../../../core/data/resource';
 import { formatFileSize } from '../../../shared/adding/file-size';
+import { NewPlate, PlatePart } from '../../../shared/adding/new-plate';
 import { PartPerShape } from '../../../shared/adding/part-per-shape';
 import { PlatePerFile } from '../../../shared/adding/plate-per-file';
 import { ProjectQuestion } from '../../../shared/adding/project-question';
-import { questionTitle } from '../../../shared/adding/question-words';
 import { UploadItem, UploadQueue } from '../../../shared/adding/upload-queue';
 import { WhichPlate } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
@@ -32,6 +33,7 @@ import { protectChanges } from '../../../shared/ui/surface/leave-page';
 import { Toasts } from '../../../shared/ui/toast';
 import { ModelSearch, FoundModel } from '../fields/model-search';
 import { TagPicker } from '../fields/tag-picker';
+import { answersGiven, placeKey, plateFileName } from '../data/draft-answers';
 import { DraftStore } from '../data/draft-store';
 import { importLinks } from '../data/import-links';
 import type {
@@ -48,6 +50,10 @@ import { isBeingRead } from '../text/status-words';
 import { AddToLibrary } from './add-to-library';
 import { PartsBlock } from './parts-block';
 import { partChosenTwice, withAllParts } from './shape-choices';
+
+type FileForPlate = components['schemas']['FileForPlateIn'];
+
+type PlateCopies = components['schemas']['PlateCopiesIn'];
 
 const WHILE_READING_MS = 2_000;
 
@@ -87,7 +93,7 @@ const PROBLEM_WORDS: Record<string, string> = {
   part_gone: 'One of these parts is gone. Choose again.',
   part_archived: 'One of these parts is archived. Choose again.',
   plate_gone: 'That plate is gone. Choose again.',
-  plate_contents_needed: 'Saying what is on a new plate comes later. Choose another plate.',
+  plate_contents_needed: 'Say what is on the new plate.',
   revision_gone: 'That revision is gone. Choose again.',
   revision_deleted: 'That revision was deleted. Choose again.',
   revision_archived: 'That revision is archived. Choose again.',
@@ -98,6 +104,7 @@ const PROBLEM_WORDS: Record<string, string> = {
   imports: [
     ChooseFigures,
     ModelSearch,
+    NewPlate,
     Note,
     OutcomeBlock,
     PartPerShape,
@@ -159,13 +166,24 @@ export class ReviewPage {
 
   protected readonly review = computed(() => this.detail()?.review ?? null);
 
+  /**
+   * The place the review was worked out for: the chosen one, else the server's proposal. Accepting
+   * the proposal is no other place.
+   */
+  private readonly placeOfReview = computed(() => {
+    const chosen = this.detail()?.draft.belongs_to;
+    const question = this.review()?.questions.find((one) => ABOUT_THE_PLACE.has(one.code));
+
+    return placeKey(chosen ?? question?.suggested);
+  });
+
   /** The last review that wasn't refused, so the answers can still be corrected. */
   private readonly lastGoodReview = linkedSignal<
     { place: string; review: Review | null },
     Review | null
   >({
     source: () => ({
-      place: `${this.importId()} ${JSON.stringify(this.detail()?.draft.belongs_to ?? null)}`,
+      place: `${this.importId()} ${this.placeOfReview()}`,
       review: this.review(),
     }),
     computation: ({ place, review }, previous) => {
@@ -259,6 +277,17 @@ export class ReviewPage {
 
     return !kind || kind === 'new_model';
   });
+
+  protected readonly plateParts = computed<PlatePart[]>(() => {
+    const model = this.model();
+
+    return (model?.parts ?? []).map((part) => ({ id: part.id, name: part.name ?? model!.name }));
+  });
+
+  /** New plates of single sliced files, which each say what is on them. */
+  protected readonly newPlateFiles = computed(() =>
+    (this.draft().files ?? []).filter((file) => file.role === 'new_plate'),
+  );
 
   protected readonly tickPlates = computed(() => this.platesOf('tick_sliced_as_now'));
 
@@ -364,7 +393,7 @@ export class ReviewPage {
       answer: 'Answer the question first.',
       parts: 'Check the parts first.',
       plate: 'Choose the plate first.',
-      plate_contents: 'Say what is on the new plate. That comes later: choose another answer.',
+      plate_contents: 'Say what is on the new plate.',
       nothing_to_add: 'There is nothing to add this way.',
     };
 
@@ -388,10 +417,6 @@ export class ReviewPage {
     protectChanges(() => this.whatIsLost());
   }
 
-  protected titleOf(question: Question): string {
-    return questionTitle(question.code);
-  }
-
   protected valueOf(detail: ImportDetail, field: TextField): string {
     return this.draft()[field] ?? detail.filled_in[field] ?? '';
   }
@@ -411,8 +436,29 @@ export class ReviewPage {
 
   /** "Use this one from now on" was about the place before, so it starts again. */
   protected choosePlace(belongsTo: BelongsTo): void {
+    const isProposal =
+      !this.draft().belongs_to && placeKey(belongsTo) === placeKey(this.placeQuestion()?.suggested);
+    // The answers below the question were given for the proposed place, so they stay.
+    const answers = isProposal ? answersGiven(this.draft(), !!this.review()?.ticks_cleared) : {};
+
     this.isSearching.set(false);
-    this.change({ belongs_to: belongsTo, revision: null });
+    this.change({ ...answers, belongs_to: belongsTo, revision: null });
+  }
+
+  protected setContents(contents: PlateCopies[]): void {
+    this.change({ belongs_to: { ...this.draft().belongs_to!, contents } });
+  }
+
+  protected setFileContents(changed: FileForPlate, contents: PlateCopies[]): void {
+    this.change({
+      files: (this.draft().files ?? []).map((file) =>
+        file === changed ? { ...file, contents } : file,
+      ),
+    });
+  }
+
+  protected fileNameOf(file: FileForPlate): string {
+    return plateFileName(this.detail(), file);
   }
 
   /** For answers the server refuses and that can't be changed in their own block. */

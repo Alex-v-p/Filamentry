@@ -11,6 +11,11 @@ export const addRoutes: Routes = [
     canDeactivate: [askWhileUploading],
     loadComponent: () => import('./page/add-page').then((module) => module.AddPage),
   },
+  // Before the ID of an import, which would take it for one.
+  {
+    path: 'link',
+    loadComponent: () => import('./link/link-page').then((module) => module.LinkPage),
+  },
   {
     path: ':importId',
     loadComponent: () => import('./questions/import-page').then((module) => module.ImportPage),

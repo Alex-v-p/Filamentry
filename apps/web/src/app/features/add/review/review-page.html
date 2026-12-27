@@ -231,13 +231,25 @@
               (answered)="change($event)"
             />
           }
-          @case ('new_plate_contents') {
-            <app-note
-              kind="warn"
-              [heading]="titleOf(question)"
-              body="Saying what is on a new plate comes later. Choose another plate or model."
-            />
-          }
+        }
+      }
+
+      @if (plateParts().length > 1) {
+        @if (draft().belongs_to?.kind === 'new_plate') {
+          <app-new-plate
+            [parts]="plateParts()"
+            [contents]="draft().belongs_to!.contents ?? []"
+            (answered)="setContents($event)"
+          />
+        }
+
+        @for (file of newPlateFiles(); track $index) {
+          <app-new-plate
+            [parts]="plateParts()"
+            [contents]="file.contents ?? []"
+            [fileName]="fileNameOf(file)"
+            (answered)="setFileContents(file, $event)"
+          />
         }
       }
 
@@ -276,13 +288,17 @@
           <div class="row wrap sp g8">
             <h2 class="t2">{{ review()!.plates.length === 1 ? 'Plate' : 'Plates' }}</h2>
 
-            @if (canAddSliced()) {
-              <label class="btn sm">
-                Add the .gcode
+            <div class="row wrap g8">
+              <a class="btn sm" [routerLink]="['/add', item.id, 'estimates']">Enter estimates</a>
 
-                <input type="file" accept=".gcode" class="sr" (change)="chooseSliced($event)" />
-              </label>
-            }
+              @if (canAddSliced()) {
+                <label class="btn sm">
+                  Add the .gcode
+
+                  <input type="file" accept=".gcode" class="sr" (change)="chooseSliced($event)" />
+                </label>
+              }
+            </div>
           </div>
 
           <app-outcome-block [plates]="review()!.plates" />
@@ -293,6 +309,8 @@
         <app-sliced-as-now
           [plates]="tickPlates()"
           [ticks]="draft().ticks ?? []"
+          [isCleared]="review()!.ticks_cleared"
+          [name]="targetName()"
           (answered)="change({ ticks: $event })"
         />
       }

@@ -96,6 +96,10 @@
                     <span class="s m">
                       {{ standingWords[group.standing] }}, {{ group.files.length }} files
                     </span>
+
+                    @for (reason of reasonsOf(group); track reason) {
+                      <span class="s block">{{ reason }}</span>
+                    }
                   </span>
 
                   <button type="button" class="btn sm quiet" (click)="toggleFiles(group.key)">

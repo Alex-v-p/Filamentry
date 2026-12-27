@@ -30,6 +30,9 @@ export interface KeptChoice {
   name: string;
   files: FileChoice[];
   joinWith: string;
+
+  /** The name of the model in `joinWith`: later it may not be on the page any more. */
+  joinName: string;
 }
 
 export interface GroupDialogData {
@@ -108,16 +111,18 @@ export interface GroupDialogData {
           </div>
         }
 
-        @if (data.others.length > 0) {
+        @if (others.length > 0) {
           <label class="field">
             <span class="lab">Join with another model</span>
 
             <span class="input">
               <select (change)="joinWith.set($any($event.target).value)">
-                <option value="">Keep it on its own</option>
+                <option value="" [selected]="!joinWith()">Keep it on its own</option>
 
-                @for (other of data.others; track other.key) {
-                  <option [value]="other.key">{{ other.name }}</option>
+                @for (other of others; track other.key) {
+                  <option [value]="other.key" [selected]="joinWith() === other.key">
+                    {{ other.name }}
+                  </option>
                 }
               </select>
             </span>
@@ -175,6 +180,8 @@ export class GroupDialog {
   protected readonly files = signal(this.data.left?.contents.files ?? fileChoices(this.data.group));
 
   protected readonly joinWith = signal(this.data.left?.contents.joinWith ?? '');
+
+  protected readonly others = withKept(this.data.others, this.data.left?.contents ?? null);
 
   private readonly initial = JSON.stringify([
     this.data.group.name,
@@ -303,7 +310,13 @@ export class GroupDialog {
       title: group.name,
       about: 'What are these files?',
       reopen,
-      contents: { group, name: this.name(), files: this.files(), joinWith: this.joinWith() },
+      contents: {
+        group,
+        name: this.name(),
+        files: this.files(),
+        joinWith: this.joinWith(),
+        joinName: this.others.find((other) => other.key === this.joinWith())?.name ?? '',
+      },
       save,
       problem,
       saved: () => {
@@ -319,4 +332,16 @@ export class GroupDialog {
     this.isLocked.set(false);
     this.problem.set({ title: 'Your choice isn’t saved.', text: problem.detail });
   }
+}
+
+/** The models on the page now, and the one chosen earlier when it isn't among them. */
+function withKept(
+  others: GroupDialogData['others'],
+  kept: KeptChoice | null,
+): GroupDialogData['others'] {
+  if (!kept?.joinWith || others.some((other) => other.key === kept.joinWith)) {
+    return others;
+  }
+
+  return [...others, { key: kept.joinWith, name: kept.joinName }];
 }

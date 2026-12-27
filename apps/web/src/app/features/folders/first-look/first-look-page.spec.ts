@@ -206,6 +206,74 @@ describe('FirstLookPage', () => {
     expect(TestBed.inject(PendingSaves).unsaved()).toEqual([]);
   });
 
+  const joinSelect = (): HTMLSelectElement =>
+    [...document.querySelectorAll<HTMLSelectElement>('.cdk-overlay-container select')].at(-1)!;
+
+  async function joinWithClipAndOpenAgain(): Promise<void> {
+    await press('Change');
+    joinSelect().value = 'clip';
+    joinSelect().dispatchEvent(new Event('change'));
+    await press('Done');
+
+    const [version] = http.match((one) => one.method === 'GET' && one.url === LOOK);
+
+    version.flush(look);
+    await settle();
+    await loseAnswer(http, LOOK);
+    await press('Close');
+    await refuseLater();
+    await read();
+  }
+
+  async function openAgain(): Promise<void> {
+    fixture.componentRef.setInput('group', 'knob');
+    await settle();
+  }
+
+  it('shows the kept join, which can be taken back', async () => {
+    await joinWithClipAndOpenAgain();
+    await openAgain();
+
+    expect(joinSelect().selectedOptions[0].textContent!.trim()).toBe('Clip');
+
+    joinSelect().value = '';
+    joinSelect().dispatchEvent(new Event('change'));
+    await press('Done');
+
+    const [request] = await patches();
+
+    expect(request.request.body.groups[0].join_with).toBeUndefined();
+  });
+
+  it('names the kept join when that model isn’t on the page any more', async () => {
+    await joinWithClipAndOpenAgain();
+    look = {
+      ...look,
+      groups: { items: [group('knob', 'Knob')], total: 1, limit: 50, offset: 0 },
+    };
+    fixture.componentInstance['look'].reload();
+    await read();
+    await openAgain();
+
+    expect(joinSelect().selectedOptions[0].textContent!.trim()).toBe('Clip');
+  });
+
+  it('says why a group needs the owner', async () => {
+    look = {
+      ...look,
+      groups: {
+        items: [{ ...group('knob', 'Knob'), standing: 'needs_you', reasons: ['which_revision'] }],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      },
+    };
+    fixture.componentInstance['look'].reload();
+    await read();
+
+    expect(fixture.nativeElement.textContent).toContain('It isn’t clear which version you use.');
+  });
+
   it('adds only after the choice before it is saved, with its version', async () => {
     box('Knob').click();
     button('Add 2 models').click();

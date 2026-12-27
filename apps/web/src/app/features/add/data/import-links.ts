@@ -8,10 +8,9 @@ export const importLinks = {
 
   library: '/',
 
-  /** All imports, Save a link and Watched folders come with their own pages. */
-  allImports: null as string | null,
+  allImports: '/imports' as string | null,
 
-  saveLink: null as string | null,
+  saveLink: '/add/link' as string | null,
 
-  watchFolder: null as string | null,
+  watchFolder: '/folders/new' as string | null,
 };

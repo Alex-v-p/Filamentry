@@ -34,6 +34,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelLinkCard } from '../link/model-link-card';
+import { finishText } from '../live/print-headline';
 import { printerLinks } from '../printer-links';
 import { ask } from './ask-dialog';
 import {
@@ -306,6 +307,10 @@ const FITS: Record<string, string> = {
                           <span class="s m">Before {{ row.before }}</span>
                           <b>{{ row.used }}</b>
                           <span class="s">{{ row.how }}</span>
+
+                          @if (row.cost) {
+                            <span class="s m">{{ row.cost }}</span>
+                          }
                         </li>
                       } @empty {
                         <li class="m p-4">No filament noted.</li>
@@ -555,7 +560,9 @@ export class PrintPage {
         return percent ? `Status unknown, last known ${percent}` : 'Status unknown';
       }
 
-      return percent ? `Printing, ${percent}` : 'Printing';
+      const done = data.finish_at ? `. Done about ${finishText(data.finish_at, Date.now())}` : '';
+
+      return `${percent ? `Printing, ${percent}` : 'Printing'}${done}`;
     }
 
     const at = percent && attempt.state !== 'succeeded' ? ` at ${percent}` : '';
@@ -759,7 +766,7 @@ export class PrintPage {
       this.surfaces,
       {
         title: `Remove ${name}?`,
-        text: removeText(data, this.filament()),
+        text: removeText(data),
         keep: 'Keep print',
         go: 'Remove print',
       },

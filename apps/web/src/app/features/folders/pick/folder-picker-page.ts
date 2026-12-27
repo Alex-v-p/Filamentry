@@ -9,6 +9,7 @@ import { ApiProblem } from '../../../core/api/problem';
 import { Note } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { Folder, TreeEntry } from '../data/folder-types';
+import { fileCount } from '../data/folder-words';
 import { isInside, moveFor, visibleRows, watchedBelow } from './folder-tree';
 
 @Component({
@@ -23,6 +24,8 @@ export class FolderPickerPage {
   private readonly router = inject(Router);
 
   private readonly key = new RequestKey();
+
+  protected readonly fileCount = fileCount;
 
   private readonly items = viewChildren<ElementRef<HTMLElement>>('item');
 

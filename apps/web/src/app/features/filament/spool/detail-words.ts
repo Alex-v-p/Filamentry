@@ -1,5 +1,6 @@
 /** The details of one spool in words (H1, H36). */
 import type { components } from '../../../core/api/generated/api';
+import { printCostText } from '../../../shared/prints/print-cost';
 import type { SpoolPageData } from '../forms/plan-words';
 import { exactGrams } from '../text/amount-text';
 
@@ -36,7 +37,7 @@ export function costText(lastPrint: SpoolPageData['last_print']): string | null 
     return null;
   }
 
-  const about = lastPrint.is_minimum ? 'at least' : 'about';
+  const cost = printCostText(lastPrint.cost_exact, lastPrint.is_minimum);
 
-  return `${lastPrint.label ?? 'A print'} cost ${about} € ${lastPrint.cost}.`;
+  return cost === 'Unknown' ? null : `${lastPrint.label ?? 'A print'} cost ${cost}.`;
 }

@@ -4,6 +4,7 @@ import { formatDuration } from '../../../core/format/duration';
 import { formatTime } from '../../../core/format/instant';
 import { toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
+import { printCostText } from '../../../shared/prints/print-cost';
 import type { PrintPageData } from './timeline';
 
 type Schemas = components['schemas'];
@@ -26,6 +27,9 @@ export interface FilamentRow {
   used: string;
 
   how: string;
+
+  /** Only with several filaments: the page has the total under the list. */
+  cost: string | null;
 }
 
 const HOW: Partial<Record<UsageLine['provenance'], string>> = {
@@ -59,6 +63,23 @@ function spoolOf(spool: Schemas['FormLine']['spool'] | undefined) {
   };
 }
 
+/** Null for a print of one filament, or while the print has no cost lines. */
+function lineCost(
+  page: PrintPageData,
+  spoolId: string | null,
+  channel: number | null,
+): string | null {
+  if (page.cost_lines.length < 2) {
+    return null;
+  }
+
+  const line = page.cost_lines.find(
+    (one) => (one.spool?.spool_id ?? null) === spoolId && one.channel === channel,
+  );
+
+  return line ? `Cost ${printCostText(line.cost, line.is_minimum)}` : null;
+}
+
 /** Booked grams of a confirmed print, else what the form would propose, marked as not taken off. */
 export function filamentRows(page: PrintPageData, facts: Facts | undefined): FilamentRow[] {
   const lines = facts?.lines ?? [];
@@ -81,6 +102,7 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
           saved.grams === null && after === null
             ? 'Needs you'
             : (HOW[saved.provenance] ?? 'Unknown'),
+        cost: lineCost(page, saved.spool_id, saved.channel),
       };
     });
   }
@@ -104,6 +126,7 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
       before: grams(line.before_g),
       used: isKnown ? grams(value) : 'Unknown',
       how: isKnown ? (NOT_TAKEN_OFF[origin] ?? 'Not taken off') : 'Needs you',
+      cost: lineCost(page, line.spool?.spool_id ?? null, line.channel),
     };
   });
 }
@@ -133,15 +156,14 @@ export function wasteText(page: PrintPageData, facts: Facts | undefined): string
 }
 
 export function costText(page: PrintPageData): string | null {
-  if (page.cost === null) {
+  if (page.cost_lines.length === 0) {
     return null;
   }
 
-  if (page.cost_is_estimate) {
-    return `Filament cost: about € ${page.cost}, from the estimate.`;
-  }
+  const cost = printCostText(page.cost_exact, page.cost_is_minimum);
+  const isFromEstimate = page.cost_is_estimate && cost !== 'Unknown';
 
-  return `Filament cost: ${page.cost_is_minimum ? 'at least ' : ''}€ ${page.cost}.`;
+  return `Filament cost: ${cost}${isFromEstimate ? ', from the estimate' : ''}.`;
 }
 
 export function timeNote(page: PrintPageData): string | null {
@@ -184,20 +206,24 @@ export function printTime(page: PrintPageData): string {
   return page.duration_is_minimum ? `At least ${length}` : length;
 }
 
-/** What the question before removing names. Nothing the page can't know is promised. */
-export function removeText(page: PrintPageData, rows: readonly FilamentRow[]): string {
+/** What the question before removing names, as the server worked it out. */
+export function removeText(page: PrintPageData): string {
   const sentences = ['It leaves your history and your counts, and its fit no longer counts.'];
+  const { removal } = page;
 
-  if (isConfirmed(page)) {
-    for (const row of rows) {
-      if (row.used !== 'Unknown') {
-        sentences.push(`${row.used} goes back on ${row.spool}, unless it was weighed since.`);
-      }
-    }
+  for (const { spool, grams: returned } of removal?.returned ?? []) {
+    sentences.push(`${grams(returned)} goes back on ${spool.label}.`);
   }
 
-  if (page.attempt.planned_run_id) {
-    sentences.push('Its plate is open again in your plan.');
+  for (const { spool, net_g: left } of removal?.unchanged ?? []) {
+    // The amount may be "at most", which the API doesn't say here, so it isn't named.
+    sentences.push(
+      left === null ? `${spool.label} stays Unknown.` : `Nothing goes back on ${spool.label}.`,
+    );
+  }
+
+  if (removal?.opens_plate) {
+    sentences.push(`${removal.plate_name ?? 'Its plate'} is open in your plan again.`);
   }
 
   sentences.push('You can undo this right after.');

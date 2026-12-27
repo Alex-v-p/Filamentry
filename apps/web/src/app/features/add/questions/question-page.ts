@@ -31,6 +31,7 @@ import type { components } from '../../../core/api/generated/api';
 import { Note } from '../../../shared/ui/feedback';
 import { protectChanges } from '../../../shared/ui/surface/leave-page';
 import { Toasts } from '../../../shared/ui/toast';
+import { answersGiven, plateFileName } from '../data/draft-answers';
 import { DraftStore } from '../data/draft-store';
 import { FoundModel, ModelSearch } from '../fields/model-search';
 import { importLinks } from '../data/import-links';
@@ -56,17 +57,6 @@ const ABOUT_THE_PLACE = new Set([
   'saved_link',
   'which_model',
 ]);
-
-/** Answers about the chosen place. The server drops them when the place changes. */
-const ANSWERS = [
-  'shapes',
-  'files',
-  'which_project',
-  'shape_sliced',
-  'use_new_figures',
-  'keep_figures',
-  'ticks',
-] as const;
 
 /** A question that stays on the page although the server no longer sends it. */
 interface Kept {
@@ -417,11 +407,7 @@ export class QuestionPage {
   }
 
   protected fileNameOf(file: FileForPlate): string {
-    const detail = this.detail();
-    const known = detail?.goes_with.find((one) => one.id === file.import_id) ?? detail;
-    const name = known?.file_name ?? '';
-
-    return file.sliced_plate ? `${name}, plate ${file.sliced_plate}` : name;
+    return plateFileName(this.detail(), file);
   }
 
   protected setContents(contents: PlateCopies[]): void {
@@ -563,16 +549,7 @@ export class QuestionPage {
   }
 
   private answersGiven(): Partial<ImportDraft> {
-    const draft = this.draft();
-    const isCleared = !!this.review()?.ticks_cleared;
-    const given = ANSWERS.filter((field) => {
-      const answer = draft[field];
-      const isEmpty = Array.isArray(answer) ? answer.length === 0 : !answer;
-
-      return !isEmpty && !(isCleared && field === 'ticks');
-    });
-
-    return Object.fromEntries(given.map((field) => [field, draft[field]]));
+    return answersGiven(this.draft(), !!this.review()?.ticks_cleared);
   }
 
   private leaveWhenNothingToAsk(): void {

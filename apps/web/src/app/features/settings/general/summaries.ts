@@ -5,7 +5,7 @@
 import type { components } from '../../../core/api/generated/api';
 import { momentWords } from './when-words';
 
-export type Folder = components['schemas']['WatchedOut'];
+export type Folder = components['schemas']['FolderOut'];
 
 export type Kind = components['schemas']['KindChoiceView'];
 
@@ -23,17 +23,16 @@ const KIND_NAMES: Record<components['schemas']['AlertKind'], string> = {
   folders: 'Folder out of reach',
 };
 
-/** Nothing is watched until the owner accepted the first look into the folder. */
-export function isWatched(folder: Folder): boolean {
-  return folder.preview_accepted_at !== null;
-}
-
-export function folderLine(folder: Folder): string {
-  if (!isWatched(folder)) {
+export function foldersLine(folders: readonly Folder[]): string {
+  if (folders.length === 0) {
     return 'No watched folder';
   }
 
-  return folder.state === 'unavailable' ? '1 folder offline' : '1 folder';
+  const count = (number: number) => (number === 1 ? '1 folder' : `${number} folders`);
+  const offline = folders.filter((folder) => folder.state === 'offline').length;
+
+  // The worst thing first (D9, "Short lines on the phone").
+  return offline > 0 ? `${count(offline)} offline` : count(folders.length);
 }
 
 export function alertsText(kinds: readonly Kind[], nowMs: number): string {

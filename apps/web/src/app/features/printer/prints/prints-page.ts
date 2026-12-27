@@ -67,6 +67,7 @@ function viewOf(row: PrintRow) {
     id: row.attempt_id,
     name: row.model_name ?? row.name ?? 'Unnamed print',
     parts: row.part_names.join(', ') || (row.model_id ? '' : 'Not linked'),
+    picture: row.picture_file_id ? `/api/v1/library/files/${row.picture_file_id}/thumbnail` : null,
     isDemo: row.is_demo,
     day: dayText(row.end.ended_by ?? row.started_at),
     time: durationText(row.duration_s, row.duration_is_minimum),
@@ -196,6 +197,14 @@ function viewOf(row: PrintRow) {
             <li
               class="border-line flex flex-wrap items-center gap-x-6 gap-y-2 border-b p-4 last:border-b-0"
             >
+              <span class="tile grid h-12 w-16 flex-none place-items-center overflow-hidden">
+                @if (row.picture; as picture) {
+                  <img class="h-full w-full object-cover" alt="" loading="lazy" [src]="picture" />
+                } @else {
+                  <app-icon name="q" />
+                }
+              </span>
+
               <span class="min-w-48 flex-1">
                 <a class="link" [routerLink]="links.print(row.id)">{{ row.name }}</a>
                 <app-demo-mark class="ml-2" [demo]="row.isDemo" />

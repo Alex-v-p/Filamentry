@@ -54,7 +54,7 @@
         <span class="grow [overflow-wrap:anywhere]">{{ row.entry.name }}</span>
 
         <span class="s m">
-          {{ row.entry.is_watched ? 'Watched' : row.entry.readable_files + ' files' }}
+          {{ row.entry.is_watched ? 'Watched' : fileCount(row.entry) }}
         </span>
       </li>
     } @empty {
