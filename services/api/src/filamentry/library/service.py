@@ -29,7 +29,7 @@ from filamentry.library.collection_changes import (
     rename_collection,
 )
 from filamentry.library.comparing import compared_sides
-from filamentry.library.context import model_context
+from filamentry.library.context import model_context, reported_prints
 from filamentry.library.deletion import delete_model, deletion_preview
 from filamentry.library.downloads import derived_file
 from filamentry.library.editing import ModelDetails, save_details, update_model
@@ -114,6 +114,7 @@ from filamentry.library.revisions import (
     add_revision_with_entry,
     delete_revision,
     every_revision_of,
+    every_revision_of_models,
     next_revision_label,
     revision_refs,
     save_revision,
@@ -223,6 +224,7 @@ __all__ = [
     "derived_file",
     "description_value",
     "every_revision_of",
+    "every_revision_of_models",
     "files_of_page",
     "filter_choices",
     "find_source",
@@ -292,6 +294,7 @@ __all__ = [
     "rename_part",
     "rename_tag",
     "reorder_parts",
+    "reported_prints",
     "restore_file",
     "revision_refs",
     "revision_unused",

@@ -31,7 +31,7 @@ class PlannedPrintOut(_FromPort):
     project_id: UUID | None  # null: "Just print it"
     copy_number: int
     try_number: int
-    place: int
+    place: int  # 0: it isn't in the accepted plan
     is_next: bool
     starts_at: UtcInstant | None  # null: no clock times
     # "Start it by ... and nothing else moves". Null: unknown, or there is no slack.
@@ -82,6 +82,8 @@ class PlanEffectOut(_FromPort):
     """What a result means for the accepted plan, which never changes by itself."""
 
     still_fits: bool | None  # null: it can't be told
+    # False: no accepted plan has this print, so nothing is said about one. Only its project is.
+    has_plan: bool
     short: list[ShortSpoolOut]
     without_filament: list[PlannedPrintOut]
     # "... but Test clip isn't confirmed yet."

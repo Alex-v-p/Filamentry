@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.plan_port import PlannedPrint, PlannedSpool
 from filamentry.library import service as library
-from filamentry.planner.builds.progress import progress
+from filamentry.planner.builds.progress import standings_of
 from filamentry.planner.builds.stored import FINISHED, OPEN
 from filamentry.planner.contracts import (
     PieceFacts,
@@ -33,7 +33,14 @@ from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.risk import next_run
 from filamentry.planner.material_check import HeldPlate
 from filamentry.planner.models import ProjectRow
-from filamentry.planner.plan_contracts import Forecast, ForecastRun, PlanLine, PlanRun
+from filamentry.planner.plan_contracts import (
+    BuildProgress,
+    ExtraWanted,
+    Forecast,
+    ForecastRun,
+    PlanLine,
+    PlanRun,
+)
 from filamentry.planner.schemas_plan import PlateView
 from filamentry.spools.free_filament_types import HeldAs
 
@@ -254,11 +261,15 @@ def planned_revisions(session: Session, revision_ids: Collection[UUID]) -> set[U
 # --- What a model holds itself --------------------------------------------------------------------
 
 
-def own_reservations(session: Session) -> dict[UUID, tuple[HeldPlate, ...]]:
+def own_reservations(
+    session: Session, extra: Collection[ExtraWanted]
+) -> dict[UUID, tuple[HeldPlate, ...]]:
     """By model, for "what the plan reserved for this same model counts as free for it" (D1). A
     print of the plan keeps its reservation until it is confirmed, so those count too.
 
     A plate on a spool that falls short isn't in it: nobody can say that this one still fits.
+    ``extra`` is what planned prints need beyond their reservation. In the order of the plan each
+    print gets that as long as there is room; for the others it is too little.
     """
     now = read_plan_now(session)
 
@@ -267,15 +278,44 @@ def own_reservations(session: Session) -> dict[UUID, tuple[HeldPlate, ...]]:
 
     reading = PlanReading(now)
     found: defaultdict[UUID, list[HeldPlate]] = defaultdict(list)
+    too_little = _without_room(reading, extra)
 
     for run in now.plan.runs:
         model_id = reading.model_of(run)
         grams = _held_everywhere(reading, run)
 
         if run.place is not None and model_id is not None and grams:
-            found[model_id].append(HeldPlate(run.plate_id, grams))
+            too_little_for = run.run_id if run.run_id in too_little else None
+            found[model_id].append(HeldPlate(run.plate_id, grams, too_little_for))
 
     return {model_id: tuple(of_model) for model_id, of_model in found.items()}
+
+
+def _without_room(reading: PlanReading, extra: Collection[ExtraWanted]) -> set[UUID]:
+    """The planned prints whose spools can't give what their new figures ask more."""
+    wanted: defaultdict[UUID, defaultdict[UUID, Decimal]] = defaultdict(
+        lambda: defaultdict(Decimal)
+    )
+
+    for one in extra:
+        wanted[one.run_id][one.spool_id] += one.extra_g
+
+    room = {
+        one.spool_id: reading.filament.free[one.spool_id].new_plates_g or _ZERO for one in extra
+    }
+    found = set()
+
+    for run in reading.now.plan.runs:
+        of_run = wanted[run.run_id]
+
+        if any(grams > room[spool_id] for spool_id, grams in of_run.items()):
+            found.add(run.run_id)
+            continue
+
+        for spool_id, grams in of_run.items():
+            room[spool_id] -= grams
+
+    return found
 
 
 def _held_everywhere(reading: PlanReading, run: PlanRun) -> tuple[tuple[UUID, Decimal], ...]:
@@ -315,30 +355,35 @@ def piece_facts(session: Session, model_ids: Collection[UUID]) -> dict[UUID, Pie
         return {}
 
     parts = library.parts_of_models(session, sorted(builds))
-
-    return {
-        model_id: _pieces_of(session, of_model)
+    shown = {
+        model_id: _shown_build(of_model)
         for model_id, of_model in builds.items()
         if len(parts.get(model_id, ())) > 1
     }
+    standings = standings_of(session, list(shown.values()))
+
+    return {
+        model_id: _pieces_of(standings[build.id].progress(), builds[model_id])
+        for model_id, build in shown.items()
+    }
 
 
-def _pieces_of(session: Session, builds: list[ProjectRow]) -> PieceFacts:
+def _shown_build(builds: list[ProjectRow]) -> ProjectRow:
     """``builds``: the oldest first."""
     opened = [one for one in builds if one.state == OPEN]
-    finished = [one for one in builds if one.state == FINISHED]
-    shown = (
-        opened[-1]
-        if opened
-        else max(finished, key=lambda one: (one.finished_at or one.created_at, one.id))
-    )
-    [standing] = progress(session, shown.model_id, shown.id)
 
+    if opened:
+        return opened[-1]
+
+    return max(builds, key=lambda one: (one.finished_at or one.created_at, one.id))
+
+
+def _pieces_of(standing: BuildProgress, builds: list[ProjectRow]) -> PieceFacts:
     return PieceFacts(
-        project_id=shown.id,
-        is_finished=not opened,
+        project_id=standing.project_id,
+        is_finished=not any(one.state == OPEN for one in builds),
         pieces_ready=standing.pieces_ready,
         pieces_needed=standing.pieces_needed,
         plates_unknown=standing.plates_unknown,
-        times_built=sum(one.sets for one in finished),
+        times_built=sum(one.sets for one in builds if one.state == FINISHED),
     )

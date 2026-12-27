@@ -39,7 +39,7 @@ class PlannedPrint:
     project_id: UUID | None  # None: "Just print it"
     copy_number: int
     try_number: int
-    place: int
+    place: int  # 0: it isn't in the accepted plan
     # The first one in the order without a print.
     is_next: bool
     # None: no clock times, because the end of the running print is unknown.
@@ -116,6 +116,9 @@ class OpenPrintRef:
 class PlanEffect:
     # None: it can't be told, for example because grams are unknown.
     still_fits: bool | None
+    # False: no accepted plan has this print or its spools. Then only ``waiting_for_fit`` and
+    # ``pieces`` say something, from the project of the planned print.
+    has_plan: bool = True
     short: tuple[ShortSpool, ...] = ()
     # Plates whose filament was given back and doesn't fit any more.
     without_filament: tuple[PlannedPrint, ...] = ()
@@ -219,11 +222,13 @@ class PlanPort(Protocol):
         ...
 
     def effect_of_result(self, session: Session, result: ResultMeant) -> PlanEffect | None:
-        """None: there is no accepted plan, or this print and its spools aren't in it."""
+        """None: this print is no plate of a project, and neither it nor its spools are in the
+        accepted plan."""
         ...
 
     def waiting_for_fit(self, session: Session, run_id: UUID) -> tuple[PlannedPrint, ...]:
-        """The plates that wait until the owner says whether this print fits."""
+        """The plates that wait until the owner says whether this print fits, also without an
+        accepted plan."""
         ...
 
     def effects_of_figures(

@@ -36,7 +36,7 @@ from filamentry.planner.contracts import (
     ModelNeeds,
     PlannerDate,
 )
-from filamentry.planner.demo_plan import load_sample_plan, remove_sample_plan
+from filamentry.planner.demo_plan import load_sample_plan, remove_demo_plans, remove_sample_plan
 from filamentry.planner.demo_removal import (
     count_demo,
     load_sample_hours,
@@ -121,9 +121,9 @@ _STEPS = 10**9
 
 
 def remove_demo(session: Session) -> None:
-    """The sample plan with its project, and the sample hours and dates. The lock of the planner
-    goes before that of the settings."""
-    remove_sample_plan(session)
+    """The plans with a sample model in them, the projects of those models, and the sample hours and
+    dates. The lock of the planner goes before that of the settings."""
+    remove_demo_plans(session)
     remove_sample_hours(session)
 
 
@@ -168,7 +168,10 @@ class SpoolCheck:
 
     @cached_property
     def _held(self) -> dict[UUID, tuple[HeldPlate, ...]]:
-        return own_reservations(self._session) if self._keeps_reservations else {}
+        if not self._keeps_reservations:
+            return {}
+
+        return own_reservations(self._session, self._shelf.extra)
 
     def verdicts(self, needs: Sequence[ModelNeeds], *, loaded_only: bool) -> list[MaterialVerdict]:
         """One verdict per question, in the same order.
@@ -193,8 +196,14 @@ class SpoolCheck:
 
             stop_at = min(now + per_model_s, self._stop_at)
             meter = Meter(_STEPS, clock=time.monotonic, stop_at=stop_at)
-            on_hand = self._shelf.on_hand(for_sample=asked.is_demo, loaded_only=loaded_only)
             held = self._held.get(asked.model_id, ())
+            on_hand = self._shelf.on_hand(
+                for_sample=asked.is_demo,
+                loaded_only=loaded_only,
+                own_runs=frozenset(
+                    one.too_little_for for one in held if one.too_little_for is not None
+                ),
+            )
             verdicts[index] = judge(asked, on_hand, meter, held=held)
 
         return [verdicts[index] for index in range(len(needs))]

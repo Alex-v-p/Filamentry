@@ -134,6 +134,7 @@ __all__ = [
     "Refusal",
     "RelatedAnswer",
     "RemovedFile",
+    "ReportedPrints",
     "ResultChoice",
     "ResultLayout",
     "RevisionContext",
@@ -388,6 +389,15 @@ class UnknownContentsPrint:
     duration_s: int | None = None
     notes: str | None = None
     simulated: bool = False
+
+
+@dataclass(frozen=True)
+class ReportedPrints:
+    """What the printer module reported about one model."""
+
+    facts: tuple[PrintFact, ...] = ()
+    # The attempts of which not everything on the plate is known.
+    with_unknown_contents: frozenset[UUID] = frozenset()
 
 
 class TagState(StrEnum):

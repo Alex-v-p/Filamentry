@@ -1,7 +1,7 @@
 """What printer, imports and filament hear about the accepted plan (``core/plan_port.py``)."""
 
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from uuid import UUID
 
 import pytest
@@ -13,20 +13,20 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.plan_port import ResultMeant, plan
 from filamentry.demo.data import at
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement
 from filamentry.planner import plan_store
 from filamentry.planner.port import PlannerPort
+from filamentry.planner.removing import remove_plan
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from tests.filament_scene import follow
 from tests.planner_scene import (
-    BY_NUMBER,
     PlannerScene,
     accepted_plan,
     label_prints,
     open_project,
     plate_06_failed,
+    reserve_of,
     saturday_evening,
     times_of,
 )
@@ -59,18 +59,6 @@ def weigh(scene: PlannerScene, spool: str, net_g: str) -> None:
         scene.session, OWNER, scene.spools[spool], NewReading(rough_net_g=Decimal(net_g))
     )
     scene.session.flush()
-
-
-def enter_figures(scene: PlannerScene, number: str, grams: str) -> None:
-    [(material, colour, _)] = BY_NUMBER[number].channels
-    imports.set_manual_estimate(
-        scene.session,
-        OWNER,
-        scene.plates[number],
-        channels=[ChannelRequirement(1, material, colour, None, Decimal(grams))],
-        total_grams=Decimal(grams),
-        duration_s=BY_NUMBER[number].duration_s,
-    )
 
 
 # --- Planned prints -------------------------------------------------------------------------------
@@ -202,6 +190,26 @@ def test_a_print_that_has_nothing_to_do_with_the_plan_says_nothing(
     )
 
 
+def test_a_plate_that_printed_on_without_its_plan_still_tells_its_pieces(
+    session: Session, port: PlannerPort, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-15 20:00")
+    attempt = scene.start("01")
+    assert scene.plan_id is not None
+    remove_plan(session, OWNER, scene.plan_id)
+    [plate] = imports.plate_requirements(session, [scene.plates["01"]]).values()
+    [content] = plate.contents
+    effect = port.effect_of_result(
+        session, ResultMeant(attempt.id, scene.runs["01"], {content.revision_id: 0}, {})
+    )
+
+    assert effect is not None and effect.pieces is not None
+    assert (effect.has_plan, effect.still_fits) == (False, None)
+    assert effect.pieces.project_id == scene.project_id
+    assert effect.pieces.back_to_print is not None
+
+
 # --- Spools ---------------------------------------------------------------------------------------
 
 
@@ -244,7 +252,7 @@ def test_figures_that_need_more_name_the_difference(
     """D3: 134.90 g needs 149 g, 2 g more than the 147 g that is reserved, and Black A has room."""
     scene = accepted_plan(session, monkeypatch)
     plate_id = scene.plates["05"]
-    enter_figures(scene, "05", "134.90")
+    scene.enter_figures("05", "134.90")
     effect = port.effects_of_figures(session, [plate_id])[plate_id]
     [line] = effect.lines
 
@@ -253,11 +261,32 @@ def test_figures_that_need_more_name_the_difference(
     assert effect.still_fits
 
     # Black B has 8 g left, and this needs 12 g more.
-    enter_figures(scene, "06", "146.4")
+    scene.enter_figures("06", "146.4")
     assert (
         port.effects_of_figures(session, [scene.plates["06"]])[scene.plates["06"]].still_fits
         is False
     )
+
+
+def test_figures_count_what_other_new_figures_ask_on_that_spool(
+    session: Session, port: PlannerPort, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plates 07 and 08 each ask 10 g more on White, which has 19 g free: each alone would fit."""
+    scene = accepted_plan(session, monkeypatch)
+
+    for number in ("07", "08"):
+        grams = (reserve_of(number) + 10 - 3) / Decimal("1.08")
+        scene.enter_figures(number, str(grams.quantize(Decimal("0.01"), ROUND_FLOOR)))
+
+    effects = port.effects_of_figures(session, [scene.plates["07"], scene.plates["08"]])
+
+    for effect in effects.values():
+        [line] = effect.lines
+        assert (line.more_g, line.room_g, effect.still_fits) == (Decimal(10), Decimal(9), False)
+
+    # Plate 04 has no new figures and needs nothing more.
+    unchanged = port.effects_of_figures(session, [scene.plates["04"]])[scene.plates["04"]]
+    assert unchanged.still_fits
 
 
 # --- Earlier plans --------------------------------------------------------------------------------

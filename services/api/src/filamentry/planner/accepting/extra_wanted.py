@@ -1,5 +1,7 @@
 """What new figures ask beyond the reservation of a planned print."""
 
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,12 @@ from filamentry.planner.plan_contracts import ExtraWanted
 from filamentry.planner.plan_models import ApprovalRow
 
 
+def in_another_filament(session: Session) -> set[UUID]:
+    """Planned prints whose figures are those for the filament that the owner approved, and not
+    those of the plate."""
+    return set(session.scalars(select(ApprovalRow.run_id)))
+
+
 def extra_wanted(session: Session) -> tuple[ExtraWanted, ...]:
     """Whoever says what is free for something new takes these off, until a new plan is accepted.
     ``spools`` doesn't know them."""
@@ -22,8 +30,7 @@ def extra_wanted(session: Session) -> tuple[ExtraWanted, ...]:
         return ()
 
     held = holding.held_without_a_print(session)
-    # Its figures are those for the filament that the owner approved, not those of the plate.
-    approved = set(session.scalars(select(ApprovalRow.run_id)))
+    approved = in_another_filament(session)
     waiting = [
         run for run in history.planned(plan) if run.run_id in held and run.run_id not in approved
     ]

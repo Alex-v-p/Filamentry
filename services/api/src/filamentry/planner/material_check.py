@@ -46,6 +46,9 @@ class HeldPlate:
     plate_id: UUID
     # By spool, with the spare.
     grams: tuple[tuple[UUID, Decimal], ...]
+    # Its new figures ask more than there is room for. It counts like any other plate then, and
+    # what it holds is free for this model again. The planned print itself. None: it is enough.
+    too_little_for: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -77,24 +80,27 @@ def judge(
 
     ``held``: what the accepted plan reserved for this same model counts as free for it (D1). With
     ``loaded_only`` a plate keeps its reservation only on a spool that is in the printer; on another
-    one its grams are free for this model again, and it counts like any other plate.
+    one its grams are free for this model again, and it counts like any other plate. So does a
+    plate whose new figures ask too much; ``on_hand`` then leaves out what those ask more.
     """
     of_this_kind = {spool.ref.spool_id: spool for spool in on_hand.spools}
     own = [one for one in held if all(spool_id in of_this_kind for spool_id, _ in one.grams)]
+    enough = [one for one in own if one.too_little_for is None]
     in_place = [
         one
-        for one in own
+        for one in enough
         if not on_hand.loaded_only
         or all(of_this_kind[spool_id].is_loaded for spool_id, _ in one.grams)
     ]
     given_back = _given_back(on_hand, [one for one in own if one not in in_place])
     verdict = _judge_state(needs, given_back, meter, _kept(in_place))
     # The number of plates comes last, so that the answer itself has the budget first.
-    all_spools = OnHand(on_hand.spools)
+    too_little = [one for one in own if one.too_little_for is not None]
+    all_spools = OnHand(_given_back(on_hand, too_little).spools)
 
     return replace(
         verdict,
-        plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter), _kept(own)),
+        plates_fitting=_plates_fitting(needs, SpoolDivision(all_spools, meter), _kept(enough)),
     )
 
 

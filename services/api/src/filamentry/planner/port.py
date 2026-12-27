@@ -29,15 +29,17 @@ from filamentry.core.plan_port import (
 )
 from filamentry.core.quantities import Grams
 from filamentry.imports.contracts import EstimateState
+from filamentry.planner.accepting.extra_wanted import extra_wanted, in_another_filament
 from filamentry.planner.builds.links import Links
 from filamentry.planner.builds.progress import ProjectStanding, standing_of
-from filamentry.planner.builds.stored import model_names
+from filamentry.planner.builds.stored import OPEN, model_names
+from filamentry.planner.fit_checks import ProjectChecks
 from filamentry.planner.follow.facts import read_plan_now
-from filamentry.planner.follow.filament import spools_of
+from filamentry.planner.follow.filament import Shortage, spools_of
 from filamentry.planner.in_plan import PlanReading
 from filamentry.planner.models import ProjectRow, RunRow
-from filamentry.planner.plan_contracts import PlanRun, PlanState
-from filamentry.planner.plan_models import ApprovalRow, PlanRow
+from filamentry.planner.plan_contracts import ExtraWanted, PlanRun, PlanState
+from filamentry.planner.plan_models import PlanRow
 
 _ZERO = Decimal(0)
 
@@ -89,16 +91,28 @@ class PlannerPort:
 
     def effect_of_result(self, session: Session, result: ResultMeant) -> PlanEffect | None:
         reading = _read(session)
+        run_id = result.planned_run_id
+        planned = {} if reading is None else {run.run_id: run for run in reading.now.plan.runs}
 
-        # A sample plan beside another source asks nothing.
-        if reading is None or not reading.now.is_followed:
-            return None
+        if reading is not None and not reading.now.is_followed:
+            # A sample plan beside another source asks nothing.
+            if run_id in planned:
+                return None
 
-        planned = {run.run_id: run for run in reading.now.plan.runs}
-        run = None if result.planned_run_id is None else planned.get(result.planned_run_id)
+            reading = None
 
-        if run is None and not _waiting_spools(reading).keys() & result.used_g.keys():
-            return None
+        waiting_for_fit = () if run_id is None else _waiting_for_fit(session, reading, run_id)
+        pieces = None if run_id is None else _pieces_after(session, run_id, result)
+
+        if reading is None or (
+            run_id not in planned and not _waiting_spools(reading).keys() & result.used_g.keys()
+        ):
+            if pieces is None:
+                return None
+
+            return PlanEffect(
+                still_fits=None, has_plan=False, waiting_for_fit=waiting_for_fit, pieces=pieces
+            )
 
         short = _short_spools(reading)
         without_filament = tuple(
@@ -129,19 +143,12 @@ class PlannerPort:
             waste_missing=any(
                 one.reserved_misses_waste or one.prints_miss_waste for one in free.values()
             ),
-            waiting_for_fit=() if run is None else _waiting_for_fit(reading, run),
-            pieces=None if run is None else _pieces_after(session, reading, run, result),
+            waiting_for_fit=waiting_for_fit,
+            pieces=pieces,
         )
 
     def waiting_for_fit(self, session: Session, run_id: UUID) -> tuple[PlannedPrint, ...]:
-        reading = _read(session)
-
-        if reading is None:
-            return ()
-
-        run = next((one for one in reading.now.plan.runs if one.run_id == run_id), None)
-
-        return () if run is None else _waiting_for_fit(reading, run)
+        return _waiting_for_fit(session, _read(session), run_id)
 
     # --- The figures of a plate ---
 
@@ -154,6 +161,8 @@ class PlannerPort:
             return {}
 
         found = {}
+        extra = extra_wanted(session)
+        approved = in_another_filament(session)
 
         for plate_id in plate_ids:
             plate = reading.now.plates.get(plate_id)
@@ -164,10 +173,11 @@ class PlannerPort:
 
             is_current = plate.state is not None and plate.state.state is EstimateState.CURRENT
             found[plate_id] = _effect_of_figures(
-                session,
                 reading,
                 runs,
                 {one.channel: one.grams for one in plate.channels},
+                extra=extra,
+                approved=approved,
                 can_be_planned=is_current,
                 waste_missing=plate.colour_change_waste is not None,
             )
@@ -182,8 +192,10 @@ class PlannerPort:
         if reading is None:
             return {}
 
+        short = {one.spool_id: one for one in reading.filament.shortages()}
+
         return {
-            spool_id: _spool_plan(reading, spool_id, runs)
+            spool_id: _spool_plan(reading, spool_id, runs, short.get(spool_id))
             for spool_id, runs in _waiting_spools(reading).items()
             if spool_id in spool_ids
         }
@@ -279,7 +291,9 @@ def _short_spools(reading: PlanReading) -> tuple[ShortSpool, ...]:
     return tuple(found)
 
 
-def _spool_plan(reading: PlanReading, spool_id: UUID, runs: list[PlanRun]) -> SpoolPlan:
+def _spool_plan(
+    reading: PlanReading, spool_id: UUID, runs: list[PlanRun], short: Shortage | None
+) -> SpoolPlan:
     free = reading.filament.free[spool_id]
     used_by = reading.filament.used_by(spool_id)
     held = [
@@ -288,7 +302,6 @@ def _spool_plan(reading: PlanReading, spool_id: UUID, runs: list[PlanRun]) -> Sp
         for line in run.lines
         if line.spool_id == spool_id
     ]
-    short = next((one for one in reading.filament.shortages() if one.spool_id == spool_id), None)
     # Weighed while a plate of the plan prints from it: no sentence says that the plan still fits.
     can_tell = free.net_g is not None and free.free_unknown_until is None
 
@@ -305,31 +318,32 @@ def _spool_plan(reading: PlanReading, spool_id: UUID, runs: list[PlanRun]) -> Sp
 
 
 def _effect_of_figures(
-    session: Session,
     reading: PlanReading,
     runs: list[PlanRun],
     grams: Mapping[int, Grams | None],
     *,
+    extra: Collection[ExtraWanted],
+    approved: Collection[UUID],
     can_be_planned: bool,
     waste_missing: bool,
 ) -> FiguresEffect:
+    """``extra``: what every planned print needs beyond its reservation. ``approved``: prints in
+    another filament, which have their own figures beside these."""
     lines: list[FiguresLine] = []
 
     if can_be_planned:
-        # Another colour or material that the owner approved has its own figures beside these.
-        approved = set(
-            session.scalars(
-                select(ApprovalRow.run_id).where(
-                    ApprovalRow.run_id.in_([run.run_id for run in runs]),
-                    ApprovalRow.estimate_id.is_not(None),
-                )
-            )
-        )
+        run_ids = {run.run_id for run in runs}
+        of_others = [one for one in extra if one.run_id not in run_ids]
+        more = {
+            (one.run_id, one.channel, one.spool_id): one.extra_g
+            for one in extra
+            if one.run_id in run_ids
+        }
         lines = [
             line
             for run in runs
             if run.run_id not in approved
-            for line in _lines(reading, run, grams)
+            for line in _lines(reading, run, grams, more, of_others)
         ]
 
     return FiguresEffect(
@@ -342,7 +356,11 @@ def _effect_of_figures(
 
 
 def _lines(
-    reading: PlanReading, run: PlanRun, grams: Mapping[int, Grams | None]
+    reading: PlanReading,
+    run: PlanRun,
+    grams: Mapping[int, Grams | None],
+    more: Mapping[tuple[UUID, int, UUID], Decimal],
+    of_others: Collection[ExtraWanted],
 ) -> list[FiguresLine]:
     found = []
 
@@ -364,12 +382,26 @@ def _lines(
                 spool_code=spool.code,
                 reserved_g=held_g,
                 needed_g=needed_g,
-                more_g=None if needed_g is None else max(needed_g - held_g, _ZERO),
-                room_g=reading.filament.free[line.spool_id].new_plates_g,
+                more_g=(
+                    None
+                    if needed_g is None
+                    else more.get((run.run_id, line.channel, line.spool_id), _ZERO)
+                ),
+                room_g=_room_beside(reading, line.spool_id, of_others),
             )
         )
 
     return found
+
+
+def _room_beside(
+    reading: PlanReading, spool_id: UUID, of_others: Collection[ExtraWanted]
+) -> Decimal | None:
+    """What new plates can get, without what other planned prints ask more (criterion 59)."""
+    free_g = reading.filament.free[spool_id].new_plates_g
+    wanted_g = sum((one.extra_g for one in of_others if one.spool_id == spool_id), _ZERO)
+
+    return None if free_g is None else max(free_g - wanted_g, _ZERO)
 
 
 def _has_room(lines: list[FiguresLine]) -> bool | None:
@@ -397,12 +429,23 @@ def _has_room(lines: list[FiguresLine]) -> bool | None:
 # --- Projects -------------------------------------------------------------------------------------
 
 
-def _waiting_for_fit(reading: PlanReading, run: PlanRun) -> tuple[PlannedPrint, ...]:
+def _waiting_for_fit(
+    session: Session, reading: PlanReading | None, run_id: UUID
+) -> tuple[PlannedPrint, ...]:
     """Empty as well when an earlier print of this test fits already."""
+    run = (
+        None
+        if reading is None
+        else next((one for one in reading.now.plan.runs if one.run_id == run_id), None)
+    )
+
+    if reading is None or run is None:
+        return _waiting_outside_the_plan(session, reading, run_id)
+
     if run.project_id is None:
         return ()
 
-    plate_ids = Links.read(reading.now.session, run.project_id).waiting_for(run.plate_id)
+    plate_ids = Links.read(session, run.project_id).waiting_for(run.plate_id)
 
     return tuple(
         reading.planned_print(one)
@@ -413,10 +456,69 @@ def _waiting_for_fit(reading: PlanReading, run: PlanRun) -> tuple[PlannedPrint, 
     )
 
 
-def _pieces_after(
-    session: Session, reading: PlanReading, run: PlanRun, result: ResultMeant
-) -> BuildPieces | None:
-    row = session.get(RunRow, run.run_id)
+def _waiting_outside_the_plan(
+    session: Session, reading: PlanReading | None, run_id: UUID
+) -> tuple[PlannedPrint, ...]:
+    """The plan was removed, or replaced, while this test printed. The plates of its project still
+    wait for it. One that is in the plan of now has its times."""
+    row = session.get(RunRow, run_id)
+    project = (
+        None
+        if row is None or row.project_id is None
+        else session.get(ProjectRow, row.project_id, populate_existing=True)
+    )
+
+    if row is None or project is None or project.state != OPEN:
+        return ()
+
+    checks = ProjectChecks(session, project)
+
+    if row.plate_id not in checks.open_plates():
+        return ()
+
+    plate_ids = checks.links.waiting_for(row.plate_id)
+    planned = {} if reading is None else {one.run_id: one for one in reading.waiting}
+
+    return tuple(
+        reading.planned_print(planned[one.id])
+        if reading is not None and one.id in planned
+        else _not_planned(checks, one)
+        for one in checks.runs
+        if one.plate_id in plate_ids
+        # Without the plates that were taken out of the project.
+        and one.plate_id in checks.names.plates
+        and one.id not in checks.attempts
+        and not one.is_left_out
+    )
+
+
+def _not_planned(checks: ProjectChecks, run: RunRow) -> PlannedPrint:
+    """A print of the planning list that no accepted plan has: no place, no times, no spools."""
+    view = checks.names.view(run, checks.runs)
+
+    return PlannedPrint(
+        planned_run_id=run.id,
+        plate_id=run.plate_id,
+        project_id=run.project_id,
+        copy_number=run.copy_number,
+        try_number=run.try_number,
+        place=0,
+        is_next=False,
+        starts_at=None,
+        latest_start_at=None,
+        is_tentative=False,
+        has_started=False,
+        is_demo=run.is_demo,
+        number=view.number,
+        name=view.name,
+        project_name=view.project_name,
+        part_names=tuple(view.part_names),
+        lines=(),
+    )
+
+
+def _pieces_after(session: Session, run_id: UUID, result: ResultMeant) -> BuildPieces | None:
+    row = session.get(RunRow, run_id)
     project = (
         None
         if row is None or row.project_id is None
@@ -438,7 +540,7 @@ def _pieces_after(
         back_to_print=(
             None
             if result.good_pieces is None
-            else _back_to_print(standing, run.run_id, result.good_pieces)
+            else _back_to_print(standing, run_id, result.good_pieces)
         ),
     )
 

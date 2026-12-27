@@ -130,6 +130,18 @@ class PlannerScene:
 
         return free.net_g, free.reserved_g, free.new_plates_g
 
+    def enter_figures(self, number: str, grams: str) -> None:
+        """The owner types other grams for a plate with one colour. They are current at once."""
+        [(material, colour, _)] = BY_NUMBER[number].channels
+        imports.set_manual_estimate(
+            self.session,
+            OWNER,
+            self.plates[number],
+            channels=[ChannelRequirement(1, material, colour, None, Decimal(grams))],
+            total_grams=Decimal(grams),
+            duration_s=BY_NUMBER[number].duration_s,
+        )
+
     # --- Planning ---
 
     def add_plates(self, *numbers: str) -> None:

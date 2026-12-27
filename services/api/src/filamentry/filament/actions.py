@@ -13,6 +13,7 @@ from filamentry.filament.reading import (
     demo_age_clock,
     place_in_history,
     plan_of_spool,
+    plans_of_spools,
     spool_refs,
 )
 from filamentry.filament.schemas_actions import (
@@ -217,13 +218,14 @@ def _amounts(session: Session, outcomes: Sequence[UndoOutcome]) -> list[UndoneAm
     first = {one.spool_id: one for outcome in reversed(outcomes) for one in outcome.amounts}
     last = {one.spool_id: one for outcome in outcomes for one in outcome.amounts}
     refs = spool_refs(session, last)
+    plans = plans_of_spools(session, last)
 
     return [
         UndoneAmount(
             spool=refs[spool_id],
             net_g_before=first[spool_id].net_g_before,
             net_g_after=last[spool_id].net_g_after,
-            plan=plan_of_spool(session, spool_id),
+            plan=plans.get(spool_id),
         )
         for spool_id in last
     ]

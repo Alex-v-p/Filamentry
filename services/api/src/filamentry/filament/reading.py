@@ -57,9 +57,16 @@ def spool_refs(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, Spoo
 
 def plan_of_spool(session: Session, spool_id: UUID) -> SpoolPlanOut | None:
     """What the accepted plan still wants of it, as the spool is now. None: nothing."""
-    found = plan().on_spools(session, [spool_id]).get(spool_id)
+    return plans_of_spools(session, [spool_id]).get(spool_id)
 
-    return None if found is None else SpoolPlanOut.model_validate(found)
+
+def plans_of_spools(session: Session, spool_ids: Collection[UUID]) -> dict[UUID, SpoolPlanOut]:
+    """``plan_of_spool`` for several, with the plan read once. Without those that it wants nothing
+    of."""
+    return {
+        spool_id: SpoolPlanOut.model_validate(found)
+        for spool_id, found in plan().on_spools(session, spool_ids).items()
+    }
 
 
 class FilamentNow:
