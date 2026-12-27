@@ -193,7 +193,7 @@ def test_two_spools_of_one_print_swap_each_with_their_own_grams(
         [entry], _ = activity.list_events(
             scene.session, ActivityFilter(actions=("ledger.corrected",)), limit=1
         )
-        assert f"Moved {grams[name]} g" in str(entry.sentence[0])
+        assert f"Moved {grams[name]} g" in entry.sentence[0].plain
 
     assert booked(scene, print_) == {"Black A": 3, "Black C": 5}
     assert on_spools(scene) == [189, 171]
