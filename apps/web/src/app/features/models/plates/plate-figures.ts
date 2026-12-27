@@ -7,11 +7,13 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { Observable } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { randomId } from '../../../core/api/random-id';
 import { ApiProblem } from '../../../core/api/problem';
 import { Connection } from '../../../core/shell/connection';
 import { formatDuration } from '../../../core/format/duration';
 import { formatGrams } from '../../../core/format/grams';
+import { colourWords } from '../../../shared/estimate/estimate-values';
 import { Status } from '../../../shared/ui/feedback';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
@@ -278,9 +280,22 @@ export class PlateFigureList {
   protected enter(event: Event): void {
     const plate = this.plate();
 
+    // Slicer figures are replaced from an empty start; the owner's own are changed.
+    const figures = plate.figures?.summary.origin === 'typed' ? plate.figures : null;
+
     openEstimate(
       this.surfaces,
       {
+        typed: figures
+          ? [
+              {
+                plate: plate.plate_id,
+                channels: figures.channels,
+                not_used: figures.not_used,
+                duration_s: figures.duration_s,
+              },
+            ]
+          : [],
         plate: {
           key: plate.plate_id,
           title: plate.name || `Plate ${plate.number}`,
@@ -311,6 +326,47 @@ export class PlateFigureList {
       },
     });
   }
+}
+
+type FiguresTotal = components['schemas']['FiguresTotal'];
+
+/** A part of the plates is never shown as all of them. */
+function totalGrams(total: FiguresTotal): string {
+  const missing = total.plates_without_grams
+    ? ` (${plateCount(total.plates_without_grams)} without grams)`
+    : '';
+
+  if (total.kind === 'per_colour') {
+    const colours = total.per_colour.map(
+      (colour) =>
+        `${colourWords({ ...colour, channel: 0 })}: ${formatGrams(colour.grams) ?? 'Unknown'}`,
+    );
+
+    return `${colours.join(', ')}, without colour-change waste${missing}`;
+  }
+
+  const grams = formatGrams(total.grams);
+
+  if (total.kind === 'unknown' || grams === null) {
+    return 'Grams unknown';
+  }
+
+  return total.kind === 'at_least' ? `at least ${grams}${missing}` : grams;
+}
+
+function totalTime(total: FiguresTotal): string {
+  const time = formatDuration(total.duration_s);
+  const missing = total.plates_without_time;
+
+  if (time === null) {
+    return 'Time unknown';
+  }
+
+  return missing ? `at least ${time} (${plateCount(missing)} without time)` : time;
+}
+
+function plateCount(count: number): string {
+  return count === 1 ? '1 plate' : `${count} plates`;
 }
 
 @Component({
@@ -363,10 +419,9 @@ export class PlateFigures {
       return null;
     }
 
-    const grams = formatGrams(data.total.grams) ?? 'Grams unknown';
-    const time = formatDuration(data.total.duration_s) ?? 'Time unknown';
+    const { total } = data;
 
-    return `${data.plates.length} plates, ${grams}, ${time}`;
+    return `${data.plates.length} plates, ${totalGrams(total)}, ${totalTime(total)}`;
   });
 
   protected refresh(): void {

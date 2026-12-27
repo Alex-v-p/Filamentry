@@ -2,7 +2,7 @@
  * Add files, Add a revision and Attach sliced file (M13, M27, M42.5): one form around the files.
  * Reading, comparing and the questions are D3's; this form says where the files go and waits.
  */
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -28,7 +28,7 @@ import {
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ModelContentChanges } from '../files/file-actions';
-import { DraftChanges, ModelDraftStore, NewDraft } from './model-draft';
+import { Change, ModelDraftStore, NewDraft } from './model-draft';
 
 type Schemas = components['schemas'];
 
@@ -74,6 +74,16 @@ const ABOUT_THE_PLACE = new Set([
   'which_model',
 ]);
 
+/** The value of "Belongs to" for every place that is neither the model nor one of its revisions. */
+const ELSEWHERE = 'elsewhere';
+
+const PLACE_WORDS: Partial<Record<Schemas['BelongsTo']['kind'], string>> = {
+  new_revision: 'New revision',
+  plate: 'A plate',
+  new_plate: 'A new plate',
+  project: 'The project',
+};
+
 const WAITING: Record<string, string> = {
   reading: 'Comparing print settings',
   answer: 'Choose an answer first.',
@@ -111,6 +121,12 @@ const REFUSED: Record<string, string> = {
   ],
   providers: [ModelDraftStore],
   templateUrl: './add-drawer.html',
+  // This form adds to one model, so the last choice, "A new model", isn't offered.
+  styles: `
+    ::ng-deep app-model-add-drawer app-which-plate label.radio:last-of-type {
+      display: none;
+    }
+  `,
 })
 class AddDrawer {
   protected readonly surface = injectSurface<AddData>();
@@ -138,13 +154,32 @@ class AddDrawer {
 
   protected readonly draft = this.store.draft;
 
-  protected readonly typed = computed(() => this.draft()?.draft);
+  protected readonly typed = this.store.answers;
 
   protected readonly questions = computed(() => this.draft()?.questions ?? []);
 
-  protected readonly placeQuestion = computed(
-    () => this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
-  );
+  /** The server stops asking once answered; the question stays so the answer can be changed. */
+  protected readonly placeQuestion = linkedSignal<
+    { asked: Question | null; files: string },
+    Question | null
+  >({
+    source: () => ({
+      asked: this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
+      files: this.fileKey(),
+    }),
+    computation: ({ asked, files }, previous) =>
+      asked ?? (previous?.source.files === files ? previous.value : null),
+  });
+
+  private readonly fileKey = computed(() => {
+    const leftOut = this.typed()?.left_out_files ?? [];
+
+    return this.store
+      .files()
+      .map((file) => file.id)
+      .filter((id) => !leftOut.includes(id))
+      .join();
+  });
 
   protected readonly parts = computed(() =>
     (this.page.data()?.parts?.parts ?? []).map((part) => ({
@@ -230,10 +265,43 @@ class AddDrawer {
     () => this.typed()?.revision?.use_now ?? this.draft()?.revisions[0]?.is_in_use ?? false,
   );
 
+  /**
+   * What "Belongs to" shows: what the server will do. It doesn't go by the revision the form was
+   * opened from when it can read a file, so `ELSEWHERE` then says what it does instead.
+   */
   protected readonly belongsTo = computed(() => {
     const chosen = this.typed()?.belongs_to;
 
-    return chosen ? (chosen.revision_id ?? '') : (this.data.revisionId ?? '');
+    if (chosen) {
+      if (chosen.kind === 'whole_model') {
+        return '';
+      }
+
+      return chosen.kind === 'revision' ? (chosen.revision_id ?? '') : ELSEWHERE;
+    }
+
+    const leftOut = this.typed()?.left_out_files ?? [];
+    const read = this.store.files().filter((file) => !leftOut.includes(file.id));
+
+    if (read.length === 0) {
+      return this.data.revisionId ?? '';
+    }
+
+    return read.some((file) => file.is_printable) ? ELSEWHERE : '';
+  });
+
+  protected readonly elsewhereWords = computed(() => {
+    const chosen = this.typed()?.belongs_to;
+
+    if (chosen) {
+      return PLACE_WORDS[chosen.kind] ?? 'Where it fits';
+    }
+
+    if (this.draft()?.revisions.length) {
+      return 'New revision';
+    }
+
+    return this.placeQuestion() ? 'Choose' : 'Where it fits';
   });
 
   protected readonly tickPlates = computed(() => this.platesOf('tick_sliced_as_now'));
@@ -285,15 +353,21 @@ class AddDrawer {
 
     const file = this.store.files()[-1 - id];
 
-    this.change({ left_out_files: [...(this.typed()?.left_out_files ?? []), file.id] });
+    this.change((answers) => ({ left_out_files: [...(answers.left_out_files ?? []), file.id] }));
   }
 
   protected retry(id: number): void {
     this.store.queue.retry(id);
   }
 
-  protected change(changes: DraftChanges): void {
-    void this.store.change(changes);
+  protected change(change: Change): void {
+    void this.store.change(change);
+  }
+
+  protected answerPlace(belongsTo: Schemas['BelongsTo']): void {
+    if (belongsTo.kind !== 'new_model') {
+      this.change({ belongs_to: belongsTo });
+    }
   }
 
   protected setBelongsTo(revisionId: string): void {
@@ -305,15 +379,17 @@ class AddDrawer {
   }
 
   protected setWords(field: 'label' | 'note', value: string): void {
-    this.change({ revision: { ...this.typed()?.revision, [field]: value.trim() || null } });
+    this.change((answers) => ({
+      revision: { ...answers.revision, [field]: value.trim() || null },
+    }));
   }
 
   protected setUseNow(isOn: boolean): void {
-    this.change({ revision: { ...this.typed()?.revision, use_now: isOn } });
+    this.change((answers) => ({ revision: { ...answers.revision, use_now: isOn } }));
   }
 
   protected setContents(contents: Schemas['PlateCopiesIn'][]): void {
-    this.change({ belongs_to: { ...this.typed()!.belongs_to!, contents } });
+    this.change((answers) => ({ belongs_to: { ...answers.belongs_to!, contents } }));
   }
 
   protected async add(): Promise<void> {
@@ -321,7 +397,8 @@ class AddDrawer {
       return;
     }
 
-    const words = this.data.purpose === 'revision' ? (this.typed()?.revision ?? {}) : null;
+    const isNewRevision = this.data.purpose === 'revision' || !!this.draft()?.revisions.length;
+    const words = isNewRevision ? (this.typed()?.revision ?? {}) : null;
 
     this.surface.setSaving(true);
 

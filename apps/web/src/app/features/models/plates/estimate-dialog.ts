@@ -1,5 +1,5 @@
 /** "Enter estimate" and "Change" for one plate (M70.14, G6.7). The figures are the owner's. */
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -21,6 +21,9 @@ import { Toasts } from '../../../shared/ui/toast';
 interface Data {
   plate: EstimatePlate;
 
+  /** The owner's own figures, to change them; empty to start from nothing. */
+  typed: components['schemas']['TypedEstimateIn'][];
+
   saved: () => void;
 }
 
@@ -29,7 +32,7 @@ interface Data {
   imports: [Button, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
-      <app-estimate-form [plates]="plates" />
+      <app-estimate-form [plates]="plates" [typed]="typed" />
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
@@ -51,6 +54,8 @@ class EstimateDialog {
 
   protected readonly plates = [this.surface.data.plate];
 
+  protected readonly typed = this.surface.data.typed;
+
   private readonly api = inject(ApiClient);
 
   private readonly toasts = inject(Toasts);
@@ -63,9 +68,16 @@ class EstimateDialog {
 
   protected readonly problem = signal<SurfaceProblem | null>(null);
 
+  // The frame asks before the form has its plates, and reading them then stops the drawing.
+  private readonly isDrawn = signal(false);
+
   protected readonly unsaved = computed(() =>
-    this.form()?.isChanged() ? 'You haven’t saved these figures.' : null,
+    this.isDrawn() && this.form()?.isChanged() ? 'You haven’t saved these figures.' : null,
   );
+
+  constructor() {
+    afterNextRender(() => this.isDrawn.set(true));
+  }
 
   protected save(): void {
     const typed = this.form()?.read() ?? null;
@@ -121,7 +133,7 @@ class EstimateDialog {
 export function openEstimate(surfaces: Surfaces, data: Data, origin: HTMLElement): void {
   surfaces.open<EstimateDialog, Data>(EstimateDialog, {
     kind: 'drawer',
-    title: 'Enter estimate',
+    title: data.typed.length > 0 ? 'Change' : 'Enter estimate',
     origin,
     data,
   });

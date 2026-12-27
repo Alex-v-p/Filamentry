@@ -30,11 +30,20 @@ export type NewDraft = Schemas['NewModelDraftIn'];
 
 export type DraftChanges = Partial<Schemas['ImportDraft']>;
 
+/** A change that depends on the answers already there is built when it is sent. */
+export type Change = DraftChanges | ((answers: Schemas['ImportDraft']) => DraftChanges);
+
 export type RevisionWords = Schemas['RevisionWords'];
 
 const WHILE_READING_MS = 2_000;
 
 const DRAFT = '/api/v1/imports/model-drafts/{draft_id}';
+
+function applied(answers: Schemas['ImportDraft'], change: Change): Schemas['ImportDraft'] {
+  const changes = typeof change === 'function' ? change(answers) : change;
+
+  return { ...answers, ...changes } as Schemas['ImportDraft'];
+}
 
 /** One per open form. Call `destroy` when the form closes. */
 @Injectable()
@@ -61,6 +70,18 @@ export class ModelDraftStore {
   private isSaved = false;
 
   readonly draft = signal<ModelDraft | null>(null);
+
+  // Changes the server hasn't answered yet, oldest first.
+  private readonly pending = signal<Change[]>([]);
+
+  private lastChange: Promise<boolean> = Promise.resolve(true);
+
+  /** The answers as the form shows them: the server's, with the changes on their way. */
+  readonly answers = computed(() => {
+    const draft = this.draft();
+
+    return draft ? this.pending().reduce(applied, draft.draft) : undefined;
+  });
 
   /** Why the last change or "add" didn't happen; empty when it did. */
   readonly problem = signal('');
@@ -98,29 +119,25 @@ export class ModelDraftStore {
     }
   }
 
-  async change(changes: DraftChanges): Promise<void> {
-    const draft = this.draft();
-
-    if (!draft) {
-      return;
+  /** One at a time: each needs the version that the one before it gave the draft. */
+  change(change: Change): Promise<boolean> {
+    if (!this.draft()) {
+      return Promise.resolve(false);
     }
 
     this.problem.set('');
 
-    try {
-      this.show(
-        await firstValueFrom(
-          this.api.patch(DRAFT, {
-            path: { draft_id: draft.id },
-            body: { version: draft.version, changes: changes as Schemas['ImportDraft'], clear: [] },
-            idempotencyKey: randomId(),
-          }),
-        ),
-      );
-    } catch (error) {
-      this.problem.set(ApiProblem.from(error).detail);
-      await this.refresh();
+    // A refusal that was already shown doesn't count against what comes after it.
+    if (this.pending().length === 0) {
+      this.lastChange = Promise.resolve(true);
     }
+
+    this.pending.update((changes) => [...changes, change]);
+    this.lastChange = this.lastChange.then((wereSaved) =>
+      this.sendChange(change).then((isSaved) => wereSaved && isSaved),
+    );
+
+    return this.lastChange;
   }
 
   /** True when the files are added. */
@@ -131,13 +148,21 @@ export class ModelDraftStore {
       return false;
     }
 
-    const body = { version: draft.version, outcome_key: draft.outcome_key, revision };
-
     this.isSaving.set(true);
-    this.problem.set('');
     this.isOutcomeChanged.set(false);
 
     try {
+      // A field that was just left is still being sent. A refused change stops the adding.
+      const isChanged = this.pending().length > 0 ? await this.lastChange : true;
+      const newest = this.draft()!;
+
+      if (!isChanged || !newest.can_save) {
+        return false;
+      }
+
+      const body = { version: newest.version, outcome_key: newest.outcome_key, revision };
+
+      this.problem.set('');
       await firstValueFrom(
         this.api.post('/api/v1/imports/model-drafts/{draft_id}/save', {
           path: { draft_id: draft.id },
@@ -187,7 +212,45 @@ export class ModelDraftStore {
     );
   }
 
+  private async sendChange(change: Change): Promise<boolean> {
+    const draft = this.draft()!;
+
+    if (this.isClosed) {
+      return false;
+    }
+
+    try {
+      const changes = typeof change === 'function' ? change(draft.draft) : change;
+
+      this.show(
+        await firstValueFrom(
+          this.api.patch(DRAFT, {
+            path: { draft_id: draft.id },
+            body: { version: draft.version, changes: changes as Schemas['ImportDraft'], clear: [] },
+            idempotencyKey: randomId(),
+          }),
+        ),
+      );
+      this.pending.update((changes) => changes.slice(1));
+
+      return true;
+    } catch (error) {
+      const detail = ApiProblem.from(error).detail;
+
+      await this.refresh();
+      this.pending.update((changes) => changes.slice(1));
+      this.problem.set(detail);
+
+      return false;
+    }
+  }
+
   private show(draft: ModelDraft): void {
+    // An answer that was asked for before the last change may arrive after it.
+    if (draft.version < (this.draft()?.version ?? 0)) {
+      return;
+    }
+
     this.draft.set(draft);
     clearTimeout(this.timer ?? undefined);
 

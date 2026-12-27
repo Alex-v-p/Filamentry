@@ -35,7 +35,11 @@
           [value]="belongsTo()"
           (change)="setBelongsTo($any($event.target).value)"
         >
-          <option value="">The whole model</option>
+          @if (belongsTo() === 'elsewhere') {
+            <option value="elsewhere" selected disabled>{{ elsewhereWords() }}</option>
+          }
+
+          <option value="" [selected]="belongsTo() === ''">The whole model</option>
 
           @for (revision of revisions(); track revision.id) {
             <option [value]="revision.id" [selected]="revision.id === belongsTo()">
@@ -54,7 +58,8 @@
       <app-which-plate
         [question]="question"
         [answer]="typed()?.belongs_to ?? null"
-        (answered)="change({ belongs_to: $event })"
+        [offersNewPlate]="true"
+        (answered)="answerPlace($event)"
       />
     }
 
@@ -128,7 +133,7 @@
       />
     }
 
-    @if (data.purpose === 'revision' && draft()?.revisions?.length) {
+    @if (draft()?.revisions?.length) {
       <label class="field">
         <span class="lab">Name of the revision (optional)</span>
 
