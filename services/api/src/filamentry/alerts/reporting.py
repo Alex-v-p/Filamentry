@@ -19,17 +19,8 @@ from filamentry.alerts.contracts import (
 )
 from filamentry.alerts.models import Finding, Incident
 
-# Shared by every change to an alert, held alone by a change to all of them.
-_ALL_INCIDENTS_LOCK = func.hashtextextended("alerts-all", 0)
-
-
-def lock_all_incidents(session: Session) -> None:
-    """No alert changes elsewhere until the commit. Call it before touching any alert."""
-    session.execute(select(func.pg_advisory_xact_lock(_ALL_INCIDENTS_LOCK)))
-
-
-def hold_off_changes_to_all(session: Session) -> None:
-    session.execute(select(func.pg_advisory_xact_lock_shared(_ALL_INCIDENTS_LOCK)))
+lock_all_incidents = grouping.lock_all_incidents
+hold_off_changes_to_all = grouping.hold_off_changes_to_all
 
 
 def lock_incident_key(session: Session, incident_key: str) -> None:

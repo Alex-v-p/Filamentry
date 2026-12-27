@@ -454,6 +454,11 @@ def put_keeping_back(session: Session, *, left: int | None, earlier: int | None)
 
 
 def _let_go_of_old(session: Session, keep_s: int | None) -> int:
+    if not _too_old(session, keep_s, utc_now(), lock=False):
+        return 0
+
+    # The worker changes several alerts in an order of its own: neither waits for the other then.
+    grouping.lock_all_incidents(session)
     found = _too_old(session, keep_s, utc_now(), lock=True)
 
     for rows in found:
