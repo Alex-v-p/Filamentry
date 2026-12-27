@@ -50,7 +50,10 @@ SPARE_BYTES = 200_000_000
 CHUNK_BYTES = 1024 * 1024
 
 ORIGINAL = re.compile(r"originals/(?P<start>[0-9a-f]{2})/(?P<sha256>(?P=start)[0-9a-f]{62})")
-PICTURE = re.compile(r"pictures/(?:ai|prints)(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)+")
+# Every folder that ``borrowed`` names pictures of.
+PICTURE = re.compile(
+    r"pictures/(?:ai|alerts|prints|saved|trials)(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)+"
+)
 
 
 class StepRefused(Exception):

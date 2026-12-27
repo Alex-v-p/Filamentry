@@ -54,7 +54,12 @@ def counts_for_library(attempt: Attempt) -> bool:
     if attempt.origin == AttemptOrigin.IMPORTED:
         return True
 
-    return attempt.owner_result not in (None, OwnerResult.UNKNOWN)
+    return says_how_it_went(attempt.owner_result)
+
+
+def says_how_it_went(owner_result: str | None) -> bool:
+    """Not without a result, and not with "Don't know yet"."""
+    return owner_result not in (None, OwnerResult.UNKNOWN)
 
 
 def is_counted(attempt: Attempt) -> bool:

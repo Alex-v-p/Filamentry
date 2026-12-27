@@ -3,6 +3,7 @@
 Owner actions never touch a print, a spool, the plan or the printer.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -13,7 +14,7 @@ from sqlalchemy import ColumnElement, Interval, and_, case, func, literal, not_,
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
-from filamentry.alerts import grouping, history, mutes, service, sources
+from filamentry.alerts import grouping, history, mutes, reporting, sources, telling
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
     AlertCategory,
@@ -27,7 +28,7 @@ from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.settings import get_settings
 
 CONFIRMED = "confirmed"  # "I saw it too": the incident stays open
-DISMISSED = "dismissed"  # "Looks fine": closes it and keeps that problem quiet for the print
+DISMISSED = grouping.DISMISSED  # "Looks fine": closes it and keeps that problem quiet for the print
 
 # These close when the problem ends, so an open one is still going on, however old it is.
 _CLOSE_BY_THEMSELVES = (
@@ -58,36 +59,36 @@ class InboxFilter:
     attempt_id: UUID | None = None
 
 
-def _start_of_day(now: datetime) -> datetime:
+def start_of_day(now: datetime) -> datetime:
     zone = ZoneInfo(get_settings().timezone)
 
     return now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _is_on_recording() -> ColumnElement[bool]:
+def is_on_recording() -> ColumnElement[bool]:
     """Demo alerts are on the recording's clock, except those of a demo printer without one."""
     return and_(Incident.simulated, not_(sources.is_on_real_clock(Incident.printer_id)))
 
 
-def _happened_today(clocks: sources.Clocks) -> ColumnElement[bool]:
+def happened_today(clocks: sources.Clocks) -> ColumnElement[bool]:
     """Judged by the clock of the alert's source.
 
     A demo alert is never "today" while the recording is not the source.
     """
-    since_real_midnight = Incident.last_observed_at >= _start_of_day(clocks.real)
+    since_real_midnight = Incident.last_observed_at >= start_of_day(clocks.real)
 
     if clocks.recording is None:
         return and_(Incident.simulated.is_(False), since_real_midnight)
 
-    since_recorded_midnight = Incident.last_observed_at >= _start_of_day(clocks.recording)
+    since_recorded_midnight = Incident.last_observed_at >= start_of_day(clocks.recording)
 
     return or_(
-        and_(_is_on_recording(), since_recorded_midnight),
-        and_(not_(_is_on_recording()), since_real_midnight),
+        and_(is_on_recording(), since_recorded_midnight),
+        and_(not_(is_on_recording()), since_real_midnight),
     )
 
 
-def _smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
+def smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
     if clocks.recording is None:
         # Demo alerts have no age then: they follow the owner's own.
         return [Incident.simulated.asc(), Incident.started_at.desc(), Incident.id.desc()]
@@ -95,18 +96,18 @@ def _smallest_age_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
     # Puts both clocks at the same "now", so equal ages stand together.
     behind = literal(clocks.real - clocks.recording, Interval())
     started_at = case(
-        (_is_on_recording(), Incident.started_at + behind),
+        (is_on_recording(), Incident.started_at + behind),
         else_=Incident.started_at,
     )
 
     return [started_at.desc(), Incident.id.desc()]
 
 
-def _still_going_on() -> ColumnElement[bool]:
+def still_going_on() -> ColumnElement[bool]:
     return and_(Incident.resolved_at.is_(None), Incident.category.in_(_CLOSE_BY_THEMSELVES))
 
 
-def _needs_the_owner() -> ColumnElement[bool]:
+def needs_the_owner() -> ColumnElement[bool]:
     return and_(
         Incident.handled_at.is_(None),
         or_(
@@ -131,7 +132,7 @@ def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnEleme
     conditions: list[ColumnElement[bool]] = []
 
     if wanted.since is not None:
-        conditions.append(or_(Incident.last_observed_at >= wanted.since, _still_going_on()))
+        conditions.append(or_(Incident.last_observed_at >= wanted.since, still_going_on()))
 
     if wanted.until is not None:
         conditions.append(Incident.started_at < wanted.until)
@@ -139,9 +140,9 @@ def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnEleme
     if wanted.today:
         conditions.append(
             or_(
-                _happened_today(clocks),
+                happened_today(clocks),
                 Incident.handled_at.is_(None),
-                _still_going_on(),
+                still_going_on(),
             )
         )
 
@@ -149,7 +150,7 @@ def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnEleme
         conditions.append(Incident.handled_at.is_(None))
 
     if wanted.to_look_at:
-        conditions.append(_needs_the_owner())
+        conditions.append(needs_the_owner())
 
     for word in wanted.text.split():
         conditions.append(
@@ -165,7 +166,7 @@ def _conditions(wanted: InboxFilter, clocks: sources.Clocks) -> list[ColumnEleme
     return conditions
 
 
-def _not_muted(session: Session) -> ColumnElement[bool]:
+def not_muted(session: Session) -> ColumnElement[bool]:
     return Incident.category.not_in(mutes.muted_categories(mutes.muted_kinds(session)))
 
 
@@ -179,13 +180,13 @@ def list_incidents(
     if wanted.kinds:
         conditions.append(Incident.category.in_(mutes.muted_categories(set(wanted.kinds))))
     else:
-        conditions.append(_not_muted(session))
+        conditions.append(not_muted(session))
 
     total = session.scalar(select(func.count(Incident.id)).where(*conditions)) or 0
     incidents = session.scalars(
         select(Incident)
         .where(*conditions)
-        .order_by(*_smallest_age_first(clocks))
+        .order_by(*smallest_age_first(clocks))
         .limit(limit)
         .offset(offset)
     )
@@ -222,7 +223,7 @@ def new_count(session: Session) -> int:
     """The number on the bell."""
     return (
         session.scalar(
-            select(func.count(Incident.id)).where(_counts_on_the_bell(), _not_muted(session))
+            select(func.count(Incident.id)).where(_counts_on_the_bell(), not_muted(session))
         )
         or 0
     )
@@ -256,7 +257,7 @@ def get_incident(session: Session, incident_id: UUID) -> Incident:
 def lock_incident(session: Session, incident_id: UUID) -> Incident:
     """The incident as it is now, with reports about the same problem held back."""
     incident = get_incident(session, incident_id)
-    service.lock_incident_key(session, incident.incident_key)
+    reporting.lock_incident_key(session, incident.incident_key)
     session.refresh(incident)
 
     return incident
@@ -291,10 +292,10 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
     as_of = min(as_of, utc_now())
     # The worker changes several alerts in one go, in an order of its own. Waiting here until no
     # such change is under way keeps the two from waiting for each other's alerts.
-    service.lock_all_incidents(session)
+    reporting.lock_all_incidents(session)
     changed = session.scalars(
         select(Incident)
-        .where(Incident.handled_at.is_(None), Incident.new_since <= as_of, _not_muted(session))
+        .where(Incident.handled_at.is_(None), Incident.new_since <= as_of, not_muted(session))
         .order_by(Incident.id)
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -311,6 +312,65 @@ def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> int:
         history.all_seen(session, actor, changed, before)
 
     return len(changed)
+
+
+@dataclass(frozen=True)
+class Marked:
+    changed: int
+    left_alone: list[UUID]
+    event_id: UUID | None
+
+
+def mark(session: Session, actor: Actor, shown: Mapping[UUID, int], *, seen: bool) -> Marked:
+    """Exactly the alerts of the page, each with the number of periods that it showed.
+
+    One that has more by now became new after the page was read, so it stays as it is. One that is
+    marked like this already counts as neither.
+    """
+    # As in ``mark_all_seen``: the worker changes several alerts in an order of its own.
+    if len(shown) == 1:
+        incidents = [lock_incident(session, alert_id) for alert_id in shown]
+    else:
+        reporting.lock_all_incidents(session)
+        incidents = list(
+            session.scalars(
+                select(Incident)
+                .where(Incident.id.in_(shown))
+                .order_by(Incident.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+
+    left_alone = [
+        incident.id
+        for incident in incidents
+        if grouping.period_count(session, incident) > shown[incident.id]
+    ]
+    changed = [
+        incident
+        for incident in incidents
+        if incident.id not in left_alone and (incident.handled_at is not None) != seen
+    ]
+    before = {incident.id: state_of(incident) for incident in changed}
+    handled_at = utc_now() if seen else None
+
+    for incident in changed:
+        incident.handled_by_answer = False
+        incident.handled_at = handled_at
+
+    session.flush()
+
+    if not changed:
+        event_id = None
+    elif len(changed) == 1:
+        [only] = changed
+        event_id = history.seen_changed(session, actor, only, before[only.id], seen=seen)
+    else:
+        record = history.all_seen if seen else history.all_new
+        event_id = record(session, actor, changed, before)
+
+    return Marked(len(changed), left_alone, event_id)
 
 
 def _close_by_owner(session: Session, incident: Incident) -> None:
@@ -360,5 +420,5 @@ def answer(session: Session, actor: Actor, incident_id: UUID, *, value: str | No
     if value == DISMISSED and incident.resolved_at is None:
         _close_by_owner(session, incident)
 
-    session.flush()
+    telling.retell(session, incident)
     history.answer_changed(session, actor, incident, before)

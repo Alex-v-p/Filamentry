@@ -38,7 +38,6 @@ from filamentry.imports.objects import (
 from filamentry.imports.open_questions import lock_model_to_file, settle_others
 from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.references import attach_reference
-from filamentry.imports.tags import suggest_tags
 from filamentry.imports.values import file_stem
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -167,10 +166,6 @@ def attach(
     }
     settle_others(session, project, decided, record)
     _note_parts_not_in_file(session, record, parsed, model_id, groups)
-
-    # The review shows these tags, and only the ones that the owner took are saved.
-    if not record.waits_for_owner:
-        suggest_tags(session, model_id, parsed.geometry)
 
     return project
 

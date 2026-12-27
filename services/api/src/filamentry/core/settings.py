@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     ai_api_key: SecretStr | None = None
     ai_text_model: str | None = None
     ai_vision_model: str | None = None
+    ai_embedding_model: str | None = Field(
+        default=None, description="For search by meaning. Empty: not set up."
+    )
     ai_display_name: str = "Local AI"
 
 

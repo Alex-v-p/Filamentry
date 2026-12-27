@@ -356,18 +356,13 @@ def test_an_upload_target_must_exist(importer: Importer) -> None:
         importer.add({"a.3mf": (b"a", project())}, missing)
 
 
-def test_tags_are_suggested_by_rule_with_a_stable_proposal(
+def test_an_import_suggests_no_tags_by_itself(
     importer: Importer, library_notes: LibraryNotes
 ) -> None:
-    two_colours = [channel("1"), channel("1", colour="#EEEEEE", number=2)]
-    record = importer.one(
-        "a.3mf", b"a", project(plate("1", grams="2", channels=two_colours), plate("2"))
-    )
-    importer.one("b.3mf", b"b", project(plate("1")), into_model(record.model_id))
-    first_run = {(s.tag, s.proposal_id) for s in library_notes.tags[:4]}
+    """The owner decides with "Suggest tags for new models" (D8), and ``ai`` makes them."""
+    importer.one("a.3mf", b"a", project(plate("1", grams="2"), plate("2")))
 
-    assert {tag for tag, _ in first_run} == {"small", "petg", "multi-colour", "multi-plate"}
-    assert first_run <= {(s.tag, s.proposal_id) for s in library_notes.tags[4:]}
+    assert library_notes.tags == []
 
 
 @pytest.mark.postgres

@@ -35,7 +35,7 @@ def suggest(
     with correlation(str(uuid4())), unit_of_work(factory) as session:
         suggestions.request_suggestions(session, model_id, feature)
 
-    run_jobs(factory, Lane.BACKGROUND)
+    run_jobs(factory, Lane.ASK if feature is Feature.SUMMARIES else Lane.BACKGROUND)
 
 
 def proposal_of(

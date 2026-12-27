@@ -2,8 +2,9 @@
 
 Every module has the same entry points, so a module can grow without touching this file:
 ``routes.router``, ``jobs.register`` and ``models`` (imported here to fill the shared metadata).
-``catalogue`` and ``filament`` have no jobs and no tables: they join what the others know. A module
-whose changes can be undone from the history also has ``undoing.register`` (``core/undo.py``).
+``catalogue``, ``filament`` and ``inbox`` have no jobs and no tables: they join what the others
+know. A module whose changes can be undone from the history also has ``undoing.register``
+(``core/undo.py``).
 """
 
 from fastapi import APIRouter
@@ -13,6 +14,7 @@ from filamentry.activity import models as activity_models
 from filamentry.activity import routes as activity_routes
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import models as ai_models
+from filamentry.ai import new_proposals as ai_new_proposals
 from filamentry.ai import routes as ai_routes
 from filamentry.ai import undoing as ai_undoing
 from filamentry.alerts import jobs as alerts_jobs
@@ -41,10 +43,12 @@ from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
 from filamentry.imports import undoing as imports_undoing
 from filamentry.imports.figure_store import FiguresChanged
+from filamentry.inbox import routes as inbox_routes
 from filamentry.library import jobs as library_jobs
 from filamentry.library import models as library_models
 from filamentry.library import routes as library_routes
 from filamentry.library import undoing as library_undoing
+from filamentry.library.deletion import ModelDeleted
 from filamentry.library.in_use import RevisionInUse
 from filamentry.library.part_edits import PartsEdited
 from filamentry.library.shape_files import ShapeFilesAsked
@@ -101,6 +105,9 @@ subscribe(PartsEdited, planner_listening.follow_parts)
 # ``printer`` and ``imports`` ask what a change means for the plan; they may not call ``planner``.
 plan_port.connect(planner_port.PlannerPort())
 
+# Suggestions about a model that was deleted for good go with it.
+subscribe(ModelDeleted, ai_new_proposals.model_deleted)
+
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]
 
@@ -118,6 +125,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     planner_routes_follow.router,
     printer_routes.router,
     alerts_routes.router,
+    inbox_routes.router,
     ai_routes.router,
     demo_routes.router,
     storage_routes.router,

@@ -94,6 +94,10 @@ class JobReleased(Exception):
     """Raised by ``JobContext`` when the worker stops: the job continues later, at no cost."""
 
 
+class JobGivesWay(JobReleased):
+    """Raised by a long job itself, so that the jobs that wait go first."""
+
+
 class PermanentJobError(Exception):
     """The job can never succeed (for example a corrupt file): fail now, do not retry."""
 
@@ -428,12 +432,13 @@ def _requeue(
     claimed: _ClaimedJob,
     *,
     error: str | None,
-    run_after: datetime,
+    run_after: datetime | None,
     ended: _RunEnd = _RunEnd.FAILED,
 ) -> None:
     """Puts the job back, unless it was cancelled or a newer request already waits for its key.
 
-    A job that lost too many runs in a row is given up as well.
+    A job that lost too many runs in a row is given up as well. ``run_after`` None: it keeps its
+    place before newer jobs.
     """
     try:
         with unit_of_work(factory) as session:
@@ -460,7 +465,9 @@ def _requeue(
                 job.finished_at = utc_now()
             else:
                 job.status = JobStatus.QUEUED
-                job.run_after = run_after
+
+                if run_after is not None:
+                    job.run_after = run_after
 
             job.error = error
             job.lease_until = None
@@ -540,8 +547,9 @@ def run_next_job(
             registry.handlers[claimed.kind](context, claimed.payload)
         except JobCancelled:
             _finish(factory, claimed, JobStatus.CANCELLED)
-        except JobReleased:
-            _requeue(factory, claimed, error=None, run_after=utc_now(), ended=_RunEnd.RELEASED)
+        except JobReleased as released:
+            run_after = utc_now() if isinstance(released, JobGivesWay) else None
+            _requeue(factory, claimed, error=None, run_after=run_after, ended=_RunEnd.RELEASED)
         except PermanentJobError as error:
             _finish(factory, claimed, JobStatus.FAILED, error=_error_text(str(error)))
         except Exception as error:

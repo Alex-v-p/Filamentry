@@ -231,9 +231,18 @@ class ActionReader:
             'written. Use t"…" here, or a function of ours that returns one.'
         )
 
-    def _origins(self, given: Given) -> Iterator[Given]:
-        """The expressions where a value is written, seen from where it is used."""
+    def _origins(self, given: Given, followed: frozenset[int] = frozenset()) -> Iterator[Given]:
+        """The expressions where a value is written, seen from where it is used.
+
+        ``followed`` are the expressions on the way here. One that leads back to itself, as in
+        ``row = still_open(row)``, is written nowhere new.
+        """
         node, place = given.node, given.place
+
+        if id(node) in followed:
+            return
+
+        followed |= {id(node)}
 
         match node:
             case ast.IfExp():
@@ -251,7 +260,7 @@ class ActionReader:
                 # A field of an object that a function made: ``words.sentence``.
                 found = [
                     Given(value, made.place)
-                    for made in self._origins(Given(node.value, place))
+                    for made in self._origins(Given(node.value, place), followed)
                     if isinstance(made.node, ast.Call)
                     if (value := self._argument(made.node, node.attr)) is not None
                 ]
@@ -264,7 +273,7 @@ class ActionReader:
             yield given
 
         for one in found:
-            yield from self._origins(one)
+            yield from self._origins(one, followed)
 
     def _returned(self, call: Given) -> list[Given]:
         maker = self._maker(call)

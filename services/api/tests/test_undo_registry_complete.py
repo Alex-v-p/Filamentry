@@ -20,14 +20,12 @@ from tests.test_activity_sentences_source import (
     source_files,
 )
 
-_AI_TAG = "library: no public function gives a tag back as added by AI, which Put back needs (D8)"
 _PRINTS = "printer: undone from its message only, by POST /printer/undo"
 _IMPORTS = "imports: has no handlers yet"
 
 # "Still missing": recorded as undoable, without a handler. Take an action off this list as soon as
 # it has one. A new action belongs in the ``register`` of its module, not here.
 STILL_MISSING = {
-    "ai.proposal_accepted": _AI_TAG,
     # --- printer ---
     "attempt.contents_changed": _PRINTS,
     "attempt.kept_apart": _PRINTS,

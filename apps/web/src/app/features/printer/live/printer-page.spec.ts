@@ -234,6 +234,31 @@ describe('the Printer page without fresh readings', () => {
     expect(failedWith('idle')).not.toContain('1234');
   });
 
+  it('says that AI is off for an own printer only, not for the recording', () => {
+    const textFor = (simulated: boolean) => {
+      const { element } = open({ ...PRINTING, printer: { ...FRESH_PRINTER, simulated } });
+
+      TestBed.inject(HttpTestingController)
+        .match('/api/v1/ai/detection')
+        .forEach((request) =>
+          request.flush({
+            enabled: true,
+            model_state: 'switched_off',
+            sample: false,
+            attempts: [],
+          }),
+        );
+      TestBed.tick();
+
+      return element.textContent;
+    };
+
+    expect(textFor(false)).toContain('Not checked, AI is off.');
+
+    TestBed.resetTestingModule();
+    expect(textFor(true)).not.toContain('AI is off');
+  });
+
   it('hatches the meter for a code it doesn’t know, without a percentage', () => {
     const { element } = open({ ...PRINTING, state: 'state_unknown' });
 

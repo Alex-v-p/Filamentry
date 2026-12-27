@@ -1,7 +1,10 @@
 """Background work of the alerts module."""
 
-from filamentry.core.jobs import JobRegistry
+from filamentry.alerts import pictures
+from filamentry.core.jobs import JobRegistry, LoopTask
+
+HOUSEKEEPING_INTERVAL_S = 300
 
 
 def register(registry: JobRegistry) -> None:
-    """Adds this module's job handlers and loops. Nothing yet."""
+    registry.loop(LoopTask("alerts.cleanup", HOUSEKEEPING_INTERVAL_S, pictures.remove_old_ones))

@@ -8,9 +8,10 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from itertools import groupby
 from typing import Literal
+
+from filamentry.ai.contracts import MissReason
 
 # The first look comes this long after the start of the print, then one every time.
 LOOK_EVERY = timedelta(seconds=30)
@@ -19,31 +20,6 @@ WAIT_FOR_ANSWER = timedelta(seconds=60)
 STATUS_FRESH_FOR = timedelta(seconds=30)
 # Without a status, checking goes on until this long after the expected end.
 KEEP_CHECKING_FOR = timedelta(hours=1)
-
-
-class MissReason(StrEnum):
-    """Why a look wasn't checked, in the order of D7. The values of ``contracts`` are the same.
-
-    It stands here until ``contracts.MissReason`` has the reasons after ``SKIPPED`` too.
-    """
-
-    NO_FRAME = "no_frame"
-    STALE_FRAME = "stale_frame"
-    FROZEN_FRAME = "frozen_frame"
-    UNSUPPORTED_PICTURE = "unsupported_picture"
-    MODEL_UNAVAILABLE = "model_unavailable"
-    MODEL_TIMEOUT = "model_timeout"
-    INVALID_REPLY = "invalid_reply"
-    NOT_RUN = "not_run"
-    SKIPPED = "skipped"
-    NOT_ON_YET = "not_on_yet"
-    DETECTION_OFF = "detection_off"
-    AI_OFF = "ai_off"
-    NO_PICTURE_MODEL = "no_picture_model"
-    WATCHING_PAUSED = "watching_paused"
-    BEFORE_FIRST_STATUS = "before_first_status"
-    SAMPLE_AI_ONLY = "sample_ai_only"
-
 
 _SWITCHED_OFF = {MissReason.NOT_ON_YET, MissReason.DETECTION_OFF}
 

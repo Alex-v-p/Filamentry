@@ -7,7 +7,19 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from filamentry.activity.contracts import OWNER
 from filamentry.ai.models import DetectionReport, DetectionSample
+from filamentry.alerts import pictures as alert_pictures
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import (
+    AlertCategory,
+    AlertPicture,
+    AlertPictureOrigin,
+    AlertSignal,
+    CameraProblem,
+    Severity,
+)
+from filamentry.alerts.models import Incident
 from filamentry.core import errors
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
@@ -260,3 +272,36 @@ def test_a_picture_of_an_alert_is_no_cache(session_factory: Factory) -> None:
 
     with session_factory() as session:
         assert borrowed.alert_and_trial_pictures(session) == {f"ai/evidence/{of_alert}.jpg"}
+
+
+def test_the_copy_of_an_alert_is_kept_until_it_goes(session_factory: Factory) -> None:
+    with session_factory.begin() as session:
+        reported = alerts.report(
+            session,
+            AlertSignal(
+                finding_key="strands",
+                incident_key="strands",
+                category=AlertCategory.VISUAL_FAILURE,
+                severity=Severity.WARNING,
+                title="",
+                detail="",
+                observed_at=utc_now(),
+                problem=CameraProblem.LOOSE_STRANDS,
+                picture=AlertPicture(
+                    data=b"synthetic",
+                    media_type="image/png",
+                    taken_at=utc_now(),
+                    origin=AlertPictureOrigin.OWN_PRINTER,
+                    score=0.8,
+                ),
+            ),
+        )
+
+    with session_factory.begin() as session:
+        [path] = borrowed.alert_and_trial_pictures(session)
+        assert path.startswith(f"alerts/{reported.incident_id}/")
+        incident = session.get_one(Incident, reported.incident_id, with_for_update=True)
+        alert_pictures.delete_all(session, OWNER, incident)
+
+    with session_factory() as session:
+        assert borrowed.alert_and_trial_pictures(session) == set()

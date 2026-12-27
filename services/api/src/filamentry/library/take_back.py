@@ -9,7 +9,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import (
@@ -19,12 +19,15 @@ from sqlalchemy import (
     and_,
     cast,
     delete,
+    false,
     func,
     inspect,
     literal,
+    not_,
     or_,
     select,
     text,
+    true,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -34,6 +37,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.library.contracts import TagAppliedBy, TagState
 from filamentry.library.deletion import delete_model
 from filamentry.library.indexing import reindex
 from filamentry.library.models import (
@@ -63,13 +67,26 @@ from filamentry.library.undo_values import part_value, parts_joined, revision_va
 _NOT_COMPARED = {"last_opened_at"}
 # Moves on with every save, also when what it is about is the same again.
 _BOOKKEEPING = frozenset({"version", "updated_at", *_NOT_COMPARED})
+# The app suggests tags by itself, and AI may add them by itself. Only a tag that the owner typed or
+# decided about is a change of his.
+_IS_OWNERS_TAG = not_(
+    or_(
+        Tag.state == TagState.SUGGESTED,
+        and_(
+            Tag.state == TagState.ACCEPTED,
+            Tag.applied_by.is_not_distinct_from(TagAppliedBy.AUTOMATIC),
+            Tag.owner_changed_at.is_(None),
+        ),
+    )
+)
 
 
 # --- A model that was made for the file -----------------------------------------------------------
 
 
 def state_of_new_model(session: Session, model_id: UUID) -> str:
-    """A fingerprint of everything the library knows about the model."""
+    """A fingerprint of everything the library knows about the model, without what the app itself
+    suggested since: that goes with the model."""
     session.flush()
     parts = select(Part.id).where(Part.model_id == model_id)
     revisions = select(Revision.id).where(Revision.part_id.in_(parts))
@@ -90,10 +107,9 @@ def state_of_new_model(session: Session, model_id: UUID) -> str:
             PrintRecord,
             RemovedFile,
             SourceLink,
-            Tag,
-            TagProposal,
         )
     ]
+    tables.append((Tag, and_(Tag.model_id == model_id, _IS_OWNERS_TAG)))
     tables.append((RelatedModels, _is_related(model_id)))
     known = [_rows_of(session, table, condition) for table, condition in tables]
 
@@ -154,13 +170,20 @@ class RowsWanted:
     condition: ColumnElement[bool]
     # Columns that say nothing about the model, besides the bookkeeping.
     not_compared: frozenset[str] = frozenset()
+    # Which rows count in ``state_of_rows``. The app may change the others by itself.
+    counted: ColumnElement[bool] = field(default_factory=true)
     # Values that only one row may have at a time, or that refer to a row that can go: every old
     # row lets go of them first.
     given_up_first: Mapping[str, Any] = field(default_factory=dict)
 
 
-# The key of a row, as JSON, to the row itself and to the part of it that is compared.
-type _Row = tuple[str, str]
+class _Row(NamedTuple):
+    whole: str
+    compared: str
+    is_counted: bool
+
+
+# By the key of the row, as JSON.
 type Rows = dict[str, dict[str, _Row]]
 
 
@@ -178,10 +201,11 @@ def read_rows(session: Session, wanted: Sequence[RowsWanted]) -> Rows:
                 *(cast(column, Text) for column in table.primary_key),
                 cast(whole, Text),
                 cast(whole.op("-")(ignored), Text),
+                one.counted,
             ).where(one.condition)
         )
         found[one.table.__tablename__] = {
-            json.dumps(list(row[:-2])): (row[-2], row[-1]) for row in rows
+            json.dumps(list(row[:-3])): _Row(row[-3], row[-2], bool(row[-1])) for row in rows
         }
 
     return found
@@ -190,7 +214,7 @@ def read_rows(session: Session, wanted: Sequence[RowsWanted]) -> Rows:
 def state_of_rows(rows: Rows) -> str:
     """A fingerprint of what the rows say."""
     compared = {
-        table: {key: compared for key, (_, compared) in found.items()}
+        table: {key: row.compared for key, row in found.items() if row.is_counted}
         for table, found in rows.items()
     }
 
@@ -208,9 +232,9 @@ def changed_rows(before: Rows, after: Rows) -> list[RowBefore]:
         old = before[table]
         changes += [(table, json.loads(key), None) for key in rows.keys() - old.keys()]
         changes += [
-            (table, json.loads(key), whole)
-            for key, (whole, compared) in old.items()
-            if key not in rows or rows[key][1] != compared
+            (table, json.loads(key), row.whole)
+            for key, row in old.items()
+            if key not in rows or rows[key].compared != row.compared
         ]
 
     return changes
@@ -348,8 +372,6 @@ def _tables_of(model_id: UUID) -> list[RowsWanted]:
             PrintRecord,
             RemovedFile,
             SourceLink,
-            Tag,
-            TagProposal,
             # Of the entries that adding the file wrote: those can't be undone one by one then.
             UndoRow,
         )
@@ -368,5 +390,8 @@ def _tables_of(model_id: UUID) -> list[RowsWanted]:
             given_up_first={"is_cover": False},
         ),
         *of_model,
+        RowsWanted(Tag, Tag.model_id == model_id, counted=_IS_OWNERS_TAG),
+        # His decision shows in the tag.
+        RowsWanted(TagProposal, TagProposal.model_id == model_id, counted=false()),
         RowsWanted(RelatedModels, _is_related(model_id)),
     ]

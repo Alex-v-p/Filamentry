@@ -28,17 +28,18 @@ infra/                         reverse proxy and database helpers
 | `spools` | Physical spools, weigh-ins, slot assignments, reservations, the ledger |
 | `planner` | Projects, the draft, calculated and accepted plans, which printed piece counts where |
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
-| `alerts` | Incidents and the local event inbox |
-| `ai` | Provider adapter, controls, runs, proposals, detection |
+| `alerts` | Incidents, their pictures, answers and mutes |
+| `ai` | Provider adapter, controls, runs, suggestions, answers, detection and its trial, search by meaning |
 | `demo` | The sample library, spools and slots, and their loader. No tables yet |
 | `storage` | What is stored and how much room it takes, clearing, the health of the parts, what is known about backups and restores |
 | `catalogue` | Nothing of its own: joins what the others know for the library's screens |
 | `filament` | Nothing of its own: joins spools, printer and prints for the Filament screens |
+| `inbox` | Nothing of its own: joins alerts with the names and facts that others know for the inbox |
 
 ## Rules
 
 - A module exposes service functions; routes are thin. Other modules use those functions, never its tables.
-- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects.
+- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`), and `ai` that a model was deleted for good (`library/deletion.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects.
 - `imports` never imports `printer`, `spools` or `planner`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
@@ -46,8 +47,11 @@ infra/                         reverse proxy and database helpers
 - Backups are made and restored on the host (`scripts/backup`, `scripts/restore`); only the API mounts their folder, read-only. Whose data a backup holds follows from the random data mark (`storage/whose.py`, "A backup of other data" in `docs/design/D9.md`). A size that isn't known is null, never 0.
 - Original files are stored by content hash and never modified. A module that uses stored bytes outside the library (a print photo) holds them with `library.service.hold_file`; whatever removes unused originals leaves those alone. Derived files live in a separate volume and can be rebuilt.
 - AI uses an OpenAI-compatible endpoint chosen in configuration, or the fake provider. There is no fallback between them.
+- **Three queues for AI** (`ai/turns.py`), with one model call at a time over the API and the worker: questions first, then camera checks, then background work. A job over several models or pictures takes a turn for each one, so a question waits for one call at most. The turn is a PostgreSQL advisory lock; `ai_waiting_turns` holds who waits.
+- The code of `ai` is split per part: `general` (switches, node, runs), `ask`, `tags`, `meaning`, `detection` and `trials` each have their own `routes_*`, `schemas_*`, `jobs_*` and `*_models` file (`general`: `schemas.py`, `jobs.py`, `models.py`). A route of `ai`, `alerts` or `inbox` whose shape is agreed but that isn't built yet answers 501 with the code `not_built_yet`, never made-up data.
 - Alerts are grouped by a key that names the problem, with at most one open incident per key. A print's end or possible failure stays one incident per print; an outage, temperature or "needs you" alert that returns within `FILAMENTRY_ALERTS_REOPEN_S` (10 minutes) reopens the same one.
 - An alert closes when the problem is seen to end (outages and temperature only after a period of good data), when the owner answers "Looks fine", or when monitoring is paused. What the owner closed stays closed, except a planned visit that gets a new forecast. Saying how a print ended (confirming, or accepting its estimate) handles its alerts in the same transaction. A note alone or "Don't know yet" says nothing about the result, and neither does a merge or a result that isn't counted yet, so "say how it went" stays open then.
+- **Pictures of alerts.** Whoever reports a finding hands its picture over with it (`AlertSignal.picture`), with where it came from. `alerts` keeps its own copy in the folder `alerts`, so the recent picture may go. The inbox (`inbox`) reads only; answers, marks and mutes are saved at `/alerts`.
 - An own printer that left the settings (or isn't the chosen source any more) closes its open outage, temperature, "needs you" and moved-finish alerts as no longer watched. Alerts of the recorded demo don't get that reason.
 - Pausing the monitoring closes an open outage, pause or temperature alert without claiming that it ended; a moved finish stays. When the same problem is seen after that, it counts as new.
 - What a reading is compared with (`printer/reading_alerts.py`): the nozzle with the highest reading of the 60 seconds before it ("A sudden temperature change" in `docs/design/D7.md`), and the expected finish with a kept reference: the first finish of the print, and after an alert the finish that alert shows. The minute of the nozzle starts again after an outage or a pause; the reference of the finish survives both.
@@ -79,8 +83,9 @@ planner → imports, spools, library, printer, alerts
 catalogue → library, imports, spools, planner, printer
 filament → spools, printer
 ai      → every module's service functions          alerts → (nobody)
+inbox   → alerts, printer, library, spools, ai
 auth    → library (only whether it is empty)
-demo    → library, imports, spools, printer      (nobody calls it)
+demo    → library, imports, spools, printer, ai  (nobody calls it)
 storage → library, imports, printer, ai, auth    (only the worker calls it)
 ```
 
@@ -164,6 +169,7 @@ These records stay apart, because each can exist without the others:
 - **How a print ended.** An end the app saw is one moment. After a loss of contact it is a range: last seen printing (`ended_after`) and the first report after it (`ended_by`); `end_seen` tells the two apart. A print that just disappeared (idle, or another print) always has a range. Only an end that was seen gives a duration.
 - **What happened during a print** (`printer_stretches`, read with `printer.service.stretches_of`): no status (30 s or more), no picture (more than 60 s between two good ones), a pause at the printer, a time that Filamentry didn't look, a sudden change and an error code. One row each, written when it begins with the last good moment as its start, and extended while it lasts, so a restart, a repeat or a second worker adds none. They stay when old observations go. What ended during a gap lasted at least until the last status before it.
 - **The last camera picture of a print** lives in its own folder (`FILAMENTRY_PICTURES_DIR`, `/data/pictures/prints`), never in the cache, because it can't be made again. Saving it doesn't change the version of the print. A disk that fails costs the picture, never the status.
+- **Who keeps which pictures.** Recent camera pictures are in the cache and may be cleared. The others have their own folder below `FILAMENTRY_PICTURES_DIR`, written and deleted by one module: `prints` by `printer`, `alerts` by `alerts`, `trials` and `saved` ("Save pictures of my next print") by `ai`. A backup holds all four (`storage/borrowed.py`). A picture keeps its origin (own printer, recording, sample set, file of the owner) in its row, because a trial of the owner may not hold pictures of the recording. The present detector and its older trials still use `ai/evidence` and `ai/trials`.
 - **Clocks of a printer.** `printer.service` has three. `present_moment` is "now" for live readings and pictures. `current_step_moment` is the step the recorded demo is at, for counting the AI's looks: it stands still while no step is read and goes back when the recording does. `furthest_moment` is the latest moment the recorded demo reached since it was loaded, for slot changes; it never goes back. For a real printer all three are the server's clock.
 - **Reserving.** `ceil(grams × factor + fixed)` per plate and per colour channel (default 1.08 and 3 g). The factor, fixed grams and scope are stored on the schedule revision. The margin is never consumption. Accepting a plan reserves; what-if plans write nothing.
 - **What is free** has one rule, `spools/free_filament.py`. It compares every print with the last absolute amount of the spool (a counted weighing, or typed grams). Nothing it says is stored: a hold, "at most" and "already in the weighing" follow from the rows at every read, so an undo brings a hold back by itself. `SpoolStock.available_g` is what a new plate may use, and is 0 while a print holds the spool whole; nobody subtracts reservations again.

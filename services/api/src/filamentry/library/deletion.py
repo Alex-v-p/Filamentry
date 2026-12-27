@@ -1,6 +1,7 @@
 """Deleting an archived model for good, with everything that only it uses (D1, "Archive")."""
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, delete, func, or_, select, update
@@ -10,6 +11,7 @@ from filamentry.activity.contracts import Actor
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import enqueue
+from filamentry.core.listeners import announce
 from filamentry.library import history_text
 from filamentry.library.contracts import DeletedFile, DeletionPreview, KeptFile
 from filamentry.library.file_changes import forget_removed_files
@@ -81,6 +83,13 @@ def deletion_preview(
     )
 
 
+@dataclass(frozen=True)
+class ModelDeleted:
+    """For the modules that keep something about a model and may not be called by the library."""
+
+    model_id: UUID
+
+
 def delete_model(
     session: Session, actor: Actor, model_id: UUID, *, still_used: Collection[UUID] = ()
 ) -> None:
@@ -114,6 +123,7 @@ def delete_model(
         can_undo=False,
     )
     _delete_rows(session, model.id)
+    announce(session, ModelDeleted(model.id))
 
     for stored_id in sorted(unused):
         _delete_stored_file(session, stored_id)

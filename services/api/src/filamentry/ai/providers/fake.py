@@ -6,11 +6,11 @@ gives sensible answers without any model.
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from filamentry.ai.contracts import AiState, DetectionKind, ProviderKind
-from filamentry.ai.providers.base import ChatRequest, HealthReport
+from filamentry.ai.providers.base import ChatRequest, HealthReport, NotConfigured
 
 # Words in a model's name or aliases that lead to a sample tag (the handover's AI proposals).
 SAMPLE_TAGS = (
@@ -130,6 +130,14 @@ class FakeProvider:
         }
 
         return json.dumps(replies[request.task]())
+
+    def embedding_model_name(self) -> None:
+        return None
+
+    def embeddings(
+        self, texts: Sequence[str], *, timeout_s: float, checkpoint: Callable[[], None]
+    ) -> list[list[float]]:
+        raise NotConfigured("Search by meaning is not set up.")
 
     def health(self) -> HealthReport:
         return HealthReport(AiState.READY, "Sample AI: answers are canned.")

@@ -1,12 +1,30 @@
-"""Tables owned by the ai module. No other module reads or writes them."""
+"""Tables owned by the ai module. No other module reads or writes them.
+
+Here are the switches, the node and the runs. The other tables stand with their part of the module;
+importing them here fills the shared metadata.
+"""
 
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy import ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from filamentry.ai.ask_models import ChangePanel, LibraryChange
+from filamentry.ai.detection_models import (
+    DetectionChange,
+    DetectionReport,
+    DetectionSample,
+    DetectionSettings,
+    DetectionSwitch,
+    DetectionWatch,
+    SavedPicture,
+    SavedPrint,
+)
+from filamentry.ai.meaning_models import MeaningText
+from filamentry.ai.tag_models import Proposal, Suggestion
+from filamentry.ai.trial_models import Trial, TrialFrame, TrialPicture, TrialRun, TrialScore
 from filamentry.core.database import (
     Base,
     CreatedMixin,
@@ -14,6 +32,32 @@ from filamentry.core.database import (
     TimestampMixin,
     VersionMixin,
 )
+
+__all__ = [
+    "ChangePanel",
+    "Controls",
+    "DetectionChange",
+    "DetectionReport",
+    "DetectionSample",
+    "DetectionSettings",
+    "DetectionSwitch",
+    "DetectionWatch",
+    "Health",
+    "LibraryChange",
+    "MeaningText",
+    "Proposal",
+    "Run",
+    "RunItem",
+    "SavedPicture",
+    "SavedPrint",
+    "Suggestion",
+    "Trial",
+    "TrialFrame",
+    "TrialPicture",
+    "TrialRun",
+    "TrialScore",
+    "WaitingTurn",
+]
 
 
 # ── Controls and health (one row each) ──────────────────────────────────────────────────────────
@@ -33,6 +77,8 @@ class Controls(VersionMixin, TimestampMixin, Base):
     background_expiry_s: Mapped[int]
     detection_sensitivity: Mapped[str]
     detection_persistence_s: Mapped[int]
+    meaning_on: Mapped[bool] = mapped_column(default=True)
+    sample_ai_on: Mapped[bool] = mapped_column(default=False)
 
 
 class Health(Base):
@@ -44,9 +90,15 @@ class Health(Base):
     # What a connection test found the model can do; None until tested.
     capabilities: Mapped[dict[str, Any] | None]
     checked_at: Mapped[datetime]
+    # Since when it is in this state, for "Doesn't answer since 18:24".
+    state_since: Mapped[datetime | None]
+    # The last connection test, a result per step; and which steps failed and didn't pass since,
+    # which decides which features can work.
+    test_steps: Mapped[dict[str, Any] | None]
+    tested_at: Mapped[datetime | None]
 
 
-# ── Runs and proposals ──────────────────────────────────────────────────────────────────────────
+# ── Runs ──────────────────────────────────────────────────────────────────────────
 class Run(IdMixin, CreatedMixin, Base):
     __tablename__ = "ai_runs"
     __table_args__ = (Index("ix_ai_runs_status", "status", "created_at"),)
@@ -70,117 +122,33 @@ class Run(IdMixin, CreatedMixin, Base):
     expires_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    started_by: Mapped[str | None]  # contracts.RunStarter; None: not noted
+    # Until then the question and its answer are kept; None: it holds neither.
+    kept_until: Mapped[datetime | None]
 
 
-class Proposal(IdMixin, VersionMixin, TimestampMixin, Base):
-    __tablename__ = "ai_proposals"
-    __table_args__ = (
-        # A rerun never stacks a second copy of a suggestion that still waits.
-        Index(
-            "uq_ai_proposals_pending",
-            "model_id",
-            "kind",
-            "normalised",
-            unique=True,
-            postgresql_where=text("status = 'pending'"),
-        ),
-    )
+class RunItem(IdMixin, Base):
+    """One model of a run over several. A run about one thing has none."""
 
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("ai_runs.id"), index=True)
-    kind: Mapped[str]
-    model_id: Mapped[UUID | None] = mapped_column(index=True)
-    model_name: Mapped[str | None]
-    value: Mapped[dict[str, Any]]
-    normalised: Mapped[str] = mapped_column(Text)
-    based_on: Mapped[dict[str, Any]]
-    evidence: Mapped[dict[str, Any]]
-    provider_kind: Mapped[str]
-    model_version: Mapped[str | None]
-    sample: Mapped[bool]
-    status: Mapped[str]
-    automatic: Mapped[bool]
-    accepted_value: Mapped[dict[str, Any] | None]
-    # Accepted while the model had this tag already, as it is written there: nothing was added.
-    existing_tag: Mapped[str | None]
-    # The id the library knows this tag suggestion by; an edited tag gets a new one.
-    library_proposal_id: Mapped[UUID | None]
-    correlation_id: Mapped[str]
-    decided_at: Mapped[datetime | None]
+    __tablename__ = "ai_run_items"
+    __table_args__ = (UniqueConstraint("run_id", "position"),)
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("ai_runs.id", ondelete="CASCADE"))
+    model_id: Mapped[UUID] = mapped_column(index=True)
+    position: Mapped[int]
+    state: Mapped[str]  # contracts.RunItemState
+    reason: Mapped[str | None]  # why it isn't done
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
 
 
-# ── Visual detection ────────────────────────────────────────────────────────────────────────────
-class DetectionSample(IdMixin, CreatedMixin, Base):
-    """One expected look at a running print. Coverage counts these."""
+class WaitingTurn(IdMixin, CreatedMixin, Base):
+    """Who waits for the one model call at a time (``turns.py``)."""
 
-    __tablename__ = "ai_detection_samples"
-    __table_args__ = (UniqueConstraint("attempt_id", "slot"),)
+    __tablename__ = "ai_waiting_turns"
+    __table_args__ = (Index("ix_ai_waiting_turns_queue", "queue", "created_at"),)
 
-    attempt_id: Mapped[UUID]
-    printer_id: Mapped[UUID] = mapped_column(index=True)
-    slot: Mapped[int]  # which sampling interval since 1970, so two loops cannot count one twice
-    # How many expected looks this row stands for: more than 1 only for a stretch never run.
-    looks: Mapped[int] = mapped_column(default=1)
-    sampled_at: Mapped[datetime]  # on the printer's clock, which a recording has of its own
-    status: Mapped[str]
-    reason: Mapped[str | None]
-    frame_key: Mapped[str | None]
-    frame_at: Mapped[datetime | None]
-    evidence_path: Mapped[str | None]  # relative to the cache folder
-    findings: Mapped[dict[str, Any]]  # kind -> confidence, above the sensitivity threshold
-    model_version: Mapped[str | None]
-    sample_output: Mapped[bool]  # produced by the fake provider
-    simulated: Mapped[bool]
-
-
-class DetectionWatch(IdMixin, CreatedMixin, Base):
-    """When the detector was there for one print, to say what it could not see."""
-
-    __tablename__ = "ai_detection_watches"
-    __table_args__ = (UniqueConstraint("attempt_id"),)
-
-    attempt_id: Mapped[UUID]
-    # On the printer's clock. None: the printer did not say.
-    attempt_started_at: Mapped[datetime | None]
-    # Real time: these two say whether the detector itself was there.
-    seen_running_at: Mapped[datetime]  # the last round that found the print running
-    ended_at: Mapped[datetime | None]  # the first round that no longer did
-
-
-class DetectionReport(IdMixin, CreatedMixin, Base):
-    """One incident per attempt and kind; a kind the owner dismissed stays quiet."""
-
-    __tablename__ = "ai_detection_reports"
-    __table_args__ = (UniqueConstraint("attempt_id", "kind"),)
-
-    attempt_id: Mapped[UUID]
-    kind: Mapped[str]
-    incident_id: Mapped[UUID]
-    sample_ids: Mapped[list[str]]
-
-
-# ── Detection trial on stored frames ────────────────────────────────────────────────────────────
-class Trial(IdMixin, CreatedMixin, Base):
-    __tablename__ = "ai_trials"
-
-    name: Mapped[str]
-    status: Mapped[str]  # draft, queued, finished, failed
-    job_id: Mapped[UUID | None]
-    interval_s: Mapped[int]
-    sensitivity: Mapped[str]
-    persistence_s: Mapped[int]
-    provider_kind: Mapped[str | None]
-    model_version: Mapped[str | None]
-    result: Mapped[dict[str, Any] | None]
-
-
-class TrialFrame(IdMixin, CreatedMixin, Base):
-    __tablename__ = "ai_trial_frames"
-    __table_args__ = (UniqueConstraint("trial_id", "offset_s"),)
-
-    trial_id: Mapped[UUID] = mapped_column(ForeignKey("ai_trials.id", ondelete="CASCADE"))
-    offset_s: Mapped[int]
-    expected: Mapped[str | None]  # a detection kind, or None for a fine frame
-    media_type: Mapped[str]
-    path: Mapped[str]
-    checked: Mapped[bool | None]  # None until the trial has looked at it
-    findings: Mapped[dict[str, Any] | None]
+    queue: Mapped[str]  # turns.Queue
+    run_id: Mapped[UUID | None]
+    # After this it no longer counts, so a waiter that died blocks nobody.
+    ends_at: Mapped[datetime]

@@ -258,21 +258,26 @@ def test_a_refusal_names_the_setting_and_its_newer_value(
 # --- A tag that AI added by itself ----------------------------------------------------------------
 
 
-def test_a_tag_that_ai_added_is_not_offered_until_it_can_be_put_back_as_one(
+def test_a_tag_that_ai_added_by_the_older_route_goes_too(
     client: TestClient, session_factory: Factory, clip: UUID
 ) -> None:
-    """Criterion 37 waits for the library: see ``ai/undoing.py``. Never a button that half works."""
+    """The newer ones can also be put back: see ``test_ai_tags_automatic.py``."""
     _save(client, auto_accept_tags=True)
     suggest(session_factory, clip)
     [added] = ask(client, action="ai.proposal_accepted")["items"]
 
     assert added["actor_type"] == "ai"
-    assert added["undo"]["reason"] == "not_offered"
-    assert _refused(client, added["id"])["context"]["reason"] == "not_offered"
-
-    # Undo where the tag is still works.
     proposal_id = proposal_of(session_factory, clip)
-    assert client.post(f"/api/v1/ai/proposals/{proposal_id}/undo").status_code == 200
+
+    # The preview takes nothing away.
+    assert client.get(f"{ACTIVITY}/{added['id']}/undo").status_code == 200
+
+    with session_factory() as session:
+        assert get_proposal(session, proposal_id).status == ProposalStatus.ACCEPTED
+
+    _undone(client, added["id"])
 
     with session_factory() as session:
         assert get_proposal(session, proposal_id).status == ProposalStatus.UNDONE
+
+    assert _refused(client, added["id"])["code"] == "already_undone"

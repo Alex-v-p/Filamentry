@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.ai import suggestions
+from filamentry.ai.schemas_tags import SuggestionView
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
@@ -412,6 +414,18 @@ def test_the_enclosure_has_its_parts_and_plates(demo: Session, handover_fixtures
         (row["plate"], row["name"], row["colour"], row["estimate_g"], row["duration_s"])
         for row in rows
     ]
+
+
+@pytest.mark.postgres
+def test_the_suggested_tags_wait_under_suggested_tags_and_are_no_older_data(demo: Session) -> None:
+    page = suggestions.page(demo, SuggestionView.AI, limit=100, offset=0)
+    waiting = {
+        (model.model_name, one.tag, one.changed_since)
+        for model in page.items
+        for one in model.suggestions
+    }
+
+    assert waiting == {(model.name, tag, None) for model in MODELS for tag in model.suggested}
 
 
 def test_the_packaged_data_is_that_of_the_handover(handover_fixtures: Path) -> None:

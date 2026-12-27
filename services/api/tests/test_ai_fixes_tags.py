@@ -197,6 +197,20 @@ def test_a_suggestion_accepted_in_the_library_counts_as_accepted_and_can_be_undo
     assert _tags(client, model_id) == {}
 
 
+def test_undo_leaves_an_accepted_tag_that_he_renamed(
+    client: TestClient, session_factory: sessionmaker[Session], model_id: UUID
+) -> None:
+    (waiting,) = _list(client, status="pending")
+    _decide(client, waiting["id"], "accept")
+
+    with unit_of_work(session_factory) as session:
+        (tag,) = library.list_tags(session).tags
+        library.rename_tag(session, OWNER, tag.id, "cords", version=tag.version)
+
+    assert _decide(client, waiting["id"], "undo").json()["code"] == "not_undoable"
+    assert _tags(client, model_id) == {"cords": "accepted"}
+
+
 def _typed_then_removed(client: TestClient, model_id: UUID, suggested: dict[str, Any]) -> None:
     _typed(client, model_id, suggested)
     _list(client)

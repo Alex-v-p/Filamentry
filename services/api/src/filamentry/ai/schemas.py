@@ -1,22 +1,22 @@
-"""Request and response shapes of the ai routes."""
+"""Shapes of the switches, the node and the runs. The other parts have their own ``schemas_*``."""
 
-from typing import Annotated, Any, Self
+from enum import StrEnum
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from filamentry.ai.answers import MAX_DURATION_S, LibraryFilter, PlateFilter
+from filamentry.ai.answers import MAX_DURATION_S
 from filamentry.ai.contracts import (
     AiState,
     Feature,
-    ProposalKind,
-    ProposalStatus,
     ProviderKind,
+    RunItemState,
+    RunStarter,
     RunStatus,
     Sensitivity,
 )
-from filamentry.ai.text import PlainText
-from filamentry.core.quantities import UtcInstant
+from filamentry.core.quantities import Seconds, UtcInstant
 
 
 class FromRecord(BaseModel):
@@ -80,159 +80,210 @@ class StatusOut(FromRecord):
     last_error: RunOut | None
 
 
-class AskRequest(BaseModel):
-    question: Annotated[PlainText, Field(min_length=1, max_length=500)]
-    model_id: UUID | None = None  # the model the owner is looking at
-
-
-class FiltersRequest(BaseModel):
-    library_filter: LibraryFilter | None = None
-    plate_filter: PlateFilter | None = None
-
-
-class SuggestRequest(BaseModel):
-    model_ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
-    features: Annotated[list[Feature], Field(min_length=1, max_length=2)] = [Feature.TAGS]
-
-
 class RunList(BaseModel):
     runs: list[RunOut]
 
 
-class ProposalOut(FromRecord):
-    id: UUID
-    run_id: UUID
-    kind: ProposalKind
-    model_id: UUID | None
-    model_name: str | None
-    value: dict[str, Any]
-    based_on: dict[str, Any]
-    evidence: dict[str, Any]
-    provider_kind: ProviderKind
-    model_version: str | None
-    sample: bool
-    status: ProposalStatus
-    automatic: bool
-    accepted_value: dict[str, Any] | None
-    # Accepted while the model had this tag already, as it is written there: nothing was added, so
-    # there is nothing to undo. ``message`` is what to show for it.
-    existing_tag: str | None
-    message: str | None = None
-    correlation_id: str
-    created_at: UtcInstant
-    decided_at: UtcInstant | None
+# ── AI settings: the switches and limits, without camera detection ──────────────────────────────
+class AiSettingValues(BaseModel):
+    ai_on: bool
+    answers_on: bool
+    tags_on: bool
+    descriptions_on: bool
+    meaning_on: bool
+    sample_ai_on: bool
+    tags_for_new_models: bool
+    accept_ai_tags: bool
+    queue_limit: Annotated[int, Field(ge=1, le=1000)]
+    run_timeout_s: Annotated[int, Field(ge=5, le=240)]
+    background_expiry_s: Annotated[int, Field(ge=3600, le=168 * 3600)]
 
 
-class AcceptRequest(BaseModel):
-    # The owner's wording when he edited a tag or a text.
-    value: Annotated[PlainText, Field(min_length=1, max_length=2000)] | None = None
-    # His filters when he edited a suggested search filter.
-    library_filter: LibraryFilter | None = None
-    plate_filter: PlateFilter | None = None
-
-    @model_validator(mode="after")
-    def one_edit_at_most(self) -> Self:
-        if sum(item is not None for item in self.edits()) > 1:
-            raise ValueError("Send one edited value, not several.")
-
-        return self
-
-    def edits(self) -> tuple[str | LibraryFilter | PlateFilter | None, ...]:
-        return (self.value, self.library_filter, self.plate_filter)
-
-    def edited(self) -> str | LibraryFilter | PlateFilter | None:
-        return next((item for item in self.edits() if item is not None), None)
+class AiSettingsUpdate(AiSettingValues):
+    version: int
 
 
-class Decision(AcceptRequest):
-    proposal_id: UUID
-    accept: bool
+class AiPart(StrEnum):
+    """What can be on or off, and can work or not."""
+
+    ANSWERS = "answers"
+    TAGS = "tags"
+    DESCRIPTIONS = "descriptions"
+    MEANING = "meaning"
+    DETECTION = "detection"
 
 
-class DecisionsRequest(BaseModel):
-    decisions: Annotated[list[Decision], Field(min_length=1, max_length=200)]
+class AiBlock(StrEnum):
+    """Why a part can't work now, whatever its switch says."""
+
+    AI_OFF = "ai_off"
+    NOT_SET_UP = "not_set_up"
+    NO_ANSWER = "no_answer"
+    NOT_ALLOWED = "not_allowed"  # the address isn't in the own network
+    TEST_FAILED = "test_failed"  # its step of the last connection test
+    NO_PICTURE_MODEL = "no_picture_model"
+    SAMPLE_ONLY = "sample_only"
 
 
-class DecisionResult(BaseModel):
-    proposal_id: UUID
-    status: ProposalStatus | None
-    error_code: str | None = None
-    error: str | None = None
-    # Accepted, but the model had the tag already: what to show, without an undo.
-    message: str | None = None
+class AiPartState(BaseModel):
+    part: AiPart
+    is_on: bool
+    blocked_by: AiBlock | None
 
 
-class DecisionResults(BaseModel):
-    results: list[DecisionResult]
+class ConnectionStep(StrEnum):
+    ADDRESS = "address"
+    TEXT = "text"
+    PICTURES = "pictures"
+    MEANING = "meaning"
 
 
-class SummaryOut(BaseModel):
-    """The accepted summary. None values: there is none yet."""
-
-    model_id: UUID
-    text: str | None
-    proposal_id: UUID | None
-    edited: bool
-    sample: bool
-    model_version: str | None
+class StepOutcome(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    NOT_SET_UP = "not_set_up"
+    NOT_RUN = "not_run"  # a step before it failed, or the time was over
 
 
-class CoverageOut(FromRecord):
-    attempt_id: UUID
-    # Only known here while the print runs.
-    printer_id: UUID | None = None
-    label: str | None = None
-    verdict: str  # "not_checked", "nothing_seen" or "possible_issue"
-    checked: int
-    expected: int
-    missed_reasons: dict[str, int]
-    last_usable_frame_at: UtcInstant | None
-    possible_issues: list[str]
-    attempt_started_at: UtcInstant | None
-    watched_from: UtcInstant | None
-    watched_until: UtcInstant | None
-    start_unknown: bool
-    end_unknown: bool
+class StepResult(BaseModel):
+    step: ConnectionStep
+    outcome: StepOutcome
+    reason: str | None  # an error code
+    took_s: Seconds | None
 
 
-class DetectionOut(BaseModel):
-    enabled: bool
-    model_state: AiState
-    sample: bool
-    attempts: list[CoverageOut]
+class ConnectionTest(BaseModel):
+    """Four steps, always in this order."""
+
+    steps: list[StepResult]
+    tested_at: UtcInstant
 
 
-class SampleOut(FromRecord):
-    id: UUID
-    attempt_id: UUID
-    printer_id: UUID
-    sampled_at: UtcInstant
-    looks: int  # above 1: a stretch in which the detector did not run
-    status: str
-    reason: str | None
-    frame_at: UtcInstant | None
-    has_picture: bool
-    findings: dict[str, Any]
-    sample_output: bool
-    simulated: bool
+class AiNode(BaseModel):
+    """Never its address. Names of models are None when they aren't set up."""
+
+    name: str
+    state: AiState
+    state_since: UtcInstant | None
+    checked_at: UtcInstant | None
+    text_model: str | None
+    picture_model: str | None
+    embedding_model: str | None
+    test: ConnectionTest | None
 
 
-class TrialCreate(BaseModel):
-    name: Annotated[PlainText, Field(min_length=1, max_length=100)]
-    interval_s: Annotated[int, Field(ge=1, le=600)] = 30
-    sensitivity: Sensitivity = Sensitivity.NORMAL
-    persistence_s: Annotated[int, Field(ge=0, le=900)] = 30
+class AiSettingsPage(AiSettingValues):
+    version: int
+    parts: list[AiPartState]
+    node: AiNode
+    # Only with demo data and without a real node.
+    has_sample_ai: bool
 
 
-class TrialOut(FromRecord):
+class AiSettingsSaved(BaseModel):
+    settings: AiSettingsPage
+    cancelled_runs: int
+    # Those same runs, for ``/runs/put-back``: "Undo" puts back exactly these.
+    cancelled_run_ids: list[UUID]
+    # The entry in Activity that "Undo" takes back; None when nothing changed.
+    event_id: UUID | None
+
+
+# ── Latest runs and one run ─────────────────────────────────────────────────────────────────────
+class RunSort(StrEnum):
+    QUESTION = "question"
+    TAGS = "tags"
+    DESCRIPTION = "description"
+    CAMERA_CHECKS = "camera_checks"  # one row per print
+    TRIAL = "trial"
+    MEANING = "meaning"  # comparing models, not a search
+
+
+class RunButton(StrEnum):
+    CANCEL = "cancel"
+    TRY_AGAIN = "try_again"
+    CONTINUE = "continue"
+    DETAILS = "details"
+
+
+class RunSubject(BaseModel):
+    """The model or print it is about, with its present name."""
+
+    kind: str
     id: UUID
     name: str
-    status: str
-    interval_s: int
-    sensitivity: Sensitivity
-    persistence_s: int
-    provider_kind: ProviderKind | None
-    model_version: str | None
-    result: dict[str, Any] | None
-    created_at: UtcInstant
-    frame_count: int = 0
+    is_demo: bool
+
+
+class RunRow(BaseModel):
+    # None for the camera checks of a print, which are no run.
+    id: UUID | None
+    sort: RunSort
+    status: RunStatus
+    subject: RunSubject | None
+    asked_at: UtcInstant
+    started_at: UtcInstant | None
+    finished_at: UtcInstant | None
+    # Its place among those that wait, from 1. None: it doesn't wait.
+    place: int | None
+    done: int | None
+    total: int | None
+    stop_reason: str | None
+    button: RunButton
+    # Why the button is off, such as "ai_off".
+    button_off: AiBlock | None
+    sample: bool
+
+
+class LatestRuns(BaseModel):
+    """In the order of D8, "Latest runs"."""
+
+    running: list[RunRow]
+    waiting: list[RunRow]
+    waiting_total: int
+    stopped_by_ai_off: list[RunRow]
+    recent: list[RunRow]
+
+
+class UsedThings(BaseModel):
+    """What a run used, as things and numbers: "2 revisions". Never a question or a note."""
+
+    kind: str
+    count: int
+
+
+class RunItemOut(BaseModel):
+    model_id: UUID
+    name: str | None  # None: the model is gone
+    state: RunItemState
+    reason: str | None
+
+
+class RunResultLink(StrEnum):
+    ANSWER = "answer"
+    FILTERS = "filters"
+    CHANGE = "change"
+    TAGS = "tags"
+    DESCRIPTION = "description"
+
+
+class RunDetails(RunRow):
+    model_name: str | None
+    started_by: RunStarter | None
+    drops_at: UtcInstant | None
+    took_s: Seconds | None
+    used: list[UsedThings]
+    items: list[RunItemOut]
+    # A code for "What came of it", such as "accepted" or "not_decided".
+    came_of_it: str | None
+    result: RunResultLink | None
+    first_try_id: UUID | None
+
+
+class RunsPutBackRequest(BaseModel):
+    # Turning AI off can cancel two full queues: 1,000 questions and 1,000 other runs.
+    run_ids: Annotated[list[UUID], Field(min_length=1, max_length=3000)]
+
+
+class RunsPutBack(BaseModel):
+    put_back: int

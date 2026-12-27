@@ -7,11 +7,10 @@ evidence of the alert: ``{"not_watched": [{"from": ..., "until": ...}]}``, oldes
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
 
 from filamentry.alerts.models import Incident, Period
 
-_KEY = "not_watched"
+KEY = "not_watched"
 
 
 @dataclass(frozen=True)
@@ -23,21 +22,26 @@ class Gap:
 def _gaps(incident: Incident) -> list[Gap]:
     return [
         Gap(datetime.fromisoformat(gap["from"]), datetime.fromisoformat(gap["until"]))
-        for gap in incident.evidence.get(_KEY, [])
+        for gap in incident.evidence.get(KEY, [])
     ]
 
 
 def add(incident: Incident, start: datetime, end: datetime) -> None:
     gap = {"from": start.isoformat(), "until": end.isoformat()}
     # A new dict, because a change inside the stored one is not noticed.
-    incident.evidence = {**incident.evidence, _KEY: [*incident.evidence.get(_KEY, []), gap]}
+    incident.evidence = {**incident.evidence, KEY: [*incident.evidence.get(KEY, []), gap]}
 
 
-def carried_over(incident: Incident, evidence: dict[str, Any]) -> dict[str, Any]:
-    """The evidence of a newer finding, together with the gaps that the alert already had."""
-    known = incident.evidence.get(_KEY)
+def during(incident: Incident, period: Period) -> list[Gap]:
+    """The gaps inside a period, also while the problem is still there."""
+    if period.ended_at is not None:
+        return within(incident, period)
 
-    return evidence if known is None else {**evidence, _KEY: known}
+    return [
+        Gap(max(gap.start, period.started_at), gap.end)
+        for gap in _gaps(incident)
+        if gap.end > period.started_at
+    ]
 
 
 def within(incident: Incident, period: Period) -> list[Gap]:

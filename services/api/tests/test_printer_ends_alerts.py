@@ -75,6 +75,31 @@ def test_confirming_a_failed_print_handles_its_alert_once(
     assert repeated.handled_at == handled.handled_at
 
 
+def _undo(client: TestClient, undo_id: str) -> None:
+    answer = client.post(
+        "/api/v1/printer/undo", json={"undo_id": undo_id}, headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert answer.status_code == 200, answer.text
+
+
+def test_undoing_the_result_puts_the_alert_back_with_its_dot(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    bench.see(look(0))
+    bench.see(look(10, PrinterStatus.FAILED))
+    noted = confirm(client, _newest(client), outcome="failed").json()
+    corrected = confirm(client, noted, outcome="succeeded").json()
+
+    # Only another result: it stays noted.
+    _undo(client, corrected["undo_id"])
+    [handled] = incidents_of(bench.factory, AlertCategory.PRINTER_FAILURE)
+    assert handled.handled_at is not None and handled.result_noted_at is not None
+
+    _undo(client, noted["undo_id"])
+    [back] = incidents_of(bench.factory, AlertCategory.PRINTER_FAILURE)
+    assert (back.handled_at, back.result_noted_at) == (None, None)
+
+
 def test_a_refused_answer_leaves_the_alert_open(
     client: TestClient, bench: Bench, others: Others
 ) -> None:

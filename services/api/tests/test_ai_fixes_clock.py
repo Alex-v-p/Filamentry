@@ -1,6 +1,9 @@
-"""The detector measures age on the clock of the picture's source (D7, D9)."""
+"""The detector measures age on the clock of the picture's source (D7, D9).
 
-from dataclasses import replace
+The recording has no detector: a look at it counts when a picture was there. Its coverage, and the
+age of its picture in an answer, still go by its own clock.
+"""
+
 from datetime import datetime, timedelta
 
 import httpx
@@ -8,15 +11,16 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import detection_schedule, detection_status, retention, service, tools
-from filamentry.ai.contracts import SampleStatus
+from filamentry.ai import detection_schedule, detection_status, retention, tools
 from filamentry.ai.models import DetectionSample
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
+from filamentry.printer.contracts import CameraFrame
 from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.observer import Observation
-from tests.test_ai_fakes import run_jobs, use_fake_ai
+from tests.test_ai_detection_support import PictureModel, picture_of, turn_on
+from tests.test_ai_fakes import run_jobs
 from tests.test_printer_support import (
     START,
     Bench,
@@ -24,7 +28,6 @@ from tests.test_printer_support import (
     bench,
     look,
     others,
-    picture,
     printer_settings,
     replay_requests,
 )
@@ -35,10 +38,8 @@ __all__ = ["bench", "others", "printer_settings", "replay_requests"]
 
 @pytest.fixture(autouse=True)
 def detection_on(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> None:
-    use_fake_ai(monkeypatch)
-
-    with unit_of_work(session_factory) as session:
-        service.controls(session).detection_enabled = True
+    PictureModel(monkeypatch)
+    turn_on(session_factory)
 
 
 def _detect(factory: sessionmaker[Session]) -> None:
@@ -70,36 +71,26 @@ def test_the_pictures_of_the_recording_are_checked(
     _follow_recording(session_factory, 13)
     first, second = [item for item in _coverages(session_factory) if item.last_usable_frame_at]
 
-    assert first.checked > 2 and second.checked == 2
-
-    # Twice the camera was gone during the first print; its last picture is then really old. Only
-    # the first time counts: the second is after the last status, and nobody saw the print end
-    # (D7, criterion 22).
-    assert first.missed_reasons["stale_frame"] == 1
-    assert "stale_frame" not in second.missed_reasons
+    # Twice the camera was gone during the first print. Only the first time counts: the second is
+    # after the last status, and nobody saw the print end (D7, criterion 22).
+    assert (first.checked, first.expected) == (42, 61)
+    assert first.missed_reasons == {"no_frame": 19}
+    assert second.missed_reasons == {} and second.checked == second.expected > 0
 
     # Looks are counted over the recorded half hour, not over the months since the recording.
-    assert first.expected < 100 and second.expected < 100
+    assert second.expected < 100
     assert first.watched_until is not None
     assert first.watched_until.date() == START.date()
 
 
-def test_pictures_of_the_recording_stay_for_their_real_hour(
-    session_factory: sessionmaker[Session],
-    others: Others,
-    replay_requests: list[httpx.Request],
-) -> None:
-    _follow_recording(session_factory, 4)
-    retention.remove_old_frames(session_factory)
+def test_a_recent_picture_stays_for_its_real_half_hour(bench: Bench, others: Others) -> None:
+    """The age of a stored picture goes by the server's clock, not by when it was looked at."""
+    _live(bench, utc_now())
+    _look_30_s_later(bench)
+    retention.remove_old_frames(bench.factory)
 
-    with unit_of_work(session_factory) as session:
-        kept = session.scalars(
-            select(DetectionSample.evidence_path).where(
-                DetectionSample.status == SampleStatus.CHECKED
-            )
-        ).all()
-
-    assert kept and None not in kept
+    with unit_of_work(bench.factory) as session:
+        assert session.scalars(select(DetectionSample.evidence_path)).one() is not None
 
 
 def _picture_is_old(factory: sessionmaker[Session]) -> list[bool]:
@@ -161,22 +152,37 @@ def test_a_worker_that_was_down_adds_no_looks_to_a_recorded_print(
     _detect(session_factory)
     (after,) = _coverages(session_factory)
 
-    assert after.checked == before.checked + 1
-    assert after.expected - before.expected < 60
+    # The next step is five recorded minutes later, and its picture was there.
+    assert after.checked - before.checked == 10
+    assert after.expected - before.expected == 10
 
 
 def _live(bench: Bench, frame_at: datetime) -> None:
     """A real printer: its observation arrives now, with a picture from ``frame_at``."""
-    observation = look(0).model_copy(update={"observed_at": utc_now(), "observation_key": "live"})
-    bench.see(observation, replace(picture(0, "a print"), received_at=frame_at))
+    now = utc_now()
+    observation = look(0).model_copy(update={"observed_at": now, "observation_key": str(now)})
+    data = picture_of({}, frame_at)
+    bench.see(
+        observation, CameraFrame(frame_at, None, "image/png", data, str(frame_at), simulated=False)
+    )
 
 
-@pytest.mark.parametrize(("age_s", "is_refused"), [(600, True), (1, False), (-600, True)])
+def _look_30_s_later(bench: Bench) -> None:
+    """The print began half a minute earlier, so its first look is due now."""
+    with unit_of_work(bench.factory) as session:
+        attempt = session.scalars(select(Attempt)).one()
+        assert attempt.started_at is not None
+        attempt.started_at -= timedelta(seconds=30)
+
+    _detect(bench.factory)
+
+
+@pytest.mark.parametrize(("age_s", "is_refused"), [(61, True), (1, False), (-600, True)])
 def test_a_live_picture_from_another_time_is_refused(
     bench: Bench, others: Others, age_s: int, is_refused: bool
 ) -> None:
     _live(bench, utc_now() - timedelta(seconds=age_s))
-    _detect(bench.factory)
+    _look_30_s_later(bench)
     (coverage,) = _coverages(bench.factory)
 
     assert ("stale_frame" in coverage.missed_reasons) is is_refused

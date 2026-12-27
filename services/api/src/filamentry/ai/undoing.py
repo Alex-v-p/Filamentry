@@ -1,8 +1,7 @@
 """Undoing entries of the ai module from the history (``core/undo.py``).
 
-Only the settings. A tag that AI added by itself (``ai.proposal_accepted``) is not offered yet:
-"Put back" has to give it back as added by AI (D8, "Tags AI adds by itself"), and the library has no
-public function for that. ``library.decide_tag`` makes it a tag that the owner accepted.
+The settings of AI are here, tags that AI added by itself in ``proposals``, and the settings,
+switches and saved pictures of camera detection in ``detection_undo``.
 """
 
 from typing import Any
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor
 from filamentry.activity.sentences import change
-from filamentry.ai import history_text, service
+from filamentry.ai import detection_undo, history_text, proposals, service
 from filamentry.ai.models import Controls
 from filamentry.core.errors import ConflictError
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
@@ -28,6 +27,11 @@ def register(registry: UndoRegistry) -> None:
             newer_detail=history_text.settings_lines,
         ),
     )
+    registry.add(
+        proposals.UNDOABLE_ACTIONS,
+        UndoHandler(preview=proposals.preview_undo, undo=proposals.undo_entry),
+    )
+    detection_undo.register(registry)
 
 
 def _preview_settings(session: Session, event_id: UUID) -> UndoEffect:
@@ -36,7 +40,7 @@ def _preview_settings(session: Session, event_id: UUID) -> UndoEffect:
 
 
 def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
-    """Only the values change. No AI run starts or stops because of it."""
+    """Only the values change. A run that isn't allowed any more ends at its next model or start."""
     # The same lock order as a save: the settings row first.
     row = service.controls(session, lock=True)
     changes = _taken_back(session, row, event_id)

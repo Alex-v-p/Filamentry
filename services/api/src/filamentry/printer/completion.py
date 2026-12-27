@@ -275,8 +275,13 @@ def take_back(
     Requires the locks on the print, its planned run and every spool. Whoever calls it says what
     becomes of the plate, and reports the print again.
     """
+    result_before = attempt.owner_result
     take_back_usage(session, attempt, request_key, because)
     _stop_counting(session, actor, attempt)
+
+    # A merge takes no answer back: the form of the merged print asks for it again.
+    if because is not VoidReason.MERGED:
+        alerting.print_result_undone(session, actor, attempt, result_before=result_before)
 
 
 def take_back_usage(

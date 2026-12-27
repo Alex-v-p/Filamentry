@@ -1,200 +1,143 @@
-"""Which looks at a running print were expected, and when the detector was there to take them."""
+"""Which looks at a running print are due, every few seconds.
 
-from datetime import UTC, datetime
+A look is noted when it is due, in the rhythm of its own print. Looks that nobody noted are worked
+out afterwards by ``coverage_rules``, so a detector that was down can't make the coverage better.
+"""
 
-from sqlalchemy import select
+import logging
+from dataclasses import replace
+from datetime import datetime, timedelta
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import (
-    detection_rules,
-    detection_status,
-    detection_unseen,
-    printer_clock,
-    service,
+from filamentry.ai import detection_print, detection_state, saved_prints
+from filamentry.ai.contracts import SampleStatus
+from filamentry.ai.coverage_rules import (
+    KEEP_CHECKING_FOR,
+    LOOK_EVERY,
+    look_due_at,
 )
-from filamentry.ai.contracts import Feature, MissReason, SampleStatus
 from filamentry.ai.detection import JOB_KIND
+from filamentry.ai.detection_print import PrintFacts
 from filamentry.ai.models import DetectionSample, DetectionWatch
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
 from filamentry.core.jobs import enqueue
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import ActiveAttempt
+
+logger = logging.getLogger(__name__)
 
 
 def schedule_looks(factory: sessionmaker[Session]) -> None:
-    """Notes that a look is expected for each running print and asks for one.
+    """Notes what stops checking, and asks for a look at each own print when one is due.
 
-    While detection is off, prints it already watched keep counting missed looks, so switching
-    it off can never make the coverage look better.
-
-    A printer without a status may still be printing, so looks go on until long after the
-    expected end. What came after the last status only counts once the print is seen again.
+    The recording gets no looks: its findings come with it, and no picture of it goes to a model.
     """
     with unit_of_work(factory) as session:
-        controls = service.controls(session)
-        is_on = service.feature_is_on(controls, Feature.DETECTION)
-        now = utc_now()
-        interval_s = detection_rules.LOOK_INTERVAL_S
-        watches = {
-            watch.attempt_id: watch
-            for watch in session.execute(
-                select(DetectionWatch).where(DetectionWatch.ended_at.is_(None))
-            ).scalars()
-        }
-        attempts = printer.active_attempts(session)
+        for attempt in printer.active_attempts(session):
+            facts = detection_print.facts_of(session, attempt.attempt_id)
 
-        for attempt in attempts:
-            watch = watches.pop(attempt.attempt_id, None) or _watch(session, attempt, now, is_on)
-
-            if watch is None:
+            if facts is None or not facts.has_camera:
                 continue
 
-            silence = detection_unseen.silence(session, attempt)
-            # The printer decides what was seen running, not this round.
-            watch.seen_running_at = now - silence.age
+            if not facts.is_demo:
+                facts = _settle_start(session, facts)
 
-            if silence.is_over_limit and silence.last_status_at is not None:
-                detection_unseen.stop_counting_after(
-                    session, attempt.attempt_id, silence.last_status_at, interval_s
-                )
-                continue
+            stopped_by = detection_state.note(session, facts)
 
-            if not silence.is_silent:
-                detection_unseen.count_again(session, attempt.attempt_id)
+            if stopped_by is None and not facts.is_demo:
+                _expect_look(session, facts)
 
-            # Looks belong to the print, so they are counted on the clock of its printer.
-            look_at = printer_clock.look_time(session, attempt)
-            slot = int(look_at.timestamp() // interval_s)
-            _note_missed_looks(session, attempt, slot, interval_s)
-
-            if is_on:
-                _expect_look(session, attempt, slot, look_at)
-
-        # The rest stopped running since the last round.
-        for watch in watches.values():
-            watch.ended_at = now
-            _leave_out_unseen(session, watch, interval_s)
+    # Saving pictures of a print goes on with detection off, and a failure there stops no look.
+    try:
+        saved_prints.follow(factory)
+    except Exception:
+        logger.exception("Pictures of the print could not be saved in this round")
 
 
-def _leave_out_unseen(session: Session, watch: DetectionWatch, interval_s: int) -> None:
-    """When nobody saw the print end, its coverage ends at the last status before that."""
-    if watch.ended_at is None:
-        return
+def _settle_start(session: Session, facts: PrintFacts) -> PrintFacts:
+    """Keeps the start that the looks are counted from.
 
-    unseen_s = (watch.ended_at - watch.seen_running_at).total_seconds()
-    last_status_at = printer.last_status_at(session, watch.attempt_id)
-
-    if last_status_at is None or unseen_s <= detection_status.stale_after_s():
-        return
-
-    detection_unseen.stop_counting_after(session, watch.attempt_id, last_status_at, interval_s)
-
-
-def _watch(
-    session: Session, attempt: ActiveAttempt, now: datetime, is_on: bool
-) -> DetectionWatch | None:
-    """The record of one print. A print is only taken up while detection is on."""
-    watch = session.execute(
-        select(DetectionWatch).where(DetectionWatch.attempt_id == attempt.attempt_id)
-    ).scalar_one_or_none()
+    Preparing is no part of the print, so until its first layer the start moves along. As long as
+    it does, both times of the row are the same.
+    """
+    watch = detection_print.watch_of(session, facts.attempt_id)
 
     if watch is None:
-        if not is_on:
-            return None
-
         watch = DetectionWatch(
-            attempt_id=attempt.attempt_id,
-            attempt_started_at=attempt.started_at,
-            seen_running_at=now,
+            attempt_id=facts.attempt_id,
+            attempt_started_at=facts.now if facts.is_preparing else facts.started_at,
+            seen_running_at=facts.now,
         )
         session.add(watch)
+    elif watch.attempt_started_at != watch.seen_running_at:
+        return facts
+    elif facts.is_preparing:
+        watch.attempt_started_at = watch.seen_running_at = facts.now
 
-    # It was listed as ended and runs again, for example after a gap in the printer's reports.
-    watch.ended_at = None
+    if not facts.is_preparing:
+        watch.seen_running_at = facts.now + timedelta(microseconds=1)
 
-    return watch
+    session.flush()
+
+    return replace(facts, started_at=watch.attempt_started_at)
 
 
-def _expect_look(session: Session, attempt: ActiveAttempt, slot: int, look_at: datetime) -> None:
-    created = session.execute(
-        insert(DetectionSample)
-        .values(
-            id=new_id(),
-            attempt_id=attempt.attempt_id,
-            printer_id=attempt.printer_id,
-            slot=slot,
-            looks=1,
-            sampled_at=look_at,
-            created_at=utc_now(),
-            status=SampleStatus.PENDING,
-            findings={},
-            sample_output=False,
-            simulated=attempt.simulated,
-        )
-        .on_conflict_do_nothing()
-        .returning(DetectionSample.id)
-    ).scalar_one_or_none()
+def _expect_look(session: Session, facts: PrintFacts) -> None:
+    if detection_print.is_before_first_layer(session, facts) or _has_stopped_by_itself(facts):
+        return
 
-    if created:
+    due_at = look_due_at(facts.started_at or facts.first_status_at, facts.now)
+
+    if due_at is None or facts.was_paused_at(due_at):
+        return
+
+    # After turning it on, checking begins with the next picture.
+    changes = detection_state.changes_of(session, [facts.attempt_id])
+    began_at = detection_state.checking_since(changes)
+
+    if began_at is not None and due_at <= began_at:
+        return
+
+    if _is_new(session, facts, due_at):
         enqueue(
             session,
             JOB_KIND,
-            {"printer_id": str(attempt.printer_id)},
-            dedupe_key=f"{JOB_KIND}:{attempt.printer_id}",
+            {"printer_id": str(facts.printer_id)},
+            dedupe_key=f"{JOB_KIND}:{facts.printer_id}",
             max_attempts=2,
         )
 
 
-def _note_missed_looks(
-    session: Session, attempt: ActiveAttempt, slot: int, interval_s: int
-) -> None:
-    """Looks that never happened are still looks that were expected.
+def _has_stopped_by_itself(facts: PrintFacts) -> bool:
+    """Too long after the expected end, or the last status, to believe that it still prints."""
+    counted_from = facts.expected_end_at or facts.last_status_at
 
-    Counts those before ``slot``, from the last look or else from the start of the print. One row
-    stands for a whole stretch and grows while the stretch lasts.
-    """
-    last = session.execute(
-        select(DetectionSample)
-        .where(DetectionSample.attempt_id == attempt.attempt_id)
-        .order_by(DetectionSample.sampled_at.desc())
-        .limit(1)
-    ).scalar_one_or_none()
+    return not facts.has_fresh_status and facts.now > counted_from + KEEP_CHECKING_FOR
 
-    if last is not None:
-        first_missing = int(last.sampled_at.timestamp() // interval_s) + 1
-    elif attempt.started_at is not None:
-        first_missing = int(attempt.started_at.timestamp() // interval_s)
-    else:
-        return
 
-    count = slot - first_missing
-
-    if count <= 0:
-        return
-
-    until = datetime.fromtimestamp((slot - 1) * interval_s, UTC)
-
-    if last is not None and last.reason == MissReason.NOT_RUN:
-        last.looks += count
-        last.slot = slot - 1
-        last.sampled_at = until
-    else:
-        session.add(
-            DetectionSample(
-                attempt_id=attempt.attempt_id,
-                printer_id=attempt.printer_id,
-                slot=slot - 1,
-                looks=count,
-                sampled_at=until,
-                status=SampleStatus.MISSED,
-                reason=MissReason.NOT_RUN,
-                findings={},
-                sample_output=False,
-                simulated=attempt.simulated,
-            )
+def _is_new(session: Session, facts: PrintFacts, due_at: datetime) -> bool:
+    """Notes the look. False: an earlier round did."""
+    created = session.scalar(
+        insert(DetectionSample)
+        .values(
+            id=new_id(),
+            attempt_id=facts.attempt_id,
+            printer_id=facts.printer_id,
+            # Another number for every look, because they are 30 seconds apart.
+            slot=int(due_at.timestamp()) // int(LOOK_EVERY.total_seconds()),
+            looks=1,
+            sampled_at=due_at,
+            created_at=utc_now(),
+            status=SampleStatus.PENDING,
+            findings={},
+            sample_output=False,
+            simulated=False,
         )
+        .on_conflict_do_nothing()
+        .returning(DetectionSample.id)
+    )
 
-    session.flush()
+    return created is not None

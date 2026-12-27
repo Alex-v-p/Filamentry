@@ -5,15 +5,20 @@ carry its values: what the owner changes there later ends the undo here, and the
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     APP,
     NO_UNDO,
+    ActivityEntry,
     ActivityEvent,
+    ActivityFilter,
     ActivityOutcome,
     Actor,
     ActorType,
@@ -24,7 +29,7 @@ from filamentry.activity.sentences import change
 from filamentry.ai import history, history_text
 from filamentry.ai.contracts import Feature, ProposalKind
 from filamentry.ai.history_text import Words
-from filamentry.ai.models import Proposal, Run
+from filamentry.ai.models import Proposal, Run, RunItem, Suggestion
 from filamentry.library import service as library
 
 _FEATURE = {
@@ -34,38 +39,104 @@ _FEATURE = {
 }
 
 
-def _facts_about_run(proposal: Proposal) -> dict[str, Any]:
+@dataclass(frozen=True)
+class AiTag:
+    """A suggested tag of AI with what the entries need of its run, shaped like a ``Proposal``."""
+
+    id: UUID
+    # Of this round: a suggestion that was taken back and accepted again has two entries.
+    round_id: UUID
+    run_id: UUID | None  # None: it came with the demo data
+    model_id: UUID
+    correlation_id: str | None
+    model_version: str | None
+    sample: bool
+    automatic: bool
+    existing_tag: str | None
+    value: dict[str, str]
+    evidence: dict[str, Any]
+    kind: str = ProposalKind.TAG
+    model_name: str | None = None
+    based_on: dict[str, Any] = field(default_factory=dict)
+
+
+type _Decided = Proposal | AiTag
+
+
+def ai_tag(session: Session, row: Suggestion) -> AiTag:
+    run = session.get(Run, row.run_id) if row.run_id else None
+
+    return AiTag(
+        id=row.id,
+        round_id=row.library_proposal_id or row.id,
+        run_id=row.run_id,
+        model_id=row.model_id,
+        correlation_id=run.correlation_id if run else None,
+        model_version=run.model_name if run else None,
+        sample=row.sample,
+        automatic=row.is_automatic,
+        existing_tag=row.existing_tag,
+        value={"tag": row.tag},
+        evidence={"fields": row.reason.get("fields", [])},
+    )
+
+
+def _facts_about_run(proposal: _Decided) -> dict[str, Any]:
     return {
         "capability": proposal.kind,
         "model": proposal.model_version,
         "sample": proposal.sample,
         "automatic": proposal.automatic,
         "proposal_id": str(proposal.id),
-        "run_id": str(proposal.run_id),
+        "run_id": str(proposal.run_id) if proposal.run_id else None,
         "references": proposal.evidence,
     }
 
 
-def _run_item(proposal: Proposal) -> LinkedItem:
-    return history.run_item(proposal.run_id, _FEATURE[ProposalKind(proposal.kind)])
+def _run_items(proposal: _Decided) -> tuple[LinkedItem, ...]:
+    if proposal.run_id is None:
+        return ()
+
+    return (history.run_item(proposal.run_id, _FEATURE[ProposalKind(proposal.kind)]),)
 
 
-def _model(session: Session, proposal: Proposal) -> LinkedItem:
+def _model(session: Session, proposal: _Decided) -> LinkedItem:
     assert proposal.model_id is not None  # noqa: S101 - only proposed filters have no model
 
     return history.model_item(session, proposal.model_id, proposal.model_name)
 
 
-def _named_model(session: Session, correlation_id: str, model: LinkedItem) -> LinkedItem | None:
+def _named_model(session: Session, proposal: _Decided, model: LinkedItem) -> LinkedItem | None:
     """The model when a step has to name it: the title of its group only has a number then."""
-    return model if history.is_for_several_models(session, correlation_id) else None
+    if proposal.run_id is None or proposal.correlation_id is None:
+        return model
+
+    is_for_several = _models_of_run(session, proposal.run_id) > 1 or history.is_for_several_models(
+        session, proposal.correlation_id
+    )
+
+    return model if is_for_several else None
+
+
+def _models_of_run(session: Session, run_id: UUID) -> int:
+    statement = select(func.count()).select_from(RunItem).where(RunItem.run_id == run_id)
+
+    return session.scalar(statement) or 0
+
+
+def _round_of(proposal: _Decided) -> str:
+    """A decision that was undone and taken again is another entry."""
+    if isinstance(proposal, AiTag):
+        return str(proposal.round_id)
+
+    return f"{proposal.id}:{proposal.decided_at}"
 
 
 def _record(
     session: Session,
     actor: Actor,
     action: str,
-    proposal: Proposal,
+    proposal: _Decided,
     words: Words,
     *,
     model: LinkedItem,
@@ -73,8 +144,8 @@ def _record(
     outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
     changed_values: Sequence[str] = (),
     can_undo: bool = False,
-) -> None:
-    activity.record(
+) -> UUID:
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -84,14 +155,14 @@ def _record(
             target_label=model.name,
             sentence=words.sentence,
             detail=words.detail,
-            items=(history.with_own_words(actor.type, model, words), _run_item(proposal)),
+            items=(history.with_own_words(actor.type, model, words), *_run_items(proposal)),
             changes=changes or {},
             facts={"proposal_id": str(proposal.id), "kind": proposal.kind},
             outcome=outcome,
             ai=_facts_about_run(proposal),
             undo=history.while_unchanged(changed_values) if can_undo else NO_UNDO,
             ends_undo=history.changed(changed_values),
-            dedupe_key=f"{action}:{proposal.id}",
+            dedupe_key=f"{action}:{_round_of(proposal)}",
         ),
     )
 
@@ -99,15 +170,15 @@ def _record(
 # --- Suggested ----------------------------------------------------------------------------------
 
 
-def suggested(session: Session, run: Run, waiting: Sequence[Proposal]) -> None:
-    """Everything one run left for the owner to decide, as one entry."""
+def suggested(session: Session, run: Run, waiting: Sequence[_Decided]) -> None:
+    """Everything one run left for the owner to decide about one model, as one entry."""
     if not waiting:
         return
 
     tags = [one.value["tag"] for one in waiting if one.kind == ProposalKind.TAG]
     fields = [field for one in waiting for field in one.evidence.get("fields", ())]
     model = _model(session, waiting[0])
-    named = _named_model(session, run.correlation_id, model)
+    named = _named_model(session, waiting[0], model)
     words = (
         history_text.tags_suggested(tags, fields, named)
         if tags
@@ -131,7 +202,7 @@ def suggested(session: Session, run: Run, waiting: Sequence[Proposal]) -> None:
             facts={"proposal_ids": [str(one.id) for one in waiting]},
             outcome=ActivityOutcome.PROPOSED,
             ai=history.run_facts(run),
-            dedupe_key=f"ai.proposal_proposed:{run.id}",
+            dedupe_key=f"ai.proposal_proposed:{run.id}:{model.id}",
         ),
     )
 
@@ -144,7 +215,7 @@ def _as_written(tags: Sequence[str], tag: str) -> str:
     return next((one for one in tags if library.is_same_tag(one, tag)), tag)
 
 
-def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -> None:
+def tag_accepted(session: Session, actor: Actor, proposal: _Decided, tag: str) -> None:
     """Call it when the tag is on the model."""
     model = _model(session, proposal)
     after = library.model_context(session, model.id).tags
@@ -152,7 +223,7 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
     before = [one for one in after if one != label]
     suggested_tag = proposal.value["tag"]
     changed_values = [library.tag_value(model.id, label)]
-    named = _named_model(session, proposal.correlation_id, model)
+    named = _named_model(session, proposal, model)
 
     if proposal.automatic:
         fields = proposal.evidence.get("fields", ())
@@ -184,7 +255,7 @@ def tag_accepted(session: Session, actor: Actor, proposal: Proposal, tag: str) -
 
 
 def tag_was_there(
-    session: Session, actor: Actor, proposal: Proposal, tag: str, *, is_edited: bool
+    session: Session, actor: Actor, proposal: _Decided, tag: str, *, is_edited: bool
 ) -> None:
     """Accepted, while the model had the tag already: nothing was added, so nothing to undo.
 
@@ -192,7 +263,7 @@ def tag_was_there(
     """
     assert proposal.existing_tag is not None  # noqa: S101 - the caller found it on the model
     model = _model(session, proposal)
-    named = _named_model(session, proposal.correlation_id, model)
+    named = _named_model(session, proposal, model)
     suggested_tag = proposal.value["tag"]
     changed_values = []
 
@@ -216,7 +287,7 @@ def tag_was_there(
     )
 
 
-def _record_added(session: Session, proposal: Proposal, model: LinkedItem, words: Words) -> None:
+def _record_added(session: Session, proposal: _Decided, model: LinkedItem, words: Words) -> None:
     """The last step of the group: the app put what the owner accepted on the model.
 
     The step of the owner holds the old and new value.
@@ -227,7 +298,7 @@ def _record_added(session: Session, proposal: Proposal, model: LinkedItem, words
 def tag_undone(
     session: Session,
     actor: Actor,
-    proposal: Proposal,
+    proposal: _Decided,
     tag: str,
     *,
     before: Sequence[str],
@@ -242,12 +313,7 @@ def tag_undone(
     model = _model(session, proposal)
     after = library.model_context(session, model.id).tags
     changes = {"tags": change(list(before), list(after))}
-    accepted = history.entry_of_acceptance(
-        session,
-        model_id=model.id,
-        correlation_id=proposal.correlation_id,
-        proposal_id=proposal.id,
-    )
+    accepted = _newest_entry(session, model.id, proposal.id, ("ai.proposal_accepted",))
 
     # Only what AI did by itself has an undo in the history, which this entry then uses up.
     if accepted is None or accepted.undo.availability is not UndoAvailability.POSSIBLE:
@@ -290,7 +356,7 @@ def tag_undone(
             target_label=model.name,
             sentence=text.sentence,
             detail=text.detail,
-            items=(history.with_own_words(actor.type, model, words), _run_item(proposal)),
+            items=(history.with_own_words(actor.type, model, words), *_run_items(proposal)),
             changes=changes,
             facts={"proposal_id": str(proposal.id), "kind": proposal.kind},
             ai=_facts_about_run(proposal),
@@ -303,7 +369,7 @@ def tag_undone(
 # --- Texts and rejections -----------------------------------------------------------------------
 
 
-def text_accepted(session: Session, actor: Actor, proposal: Proposal, text: str) -> None:
+def text_accepted(session: Session, actor: Actor, proposal: _Decided, text: str) -> None:
     """A description, or the summary beside it."""
     before = proposal.based_on["text"]
 
@@ -313,7 +379,7 @@ def text_accepted(session: Session, actor: Actor, proposal: Proposal, text: str)
         if proposal.kind == ProposalKind.DESCRIPTION
         else history.summary_value(model.id)
     )
-    named = _named_model(session, proposal.correlation_id, model)
+    named = _named_model(session, proposal, model)
     _record(
         session,
         actor,
@@ -330,10 +396,10 @@ def text_accepted(session: Session, actor: Actor, proposal: Proposal, text: str)
         _record_added(session, proposal, model, history_text.description_added(named))
 
 
-def rejected(session: Session, actor: Actor, proposal: Proposal) -> None:
+def rejected(session: Session, actor: Actor, proposal: _Decided) -> None:
     """Nothing on the model changes, but the same suggestion won't come back."""
     model = _model(session, proposal)
-    named = _named_model(session, proposal.correlation_id, model)
+    named = _named_model(session, proposal, model)
 
     if proposal.kind == ProposalKind.TAG:
         tag = proposal.value["tag"]
@@ -352,4 +418,220 @@ def rejected(session: Session, actor: Actor, proposal: Proposal) -> None:
         model=model,
         outcome=ActivityOutcome.REJECTED,
         changed_values=changed_values,
+    )
+
+
+# --- Tags that AI added by itself ---------------------------------------------------------------
+
+ABOUT_ADDED_TAGS = (
+    "ai.proposal_accepted",
+    "ai.proposal_undone",
+    "ai.proposal_put_back",
+    "ai.tags_removed",
+    "ai.tags_put_back",
+)
+# One model has at most a few of these entries per tag.
+_ENTRIES_LOOKED_AT = 200
+
+
+@dataclass(frozen=True)
+class TagOnModel:
+    """One tag that was taken off a model or put back, with the tags around it."""
+
+    tag: AiTag
+    label: str
+    before: Sequence[str]
+    after: Sequence[str]
+
+
+def ids_in(entry: ActivityEntry) -> list[UUID]:
+    """The suggestions that an entry is about."""
+    found = entry.facts.get("suggestion_ids") or [entry.facts.get("proposal_id")]
+
+    return [UUID(one) for one in found if one]
+
+
+def _newest_entry(
+    session: Session, model_id: UUID, suggestion_id: UUID, actions: Sequence[str]
+) -> ActivityEntry | None:
+    """None when the tag was accepted in the library itself, which wrote its own entry."""
+    wanted = ActivityFilter(item_ids=(model_id,), actions=tuple(actions))
+    entries, _ = activity.list_events(session, wanted, limit=_ENTRIES_LOOKED_AT)
+
+    return next((entry for entry in entries if suggestion_id in ids_in(entry)), None)
+
+
+def entry_of_undo(session: Session, proposal: _Decided) -> ActivityEntry | None:
+    model_id = _model(session, proposal).id
+
+    return _newest_entry(session, model_id, proposal.id, ("ai.proposal_undone",))
+
+
+def added_tags_changed(
+    session: Session, actor: Actor, changed: Sequence[TagOnModel], *, is_back: bool
+) -> UUID | None:
+    """The owner took off what AI added by itself, or put it back. One entry for one press.
+
+    It undoes the entry before it when that is about exactly these tags. None: more than one entry.
+    """
+    entries = {
+        entry.id: entry
+        for one in changed
+        if (entry := _newest_entry(session, one.tag.model_id, one.tag.id, ABOUT_ADDED_TAGS))
+    }
+    ids = {one.tag.id for one in changed}
+    only = next(iter(entries.values())) if len(entries) == 1 else None
+
+    if (
+        only is not None
+        and set(ids_in(only)) == ids
+        and only.undo.availability is UndoAvailability.POSSIBLE
+    ):
+        return _turned_round(session, actor, changed, only, is_back=is_back)
+
+    if len(changed) > 1 and not is_back:
+        return _several_removed(session, actor, changed)
+
+    recorded = [_one_changed(session, actor, one, is_back=is_back) for one in changed]
+
+    return recorded[0] if len(recorded) == 1 else None
+
+
+def _turned_round(
+    session: Session,
+    actor: Actor,
+    changed: Sequence[TagOnModel],
+    entry: ActivityEntry,
+    *,
+    is_back: bool,
+) -> UUID:
+    first = changed[0]
+    is_one = len(changed) == 1
+    text = activity.undo_text(
+        session,
+        entry.id,
+        thing=history_text.the_tag(_model(session, first.tag), first.label) if is_one else None,
+        change=history_text.tags_line(first.before, first.after) if is_one else None,
+    )
+    one_action = "ai.proposal_put_back" if is_back else "ai.proposal_undone"
+    several_action = "ai.tags_put_back" if is_back else "ai.tags_removed"
+
+    return activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action=one_action if is_one else several_action,
+            target_type=entry.target_type,
+            target_id=entry.target_id,
+            target_label=entry.target_label,
+            sentence=text.sentence,
+            detail=text.detail,
+            items=_items_of(session, actor, changed, is_back=is_back),
+            changes={"tags": change(list(first.before), list(first.after))} if is_one else {},
+            facts={"suggestion_ids": [str(one.tag.id) for one in changed]},
+            ai=_facts_about_run(first.tag) if is_one else None,
+            dedupe_key=f"{one_action}:{entry.id}",
+            undoes_event_id=entry.id,
+        ),
+    )
+
+
+def _items_of(
+    session: Session, actor: Actor, changed: Sequence[TagOnModel], *, is_back: bool
+) -> tuple[LinkedItem, ...]:
+    """Every model once, with the sentence for its own history."""
+    by_model: dict[UUID, list[TagOnModel]] = {}
+
+    for one in changed:
+        by_model.setdefault(one.tag.model_id, []).append(one)
+
+    items = []
+
+    for of_model in by_model.values():
+        model = _model(session, of_model[0].tag)
+        own = _own_words(of_model, is_back=is_back)
+        items.append(history.with_own_words(actor.type, model, own))
+
+    runs = {item.id: item for one in changed for item in _run_items(one.tag)}
+
+    return (*items, *runs.values())
+
+
+def _own_words(of_model: Sequence[TagOnModel], *, is_back: bool) -> Words:
+    labels = ", ".join(f'"{one.label}"' for one in of_model)
+    word = "tag" if len(of_model) == 1 else "tags"
+    sentence = t"Put back the {word} {labels}" if is_back else t"Removed the {word} {labels}"
+    detail = history_text.tags_line(of_model[0].before, of_model[-1].after)
+
+    return Words(sentence=sentence, detail=detail)
+
+
+def _several_removed(session: Session, actor: Actor, changed: Sequence[TagOnModel]) -> UUID:
+    models = {one.tag.id: _model(session, one.tag) for one in changed}
+    tags = [f'"{one.label}" of {models[one.tag.id].name}' for one in changed]
+    values = [library.tag_value(one.tag.model_id, one.label) for one in changed]
+
+    return activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="ai.tags_removed",
+            target_type="model",
+            target_id=None,
+            sentence=t"Removed {len(changed)} tags added by AI",
+            detail=f"{', '.join(tags)}.",
+            items=_items_of(session, actor, changed, is_back=False),
+            facts={"suggestion_ids": [str(one.tag.id) for one in changed]},
+            undo=history.while_unchanged(values),
+            ends_undo=history.changed(values),
+        ),
+    )
+
+
+def _one_changed(session: Session, actor: Actor, one: TagOnModel, *, is_back: bool) -> UUID:
+    """When the entry before it can't be undone any more, or was about more tags."""
+    model = _model(session, one.tag)
+
+    if is_back:
+        words = Words(
+            sentence=t"Put back {history_text.the_tag(model, one.label)}",
+            detail=history_text.tags_line(one.before, one.after),
+            in_model=t'Put back the tag "{one.label}"',
+        )
+    else:
+        words = history_text.tag_removed(model, one.label, before=one.before, after=one.after)
+
+    return _record(
+        session,
+        actor,
+        "ai.proposal_put_back" if is_back else "ai.proposal_undone",
+        one.tag,
+        words,
+        model=model,
+        changes={"tags": change(list(one.before), list(one.after))},
+        changed_values=[library.tag_value(model.id, one.label)],
+    )
+
+
+def allowed_again(session: Session, actor: Actor, row: Suggestion) -> UUID:
+    """The owner took a rejection back. Of a rule too: the library has no words for it."""
+    model = history.model_item(session, row.model_id)
+    words = Words(
+        sentence=t'Allowed the tag "{row.tag}" for {model} again',
+        in_model=t'Allowed the tag "{row.tag}" again',
+    )
+
+    return activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="ai.tag_allowed_again",
+            target_type=model.kind,
+            target_id=model.id,
+            target_label=model.name,
+            sentence=words.sentence,
+            detail=words.detail,
+            items=(history.with_own_words(actor.type, model, words),),
+            facts={"suggestion_ids": [str(row.id)]},
+        ),
     )
