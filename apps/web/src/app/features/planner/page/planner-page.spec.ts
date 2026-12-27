@@ -22,9 +22,19 @@ const item = (name: string, waiting = 2): PlanItem => ({
   progress: { is_printing: false, has_print_to_confirm: false, holds_filament: false },
 });
 
+const pageOf = (state: string) => ({
+  state,
+  now: '2026-01-15T17:16:00Z',
+  calculation_id: null,
+  open_proposal_id: null,
+  left_out: 0,
+  totals: null,
+});
+
 describe('PlannerPage', () => {
   let fixture: ComponentFixture<PlannerPage>;
   let http: HttpTestingController;
+  let pageAnswered: boolean;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -34,6 +44,7 @@ describe('PlannerPage', () => {
     });
 
     http = TestBed.inject(HttpTestingController);
+    pageAnswered = false;
     fixture = TestBed.createComponent(PlannerPage);
     fixture.detectChanges();
   });
@@ -50,7 +61,18 @@ describe('PlannerPage', () => {
       link.getAttribute('href'),
     );
 
+  async function answerPage(state: string): Promise<void> {
+    http.expectOne('/api/v1/planner/page').flush(pageOf(state));
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+  }
+
   async function answer(items: PlanItem[], total = items.length): Promise<void> {
+    if (!pageAnswered) {
+      pageAnswered = true;
+      await answerPage(total === 0 ? 'first_use' : 'nothing_planned');
+    }
+
     http
       .expectOne((request) => request.url === '/api/v1/planner/items')
       .flush({ items, total, limit: 24, offset: 0 });
@@ -58,9 +80,9 @@ describe('PlannerPage', () => {
     fixture.detectChanges();
   }
 
-  async function fail(): Promise<void> {
+  async function fail(url = '/api/v1/planner/items'): Promise<void> {
     http
-      .expectOne((request) => request.url === '/api/v1/planner/items')
+      .expectOne((request) => request.url === url)
       .flush(null, { status: 500, statusText: 'Server Error' });
     await vi.advanceTimersByTimeAsync(500);
     fixture.detectChanges();
@@ -70,7 +92,7 @@ describe('PlannerPage', () => {
     await answer([]);
 
     expect(text()).toContain('Nothing planned yet');
-    expect(links()).toEqual(['/settings/planning', '/projects']);
+    expect(links()).toEqual(['/planner/add', '/settings/planning', '/projects']);
   });
 
   it('lists the projects that wait, and says nothing is reserved', async () => {
@@ -80,6 +102,7 @@ describe('PlannerPage', () => {
     expect(text()).toContain('NAS enclosure and Split sleeve. Nothing is reserved.');
     expect(text()).toContain('2 prints, 1 not started');
     expect(links()).toEqual([
+      '/planner/edit',
       '/models/model-NAS%20enclosure',
       '/models/model-Split%20sleeve',
       '/projects',
@@ -106,7 +129,7 @@ describe('PlannerPage', () => {
   });
 
   it('says that the plan didn’t load', async () => {
-    await fail();
+    await fail('/api/v1/planner/page');
 
     expect(text()).toContain('The plan didn’t load');
   });
@@ -114,6 +137,7 @@ describe('PlannerPage', () => {
   it('keeps the list when a refresh fails', async () => {
     await answer([item('NAS enclosure')]);
     await vi.advanceTimersByTimeAsync(LIST_REFRESH_MS);
+    await answerPage('nothing_planned');
     await fail();
 
     expect(text()).toContain('NAS enclosure');

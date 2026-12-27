@@ -12,8 +12,7 @@ const STEPS = [
 ];
 
 /**
- * Nothing on the planning list (board K42). "Choose models" comes with the page that adds them;
- * until then a line says so.
+ * Nothing on the planning list (board K42).
  */
 @Component({
   selector: 'app-planner-first-use',
@@ -41,19 +40,27 @@ const STEPS = [
       }
     </ol>
 
-    <p class="s m">Choosing models and working out a plan aren’t possible here yet.</p>
+    <div class="row wrap g8">
+      @if (offline()) {
+        <button appButton kind="primary" [unavailable]="true" [reasonId]="offlineReason">
+          Choose models
+        </button>
 
-    @if (offline()) {
-      <button appButton [unavailable]="true" [reasonId]="offlineReason">Set your hours</button>
-    } @else {
-      <a class="btn" [routerLink]="hoursLink">Set your hours</a>
-    }
+        <button appButton [unavailable]="true" [reasonId]="offlineReason">Set your hours</button>
+      } @else {
+        <a class="btn pri" [routerLink]="modelsLink">Choose models</a>
+
+        <a class="btn" [routerLink]="hoursLink">Set your hours</a>
+      }
+    </div>
   `,
 })
 export class FirstUse {
   readonly offline = input.required<boolean>();
 
   protected readonly steps = STEPS;
+
+  protected readonly modelsLink = plannerLinks.addModels;
 
   protected readonly hoursLink = plannerLinks.hoursSettings;
 

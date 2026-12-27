@@ -1,0 +1,178 @@
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+
+import { ApiClient } from '../../../core/api/api-client';
+import { SaveActions } from '../../../core/saves/save-actions';
+import { Toasts } from '../../../shared/ui/toast';
+import { calculationNotice, type Notice } from '../text/calculation-text';
+import type { CalculationView, CauseCode } from './page-types';
+import { plannerLinks } from './planner-links';
+import { CALCULATION_POLL_MS } from './planner-store';
+
+/** One calculation at a time, asked for from the planner page. Provide it on the page. */
+@Injectable()
+export class PlanCalculation {
+  private readonly api = inject(ApiClient);
+
+  private readonly router = inject(Router);
+
+  private readonly saves = inject(SaveActions);
+
+  private readonly toasts = inject(Toasts);
+
+  /** While it is waiting or running. */
+  readonly busy = signal<CalculationView | null>(null);
+
+  readonly notice = signal<Notice | null>(null);
+
+  /** The last one, for "Look longer". */
+  private lastId: string | null = null;
+
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  private isGone = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      // It goes on on the server: only the asking stops.
+      this.isGone = true;
+      this.stopAsking();
+    });
+  }
+
+  start(cause: CauseCode): void {
+    this.send('starting the calculation', (idempotencyKey) =>
+      this.api.post('/api/v1/planner/calculations', { body: { cause }, idempotencyKey }),
+    );
+  }
+
+  lookLonger(): void {
+    const calculationId = this.lastId;
+
+    if (calculationId === null) {
+      return;
+    }
+
+    this.send('looking longer', (idempotencyKey) =>
+      this.api.post('/api/v1/planner/calculations/{calculation_id}/longer', {
+        path: { calculation_id: calculationId },
+        idempotencyKey,
+      }),
+    );
+  }
+
+  /** A calculation that was started elsewhere and is still busy. */
+  follow(calculationId: string): void {
+    if (this.lastId !== calculationId) {
+      this.lastId = calculationId;
+      this.ask(calculationId);
+    }
+  }
+
+  cancel(): void {
+    const calculationId = this.busy()?.calculation_id;
+
+    if (!calculationId) {
+      return;
+    }
+
+    void this.saves.run({
+      doing: 'stopping the calculation',
+      notDone: 'The calculation isn’t stopped.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/planner/calculations/{calculation_id}/cancel', {
+          path: { calculation_id: calculationId },
+          idempotencyKey,
+        }),
+      done: () => {
+        this.stopAsking();
+        this.busy.set(null);
+
+        return { text: 'Stopped. Your plan is unchanged' };
+      },
+    });
+  }
+
+  private send(
+    doing: string,
+    request: (idempotencyKey: string) => ReturnType<ApiClient['get']>,
+  ): void {
+    this.notice.set(null);
+
+    void this.saves.run({
+      doing,
+      notDone: 'The plan isn’t being calculated.',
+      send: request,
+      done: (result) => {
+        const view = result as CalculationView | null;
+
+        if (view) {
+          this.lastId = view.calculation_id;
+          this.take(view);
+        }
+      },
+    });
+  }
+
+  private ask(calculationId: string): void {
+    this.stopAsking();
+
+    this.api
+      .get('/api/v1/planner/calculations/{calculation_id}', {
+        path: { calculation_id: calculationId },
+      })
+      .subscribe({
+        next: (view) => this.take(view),
+        // Offline or a server fault: ask again, the calculation goes on.
+        error: () => this.askLater(calculationId),
+      });
+  }
+
+  private askLater(calculationId: string): void {
+    if (!this.isGone) {
+      this.stopAsking();
+      this.timer = setTimeout(() => this.ask(calculationId), CALCULATION_POLL_MS);
+    }
+  }
+
+  private take(view: CalculationView): void {
+    if (this.isGone) {
+      return;
+    }
+
+    if (view.state === 'waiting' || view.state === 'running') {
+      this.busy.set(view);
+      this.askLater(view.calculation_id);
+      return;
+    }
+
+    this.stopAsking();
+    this.busy.set(null);
+
+    if (view.state === 'replaced' && view.replaced_by) {
+      this.follow(view.replaced_by);
+      return;
+    }
+
+    if (view.outcome === 'new_plan' && view.proposal_id) {
+      void this.router.navigateByUrl(plannerLinks.proposal(view.proposal_id));
+      return;
+    }
+
+    if (view.outcome === 'same_as_accepted') {
+      const saved = view.draft_was_saved ? ' Your changes are saved.' : '';
+
+      this.toasts.success(`Nothing changes.${saved}`);
+      return;
+    }
+
+    this.notice.set(calculationNotice(view));
+  }
+
+  private stopAsking(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+}
