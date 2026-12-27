@@ -105,11 +105,14 @@ def test_a_stopping_worker_hands_the_job_back_without_using_an_attempt(
     session_factory: Factory,
 ) -> None:
     job_id = _add(session_factory, max_attempts=1)
+    place = _load(session_factory, job_id).run_after
     registry = _registry(lambda context, _: context.checkpoint())
     run_next_job(session_factory, registry, is_stopping=lambda: True)
     released = _load(session_factory, job_id)
 
+    # It also keeps its place: what was added later doesn't go first.
     assert (released.status, released.attempts) == (JobStatus.QUEUED, 0)
+    assert released.run_after == place
     assert run_next_job(session_factory, registry) is True
     assert _load(session_factory, job_id).status == JobStatus.SUCCEEDED
 

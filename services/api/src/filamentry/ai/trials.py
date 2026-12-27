@@ -30,7 +30,7 @@ from filamentry.core.errors import (
     ServiceUnavailableError,
 )
 from filamentry.core.ids import new_id
-from filamentry.core.jobs import JobContext, JobReleased, PermanentJobError, enqueue
+from filamentry.core.jobs import JobContext, JobGivesWay, PermanentJobError, enqueue
 
 JOB_KIND = "ai.trial"
 DRAFT = "draft"
@@ -301,7 +301,7 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
         # After a stored frame, so every round makes progress. It is no failed attempt either.
         if time.monotonic() >= round_ends_at:
-            raise JobReleased
+            raise JobGivesWay
 
     with unit_of_work(job.session_factory) as session:
         _finish(session, trial_id)
