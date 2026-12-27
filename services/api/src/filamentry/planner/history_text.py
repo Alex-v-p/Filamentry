@@ -77,28 +77,29 @@ def settings_sentence(after: PlannerValues, changed: list[str]) -> Wording:
 
 def settings_detail(before: PlannerValues, after: PlannerValues, changed: list[str]) -> str:
     """One line per field, old to new."""
-    lines = []
     # Only with one setting does the sentence already name it.
-    names_each = len(changed) > 1
+    is_named = len(changed) > 1
 
-    for field in changed:
-        old = getattr(before, field)
-        new = getattr(after, field)
+    return " ".join(
+        setting_line(field, getattr(before, field), getattr(after, field), is_named=is_named)
+        for field in changed
+    )
 
-        if field in _HOURS_LABELS:
-            lines.append(f"{_HOURS_LABELS[field]}: {_hours(old)}, now {_hours(new)}.")
-        elif field in _SWITCH_LABELS:
-            values = f"{_on_off(old).capitalize()} to {_on_off(new)}."
 
-            if names_each:
-                values = f"{_SWITCH_LABELS[field]} {_on_off(old)} to {_on_off(new)}."
+def setting_line(field: str, old: Any, new: Any, *, is_named: bool) -> str:
+    """Hours always have their name."""
+    if field in _HOURS_LABELS:
+        return f"{_HOURS_LABELS[field]}: {_hours(old)}, now {_hours(new)}."
 
-            lines.append(values)
-        else:
-            label = f"{_NUMBER_LABELS[field][0]} " if names_each else ""
-            lines.append(f"{label}{_number(field, old)} to {_number(field, new)}.")
+    if field in _SWITCH_LABELS:
+        if is_named:
+            return f"{_SWITCH_LABELS[field]} {_on_off(old)} to {_on_off(new)}."
 
-    return " ".join(lines)
+        return f"{_on_off(old).capitalize()} to {_on_off(new)}."
+
+    label = f"{_NUMBER_LABELS[field][0]} " if is_named else ""
+
+    return f"{label}{_number(field, old)} to {_number(field, new)}."
 
 
 def _on_off(value: bool) -> str:

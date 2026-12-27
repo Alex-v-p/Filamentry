@@ -5,14 +5,21 @@ that was on when the owner chose it.
 """
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor, UndoRule
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    NOT_OFFERED,
+    ActivityEvent,
+    Actor,
+    UndoRule,
+)
 from filamentry.alerts import history, history_text, sources
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
@@ -21,15 +28,25 @@ from filamentry.alerts.contracts import (
 )
 from filamentry.alerts.models import Incident, KindChoice, NotedResult
 from filamentry.core.errors import ChangedElsewhereError, InvalidInputError
+from filamentry.core.undo import UndoEffect
+
+_PRINT_OVER = "print_already_ended"
+_TIME_OVER = "mute_end_passed"
+# Of an undo: the mute that it would take away ended by itself.
+_MUTE_OVER = "mute_ended"
 
 
 def is_muted(choice: KindChoice | None, clocks: sources.Clocks) -> bool:
     if choice is None or not choice.muted:
         return False
 
-    now = clocks.source if choice.until_on_recording else clocks.real
+    return not _has_passed(choice.muted_until, clocks, on_recording=choice.until_on_recording)
 
-    return choice.muted_until is None or choice.muted_until > now
+
+def _has_passed(until: datetime | None, clocks: sources.Clocks, *, on_recording: bool) -> bool:
+    now = clocks.source if on_recording else clocks.real
+
+    return until is not None and until <= now
 
 
 def choices(session: Session) -> dict[AlertKind, KindChoice]:
@@ -44,6 +61,12 @@ def muted_kinds(session: Session) -> set[AlertKind]:
 
 def muted_categories(kinds: set[AlertKind]) -> list[str]:
     return [category for category, kind in KIND_OF_CATEGORY.items() if kind in kinds]
+
+
+def _lock_kind(session: Session, kind: AlertKind) -> None:
+    session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts-kind:{kind}", 0)))
+    )
 
 
 def _lock_print(session: Session, attempt_id: UUID) -> None:
@@ -74,6 +97,16 @@ def _has_ended(session: Session, attempt_id: UUID) -> bool:
     return session.scalars(ended.limit(1)).first() is not None
 
 
+def _check_runs(session: Session, attempt_id: UUID) -> None:
+    """A mute can only wait for a print that will still end. The caller holds the lock on it."""
+    if _has_ended(session, attempt_id):
+        raise InvalidInputError("That print has already ended.", code=_PRINT_OVER)
+
+    # Nothing would ever end a mute that waits for a print that isn't there.
+    if _is_print_running is not None and not _is_print_running(session, attempt_id):
+        raise InvalidInputError("That print is not running.", code="print_not_running")
+
+
 def set_choice(
     session: Session,
     actor: Actor,
@@ -88,11 +121,9 @@ def set_choice(
     clocks = sources.clocks(session)
 
     if muted and until is not None and until <= clocks.source:
-        raise InvalidInputError("The end of the muting has to lie ahead.", code="mute_end_passed")
+        raise InvalidInputError("The end of the muting has to lie ahead.", code=_TIME_OVER)
 
-    session.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended(f"alerts-kind:{kind}", 0)))
-    )
+    _lock_kind(session, kind)
     choice = session.get(KindChoice, kind, populate_existing=True)
     was_muted = is_muted(choice, clocks)
 
@@ -111,13 +142,7 @@ def set_choice(
 
     if attempt_id is not None:
         _lock_print(session, attempt_id)
-
-        if _has_ended(session, attempt_id):
-            raise InvalidInputError("That print has already ended.", code="print_already_ended")
-
-        # Nothing would ever end a mute that waits for a print that isn't there.
-        if _is_print_running is not None and not _is_print_running(session, attempt_id):
-            raise InvalidInputError("That print is not running.", code="print_not_running")
+        _check_runs(session, attempt_id)
 
     current_version = 0 if choice is None else choice.version
 
@@ -125,6 +150,7 @@ def set_choice(
         raise ChangedElsewhereError(current_version)
 
     before = _values(choice if was_muted else None)
+    stored_before = _stored(choice if was_muted else None)
 
     if choice is None:
         choice = KindChoice(kind=kind, muted=muted)
@@ -156,7 +182,11 @@ def set_choice(
             target_label=history_text.KINDS[kind],
             sentence=words.sentence,
             detail=words.detail,
-            facts={"kind": kind},
+            facts={
+                "kind": kind,
+                "before": stored_before,
+                "after": _stored(choice if muted else None),
+            },
             changes={
                 name: {"from": before[name], "to": after[name]}
                 for name in after
@@ -169,15 +199,142 @@ def set_choice(
 
 
 def _values(choice: KindChoice | None) -> dict[str, bool | str | None]:
-    """What an undo has to put back; None for a kind that is on."""
+    """What the owner chose; None for a kind that is on."""
     if choice is None:
         return {"muted": False, "muted_until": None, "until_attempt_id": None}
 
     return {
         "muted": True,
-        "muted_until": choice.muted_until.isoformat() if choice.muted_until else None,
+        "muted_until": (
+            choice.muted_until.astimezone(UTC).isoformat() if choice.muted_until else None
+        ),
         "until_attempt_id": str(choice.until_attempt_id) if choice.until_attempt_id else None,
     }
+
+
+def _stored(choice: KindChoice | None) -> dict[str, bool | str | None]:
+    """What an undo has to put back: also by which clock the time counts."""
+    on_recording = choice is not None and choice.until_on_recording
+
+    return {**_values(choice), "until_on_recording": on_recording}
+
+
+def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
+    """Takes back muting a kind or turning it on again. Undoing that one puts it back.
+
+    Time passing makes no entry, so the history can still offer an undo that is refused here:
+    ``mute_ended`` when the mute that it would take away is over, and ``mute_end_passed``,
+    ``print_already_ended`` or ``print_not_running`` when the one that it would bring back is.
+    """
+    facts = activity.get_event(session, event_id).facts
+
+    # An entry from before these facts were kept.
+    if "after" not in facts:
+        raise history.cannot_be_undone(NOT_OFFERED)
+
+    kind = AlertKind(facts["kind"])
+    left, earlier = facts["after"], facts["before"]
+
+    # The same lock order as a choice: the kind, then the print it waits for.
+    _lock_kind(session, kind)
+
+    for attempt_id in sorted({left["until_attempt_id"], earlier["until_attempt_id"]} - {None}):
+        _lock_print(session, UUID(attempt_id))
+
+    entry = activity.require_undoable(session, event_id)
+    clocks = sources.clocks(session)
+    choice = session.get(KindChoice, kind, populate_existing=True)
+
+    if choice is None:
+        raise history.cannot_be_undone(CHANGED_SINCE)
+
+    # Nobody turned it on, because that has an entry.
+    if left["muted"] and not is_muted(choice, clocks):
+        raise history.cannot_be_undone(_MUTE_OVER)
+
+    if _stored(choice if is_muted(choice, clocks) else None) != left:
+        raise history.cannot_be_undone(CHANGED_SINCE)
+
+    _check_not_over(session, earlier, choice, clocks)
+    until = _until(earlier)
+    choice.muted = earlier["muted"]
+    choice.muted_until = until
+    choice.until_attempt_id = _attempt_id(earlier)
+    choice.until_on_recording = earlier["until_on_recording"]
+    session.flush()
+
+    until_when = None
+    detail = "On again."
+
+    if choice.muted:
+        until_when = history_text.kind_muted(
+            kind,
+            until=until,
+            until_print_ends=choice.until_attempt_id is not None,
+            now=clocks.source,
+        ).detail
+        detail = history_text.muted_again(
+            until=until,
+            until_print_ends=choice.until_attempt_id is not None,
+            now=clocks.source,
+        )
+
+    words = activity.undo_text(session, event_id, change=until_when)
+    changes = history.taken_back(entry)
+    undone_id = activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="alert_kind.undone",
+            target_type=entry.target_type,
+            target_id=None,
+            target_label=entry.target_label,
+            sentence=words.sentence,
+            detail=words.detail,
+            facts={"kind": kind, "before": left, "after": earlier},
+            changes=changes,
+            undoes_event_id=event_id,
+        ),
+    )
+
+    return UndoEffect(undone_id, changes, facts={"detail": detail})
+
+
+def _check_not_over(
+    session: Session, values: dict[str, Any], choice: KindChoice, clocks: sources.Clocks
+) -> None:
+    """``values`` is the mute that would come back. A refusal says how ``choice`` stays."""
+    if _has_passed(_until(values), clocks, on_recording=values["until_on_recording"]):
+        raise history.cannot_be_undone(_TIME_OVER, kind_now=_kind_now(choice, clocks))
+
+    attempt_id = _attempt_id(values)
+
+    if attempt_id is None:
+        return
+
+    try:
+        _check_runs(session, attempt_id)
+    except InvalidInputError as error:
+        raise history.cannot_be_undone(error.code, kind_now=_kind_now(choice, clocks)) from error
+
+
+def _kind_now(choice: KindChoice, clocks: sources.Clocks) -> dict[str, bool | str | None]:
+    """``muted``, ``muted_until`` and ``until_attempt_id`` as in ``KindChoiceView``.
+
+    Both empty on a muted kind: without an end. ``now`` is the time by which ``muted_until``
+    counts, which is that of the recording for the demo: the page needs it to say "tomorrow".
+    """
+    now = clocks.source if choice.until_on_recording else clocks.real
+
+    return {**_values(choice if is_muted(choice, clocks) else None), "now": now.isoformat()}
+
+
+def _until(values: dict[str, Any]) -> datetime | None:
+    return datetime.fromisoformat(values["muted_until"]) if values["muted_until"] else None
+
+
+def _attempt_id(values: dict[str, Any]) -> UUID | None:
+    return UUID(values["until_attempt_id"]) if values["until_attempt_id"] else None
 
 
 def kinds_muted_until_end_of(session: Session, attempt_id: UUID) -> list[AlertKind]:

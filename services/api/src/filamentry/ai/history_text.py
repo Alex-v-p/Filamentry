@@ -8,7 +8,7 @@ uses the closest one that does. What stands between the braces is data.
 puts that in front ("You accepted the description").
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from string.templatelib import Template
@@ -293,20 +293,23 @@ def _setting_value(name: str, value: Any) -> str:
     return _seconds(value) if name.endswith("_s") else f"{value:,}"
 
 
+def _change_of(name: str, change: Mapping[str, Any]) -> str:
+    return f"{_setting_value(name, change['from'])} to {_setting_value(name, change['to'])}."
+
+
+def settings_lines(changes: Mapping[str, Mapping[str, Any]]) -> str:
+    """Each setting by its name: "Waiting jobs 60 to 50."."""
+    return " ".join(f"{SETTINGS[name]} {_change_of(name, one)}" for name, one in changes.items())
+
+
 def settings_changed(changes: dict[str, dict[str, Any]]) -> Words:
     """``changes`` has the old and the new value per setting, and at least one."""
-    values = {
-        name: f"{_setting_value(name, one['from'])} to {_setting_value(name, one['to'])}."
-        for name, one in changes.items()
-    }
-
     if len(changes) > 1:
-        lines = " ".join(f"{SETTINGS[name]} {value}" for name, value in values.items())
+        return Words(sentence=t"Changed {len(changes)} settings", detail=settings_lines(changes))
 
-        return Words(sentence=t"Changed {len(changes)} settings", detail=lines)
-
-    ((name, value),) = values.items()
-    now = changes[name]["to"]
+    ((name, one),) = changes.items()
+    value = _change_of(name, one)
+    now = one["to"]
     line = value[:1].upper() + value[1:]
 
     if not isinstance(now, bool):

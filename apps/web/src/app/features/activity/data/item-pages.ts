@@ -1,0 +1,37 @@
+/** Where a name in an entry leads. */
+import { libraryLinks } from '../../library/data/library-links';
+import { filamentLinks } from '../../filament/data/filament-links';
+import { printerLinks } from '../../printer/printer-links';
+
+/**
+ * A page that isn't built yet says so itself. Null: there is no address for this kind, such as a
+ * part, whose page needs the model too; its name is then plain.
+ */
+export function itemPage(kind: string, id: string): string | null {
+  switch (kind) {
+    case 'model':
+      return libraryLinks.model(id);
+    case 'collection':
+      return libraryLinks.collection(id);
+    case 'tag':
+      return libraryLinks.tagsAndNames;
+    case 'spool':
+      return filamentLinks.spool(id);
+    case 'attempt':
+      return printerLinks.print(id);
+    case 'alert':
+      return `${printerLinks.alerts}/${id}`;
+    case 'ai_run':
+      return `/ai/runs/${id}`;
+    case 'folder':
+      return `/folders/${id}`;
+    case 'import':
+      return `/imports/${id}`;
+    case 'plan':
+    case 'planned_run':
+    case 'plate':
+      return '/planner';
+    default:
+      return null;
+  }
+}
