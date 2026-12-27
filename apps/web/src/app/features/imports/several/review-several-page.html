@@ -1,0 +1,169 @@
+<div class="col g24">
+  <div class="row wrap sp g12">
+    <h1 class="t1" data-page-title>Review several</h1>
+
+    <div class="row g8">
+      <a class="btn quiet" routerLink="/imports">Decide later</a>
+
+      <button
+        type="button"
+        class="btn pri"
+        [disabled]="chosen().length === 0 || isAdding()"
+        (click)="add()"
+      >
+        @if (isAdding()) {
+          Adding
+        } @else {
+          Add {{ chosen().length }} {{ chosen().length === 1 ? 'model' : 'models' }}
+        }
+      </button>
+    </div>
+  </div>
+
+  @if (rows().length === 0) {
+    <p class="s">
+      There is nothing left to review. <a class="link" routerLink="/imports">All imports</a>
+    </p>
+  }
+
+  @for (message of failed(); track $index) {
+    <app-note kind="bad" [heading]="message" />
+  }
+
+  @for (row of loading(); track row.id) {
+    @if (row.store.problem(); as problem) {
+      <app-note kind="bad" heading="A file didn’t load" [body]="problem.detail">
+        <button noteAction type="button" class="btn sm" (click)="row.store.load()">
+          Try again
+        </button>
+      </app-note>
+    } @else {
+      <p class="s m">Loading</p>
+    }
+  }
+
+  @if (ready().length > 0) {
+    <section class="panel col g12 p-5">
+      <h2 class="t2">For all of them</h2>
+
+      <form class="row wrap g8" (submit)="$event.preventDefault(); collectionForAll()">
+        <label class="field grow">
+          <span class="lab">Collection</span>
+
+          <span class="input">
+            <input
+              type="text"
+              maxlength="60"
+              [placeholder]="commonCollection() ?? 'Mixed'"
+              [value]="forAllCollection()"
+              (input)="forAllCollection.set($any($event.target).value)"
+            />
+          </span>
+        </label>
+
+        <button type="submit" class="btn self-end">Use for all</button>
+      </form>
+
+      <form class="row wrap g8" (submit)="tagForAll($event)">
+        <label class="field grow">
+          <span class="lab">Add a tag to all</span>
+
+          <span class="input">
+            <input
+              type="text"
+              maxlength="40"
+              [value]="forAllTag()"
+              (input)="forAllTag.set($any($event.target).value)"
+            />
+          </span>
+        </label>
+
+        <button type="submit" class="btn self-end">Add tag</button>
+      </form>
+
+      <button type="button" class="btn sm quiet self-start" (click)="acceptAll()">
+        Accept all suggested tags
+      </button>
+    </section>
+
+    <section class="col g12">
+      <h2 class="t2">Ready to add</h2>
+
+      @for (row of ready(); track row.id) {
+        <article class="panel col g12 p-5">
+          <div class="row wrap sp g8">
+            <label class="check">
+              <input type="checkbox" [checked]="row.isTicked" (change)="tick(row.id)" />
+
+              <span class="b [overflow-wrap:anywhere]">{{ row.detail!.file_name }}</span>
+            </label>
+
+            <a class="link" [routerLink]="['/add', row.id]">Open to see everything</a>
+          </div>
+
+          @if (row.isNewModel) {
+            <div class="row wrap g12" (focusout)="save(row.store)">
+              <label class="field grow">
+                <span class="lab">Name</span>
+
+                <span class="input">
+                  <input
+                    type="text"
+                    maxlength="120"
+                    [value]="row.name"
+                    (input)="rename(row.store, 'name', $event)"
+                  />
+                </span>
+              </label>
+
+              <label class="field grow">
+                <span class="lab">Collection</span>
+
+                <span class="input">
+                  <input
+                    type="text"
+                    maxlength="60"
+                    [value]="row.collection"
+                    (input)="rename(row.store, 'collection', $event)"
+                  />
+                </span>
+              </label>
+            </div>
+
+            <app-tag-picker
+              [tags]="row.tags"
+              [suggested]="row.suggested"
+              (changed)="setTags(row.store, $event)"
+            />
+          } @else {
+            <p class="s">It goes to a model you have.</p>
+          }
+        </article>
+      }
+    </section>
+  } @else if (waiting().length > 0) {
+    <p class="s">Answer the questions first. Nothing can be added yet.</p>
+  }
+
+  @if (waiting().length > 0) {
+    <section class="col g12">
+      <h2 class="t2">Answer first</h2>
+
+      <ul class="panel col">
+        @for (row of waiting(); track row.id) {
+          <li class="row wrap sp g12 border-line px-5 py-3 not-first:border-t">
+            <span class="[overflow-wrap:anywhere]">
+              <b class="block">{{ row.detail!.file_name }}</b>
+
+              <span class="s m">{{ row.question || 'Open it to check it' }}</span>
+            </span>
+
+            <a class="btn sm" [routerLink]="['/add', row.id]">
+              {{ row.question ? 'Answer' : 'Review' }}
+            </a>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</div>

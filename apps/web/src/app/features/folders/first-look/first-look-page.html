@@ -1,0 +1,179 @@
+<a class="link self-start" routerLink="/folders">Watched folders</a>
+
+<h1 class="t1" data-page-title>First look</h1>
+
+<app-load-state
+  [resource]="look"
+  variant="part"
+  failedTitle="The first look didn’t load"
+  safeText="Nothing was added."
+  what="Loading the first look"
+>
+  <ng-template appLoadSkeleton>
+    <p class="s m">Loading</p>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @let data = look.data()!;
+
+    <div class="col g16">
+      @switch (data.state) {
+        @case ('reading') {
+          <p class="s">
+            Reading your files. You can leave: it goes on, and this page waits for you.
+          </p>
+
+          @if (data.files_total) {
+            <app-progress-bar
+              label="Files read"
+              [value]="(data.files_read / data.files_total) * 100"
+            />
+
+            <p class="s m">{{ data.files_read }} of {{ data.files_total }} files</p>
+          } @else {
+            <p class="s m">Counting the files</p>
+          }
+
+          <button type="button" class="btn self-start" (click)="cancel()">
+            Cancel and don’t watch
+          </button>
+        }
+        @case ('adding') {
+          <p class="s">Adding your models. You can leave this page.</p>
+        }
+        @case ('done') {
+          <p class="s">The first look is done.</p>
+
+          <a class="btn self-start" [routerLink]="['/folders', folderId()]">Open the folder</a>
+        }
+        @default {
+          <p class="s m">
+            {{ data.files_read }} files read
+            @if (data.other_files > 0) {
+              , {{ data.other_files }} other files skipped
+            }
+          </p>
+
+          <app-search-field
+            label="Search models and files"
+            placeholder="Search models and files"
+            [value]="text()"
+            (searched)="search($event)"
+          />
+
+          <div class="row wrap g8" role="group" aria-label="Show">
+            @for (chip of chips; track chip) {
+              <button
+                type="button"
+                class="chip"
+                [attr.aria-pressed]="standing() === chip"
+                (click)="filter(chip)"
+              >
+                {{ chip === 'all' ? 'All' : standingWords[chip] }}
+              </button>
+            }
+          </div>
+
+          <ul class="panel col">
+            @for (group of groups(); track group.key) {
+              <li class="col g8 border-line px-5 py-3 not-first:border-t">
+                <div class="row wrap g12">
+                  @if (group.standing === 'ready' || group.standing === 'unsure') {
+                    <input
+                      type="checkbox"
+                      class="size-5"
+                      [checked]="group.is_ticked"
+                      [attr.aria-label]="'Add ' + group.name"
+                      (change)="tick(group)"
+                    />
+                  }
+
+                  <span class="min-w-48 grow [overflow-wrap:anywhere]">
+                    <b class="block">{{ group.name }}</b>
+
+                    <span class="s m">
+                      {{ standingWords[group.standing] }}, {{ group.files.length }} files
+                    </span>
+                  </span>
+
+                  <button type="button" class="btn sm quiet" (click)="toggleFiles(group.key)">
+                    {{ opened().has(group.key) ? 'Hide files' : 'Show files' }}
+                  </button>
+
+                  @if (group.standing === 'left_out') {
+                    <button type="button" class="btn sm" (click)="bringBack(group)">
+                      Bring back
+                    </button>
+                  } @else if (group.standing !== 'already_here') {
+                    <button
+                      #edit_
+                      type="button"
+                      class="btn sm"
+                      (click)="edit(group, edit_)"
+                    >
+                      {{ group.standing === 'needs_you' ? 'Answer' : 'Change' }}
+                    </button>
+                  }
+                </div>
+
+                @if (opened().has(group.key)) {
+                  <ul class="col g4 pl-8">
+                    @for (file of group.files; track file.path) {
+                      <li class="s [overflow-wrap:anywhere]">
+                        {{ file.path }}
+                        @if (file.same_as) {
+                          <span class="m">(same file as {{ file.same_as }})</span>
+                        }
+                      </li>
+                    }
+                  </ul>
+                }
+              </li>
+            } @empty {
+              <li class="s m px-5 py-3">Nothing here.</li>
+            }
+          </ul>
+
+          @if (data.groups.total > groups().length && groups().length < 200) {
+            <button type="button" class="btn sm self-start" (click)="more()">Show 50 more</button>
+          } @else if (data.groups.total > groups().length) {
+            <p class="s m">Search to find the others.</p>
+          }
+
+          <label class="field">
+            <span class="lab">Put them in</span>
+
+            <span class="input">
+              <input
+                type="text"
+                maxlength="60"
+                placeholder="Incoming"
+                [value]="data.collection ?? ''"
+                (change)="setCollection($event)"
+              />
+            </span>
+          </label>
+
+          @if (data.ready_to_add === 0) {
+            <app-note heading="Nothing is ready to add. Answer a question or tick a model." />
+          }
+
+          <div class="row wrap g8">
+            <button type="button" class="btn" [disabled]="isAdding()" (click)="add(true)">
+              Not now
+            </button>
+
+            <button
+              type="button"
+              class="btn pri"
+              [disabled]="data.ready_to_add === 0 || isAdding()"
+              (click)="add(false)"
+            >
+              Add {{ data.ready_to_add }} {{ data.ready_to_add === 1 ? 'model' : 'models' }}
+            </button>
+          </div>
+        }
+      }
+    </div>
+  </ng-template>
+</app-load-state>
