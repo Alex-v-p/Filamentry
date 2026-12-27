@@ -116,6 +116,7 @@ class FigureSetOut(FromAttributes):
     duration_s: Seconds | None
     verdict: EstimateVerdictOut
     shape_not_checked: bool
+    grams_include_waste: bool | None
     colour_change_waste: Literal["probably_missing"] | None
     conflicts: list[EstimateConflictOut]
     is_confirmed: bool

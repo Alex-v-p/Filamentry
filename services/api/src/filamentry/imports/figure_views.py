@@ -73,6 +73,7 @@ def _view(state: PlateState, entry: SetState, row: Estimate) -> FigureSetView:
         duration_s=duration_s,
         verdict=verdict_out(verdict),
         shape_not_checked=verdict.shape_not_checked,
+        grams_include_waste=row.grams_include_waste,
         colour_change_waste="probably_missing" if entry.figures.misses_waste else None,
         conflicts=conflicts_from_json(row.conflicts),
         is_confirmed=bool(entry.figures.confirmations),
