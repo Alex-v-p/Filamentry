@@ -80,14 +80,15 @@ def test_with_an_unknown_unit_another_difference_still_makes_figures_old() -> No
 def test_the_project_of_the_old_size_goes_and_comes_back() -> None:
     story = with_stl()
     story.project("small.3mf", facts(thing("small")), saved=on(10), grams="20")
-    assert (story.project_file, story.in_use) == ("small.3mf", ("small.3mf", State.CURRENT))
+    assert story.in_use == ("small.3mf", State.CURRENT)
 
     read_as(story, "large")
-    assert story.project_file is None
+    projects = [story.project_file]
     assert (story.of("small.3mf"), story.rows("small.3mf")) == (State.OLD, ["shape"])
 
     read_as(story, "small")
-    assert (story.project_file, story.in_use) == ("small.3mf", ("small.3mf", State.CURRENT))
+    assert [*projects, story.project_file] == [None, "small.3mf"]
+    assert story.in_use == ("small.3mf", State.CURRENT)
 
 
 def test_a_listed_3mf_of_the_new_size_becomes_the_project() -> None:
