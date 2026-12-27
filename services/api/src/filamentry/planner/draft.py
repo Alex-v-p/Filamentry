@@ -32,7 +32,10 @@ def used_changes(session: Session) -> dict[str, Any]:
 
 def store_in_projects(session: Session, draft: dict[str, Any]) -> dict[str, Any]:
     """For accepting: writes these values into the projects and takes them out of the draft.
-    Returns what was there before, for Undo. Requires ``lock_planner``."""
+    Returns what was there before, for Undo. Requires ``lock_planner``.
+
+    A pin has no place in a project: it stays in the plan (``NewPlan.draft``), and which project
+    goes first in ``NewPlan.first_project_id``."""
     not_built()
 
 
