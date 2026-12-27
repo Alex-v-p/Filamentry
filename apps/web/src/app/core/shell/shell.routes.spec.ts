@@ -58,15 +58,15 @@ describe('shell routes', () => {
   }
 
   it('says that an empty destination is not built yet, with its own title', async () => {
-    const { text, title, page } = await open('/activity');
+    const { text, title, page } = await open('/folders');
 
     expect(text).toContain('isn’t built yet');
-    expect(title).toBe('Activity, Filamentry');
-    expect(page?.destination).toBe('more');
+    expect(title).toBe('Watched folders, Filamentry');
+    expect(page?.destination).toBe('library');
   });
 
   it('offers no dead end on the stand-in', async () => {
-    expect((await open('/activity')).links).toEqual(['/']);
+    expect((await open('/folders')).links).toEqual(['/']);
   });
 
   it('keeps the Planner tab marked on the projects', async () => {
