@@ -165,6 +165,12 @@ class Desk:
 
         return {name: free[spool_id].net_g for name, spool_id in self.spools.items()}
 
+    def is_at_most(self, spool: str) -> bool:
+        with self.factory() as session:
+            spool_id = self.spools[spool]
+
+            return spools.free_filament(session, [spool_id])[spool_id].is_upper_bound
+
     def _read(self, response: Any) -> dict[str, Any]:
         assert response.status_code in (200, 201), response.text
         found: dict[str, Any] = response.json()
@@ -235,7 +241,9 @@ def test_a_print_without_a_start_moves_too(desk: Desk) -> None:
 
     assert (result["moved"], result["left_out"]) == ([print_id], [])
     assert desk.used(print_id) == grams(White=None)
-    assert desk.left() == grams(Black=980, White=464)
+    # Without a printer nobody knows that White joined after its own weighing, so it is "at most".
+    assert desk.left() == grams(Black=980, White=464 if desk.has_printer else 470)
+    assert desk.is_at_most("White")
 
     desk.undo(*result["event_ids"])
 
