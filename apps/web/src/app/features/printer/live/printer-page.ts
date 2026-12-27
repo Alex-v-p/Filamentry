@@ -227,13 +227,15 @@ export class PrinterPage {
     const found = this.data
       .alerts()
       .find((one) => one.alert.category === 'visual_failure' && one.alert.state !== 'closed');
+    // The findings of the recording come with it (D7), so it has nothing to do with AI.
+    const needsAi = !this.printer()?.simulated;
     let unavailable: CameraCheck['unavailable'] = null;
 
-    if (detection?.model_state === 'switched_off') {
+    if (needsAi && detection?.model_state === 'switched_off') {
       unavailable = 'ai_off';
     } else if (detection && !detection.enabled) {
       unavailable = 'detection_off';
-    } else if (detection?.model_state === 'unreachable') {
+    } else if (needsAi && detection?.model_state === 'unreachable') {
       unavailable = 'ai_silent';
     }
 
