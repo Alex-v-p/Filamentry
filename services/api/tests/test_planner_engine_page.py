@@ -230,6 +230,27 @@ def test_a_deadline_that_must_be_met_gives_no_plan() -> None:
     assert local_text(blocker.earliest_at) == "Mon 19 Jan 09:49:10"
 
 
+def test_the_plate_that_a_deadline_offers_to_leave_out_really_solves_it() -> None:
+    due = Deadline("due", "Due", MAIN_PLATES, local("2026-01-18 23:00"), True, at_finish=True)
+    [blocker] = plan(thursday(deadlines=(due,)), with_proposals=False).blockers
+    left_out = blocker.leave_out_run_id
+    assert left_out is not None
+
+    kept = tuple(one for one in MAIN_PLATES if one != left_out)
+    result = plan(thursday(kept, deadlines=(replace(due, run_ids=kept),)), with_proposals=False)
+
+    assert result.blockers == ()
+    assert result.status is PlanStatus.OPTIMAL
+
+
+def test_a_deadline_that_no_single_plate_can_save_offers_none() -> None:
+    due = Deadline("due", "Due", MAIN_PLATES, local("2026-01-16 08:00"), True, at_finish=True)
+    [blocker] = plan(thursday(deadlines=(due,)), with_proposals=False).blockers
+
+    assert blocker.kind is BlockerKind.HARD_DEADLINE
+    assert blocker.leave_out_run_id is None
+
+
 def test_a_lighter_spool_changes_the_spools_and_not_the_times() -> None:
     before = plan(thursday())
     after = plan(changed_spool(thursday(), "Black C", available_g=Decimal(160)))

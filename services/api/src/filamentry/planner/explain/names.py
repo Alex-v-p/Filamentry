@@ -90,6 +90,7 @@ class PlanNames:
             plate_id=run.plate_id,
             project_id=run.project_id,
             project_name=project_name,
+            model_id=None if plate is None else plate.model_id,
             number=number,
             name=None if plate is None else plate.name,
             part_names=part_names,

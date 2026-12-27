@@ -5183,6 +5183,16 @@
             "title": "Earliest Is Proven",
             "type": "boolean"
           },
+          "leave_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "needed_s": {
             "anyOf": [
               {
@@ -30865,6 +30875,18 @@
           "is_demo": {
             "title": "Is Demo",
             "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
           },
           "name": {
             "anyOf": [
