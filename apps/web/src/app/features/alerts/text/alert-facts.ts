@@ -33,7 +33,10 @@ export function factsOf(alert: InboxDetail): Facts {
     case 'telemetry_interrupted':
       return {
         rows: [...periodRows(alert), ...printRow(alert, 'During')],
-        notes: ['A lost connection doesn’t tell whether a print stopped.', ...unwatchedNotes(alert)],
+        notes: [
+          'A lost connection doesn’t tell whether a print stopped.',
+          ...unwatchedNotes(alert),
+        ],
       };
     case 'temperature':
       return temperatureFacts(alert);

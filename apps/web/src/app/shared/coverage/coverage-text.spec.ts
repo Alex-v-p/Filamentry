@@ -37,11 +37,7 @@ const HEADLINES: [string, Partial<PrintCoverage>, string][] = [
   ['the model answered', {}, 'Checked 69 % of this print'],
   ['a pause', { claim: 'while_it_printed', percent: 98 }, 'Checked 98 % while it printed'],
   ['no status now', { claim: 'so_far', percent: 66 }, 'Checked 66 % so far'],
-  [
-    'the end not seen',
-    { claim: 'until_last_status' },
-    'Checked 69 % until 18:31, the last status',
-  ],
+  ['the end not seen', { claim: 'until_last_status' }, 'Checked 69 % until 18:31, the last status'],
   ['the start not seen', { claim: 'since_first_status', percent: 97 }, 'Checked 97 % since 18:00'],
   ['not one picture', { percent: null, checked: 0 }, 'Not checked, no picture of 61'],
   ['never on, or no camera', { percent: null, checked: 0, expected: 0 }, 'Not checked'],
@@ -127,7 +123,9 @@ describe('the words of a coverage', () => {
   });
 
   it('says what is unknown and what was seen', () => {
-    expect(coverageWords(coverage({ claim: 'so_far' })).lines).toEqual(['The print may have ended.']);
+    expect(coverageWords(coverage({ claim: 'so_far' })).lines).toEqual([
+      'The print may have ended.',
+    ]);
     expect(coverageWords(coverage({ claim: 'until_last_status' })).lines).toEqual([
       'When it ended is unknown',
     ]);
@@ -138,6 +136,11 @@ describe('the words of a coverage', () => {
   });
 
   it('writes a duration without empty parts', () => {
-    expect([45, 600, 7200, 7500].map(durationWords)).toEqual(['45 s', '10 min', '2 h', '2 h 5 min']);
+    expect([45, 600, 7200, 7500].map(durationWords)).toEqual([
+      '45 s',
+      '10 min',
+      '2 h',
+      '2 h 5 min',
+    ]);
   });
 });

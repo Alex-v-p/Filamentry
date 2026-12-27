@@ -1,13 +1,33 @@
 import type { InboxDetail } from '../data/alert-types';
-import { answerOf, foundBy, looksFineText, printerReport, seenItTooText } from './review-words';
+import {
+  answerOf,
+  endedAction,
+  foundBy,
+  looksFineText,
+  printerReport,
+  seenItTooText,
+} from './review-words';
 
-const running = { state: 'printing', ended_after: null, ended_by: null } as const;
+const running = { state: 'running', ended_after: null, ended_by: null } as const;
 
 describe('the words of a review', () => {
   it('reads the answer from the status', () => {
     expect(answerOf({ status: 'saw_it_too' })).toBe('confirmed');
     expect(answerOf({ status: 'looks_fine' })).toBe('dismissed');
     expect(answerOf({ status: 'to_look_at' })).toBeNull();
+  });
+
+  it.each([
+    ['failed', 'note_result'],
+    ['succeeded', 'note_result'],
+    ['cancelled', 'enter_filament'],
+    ['ended_unknown', 'say_how_it_went'],
+  ] as const)('offers the result of a print that %s', (state, action) => {
+    const print = { state, ended_after: null, ended_by: '2026-01-15T17:36:00Z' };
+
+    expect(endedAction({ print_of_alert: print, result_noted: null })).toBe(action);
+    expect(endedAction({ print_of_alert: print, result_noted: 'failed' })).toBe('show_print');
+    expect(endedAction({ print_of_alert: running, result_noted: null })).toBeNull();
   });
 
   it('makes no promise about pictures that are gone', () => {

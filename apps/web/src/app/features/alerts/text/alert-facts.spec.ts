@@ -67,7 +67,10 @@ describe('the facts of an alert', () => {
   });
 
   it('shows how the finish moved', () => {
-    const facts = { finishes: [{ finish_at: at('18:01') }, { finish_at: at('18:16') }], fits: true };
+    const facts = {
+      finishes: [{ finish_at: at('18:01') }, { finish_at: at('18:16') }],
+      fits: true,
+    };
 
     expect(values({ category: 'finish_shifted', facts })).toEqual([
       'First expected: 19:01',

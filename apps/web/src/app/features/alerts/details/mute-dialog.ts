@@ -61,7 +61,9 @@ const NEVER_UNTIL_PRINT_ENDS: AlertKind[] = ['printer_failure', 'ended'];
         }
       </fieldset>
 
-      <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">Cancel</button>
+      <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
+        Cancel
+      </button>
 
       <button
         surfaceMain

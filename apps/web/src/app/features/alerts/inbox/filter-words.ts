@@ -3,7 +3,12 @@ import { formatDate } from '../../../core/format/instant';
 import { InboxView, periodOf } from '../data/inbox-address';
 import { KIND_WORDS } from '../text/alert-text';
 
-const PERIOD_WORDS = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All dates' };
+const PERIOD_WORDS = {
+  today: 'Today',
+  '7d': 'Last 7 days',
+  '30d': 'Last 30 days',
+  all: 'All dates',
+};
 
 /** "Kind: failure, camera"; from three, "Kind: 3 chosen". */
 export function kindChip({ kind }: Pick<InboxView, 'kind'>): string {
@@ -45,5 +50,7 @@ export function countLine(view: InboxView, total: number, ofPeriod: number): str
     return count;
   }
 
-  return period === 'today' ? `${count} from today` : `${count} from the ${PERIOD_WORDS[period].toLowerCase()}`;
+  return period === 'today'
+    ? `${count} from today`
+    : `${count} from the ${PERIOD_WORDS[period].toLowerCase()}`;
 }

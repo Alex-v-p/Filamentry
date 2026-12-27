@@ -22,13 +22,11 @@ export const alertsRoutes: Routes = [
   },
   {
     path: 'detection/trial/label',
-    loadComponent: () =>
-      import('./trial/trial-label-page').then((module) => module.TrialLabelPage),
+    loadComponent: () => import('./trial/trial-label-page').then((module) => module.TrialLabelPage),
   },
   {
     path: 'detection/trial/wrong',
-    loadComponent: () =>
-      import('./trial/trial-wrong-page').then((module) => module.TrialWrongPage),
+    loadComponent: () => import('./trial/trial-wrong-page').then((module) => module.TrialWrongPage),
   },
   {
     path: ':id',

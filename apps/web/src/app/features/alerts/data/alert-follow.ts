@@ -7,7 +7,9 @@ export type Follow =
   | { use: 'result-form'; printId: string }
   | null;
 
-export function followOf(row: Pick<InboxRow, 'id' | 'action' | 'action_subject' | 'attempt_id'>): Follow {
+export function followOf(
+  row: Pick<InboxRow, 'id' | 'action' | 'action_subject' | 'attempt_id'>,
+): Follow {
   const link = (path: string, query?: Record<string, string>): Follow => ({
     use: 'link',
     path,

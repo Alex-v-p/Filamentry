@@ -124,9 +124,7 @@ export function rowMark(row: Pick<InboxRow, 'category' | 'outcome' | 'action'>):
   return ICONS[row.category];
 }
 
-export function actionWords(
-  row: Pick<InboxRow, 'action' | 'action_subject'>,
-): string | null {
+export function actionWords(row: Pick<InboxRow, 'action' | 'action_subject'>): string | null {
   if (!row.action) {
     return null;
   }

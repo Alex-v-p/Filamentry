@@ -109,7 +109,9 @@ export interface AlertDrawerData {
 
       @if (alert.data(); as data) {
         <app-alert-action surfaceMain primary [row]="data" />
+      }
 
+      @if (alert.data(); as data) {
         <span surfaceOther class="row g8">
           @if (data.is_new) {
             <button type="button" class="btn" (click)="markSeen()">Mark as seen</button>

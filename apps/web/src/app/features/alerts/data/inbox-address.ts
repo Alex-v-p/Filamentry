@@ -100,11 +100,7 @@ export function periodOf(view: InboxView): When {
 /** The normal view has groups. "To look at" alone keeps it. */
 export function isNormalView(view: InboxView): boolean {
   return (
-    view.kind.length === 0 &&
-    view.when === 'today' &&
-    !view.from &&
-    !view.to &&
-    !searchWords(view)
+    view.kind.length === 0 && view.when === 'today' && !view.from && !view.to && !searchWords(view)
   );
 }
 

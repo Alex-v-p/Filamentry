@@ -23,6 +23,7 @@ import { fullTime } from '../text/alert-time';
 import {
   Answer,
   answerOf,
+  endedAction,
   foundBy,
   isPrintRunning,
   keptWords,
@@ -90,15 +91,11 @@ function shownPictures(alert: InboxDetail) {
               </div>
 
               @if (isRunning()) {
-                <a
-                  class="btn"
-                  [class.pri]="shown().length === 1"
-                  [routerLink]="links.printer"
-                >
+                <a class="btn" [class.pri]="shown().length === 1" [routerLink]="links.printer">
                   See the live camera
                 </a>
-              } @else if (data.action !== 'review') {
-                <app-alert-action primary [row]="data" />
+              } @else if (ended(); as row) {
+                <app-alert-action primary [row]="row" />
               }
 
               <button
@@ -297,6 +294,14 @@ export class ReviewPage {
     const data = this.alert.data();
 
     return data ? isPrintRunning(data) : false;
+  });
+
+  /** The alert with the button of its ended print; null when there is none. */
+  protected readonly ended = computed(() => {
+    const data = this.alert.data();
+    const action = data ? endedAction(data) : null;
+
+    return data && action ? { ...data, action } : null;
   });
 
   protected readonly seenText = computed(() => seenItTooText(this.alert.data()!));

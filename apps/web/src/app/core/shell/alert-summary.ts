@@ -5,8 +5,8 @@ import type { components } from '../api/generated/api';
 import { Polling } from '../data/poller';
 import { Connection } from './connection';
 
-/** How often the bell asks while the page is visible: docs/design/D0.md, "Freshness". */
-const REFRESH_MS = 30_000;
+/** The bell comes as often as the printer status (docs/design/D7.md, "Refresh"). */
+const REFRESH_MS = 5_000;
 
 type AlertSummary = components['schemas']['AlertSummary'];
 

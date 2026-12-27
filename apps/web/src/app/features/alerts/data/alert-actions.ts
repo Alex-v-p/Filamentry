@@ -3,9 +3,11 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { ApiProblem } from '../../../core/api/problem';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { ALERT_COUNT } from '../../../core/shell/shell-sources';
 import { Surfaces, confirmDelete } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
 import type { KindChoiceView } from './alert-types';
 
 /** An alert as the page showed it. With more periods by now the server leaves it alone. */
@@ -24,6 +26,8 @@ export class AlertActions {
   private readonly saves = inject(SaveActions);
 
   private readonly surfaces = inject(Surfaces);
+
+  private readonly toasts = inject(Toasts);
 
   private readonly alertCount = inject(ALERT_COUNT);
 
@@ -44,7 +48,9 @@ export class AlertActions {
 
     const words = items.length === 1 ? '1 alert' : `${items.length} alerts`;
     const state = seen ? 'seen' : 'new';
-    const body = { items: items.map(({ id, periods }) => ({ id, periods })), seen };
+    // Only the two fields of the request, also when whole rows are passed in.
+    const shown = items.map(({ id, periods }) => ({ id, periods }));
+    const body = { items: shown, seen };
 
     void this.saves.run({
       doing: `marking ${words} as ${state}`,
@@ -55,7 +61,7 @@ export class AlertActions {
         this.changed();
 
         const leftAlone = new Set(result?.left_alone ?? []);
-        const marked = items.filter((item) => !leftAlone.has(item.id));
+        const marked = shown.filter((item) => !leftAlone.has(item.id));
         const count = result?.changed ?? marked.length;
 
         return {
@@ -65,7 +71,7 @@ export class AlertActions {
             notDone: 'Couldn’t undo this.',
             send: (idempotencyKey: string) =>
               this.api.post('/api/v1/alerts/marks', {
-                body: { items: [...marked], seen: !seen },
+                body: { items: marked, seen: !seen },
                 idempotencyKey,
               }),
             done: () => this.changed(),
@@ -86,9 +92,10 @@ export class AlertActions {
 
     try {
       this.mark(await firstValueFrom(newOnes), true, about);
-    } catch {
-      // Nothing was sent. Sending an empty list says so through the usual toast.
-      this.changed();
+    } catch (error) {
+      this.toasts.error(`Not marked as seen. ${ApiProblem.from(error).detail}`, {
+        action: { label: 'Try again', run: () => this.markAllSeen() },
+      });
     }
   }
 

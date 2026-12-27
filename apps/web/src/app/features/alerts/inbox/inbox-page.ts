@@ -83,7 +83,9 @@ const REFRESH_MS = 30_000;
         <h1 class="t1" tabindex="-1" [class.sr]="isPhone()">Alerts</h1>
 
         @if (list()?.to_look_at_count; as count) {
-          <p class="m">{{ count }} to look at. Each problem is listed once, even when it’s seen again.</p>
+          <p class="m">
+            {{ count }} to look at. Each problem is listed once, even when it’s seen again.
+          </p>
         }
       </div>
 
@@ -511,7 +513,12 @@ export class InboxPage {
   private async pickDates(origin: HTMLElement): Promise<void> {
     const { from, to } = this.view();
     const today = localDay(new Date().toISOString())!;
-    const chosen = await chooseDates(this.surfaces, origin, today, from && to ? { from, to } : null);
+    const chosen = await chooseDates(
+      this.surfaces,
+      origin,
+      today,
+      from && to ? { from, to } : null,
+    );
 
     if (chosen) {
       void this.filters.set({

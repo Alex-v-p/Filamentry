@@ -19,6 +19,31 @@ export function isPrintRunning(alert: Pick<InboxDetail, 'print_of_alert'>): bool
   return print !== null && print.ended_by === null;
 }
 
+/** The button once the print has ended: what the printer reported decides it (C17.10, C17.16). */
+export function endedAction(
+  alert: Pick<InboxDetail, 'print_of_alert' | 'result_noted'>,
+): InboxDetail['action'] {
+  const print = alert.print_of_alert;
+
+  if (!print || print.ended_by === null) {
+    return null;
+  }
+
+  if (alert.result_noted) {
+    return 'show_print';
+  }
+
+  switch (print.state) {
+    case 'failed':
+    case 'succeeded':
+      return 'note_result';
+    case 'cancelled':
+      return 'enter_filament';
+    default:
+      return 'say_how_it_went';
+  }
+}
+
 export function seenItTooText(alert: Pick<InboxDetail, 'print_of_alert' | 'pictures'>): string {
   const hasPictures = alert.pictures.some((picture) => picture.gone_at === null);
 

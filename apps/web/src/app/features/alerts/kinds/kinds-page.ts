@@ -36,7 +36,9 @@ const EXAMPLES: Record<AlertKind, string> = {
   template: `
     <h1 class="t1" tabindex="-1">Which alerts you get</h1>
 
-    <p class="m">Alerts appear only here, in Filamentry. A muted kind is still written down in Activity.</p>
+    <p class="m">
+      Alerts appear only here, in Filamentry. A muted kind is still written down in Activity.
+    </p>
 
     <app-load-state
       [resource]="choices"
@@ -55,7 +57,9 @@ const EXAMPLES: Record<AlertKind, string> = {
       <ng-template appLoadContent>
         <ul class="panel">
           @for (row of rows(); track row.choice.kind) {
-            <li class="border-line flex flex-wrap items-center gap-x-6 gap-y-2 border-b p-4 last:border-b-0">
+            <li
+              class="border-line flex flex-wrap items-center gap-x-6 gap-y-2 border-b p-4 last:border-b-0"
+            >
               <span class="min-w-48 flex-1">
                 <span class="b block" [id]="'kind-' + row.choice.kind">{{ row.name }}</span>
 

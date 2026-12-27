@@ -35,7 +35,10 @@ export function detectionWords(watched: Watched): Told | null {
   }
 
   if (detection.blocked_by === 'no_picture_model') {
-    return { title: 'No model that reads pictures', text: 'The Homelab AI node can’t check prints.' };
+    return {
+      title: 'No model that reads pictures',
+      text: 'The Homelab AI node can’t check prints.',
+    };
   }
 
   if (!detection.is_on) {

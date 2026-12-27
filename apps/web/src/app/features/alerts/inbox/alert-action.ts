@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, booleanAttribute, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { PrintForms } from '../../printer/prints/print-forms';
@@ -46,7 +46,7 @@ export class AlertAction {
 
   readonly row = input.required<InboxRow>();
 
-  readonly primary = input(false);
+  readonly primary = input(false, { transform: booleanAttribute });
 
   /** Instead of the usual words, such as "Look at the pictures". */
   readonly label = input<string>();
