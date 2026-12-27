@@ -885,7 +885,7 @@ def runs_with_room(now: PlanNow, filament: PlanFilament) -> list[PlanRun]:
         for run in now.plan.runs
         if run.place is None
         and run.run_id not in now.attempts
-        and run.run_id in now.rows
+        and now.is_still_wanted(run)
         and not now.rows[run.run_id].is_left_out
         and run.left_out is not None
         and run.left_out.reason is LeftOutReason.TOO_LITTLE_FILAMENT

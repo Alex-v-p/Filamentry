@@ -327,6 +327,33 @@ def test_storing_the_draft_and_putting_it_back(scene: PlannerScene) -> None:
     assert draft.used_changes(session) == used
 
 
+def test_putting_back_a_removed_copy_and_an_earlier_deadline(scene: PlannerScene) -> None:
+    """Both hold moments, which are kept as text."""
+    session = scene.session
+    project_id = str(scene.project_id)
+
+    def deadline(moment: str) -> dict[str, Any]:
+        return {
+            "kind": "deadline",
+            "project_id": project_id,
+            "deadline_at": moment,
+            "when_late": "plan_anyway",
+        }
+
+    change(session, about(scene, "04", "copies", copies=3), deadline("2026-01-18T22:00:00Z"))
+    draft.store_in_projects(session, draft.used_changes(session))
+    before = snapshot(scene)
+    change(session, about(scene, "04", "copies", copies=2), deadline("2026-01-19T22:00:00Z"))
+    used = draft.used_changes(session)
+    kept = draft.store_in_projects(session, used)
+    assert snapshot(scene) != before
+
+    draft.put_back(session, kept, used)
+    session.expire_all()
+
+    assert snapshot(scene) == before
+
+
 def test_a_pin_goes_from_plan_to_plan_and_undo_leaves_it_there(scene: PlannerScene) -> None:
     """A pin that a plan took over was never in the draft, so undo doesn't make it a change."""
     session = scene.session

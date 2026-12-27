@@ -23,6 +23,7 @@ from filamentry.planner import listening, plan_store
 from filamentry.planner import service as planner
 from filamentry.planner.calculating.run import CALCULATE_JOB
 from filamentry.planner.contracts import PlannerValues
+from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import (
     DraftKind,
     LeftOut,
@@ -424,16 +425,27 @@ def change_stock(factory: sessionmaker[Session], *spool_ids: UUID) -> None:
 
 
 @pytest.mark.postgres
-def test_changes_put_one_job_in_the_queue_once_there_is_a_plan(
-    scene: PlannerScene, session_factory: sessionmaker[Session]
+@pytest.mark.parametrize("what", ["project", "plan", "reminder"])
+def test_changes_put_one_job_in_the_queue_once_there_is_something_to_follow(
+    scene: PlannerScene, session_factory: sessionmaker[Session], what: str
 ) -> None:
+    """A project is finished, and a reminder comes, without a plan too."""
     session = scene.session
+    project = session.get_one(ProjectRow, scene.project_id)
+    project.state = "stopped"
     session.commit()
     change_stock(session_factory, *scene.spools.values())
     assert waiting_jobs(session_factory) == 0
 
-    scene.accept()
+    if what == "project":
+        project.state = "open"
+    elif what == "plan":
+        scene.accept()
+    else:
+        session.add(ReminderRow(run_id=scene.runs["01"], spool_id=scene.spools["White"]))
+
     session.commit()
+    change_stock(session_factory, *scene.spools.values())
     assert waiting_jobs(session_factory) == 1
 
     # What waits already is enough for later changes.

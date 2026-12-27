@@ -167,7 +167,7 @@ class PlanNow:
             for run in self.plan.runs
             if run.place is not None
             and run.run_id not in self.attempts
-            and self._is_still_wanted(run)
+            and self.is_still_wanted(run)
         )
 
     @cached_property
@@ -330,7 +330,7 @@ class PlanNow:
             )
         )
 
-    def _is_still_wanted(self, run: PlanRun) -> bool:
+    def is_still_wanted(self, run: PlanRun) -> bool:
         if run.run_id not in self.rows:
             return False
 

@@ -191,13 +191,13 @@ Whether a model can be printed with the spools there are, without a schedule (`d
 
 ## Plans
 
-What a plan must do is in `docs/design/D5.md`; this is how the code is divided. Routes that aren't built yet answer 501 `not_built_yet`, never made-up data.
+What a plan must do is in `docs/design/D5.md`; this is how the code is divided.
 
 | Where in `planner/` | Holds |
 | --- | --- |
 | `plan_contracts.py`, `plan_models.py` | The states, codes and facts that the parts below share, and their tables |
 | `plan_store.py` | The one place that writes and reads whole plans, and the planner's lock |
-| `problem/`, `calculating/`, `explain/` | The question for the engine, the calculation, and what the answer says to the owner. Also `start_now.py` and `spool_choices.py` |
+| `problem/`, `calculating/`, `explain/`, `nights.py` | The question for the engine, the calculation, and what the answer says to the owner. Also `start_now.py` and `spool_choices.py`. The solver runs in a process of its own (`calculating/solver_process.py`), which is stopped on cancel, replacement and time-out |
 | `accepting/`, `removing.py`, `versions.py` | Accepting with all its reservations, undoing that, removing the plan, earlier versions |
 | `builds/`, `draft.py`, `fit_checks.py`, `add_models.py` | Projects, pieces and everything that changes what to print |
 | `follow/`, `marks.py`, `reminders.py`, `plan_alerts.py`, `calendar_file.py` | The accepted plan while it runs. It never changes by itself: only its times move |
@@ -207,8 +207,9 @@ What a plan must do is in `docs/design/D5.md`; this is how the code is divided. 
 - **A pin belongs to a plan**, not to a project. It stands in the plan's own `draft`, and each new plan takes over the pins of the accepted one (`NewPlan.draft`).
 - **Made with.** Each plan keeps the settings it was calculated with and their version. `preferences.leftovers_go_first` compares that version of the accepted plan: "Avoid small leftovers" goes before the nearest order when the owner switched it on after that plan was made, and accepting a plan made since ends that. Nothing else has to be cleared.
 - **What a plan rests on** (`PlanBasis`) covers the draft, the settings, the projects, slots, figures and prints, and the stock number of every spool that was looked at, also those it doesn't use. It is worked out again under the planner's lock before anything is saved.
-- **Lock order.** The planner's lock (`plan_store.lock_planner`), project rows, prints, planned prints, slots, spools, each in ID order. Code that holds a print or a spool never asks for the planner's lock.
-- **Hearing about changes** (`listening.py`). A listener only marks the session. Right before the commit that becomes one waiting job, `planner.follow`, when there is a plan or a proposal. Not earlier: all transactions share that job, so adding it makes the others wait, and one that still has to lock a spool could then wait in a circle. A round every minute does the same for what nobody announces: time that passes, a new spool, a changed slot.
+- **Lock order.** The planner's lock (`plan_store.lock_planner`), project rows, prints, planned prints, slots, spools, models, each in ID order. Everything that changes a project, the draft or a plan takes the planner's lock first; the settings row comes after it, never before. `accepting.applying.hold_all` locks all of the rest up front for accepting, undoing and removing, and `projects.lock_project` for stopping a project. Code that holds a print, a spool or a model never asks for the planner's lock.
+- **Hearing about changes** (`listening.py`). A listener never changes anything itself. It marks the session, and right before the commit that becomes one waiting job, `planner.follow`, when there is a plan, a proposal, a project or a reminder. Not earlier: all transactions share that job, so adding it makes the others wait, and one that still has to lock a spool could then wait in a circle. A round every minute does the same for what nobody announces: time that passes, a new spool, a changed slot.
+- **Edits of a model.** The library announces another revision in use (`RevisionInUse`) and an edit of its parts (`library/part_edits.py`). Each becomes a job of the planner that brings it to the open projects (`builds/following.py`), because whoever announces it holds the lock of the model.
 - **The solver has a lane of its own** (`planning`). `planner.follow` runs in the default lane, so a change is heard while a calculation runs.
 - **Never stored:** what is free, how far a project is, the status of a row, a forecast. Those are worked out at every read.
 - **Tests** start from `tests/planner_scene.py`: the enclosure of the design at five moments.
