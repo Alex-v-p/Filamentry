@@ -177,14 +177,23 @@ export class ReviewPage {
     },
   });
 
-  /** What the questions are drawn from: a refused review has none of its own. */
+  /**
+   * What the questions are drawn from. A refused review has none of its own, except the one about
+   * the place while that isn't answered.
+   */
   protected readonly asked = computed(() => {
     const review = this.review();
     // Read every time, or a good review is never remembered.
     const lastGood = this.lastGoodReview();
-    const isRefused = !!review?.problem_code && review.questions.length === 0;
 
-    return isRefused ? lastGood : review;
+    if (!review?.problem_code || !lastGood) {
+      return review;
+    }
+
+    const place = review.questions.filter((question) => ABOUT_THE_PLACE.has(question.code));
+    const others = lastGood.questions.filter((question) => !ABOUT_THE_PLACE.has(question.code));
+
+    return { ...lastGood, questions: [...place, ...others] };
   });
 
   protected readonly questions = computed<readonly Question[]>(() => {

@@ -76,6 +76,24 @@ describe('DraftStore', () => {
     expect(sent[2].body.changes).toEqual({ name: 'Mine' });
   });
 
+  it('keeps an open question when another newer version comes first', async () => {
+    const theirs = { description: 'Theirs' };
+    const { api, sent } = server(
+      [detail(1), detail(2, theirs), detail(3, { ...theirs, name: 'Their name' })],
+      [throwError(() => stale), throwError(() => stale), of(detail(4, theirs))],
+    );
+    const store = new DraftStore(api, 'one');
+
+    store.change({ description: 'Mine' }, true);
+    await vi.waitFor(() => expect(store.conflicts()).toEqual(['description']));
+    store.change({ licence: 'CC0' }, true);
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+
+    expect(store.conflicts()).toEqual(['description']);
+    expect(sent[2].body.changes).toEqual({ licence: 'CC0' });
+    expect(store.draft().description).toBe('Mine');
+  });
+
   it('sends an unanswered change again as it was, before newer ones', async () => {
     const { api, sent } = server(
       [detail(1)],

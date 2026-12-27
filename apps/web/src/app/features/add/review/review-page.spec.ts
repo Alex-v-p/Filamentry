@@ -297,6 +297,45 @@ describe('ReviewPage', () => {
     expect(fixture.nativeElement.querySelectorAll('select')).toHaveLength(2);
   });
 
+  it('keeps the other questions when a refused review still asks for the place', async () => {
+    const whichPlace = {
+      ...whichPart,
+      code: 'close_shape' as const,
+      suggested: place,
+      shapes: [],
+    };
+    const twice = ['1', '2'].map((key) => ({
+      object_keys: [key],
+      role: 'part',
+      part_id: 'rear',
+    }));
+    const asking = { ...detail().review!, can_save: false, waiting_for: ['answer' as const] };
+
+    await answer(http, FILE, detail({ review: { ...asking, questions: [whichPlace, whichPart] } }));
+    await answer(http, MODEL, model);
+
+    const selects = () =>
+      fixture.nativeElement.querySelectorAll(
+        'app-part-per-shape select',
+      ) as NodeListOf<HTMLSelectElement>;
+
+    selects()[1].value = 'rear';
+    selects()[1].dispatchEvent(new Event('change'));
+    await settle();
+    await answer(
+      http,
+      `${FILE}/draft`,
+      detail({
+        version: 2,
+        draft: stored({ shapes: twice }),
+        review: { ...asking, questions: [whichPlace], problem_code: 'part_chosen_twice' },
+      }),
+    );
+
+    expect(selects()).toHaveLength(2);
+    expect(text()).toContain('Rear sleeve is chosen twice.');
+  });
+
   it('keeps typed part names when the file is loaded again', async () => {
     const parts = ['1', '2'].map((key) => ({
       name: `Object ${key}`,

@@ -255,8 +255,12 @@ export class DraftStore {
     const theirs: Partial<ImportDraft> = newer.draft;
     const fields = Object.keys(mine) as Field[];
     const same = fields.filter((field) => asText(theirs[field]) === asText(mine[field]));
+    // An open question stays: the base may already hold the other side's value of that field.
+    const open = this.inQuestion();
     const both = fields.filter(
-      (field) => !same.includes(field) && asText(theirs[field]) !== asText(base[field]),
+      (field) =>
+        !same.includes(field) &&
+        (open.includes(field) || asText(theirs[field]) !== asText(base[field])),
     );
 
     this.set(newer);
