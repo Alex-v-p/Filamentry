@@ -7,8 +7,9 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
+from filamentry.activity.contracts import OWNER, ActivityEvent
 from tests.filament_scene import enclosure_scene, follow
-from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry
+from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry, record
 from tests.test_planner_settings_support import DATES, away, saved
 
 pytestmark = pytest.mark.postgres
@@ -113,3 +114,14 @@ def test_a_refused_undo_of_dates_says_what_became_of_them(client: TestClient) ->
 
     assert refused["context"]["reason"] == "changed_since"
     assert refused["context"]["newer_detail"] == "Removed."
+
+
+def test_a_suggested_tag_without_its_fact_leaves_the_history_readable(
+    client: TestClient, session_factory: Factory
+) -> None:
+    [old] = record(
+        session_factory,
+        ActivityEvent(OWNER, "tag.suggested", "model", None, "Synthetic entry"),
+    )
+
+    assert entry(client, old)["is_waiting"] is False

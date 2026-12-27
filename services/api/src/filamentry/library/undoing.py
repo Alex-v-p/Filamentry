@@ -296,7 +296,10 @@ def _suggested_tags_now(session: Session, entries: Sequence[ActivityEntry]) -> d
 
 
 def _suggestion_of(entry: ActivityEntry) -> UUID | None:
-    """The entry has one fact: the tag as it was suggested."""
+    """The entry has one fact: the tag as it was suggested. Without it nobody can answer."""
+    if not entry.facts:
+        return None
+
     [values] = entry.facts.values()
     suggestion_id = values["to"]["proposal_id"]
 
