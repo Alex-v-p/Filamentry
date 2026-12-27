@@ -10,12 +10,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.library import service as library
-from filamentry.library.contracts import ImportedPrint, PrintOutcome
+from filamentry.library.contracts import ImportedPrint, NewPart, NewRevision, PrintOutcome
+from filamentry.library.models import Part
+from filamentry.printer import completion
+from filamentry.printer.completion import Confirmation
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.models import Attempt, AttemptContentRow
+from filamentry.spools.contracts import UsageLine
 from tests.filament_scene import Scene, empty_scene, follow
 from tests.test_library_page_support import Sleeve
 
@@ -149,6 +154,64 @@ def test_history_from_before_the_app_is_there_without_a_page(prints: Prints) -> 
         None,
     )
     assert found["counts"]["prints"] == 2
+
+
+def test_imported_history_counts_as_it_was_reported(prints: Prints) -> None:
+    """Nobody can confirm it: the owner never gives it a result."""
+    for state, result in ((AttemptState.SUCCEEDED, "good"), (AttemptState.FAILED, "failed")):
+        imported = prints.add("a", None)
+        imported.origin = AttemptOrigin.IMPORTED
+        imported.state = state
+        imported.history_grams = Decimal("23.1")
+        assert prints.get(result=result)["total"] == 1
+
+    found = prints.get()
+    assert (found["open"], found["grams"]["known_g"]) == ([], "46.2")
+    assert found["counts"] == {"prints": 2, "good": 1, "failed": 1, "cancelled": 0}
+
+
+def test_the_prints_of_a_removed_part_stay_in_the_history(prints: Prints) -> None:
+    session = prints.scene.session
+    clip = library.add_part(
+        session, OWNER, NewPart(prints.sleeve.id, "Clip", first_part_name="Sleeve")
+    )
+    prints.sleeve.revisions["clip"] = library.add_revision(session, OWNER, NewRevision(clip, "1"))
+    prints.add("clip", OwnerResult.GOOD, {"Black A": "5"})
+    before = prints.get()
+    session.get_one(Part, clip).archived_at = ENDED
+
+    assert before["total"] == 1
+    assert prints.get() == before
+
+
+def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
+    """E6 of D3."""
+    session = prints.scene.session
+    plate_id = imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(prints.sleeve.id, "Plate 1", (PlateContent(prints.sleeve.revisions["b"], 1),)),
+    )
+
+    def confirm(result: OwnerResult, grams: str | None) -> list[Decimal | None]:
+        attempt = prints.add("b", None)
+        attempt.plate_id = plate_id
+        attempt.elapsed_s = 3600
+        used_g = None if grams is None else Decimal(grams)
+        used = (UsageLine(prints.scene.spools["Black A"], None, used_g, Provenance.MANUAL),)
+        completion.confirm(
+            session, OWNER, attempt, Confirmation(result=result, lines=used), str(uuid4())
+        )
+
+        return [
+            one.total_grams
+            for one in imports.figure_sets(session, [plate_id])[plate_id]
+            if one.summary.origin == "last_print"
+        ]
+
+    assert confirm(OwnerResult.FAILED, "9") == []
+    assert confirm(OwnerResult.GOOD, None) == []
+    assert confirm(OwnerResult.GOOD, "12.7") == [Decimal("12.7")]
 
 
 def test_prints_of_other_models_are_not_there(prints: Prints) -> None:

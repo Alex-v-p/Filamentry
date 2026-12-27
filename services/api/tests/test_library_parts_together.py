@@ -149,8 +149,50 @@ def test_the_good_pieces_of_both_parts_count(rails: Rails) -> None:
     )
     assert good_of(rails.left) == 8
 
+    # A repeat of the good print of one of them is one of both now.
+    kept_id = rails.revisions[rails.left]
+    assert library.last_good_prints(rails.session, [kept_id]).keys() == {kept_id}
+
     rails.undo(event_id)
     assert (good_of(rails.left), good_of(rails.right)) == (3, 5)
+
+
+def test_a_merged_revision_is_shown_as_the_one_that_stays(rails: Rails) -> None:
+    left_id, right_id = rails.revisions[rails.left], rails.revisions[rails.right]
+    stored = library.store_file(rails.session, BytesIO(b"rail"))
+    library.attach_file(
+        rails.session,
+        OWNER,
+        NewModelFile(rails.model_id, right_id, stored.id, "right.stl", FileRole.MODEL),
+    )
+    library.merge_parts(rails.session, OWNER, rails.right, rails.left, shapes=rails.shapes)
+    page = library.model_page(rails.session, rails.model_id)
+
+    assert right_id not in {one.id for one in page.revisions}
+    assert next(one for one in page.revisions if one.id == left_id).has_file
+    [file] = library.files_of_page(rails.session, rails.model_id)
+    assert (file.revision_id, file.part_name) == (left_id, "Rail L")
+    ref = library.revision_refs(rails.session, [right_id])[right_id]
+    assert (ref.revision_id, ref.revision_label) == (right_id, "1")
+
+    [context] = [
+        revision
+        for part in library.model_context(rails.session, rails.model_id).parts
+        if part.part_id == rails.left
+        for revision in part.revisions
+    ]
+    assert [one.revision_id for one in context.refs] == [left_id, right_id]
+
+    with pytest.raises(ConflictError) as refused:
+        library.set_preferred(rails.session, OWNER, right_id, True)
+
+    assert refused.value.code == "revision_merged"
+
+    # A print from before the merge still names the other one.
+    library.record_fit(
+        rails.session, OWNER, FitNote(right_id, FitResult.FIT_CONFIRMED, None, local_today())
+    )
+    assert rails.session.get_one(Revision, left_id).fit == FitResult.FIT_CONFIRMED
 
 
 def test_only_parts_with_the_same_known_shape_merge(rails: Rails) -> None:
@@ -419,10 +461,6 @@ def test_the_owner_chooses_the_picture_of_the_model(rails: Rails) -> None:
         part_colours.set_cover(rails.session, OWNER, rails.model_id, files["c.stl"])
 
 
-_ROOM = "parts-api issue 1: library/undo_rows._make_room frees no names of parts and no picture"
-
-
-@pytest.mark.xfail(strict=True, reason=_ROOM)
 def test_undoing_another_picture_brings_the_first_one_back(rails: Rails) -> None:
     files = _pictures(rails)
     part_colours.set_cover(rails.session, OWNER, rails.model_id, files["a.png"])
@@ -432,7 +470,6 @@ def test_undoing_another_picture_brings_the_first_one_back(rails: Rails) -> None
     assert _covers(rails) == ["a.png"]
 
 
-@pytest.mark.xfail(strict=True, reason=_ROOM)
 def test_undoing_swapped_names_swaps_them_back(rails: Rails) -> None:
     before = rails.now
     rails.undo(rails.save(rails.edits(Rail_L={"name": "Rail R"}, Rail_R={"name": "Rail L"})))

@@ -36,6 +36,9 @@ __all__ = ["fake_reader", "incoming"]
 pytestmark = pytest.mark.postgres
 
 
+AS_DRAWN = "1 0 0 0 1 0 0 0 1 0 0 0"
+
+
 @dataclass
 class SleeveInInches:
     """A model with an STL of 1 x 0.5 x 0.5, which the owner said is in inches."""
@@ -45,11 +48,18 @@ class SleeveInInches:
     model_id: str
     revision_id: UUID
 
-    def drop(self, name: str, size: tuple[float, float, float], **details: Any) -> dict[str, Any]:
+    def drop(
+        self,
+        name: str,
+        size: tuple[float, float, float],
+        *,
+        placed: str = AS_DRAWN,
+        **details: Any,
+    ) -> dict[str, Any]:
         """A 3MF with a block of this size, as the adding page shows it."""
         points, faces = block_points(size)
         resources = f'<object id="1">{mesh([tuple(one) for one in points], faces)}</object>'
-        path = placed_model(self.tmp_path / name, resources, [(1, "1 0 0 0 1 0 0 0 1 0 0 0")])
+        path = placed_model(self.tmp_path / name, resources, [(1, placed)])
         block = Block(path.read_bytes(), really_read(path, name, self.tmp_path / f"{name}-out"))
 
         return _drop(self.incoming, name, block.content, as_3mf(block, **details))
@@ -126,4 +136,23 @@ def test_a_later_file_of_the_size_in_mm_has_another_shape(sleeve: SleeveInInches
     page = sleeve.drop("export.3mf", SMALL, grams="20")
 
     question = page["next_question"]
+    assert question is None or question["code"] != "same_shape"
+
+
+def test_an_object_that_a_3mf_scales_is_known_by_its_shape_as_placed(
+    sleeve: SleeveInInches,
+) -> None:
+    """The unit of an STL says nothing about it, and its mesh alone is another size."""
+    double = "2 0 0 0 2 0 0 0 2 0 0 0"
+    size = (30.0, 20.0, 10.0)
+    first = sleeve.drop("block.3mf", size, placed=double, grams="20")
+    model_id = sleeve.incoming.added(sleeve.incoming.say(first, belongs_to={"kind": "new_model"}))[
+        "model_id"
+    ]
+    again = sleeve.drop("block-again.3mf", size, placed=double, grams="21")
+    as_drawn = sleeve.drop("block-small.3mf", size, grams="22")
+
+    assert again["next_question"]["code"] == "same_shape"
+    assert again["next_question"]["suggested"]["model_id"] == model_id
+    question = as_drawn["next_question"]
     assert question is None or question["code"] != "same_shape"

@@ -577,6 +577,27 @@ def test_another_colour_needs_an_ok_and_figures_of_its_own(drawer: Drawer) -> No
     assert (again["plates"][0]["lines"][0]["grams"], again["still_needed"]) == ("13.3", [])
 
 
+def test_typed_grams_wait_for_the_answer_about_the_colour(drawer: Drawer) -> None:
+    """They are never dropped in silence: the owner first says which filament they are for."""
+    drawer.story.file("sleeve-b.3mf", printable(three_mf(grams="13.1")))
+    drawer.scene.add("White", 100)
+    line = {
+        "plate_id": drawer.plate_id,
+        "channel": 1,
+        "spool_id": drawer.spool("White"),
+        "is_typed": True,
+        "grams": "14",
+    }
+    answer = drawer.open(lines=[line])
+    refused = drawer.save(answer["figures_basis"], lines=[line])
+    assert (refused.status_code, refused.json()["code"]) == (409, "approve_filament")
+
+    line["is_approved"] = True
+    answer = drawer.open(lines=[line])
+    saved = drawer.save(answer["figures_basis"], lines=[line])
+    assert saved.json()["plate_ids"] == [drawer.plate_id]
+
+
 def test_another_material_only_takes_a_sliced_file(drawer: Drawer) -> None:
     """C33."""
     drawer.story.file("sleeve-b.3mf", printable(three_mf(grams="13.1")))

@@ -34,7 +34,13 @@ from filamentry.library.records import (
 from filamentry.library.revisions import next_revision_label
 from filamentry.library.text import clean_label
 from filamentry.library.undo_rows import rows_of
-from filamentry.library.undo_values import part_revisions, part_value, parts_joined, revision_value
+from filamentry.library.undo_values import (
+    part_revisions,
+    part_value,
+    parts_joined,
+    revision_unused,
+    revision_value,
+)
 
 # The shape of a revision, in a form where equal means the same shape. One without a known shape is
 # left out. The library can't know shapes, so whoever merges parts hands these over.
@@ -491,7 +497,11 @@ def split_by_plate(
             part_revisions(part.id),
             *[part_value(one.id, "archived") for one in new_parts],
         ],
-        undo_also_needs=[part_revisions(one.id) for one in new_parts],
+        undo_also_needs=[
+            *[part_revisions(one.id) for one in new_parts],
+            # Once one of them was printed, its print would be of a revision that is gone.
+            *[revision_unused(one.id) for one in copies],
+        ],
         ends_undo={parts_joined(model.id): CHANGED_SINCE},
     )
     reindex(session, model.id)
