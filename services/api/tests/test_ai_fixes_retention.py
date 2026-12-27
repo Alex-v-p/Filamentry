@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import frames, retention
+from filamentry.ai import detection_settings, frames, retention
 from filamentry.ai.contracts import MissReason, SampleStatus
-from filamentry.ai.models import DetectionReport, DetectionSample
+from filamentry.ai.models import DetectionSample
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
@@ -34,9 +34,7 @@ class Album:
     factory: sessionmaker[Session]
     next_slot: int = 0
 
-    def add(
-        self, age: timedelta, *, reported: bool = False, status: str = SampleStatus.CHECKED
-    ) -> UUID:
+    def add(self, age: timedelta, *, status: str = SampleStatus.CHECKED) -> UUID:
         """One look that was taken ``age`` ago, with its picture."""
         sample_id = new_id()
         path = frames.save("evidence", sample_id, "image/png", PICTURE)
@@ -60,16 +58,6 @@ class Album:
                     simulated=True,
                 )
             )
-
-            if reported:
-                session.add(
-                    DetectionReport(
-                        attempt_id=uuid4(),
-                        kind="loose_strands",
-                        incident_id=uuid4(),
-                        sample_ids=[str(sample_id)],
-                    )
-                )
 
         return sample_id
 
@@ -96,18 +84,39 @@ def album(session_factory: sessionmaker[Session]) -> Album:
 
 
 def test_only_expired_pictures_go_and_a_repeat_removes_nothing_more(album: Album) -> None:
-    recent = album.add(timedelta(minutes=50))
-    evidence = album.add(timedelta(days=29), reported=True)
-    album.add(timedelta(minutes=70))
-    album.add(timedelta(days=31), reported=True)
+    recent = album.add(timedelta(minutes=29))
+    album.add(timedelta(minutes=31))
 
     album.clean_up()
 
-    assert album.on_disk() == album.in_database() == {recent, evidence}
+    assert album.on_disk() == album.in_database() == {recent}
 
     album.clean_up()
 
-    assert album.on_disk() == album.in_database() == {recent, evidence}
+    assert album.on_disk() == album.in_database() == {recent}
+
+
+@pytest.mark.parametrize(("keep_s", "kept"), [(600, 1), (1800, 2), (7200, 3)])
+def test_the_owner_chooses_how_long(album: Album, keep_s: int, kept: int) -> None:
+    for minutes in (9, 29, 119, 121):
+        album.add(timedelta(minutes=minutes))
+
+    with unit_of_work(album.factory) as session:
+        detection_settings.settings(session).keep_recent_s = keep_s
+
+    album.clean_up()
+
+    assert len(album.on_disk()) == len(album.in_database()) == kept
+
+
+def test_a_look_without_its_picture_keeps_its_result(album: Album) -> None:
+    sample_id = album.add(timedelta(hours=1))
+    frames.path_of(f"ai/evidence/{sample_id}.png").unlink()
+    album.clean_up()
+
+    with unit_of_work(album.factory) as session:
+        sample = session.get_one(DetectionSample, sample_id)
+        assert (sample.status, sample.evidence_path) == (SampleStatus.CHECKED, None)
 
 
 def test_pictures_of_trials_and_of_the_printer_are_left_alone(album: Album) -> None:
