@@ -6,6 +6,7 @@ many of one model that the page needs more than a fixed number of queries.
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -15,9 +16,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import local_timezone
-from filamentry.core.quantities import Grams
+from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.imports import service as imports
 from filamentry.library import service as library
+from filamentry.library.contracts import ImportedPrint, PrintOutcome
 from filamentry.printer import candidates
 from filamentry.printer.contracts import AttemptOrigin, OwnerResult
 from filamentry.printer.fact_schemas import CandidateFact, ModelCandidate, PrintRow
@@ -37,6 +39,7 @@ _UNLINKED_AT_MOST = 20
 # As in ``candidates``: two of the four facts.
 _FACTS_NEEDED = 2
 
+_LONG_AGO = datetime.min.replace(tzinfo=UTC)
 _GOOD = (OwnerResult.GOOD, OwnerResult.PARTLY_GOOD)
 
 
@@ -66,9 +69,26 @@ class HistoryFilter:
         return self == HistoryFilter()
 
 
-class ModelPrintRow(PrintRow):
+class HistoryFilament(BaseModel):
+    material: str | None
+    colour_name: str | None
+
+
+class ModelPrintRow(BaseModel):
+    """A print of this model. ``print`` is the row of "All prints"; null for history from before
+    the app, which has no page of its own and touched no spool."""
+
+    print: PrintRow | None
+    ended_at: UtcInstant | None  # the latest it can have ended
+    result: OwnerResult | None
+    good: int | None
+    copies: int | None
     revision_ids: list[UUID]
     revision_labels: list[str]
+    plate_id: UUID | None
+    filaments: list[HistoryFilament]
+    used_g: Grams | None
+    used_is_minimum: bool
     note: str | None
     is_confirmed: bool
     # In the currency of the settings. Null: unknown, which is never 0.
@@ -99,11 +119,6 @@ class HistoryCounts(BaseModel):
     good: int
     failed: int
     cancelled: int
-
-
-class HistoryFilament(BaseModel):
-    material: str
-    colour_name: str | None
 
 
 class HistoryChoices(BaseModel):
@@ -140,19 +155,20 @@ class PossiblePrints(BaseModel):
 
 @dataclass(frozen=True)
 class _Print:
-    attempt: Attempt
     row: ModelPrintRow
-    cost: AttemptCost | None
+    cost: AttemptCost | None = None
 
     @property
     def is_counted(self) -> bool:
         return self.row.is_confirmed
 
     @property
-    def year(self) -> int | None:
-        at = self.row.end.ended_by or self.row.started_at
+    def placed_at(self) -> datetime | None:
+        return self.row.ended_at or (self.row.print.started_at if self.row.print else None)
 
-        return None if at is None else at.astimezone(local_timezone()).year
+    @property
+    def year(self) -> int | None:
+        return None if self.placed_at is None else self.placed_at.astimezone(local_timezone()).year
 
 
 # --- The history ----------------------------------------------------------------------------------
@@ -180,7 +196,10 @@ def model_history(
 
 
 def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
-    """Of any revision, and those of which only the plate is known. One with prints is never deleted."""
+    """Of any revision, and those of which only the plate is known.
+
+    A revision with prints is never deleted, so none is missed.
+    """
     context = library.model_context(session, model_id)
     labels = {
         revision.ref.revision_id: revision.ref.revision_label
@@ -204,7 +223,61 @@ def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
         .order_by(*NEWEST_FIRST)
     ).all()
 
-    return _with_details(session, rows, labels)
+    from_before = [
+        _from_before_the_app(one, labels)
+        for part in context.parts
+        for revision in part.revisions
+        for one in revision.imported_prints
+    ]
+
+    # Prints without a date are the oldest.
+    return sorted(
+        [*_with_details(session, rows, labels), *from_before],
+        key=lambda one: one.placed_at or _LONG_AGO,
+        reverse=True,
+    )
+
+
+_RESULTS = {
+    PrintOutcome.SUCCESS: OwnerResult.GOOD,
+    PrintOutcome.FAILED: OwnerResult.FAILED,
+    PrintOutcome.CANCELLED: OwnerResult.CANCELLED,
+    PrintOutcome.UNKNOWN: OwnerResult.UNKNOWN,
+}
+
+
+def _from_before_the_app(one: ImportedPrint, labels: Mapping[UUID, str]) -> _Print:
+    """Its cost is unknown: nobody knows which spool it was."""
+    is_partly_good = (
+        one.outcome in (PrintOutcome.SUCCESS, PrintOutcome.FAILED)
+        and bool(one.copies_good)
+        and bool(one.copies_failed)
+    )
+    has_filament = one.material is not None or one.colour_name is not None
+
+    return _Print(
+        ModelPrintRow(
+            print=None,
+            ended_at=one.finished_at,
+            result=OwnerResult.PARTLY_GOOD if is_partly_good else _RESULTS[one.outcome],
+            good=one.copies_good,
+            copies=one.copies,
+            revision_ids=[one.revision_id],
+            revision_labels=[labels[one.revision_id]],
+            plate_id=None,
+            filaments=(
+                [HistoryFilament(material=one.material, colour_name=one.colour_name)]
+                if has_filament
+                else []
+            ),
+            used_g=one.grams,
+            used_is_minimum=False,
+            note=one.notes,
+            is_confirmed=one.outcome is not PrintOutcome.UNKNOWN,
+            cost=None,
+            cost_is_minimum=False,
+        )
+    )
 
 
 def _with_details(
@@ -230,12 +303,22 @@ def _with_details(
         known = cost.known_cost if cost else None
         found.append(
             _Print(
-                attempt=attempt,
                 cost=cost,
                 row=ModelPrintRow(
-                    **row.model_dump(),
+                    print=row,
+                    ended_at=row.end.ended_by,
+                    result=row.result,
+                    good=row.good,
+                    copies=row.copies,
                     revision_ids=of_print,
                     revision_labels=[labels[one] for one in of_print],
+                    plate_id=row.plate_id,
+                    filaments=[
+                        HistoryFilament(material=spool.material, colour_name=spool.colour_name)
+                        for spool in row.spools
+                    ],
+                    used_g=row.used_g,
+                    used_is_minimum=row.used_is_minimum,
                     note=attempt.notes,
                     is_confirmed=attempt.owner_result not in (None, OwnerResult.UNKNOWN),
                     cost=None if known is None else str(known),
@@ -266,7 +349,7 @@ def _is_wanted(one: _Print, wanted: HistoryFilter) -> bool:
     if (wanted.material or wanted.colour_name) and not any(
         _is_same(wanted.material, spool.material)
         and _is_same(wanted.colour_name, spool.colour_name)
-        for spool in row.spools
+        for spool in row.filaments
     ):
         return False
 
@@ -280,7 +363,7 @@ def _is_same(wanted: str | None, actual: str | None) -> bool:
     return wanted is None or wanted.casefold() == (actual or "").casefold()
 
 
-def _result_of(row: PrintRow) -> HistoryResult | None:
+def _result_of(row: ModelPrintRow) -> HistoryResult | None:
     if row.result in _GOOD:
         return HistoryResult.GOOD
 
@@ -292,11 +375,9 @@ def _result_of(row: PrintRow) -> HistoryResult | None:
 
 def _choices(prints: Sequence[_Print]) -> HistoryChoices:
     filaments = {
-        ((spool.material or "").casefold(), (spool.colour_name or "").casefold()): HistoryFilament(
-            material=spool.material, colour_name=spool.colour_name
-        )
+        ((spool.material or "").casefold(), (spool.colour_name or "").casefold()): spool
         for one in prints
-        for spool in one.row.spools
+        for spool in one.row.filaments
     }
 
     return HistoryChoices(
@@ -364,15 +445,15 @@ def prints_that_may_be(session: Session, model_id: UUID) -> PossiblePrints:
         .order_by(*NEWEST_FIRST)
         .limit(_UNLINKED_AT_MOST)
     ).all()
-    rows = {one.attempt.id: one.row for one in _with_details(session, unlinked, {})}
+    shown = _with_details(session, unlinked, {})
     found = []
 
-    for attempt in unlinked:
+    for attempt, unlinked_print in zip(unlinked, shown, strict=True):
         # Asked about this model alone, so a better match elsewhere doesn't hide it.
         for one in candidates.candidates_for(session, attempt.id, model_id).items:
             facts = (one.name, one.colours, one.time, one.file)
 
             if facts.count(CandidateFact.MATCHES) >= _FACTS_NEEDED:
-                found.append(PossiblePrint(print=rows[attempt.id], candidate=one))
+                found.append(PossiblePrint(print=unlinked_print.row, candidate=one))
 
     return PossiblePrints(items=found)
