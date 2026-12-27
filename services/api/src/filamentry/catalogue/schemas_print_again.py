@@ -255,6 +255,8 @@ class PrintAgain(BaseModel):
     still_needed: list[Need]
     can_add: bool
     times: PlanTimes | None  # null: a print time is missing
+    # An open project of this model waits or is planned. Adding once more stays possible.
+    is_in_plan: bool
 
 
 # --- Saving ---------------------------------------------------------------------------------------

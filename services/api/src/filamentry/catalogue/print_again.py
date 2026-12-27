@@ -778,10 +778,12 @@ def _answer(drawer: _Drawer) -> PrintAgain:
         still_needed=still_needed,
         can_add=not still_needed,
         times=_times(drawer),
+        is_in_plan=_is_in_plan(drawer),
     )
 
-    # The first moment moves along with the clock, so it is no part of what was looked at.
-    looked_at = answer.model_dump(mode="json", exclude={"basis", "times", "since"})
+    # The first moment moves along with the clock, and being in the plan stops nothing: neither is
+    # part of what was looked at.
+    looked_at = answer.model_dump(mode="json", exclude={"basis", "times", "since", "is_in_plan"})
 
     return answer.model_copy(update={"basis": fingerprint(looked_at)})
 
@@ -847,6 +849,12 @@ def _last_print_out(drawer: _Drawer) -> LastGoodPrint | None:
         colour_name=found.colour_name,
         is_filled_in=drawer.is_filled_in or is_in_figures,
     )
+
+
+def _is_in_plan(drawer: _Drawer) -> bool:
+    use = planner.uses_of(drawer.session, [drawer.model_id])[drawer.model_id]
+
+    return use.is_planned or use.prints_waiting > 0
 
 
 def _times(drawer: _Drawer) -> PlanTimes | None:
