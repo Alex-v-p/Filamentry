@@ -220,6 +220,15 @@ describe('setup page', () => {
     http.expectNone('/api/v1/auth/setup');
   });
 
+  it('offers a first setup to restore a backup instead', async () => {
+    const { page } = await openSetup();
+    const link = [...page().querySelectorAll('a')].find(
+      (found) => found.textContent!.trim() === 'Restore your backup',
+    );
+
+    expect(link?.getAttribute('href')).toBe('/guide#new-server');
+  });
+
   it('leads to the sign-in page after the server refused as already set up', async () => {
     const { refuse, press, answerSession, page } = await openSetup();
 

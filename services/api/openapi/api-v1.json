@@ -3060,14 +3060,25 @@
             "type": "string"
           },
           "size_bytes": {
-            "title": "Size Bytes",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "whose": {
+            "$ref": "#/components/schemas/Whose"
           }
         },
         "required": [
           "name",
           "at",
           "size_bytes",
+          "whose",
           "changes_since",
           "made_before_restore_at",
           "is_suggested"
@@ -3137,6 +3148,8 @@
           "database_copy",
           "file_copy",
           "stopped",
+          "no_folder",
+          "restore_halfway",
           "cut_off"
         ],
         "title": "BackupProblem",
@@ -3153,6 +3166,10 @@
       },
       "BackupsOut": {
         "properties": {
+          "can_read_folder": {
+            "title": "Can Read Folder",
+            "type": "boolean"
+          },
           "choices": {
             "items": {
               "$ref": "#/components/schemas/BackupChoiceOut"
@@ -3165,8 +3182,19 @@
             "type": "integer"
           },
           "good_size_bytes": {
-            "title": "Good Size Bytes",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good Size Bytes"
+          },
+          "is_restore_halfway": {
+            "title": "Is Restore Halfway",
+            "type": "boolean"
           },
           "is_running": {
             "title": "Is Running",
@@ -3202,6 +3230,22 @@
               }
             ]
           },
+          "none_since_restore_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "None Since Restore At"
+          },
+          "other_data_count": {
+            "title": "Other Data Count",
+            "type": "integer"
+          },
           "own_models_since": {
             "title": "Own Models Since",
             "type": "integer"
@@ -3214,9 +3258,13 @@
         "required": [
           "good_count",
           "good_size_bytes",
+          "other_data_count",
           "is_running",
+          "can_read_folder",
+          "is_restore_halfway",
           "last_try",
           "last_good",
+          "none_since_restore_at",
           "choices",
           "own_models_since",
           "last_restore",
@@ -27252,6 +27300,16 @@
         ],
         "title": "WeighingQuestion",
         "type": "object"
+      },
+      "Whose": {
+        "description": "Which data a backup holds, compared with the data in use.",
+        "enum": [
+          "yours",
+          "before_restore",
+          "other_data"
+        ],
+        "title": "Whose",
+        "type": "string"
       },
       "WhyNotFree": {
         "enum": [

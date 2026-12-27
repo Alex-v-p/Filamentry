@@ -23,6 +23,29 @@ stage=nothing
 is_done=false
 # Whether this run goes on with one that broke off. The owner may have worked with the backup since.
 is_resumed=false
+# For the entry in the history that is brought back.
+replaces_other_data=false
+
+# ---------------------------------------------------------------- what can't be broken off halfway
+
+# From here on nothing stops this script, also not that nobody reads what it says: Ctrl-C ends the
+# "tee" of "./scripts/restore … | tee log" too. Docker is asked from a session of its own, because its
+# command listens to Ctrl-C even when that is ignored here. It would end, and what it asked for would
+# go on in the container or in Docker itself.
+ignore_stops() {
+  trap '' INT TERM HUP PIPE
+
+  docker() {
+    setsid --wait docker "$@"
+  }
+}
+
+# Does one step to its end. The step can't set variables. A stop meanwhile counts right after it,
+# when it is certain what was done: the script itself still has its trap, and waits for this subshell.
+undisturbed() (
+  ignore_stops
+  "$@"
+)
 
 # ---------------------------------------------------------------- Filamentry itself
 
@@ -77,7 +100,7 @@ go_back() {
   local state=copying
   local suffix_of_backup=_restoring
 
-  trap '' INT TERM HUP
+  ignore_stops
 
   # Before the switch the present data was never out of use, whether PostgreSQL answers or not.
   if [[ "$stage" == switched ]]; then
@@ -117,8 +140,9 @@ go_back() {
 }
 
 finish() {
+  # First of all: a second signal would end this script before it goes back.
+  ignore_stops
   trap - EXIT
-  trap '' INT TERM HUP
   # A signal can come while a step has its messages thrown away, and that would last until here.
   exec 2>&"$messages"
   show_that_it_ended
@@ -138,6 +162,8 @@ finish() {
 }
 
 stopped() {
+  # A closing terminal can send its signal twice.
+  trap '' INT TERM HUP PIPE
   problem=stopped
   exit 1
 }
@@ -193,32 +219,57 @@ check_room() {
   fi
 }
 
-# Sets when, the time of the backup in words, and changes: how many the data in use has since that
-# backup, or "unknown". Both empty when Filamentry doesn't answer.
+# Compares the backup with the data in use. All of these are empty when Filamentry doesn't answer.
+#   when         the time of the backup in words
+#   whose        yours, before_restore or other_data
+#   changes      how many the data in use has since the backup, or "unknown"
+#   restored_at  for before_restore: when that restore was, in words
+#   is_set_up    yes or no
 compare_with_backup() {
-  local key value
+  local result="$backups_dir/$backup_name/result.json"
+  local mark_argument=()
+  local mark key value
   when=''
+  whose=''
   changes=''
+  restored_at=''
+  is_set_up=''
+
+  mark="$(result_value "$result" mark)"
+
+  if [[ "$mark" =~ $DATA_MARK ]]; then
+    mark_argument=(--mark "$mark")
+  fi
 
   while read -r key value; do
     case "$key" in
       when) when="$value" ;;
+      whose) whose="$value" ;;
       changes) changes="$value" ;;
+      restored_at) restored_at="$value" ;;
+      is_set_up) is_set_up="$value" ;;
     esac
-  done < <(app_step describe "$backup_at" "$(result_value "$backups_dir/$backup_name/result.json" entries)")
+  done < <(app_step describe "$backup_name" "$backup_at" "$(result_value "$result" entries)" "${mark_argument[@]}")
 }
 
 ask_owner() {
   local answer
 
   compare_with_backup
-  [[ -n "$when" && -n "$changes" ]] || refuse stopped "Filamentry didn't answer."
+  [[ -n "$when" && -n "$whose" && -n "$changes" && -n "$is_set_up" ]] || refuse stopped "Filamentry didn't answer."
 
   say
   say "This puts back the backup of $when."
 
-  if [[ "$changes" == unknown ]]; then
-    say "It comes from another Filamentry. Everything in this one is replaced."
+  if [[ "$is_set_up" == no ]]; then
+    say "Nothing is lost: this Filamentry isn't set up yet."
+  elif [[ "$whose" == other_data ]]; then
+    replaces_other_data=true
+    say "This backup holds other data than Filamentry has now. Everything in Filamentry now is replaced."
+  elif [[ "$whose" == before_restore ]]; then
+    say "It was made before the restore of $restored_at. Everything since that restore is lost."
+  elif [[ "$changes" == unknown ]]; then
+    say "It isn't known how much changed since then. What did is lost."
   elif ((changes == 1)); then
     say "What changed since then is lost: 1 change."
   elif ((changes > 1)); then
@@ -227,7 +278,10 @@ ask_owner() {
     say "Nothing changed since then."
   fi
 
-  say "The password of then comes back, and every device is signed out."
+  if [[ "$is_set_up" == yes ]]; then
+    say "The password of then comes back, and every device is signed out."
+  fi
+
   read -r -p 'Type "yes" to go on: ' answer || answer=''
 
   if [[ "$answer" != yes ]]; then
@@ -240,11 +294,13 @@ ask_owner() {
 # ---------------------------------------------------------------- putting it back
 
 copy_backup() {
+  local about_replaced=()
+
   problem=database
   stage=copying
   # From a restore that was stopped earlier.
   drop_database _restoring
-  make_database
+  undisturbed make_database
   say "Putting the database next to the present one."
 
   # shellcheck disable=SC2016 # expanded inside the container
@@ -257,12 +313,17 @@ copy_backup() {
     'exec psql --username "$POSTGRES_USER" --dbname "${POSTGRES_DB}_restoring" --no-psqlrc --quiet --command ANALYZE'
 
   problem=file_copy
-  stop_worker
+  # Docker goes on stopping it, also after it was started again meanwhile.
+  undisturbed stop_worker
   say "Adding the files that are missing."
   tar --create --file - --directory "$folder" checksums files | app_step_with_input put-back-files
 
+  if [[ "$replaces_other_data" == true ]]; then
+    about_replaced=(--replaces-other-data)
+  fi
+
   problem=database
-  app_step prepare-database "$(app_database)_restoring" "$backup_name" "$backup_at"
+  app_step prepare-database "$(app_database)_restoring" "$backup_name" "$backup_at" "${about_replaced[@]}"
 }
 
 app_database() {
@@ -272,10 +333,10 @@ app_database() {
 switch_to_backup() {
   problem=stopped
   say "Stopping Filamentry for a moment."
-  stop_filamentry
+  undisturbed stop_filamentry
   problem=database
   stage=switched
-  swap_databases _previous _restoring
+  undisturbed swap_databases _previous _restoring
 }
 
 start_with_backup() {
@@ -299,7 +360,7 @@ start_with_backup() {
 # The one rename after which there is no way back. Sets kept, the name of the replaced database.
 make_final() {
   # A stop now would leave it open whether the rename was done.
-  trap '' INT TERM HUP
+  ignore_stops
 
   if ! kept="$(keep_previous_database)"; then
     case "$(wait_for_restore_state)" in
@@ -321,7 +382,7 @@ make_final() {
 
 # With the backup in use the owner may have worked for days before finding out.
 say_what_is_in_use() {
-  local changes=unknown when
+  local changes=unknown when whose restored_at is_set_up
 
   say "Filamentry has the data of that backup now."
 
@@ -393,7 +454,7 @@ ask_to_finish_or_go_back() {
 set_traps() {
   exec {messages}>&2
   trap finish EXIT
-  trap stopped INT TERM HUP
+  trap stopped INT TERM HUP PIPE
 }
 
 # ---------------------------------------------------------------- one restore

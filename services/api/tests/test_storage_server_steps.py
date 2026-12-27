@@ -7,6 +7,7 @@ import tarfile
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import create_engine, func, make_url, select, text
@@ -18,10 +19,11 @@ from filamentry.core.database import get_engine, unit_of_work
 from filamentry.core.settings import get_settings
 from filamentry.storage import backup_copy, borrowed, server_steps
 from filamentry.storage.contracts import BackupProblem
-from filamentry.storage.models import Restore
+from filamentry.storage.models import SINGLE_ROW, DataMark, Restore
 from tests.conftest import API_ROOT
 from tests.test_storage_support import (
     MB,
+    OWN_MARK,
     Factory,
     SetFree,
     add_model,
@@ -121,6 +123,30 @@ def test_a_backup_never_claims_a_file_that_is_gone(session_factory: Factory) -> 
             backup_copy.read_facts(connection)
 
         assert refusal.value.problem is BackupProblem.FILE_MISSING
+
+
+@pytest.mark.postgres
+def test_a_backup_that_cannot_be_made_names_itself_before_it_says_why(
+    session_factory: Factory, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_model(session_factory, content=b"gone")
+    (get_settings().originals_dir / _original(b"gone").removeprefix("originals/")).unlink()
+
+    with session_factory() as session, session.begin():
+        session.add(DataMark(id=SINGLE_ROW, mark=UUID(OWN_MARK)))
+
+    assert backup_copy.main() == 1
+
+    lines = [line.split(" ", 1) for line in capsys.readouterr().out.splitlines()]
+    assert [key for key, _ in lines] == ["name", "mark", "at", "failed"]
+    assert (lines[1][1], lines[3][1]) == (OWN_MARK, "file_missing")
+
+    def refuse(*_: object, **__: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(backup_copy, "_hold_pictures", refuse)
+    assert backup_copy.main() == 1
+    assert capsys.readouterr().out.endswith("failed file_copy\n")
 
 
 @pytest.mark.postgres

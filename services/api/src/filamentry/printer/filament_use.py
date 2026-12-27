@@ -52,6 +52,8 @@ _RESULTS = (AttemptState.SUCCEEDED, AttemptState.FAILED, AttemptState.CANCELLED)
 def report(session: Session, attempt: Attempt) -> bool:
     """Tells what is known about this print now. False: nothing new. Requires the print's lock.
 
+    What it says can open or settle a line of a confirmed print, so its usage is read back.
+
     Imported history holds nothing and is never reported. A print that was merged into another one
     is reported as removed.
     """
@@ -65,7 +67,7 @@ def report(session: Session, attempt: Attempt) -> bool:
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     merged = merged_records.merged_into(session, attempt.id)
 
-    return spools.report_print(
+    is_new = spools.report_print(
         session,
         PrintReport(
             attempt_id=attempt.id,
@@ -75,7 +77,7 @@ def report(session: Session, attempt: Attempt) -> bool:
             planned_run_id=None if is_removed else attempt.planned_run_id,
             times=times_of(attempt),
             has_ended=not is_running,
-            running_seen_at=job.last_seen_at if is_running and job else attempt.ended_after,
+            running_seen_at=_seen_running_at(attempt, job) if is_running else attempt.ended_after,
             result=outcome if outcome in _RESULTS else None,
             uses=() if is_removed else uses_of(session, attempt, job),
             removed=is_removed,
@@ -85,6 +87,17 @@ def report(session: Session, attempt: Attempt) -> bool:
             later_part_ids=merged_records.later_part_ids(attempt, merged),
         ),
     )
+    read_usage_again(session, attempt)
+
+    return is_new
+
+
+def _seen_running_at(attempt: Attempt, job: Job | None) -> datetime:
+    """The owner who logs a print as still printing sees it at that moment."""
+    if job is not None:
+        return job.last_seen_at
+
+    return attempt.logged_on_recording_at or attempt.created_at
 
 
 def _is_never_confirmed_by_a_weighing(session: Session, attempt: Attempt) -> bool:
@@ -151,16 +164,20 @@ def report_open_prints(session: Session, also_hold: Collection[UUID] = ()) -> No
 
 
 def report_every_minute(factory: sessionmaker[Session]) -> None:
-    """The same for the worker. One print that is refused leaves the others as they are."""
+    """The same for the worker. One print that is refused leaves the others as they are.
+
+    Also those that only the ledger knows to be open: a slot was changed while another request held
+    the print, so nobody could tell it (``read_open_usage``). They hold a spool, so they belong in
+    "Prints to confirm".
+    """
     with unit_of_work(factory) as session:
-        attempt_ids = _open_print_ids(session)
+        attempt_ids = sorted({*_open_print_ids(session), *spools.prints_with_open_lines(session)})
 
     for attempt_id in attempt_ids:
         try:
             with unit_of_work(factory) as session:
                 attempt = session.get_one(Attempt, attempt_id, with_for_update=True)
                 report(session, attempt)
-                read_usage_again(session, attempt)
         except DomainError as refusal:
             logger.warning(_REFUSED, attempt_id, refusal.code)
 

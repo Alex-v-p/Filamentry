@@ -1,15 +1,19 @@
-"""How much room each kind of data takes. Added up every hour and after clearing."""
+"""How much room each kind of data takes. Added up every hour and after clearing.
+
+A kind of which a part can't be read has no size: unknown, never 0 or the size of the rest.
+"""
 
 from collections.abc import Collection
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
+from filamentry.library import storage as library_files
 from filamentry.storage import borrowed
 from filamentry.storage.contracts import StoredKind
 from filamentry.storage.folders import HIDDEN_PREFIX, files_below, size_of, total_size
@@ -27,7 +31,7 @@ def _picture_sizes(session: Session) -> tuple[int, int]:
     used = 0
     unused = 0
 
-    for path in files_below(root):
+    for path in files_below(root, must_read_all=True):
         if str(path.relative_to(root)) in in_use:
             used += size_of(path)
         elif not _is_unfinished(path):
@@ -36,11 +40,20 @@ def _picture_sizes(session: Session) -> tuple[int, int]:
     return used, unused
 
 
-def _size_of(session: Session, kind: StoredKind) -> int:
+def _are_originals_away(session: Session) -> bool:
+    """A share that isn't connected leaves an empty folder, which would count as 0."""
+    return library_files.holds_no_originals() and borrowed.count_originals(session) > 0
+
+
+def _size_of(session: Session, kind: StoredKind) -> int | None:
+    """None or ``OSError`` when it is unknown."""
     settings = get_settings()
 
     match kind:
         case StoredKind.ORIGINALS:
+            if _are_originals_away(session):
+                return None
+
             return total_size(settings.originals_dir)
         case StoredKind.DATABASE:
             size: int = session.execute(
@@ -62,7 +75,17 @@ def _size_of(session: Session, kind: StoredKind) -> int:
 
 def count(session: Session, kinds: Collection[StoredKind] = tuple(StoredKind)) -> None:
     for kind in kinds:
-        values = {"size_bytes": _size_of(session, kind), "measured_at": utc_now()}
+        try:
+            size = _size_of(session, kind)
+        except OSError:
+            size = None
+
+        if size is None:
+            # The earlier size may be far from true by now.
+            session.execute(delete(StorageUsage).where(StorageUsage.kind == kind))
+            continue
+
+        values = {"size_bytes": size, "measured_at": utc_now()}
         session.execute(
             insert(StorageUsage)
             .values(kind=kind, **values)
@@ -76,7 +99,7 @@ def count_everything(factory: sessionmaker[Session]) -> None:
 
 
 def counted(session: Session) -> dict[StoredKind, StorageUsage]:
-    """Empty until the first count is done."""
+    """Empty until the first count is done. A kind whose size is unknown is left out."""
     rows = session.scalars(select(StorageUsage).execution_options(populate_existing=True))
 
     return {StoredKind(row.kind): row for row in rows}

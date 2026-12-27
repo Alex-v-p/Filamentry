@@ -250,7 +250,7 @@ class Workshop:
     def confirm(self, attempt_id: UUID | str, result: str = "good", **body: Any) -> dict[str, Any]:
         return self._saved(self.send(attempt_id, "confirm", result=result, **body))
 
-    def log(self, result: str = "good", **body: Any) -> dict[str, Any]:
+    def log(self, result: str | None = "good", **body: Any) -> dict[str, Any]:
         """Times are clock times of the day of the workshop."""
         for name in ("started_at", "ended_at"):
             if name in body:

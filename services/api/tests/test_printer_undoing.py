@@ -182,12 +182,17 @@ def test_undo_of_a_correction_keeps_the_note_about_colour_change_waste(
     assert [free_without_moments(workshop, one) for one in ("Black A", "White")] == before
 
 
-def test_undo_of_a_correction_asks_nothing_new_about_a_slot_set_to_unknown_since(
+def test_undo_of_a_correction_still_asks_about_a_slot_set_to_unknown_since(
     workshop: Workshop,
 ) -> None:
+    """The slot became unknown during the print, so its unknown spool waits for an answer before
+    the correction, after it and after the undo (D6, routes 37 and 44)."""
     clip = workshop.observed("Test clip", started="18:01", ended="18:40")
     first = workshop.confirm(clip, lines=[workshop.line("Black A", "9")])
     workshop.swap(1, None, "18:20")
+    workshop.read_usage_again(clip)
+    assert workshop.to_confirm() == {str(clip): "spool_unknown"}
+    assert workshop.is_held_whole("Black C")
     second = workshop.confirm(
         clip, lines=[workshop.line("Black A", "8")], corrects=first["settlement_number"]
     )
@@ -196,7 +201,8 @@ def test_undo_of_a_correction_asks_nothing_new_about_a_slot_set_to_unknown_since
     assert workshop.undo(second["undo_id"]).status_code == 200
 
     assert [line.grams for line in ledger_lines(workshop, clip)] == [9]
-    assert workshop.to_confirm() == {}
+    assert workshop.to_confirm() == {str(clip): "spool_unknown"}
+    assert workshop.is_held_whole("Black C")
 
 
 def free_without_moments(workshop: Workshop, spool: str) -> tuple[object, ...]:

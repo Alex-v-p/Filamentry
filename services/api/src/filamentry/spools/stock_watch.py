@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from filamentry.spools.books import load_books
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.models import Spool
-from filamentry.spools.print_facts import open_uses
+from filamentry.spools.open_uses import open_gaps, open_uses
 from filamentry.spools.print_rows import load_prints, open_or_unclear
 from filamentry.spools.stock import mark_stock_changed
 
@@ -25,7 +25,7 @@ class StockWatch:
     def __init__(self, session: Session) -> None:
         self._session = session
         self._before: dict[UUID, FreeFilament] = {}
-        self._waiting_before: set[tuple[UUID, UUID]] = set()
+        self._waiting_before: set[tuple[UUID, UUID | int | None]] = set()
         # Confirmed prints that got a spool without a line.
         self.opened: tuple[UUID, ...] = ()
 
@@ -58,13 +58,18 @@ class StockWatch:
 
         return {spool_id: book.free for spool_id, book in load_books(self._session, in_use).items()}
 
-    def _without_line(self) -> set[tuple[UUID, UUID]]:
-        """Confirmed prints with a spool that joined them and for which nothing is confirmed."""
+    def _without_line(self) -> set[tuple[UUID, UUID | int | None]]:
+        """Confirmed prints with a spool that joined them and for which nothing is confirmed, or
+        with a slot, by its number, that became unknown."""
         rows = load_prints(self._session, [open_or_unclear()])
+        found: set[tuple[UUID, UUID | int | None]] = set()
 
-        return {
-            (attempt_id, use.spool.spool_id)
-            for attempt_id, attempt in rows.attempts.items()
-            for use in open_uses(rows, attempt)
-            if use.is_unknown_use
-        }
+        for attempt_id, attempt in rows.attempts.items():
+            found |= {
+                (attempt_id, use.spool.spool_id)
+                for use in open_uses(rows, attempt)
+                if use.is_unknown_use
+            }
+            found |= {(attempt_id, use.channel) for use, _ in open_gaps(rows, attempt)}
+
+        return found

@@ -1,7 +1,3 @@
-@if (!viewport.isPhone()) {
-  <h1 class="t1">More</h1>
-}
-
 <ul class="panel px-4">
   @if (job(); as running) {
     <li class="border-b border-line">
@@ -24,7 +20,15 @@
       <a class="row g16 min-h-16 py-2.5" [routerLink]="entry.path">
         <app-icon [name]="entry.pageIcon ?? entry.icon" />
 
-        <span class="grow b">{{ entry.label }}</span>
+        <span class="grow">
+          <span class="b">{{ entry.label }}</span>
+
+          @if (lineOf(entry); as line) {
+            <br />
+
+            <span class="s m">{{ line }}</span>
+          }
+        </span>
 
         @if (entry.showsArchivedCount && archived() !== null) {
           <span class="s m">{{ archived() }}</span>
@@ -43,7 +47,11 @@
     >
       <app-icon name="info" />
 
-      <span class="grow b">Keyboard shortcuts</span>
+      <span class="grow">
+        <span class="b">Keyboard shortcuts</span><br />
+
+        <span class="s m">For a phone with a keyboard</span>
+      </span>
 
       <app-icon name="right" />
     </button>
@@ -56,4 +64,8 @@
 
     Sign out
   </button>
+}
+
+@if (version()) {
+  <p class="s m">{{ version() }}</p>
 }

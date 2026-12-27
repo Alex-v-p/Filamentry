@@ -1,4 +1,4 @@
-"""storage: sizes, signs of life of the worker and restores
+"""storage: sizes, signs of life of the worker, restores and the mark of this data
 
 Revision ID: 0011_storage
 Revises: 0010_demo
@@ -46,9 +46,19 @@ def upgrade() -> None:
         sa.Column("problem", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_storage_restores")),
     )
+    op.create_table(
+        "storage_data_mark",
+        sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
+        sa.Column("mark", sa.Uuid(), nullable=False),
+        sa.CheckConstraint("id = 1", name=op.f("ck_storage_data_mark_single_row")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_storage_data_mark")),
+    )
+    # Here, because a migration runs once per set of data, however many processes start.
+    op.execute("INSERT INTO storage_data_mark (id, mark) VALUES (1, gen_random_uuid())")
 
 
 def downgrade() -> None:
+    op.drop_table("storage_data_mark")
     op.drop_table("storage_restores")
     op.drop_table("storage_watch")
     op.drop_table("storage_worker_parts")
