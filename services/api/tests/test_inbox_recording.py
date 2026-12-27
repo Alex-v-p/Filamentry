@@ -86,8 +86,8 @@ def test_step_7_is_the_page_of_the_design(session_factory: Factory, client: Test
     # "To look at" first, then the newest; at the same time the newest record.
     assert _titles(page, "also") == [
         "Possible lifted corner",
-        "Finish moved to 19:05",
         "No printer status for 10 min",
+        "Finish moved to 19:05",
         "Nozzle dropped 30 °C, to 205 °C",
     ]
     assert _titles(page, "closed") == ["No camera picture for 10 min"]
@@ -185,7 +185,8 @@ def test_a_reported_failure_is_apart_from_what_the_camera_suspects(
     _play(session_factory, Observation(), 10)
     failed = _open(client, "Two-tone label failed at 51 %")
 
-    assert (failed["group"], failed["action"]) == ("large", "note_result")
+    assert _titles(_inbox(client), "large") == [failed["title"]]
+    assert failed["action"] == "note_result"
     assert failed["text"] == (
         "It failed at 51 %, before 18:36. The printer reported it at 18:36. "
         "How much filament it used is unknown."

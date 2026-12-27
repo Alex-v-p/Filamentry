@@ -14,7 +14,7 @@ from filamentry.core.clock import utc_now
 from filamentry.printer import service as printers
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Printer
-from tests.test_alerts_support import close_by_owner
+from tests.test_alerts_support import close_by_owner, temperatures
 from tests.test_printer_support import (
     START,
     Bench,
@@ -219,7 +219,7 @@ def test_a_nozzle_that_drops_in_small_steps_within_a_minute_alerts(bench: Bench)
     _nozzles(bench, (50, 205))
 
     (dropped,) = incidents_of(bench.factory, TEMPERATURE)
-    assert dropped.evidence == {"nozzle_c": 205, "before_c": 230}
+    assert temperatures(dropped) == {"nozzle_c": 205, "before_c": 230}
 
 
 def test_a_nozzle_that_cools_slower_than_the_limit_per_minute_does_not_alert(
@@ -253,7 +253,7 @@ def test_an_open_temperature_alert_keeps_the_lowest_reading(bench: Bench) -> Non
     _nozzles(bench, (0, 230), (10, 200), (20, 195), (30, 203), (40, 203))
 
     (dropped,) = incidents_of(bench.factory, TEMPERATURE)
-    assert dropped.evidence == {"nozzle_c": 195, "before_c": 230}
+    assert temperatures(dropped) == {"nozzle_c": 195, "before_c": 230}
     assert len(_periods(bench, dropped.id)) == 1
     assert findings_of(bench.factory, dropped.id) == 2
 
