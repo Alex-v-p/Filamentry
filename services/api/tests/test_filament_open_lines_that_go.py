@@ -181,7 +181,7 @@ def test_an_unknown_start_keeps_a_spool_that_joined_without_a_form(
     unknown = in_since(scene, None)
 
     after = scene.free("Black C")
-    assert (after.new_plates_g, after.is_upper_bound) == (0, before.is_upper_bound)
+    assert (after.new_plates_g, after.is_upper_bound) == (Decimal(0), before.is_upper_bound)
     assert booked(scene, print_) == {"Black A": grams, "Black C": None}
     assert not print_.settlement_complete
 
@@ -231,7 +231,7 @@ def test_only_a_weighing_after_the_print_ends_that_hold(
         weigh_black_c(scene, weighed_at, print_)
 
     black_c = scene.free("Black C")
-    assert (black_c.net_g, black_c.new_plates_g) == (170, new_plates_g)
+    assert (black_c.net_g, black_c.new_plates_g) == (Decimal(170), Decimal(new_plates_g))
     assert black_c.is_upper_bound is (new_plates_g == 0)
     usage = spools.attempt_usage(scene.session, print_.id)
     assert usage.complete is (new_plates_g > 0)
@@ -314,7 +314,7 @@ def test_a_result_that_is_not_known_keeps_a_spool_that_joined_without_a_form(
     completion.confirm(scene.session, OWNER, print_, form, "not known")
 
     after = scene.free("Black C")
-    assert (after.new_plates_g, after.is_upper_bound) == (0, before.is_upper_bound)
+    assert (after.new_plates_g, after.is_upper_bound) == (Decimal(0), before.is_upper_bound)
     assert not print_.settlement_complete
 
 

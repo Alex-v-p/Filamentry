@@ -1,6 +1,9 @@
 """Reading a folder for the first look when files or the folder itself can't be read (F20, C15)."""
 
+import errno
+import os
 import shutil
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -15,12 +18,36 @@ __all__ = ["fake_reader", "incoming", "watcher"]
 pytestmark = pytest.mark.postgres
 
 
-def test_a_file_without_access_is_told_until_it_can_be_read(watcher: Watcher) -> None:
+def _close(monkeypatch: pytest.MonkeyPatch, closed: Path) -> None:
+    """As a file without rights. Those don't stop root, which the checks run as.
+
+    Filamentry opens it by its name, from its opened folder.
+    """
+    original = os.open
+
+    def refuse(
+        path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        is_in_its_folder = dir_fd is not None and os.path.samestat(
+            os.fstat(dir_fd), closed.parent.stat()
+        )
+
+        if is_in_its_folder and path == closed.name:
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+
+        return original(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", refuse)
+
+
+def test_a_file_without_access_is_told_until_it_can_be_read(
+    watcher: Watcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
     closed = watcher.write("share/closed.stl")
     watcher.write("share/knob.stl")
-    closed.chmod(0)
 
-    try:
+    with monkeypatch.context() as patch:
+        _close(patch, closed)
         folder_id = watcher.watch("share")
         watcher.work()
         look = watcher.get(f"/{folder_id}/first-look")
@@ -33,8 +60,6 @@ def test_a_file_without_access_is_told_until_it_can_be_read(watcher: Watcher) ->
         folder = watcher.get(f"/{folder_id}")
         assert (folder["unreadable"], folder["unreadable_count"]) == (["share/closed.stl"], 1)
         assert folder["new_files"] == 0
-    finally:
-        closed.chmod(0o644)
 
     watcher.check(folder_id)
     folder = watcher.get(f"/{folder_id}")

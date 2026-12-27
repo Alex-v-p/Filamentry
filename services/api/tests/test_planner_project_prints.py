@@ -149,7 +149,8 @@ def test_stopping_sees_a_print_that_is_linked_at_the_same_moment(
     stopped = while_linking(session_factory, attempt, plate, run_id, lambda: stop(client, item))
 
     assert stopped.status_code == 200, stopped.text
-    assert (Decimal(stopped.json()["freed_g"]), Decimal(stopped.json()["kept_g"])) == (0, 17)
+    freed_and_kept = (Decimal(stopped.json()["freed_g"]), Decimal(stopped.json()["kept_g"]))
+    assert freed_and_kept == (Decimal(0), Decimal(17))
     assert states_of(shop, run_id) == [ReservationState.HELD]
 
 
@@ -407,7 +408,7 @@ def test_undo_holds_nothing_that_does_not_fit_any_more(
 
     assert states_of(shop, run_id) == [ReservationState.RELEASED]
     # Nobody knows which spool it uses, so new plates get nothing from any of them.
-    assert free_on(shop, black) == (0, 0, 0)
+    assert free_on(shop, black) == (Decimal(0), Decimal(0), Decimal(0))
 
 
 def test_undo_leaves_a_newer_reservation_of_the_plate_alone(client: TestClient, shop: Shop) -> None:

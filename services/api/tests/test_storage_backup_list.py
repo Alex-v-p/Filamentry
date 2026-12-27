@@ -154,7 +154,8 @@ def test_a_backup_that_cannot_say_how_it_went_is_never_good(
 
 
 def test_the_safety_copy_is_listed_but_not_suggested(client: TestClient, backups_dir: Path) -> None:
-    write_good_backup(backups_dir, "2026-01-16-0800", NOW - timedelta(minutes=10))
+    # Not from NOW: that is when the tests were collected, which can be more than an hour ago.
+    write_good_backup(backups_dir, "2026-01-16-0800", utc_now() - timedelta(minutes=10))
     assert [choice["is_suggested"] for choice in _read(client)[0]["choices"]] == [True]
 
     write_good_backup(backups_dir, "2026-01-16-0300", TODAY)
@@ -210,9 +211,9 @@ def test_a_new_backup_that_was_put_back_is_no_safety_copy(
     client: TestClient, session_factory: Factory, backups_dir: Path
 ) -> None:
     write_good_backup(backups_dir, "2026-01-15-0300", YESTERDAY)
-    made_at = NOW - timedelta(minutes=20)
+    made_at = utc_now() - timedelta(minutes=20)
     write_good_backup(backups_dir, "2026-01-16-0800", made_at)
-    _note_restored(session_factory, "2026-01-16-0800", made_at, NOW)
+    _note_restored(session_factory, "2026-01-16-0800", made_at, utc_now())
 
     choices = _read(client)[0]["choices"]
 

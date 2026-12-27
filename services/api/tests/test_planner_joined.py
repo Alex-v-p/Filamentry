@@ -40,7 +40,7 @@ def planned_copies(scene: PartsScene, project_id: UUID) -> Counter[UUID]:
 
 def choose(scene: PartsScene, project_id: UUID, sets: int) -> None:
     change = PartsChange(
-        kind="parts",  # type: ignore[arg-type]
+        kind="parts",
         project_id=project_id,
         sets=sets,
         parts=scene.choices("Rear sleeve"),

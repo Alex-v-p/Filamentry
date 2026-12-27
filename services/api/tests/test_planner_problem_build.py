@@ -21,6 +21,7 @@ from filamentry.imports import service as imports
 from filamentry.imports.contracts import NotPlannable
 from filamentry.planner import plan_store
 from filamentry.planner import service as planner
+from filamentry.planner.builds.runs import run_id_of
 from filamentry.planner.calculating.new_plan import About, is_same_plan, make_plan
 from filamentry.planner.contracts import NewPlanItem
 from filamentry.planner.engine.solver import plan as solve
@@ -34,7 +35,6 @@ from filamentry.planner.plan_contracts import (
     PlanLeftOutReason,
 )
 from filamentry.planner.plan_models import DraftChangeRow
-from filamentry.planner.problem.book import run_id_of
 from filamentry.planner.problem.build import ask, planner_now
 from filamentry.planner.schemas_draft import CopiesChange, LeftOutChange, PinChange
 from filamentry.printer import attempts, completion

@@ -1,6 +1,9 @@
 """The regular checks of the folders that the owner chose (F21 to F23; C15, C16, C28, C49)."""
 
+import errno
+import os
 import shutil
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
@@ -566,6 +569,19 @@ def test_the_picker_shows_names_below_the_location_only(watcher: Watcher) -> Non
     assert watcher.get(f"/{folder_id}")["skipped_links"] == ["share/link"]
 
 
+def _close(monkeypatch: pytest.MonkeyPatch, closed: Path) -> None:
+    """As a folder without rights. Those don't stop root, which the checks run as."""
+    original = os.scandir
+
+    def refuse(folder: Path) -> Iterator[os.DirEntry[str]]:
+        if folder == closed:
+            raise PermissionError(errno.EACCES, "Permission denied", str(folder))
+
+        return original(folder)
+
+    monkeypatch.setattr(os, "scandir", refuse)
+
+
 def test_the_picker_says_when_it_did_not_count(
     watcher: Watcher, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -577,12 +593,9 @@ def test_the_picker_says_when_it_did_not_count(
     (watcher.location / "void").mkdir()
     monkeypatch.setattr(tree, "_MAX_ENTRIES", 5)
     monkeypatch.setattr(tree, "_MIN_ENTRIES_EACH", 5, raising=False)
-    closed.chmod(0)
+    _close(monkeypatch, closed)
 
-    try:
-        entries = watcher.get("/tree")["entries"]
-    finally:
-        closed.chmod(0o755)
+    entries = watcher.get("/tree")["entries"]
 
     # Not known is no zero, and a large folder takes nothing from the others.
     assert {one["name"]: one["readable_files"] for one in entries} == {

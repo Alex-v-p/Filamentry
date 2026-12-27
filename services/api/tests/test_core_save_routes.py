@@ -34,7 +34,6 @@ WITHOUT_A_KEY = {
     "library_mark_opened": "stores only when a model was last opened",
     # Each sets one state; the page reads it again, and setting it twice is the same.
     "alerts_set_alert_seen": "a state set",
-    "alerts_set_alert_kind": "a state set, guarded by its version",
     "auth_look_up_setup": "is the look-up itself",
     "system_look_up_save_outcome": "is the look-up itself",
 }

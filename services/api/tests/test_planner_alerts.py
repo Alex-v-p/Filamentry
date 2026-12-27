@@ -16,7 +16,7 @@ from filamentry.demo.data import at
 from filamentry.planner import marks, plan_alerts, plan_store, reminders
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.forecast import forecast
-from filamentry.planner.schemas_follow import StartSpool
+from filamentry.planner.schemas_follow import MarkedView, StartSpool
 from filamentry.printer.models import Attempt
 from tests.filament_scene import follow
 from tests.planner_scene import PlannerScene, accepted_plan, saturday_evening
@@ -44,7 +44,7 @@ def tell(scene: PlannerScene, clock: str) -> None:
 # --- Reminders ------------------------------------------------------------------------------------
 
 
-def mark_10_started(scene: PlannerScene) -> object:
+def mark_10_started(scene: PlannerScene) -> MarkedView:
     return marks.mark_started(
         scene.session,
         OWNER,

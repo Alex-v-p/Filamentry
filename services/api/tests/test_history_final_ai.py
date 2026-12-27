@@ -191,7 +191,10 @@ def test_the_steps_for_several_models_name_the_model(session_factory: Factory, c
         features = [Feature.TAGS, Feature.SUMMARIES]
         suggestions.request_for_models(session, [clip, comb], features)
 
-    run_jobs(session_factory, Lane.BACKGROUND)
+    # The owner waits for a description, so that stands with the questions (D8, "AI settings").
+    for lane in (Lane.BACKGROUND, Lane.ASK):
+        run_jobs(session_factory, lane)
+
     decisions = [
         (clip, ProposalKind.TAG, True, None),
         (comb, ProposalKind.TAG, True, "wall"),
