@@ -13,7 +13,13 @@ import { plannerLinks } from '../data/planner-links';
 import type { PlanPageData } from '../data/plan-page-store';
 import type { PlanRow } from '../data/plan-types';
 import { planRow } from '../data/plate-rows';
-import { plateLabel, swapHours, timelineBars, visitLines } from '../data/timeline-data';
+import {
+  plateLabel,
+  swapHours,
+  timelineBars,
+  visitLines,
+  waitsForNewSlice,
+} from '../data/timeline-data';
 import type { PanelCommand } from '../panels/panel-buttons';
 import { PlanPanel } from '../panels/plan-panel';
 import { plateMenu } from '../menus/plate-menu';
@@ -27,6 +33,7 @@ import {
   splitParts,
   spoolLines,
 } from '../text/page-text';
+import { timeText } from '../text/tentative';
 import { timelineDescription } from '../text/timeline-text';
 import { whenText } from '../text/when-text';
 import { DayTimeline } from '../timeline/day-timeline';
@@ -87,8 +94,12 @@ export class AcceptedPlan {
     return headline ? headlineWords(headline, this.outsidePrint()) : null;
   });
 
+  protected readonly awaitsSlice = computed(() => waitsForNewSlice(this.rows()));
+
   private readonly endIsTentative = computed(
     () =>
+      this.awaitsSlice() ||
+      this.rows().some((row) => row.times.end_is_tentative) ||
       this.page().projects.some((project) => project.end_is_tentative) ||
       this.page().visits.some((visit) => visit.is_tentative),
   );
@@ -96,7 +107,7 @@ export class AcceptedPlan {
   protected readonly ends = computed(() => {
     const { totals, now } = this.page();
 
-    return totals ? endText(totals, now, this.endIsTentative()) : null;
+    return totals ? endText(totals, now, this.endIsTentative(), this.awaitsSlice()) : null;
   });
 
   protected readonly split = computed(() => {
@@ -192,12 +203,27 @@ export class AcceptedPlan {
       id: project.project_id,
       name: project.name ?? 'Unknown model',
       done: `${project.plates_done} of ${project.plates_total} printed`,
-      next: project.next_start_at ? `Next ${whenText(project.next_start_at, now)}` : null,
+      next: project.next_start_at
+        ? `Next ${timeText(
+            whenText(project.next_start_at, now),
+            this.startIsTentative(project.project_id, project.next_start_at),
+            'sentence',
+          )}`
+        : null,
       end: project.ends_at
-        ? `Ends ${project.end_is_tentative ? 'about ' : ''}${whenText(project.ends_at, now)}`
+        ? `Ends ${timeText(whenText(project.ends_at, now), project.end_is_tentative, 'end')}`
         : 'End unknown',
     }));
   });
+
+  private startIsTentative(projectId: string, startsAt: string): boolean {
+    return this.rows().some(
+      (row) =>
+        row.plate.project_id === projectId &&
+        row.times.starts_at === startsAt &&
+        row.times.start_is_tentative,
+    );
+  }
 
   protected readonly visitLimit = computed(() => (this.viewport.isPhone() ? 4 : 12));
 

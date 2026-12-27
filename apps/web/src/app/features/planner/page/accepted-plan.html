@@ -121,6 +121,10 @@
       <section class="col g8">
         <h2 class="t2">When you’re needed</h2>
 
+        @if (awaitsSlice()) {
+          <p class="s">Every time after the second test is tentative until the new slice is in.</p>
+        }
+
         <app-visit-list [visits]="visits()" [limit]="visitLimit()" [now]="page().now" />
       </section>
     }

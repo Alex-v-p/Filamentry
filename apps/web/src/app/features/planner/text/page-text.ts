@@ -3,6 +3,7 @@ import { formatDateTime, formatTime, localDay } from '../../../core/format/insta
 import { formatDuration } from '../../../core/format/duration';
 import type { HoursSettings, PageView, PlanSpool } from '../data/page-types';
 import { spoolInUseText } from './spool-in-use';
+import { timeText } from './tentative';
 import { longWhen } from './when-text';
 
 type Totals = NonNullable<PageView['totals']>;
@@ -19,7 +20,12 @@ export function acceptedText(acceptedAt: string | null | undefined, now: string)
 }
 
 /** "Ends" and "off the bed" are two things, and are never merged into one time. */
-export function endText(totals: Totals, now: string, isTentative: boolean): string {
+export function endText(
+  totals: Totals,
+  now: string,
+  isTentative: boolean,
+  awaitsSlice = false,
+): string {
   const ends = totals.last_print_ends_at;
   const plates =
     totals.plates_total > 0 ? ` ${totals.plates_planned} of ${totals.plates_total} plates.` : '';
@@ -28,14 +34,20 @@ export function endText(totals: Totals, now: string, isTentative: boolean): stri
     return `The end of the last print is unknown.${plates}`;
   }
 
-  const when = longWhen(ends, now);
-  const about = isTentative ? `about ${when}, tentative` : when;
+  const until = isTentative && awaitsSlice ? ' until the new slice is in' : '';
+  const when = `${timeText(longWhen(ends, now), isTentative, 'end')}${until}`;
+  // A tentative end stands between commas before "and".
+  const comma = isTentative ? ',' : '';
   const offBed =
     totals.off_bed_at === null
       ? ''
-      : ` and can come off the bed from ${longWhen(totals.off_bed_at, now)}`;
+      : `${comma} and can come off the bed from ${timeText(
+          longWhen(totals.off_bed_at, now),
+          isTentative,
+          'sentence',
+        )}`;
 
-  return `The last print ends ${about}${offBed}.${plates}`;
+  return `The last print ends ${when}${offBed}.${plates}`;
 }
 
 export interface SplitPart {
@@ -55,9 +67,9 @@ export function splitParts(totals: Totals): SplitPart[] {
   ];
 }
 
-export function finishedText(totals: Totals, now: string, leftOut: number): string {
-  const end =
-    totals.off_bed_at === null ? '' : ` The last one came off ${longWhen(totals.off_bed_at, now)}.`;
+/** `closedAt` is when the plan was finished. The server has no time for the last removal. */
+export function finishedText(closedAt: string | null, now: string, leftOut: number): string {
+  const end = closedAt === null ? '' : ` The plan was finished ${longWhen(closedAt, now)}.`;
   const left =
     leftOut === 0
       ? ''

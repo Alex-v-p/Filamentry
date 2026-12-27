@@ -78,6 +78,12 @@ export class PlannerPage {
         untracked(() => this.calculation.follow(calculationId));
       }
     });
+
+    effect(() => {
+      if (this.calculation.endedElsewhere() > 0) {
+        untracked(() => this.planStore.plan.reload());
+      }
+    });
   }
 
   protected run(command: PanelCommand): void {

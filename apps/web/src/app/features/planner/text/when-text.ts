@@ -52,7 +52,9 @@ export function longWhen(at: string | null, now: string): string {
     return `today at ${time}`;
   }
 
-  const date = daysBetween(today, day) >= 7 ? `, ${dayMonth(day)}` : '';
+  const days = daysBetween(today, day);
+  // A weekday alone means the coming one, so a past day needs its date.
+  const date = days >= 7 || days < 0 ? `, ${dayMonth(day)}` : '';
 
   return `${LONG_DAYS[weekday(day)]} at ${time}${date}`;
 }

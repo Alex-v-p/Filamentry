@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import type { PlanItem } from '../data/planner-store';
 import { LIST_REFRESH_MS } from '../data/planner-store';
@@ -87,6 +87,27 @@ describe('PlannerPage', () => {
     await vi.advanceTimersByTimeAsync(500);
     fixture.detectChanges();
   }
+
+  it('stays on the page when a calculation it didn’t start finishes', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+    http
+      .expectOne('/api/v1/planner/page')
+      .flush({ ...pageOf('nothing_planned'), calculation_id: 'c1' });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/planner/calculations/c1').flush({
+      calculation_id: 'c1',
+      state: 'done',
+      outcome: 'new_plan',
+      proposal_id: 'p1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(navigate).not.toHaveBeenCalled();
+    http.expectOne('/api/v1/planner/page');
+  });
 
   it('explains the planner when nothing is on the list', async () => {
     await answer([]);

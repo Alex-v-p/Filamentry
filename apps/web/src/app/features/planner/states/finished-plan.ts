@@ -38,8 +38,8 @@ export class FinishedPlan {
   });
 
   protected readonly text = computed(() => {
-    const { totals, now, left_out: leftOut } = this.page();
+    const { plan, now, left_out: leftOut } = this.page();
 
-    return totals ? finishedText(totals, now, leftOut) : '';
+    return finishedText(plan?.closed_at ?? null, now, leftOut);
   });
 }

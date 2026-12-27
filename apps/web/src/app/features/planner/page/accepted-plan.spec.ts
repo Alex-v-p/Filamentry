@@ -59,6 +59,64 @@ const data = {
 } as unknown as PlanPageData;
 
 describe('AcceptedPlan', () => {
+  it('says that times are tentative while a repeat waits for its slice', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+    const times = {
+      starts_at: '2026-01-15T18:00:00Z',
+      ends_at: '2026-01-15T20:00:00Z',
+      start_is_tentative: false,
+      end_is_tentative: true,
+    };
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        visits: [
+          {
+            is_tentative: true,
+            steps: [
+              {
+                at: '2026-01-15T20:00:00Z',
+                is_tentative: true,
+                starts: null,
+                takes_off: null,
+                checks_fit_of: null,
+                lines: [],
+              },
+            ],
+          },
+        ],
+        totals: {
+          ...data.page.totals,
+          last_print_ends_at: '2026-01-15T20:00:00Z',
+        },
+      },
+      rows: [
+        {
+          plate,
+          status: 'waits_for_slice',
+          is_placeholder: true,
+          place: 1,
+          lines: [],
+          times,
+          left_out: null,
+          waits_for_fit_of: null,
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain('Every time after the second test is tentative until the new slice');
+    expect(text).toContain('about today at 21:00, tentative until the new slice is in.');
+  });
+
   it('says what to do next and keeps unknown times unknown', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

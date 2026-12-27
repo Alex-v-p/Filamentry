@@ -30,9 +30,18 @@ export function timelineBars(rows: readonly AcceptedRow[]): TimelineBar[] {
         waitsForFit: row.waits_for_fit_of !== null,
         isFinished: row.status === 'finished',
         isFailed: row.status === 'failed',
+        startIsTentative: row.times.start_is_tentative,
+        endIsTentative: row.times.end_is_tentative,
       },
     ];
   });
+}
+
+/** A repeat stands in the plan and its new slice isn't in yet (board K24.44). */
+export function waitsForNewSlice(rows: readonly AcceptedRow[]): boolean {
+  return rows.some(
+    (row) => row.status === 'waits_for_slice' || (row.is_placeholder && row.times.end_is_tentative),
+  );
 }
 
 export function swapHours(days: readonly DayView[]): SwapHours[] {

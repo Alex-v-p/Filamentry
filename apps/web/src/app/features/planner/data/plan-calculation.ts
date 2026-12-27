@@ -25,6 +25,12 @@ export class PlanCalculation {
 
   readonly notice = signal<Notice | null>(null);
 
+  /** Raised when a calculation that this page didn't ask for is over. */
+  readonly endedElsewhere = signal(0);
+
+  /** Those asked for on this page: only they open their proposal or say how they ended. */
+  private readonly askedHere = new Set<string>();
+
   /** The last one, for "Look longer". */
   private lastId: string | null = null;
 
@@ -108,6 +114,7 @@ export class PlanCalculation {
 
         if (view) {
           this.lastId = view.calculation_id;
+          this.askedHere.add(view.calculation_id);
           this.take(view);
         }
       },
@@ -149,8 +156,20 @@ export class PlanCalculation {
     this.stopAsking();
     this.busy.set(null);
 
+    const isAskedHere = this.askedHere.has(view.calculation_id);
+
     if (view.state === 'replaced' && view.replaced_by) {
+      if (isAskedHere) {
+        this.askedHere.add(view.replaced_by);
+      }
+
       this.follow(view.replaced_by);
+      return;
+    }
+
+    // Never move somebody who only has the page open: the page reads again and offers the plan.
+    if (!isAskedHere) {
+      this.endedElsewhere.update((count) => count + 1);
       return;
     }
 
