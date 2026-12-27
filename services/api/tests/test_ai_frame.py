@@ -50,15 +50,23 @@ def test_a_part_that_is_not_built_says_so(client: TestClient, path: str) -> None
 
 
 @pytest.mark.postgres
-def test_a_save_that_is_not_built_is_a_refusal_under_its_key(client: TestClient) -> None:
-    """So the page that looks it up hears that nothing was saved."""
-    headers = {"Idempotency-Key": "ask-before-it-is-built"}
-    answer = client.post(
-        f"{API}/ai/questions", json={"question": "Which version fit?"}, headers=headers
-    )
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/ai/questions", {"question": "Which version fit?"}),
+        (f"/ai/changes/{AN_ID}/panels/close", {"panel_id": str(AN_ID)}),
+        ("/ai/tag-runs", {"model_ids": None, "with_rules": True, "with_ai": False}),
+        ("/ai/saved-prints", {"last_day": "2026-02-01"}),
+        (f"/ai/trial/{AN_ID}/run", None),
+        ("/alerts/marks", {"items": [{"id": str(AN_ID), "periods": 1}], "seen": True}),
+    ],
+)
+def test_a_save_that_is_not_built_says_so_too(
+    client: TestClient, path: str, body: dict[str, object] | None
+) -> None:
+    answer = client.post(f"{API}{path}", json=body)
 
-    assert answer.status_code == 501
-    assert answer.json()["about_key"] is True
+    assert (answer.status_code, answer.json()["code"]) == (501, "not_built_yet")
 
 
 @pytest.fixture(params=["fake", "openai_compatible"])
