@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import (
     detection_demo,
-    detection_history,
     detection_schedule,
     detection_undo,
     service,
@@ -374,7 +373,7 @@ def undo_client(client: TestClient) -> TestClient:
     assert isinstance(client.app, FastAPI)
     registry = client.app.state.undo_registry
 
-    if registry.handler_for(detection_history.SETTINGS_CHANGED) is None:
+    if registry.handler_for("ai.detection_changed") is None:
         detection_undo.register(registry)
 
     return client
@@ -409,7 +408,7 @@ def test_a_setting_is_saved_told_and_undone(undo_client: TestClient) -> None:
     assert _save(undo_client, sensitivity="high").status_code == 200
     # The same values again are no change.
     assert _save(undo_client, sensitivity="high").status_code == 200
-    (entry,) = _entries(undo_client, detection_history.SETTINGS_CHANGED)
+    (entry,) = _entries(undo_client, "ai.detection_changed")
     assert _text(entry) == ('Changed "Sensitivity"', "Medium to High.")
 
     assert _undo(undo_client, entry["id"]).status_code == 200
@@ -418,7 +417,7 @@ def test_a_setting_is_saved_told_and_undone(undo_client: TestClient) -> None:
 
 def test_an_undo_after_a_newer_change_is_refused(undo_client: TestClient) -> None:
     _save(undo_client, persistence_s=60)
-    (first,) = _entries(undo_client, detection_history.SETTINGS_CHANGED)
+    (first,) = _entries(undo_client, "ai.detection_changed")
     _save(undo_client, persistence_s=120)
 
     assert _undo(undo_client, first["id"]).json()["code"] == "cannot_be_undone"
@@ -431,7 +430,7 @@ def test_undoing_the_switch_never_goes_round_the_trial(
     add_finished_trial(session_factory)
     _turn(undo_client, "own", True)
     _turn(undo_client, "own", False)
-    entries = _entries(undo_client, detection_history.SETTINGS_CHANGED)
+    entries = _entries(undo_client, "ai.detection_changed")
     assert _text(entries[0]) == ('Turned "Watch my prints" off', "On to off.")
 
     with unit_of_work(session_factory) as session:
@@ -465,7 +464,7 @@ def test_a_shorter_time_that_takes_pictures_has_no_undo(
         )
 
     _save(undo_client, keep_recent_s=600)
-    (entry,) = _entries(undo_client, detection_history.SETTINGS_CHANGED)
+    (entry,) = _entries(undo_client, "ai.detection_changed")
 
     assert _text(entry) == ('Changed "Keep recent pictures"', "30 min to 10 min.")
     assert _undo(undo_client, entry["id"]).status_code == 409

@@ -19,7 +19,7 @@ from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 
 def register(registry: UndoRegistry) -> None:
     registry.add(
-        (words.SETTINGS_CHANGED,),
+        ("ai.detection_changed",),
         UndoHandler(
             preview=_preview_settings,
             undo=_undo_settings,
@@ -27,7 +27,7 @@ def register(registry: UndoRegistry) -> None:
         ),
     )
     registry.add(
-        (words.SAVING_TURNED_ON, words.SAVING_TURNED_OFF),
+        ("detection.saving_turned_on", "detection.saving_turned_off"),
         UndoHandler(preview=_preview_saving, undo=_undo_saving),
     )
 
@@ -73,7 +73,7 @@ def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect
         session,
         ActivityEvent(
             actor=actor,
-            action=words.SETTINGS_UNDONE,
+            action="ai.detection_undone",
             target_type="ai_detection",
             target_id=None,
             sentence=text.sentence,
@@ -154,7 +154,7 @@ def _undo_saving(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
         session,
         ActivityEvent(
             actor=actor,
-            action=words.SAVING_UNDONE,
+            action="detection.saving_undone",
             target_type="ai_saved_print",
             target_id=saved_print_id,
             sentence=text.sentence,

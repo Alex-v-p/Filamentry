@@ -364,7 +364,7 @@ def test_turning_it_on_or_off_is_told_and_can_be_undone(
     assert isinstance(client.app, FastAPI)
     registry = client.app.state.undo_registry
 
-    if registry.handler_for(detection_history.SAVING_TURNED_ON) is None:
+    if registry.handler_for("detection.saving_turned_on") is None:
         detection_undo.register(registry)
 
     def undo(action: str) -> Any:
@@ -376,9 +376,9 @@ def test_turning_it_on_or_off_is_told_and_can_be_undone(
     client.post(f"{BASE}/{saved['id']}/stop")
     # Turned off before a print began: nothing was saved, so nothing is listed.
     assert _items(client) == []
-    assert undo(detection_history.SAVING_TURNED_ON).status_code == 409
+    assert undo("detection.saving_turned_on").status_code == 409
 
-    assert undo(detection_history.SAVING_TURNED_OFF).status_code == 200
+    assert undo("detection.saving_turned_off").status_code == 200
     assert _items(client)[0]["state"] == "waiting"
-    assert undo(detection_history.SAVING_TURNED_ON).status_code == 200
+    assert undo("detection.saving_turned_on").status_code == 200
     assert _items(client) == []

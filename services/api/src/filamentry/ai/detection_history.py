@@ -26,13 +26,6 @@ from filamentry.ai.models import DetectionSample
 from filamentry.library import service as library
 from filamentry.printer.contracts import ActiveAttempt
 
-SETTINGS_CHANGED = "ai.detection_changed"
-SETTINGS_UNDONE = "ai.detection_undone"
-SAVING_TURNED_ON = "detection.saving_turned_on"
-SAVING_TURNED_OFF = "detection.saving_turned_off"
-SAVING_UNDONE = "detection.saving_undone"
-SAVED_PICTURES_DELETED = "detection.saved_pictures_deleted"
-
 # What the undo of either entry about it needs unchanged.
 SAVE_NEXT_PRINT = "setting:ai.save_next_print"
 PICTURES_DELETED = "pictures_deleted"
@@ -191,7 +184,7 @@ def settings_changed(
         session,
         ActivityEvent(
             actor=actor,
-            action=SETTINGS_CHANGED,
+            action="ai.detection_changed",
             target_type="ai_detection",
             target_id=None,
             sentence=words.sentence,
@@ -230,7 +223,7 @@ def saving_switched(
         session,
         ActivityEvent(
             actor=actor,
-            action=SAVING_TURNED_ON if turned_on else SAVING_TURNED_OFF,
+            action="detection.saving_turned_on" if turned_on else "detection.saving_turned_off",
             target_type="ai_saved_print",
             target_id=saved_print_id,
             sentence=t"Turned saving pictures of the next print {now}",
@@ -259,7 +252,7 @@ def saved_pictures_deleted(
         session,
         ActivityEvent(
             actor=actor,
-            action=SAVED_PICTURES_DELETED,
+            action="detection.saved_pictures_deleted",
             target_type="ai_saved_print",
             target_id=saved_print_id,
             sentence=t"Deleted {pictures} of {print_item}" if has_name else t"Deleted {pictures}",
