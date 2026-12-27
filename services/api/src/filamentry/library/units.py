@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import ChangedElsewhereError, ConflictError, InvalidInputError
 from filamentry.library import history_page_text, history_text
 from filamentry.library.contracts import MeasuredSize, SizeMm, SizeOrigin, SizeUnit, UnitSave
 from filamentry.library.files import file_facts
@@ -69,6 +69,10 @@ def set_unit(session: Session, actor: Actor, revision_id: UUID, save: UnitSave) 
             # "Also for revision a" is only there for revisions without a unit in their file.
             if facts is None or size.file_has_unit:
                 raise InvalidInputError(f"The file of revision {other.label} has its own unit.")
+
+            # Set on another device since the page showed it as a revision without a unit.
+            if other.unit_choice is not None and other.unit_choice != unit:
+                raise ChangedElsewhereError()
 
             if other.unit_choice != unit:
                 other.unit_choice = unit

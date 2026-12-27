@@ -138,6 +138,31 @@ def test_the_unit_form(client: TestClient, sleeve: Sleeve) -> None:
     assert origins == ["assumed_mm", "assumed_mm"]
 
 
+def test_a_unit_set_elsewhere_is_not_overwritten(client: TestClient, sleeve: Sleeve) -> None:
+    form = {
+        "version": sleeve.version("b"),
+        "choice": "cm",
+        "also_revision_ids": [str(sleeve.revisions["a"])],
+    }
+    on_phone = {"version": sleeve.version("a"), "choice": "inch"}
+    client.put(
+        f"{BASE}/revisions/{sleeve.revisions['a']}/unit",
+        json=on_phone,
+        headers={"Idempotency-Key": str(uuid4())},
+    ).raise_for_status()
+
+    answer = client.put(
+        f"{BASE}/revisions/{sleeve.revisions['b']}/unit",
+        json=form,
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+
+    assert (answer.status_code, answer.json()["code"]) == (409, "changed_elsewhere")
+    sizes = {label: _card(client, sleeve, label)["size"] for label in "ab"}
+    assert Decimal(sizes["a"]["mm_per_unit"]) == Decimal("25.4")
+    assert sizes["b"]["origin"] == "assumed_mm"
+
+
 def test_a_measurement_tells_the_unit(client: TestClient, sleeve: Sleeve) -> None:
     path = f"/revisions/{sleeve.revisions['b']}/unit"
     form = {"version": sleeve.version("b"), "measured_mm": {"x": "635", "y": None, "z": None}}
