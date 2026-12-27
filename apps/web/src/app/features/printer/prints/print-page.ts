@@ -1,11 +1,781 @@
-import { Component } from '@angular/core';
+/**
+ * One print for all its states; it changes in place (J9, J39, J41). `/change` opens the form over
+ * it.
+ */
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { map, of } from 'rxjs';
 
-import { MissingPage } from '../../../core/shell/missing-page';
+import { ApiClient } from '../../../core/api/api-client';
+import { keepFresh } from '../../../core/data/freshness';
+import { createResource } from '../../../core/data/resource';
+import { formatDate, formatTime } from '../../../core/format/instant';
+import { SaveActions } from '../../../core/saves/save-actions';
+import { Connection } from '../../../core/shell/connection';
+import { PageChrome } from '../../../core/shell/page-chrome';
+import { Merged, SamePrintQuestion } from '../../../shared/prints/result-form/same-print-question';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
+import { LoadContent, LoadSkeleton, LoadState, Status } from '../../../shared/ui/feedback';
+import { FilamentDot } from '../../../shared/ui/filament/filament-dot';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { ModelLinkCard } from '../link/model-link-card';
+import { printerLinks } from '../printer-links';
+import { ask } from './ask-dialog';
+import {
+  costText,
+  filamentRows,
+  isConfirmed,
+  openLinesButton,
+  printTime,
+  removeText,
+  timeNote,
+} from './print-detail-words';
+import { PrintForms } from './print-forms';
+import { attemptName, dayText, reportedWords, resultWords } from './print-words';
+import { lanePieces, timelineRows } from './timeline';
 
-/** Stands in until slice S5 builds this page. */
+const STRETCH_STEP = 24;
+
+const WHILE_RUNNING_MS = 5_000;
+
+const FITS: Record<string, string> = {
+  fit_confirmed: 'Fits',
+  poor_fit: 'Doesn’t fit',
+};
+
 @Component({
   selector: 'app-print-page',
-  imports: [MissingPage],
-  template: '<app-missing-page [built]="false" />',
+  imports: [
+    DemoMark,
+    FilamentDot,
+    Icon,
+    LoadContent,
+    LoadSkeleton,
+    LoadState,
+    ModelLinkCard,
+    RouterLink,
+    SamePrintQuestion,
+    Status,
+  ],
+  host: { class: 'col g24' },
+  template: `
+    <app-load-state
+      [resource]="page"
+      failedTitle="This print didn’t load"
+      safeText="Nothing is lost."
+      what="Loading the print"
+    >
+      <ng-template appLoadSkeleton>
+        <div class="col g12" aria-hidden="true">
+          <div class="skel h-24"></div>
+          <div class="skel h-40"></div>
+        </div>
+      </ng-template>
+
+      <ng-template appLoadContent>
+        @if (page.data(); as data) {
+          <div class="col g32">
+            <div class="row g16 wrap">
+              @if (pictureUrl(); as url) {
+                <img class="h-24 w-36 rounded-lg object-cover" [src]="url" [alt]="pictureName()" />
+              }
+
+              <div class="col g4 grow">
+                <h1 class="t1" tabindex="-1">{{ name() }}</h1>
+                <app-demo-mark [demo]="data.attempt.is_demo" />
+                <app-status [kind]="said().kind" [icon]="said().icon" [words]="saidText()" />
+                <p class="m">{{ dayLine() }}</p>
+              </div>
+
+              @if (!data.attempt.removed_at) {
+                <button
+                  type="button"
+                  class="btn icon"
+                  aria-haspopup="menu"
+                  [attr.aria-label]="'More for ' + name()"
+                  (click)="more($event)"
+                >
+                  <app-icon name="more" />
+                </button>
+
+                @if (isLive()) {
+                  <a class="btn pri" [routerLink]="links.printer">Watch it live</a>
+                } @else if (mainButton(); as words) {
+                  <button
+                    type="button"
+                    class="btn pri"
+                    [attr.aria-disabled]="offline() || null"
+                    (click)="openForm('confirm', $event)"
+                  >
+                    {{ words }}
+                  </button>
+                }
+              }
+            </div>
+
+            @if (data.attempt.removed_at) {
+              <div class="panel col g8 p-4">
+                <p class="t2">You removed this print on {{ removedOn() }}</p>
+                <p class="m">It counts nowhere. The history of your actions keeps it.</p>
+
+                <button
+                  type="button"
+                  class="btn self-start"
+                  [attr.aria-disabled]="offline() || null"
+                  (click)="putBack()"
+                >
+                  Put it back
+                </button>
+              </div>
+            }
+
+            @if (data.attempt.waiting_because === 'same_print') {
+              <p class="note warn">Not counted yet, maybe the same as another print</p>
+            }
+
+            @if (facts.data()?.same_print; as question) {
+              <app-same-print-question
+                [question]="question"
+                [attempt]="data.attempt"
+                [name]="name()"
+                [error]="null"
+                [mayMerge]="mayMerge"
+                (keptApart)="reload()"
+                (merged)="showMerged($event)"
+              />
+            }
+
+            <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+              <div class="col g32 min-w-0">
+                @if (data.attempt.origin === 'observed') {
+                  <section class="col g12">
+                    <h2 class="t2">{{ isLive() ? 'What was seen so far' : 'What was seen' }}</h2>
+
+                    @if (lanes(); as lanes) {
+                      <div class="col g8" aria-hidden="true">
+                        @for (lane of lanes; track lane.label) {
+                          <div class="row g8">
+                            <span class="s b w-16">{{ lane.label }}</span>
+
+                            <span class="flex h-9 grow">
+                              @for (piece of lane.pieces; track $index) {
+                                <span
+                                  class="border-line-strong overflow-hidden rounded-s border px-1 whitespace-nowrap"
+                                  [class.hatch]="piece.isGap"
+                                  [style.width.%]="piece.widthPct"
+                                  [style.min-width.px]="4"
+                                >
+                                  @if (piece.widthPct > 20) {
+                                    <span class="s">{{
+                                      piece.isGap ? 'Not observed' : lane.seen
+                                    }}</span>
+                                  }
+                                </span>
+                              }
+                            </span>
+                          </div>
+                        }
+                      </div>
+                    }
+
+                    <table class="t panel">
+                      <thead>
+                        <tr>
+                          <th scope="col">Time</th>
+                          <th scope="col">What happened</th>
+                          <th scope="col" class="max-md:hidden">Seen by</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        @for (row of rows(); track $index) {
+                          <tr>
+                            <td>{{ row.time }}</td>
+                            <td [class.m]="row.isGap">{{ row.what }}</td>
+                            <td class="max-md:hidden">{{ row.by }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+
+                    @if (timeline.problem()) {
+                      <p class="st bad" role="alert">The timeline didn’t load</p>
+                      <button type="button" class="btn sm self-start" (click)="timeline.reload()">
+                        Try again
+                      </button>
+                    } @else if ((timeline.data()?.total ?? 0) > stretchesShown()) {
+                      <button type="button" class="btn sm self-start" (click)="showMoreRows()">
+                        Show 24 more
+                      </button>
+                    }
+                  </section>
+                }
+
+                @if (!isRunning()) {
+                  <section class="col g12">
+                    <div class="row sp">
+                      <h2 class="t2">Your result</h2>
+
+                      @if (confirmed() && !data.attempt.removed_at) {
+                        <button
+                          type="button"
+                          class="btn sm"
+                          [attr.aria-disabled]="offline() || null"
+                          (click)="openForm('change', $event)"
+                        >
+                          <app-icon name="edit" />
+                          Change
+                        </button>
+                      }
+                    </div>
+
+                    @if (!confirmed()) {
+                      <p class="note">Not confirmed yet</p>
+                    } @else {
+                      <dl class="col g4">
+                        @for (fact of resultFacts(); track $index) {
+                          <div class="row g16">
+                            <dt class="m w-36 flex-none">{{ fact.label }}</dt>
+                            <dd>{{ fact.value }}</dd>
+                          </div>
+                        }
+                      </dl>
+
+                      @if (data.attempt.has_photo) {
+                        <img
+                          class="max-w-xs rounded-lg"
+                          alt="Your photo of this print"
+                          [src]="photoUrl()"
+                        />
+                      }
+                    }
+                  </section>
+                }
+
+                <section class="col g12">
+                  <h2 class="t2">Filament used</h2>
+
+                  @if (isRunning()) {
+                    <p>Unknown. Still printing.</p>
+                  } @else if (facts.problem() && !facts.data()) {
+                    <p class="st bad" role="alert">The filament didn’t load</p>
+                    <button type="button" class="btn sm self-start" (click)="facts.reload()">
+                      Try again
+                    </button>
+                  } @else {
+                    <ul class="panel">
+                      @for (row of filament(); track $index) {
+                        <li
+                          class="border-line flex flex-wrap items-center gap-x-6 gap-y-1 border-b p-4 last:border-b-0"
+                        >
+                          <span class="row g8 min-w-40 flex-1">
+                            <app-filament-dot [colour]="row.colour" />
+                            <span
+                              ><b>{{ row.spool }}</b> <span class="m">{{ row.code }}</span></span
+                            >
+                          </span>
+
+                          <span class="s m">Slot {{ row.slot }}</span>
+                          <span class="s m">Before {{ row.before }}</span>
+                          <b>{{ row.used }}</b>
+                          <span class="s">{{ row.how }}</span>
+                        </li>
+                      } @empty {
+                        <li class="m p-4">No filament noted.</li>
+                      }
+                    </ul>
+                  }
+
+                  @if (cost(); as cost) {
+                    <p class="s m">{{ cost }}</p>
+                  }
+                </section>
+              </div>
+
+              <div class="col g24">
+                <section class="col g4">
+                  <h2 class="t2">Print time</h2>
+                  <p class="t2">{{ length() }}</p>
+
+                  @if (note(); as note) {
+                    <p class="s m">{{ note }}</p>
+                  }
+                </section>
+
+                @if (!data.attempt.removed_at) {
+                  <app-model-link-card [print]="data.attempt" (changed)="reload()" />
+                }
+
+                @if (data.slots_at_start.length) {
+                  <section class="col g8">
+                    <h2 class="t2">
+                      {{ isRunning() ? 'Your spools now' : 'Your spools at that time' }}
+                    </h2>
+
+                    <dl class="col g4">
+                      @for (slot of slots(); track slot.channel) {
+                        <div class="row g16">
+                          <dt class="m w-16 flex-none">Slot {{ slot.channel + 1 }}</dt>
+                          <dd>{{ slot.text }}</dd>
+                        </div>
+                      }
+                    </dl>
+                  </section>
+                }
+              </div>
+            </div>
+          </div>
+        }
+      </ng-template>
+    </app-load-state>
+  `,
 })
-export class PrintPage {}
+export class PrintPage {
+  private readonly api = inject(ApiClient);
+
+  private readonly route = inject(ActivatedRoute);
+
+  private readonly router = inject(Router);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly actions = inject(SaveActions);
+
+  private readonly messages = inject(SavedMessages);
+
+  private readonly forms = inject(PrintForms);
+
+  private readonly connection = inject(Connection);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  protected readonly links = printerLinks;
+
+  protected readonly offline = computed(() => this.connection.isOffline());
+
+  private readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id')!)), {
+    requireSync: true,
+  });
+
+  protected readonly stretchesShown = signal(STRETCH_STEP);
+
+  protected readonly page = createResource({
+    params: () => this.id(),
+    load: (attempt_id) =>
+      this.api.get('/api/v1/printer/prints/{attempt_id}', { path: { attempt_id } }),
+  });
+
+  protected readonly isRunning = computed(() => this.page.data()?.attempt.state === 'running');
+
+  /** Running as the printer reports it, not a print the owner logged. */
+  protected readonly isLive = computed(
+    () => this.isRunning() && this.page.data()?.attempt.origin === 'observed',
+  );
+
+  protected readonly facts = createResource({
+    params: () => {
+      const attempt = this.page.data()?.attempt;
+
+      return attempt && attempt.state !== 'running' && !attempt.removed_at
+        ? { attempt_id: attempt.id, version: attempt.version }
+        : undefined;
+    },
+    load: ({ attempt_id }) =>
+      this.api.get('/api/v1/printer/attempts/{attempt_id}/form', { path: { attempt_id } }),
+    keepPrevious: true,
+  });
+
+  protected readonly timeline = createResource({
+    params: () => {
+      const attempt = this.page.data()?.attempt;
+
+      return attempt?.origin === 'observed'
+        ? { attempt_id: attempt.id, limit: this.stretchesShown() }
+        : undefined;
+    },
+    load: ({ attempt_id, limit }) =>
+      this.api.get('/api/v1/printer/attempts/{attempt_id}/timeline', {
+        path: { attempt_id },
+        query: { limit },
+      }),
+    keepPrevious: true,
+  });
+
+  constructor() {
+    const document = inject(DOCUMENT);
+    const chrome = inject(PageChrome);
+
+    keepFresh(this.page);
+    chrome.describe(() => (this.page.data() ? { title: this.name() } : {}));
+
+    const timer = setInterval(() => {
+      if (this.isRunning() && !this.page.busy() && document.visibilityState !== 'hidden') {
+        this.page.reload();
+        this.timeline.reload();
+      }
+    }, WHILE_RUNNING_MS);
+
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+
+    effect(() => {
+      const changes = this.forms.closed() + this.messages.revision();
+
+      if (changes) {
+        untracked(() => this.reload());
+      }
+    });
+
+    // The old address of a merged print goes to the one that stays.
+    effect(() => {
+      const found = this.page.data()?.attempt.id;
+
+      if (found && !this.page.outdated() && found !== untracked(this.id)) {
+        void this.router.navigateByUrl(printerLinks.print(found), { replaceUrl: true });
+      }
+    });
+
+    if (this.route.snapshot.routeConfig?.path?.endsWith('/change')) {
+      this.openChangeWhenLoaded();
+    }
+  }
+
+  private openChangeWhenLoaded(): void {
+    let isOpened = false;
+    const opening = effect(() => {
+      const data = this.page.data();
+
+      if (!data || isOpened) {
+        return;
+      }
+
+      isOpened = true;
+      untracked(() => void this.openChange(data.attempt.id, data.attempt.state, isConfirmed(data)));
+      opening.destroy();
+    });
+  }
+
+  private async openChange(printId: string, state: string, confirmed: boolean): Promise<void> {
+    if (state !== 'running') {
+      await new Promise<void>((resolve) =>
+        afterNextRender(() => resolve(), { injector: this.injector }),
+      );
+
+      const origin = this.element.querySelector<HTMLElement>('h1') ?? this.element;
+
+      await this.forms.open({ use: confirmed ? 'change' : 'confirm', printId }, origin);
+    }
+
+    if (this.router.url.startsWith(printerLinks.changePrint(printId))) {
+      await this.router.navigateByUrl(printerLinks.print(printId), { replaceUrl: true });
+    }
+  }
+
+  private readonly injector = inject(Injector);
+
+  protected reload(): void {
+    this.page.reload();
+    this.facts.reload();
+    this.timeline.reload();
+  }
+
+  protected readonly name = computed(() => {
+    const data = this.page.data();
+
+    return data ? (data.model_name ?? attemptName(data.attempt)) : 'Print';
+  });
+
+  protected readonly confirmed = computed(() => {
+    const data = this.page.data();
+
+    return !!data && isConfirmed(data);
+  });
+
+  protected readonly said = computed(() => reportedWords(this.page.data()!.attempt.state));
+
+  protected readonly saidText = computed(() => {
+    const data = this.page.data()!;
+    const { attempt, progress_pct: progress } = data;
+
+    if (attempt.origin !== 'observed') {
+      return attempt.state === 'running' ? 'Printing, entered by you' : 'Entered by you';
+    }
+
+    const percent = progress === null ? null : `${Math.round(progress)} %`;
+
+    if (attempt.state === 'running') {
+      return percent ? `Printing, ${percent}` : 'Printing';
+    }
+
+    const at = percent && attempt.state !== 'succeeded' ? ` at ${percent}` : '';
+
+    return `${this.said().words}${at}, reported by the printer`;
+  });
+
+  protected readonly dayLine = computed(() => {
+    const { end, attempt } = this.page.data()!;
+
+    return dayText(end.ended_by ?? attempt.started_at);
+  });
+
+  protected readonly removedOn = computed(() =>
+    dayText(this.page.data()?.attempt.removed_at ?? null),
+  );
+
+  protected readonly pictureUrl = computed(() => {
+    const data = this.page.data();
+    const base = `/api/v1/printer/attempts/${data?.attempt.id}`;
+
+    if (data?.picture === 'photo') {
+      return `${base}/photo`;
+    }
+
+    return data?.picture === 'camera' ? `${base}/camera-picture` : null;
+  });
+
+  protected readonly pictureName = computed(() =>
+    this.page.data()?.picture === 'photo' ? 'Your photo' : 'Last camera picture',
+  );
+
+  protected readonly photoUrl = computed(
+    () => `/api/v1/printer/attempts/${this.page.data()?.attempt.id}/photo`,
+  );
+
+  protected readonly filament = computed(() => filamentRows(this.page.data()!, this.facts.data()));
+
+  protected readonly cost = computed(() => costText(this.page.data()!));
+
+  protected readonly length = computed(() => printTime(this.page.data()!));
+
+  protected readonly note = computed(() => timeNote(this.page.data()!));
+
+  protected readonly rows = computed(() => {
+    const list = this.timeline.data();
+    const hasAll = !!list && list.items.length >= list.total;
+
+    return timelineRows(this.page.data()!, list?.items ?? [], hasAll);
+  });
+
+  /** Only with every stretch loaded: a gap that isn't loaded would look observed. */
+  protected readonly lanes = computed(() => {
+    const data = this.page.data()!;
+    const list = this.timeline.data();
+
+    if (!list || list.items.length < list.total) {
+      return null;
+    }
+
+    const lanes = [
+      { label: 'Status', seen: 'Printing', pieces: lanePieces(data, list.items, 'status') },
+      { label: 'Camera', seen: 'Pictures', pieces: lanePieces(data, list.items, 'camera') },
+    ];
+
+    return lanes[0].pieces.length ? lanes : null;
+  });
+
+  protected readonly slots = computed(() =>
+    this.page.data()!.slots_at_start.map((slot) => {
+      const amount =
+        slot.net_g === null || slot.net_g === undefined
+          ? ''
+          : `, ${Math.round(Number(slot.net_g))} g`;
+      const text = slot.spool
+        ? `${slot.spool.label} ${slot.spool.code ?? ''}${amount}`
+        : slot.content === 'empty'
+          ? 'Empty'
+          : 'Unknown';
+
+      return { channel: slot.channel, text };
+    }),
+  );
+
+  protected readonly resultFacts = computed(() => {
+    const data = this.page.data()!;
+    const { attempt } = data;
+    const [content] = attempt.contents;
+    const good = attempt.contents.reduce((sum, one) => sum + (one.good ?? 0), 0);
+    const copies = attempt.contents.reduce((sum, one) => sum + one.copies, 0);
+    const result = resultWords({
+      result: attempt.owner_result,
+      good: content ? good : null,
+      copies: content ? copies : null,
+      doesNotFit: false,
+    });
+    const facts = [{ label: 'Result', value: result?.words ?? 'Unknown' }];
+
+    if (attempt.origin === 'observed') {
+      facts.push({ label: 'Printer said', value: this.said().words });
+    }
+
+    for (const one of attempt.contents) {
+      const count = one.good === null ? 'Unknown' : `${one.good} of ${one.copies} good`;
+      const fit = one.fit ? `, ${FITS[one.fit] ?? 'fit not sure yet'}` : '';
+
+      facts.push({ label: one.part_name ?? one.model_name ?? 'Part', value: `${count}${fit}` });
+    }
+
+    const isBad = ['failed', 'cancelled', 'partly_good'].includes(attempt.owner_result ?? '');
+    const at = attempt.confirmed_at;
+
+    facts.push(
+      { label: isBad ? 'What went wrong' : 'Note', value: attempt.notes ?? 'Not entered' },
+      { label: 'Photo', value: attempt.has_photo ? 'Added' : 'None' },
+      { label: 'Confirmed', value: at ? `${formatDate(at)}, ${formatTime(at)}` : 'Unknown' },
+    );
+
+    return facts;
+  });
+
+  protected readonly mainButton = computed(() => {
+    const data = this.page.data()!;
+
+    if (this.isRunning()) {
+      return 'Enter grams';
+    }
+
+    if (!isConfirmed(data)) {
+      return 'Confirm print';
+    }
+
+    return data.attempt.settlement_complete ? null : openLinesButton(data, this.filament());
+  });
+
+  protected openForm(use: 'confirm' | 'change', event: Event): void {
+    if (!this.offline()) {
+      const printId = this.page.data()!.attempt.id;
+
+      void this.forms.open({ use, printId }, event.currentTarget as HTMLElement);
+    }
+  }
+
+  /** The page has nothing typed that a merge would lose. */
+  protected readonly mayMerge = () => Promise.resolve(true);
+
+  protected async showMerged({ printId, runs }: Merged): Promise<void> {
+    if (printId !== this.id()) {
+      await this.router.navigateByUrl(printerLinks.print(printId), { replaceUrl: true });
+    }
+
+    this.reload();
+
+    if (runs === 'no') {
+      const origin = this.element.querySelector<HTMLElement>('h1') ?? this.element;
+
+      await this.forms.open({ use: 'confirm', printId }, origin);
+    }
+  }
+
+  protected showMoreRows(): void {
+    this.stretchesShown.update((shown) => shown + STRETCH_STEP);
+  }
+
+  protected more(event: Event): void {
+    const data = this.page.data()!;
+    const origin = event.currentTarget as HTMLElement;
+    const printId = data.attempt.id;
+    const open = (use: 'confirm' | 'change') => () =>
+      void this.forms.open({ use, printId }, origin);
+    const entries: MenuEntry[] = [];
+
+    if (!this.isLive()) {
+      entries.push(
+        isConfirmed(data) || this.isRunning()
+          ? { text: 'Change this print', icon: 'edit', run: open('change') }
+          : { text: 'Confirm print', icon: 'check', run: open('confirm') },
+      );
+    }
+
+    const origins: Record<string, string> = {
+      observed: 'Not possible, the printer reported it',
+      imported: 'Only prints you logged by hand',
+    };
+
+    entries.push({
+      text: 'Remove from history',
+      icon: 'x',
+      unavailable: origins[data.attempt.origin] ?? (this.offline() ? 'No connection' : undefined),
+      run: () => void this.remove(origin),
+    });
+
+    openMenu(this.surfaces, { title: `More for ${this.name()}`, origin, entries });
+  }
+
+  private async remove(origin: HTMLElement): Promise<void> {
+    const data = this.page.data()!;
+    const { id, version } = data.attempt;
+    const name = this.name();
+    const isSure = await ask(
+      this.surfaces,
+      {
+        title: `Remove ${name}?`,
+        text: removeText(data, this.filament()),
+        keep: 'Keep print',
+        go: 'Remove print',
+      },
+      origin,
+    );
+
+    if (!isSure) {
+      return;
+    }
+
+    await this.actions.run<{ undo_id?: string | null }>({
+      doing: `removing ${name}`,
+      notDone: `${name} isn’t removed.`,
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/printer/attempts/{attempt_id}/remove', {
+          path: { attempt_id: id },
+          body: { version },
+          idempotencyKey,
+        }),
+      readStored: (result) =>
+        of({ undo_id: (result as unknown as { undo_id?: string } | null)?.undo_id ?? null }),
+      done: (view) => {
+        this.messages.withUndo(`${name} removed`, name, view?.undo_id ?? null);
+        void this.router.navigateByUrl(printerLinks.prints);
+      },
+      refused: () => this.reload(),
+    });
+  }
+
+  protected async putBack(): Promise<void> {
+    const data = this.page.data()!;
+    const { id, version } = data.attempt;
+    const name = this.name();
+
+    if (this.offline()) {
+      return;
+    }
+
+    await this.actions.run({
+      doing: `putting ${name} back`,
+      notDone: `${name} isn’t put back.`,
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/printer/attempts/{attempt_id}/put-back', {
+          path: { attempt_id: id },
+          body: { version },
+          idempotencyKey,
+        }),
+      done: () => {
+        this.reload();
+
+        return { text: 'Put back' };
+      },
+      refused: () => this.reload(),
+    });
+  }
+}
