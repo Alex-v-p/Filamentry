@@ -1,0 +1,117 @@
+<div class="col g24">
+  <div class="col g4">
+    <h1 class="t1" data-page-title>Add a model</h1>
+
+    <p class="s m">
+      You see what was found first. Nothing joins your library until you confirm it.
+    </p>
+  </div>
+
+  <input #chooser type="file" multiple class="hidden" (change)="onChosen()" />
+
+  @if (refusedDrop()) {
+    <app-note kind="warn" [heading]="refusedDrop()" />
+  }
+
+  @if (checkerIsSilent()) {
+    <app-note
+      kind="warn"
+      heading="The part that checks files isn’t running"
+      body="Uploading still works. The files wait until it runs again."
+    />
+  }
+
+  @if (queue.items().length > 0) {
+    <section class="panel col g12 p-6">
+      <div class="row sp">
+        <h2 class="t3">{{ title() }}</h2>
+
+        @if (queue.isSending()) {
+          <button type="button" class="btn sm" (click)="cancelAll()">Cancel all</button>
+        }
+      </div>
+
+      <app-upload-list [rows]="rows()" (act)="act($event)" (remove)="remove($event)" />
+
+      @if (queue.held().length > 0) {
+        <app-note
+          kind="warn"
+          [heading]="'100 files fit in one go. ' + queue.held().length + ' more are not added yet.'"
+        >
+          <button noteAction type="button" class="btn sm" (click)="queue.addHeld()">
+            Add the next 100
+          </button>
+        </app-note>
+      }
+    </section>
+
+    @if (queue.isSending()) {
+      <app-note
+        heading="Keep this page open until the uploads are done."
+        body="After that you can leave: checking goes on, and the files wait in Recent imports."
+      />
+    }
+  }
+
+  <section
+    class="col g8 items-center rounded-[var(--r-l)] border-2 border-dashed border-line p-8 text-center"
+  >
+    <app-icon name="upload" [size]="30" />
+
+    <h2 class="t3">{{ queue.items().length > 0 ? 'Drop more files' : 'Drop files here' }}</h2>
+
+    <p class="s m">.gcode, 3MF and STL. Drop a model and its .gcode together.</p>
+
+    <button
+      type="button"
+      class="btn pri"
+      [attr.aria-disabled]="connection.isOffline() || null"
+      (click)="choose()"
+    >
+      Choose files
+    </button>
+
+    @if (connection.isOffline()) {
+      <p class="s m">Adding files needs a connection.</p>
+    }
+
+    <p class="s m max-w-lg">
+      A .gcode is what “Export G-code file” in OrcaSlicer saves. It holds grams and time, but no
+      shape. A .gcode.3mf works too.
+    </p>
+
+    <p class="s m">Up to 1 GB each. Photos, PDFs, notes and CAD files are kept with the model.</p>
+
+    @if (links.saveLink) {
+      <a class="link" [routerLink]="links.saveLink">Save a link</a>
+    }
+
+    @if (links.watchFolder) {
+      <a class="link" [routerLink]="links.watchFolder">Watch a folder</a>
+    }
+  </section>
+
+  <app-load-state
+    [resource]="recent"
+    variant="part"
+    failedTitle="Recent imports didn’t load"
+    safeText="Your files are safe."
+    what="Loading recent imports"
+  >
+    <ng-template appLoadSkeleton>
+      <p class="s m">Loading</p>
+    </ng-template>
+
+    <ng-template appLoadEmpty>
+      <p class="s m">No imports yet.</p>
+    </ng-template>
+
+    <ng-template appLoadContent>
+      <app-recent-imports
+        [items]="recent.data()!.items"
+        [total]="recent.data()!.total"
+        (cancel)="cancelRead($event)"
+      />
+    </ng-template>
+  </app-load-state>
+</div>
