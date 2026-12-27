@@ -1,24 +1,42 @@
 """From the plan, the draft and the facts of now to a plan (docs/design/D5.md, "Calculating")."""
 
 from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
 from filamentry.core.quantities import ceil_grams
+from filamentry.core.signals import Provenance
 from filamentry.demo.data import at
-from filamentry.planner.follow.spoken_ends import keep_end
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import NotPlannable
+from filamentry.planner import service as planner
+from filamentry.planner.contracts import NewPlanItem
+from filamentry.planner.engine.solver import plan as solve
 from filamentry.planner.plan_contracts import (
     CalculationOutcome,
+    DraftKind,
+    LeftOut,
     LeftOutBy,
     LeftOutReason,
     NewPlan,
 )
+from filamentry.planner.problem.book import run_id_of
 from filamentry.planner.problem.build import ask, planner_now
-from filamentry.printer import service as printer
+from filamentry.planner.schemas_draft import CopiesChange, LeftOutChange
+from filamentry.printer import attempts
+from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.contracts import AttemptState, OwnerResult
+from filamentry.printer.saved_form import Confirmation
+from filamentry.spools.contracts import UsageLine
 from tests.planner_scene import (
     PlannerScene,
     accepted_plan,
@@ -30,9 +48,12 @@ from tests.planner_scene import (
 )
 from tests.test_planner_calculate_support import (
     add_fit_checks,
+    add_model,
+    change_draft,
     new_plan,
     run_in,
     runs_by_number,
+    the_label_ends,
     use_the_draft_table,
 )
 
@@ -54,11 +75,6 @@ def reserved_per_spool(scene: PlannerScene, plan: NewPlan) -> dict[str, Decimal]
                 found[names[line.spool_id]] += line.reserved_g
 
     return dict(found)
-
-
-def the_label_ends(session: Session, moment: str = "2026-01-15 19:01") -> None:
-    [label] = [one for one in printer.unsettled_prints(session) if one.planned_run_id is None]
-    keep_end(session, label.attempt_id, at(moment))
 
 
 # --- The first plan -------------------------------------------------------------------------------
@@ -233,3 +249,131 @@ def test_nothing_starts_on_the_seconds_before_now(
 
     assert first.starts_at is not None
     assert first.starts_at >= planner_now(session) + timedelta(minutes=15)
+
+
+# --- The owner's wishes ---------------------------------------------------------------------------
+
+
+def test_left_out_by_the_owner_stays_out_with_what_waits_for_it(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 34, and "02 isn't planned" for a plate that waits for a fit check."""
+    scene = open_project(session, monkeypatch)
+    add_fit_checks(scene)
+    left_out = LeftOutChange(kind=DraftKind.LEFT_OUT, run_id=scene.runs["03"], is_left_out=True)
+    change_draft(session, left_out)
+    runs = runs_by_number(scene, new_plan(session))
+
+    assert runs["03"].left_out == LeftOut(LeftOutBy.OWNER)
+    assert {number for number, run in runs.items() if run.left_out} == {"03", "07", "08", "09"}
+    assert runs["07"].left_out == LeftOut(
+        LeftOutBy.PLANNER,
+        LeftOutReason.WAITS_FOR_PLATE,
+        waits_for_run_id=scene.runs["03"],
+    )
+
+
+def test_another_copy_is_a_new_print_with_the_same_name_every_time(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 45: a copy gets nothing on a spool in use, though its plate is on it."""
+    scene = label_prints(session, monkeypatch)
+    the_label_ends(session)
+    assert scene.project_id is not None
+    change_draft(
+        session,
+        CopiesChange(
+            kind=DraftKind.COPIES,
+            project_id=scene.project_id,
+            plate_id=scene.plates["01"],
+            copies=2,
+        ),
+    )
+    plan = new_plan(session)
+    copies = [run for run in plan.runs if run.plate_id == scene.plates["01"]]
+    [first, second] = sorted(copies, key=lambda run: run.copy_number)
+
+    assert first.lines[0].spool_id == scene.spools["Black A"]
+    assert second.run_id == run_id_of(scene.project_id, scene.plates["01"], 2, 1)
+    assert second.left_out is not None or second.lines[0].spool_id != scene.spools["Black A"]
+
+
+def test_the_order_of_the_input_changes_nothing(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = open_project(session, monkeypatch)
+    add_fit_checks(scene)
+    problem = ask(session, planner_now(session)).problem
+    turned = replace(
+        problem,
+        runs=problem.runs[::-1],
+        spools=problem.spools[::-1],
+        gates=problem.gates[::-1],
+        dependencies=problem.dependencies[::-1],
+    )
+
+    assert solve(turned).planned == solve(problem).planned
+
+
+# --- What counts as printed -----------------------------------------------------------------------
+
+
+def test_a_failed_print_without_its_grams_isnt_planned_again_yet(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, "After a failure": not until the grams are known."""
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-16 07:00")
+    lines = (UsageLine(scene.spools["Black A"], 1, None, Provenance.MANUAL),)
+    attempts.log(
+        session,
+        OWNER,
+        NewAttempt(
+            AttemptState.FAILED,
+            plate_id=scene.plates["01"],
+            planned_run_id=scene.runs["01"],
+            started_at=at("2026-01-15 19:45"),
+            ended_at=at("2026-01-15 20:30"),
+            form=Confirmation(result=OwnerResult.FAILED, lines=lines),
+        ),
+        "a failed test",
+    )
+
+    assert all(run.try_number == 1 for run in new_plan(session).runs)
+
+
+def test_colours_of_a_plain_gcode_are_reserved_apart(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 46: 14 g and 6 g, never 17 g for both."""
+    scene = open_project(session, monkeypatch)
+    model_id, plate_id = add_model(scene, "Name plate", "9.80", 60, white_g="2.60")
+    planner.add_item(session, OWNER, NewPlanItem(model_id, (plate_id,)))
+    [run] = [one for one in new_plan(session).runs if one.plate_id == plate_id]
+
+    assert [line.reserved_g for line in run.lines] == [14, 6]
+    assert len({line.slot for line in run.lines}) == 2
+
+
+def test_a_plate_without_figures_never_stops_the_others(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 19. It was added while it had figures."""
+    scene = open_project(session, monkeypatch)
+    model_id, plate_id = add_model(scene, "Hook", "5", 30)
+    planner.add_item(session, OWNER, NewPlanItem(model_id, (plate_id,)))
+    known = imports.figures_for_new_plan
+
+    def without(session: Session, plate_ids: Sequence[UUID], **options: Any) -> Any:
+        found = known(session, plate_ids, **options)
+
+        return found | {one: NotPlannable(one, None) for one in plate_ids if one == plate_id}
+
+    monkeypatch.setattr(imports, "figures_for_new_plan", without)
+    found = new_plan(session)
+    [hook] = [run for run in found.runs if run.plate_id == plate_id]
+
+    assert hook.left_out == LeftOut(LeftOutBy.PLANNER, LeftOutReason.NO_ESTIMATE)
+    assert (hook.duration_s, hook.lines[0].estimate_g) == (None, None)
+    assert (found.totals.plates_planned, found.totals.plates_total) == (11, 12)
+    assert found.totals.reserved_g == 1209
