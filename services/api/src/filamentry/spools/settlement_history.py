@@ -60,7 +60,12 @@ def describe_print(
             for line in usage
         ]
 
-    moved = settlement.moved
+    moved_lines = [
+        line
+        for line in used_before or ()
+        if any(move.takes(line.spool_id, line.channel) for move in settlement.moved)
+    ]
+    moved_to = {move.to_spool_id for move in settlement.moved}
 
     # The spools of lines that stayed the same were not locked, and their balance is the same.
     left_after = left_on(session, named | left_before.keys())
@@ -75,10 +80,9 @@ def describe_print(
         left_after=left_after,
         released=held_filament(session, reservations.released),
         kept=held_filament(session, reservations.kept),
-        moved=None if moved is None else (spools[moved.from_spool_id], spools[moved.to_spool_id]),
-        moved_lines=()
-        if moved is None
-        else told([line for line in used_before or () if moved.takes(line.spool_id, line.channel)]),
+        # The sentence has room for one spool that got it all.
+        moved_to=spools[moved_to.pop()] if len(moved_to) == 1 else None,
+        moved_lines=told(moved_lines),
     )
 
 

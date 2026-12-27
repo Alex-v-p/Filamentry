@@ -360,7 +360,8 @@ def move_late_swap(
         if _is_unchanged(session, move)
     ]
     moves = spools.moves_that_apply(session, unchanged)
-    moved = [one.attempt_id for one in moves]
+    # Several lines of one print can move. They have one entry in the history.
+    moved = list(dict.fromkeys(one.attempt_id for one in moves))
     touched = {request.to_spool_id, *(one.from_spool_id for one in moves)}
     age_clock = demo_age_clock(session, printer.reported_slots(session))
     before = spools.free_filament(session, touched, demo_now=age_clock)

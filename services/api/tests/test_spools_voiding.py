@@ -341,6 +341,50 @@ def test_all_moves_or_none(session: Session, shelf: Shelf) -> None:
     assert free(session, shelf.black_c).net_g == 176
 
 
+def test_several_moves_of_one_print_are_one_settlement(session: Session, shelf: Shelf) -> None:
+    print_id = uuid4()
+    settle(session, print_id, [used(shelf.black_a, 4, 1), used(shelf.white, 5, 2)])
+    from_black = UsageMove(print_id, 1, shelf.black_a, shelf.black_c)
+    from_white = UsageMove(print_id, 1, shelf.white, shelf.black_c)
+
+    # The same move twice in one request moves its grams once.
+    for _ in range(2):
+        spools.move_usage(session, OWNER, [from_white, from_black, from_black], "move-key")
+
+    usage = spools.attempt_usage(session, print_id)
+    assert usage.settlement_number == 2
+    assert {(line.spool_id, line.channel, line.grams) for line in usage.lines} == {
+        (shelf.black_c, 1, D(4)),
+        (shelf.black_c, 2, D(5)),
+    }
+    assert free(session, shelf.black_c).net_g == 167
+    assert count_events(session, "ledger.corrected") == 1
+
+    entry = the_entry(session, "ledger.corrected")
+    assert entry.summary.startswith("Moved 9 g of a print from Black A")
+    assert " and White" in entry.summary
+
+    spools.undo(session, OWNER, entry.id)
+    assert free(session, shelf.black_a).net_g == 188
+    assert free(session, shelf.black_c).net_g == 176
+
+
+def test_one_outdated_move_of_a_print_refuses_the_others(session: Session, shelf: Shelf) -> None:
+    print_id = uuid4()
+    settle(session, print_id, [used(shelf.black_a, 4, 1), used(shelf.white, 5, 2)])
+    settle(session, print_id, [used(shelf.black_a, 6, 1), used(shelf.white, 5, 2)], corrects=1)
+    moves = [
+        UsageMove(print_id, 2, shelf.black_a, shelf.black_c),
+        UsageMove(print_id, 1, shelf.white, shelf.black_c),
+    ]
+
+    with pytest.raises(ConflictError) as refused:
+        spools.move_usage(session, OWNER, moves, "move-key")
+
+    assert refused.value.code == "settlement_outdated"
+    assert free(session, shelf.black_c).net_g == 176
+
+
 # --- What a save would do -------------------------------------------------------------------------
 
 

@@ -21,7 +21,7 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.settings import get_settings
 from filamentry.printer.models import Printer
 from filamentry.spools import service as spools
-from filamentry.spools.administration import NewReading
+from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from tests.filament_scene import at, empty_scene, follow
 
 pytestmark = pytest.mark.postgres
@@ -97,6 +97,15 @@ class Desk:
             **more,
         }
 
+    def add_spool(self, name: str, net_g: int) -> None:
+        reading = NewReading(
+            gross_g=Decimal(net_g) + 200, tare_g=Decimal(200), measured_at=at("08:00")
+        )
+        described = SpoolDescription(name, "PETG", colour_name=name)
+
+        with self.factory.begin() as session:
+            self.spools[name] = spools.add_spool(session, OWNER, NewSpool(described, reading))
+
     def weigh(self, spool: str, net_g: int, clock: str) -> None:
         with self.factory.begin() as session:
             reading = NewReading(gross_g=Decimal(net_g) + 200, measured_at=at(clock))
@@ -169,6 +178,20 @@ class Desk:
             found[name] = None if grams is None or before is None else before + grams
 
         return found
+
+    def lines(self, print_id: str) -> set[tuple[str, int | None, Decimal | None]]:
+        """Every booked line: its spool, slot and grams."""
+        names = {str(spool_id): name for name, spool_id in self.spools.items()}
+        booked = self._read(self.client.get(f"{ATTEMPTS}/{print_id}"))["usage_lines"]
+
+        return {
+            (
+                names[line["spool_id"]],
+                line["channel"],
+                None if line["grams"] is None else Decimal(line["grams"]),
+            )
+            for line in booked
+        }
 
     def left(self) -> dict[str, Decimal | None]:
         with self.factory() as session:
@@ -430,6 +453,100 @@ def test_an_amount_that_can_be_of_two_slots_stays(desk: Desk) -> None:
 
     assert (result["moved"], result["left_out"], result["event_ids"]) == ([], [print_id], [])
     assert desk.used(print_id) == grams(Black=9)
+
+
+# --- Several lines of one print from the same slot ------------------------------------------------
+
+
+@pytest.fixture
+def swapped(desk: Desk) -> Desk:
+    """Black was in slot 1 until White went in at 10:30, and Red is in no slot."""
+    desk.forget(2, "08:10")
+    desk.put_in(1, "White", "10:30")
+    desk.add_spool("Red", 500)
+
+    return desk
+
+
+@pytest.mark.parametrize(("black", "white"), [("4", "5"), (None, "5"), ("4", None)])
+def test_moved_grams_join_the_line_of_a_spool_that_was_in_that_slot_too(
+    swapped: Desk, black: str | None, white: str | None
+) -> None:
+    print_id = swapped.log(swapped.line("Black", black), swapped.line("White", white))
+    logged = swapped.lines(print_id)
+    both = None if black is None or white is None else Decimal(9)
+
+    to_white = swapped.move(swapped.put_in(1, "White", "09:00"))
+    assert (to_white["moved"], to_white["left_out"]) == ([print_id], [])
+    assert swapped.lines(print_id) == {("White", 1, both)}
+
+    asked = swapped.put_in(1, "Red", "09:00")
+    assert len(asked["confirmed_prints"]) == 1
+    assert swapped.preview(asked)["moved"] == [print_id]
+
+    to_red = swapped.move(asked)
+    assert (to_red["moved"], to_red["left_out"]) == ([print_id], [])
+    assert swapped.lines(print_id) == {("Red", 1, both)}
+
+    swapped.undo(*to_red["event_ids"])
+    assert swapped.lines(print_id) == {("White", 1, both)}
+
+    swapped.undo(*to_white["event_ids"])
+    assert swapped.lines(print_id) == logged
+
+
+def test_a_line_with_a_slot_joins_one_without_from_that_slot(swapped: Desk) -> None:
+    if not swapped.has_printer:
+        pytest.skip("Without a printer no line has a slot.")
+
+    print_id = swapped.log(swapped.line("Black", "4", channel=1), swapped.line("White", "5"))
+
+    swapped.move(swapped.put_in(1, "White", "09:00"))
+
+    assert swapped.lines(print_id) == {("White", 1, Decimal(9))}
+
+
+def test_a_line_that_can_be_from_two_slots_is_not_joined(desk: Desk) -> None:
+    """White went from slot 2 to slot 1 while the print ran."""
+    desk.put_in(1, "White", "10:30")
+    print_id = desk.log(desk.line("Black", "4"), desk.line("White", "5"))
+
+    desk.move(desk.put_in(1, "White", "09:00"))
+
+    assert desk.lines(print_id) == {("White", None, Decimal(5)), ("White", 1, Decimal(4))}
+
+
+def test_two_lines_of_one_print_move_in_one_step(desk: Desk) -> None:
+    """Two colours from Black, one of them entered with its slot. It was Red in slot 1."""
+    if not desk.has_printer:
+        pytest.skip("Without a printer no line has a slot.")
+
+    desk.add_spool("Red", 500)
+    print_id = desk.log(
+        desk.line("Black", "4", channel=1), desk.line("Black", "5"), desk.line("White", "3")
+    )
+    logged, left = desk.lines(print_id), desk.left()
+    asked = desk.put_in(1, "Red", "09:00")
+    assert len(asked["confirmed_prints"]) == 2
+
+    preview = desk.preview(asked)
+    assert (preview["moved"], preview["left_out"]) == ([print_id], [])
+
+    result = desk.move(asked)
+    moved = {("Red", 1, Decimal(9)), ("White", None, Decimal(3))}
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert len(result["event_ids"]) == 1
+    assert desk.lines(print_id) == moved
+    assert desk.left() == grams(Black=980, White=467, Red=491)
+    assert desk.last_told("ledger.corrected").startswith("Moved 9 g of Demo wedge from Black")
+
+    # The same question answered again, on another device.
+    again = desk.move(asked)
+    assert (again["moved"], again["event_ids"]) == ([], [])
+    assert desk.lines(print_id) == moved
+
+    desk.undo(*result["event_ids"])
+    assert (desk.lines(print_id), desk.left()) == (logged, left)
 
 
 # --- What Activity says about grams of which only a part is known ---------------------------------

@@ -17,6 +17,7 @@ from filamentry.spools.contracts import (
     AttemptTimes,
     Settlement,
     SettlementResult,
+    SlotKind,
     UsageLine,
 )
 from filamentry.spools.free_filament_order import Order
@@ -30,6 +31,7 @@ from filamentry.spools.print_contracts import (
     VoidedUsage,
     VoidReason,
 )
+from filamentry.spools.print_rows import is_logged, places_when_named
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.run_links import lock_for_settlements
 from filamentry.spools.settlement_history import left_on
@@ -124,11 +126,20 @@ def move_usage(
     """Confirmed prints were charged to the wrong spool: all of them move, or none (H33.7).
 
     A line with unknown grams moves along and stays unknown. Known grams that it joins on the other
-    spool stay, as "at least" so much. One history entry per print, which can be undone. Raises
+    spool stay, as "at least" so much. One history entry per print, which can be undone, also when
+    several of its lines move: they are one settlement, so none of them outdates another. Raises
     ConflictError: ``settlement_outdated`` when a print was corrected since, ``nothing_to_move``
     when it has no filament of that spool.
     """
-    in_order = sorted(moves, key=lambda move: move.attempt_id)
+    in_order = sorted(
+        moves,
+        key=lambda move: (
+            move.attempt_id,
+            move.from_spool_id,
+            move.to_spool_id,
+            move.channel or 0,
+        ),
+    )
     changed = False
 
     def move_once() -> _MovedReceipt:
@@ -171,9 +182,9 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
         [spool_id for move in moves for spool_id in (move.from_spool_id, move.to_spool_id)],
     )
 
-    for move in moves:
-        attempt = attempts[move.attempt_id]
-        placement = load_placement(session, attempt, [move.to_spool_id])
+    for attempt_id, attempt in attempts.items():
+        of_print = [move for move in moves if move.attempt_id == attempt_id]
+        placement = load_placement(session, attempt, {move.to_spool_id for move in of_print})
         settle_now(
             session,
             actor,
@@ -181,47 +192,105 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 attempt_id=attempt.attempt_id,
                 planned_run_id=None,
                 times=AttemptTimes(attempt.started_at, attempt.ended_after, attempt.effective_at),
-                lines=_moved_lines(session, attempt, move, placement),
+                lines=_moved_lines(session, attempt, of_print, placement),
                 request_key="",
-                corrects=move.settlement_number,
+                corrects=_number_read(attempt, of_print),
                 simulated=attempt.simulated,
-                moved=move.between,
+                moved=tuple(move.between for move in of_print),
             ),
         )
 
 
+def _number_read(attempt: AttemptUsage, moves: Sequence[UsageMove]) -> int:
+    """The settlement that the moves are about. One that is outdated makes all of them so."""
+    numbers = {move.settlement_number for move in moves}
+    outdated = numbers - {attempt.settlement_number}
+
+    return min(outdated or numbers)
+
+
 def _moved_lines(
-    session: Session, attempt: AttemptUsage, move: UsageMove, placement: Placement
+    session: Session, attempt: AttemptUsage, moves: Sequence[UsageMove], placement: Placement
 ) -> tuple[UsageLine, ...]:
+    """The lines of the print after all of its moves. Every line moves once at most."""
     lines = [as_usage(line) for line in active_lines(session, attempt.attempt_id)]
-    moving = [line for line in lines if move.between.takes(line.spool_id, line.channel)]
-    staying = [line for line in lines if line not in moving]
 
-    if not moving:
-        raise ConflictError(
-            "This print has no filament of that spool any more.", code="nothing_to_move"
-        )
-
-    is_unclear = placement.order_of(move.to_spool_id) is Order.AROUND_ANCHOR
-    on_scale = measured_by_weighing(session, attempt.attempt_id).get(move.to_spool_id)
-    measured_g = on_scale.used_g if isinstance(on_scale, Measured) else None
-
-    for line in moving:
-        moved = _on_other_spool(line, move.to_spool_id, is_unclear=is_unclear)
-
-        if move.named_in is not None:
-            moved = replace(moved, channel=move.named_in)
-
-        same = next((one for one in staying if _place(one) == _place(moved)), None)
-
-        if same is None:
-            staying.append(moved)
-        else:
-            staying[staying.index(same)] = _joined(
-                same, moved, is_unclear=is_unclear, measured_g=measured_g
+    for move in moves:
+        if not any(move.between.takes(line.spool_id, line.channel) for line in lines):
+            raise ConflictError(
+                "This print has no filament of that spool any more.", code="nothing_to_move"
             )
 
-    return tuple(staying)
+    found: list[UsageLine] = []
+    moving: list[UsageLine] = []
+
+    for line in lines:
+        taken_by = next(
+            (move for move in moves if move.between.takes(line.spool_id, line.channel)), None
+        )
+
+        if taken_by is None:
+            found.append(line)
+        else:
+            is_unclear = placement.order_of(taken_by.to_spool_id) is Order.AROUND_ANCHOR
+            moved = _on_other_spool(line, taken_by.to_spool_id, is_unclear=is_unclear)
+            named_in = taken_by.named_in
+            moving.append(moved if named_in is None else replace(moved, channel=named_in))
+
+    found = _with_slot_of(attempt, found, moving)
+    on_scale = measured_by_weighing(session, attempt.attempt_id)
+
+    for moved in moving:
+        assert moved.spool_id is not None  # noqa: S101 - it was moved to a spool
+        same = next((one for one in found if _place(one) == _place(moved)), None)
+
+        if same is None:
+            found.append(moved)
+            continue
+
+        measured = on_scale.get(moved.spool_id)
+        found[found.index(same)] = _joined(
+            same,
+            moved,
+            is_unclear=placement.order_of(moved.spool_id) is Order.AROUND_ANCHOR,
+            measured_g=measured.used_g if isinstance(measured, Measured) else None,
+        )
+
+    return tuple(found)
+
+
+def _with_slot_of(
+    attempt: AttemptUsage, staying: Sequence[UsageLine], moving: Sequence[UsageLine]
+) -> list[UsageLine]:
+    """A line without a slot gets the one that its spool was in when the owner named it, when grams
+    from that slot join it. Otherwise the print would have two lines about the same filament."""
+    if not is_logged(attempt):
+        return list(staying)
+
+    arriving = {_place(line) for line in moving}
+    taken = {_place(line) for line in staying}
+    found = []
+
+    for line in staying:
+        channel = None if line.channel is not None else _slot_when_named(attempt, line.spool_id)
+        place = (line.spool_id, channel)
+        is_joined = channel is not None and place in arriving and place not in taken
+        found.append(replace(line, channel=channel) if is_joined else line)
+
+    return found
+
+
+def _slot_when_named(attempt: AttemptUsage, spool_id: UUID | None) -> int | None:
+    """The number of the only slot that it was in. None: it was in none, in several, or in the
+    place outside the feeder."""
+    places = frozenset() if spool_id is None else places_when_named(attempt, spool_id)
+
+    if len(places) != 1:
+        return None
+
+    [(slot_kind, channel)] = places
+
+    return channel if slot_kind is SlotKind.FEEDER else None
 
 
 def _on_other_spool(line: UsageLine, spool_id: UUID, *, is_unclear: bool) -> UsageLine:
