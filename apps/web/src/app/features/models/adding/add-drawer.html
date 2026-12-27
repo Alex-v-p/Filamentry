@@ -59,6 +59,7 @@
         [question]="question"
         [answer]="typed()?.belongs_to ?? null"
         [offersNewPlate]="true"
+        [offersSeparate]="false"
         (answered)="answerPlace($event)"
       />
     }

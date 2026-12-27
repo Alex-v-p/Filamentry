@@ -45,6 +45,18 @@ function applied(answers: Schemas['ImportDraft'], change: Change): Schemas['Impo
   return { ...answers, ...changes } as Schemas['ImportDraft'];
 }
 
+/** The name, note and use of a new revision, which don't decide where the files go. */
+function isAboutWords(change: Change): boolean {
+  const changes = typeof change === 'function' ? change({} as Schemas['ImportDraft']) : change;
+
+  return Object.keys(changes).every((field) => field === 'revision');
+}
+
+/** What the form shows of what adding does. The key of the outcome also changes with a name. */
+function outcomeOnScreen(draft: ModelDraft): string {
+  return JSON.stringify([draft.outcomes, draft.questions, draft.files, draft.revisions.length]);
+}
+
 /** One per open form. Call `destroy` when the form closes. */
 @Injectable()
 export class ModelDraftStore {
@@ -83,6 +95,9 @@ export class ModelDraftStore {
     return draft ? this.pending().reduce(applied, draft.draft) : undefined;
   });
 
+  /** Another place, plate or file is being compared, so nobody has seen yet what adding does. */
+  readonly isComparing = computed(() => this.pending().some((change) => !isAboutWords(change)));
+
   /** Why the last change or "add" didn't happen; empty when it did. */
   readonly problem = signal('');
 
@@ -116,6 +131,7 @@ export class ModelDraftStore {
       this.show(await firstValueFrom(this.api.get(DRAFT, { path: { draft_id: this.draftId } })));
     } catch (error) {
       this.problem.set(ApiProblem.from(error).detail);
+      this.readAgainWhileReading();
     }
   }
 
@@ -144,9 +160,11 @@ export class ModelDraftStore {
   async save(revision: RevisionWords | null): Promise<boolean> {
     const draft = this.draft();
 
-    if (!draft || this.isSaving()) {
+    if (!draft || this.isSaving() || this.isComparing()) {
       return false;
     }
+
+    const shown = outcomeOnScreen(draft);
 
     this.isSaving.set(true);
     this.isOutcomeChanged.set(false);
@@ -156,7 +174,13 @@ export class ModelDraftStore {
       const isChanged = this.pending().length > 0 ? await this.lastChange : true;
       const newest = this.draft()!;
 
-      if (!isChanged || !newest.can_save) {
+      if (!isChanged || !newest.can_save || this.isComparing()) {
+        return false;
+      }
+
+      if (outcomeOnScreen(newest) !== shown) {
+        this.isOutcomeChanged.set(true);
+
         return false;
       }
 
@@ -252,9 +276,13 @@ export class ModelDraftStore {
     }
 
     this.draft.set(draft);
+    this.readAgainWhileReading();
+  }
+
+  private readAgainWhileReading(): void {
     clearTimeout(this.timer ?? undefined);
 
-    if (!this.isClosed && draft.waiting_for.includes('reading')) {
+    if (!this.isClosed && this.draft()?.waiting_for.includes('reading')) {
       this.timer = setTimeout(() => void this.refresh(), WHILE_READING_MS);
     }
   }

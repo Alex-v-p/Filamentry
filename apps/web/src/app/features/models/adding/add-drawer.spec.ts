@@ -101,9 +101,7 @@ describe('the form that adds files to a model', () => {
     expect(radios().map((one) => one.textContent)).toEqual([
       expect.stringContaining('Plate 1 of Rail'),
       expect.stringContaining('A new plate of Rail'),
-      expect.stringContaining('A new model'),
     ]);
-    expect(getComputedStyle(radios()[2]).display).toBe('none');
 
     radios()[0].querySelector('input')!.click();
     await settle();
@@ -113,7 +111,7 @@ describe('the form that adds files to a model', () => {
     request.flush(draftOf({ version: 2, draft: request.request.body.changes }));
     await settle();
 
-    expect(radios()).toHaveLength(3);
+    expect(radios()).toHaveLength(2);
     expect(radios()[0].querySelector('input')!.checked).toBe(true);
   });
 });

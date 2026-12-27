@@ -121,12 +121,6 @@ const REFUSED: Record<string, string> = {
   ],
   providers: [ModelDraftStore],
   templateUrl: './add-drawer.html',
-  // This form adds to one model, so the last choice, "A new model", isn't offered.
-  styles: `
-    ::ng-deep app-model-add-drawer app-which-plate label.radio:last-of-type {
-      display: none;
-    }
-  `,
 })
 class AddDrawer {
   protected readonly surface = injectSurface<AddData>();
@@ -241,18 +235,23 @@ class AddDrawer {
       return 'Uploading';
     }
 
+    if (this.store.isComparing()) {
+      return WAITING['reading'];
+    }
+
     const code = this.draft()?.waiting_for[0];
 
     return code ? (WAITING[code] ?? '') : '';
   });
 
   protected readonly canAdd = computed(
-    () => !!this.draft()?.can_save && !this.store.queue.isSending(),
+    () => !!this.draft()?.can_save && !this.store.queue.isSending() && !this.store.isComparing(),
   );
 
   protected readonly addWords = computed(() => {
     const revision = this.draft()?.revisions[0];
-    const count = this.store.files().length;
+    const leftOut = this.typed()?.left_out_files ?? [];
+    const count = this.store.files().filter((file) => !leftOut.includes(file.id)).length;
 
     if (this.data.purpose === 'revision') {
       return revision ? `Add revision ${revision.label}` : 'Add revision';

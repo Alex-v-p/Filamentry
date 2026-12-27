@@ -107,4 +107,56 @@ describe('the draft of files that are being added', () => {
     expect(store.answers()?.left_out_files).toBeUndefined();
     expect(store.problem()).toBe('No.');
   });
+
+  it('doesn’t add while a change of the place, plate or files is compared', async () => {
+    const { store, http } = storeWithDraft();
+
+    void store.change({ belongs_to: { kind: 'revision', revision_id: 'a', contents: [] } });
+
+    expect(store.isComparing()).toBe(true);
+    expect(await store.save(null)).toBe(false);
+
+    await tick();
+    http.expectOne(PATCH_URL).flush({ ...DRAFT, version: 4, outcome_key: 'k4' });
+    await tick();
+
+    expect(store.isComparing()).toBe(false);
+    http.expectNone('/api/v1/imports/model-drafts/d1/save');
+  });
+
+  it('adds nothing when the answer to a name brings another outcome than the one shown', async () => {
+    const { store, http } = storeWithDraft();
+
+    void store.change((answers) => ({ revision: { ...answers.revision, label: 'B' } }));
+
+    expect(store.isComparing()).toBe(false);
+
+    const saving = store.save(null);
+
+    await tick();
+    http
+      .expectOne(PATCH_URL)
+      .flush({ ...DRAFT, version: 4, outcome_key: 'k4', outcomes: [{ plate_id: 'p1' }] });
+
+    expect(await saving).toBe(false);
+    expect(store.isOutcomeChanged()).toBe(true);
+    http.expectNone('/api/v1/imports/model-drafts/d1/save');
+  });
+
+  it('adds nothing when the place is changed while a name is still being sent', async () => {
+    const { store, http } = storeWithDraft();
+
+    void store.change((answers) => ({ revision: { ...answers.revision, label: 'B' } }));
+
+    const saving = store.save(null);
+
+    void store.change({ belongs_to: { kind: 'whole_model', model_id: 'm1', contents: [] } });
+    await tick();
+    http.expectOne(PATCH_URL).flush({ ...DRAFT, version: 4 });
+
+    expect(await saving).toBe(false);
+    await tick();
+    http.expectOne(PATCH_URL).flush({ ...DRAFT, version: 5 });
+    http.expectNone('/api/v1/imports/model-drafts/d1/save');
+  });
 });

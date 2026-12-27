@@ -116,6 +116,9 @@ export class WhichPlate {
   /** The words of the last choice, which adds nothing to what is there. */
   readonly separateWords = input('A new model');
 
+  /** Off where the files can only go to this model. */
+  readonly offersSeparate = input(true);
+
   /** Only where its contents can be given, and not for a file with several plates. */
   readonly offersNewPlate = input(false);
 
@@ -145,6 +148,11 @@ export class WhichPlate {
         belongsTo,
       };
     });
+
+    if (!this.offersSeparate()) {
+      return options;
+    }
+
     const separate: BelongsTo = { kind: 'new_model', contents: [] };
 
     options.push({
