@@ -4,27 +4,43 @@ Outages, how a print ended and ready-made findings are here; what the readings o
 say is in ``reading_alerts``.
 """
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
+from filamentry.alerts.contracts import (
+    AlertCategory,
+    AlertCode,
+    AlertPicture,
+    AlertPictureOrigin,
+    AlertSignal,
+    Severity,
+)
 from filamentry.core.clock import utc_now
-from filamentry.core.signals import CLOCK_TOLERANCE_S
+from filamentry.core.signals import CLOCK_TOLERANCE_S, SignalState
+from filamentry.imports import service as imports
+from filamentry.library import service as library
+from filamentry.printer import frames, stretches
 from filamentry.printer import signals as printer_signals
-from filamentry.printer import stretches
-from filamentry.printer.config import PrinterSettings
+from filamentry.printer.config import PrinterSettings, get_printer_settings
 from filamentry.printer.contracts import (
     AttemptState,
+    CameraFrame,
+    Capability,
+    CapabilitySupport,
     RaisedFinding,
 )
-from filamentry.printer.history_subject import print_and_models
-from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.history_subject import print_and_models, subject_of
+from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
 from filamentry.printer.reading_alerts import check_readings as check_readings
+from filamentry.printer.reading_alerts import name_of_print
 
 TELEMETRY = "telemetry"
 CAMERA = "camera"
@@ -42,13 +58,11 @@ _WHILE_RUNNING = (
 _OUTAGES = {
     TELEMETRY: (
         AlertCategory.TELEMETRY_INTERRUPTED,
-        "Printer status interrupted",
-        "No fresh status from the printer. This does not mean the print stopped.",
+        AlertCode.STATUS_LOST,
     ),
     CAMERA: (
         AlertCategory.CAMERA_INTERRUPTED,
-        "Camera interrupted",
-        "No fresh camera picture. This does not mean the print stopped.",
+        AlertCode.CAMERA_LOST,
     ),
 }
 
@@ -212,7 +226,9 @@ def track_outage(
     if at - last_good <= timedelta(seconds=limit_s):
         return
 
-    category, title, detail = _OUTAGES[stream]
+    category, code = _OUTAGES[stream]
+    # It belongs to the print that runs now, also when it goes on into the next one (D7).
+    attempt = _running_print(session, printer)
     # The key names the last good reading, so one gap is reported once.
     alerts.report(
         session,
@@ -221,16 +237,30 @@ def track_outage(
             incident_key=key,
             category=category,
             severity=Severity.WARNING,
-            title=title,
-            detail=detail,
+            title="",
+            detail="",
             observed_at=at,
             started_at=last_good,
             printer_id=printer.id,
+            attempt_id=None if attempt is None else attempt.id,
+            about=() if attempt is None else print_and_models(session, attempt),
+            code=code,
             simulated=printer.simulated,
             printer_answered=printer_answered,
         ),
     )
     setattr(printer, open_field, True)
+
+
+def _running_print(session: Session, printer: Printer) -> Attempt | None:
+    return session.scalars(
+        select(Attempt).where(
+            Attempt.printer_id == printer.id,
+            Attempt.observed_job_id.is_not(None),
+            Attempt.state == AttemptState.RUNNING,
+            Attempt.merged_into_id.is_(None),
+        )
+    ).first()
 
 
 def close_outages(
@@ -254,58 +284,49 @@ def close_outages(
     printer.watch_started_at = None
     stretches.stop_watching(session, printer, at)
 
-    running = session.scalars(
-        select(Attempt.id).where(
-            Attempt.printer_id == printer.id,
-            Attempt.observed_job_id.is_not(None),
-            Attempt.state == AttemptState.RUNNING,
-            Attempt.merged_into_id.is_(None),
-        )
-    )
-
     categories = [AlertCategory.NEEDS_ATTENTION, AlertCategory.TEMPERATURE]
 
     if printer_removed:
         categories.append(AlertCategory.FINISH_SHIFTED)
         alerts.stop_watching_visits(session, printer.id, at)
 
-    for attempt_id in running:
-        for category in categories:
-            key = f"{category}:{attempt_id}"
-            alerts.stop_watching(session, key, at, printer_removed=printer_removed)
+    running = _running_print(session, printer)
+
+    if running is None:
+        return
+
+    for category in categories:
+        key = f"{category}:{running.id}"
+        alerts.stop_watching(session, key, at, printer_removed=printer_removed)
 
 
 _ENDINGS = {
     AttemptState.FAILED: (
         AlertCategory.PRINTER_FAILURE,
         Severity.CRITICAL,
-        "The printer reported a failed print",
-        "confirm the filament it used.",
+        AlertCode.PRINT_FAILED,
     ),
     AttemptState.SUCCEEDED: (
         AlertCategory.PRINT_FINISHED,
         Severity.INFO,
-        "Print finished",
-        "confirm the filament it used.",
+        AlertCode.PRINT_FINISHED,
     ),
     AttemptState.ENDED_UNKNOWN: (
         AlertCategory.PRINT_ENDED_UNKNOWN,
         Severity.INFO,
-        "Print ended, result unknown",
-        "say how it went.",
+        AlertCode.RESULT_UNKNOWN,
     ),
     AttemptState.CANCELLED: (
         AlertCategory.PRINT_CANCELLED,
         Severity.INFO,
-        "Print cancelled",
-        "enter the filament it used.",
+        AlertCode.PRINT_CANCELLED,
     ),
 }
 
 
 def _close_while_running(session: Session, attempt: Attempt, at: datetime) -> None:
     for category in _WHILE_RUNNING:
-        alerts.resolve(session, f"{category}:{attempt.id}", at)
+        alerts.resolve(session, f"{category}:{attempt.id}", at, facts={"print_ended": True})
 
 
 def _is_running(session: Session, attempt_id: UUID) -> bool:
@@ -337,6 +358,10 @@ def print_result_noted(session: Session, actor: Actor, attempt: Attempt) -> tupl
     return changed_values
 
 
+def _as_text(at: datetime | None) -> str | None:
+    return None if at is None else at.isoformat()
+
+
 def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
     """One alert for how the print ended. What only mattered while it ran closes."""
     _close_while_running(session, attempt, at)
@@ -346,7 +371,8 @@ def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
     if ending is None:
         return
 
-    category, severity, title, request = ending
+    category, severity, code = ending
+    job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     key = f"{category}:{attempt.id}"
     alerts.report(
         session,
@@ -355,14 +381,22 @@ def attempt_ended(session: Session, attempt: Attempt, at: datetime) -> None:
             incident_key=key,
             category=category,
             severity=severity,
-            title=title,
-            detail=f"{attempt.label or 'An unnamed job'}: {request}",
+            title="",
+            detail="",
             observed_at=at,
             printer_id=attempt.printer_id,
             attempt_id=attempt.id,
             simulated=attempt.simulated,
-            evidence={"label": attempt.label},
+            evidence={
+                "label": attempt.label,
+                "print_name": name_of_print(session, attempt),
+                "progress_pct": None if job is None else job.last_progress_pct,
+                "last_printing_at": _as_text(attempt.ended_after),
+                "seen_at": _as_text(attempt.ended_by),
+                "duration_s": attempt.elapsed_s,
+            },
             about=print_and_models(session, attempt),
+            code=code,
         ),
     )
 
@@ -381,25 +415,167 @@ def _attempt_of_job(session: Session, printer_id: UUID, external_id: str | None)
 
 
 def report_raised(session: Session, printer: Printer, findings: tuple[RaisedFinding, ...]) -> None:
-    """Findings that arrive ready-made are labelled scripted: the app detected nothing."""
+    """Findings that arrive ready-made are labelled scripted: the app detected nothing.
+
+    Each takes the picture of its own moment along. The next picture of the recording stands beside
+    an alert that was seen in only one.
+    """
+    newest = next(iter(frames.newest_frames(session, printer.id, 1)), None) if findings else None
+
     for finding in findings:
         attempt = _attempt_of_job(session, printer.id, finding.job_external_id)
         subject = attempt.id if attempt else printer.id
-        alerts.report(
+        is_of_finding = newest is not None and newest.received_at == finding.observed_at
+        reported = alerts.report(
             session,
             AlertSignal(
                 finding_key=f"scripted:{printer.id}:{finding.event_key}",
                 incident_key=f"visual:{subject}:{finding.incident_name}",
                 category=AlertCategory.VISUAL_FAILURE,
                 severity=Severity.WARNING,
-                title="Possible problem seen (scripted example)",
-                detail=f"{finding.detail} Scripted example, not a detection.",
+                title="Possible problem",
+                detail=finding.detail,
                 observed_at=finding.observed_at,
                 printer_id=printer.id,
                 attempt_id=attempt.id if attempt else None,
-                evidence={"scripted": True, "score": finding.score},
+                evidence={
+                    "scripted": True,
+                    "score": finding.score,
+                    # Only what it saw. What the recording advises next is no text of the app.
+                    "seen_as": f"{finding.detail.split('. ')[0].removesuffix('.')}.",
+                },
                 simulated=True,
                 problem=finding.problem,
                 about=print_and_models(session, attempt) if attempt else (),
+                is_scripted=True,
+                picture=_picture(newest, finding.score) if newest and is_of_finding else None,
             ),
         )
+
+        if newest is not None and newest.received_at > finding.observed_at:
+            alerts.add_picture(session, reported.incident_id, _picture(newest, score=None))
+
+
+def _picture(frame: CameraFrame, score: float | None) -> AlertPicture:
+    return AlertPicture(
+        data=frame.data,
+        media_type=frame.media_type,
+        taken_at=frame.received_at,
+        origin=AlertPictureOrigin.RECORDING if frame.simulated else AlertPictureOrigin.OWN_PRINTER,
+        score=score,
+    )
+
+
+# --- What the inbox asks --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PrintInAlert:
+    """A print as an alert shows it, by the names of now."""
+
+    attempt_id: UUID
+    name: str | None
+    models: tuple[LinkedItem, ...]
+    parts: tuple[LinkedItem, ...]
+    is_running: bool
+    # What the owner said about it: a ``contracts.OwnerResult``.
+    result: str | None
+
+
+def prints_in_alerts(session: Session, attempt_ids: Collection[UUID]) -> dict[UUID, PrintInAlert]:
+    """The prints that still have a record of their own, whichever printer made them."""
+    found = {}
+
+    for attempt in session.scalars(select(Attempt).where(Attempt.id.in_(attempt_ids))):
+        items = subject_of(session, attempt).items
+        models = tuple(item for item in items if item.kind == "model")
+        parts = tuple(item for item in items if item.kind == "part")
+        found[attempt.id] = PrintInAlert(
+            attempt_id=attempt.id,
+            name=name_of_print(session, attempt),
+            models=models,
+            parts=parts,
+            is_running=_is_running(session, attempt.id),
+            result=attempt.owner_result,
+        )
+
+    return found
+
+
+def names_for_search(
+    session: Session, attempt_ids: Collection[UUID]
+) -> dict[UUID, tuple[str, ...]]:
+    """Every name that each print is known by now: its own, and those of its models and parts. A few
+    queries, however many prints there are."""
+    attempts = session.scalars(select(Attempt).where(Attempt.id.in_(attempt_ids))).all()
+    contents = session.scalars(
+        select(AttemptContentRow).where(AttemptContentRow.attempt_id.in_(attempt_ids))
+    ).all()
+    refs = library.revision_refs(session, sorted({row.revision_id for row in contents}))
+    plate_ids = sorted({attempt.plate_id for attempt in attempts if attempt.plate_id is not None})
+    models = imports.models_of_plates(session, plate_ids) if plate_ids else {}
+    model_names = {
+        model.id: model.name
+        for model in (
+            library.model_summaries(session, sorted(set(models.values()))) if models else ()
+        )
+    }
+    found: dict[UUID, list[str | None]] = {attempt.id: [attempt.label] for attempt in attempts}
+
+    for attempt in attempts:
+        if attempt.plate_id in models:
+            found[attempt.id].append(model_names.get(models[attempt.plate_id]))
+
+    for row in contents:
+        # Of a model that is gone, its names of that time.
+        named = refs.get(row.revision_id) or row
+        found[row.attempt_id] += [named.model_name, named.part_name]
+
+    return {
+        attempt_id: tuple(name for name in names if name) for attempt_id, names in found.items()
+    }
+
+
+@dataclass(frozen=True)
+class PrinterInAlert:
+    """What a printer last said, with its age. ``status`` None: it never gave one."""
+
+    status: str | None
+    progress_pct: float | None
+    nozzle_c: float | None
+    reported_at: datetime | None
+    is_fresh: bool
+    has_camera: bool
+    last_picture_at: datetime | None
+    is_picture_fresh: bool
+
+
+def printer_in_alert(session: Session, printer_id: UUID) -> PrinterInAlert | None:
+    printer = session.get(Printer, printer_id)
+
+    if printer is None:
+        return None
+
+    settings = get_printer_settings()
+    now = printer_signals.printer_now(printer)
+    status = printer_signals.read_signal(printer, "status", now, settings, supported=True)
+    last_picture_at = frames.last_received_at(session, printer.id)
+
+    def last(name: str) -> Any:
+        return (printer.signals.get(name) or {}).get("value")
+
+    return PrinterInAlert(
+        status=last("status"),
+        progress_pct=last("progress"),
+        nozzle_c=last("nozzle"),
+        reported_at=printer_signals.last_received_at(printer, "status"),
+        is_fresh=status.state is SignalState.FRESH and printer.configured and not printer.paused,
+        has_camera=printer.capabilities.get(Capability.CAMERA) != CapabilitySupport.UNSUPPORTED,
+        last_picture_at=last_picture_at,
+        is_picture_fresh=last_picture_at is not None
+        and not printer.camera_missing
+        and printer_signals.age_state(
+            last_picture_at, now, settings.camera_stale_s, settings.camera_unavailable_s
+        )
+        is SignalState.FRESH,
+    )

@@ -6,17 +6,23 @@ that is kept for the print.
 """
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import AlertCategory, AlertSignal, OpenAlert, Severity
+from filamentry.alerts.contracts import (
+    AlertCategory,
+    AlertCode,
+    AlertSignal,
+    OpenAlert,
+    Severity,
+)
 from filamentry.printer import stretches
 from filamentry.printer.config import PrinterSettings
 from filamentry.printer.contracts import PrinterObservation, PrinterStatus
-from filamentry.printer.history_subject import print_and_models
+from filamentry.printer.history_subject import print_and_models, subject_of
 from filamentry.printer.models import Attempt, Observation, Printer
 
 # How far back the nozzle's highest reading counts (D7, "A sudden temperature change").
@@ -32,13 +38,34 @@ _WITHOUT_STATUS = (None, PrinterStatus.UNKNOWN)
 _TEMPERATURE_BACK_WITHIN_C = 10
 
 
+# At most this many parts are named, the others are counted (D7, "Names in alerts").
+_NAMED_PARTS = 3
+
+
+def name_of_print(session: Session, attempt: Attempt) -> str | None:
+    """What alerts call a print: its parts, else its model, else the name the printer gave it."""
+    subject = subject_of(session, attempt)
+    parts = list(
+        dict.fromkeys(item.name for item in subject.items if item.kind == "part" and item.name)
+    )
+    models = [item.name for item in subject.items if item.kind == "model" and item.name]
+    names = parts if subject.has_several_parts and parts else models
+
+    if not names:
+        return subject.print.name
+
+    others = len(names) - _NAMED_PARTS
+    named = ", ".join(names[:_NAMED_PARTS])
+
+    return f"{named} and {others} more" if others > 0 else named
+
+
 def _report_reading(
     session: Session,
     attempt: Attempt,
     observation: PrinterObservation,
     category: AlertCategory,
-    title: str,
-    detail: str,
+    code: AlertCode,
     evidence: dict[str, Any],
 ) -> None:
     key = f"{category}:{attempt.id}"
@@ -49,16 +76,22 @@ def _report_reading(
             incident_key=key,
             category=category,
             severity=Severity.WARNING,
-            title=title,
-            detail=detail,
+            title="",
+            detail="",
             observed_at=observation.observed_at,
             printer_id=attempt.printer_id,
             attempt_id=attempt.id,
             simulated=attempt.simulated,
-            evidence=evidence,
+            evidence={**evidence, "print_name": name_of_print(session, attempt)},
             about=print_and_models(session, attempt),
+            code=code,
         ),
     )
+
+
+class _NozzleReading(NamedTuple):
+    nozzle_c: float
+    at: datetime
 
 
 def _comparable_since(printer: Printer, attempt: Attempt) -> datetime | None:
@@ -95,13 +128,13 @@ def _statuses_before(
 
 def _readings_before(
     session: Session, printer: Printer, observation: PrinterObservation, attempt: Attempt
-) -> list[float]:
+) -> list[_NozzleReading]:
     """What the nozzle is compared with: its readings while this same print was printing.
 
     Only as far back as there was no pause and no outage. A failed look leaves no status, so it
     shows only as the time between two readings.
     """
-    readings: list[float] = []
+    readings: list[_NozzleReading] = []
     next_reading_at = observation.observed_at
     is_value_missing = False
 
@@ -123,7 +156,7 @@ def _readings_before(
         if can_be_outage and next_reading_at - status.observed_at > _LONGEST_GAP:
             break
 
-        readings.append(status.nozzle_c)
+        readings.append(_NozzleReading(status.nozzle_c, status.observed_at))
         next_reading_at = status.observed_at
         is_value_missing = False
 
@@ -136,16 +169,15 @@ def _check_pause(session: Session, attempt: Attempt, observation: PrinterObserva
     key = f"{AlertCategory.NEEDS_ATTENTION}:{attempt.id}"
 
     if status == PrinterStatus.PRINTING:
-        alerts.resolve(session, key, observation.observed_at)
+        alerts.resolve(session, key, observation.observed_at, facts={"went_on": True})
     elif status == PrinterStatus.PAUSED and not alerts.is_still_there(session, key):
         _report_reading(
             session,
             attempt,
             observation,
             AlertCategory.NEEDS_ATTENTION,
-            "The printer is paused",
-            "The printer reported that it is paused.",
-            {},
+            AlertCode.PRINTER_PAUSED,
+            {"progress_pct": observation.progress_pct.value},
         )
 
 
@@ -184,13 +216,14 @@ def _check_temperature_back(
         return
 
     stretches.nozzle_is_back(session, attempt, observation.observed_at)
+    now_at = {"back_c": nozzle}
 
     if current is None:
         return
 
     # The owner closed it already: that it is over only tells the next drop apart from this one.
     if alerts.open_alert(session, key) is None:
-        alerts.resolve(session, key, observation.observed_at)
+        alerts.resolve(session, key, observation.observed_at, facts=now_at)
         return
 
     # Nobody saw whether it stayed near its value during a gap, so the wait begins again.
@@ -198,9 +231,9 @@ def _check_temperature_back(
     since = back_since or observation.observed_at
 
     if observation.observed_at - since >= timedelta(seconds=settings.recovery_s):
-        alerts.resolve(session, key, observation.observed_at, recovered_at=since)
+        alerts.resolve(session, key, observation.observed_at, recovered_at=since, facts=now_at)
     else:
-        alerts.recovering(session, key, since)
+        alerts.recovering(session, key, since, facts=now_at)
 
 
 def _is_news(current: OpenAlert | None, nozzle_c: float, before_c: float) -> bool:
@@ -218,13 +251,13 @@ def _check_temperature(
     observation: PrinterObservation,
     attempt: Attempt,
     settings: PrinterSettings,
-    readings_before: list[float],
+    readings_before: list[_NozzleReading],
 ) -> None:
     """Compares the nozzle with the highest reading before it, so a drop in small steps shows."""
     nozzle = observation.nozzle_c.value
     highest = max(readings_before, default=None)
 
-    if nozzle is None or highest is None or highest - nozzle < settings.temperature_drop_c:
+    if nozzle is None or highest is None or highest.nozzle_c - nozzle < settings.temperature_drop_c:
         _check_temperature_back(
             session,
             attempt,
@@ -237,7 +270,10 @@ def _check_temperature(
     # A further drop keeps the value from before the first one, or a partial recovery would pass
     # for a full one.
     current = alerts.unfinished_alert(session, f"{AlertCategory.TEMPERATURE}:{attempt.id}")
-    before_c = highest if current is None else max(highest, current.evidence["before_c"])
+    before_c, before_at = highest.nozzle_c, highest.at.isoformat()
+
+    if current is not None and current.evidence["before_c"] >= before_c:
+        before_c, before_at = current.evidence["before_c"], current.evidence["before_at"]
 
     if not _is_news(current, nozzle, before_c):
         return
@@ -247,9 +283,13 @@ def _check_temperature(
         attempt,
         observation,
         AlertCategory.TEMPERATURE,
-        "Nozzle temperature dropped",
-        f"Nozzle {nozzle:g} °C, down {before_c - nozzle:g} °C from {before_c:g} °C.",
-        {"nozzle_c": nozzle, "before_c": before_c},
+        AlertCode.NOZZLE_DROPPED,
+        {
+            "nozzle_c": nozzle,
+            "lowest_at": observation.observed_at.isoformat(),
+            "before_c": before_c,
+            "before_at": before_at,
+        },
     )
     stretches.nozzle_dropped(
         session,
@@ -288,21 +328,27 @@ def _check_finish(
     if abs(shift_s) < settings.finish_shift_s:
         return
 
-    direction = "later" if shift_s > 0 else "earlier"
-    minutes = round(abs(shift_s) / 60)
+    # Of an alert that closed or was never there, the finishes begin again.
+    shown = alerts.unfinished_alert(session, alerts.finish_key(attempt.id))
     _report_reading(
         session,
         attempt,
         observation,
         AlertCategory.FINISH_SHIFTED,
-        f"The expected finish moved {direction}",
-        f"The printer now expects to finish {minutes} minutes {direction}.",
+        AlertCode.FINISH_MOVED,
         {
             "shift_s": round(shift_s),
             "finish_at": finish_at.isoformat(),
             "reference_at": reference_at.isoformat(),
+            "finishes": alerts.finishes_with(
+                None if shown is None else shown.evidence,
+                finish_at,
+                observation.observed_at,
+                first_at=reference_at,
+            ),
         },
     )
+    alerts.finish_moved(session, attempt.id, finish_at, observation.observed_at)
     stretches.finish_moved(
         session, attempt, observation.observed_at, before_at=reference_at, now_at=finish_at
     )

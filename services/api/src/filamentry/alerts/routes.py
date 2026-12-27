@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from filamentry.alerts import grouping, inbox, mutes, routes_pictures, views
-from filamentry.alerts.contracts import AlertKind, not_built_yet
+from filamentry.alerts.contracts import AlertKind
 from filamentry.alerts.schemas import (
     AlertDetail,
     AlertList,
@@ -135,13 +135,22 @@ def mark_alerts(
     session: SessionDep, actor: OwnerDep, request: MarksRequest, key: IdempotencyKey
 ) -> MarksResult:
     """Seen or new, for one, a selection or all. Takes the place of the two ``seen`` routes."""
+
+    def operation() -> MarksResult:
+        shown = {item.id: item.periods for item in request.items}
+        marked = inbox.mark(session, actor, shown, seen=request.seen)
+
+        return MarksResult(
+            changed=marked.changed, left_alone=marked.left_alone, event_id=marked.event_id
+        )
+
     return run_once(
         session,
         scope="alerts.marks",
         key=key,
         request=request,
         result_type=MarksResult,
-        operation=not_built_yet,
+        operation=operation,
     )
 
 

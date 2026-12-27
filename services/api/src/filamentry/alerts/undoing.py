@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import CHANGED_SINCE, NOT_OFFERED, OWNER, Actor
-from filamentry.alerts import grouping, history, history_text, inbox, mutes, service
+from filamentry.alerts import grouping, history, history_text, inbox, mutes, pictures, service
 from filamentry.alerts.models import Incident
 from filamentry.alerts.owner_state import OwnerState, read, state_of
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
@@ -22,9 +22,16 @@ type _Undo = Callable[[Session, Actor, UUID], UndoEffect]
 
 def register(registry: UndoRegistry) -> None:
     registry.add(
-        ("alert.answered", "alert.marked_new", "alert.seen", "alerts.all_seen"),
+        (
+            "alert.answered",
+            "alert.marked_new",
+            "alert.seen",
+            "alerts.all_seen",
+            "alerts.marked_new",
+        ),
         _handler(_undo_on_alerts),
     )
+    registry.add(("alerts.picture_keeping_changed",), _handler(_undo_picture_keeping))
     registry.add(("alert_kind.muted", "alert_kind.unmuted"), _handler(mutes.undo))
 
 
@@ -70,6 +77,20 @@ def _undo_on_alerts(session: Session, actor: Actor, event_id: UUID) -> UndoEffec
     changes = history.taken_back(entry)
 
     return UndoEffect(undone_id, changes, facts={"detail": history_text.undo_line(changes)})
+
+
+def _undo_picture_keeping(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
+    """Only the choice comes back. An entry whose choice deleted pictures has no undo."""
+    entry = activity.require_undoable(session, event_id)
+    kept = entry.changes["keep_pictures_s"]
+
+    if not pictures.put_keeping_back(session, left=kept["to"], earlier=kept["from"]):
+        raise history.cannot_be_undone(CHANGED_SINCE)
+
+    undone_id = history.picture_keeping_undone(session, actor, entry)
+    line = history_text.keeping_line(kept["to"], kept["from"])
+
+    return UndoEffect(undone_id, history.taken_back(entry), facts={"detail": line})
 
 
 def _locked(session: Session, alert_ids: Sequence[UUID]) -> Sequence[Incident]:

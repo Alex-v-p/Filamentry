@@ -8,7 +8,7 @@
   one the owner closed.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from filamentry.alerts import mutes, unwatched
 from filamentry.alerts.config import get_alert_settings
 from filamentry.alerts.contracts import (
     KIND_OF_CATEGORY,
+    PERIOD_CATEGORIES,
     PRINT_END_CATEGORIES,
     AlertCategory,
     AlertKind,
@@ -31,20 +32,14 @@ OWNER = "owner"
 # Nobody is looking any more, so the end is unknown: the owner paused it, or the printer left.
 MONITORING_PAUSED = "monitoring_paused"
 NO_LONGER_WATCHED = "no_longer_watched"
+# The answer "Looks fine".
+DISMISSED = "dismissed"
 END_UNSEEN = frozenset({MONITORING_PAUSED, NO_LONGER_WATCHED})
 
 # One lock for "something is about to become new", so a page read can wait for it.
 _NEW_ALERTS_LOCK = func.hashtextextended("alerts-new", 0)
 
 _ONCE_PER_PRINT = PRINT_END_CATEGORIES | {AlertCategory.VISUAL_FAILURE}
-_PER_PERIOD = frozenset(
-    {
-        AlertCategory.CAMERA_INTERRUPTED,
-        AlertCategory.TELEMETRY_INTERRUPTED,
-        AlertCategory.TEMPERATURE,
-        AlertCategory.NEEDS_ATTENTION,
-    }
-)
 _PER_VISIT = frozenset({AlertCategory.FINISH_SHIFTED, AlertCategory.VISIT_MOVED})
 
 
@@ -82,7 +77,7 @@ def wait_for_uncommitted_alerts(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(_NEW_ALERTS_LOCK)))
 
 
-def _make_new(session: Session, incident: Incident) -> None:
+def make_new(session: Session, incident: Incident) -> None:
     """Puts the dot back, unless the kind is muted. A failure is never taken as seen."""
     session.execute(select(func.pg_advisory_xact_lock_shared(_NEW_ALERTS_LOCK)))
     now = utc_now()
@@ -95,11 +90,22 @@ def _make_new(session: Session, incident: Incident) -> None:
     incident.handled_at = now if stays_quiet else None
 
 
+def is_news(session: Session, incident: Incident, at: datetime) -> None:
+    """An open alert counts as new again, though the problem never stopped: another plate is short.
+
+    A new period begins, because the page tells by their number whether it showed this news.
+    """
+    latest_period(session, incident).ended_at = at
+    session.add(Period(incident_id=incident.id, started_at=at))
+    make_new(session, incident)
+    session.flush()
+
+
 def _add_period(session: Session, incident: Incident, signal: AlertSignal) -> None:
     started_at = signal.started_at or signal.observed_at
     incident.started_at = started_at
     session.add(Period(incident_id=incident.id, started_at=started_at))
-    _make_new(session, incident)
+    make_new(session, incident)
 
 
 def _open(session: Session, signal: AlertSignal) -> Incident:
@@ -119,13 +125,23 @@ def _open(session: Session, signal: AlertSignal) -> Incident:
         started_at=started_at,
         last_observed_at=signal.observed_at,
         new_since=utc_now(),
+        spool_id=signal.spool_id,
+        subject_id=signal.subject_id,
+        code=signal.code or signal.problem,
+        is_scripted=signal.is_scripted,
     )
-    _make_new(session, incident)
+    make_new(session, incident)
     session.add(incident)
     session.flush()
     session.add(Period(incident_id=incident.id, started_at=started_at))
 
     return incident
+
+
+def _open_again(incident: Incident) -> None:
+    incident.resolved_at = None
+    incident.closed_by = None
+    incident.not_watched_from = None
 
 
 def _reopens(incident: Incident, signal: AlertSignal) -> bool:
@@ -139,7 +155,7 @@ def _reopens(incident: Incident, signal: AlertSignal) -> bool:
     started_at = signal.started_at or signal.observed_at
     window = timedelta(seconds=get_alert_settings().reopen_s)
 
-    return signal.category in _PER_PERIOD and started_at - incident.resolved_at <= window
+    return signal.category in PERIOD_CATEGORIES and started_at - incident.resolved_at <= window
 
 
 def _moved_again(incident: Incident, signal: AlertSignal) -> bool:
@@ -151,17 +167,38 @@ def _moved_again(incident: Incident, signal: AlertSignal) -> bool:
     )
 
 
+# What an alert keeps when a newer finding doesn't say it: when Filamentry was off, and the hours
+# that the plan compared a finish with.
+_CARRIED_OVER = (
+    unwatched.KEY,
+    "needed_at",
+    "window_start_at",
+    "window_end_at",
+    "fits",
+    "finishes",
+    "print_name",
+)
+
+
 def _take_newer(incident: Incident, signal: AlertSignal) -> None:
     """A late, older finding never moves the incident back in time."""
     if signal.observed_at < incident.last_observed_at:
         return
 
+    known = {name: incident.evidence[name] for name in _CARRIED_OVER if name in incident.evidence}
+
     incident.last_observed_at = signal.observed_at
     incident.title = signal.title
     incident.detail = signal.detail
-    incident.evidence = unwatched.carried_over(incident, signal.evidence)
+    # What the first picture showed says why the alert is there.
+    first_seen_as = (
+        {"seen_as": incident.evidence["seen_as"]} if "seen_as" in incident.evidence else {}
+    )
+    incident.evidence = {**known, **signal.evidence, **first_seen_as}
+    incident.code = signal.code or signal.problem or incident.code
 
-    if signal.about:
+    # An outage can go on into the next print, and belongs to the one in which it first opened.
+    if signal.about and signal.attempt_id == incident.attempt_id:
         incident.about = [stored_item(item) for item in signal.about]
 
 
@@ -205,31 +242,35 @@ def place(session: Session, signal: AlertSignal) -> tuple[Incident, bool]:
         return incident, False
 
     if signal.category in _ONCE_PER_PRINT and incident.attempt_id is not None:
-        _take_newer(incident, signal)
+        # After "Looks fine" nothing is added to the alert.
+        if incident.answer != DISMISSED:
+            _take_newer(incident, signal)
 
         return incident, False
 
     # Closed by the owner while it was going on, and it still is: a short return is no end.
-    if signal.category in _PER_PERIOD and incident.closed_by == OWNER and period.ended_at is None:
+    if (
+        signal.category in PERIOD_CATEGORIES
+        and incident.closed_by == OWNER
+        and period.ended_at is None
+    ):
         _take_newer(incident, signal)
 
         return incident, False
 
     if _reopens(incident, signal):
-        incident.resolved_at = None
-        incident.closed_by = None
+        _open_again(incident)
         _add_period(session, incident, signal)
         _take_newer(incident, signal)
 
         return incident, False
 
     if _moved_again(incident, signal):
-        incident.resolved_at = None
-        incident.closed_by = None
+        _open_again(incident)
 
         # A second period only when it fitted in between; otherwise it never stopped.
         if period.ended_at is None:
-            _make_new(session, incident)
+            make_new(session, incident)
         else:
             _add_period(session, incident, signal)
 
