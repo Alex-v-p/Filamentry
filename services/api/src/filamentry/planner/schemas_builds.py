@@ -165,6 +165,18 @@ class PartProgressView(BaseModel):
     spare: int
 
 
+class RevisionQuestionView(BaseModel):
+    """Good pieces of an older revision that don't count, as long as nobody answered "Keep the one
+    I have" or "Print it again". The answer goes to ``projects/{id}/revisions/{revision_id}``."""
+
+    revision_id: UUID
+    part_id: UUID
+    part_name: str | None
+    revision_label: str
+    in_use_label: str
+    pieces: int
+
+
 class ProgressView(BaseModel):
     """How far a project is. ``plates_unknown`` prints have contents that nobody knows: their pieces
     are missing in the numbers, and are never 0."""
@@ -177,6 +189,7 @@ class ProgressView(BaseModel):
     plates_total: int
     is_complete: bool
     parts: list[PartProgressView]
+    revision_questions: list[RevisionQuestionView]
 
     @classmethod
     def of(cls, progress: BuildProgress) -> Self:

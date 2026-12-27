@@ -15,7 +15,7 @@ from filamentry.library.contracts import PartKind
 from filamentry.planner.builds.counted import CountedPieces
 from filamentry.planner.builds.stored import OPEN, find_project, runs_in_accepted_plan
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
-from filamentry.planner.plan_contracts import BuildProgress, PartProgress
+from filamentry.planner.plan_contracts import BuildProgress, PartProgress, RevisionQuestion
 from filamentry.planner.plan_models import ProjectRevisionRow
 from filamentry.printer.contracts import AttemptState
 
@@ -87,10 +87,9 @@ class ProjectStanding:
         )
         self._planned = runs_in_accepted_plan(session)
         self._part_of = self._find_parts(session)
-        self._kept = {
-            revision_id: name.shown_id
-            for revision_id, name in library.every_revision_of(session, project.model_id).items()
-        }
+        revisions = library.every_revision_of(session, project.model_id)
+        self._kept = {revision_id: name.shown_id for revision_id, name in revisions.items()}
+        self._labels = {revision_id: name.label for revision_id, name in revisions.items()}
         self.names: dict[UUID, str | None] = {
             part.part_id: part.name
             for part in library.parts_of_models(session, [project.model_id]).get(
@@ -145,6 +144,43 @@ class ProjectStanding:
         part = self.part_of(revision_id)
 
         return part is not None and self.kept(part.revision_id) == kept
+
+    def revision_questions(self) -> tuple[RevisionQuestion, ...]:
+        """One per revision, so that the owner answers once for all its prints."""
+        if self.project.state != OPEN:
+            return ()
+
+        pieces: defaultdict[UUID, int] = defaultdict(int)
+
+        for revision_id, good in self.counted.per_revision(self.project.id).items():
+            if not self.counts(revision_id) and not self._is_answered(revision_id):
+                pieces[self.kept(revision_id)] += good
+
+        questions = []
+
+        for revision_id, good in pieces.items():
+            part = self.part_of(revision_id)
+
+            if part is None or revision_id not in self._labels or good == 0:
+                continue
+
+            questions.append(
+                RevisionQuestion(
+                    revision_id=revision_id,
+                    part_id=part.part_id,
+                    part_name=self.names.get(part.part_id),
+                    revision_label=self._labels[revision_id],
+                    in_use_label=self._labels.get(part.revision_id, ""),
+                    pieces=good,
+                )
+            )
+
+        return tuple(sorted(questions, key=lambda one: (one.part_name or "", one.revision_label)))
+
+    def _is_answered(self, revision_id: UUID) -> bool:
+        answers = (self.answers.get(one) for one in (self.kept(revision_id), revision_id))
+
+        return any(answer is not None and answer.counts is not None for answer in answers)
 
     def needed(self, part: ProjectPartRow) -> int:
         """A test print is needed once, however many models are made."""
@@ -305,6 +341,7 @@ class ProjectStanding:
             plates_total=total,
             is_complete=is_complete,
             parts=parts,
+            revision_questions=self.revision_questions(),
         )
 
     def _part_progress(self, part: ProjectPartRow, count: _PartCount) -> PartProgress:

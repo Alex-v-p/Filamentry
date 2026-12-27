@@ -138,6 +138,33 @@ def test_print_again_and_print_anyway(scene: PartsScene) -> None:
     assert scene.progress(project_id).pieces_ready == 5
 
 
+def test_the_open_question_about_an_older_revision_is_named_until_it_is_answered(
+    scene: PartsScene,
+) -> None:
+    """D10, Q7: good pieces that stopped counting never disappear without a word."""
+    project_id = scene.build()
+    scene.seven_plates_good(project_id)
+    old = scene.revisions["Rear sleeve"]
+    assert scene.progress(project_id).revision_questions == ()
+
+    follow_revision(scene, "Rear sleeve")
+    [question] = scene.progress(project_id).revision_questions
+    assert (question.revision_id, question.part_id) == (old, scene.parts["Rear sleeve"])
+    assert (question.part_name, question.in_use_label, question.pieces) == ("Rear sleeve", "2", 1)
+    assert scene.part(project_id, "Rear sleeve").ready == 0
+
+    kept = set_counts(scene.session, OWNER, project_id, old, counts=True)
+    assert kept.progress.revision_questions == []
+    assert scene.part(project_id, "Rear sleeve").ready == 1
+
+    assert kept.event_id is not None
+    undoing.undo(scene.session, OWNER, kept.event_id)
+    assert len(scene.progress(project_id).revision_questions) == 1
+
+    set_counts(scene.session, OWNER, project_id, old, counts=False)
+    assert scene.progress(project_id).revision_questions == ()
+
+
 def test_the_answer_also_covers_a_print_that_runs(scene: PartsScene) -> None:
     """D10, criterion 20."""
     project_id = scene.build()

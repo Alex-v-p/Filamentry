@@ -423,6 +423,19 @@ class PartProgress:
 
 
 @dataclass(frozen=True)
+class RevisionQuestion:
+    """Good pieces of a revision that is no longer the one in use. They don't count until the owner
+    keeps them, and nobody said yet whether they are printed again (D10, Q7)."""
+
+    revision_id: UUID
+    part_id: UUID
+    part_name: str | None
+    revision_label: str
+    in_use_label: str
+    pieces: int
+
+
+@dataclass(frozen=True)
 class BuildProgress:
     """Worked out at every read. Only pieces the owner called good count.
 
@@ -437,6 +450,8 @@ class BuildProgress:
     plates_total: int
     is_complete: bool
     parts: tuple[PartProgress, ...] = ()
+    # Only of an open project: a closed one keeps the count it had.
+    revision_questions: tuple[RevisionQuestion, ...] = ()
 
 
 # --- While the plan runs --------------------------------------------------------------------------
