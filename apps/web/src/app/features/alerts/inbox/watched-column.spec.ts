@@ -27,6 +27,17 @@ describe('what is watched', () => {
     );
   });
 
+  it('says nothing is printing only when the printer says so', () => {
+    const detection = { is_on: true, blocked_by: null, attempt_id: null };
+    const titleFor = (state: string) =>
+      detectionWords(watched({ detection, printer: { state, since: null, paused_until: null } }))
+        ?.title;
+
+    expect(titleFor('idle')).toBe('Nothing is printing');
+    expect(titleFor('status_unknown')).toBe('Not known');
+    expect(titleFor('watching_paused')).toBe('Not checked, you paused watching');
+  });
+
   it('counts the kinds that are on', () => {
     const muted = [{ kind: 'camera', until: null, until_attempt_id: null }] as const;
 

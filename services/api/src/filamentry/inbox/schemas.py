@@ -208,7 +208,14 @@ class RelatedAlert(BaseModel):
     started_at: UtcInstant
 
 
+class InboxAnswer(StrEnum):
+    CONFIRMED = "confirmed"  # "I saw it too"
+    DISMISSED = "dismissed"  # "Looks fine"
+
+
 class InboxDetail(InboxRow):
+    # The owner's answer to a possible problem, whatever the status of the row says.
+    answer: InboxAnswer | None
     shown_periods: list[InboxPeriod]
     not_watched_from: UtcInstant | None
     # Values of its kind, such as the lowest temperature seen or the reference of a finish.

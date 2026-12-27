@@ -5,16 +5,23 @@ import {
   foundBy,
   looksFineText,
   printerReport,
+  resultLine,
   seenItTooText,
 } from './review-words';
 
 const running = { state: 'running', ended_after: null, ended_by: null } as const;
 
 describe('the words of a review', () => {
-  it('reads the answer from the status', () => {
-    expect(answerOf({ status: 'saw_it_too' })).toBe('confirmed');
-    expect(answerOf({ status: 'looks_fine' })).toBe('dismissed');
-    expect(answerOf({ status: 'to_look_at' })).toBeNull();
+  it('reads the answer also when the status says something else', () => {
+    expect(answerOf({ answer: 'confirmed' })).toBe('confirmed');
+    expect(answerOf({ answer: null })).toBeNull();
+  });
+
+  it('says that a result is noted once it is', () => {
+    const noted = resultLine({ print_of_alert: running, result_noted: 'failed' });
+
+    expect(noted).toContain('You noted this print as failed');
+    expect(resultLine({ print_of_alert: running, result_noted: null })).toContain('stays open');
   });
 
   it.each([

@@ -21,6 +21,9 @@ export interface Facts {
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth'];
 
 export function factsOf(alert: InboxDetail): Facts {
+  // Once the owner noted the result, the grams are there.
+  const used = (unknown: string) => (alert.result_noted ? 'In your noted result' : unknown);
+
   switch (alert.category) {
     case 'camera_interrupted':
       return {
@@ -53,7 +56,7 @@ export function factsOf(alert: InboxDetail): Facts {
       return {
         rows: [
           { name: 'Reported', value: atPercent(alert, alert.started_at) },
-          { name: 'Filament used', value: 'Unknown' },
+          { name: 'Filament used', value: used('Unknown') },
         ],
         notes: alert.result_noted
           ? []
@@ -71,7 +74,7 @@ export function factsOf(alert: InboxDetail): Facts {
         rows: [
           { name: 'Finished', value: time(alert.started_at) },
           { name: 'Took', value: duration === null ? 'Unknown' : durationWords(duration) },
-          { name: 'Filament used', value: 'Unknown until you confirm it' },
+          { name: 'Filament used', value: used('Unknown until you confirm it') },
         ],
         notes: [],
       };
@@ -82,7 +85,7 @@ export function factsOf(alert: InboxDetail): Facts {
           ...printRow(alert, 'Print'),
           { name: 'Last seen', value: atPercent(alert, textOf(alert, 'last_printing_at')) },
           { name: 'Seen idle', value: time(textOf(alert, 'seen_at')) },
-          { name: 'Filament used', value: 'Unknown until you say how it went' },
+          { name: 'Filament used', value: used('Unknown until you say how it went') },
         ],
         notes: ['It ended while there was no contact. That doesn’t mean it failed.'],
       };
@@ -91,7 +94,7 @@ export function factsOf(alert: InboxDetail): Facts {
         rows: [
           { name: 'Cancelled', value: atPercent(alert, alert.started_at) },
           { name: 'Counted as failed', value: 'No' },
-          { name: 'Filament used', value: 'Unknown until you enter it' },
+          { name: 'Filament used', value: used('Unknown until you enter it') },
         ],
         notes: ['This entry is only for your information. It gives no number on the bell.'],
       };

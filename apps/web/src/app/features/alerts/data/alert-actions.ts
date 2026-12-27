@@ -1,9 +1,9 @@
 /** Everything the Alerts pages save. None of it changes a print, a spool, a plan or the printer. */
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom, map } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { ApiProblem } from '../../../core/api/problem';
+import { SessionCache } from '../../../core/data/session-cache';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { ALERT_COUNT } from '../../../core/shell/shell-sources';
 import { Surfaces, confirmDelete } from '../../../shared/ui/surface';
@@ -15,6 +15,14 @@ export interface Shown {
   id: string;
   periods: number;
 }
+
+export type Answer = 'confirmed' | 'dismissed' | null;
+
+const ANSWER_WORDS = {
+  confirmed: 'You said you saw it too',
+  dismissed: 'You said it looks fine',
+  none: 'Your answer is taken back',
+};
 
 /** The most that one request for the list answers. */
 export const MOST_ROWS = 200;
@@ -33,8 +41,17 @@ export class AlertActions {
 
   private readonly revisionSignal = signal(0);
 
+  private readonly answering = signal<ReadonlySet<string>>(new Set());
+
+  private readonly answerNumbers = new Map<string, number>();
+
   /** Rises after every change: an open page reads again. */
   readonly revision = this.revisionSignal.asReadonly();
+
+  constructor() {
+    // A save that is let go of at sign-out never ends.
+    inject(SessionCache).register(() => this.answering.set(new Set()));
+  }
 
   changed(): void {
     this.revisionSignal.update((revision) => revision + 1);
@@ -60,50 +77,56 @@ export class AlertActions {
       done: (result) => {
         this.changed();
 
-        const leftAlone = new Set(result?.left_alone ?? []);
-        const marked = shown.filter((item) => !leftAlone.has(item.id));
-        const count = result?.changed ?? marked.length;
+        const count = result?.changed ?? shown.length;
+        const eventId = result?.event_id;
 
         return {
           text: `${count === 1 ? '1 alert' : `${count} alerts`} marked as ${state}`,
-          undo: {
-            doing: `marking ${words} as ${seen ? 'new' : 'seen'}`,
-            notDone: 'Couldn’t undo this.',
-            send: (idempotencyKey: string) =>
-              this.api.post('/api/v1/alerts/marks', {
-                body: { items: marked, seen: !seen },
-                idempotencyKey,
-              }),
-            done: () => this.changed(),
-          },
+          // The entry in the history knows which alerts this changed; nothing else is flipped.
+          undo: eventId
+            ? {
+                doing: `undoing the marking of ${words}`,
+                notDone: 'Couldn’t undo this.',
+                send: (idempotencyKey: string) =>
+                  this.api.post('/api/v1/activity/{event_id}/undo', {
+                    path: { event_id: eventId },
+                    idempotencyKey,
+                  }),
+                done: () => this.changed(),
+              }
+            : undefined,
         };
       },
     });
   }
 
-  /**
-   * Every new alert of any age. The normal view holds them all, so it is read in full first; a
-   * muted failure isn't in it and stays as it is.
-   */
-  async markAllSeen(about?: HTMLElement): Promise<void> {
-    const newOnes = this.api
-      .get('/api/v1/inbox', { query: { limit: MOST_ROWS, offset: 0 } })
-      .pipe(map(({ items }) => items.filter((row) => row.is_new)));
-
-    try {
-      this.mark(await firstValueFrom(newOnes), true, about);
-    } catch (error) {
-      this.toasts.error(`Not marked as seen. ${ApiProblem.from(error).detail}`, {
-        action: { label: 'Try again', run: () => this.markAllSeen() },
-      });
-    }
+  /** An answer of this alert has no result yet: its buttons wait. */
+  isAnswering(alertId: string): boolean {
+    return this.answering().has(alertId);
   }
 
-  answer(alertId: string, value: 'confirmed' | 'dismissed' | null, done: () => void): void {
+  /**
+   * One answer at a time per alert, so that an older one never replaces a newer one. `previous` is
+   * what Undo gives back.
+   */
+  answer(alertId: string, value: Answer, previous: Answer, done: () => void): void {
+    if (this.isAnswering(alertId)) {
+      return;
+    }
+
+    const number = (this.answerNumbers.get(alertId) ?? 0) + 1;
+    const isNewest = () => this.answerNumbers.get(alertId) === number;
+    const subject = `answer ${alertId}`;
+
+    this.answerNumbers.set(alertId, number);
+    // The error of an older answer goes, with its "Try again".
+    this.toasts.worked(subject);
+    this.setAnswering(alertId, true);
+
     void this.saves.run({
       doing: 'saving your answer',
       notDone: 'Your answer isn’t saved.',
-      subject: `answer ${alertId}`,
+      subject,
       send: (idempotencyKey) =>
         this.api.post('/api/v1/alerts/{alert_id}/answer', {
           path: { alert_id: alertId },
@@ -111,9 +134,45 @@ export class AlertActions {
           idempotencyKey,
         }),
       done: () => {
+        this.setAnswering(alertId, false);
         this.changed();
         done();
+        this.toasts.success(ANSWER_WORDS[value ?? 'none'], {
+          action: {
+            label: 'Undo',
+            run: () => {
+              if (isNewest()) {
+                this.answer(alertId, previous, value, done);
+              } else {
+                this.toasts.error('Couldn’t undo this. You answered again since.');
+              }
+            },
+          },
+        });
       },
+      refused: () => this.setAnswering(alertId, false),
+      refusedAction: {
+        label: 'Try again',
+        run: () => {
+          if (isNewest()) {
+            this.answer(alertId, value, previous, done);
+          }
+        },
+      },
+    });
+  }
+
+  private setAnswering(alertId: string, isAnswering: boolean): void {
+    this.answering.update((ids) => {
+      const next = new Set(ids);
+
+      if (isAnswering) {
+        next.add(alertId);
+      } else {
+        next.delete(alertId);
+      }
+
+      return next;
     });
   }
 

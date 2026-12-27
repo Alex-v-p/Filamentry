@@ -61,6 +61,36 @@ const watched: Watched = {
   muted: [],
 };
 
+const review = (changes: Partial<InboxDetail> = {}) =>
+  ({
+    ...row({
+      id: 'strands',
+      category: 'visual_failure',
+      title: 'Possible loose strands',
+      status: 'to_look_at',
+      outcome: null,
+      action: 'review',
+      problem: 'loose_strands',
+    }),
+    answer: null,
+    pictures: [],
+    print_of_alert: null,
+    printer: null,
+    found_by: 'recording',
+    seen_in: 2,
+    has_coverage: false,
+    result_noted: null,
+    pictures_kept_until: null,
+    ...changes,
+  }) as InboxDetail;
+
+const MARKS = '/api/v1/alerts/marks';
+const ANSWER = '/api/v1/alerts/strands/answer';
+
+/** A button anywhere, also in a toast. */
+const anyButton = (words: string) =>
+  [...document.body.querySelectorAll('button')].find((one) => one.textContent!.trim() === words);
+
 describe('the Alerts pages', () => {
   afterEach(() => forgetKeptSaves());
 
@@ -100,7 +130,7 @@ describe('the Alerts pages', () => {
     const button = (words: string) =>
       [...page().querySelectorAll('button')].find((one) => one.textContent!.trim() === words);
 
-    return { answer, page, button, harness };
+    return { answer, page, button, harness, http };
   }
 
   it('shows the groups of the normal view and marks all with their periods', async () => {
@@ -153,25 +183,7 @@ describe('the Alerts pages', () => {
 
   it('sends the answer of a review', async () => {
     const { answer, button } = await open('/alerts/strands');
-    const detail = {
-      ...row({
-        id: 'strands',
-        category: 'visual_failure',
-        title: 'Possible loose strands',
-        status: 'to_look_at',
-        outcome: null,
-        action: 'review',
-        problem: 'loose_strands',
-      }),
-      pictures: [],
-      print_of_alert: null,
-      printer: null,
-      found_by: 'recording',
-      seen_in: 2,
-      has_coverage: false,
-      result_noted: null,
-      pictures_kept_until: null,
-    } as unknown as InboxDetail;
+    const detail = review();
 
     await answer(`${INBOX}/strands`, detail);
     button('Looks fine')!.click();
@@ -179,5 +191,103 @@ describe('the Alerts pages', () => {
     const sent = await answer('/api/v1/alerts/strands/answer', {});
 
     expect(sent.body).toEqual({ answer: 'dismissed' });
+  });
+
+  it('marks only the alerts that are on screen as seen', async () => {
+    const { answer, button, http } = await open('/alerts');
+
+    await answer(INBOX, inbox([row()], { new_count: 3 }));
+    await answer(WATCHED, watched);
+    button('Mark all as seen')!.click();
+
+    const sent = await answer(MARKS, { changed: 1, left_alone: [], event_id: 'event' });
+
+    expect(sent.body).toEqual({ items: [{ id: 'camera', periods: 2 }], seen: true });
+    // Nothing was read to widen what is marked.
+    expect(http.match((one) => one.url === INBOX && one.params.get('limit') === '200')).toEqual([]);
+  });
+
+  it('undoes a marking by its entry in the history', async () => {
+    const { answer, button } = await open('/alerts');
+
+    await answer(INBOX, inbox([row()]));
+    await answer(WATCHED, watched);
+    button('Mark all as seen')!.click();
+    await answer(MARKS, { changed: 1, left_alone: [], event_id: 'entry' });
+    await vi.waitFor(() => expect(anyButton('Undo')).toBeDefined());
+    anyButton('Undo')!.click();
+
+    const sent = await answer('/api/v1/activity/entry/undo', { event_id: 'undone' });
+
+    expect(sent.method).toBe('POST');
+  });
+
+  it('shows the buttons again without taking the old answer back, and offers Undo', async () => {
+    const { answer, button, harness, http } = await open('/alerts/strands');
+
+    await answer(`${INBOX}/strands`, review({ status: 'looks_fine', answer: 'dismissed' }));
+    button('Change my answer')!.click();
+    harness.detectChanges();
+
+    expect(button('Looks fine')).toBeDefined();
+    expect(http.match(ANSWER)).toEqual([]);
+
+    button('I saw it too')!.click();
+
+    const sent = await answer(ANSWER, {});
+
+    expect(sent.body).toEqual({ answer: 'confirmed' });
+    await vi.waitFor(() => expect(anyButton('Undo')).toBeDefined());
+    anyButton('Undo')!.click();
+
+    expect((await answer(ANSWER, {})).body).toEqual({ answer: 'dismissed' });
+  });
+
+  it('sends one answer at a time', async () => {
+    const { answer, button, harness, http } = await open('/alerts/strands');
+
+    await answer(`${INBOX}/strands`, review());
+    button('Looks fine')!.click();
+    harness.detectChanges();
+
+    expect(button('I saw it too')!.getAttribute('aria-disabled')).toBe('true');
+
+    button('I saw it too')!.click();
+
+    await vi.waitFor(() => expect(http.match(ANSWER).length).toBe(1));
+  });
+
+  it('shows the answer of a muted alert', async () => {
+    const { answer, page, button } = await open('/alerts/strands');
+
+    await answer(`${INBOX}/strands`, review({ status: 'muted', answer: 'confirmed' }));
+
+    expect(page().textContent).toContain('You saw it too');
+    expect(button('Looks fine')).toBeUndefined();
+  });
+
+  it('shows the older rows of "Show 24 more", also further down the page', async () => {
+    const { answer, page, button } = await open('/alerts');
+
+    await answer(INBOX, inbox([row()], { total: 2 }));
+    await answer(WATCHED, watched);
+    Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
+
+    try {
+      button('Show 24 more')!.click();
+      await answer(INBOX, inbox([row(), row({ id: 'older', title: 'An older outage' })]));
+
+      expect(page().textContent).toContain('An older outage');
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    }
+  });
+
+  it('says that an alert is gone', async () => {
+    const { answer, page } = await open('/alerts/strands');
+
+    await answer(`${INBOX}/strands`, { code: 'not_found', detail: 'Not found.' }, 404);
+
+    await vi.waitFor(() => expect(page().textContent).toContain('Go to alerts'));
   });
 });

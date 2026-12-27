@@ -66,6 +66,15 @@ describe('the facts of an alert', () => {
     expect(values({ category })).toContain(row);
   });
 
+  it.each(['printer_failure', 'print_finished', 'print_cancelled'] as const)(
+    'no longer calls the filament of %s unknown once the result is noted',
+    (category) => {
+      expect(values({ category, result_noted: 'failed' })).toContain(
+        'Filament used: In your noted result',
+      );
+    },
+  );
+
   it('shows how the finish moved', () => {
     const facts = {
       finishes: [{ finish_at: at('18:01') }, { finish_at: at('18:16') }],

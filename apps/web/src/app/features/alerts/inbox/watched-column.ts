@@ -50,9 +50,22 @@ export function detectionWords(watched: Watched): Told | null {
         };
   }
 
-  return detection.attempt_id
-    ? null
-    : { title: 'Nothing is printing', text: 'Checking starts by itself with the next print.' };
+  if (detection.attempt_id) {
+    return null;
+  }
+
+  // "Nothing is printing" only when the printer says so.
+  if (printer.state === 'watching_paused') {
+    return { title: 'Not checked, you paused watching', text: 'Prints aren’t checked now.' };
+  }
+
+  if (printer.state === 'status_unknown') {
+    return { title: 'Not known', text: 'There is no printer status, so nothing is checked.' };
+  }
+
+  return printer.state === 'idle'
+    ? { title: 'Nothing is printing', text: 'Checking starts by itself with the next print.' }
+    : { title: 'Not checked yet', text: 'Checking starts by itself.' };
 }
 
 export function kindsWords(watched: Watched, today?: string): { title: string; lines: string[] } {

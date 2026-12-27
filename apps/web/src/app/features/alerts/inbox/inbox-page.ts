@@ -36,7 +36,7 @@ import { MenuEntry, PhoneForm, Surfaces, openMenu } from '../../../shared/ui/sur
 import { Toasts } from '../../../shared/ui/toast';
 import { openChoices } from '../../activity/filters/choice-popover';
 import { chooseDates } from '../../activity/filters/date-choice';
-import { AlertActions, MOST_ROWS } from '../data/alert-actions';
+import { AlertActions, MOST_ROWS, Shown as SentAlert } from '../data/alert-actions';
 import { alertLinks } from '../data/alert-links';
 import type { AlertKind, InboxPage as InboxAnswer, InboxRow } from '../data/alert-types';
 import {
@@ -365,6 +365,8 @@ export class InboxPage {
 
   private drawerOpen = false;
 
+  private readonly ticked = new Map<string, SentAlert>();
+
   protected readonly shown = linkedSignal<
     { page: InboxAnswer | undefined; taken: number },
     Shown | undefined
@@ -380,7 +382,10 @@ export class InboxPage {
         const isBusy =
           !isAsked && (window.scrollY > 8 || this.drawerOpen || this.selection.selecting());
 
-        return holdNewRows(previous?.value, JSON.stringify(this.view()), page, isBusy);
+        // "Show 24 more" asks for another list, whose older rows are not news.
+        const key = JSON.stringify([this.view(), this.limit()]);
+
+        return holdNewRows(previous?.value, key, page, isBusy);
       });
     },
   });
@@ -530,17 +535,32 @@ export class InboxPage {
   }
 
   protected tick(id: string, isRange: boolean): void {
-    const ids = this.list()?.items.map((row) => row.id) ?? [];
+    const rows = this.list()?.items ?? [];
 
-    this.selection.toggle(id, ids, isRange);
-  }
+    for (const known of this.ticked.keys()) {
+      if (!this.selection.ids().has(known)) {
+        this.ticked.delete(known);
+      }
+    }
 
-  private selected(): InboxRow[] {
-    return this.list()?.items.filter((row) => this.selection.ids().has(row.id)) ?? [];
+    this.selection.toggle(
+      id,
+      rows.map((row) => row.id),
+      isRange,
+    );
+
+    // Kept per tick, so that rows of other pages are marked too.
+    for (const row of rows) {
+      if (this.selection.ids().has(row.id) && !this.ticked.has(row.id)) {
+        this.ticked.set(row.id, { id: row.id, periods: row.periods });
+      }
+    }
   }
 
   protected markSelected(seen: boolean): void {
-    this.actions.mark(this.selected(), seen);
+    const items = [...this.selection.ids()].flatMap((id) => this.ticked.get(id) ?? []);
+
+    this.actions.mark(items, seen);
     this.selection.end();
   }
 
@@ -556,8 +576,10 @@ export class InboxPage {
   }
 
   protected markAllSeen(event: Event): void {
-    if (!this.offline() && this.list()?.new_count) {
-      void this.actions.markAllSeen(event.currentTarget as HTMLElement);
+    const onScreen = this.list()?.items.filter((row) => row.is_new) ?? [];
+
+    if (!this.offline()) {
+      this.actions.mark(onScreen, true, event.currentTarget as HTMLElement);
     }
   }
 

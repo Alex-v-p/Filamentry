@@ -98,6 +98,8 @@ export class MuteDialog {
 
   private sent: { choice: MuteChoice; body: KindChoiceRequest } | null = null;
 
+  private isUnanswered = false;
+
   protected readonly choice = signal<MuteChoice>('morning');
 
   protected readonly problem = signal<SurfaceProblem | null>(null);
@@ -183,6 +185,16 @@ export class MuteDialog {
   }
 
   private showProblem(problem: ApiProblem): void {
+    // A refusal ends this request: the next try reads the version again. Without an answer the same
+    // request is sent again, until an answer about its key.
+    if (problem.isConnectionProblem) {
+      this.isUnanswered = true;
+    } else if (!this.isUnanswered || problem.isAboutKey) {
+      this.isUnanswered = false;
+      this.sent = null;
+      this.key.reset();
+    }
+
     this.problem.set(
       problem.isConnectionProblem
         ? { title: 'No answer. It may have worked.', tone: 'no-answer' }

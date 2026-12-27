@@ -1,5 +1,5 @@
 /** The review of a possible problem: its pictures and the owner's answer (C3, C8, C15, C17). */
-import { Component, computed, effect, inject, input, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -9,7 +9,7 @@ import { formatTime } from '../../../core/format/instant';
 import { Connection } from '../../../core/shell/connection';
 import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { viewPictures } from '../../../shared/pictures/picture-viewer';
-import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
+import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -29,6 +29,7 @@ import {
   keptWords,
   looksFineText,
   printerReport,
+  resultLine,
   seenItTooText,
 } from './review-words';
 
@@ -51,6 +52,7 @@ function shownPictures(alert: InboxDetail) {
     AlertAction,
     CoverageBar,
     DemoMark,
+    EmptyState,
     Icon,
     LoadContent,
     LoadSkeleton,
@@ -61,7 +63,17 @@ function shownPictures(alert: InboxDetail) {
   template: `
     <a class="link self-start max-md:hidden" [routerLink]="links.inbox">Alerts</a>
 
+    @if (isGone()) {
+      <app-empty-state
+        heading="This alert isn’t here any more"
+        text="It may have gone with its print or printer."
+      >
+        <a class="btn sm" [routerLink]="links.inbox">Go to alerts</a>
+      </app-empty-state>
+    }
+
     <app-load-state
+      [class.hidden]="isGone()"
       [resource]="alert"
       failedTitle="The alert didn’t load"
       safeText="It stays in your alerts."
@@ -150,7 +162,7 @@ function shownPictures(alert: InboxDetail) {
             <section class="col g8">
               <h2 class="t3">What do you see?</h2>
 
-              @if (answer()) {
+              @if (answer() && !changing()) {
                 <p class="b" role="status">
                   {{ answer() === 'confirmed' ? 'You saw it too' : 'You said it looks fine' }}
                 </p>
@@ -158,8 +170,8 @@ function shownPictures(alert: InboxDetail) {
                 <button
                   type="button"
                   class="btn sm self-start"
-                  [attr.aria-disabled]="offline() || null"
-                  (click)="say(null)"
+                  [attr.aria-disabled]="blocked() || null"
+                  (click)="changing.set(true)"
                 >
                   Change my answer
                 </button>
@@ -169,7 +181,7 @@ function shownPictures(alert: InboxDetail) {
                     <button
                       type="button"
                       class="btn w-full"
-                      [attr.aria-disabled]="offline() || null"
+                      [attr.aria-disabled]="blocked() || null"
                       (click)="say('confirmed')"
                     >
                       I saw it too
@@ -183,7 +195,7 @@ function shownPictures(alert: InboxDetail) {
                       type="button"
                       class="btn w-full"
                       [class.pri]="shown().length === 1"
-                      [attr.aria-disabled]="offline() || null"
+                      [attr.aria-disabled]="blocked() || null"
                       (click)="say('dismissed')"
                     >
                       Looks fine
@@ -202,9 +214,11 @@ function shownPictures(alert: InboxDetail) {
                 Your answer doesn’t stop or continue the print. Use the printer itself for that.
               </p>
 
-              <p class="s m">Its result stays open until you or the printer report one.</p>
+              <p class="s m">{{ resultText() }}</p>
 
-              <p class="s m">No filament is taken off a spool, and your plan stays as it is.</p>
+              <p class="s m">
+                Your answer takes no filament off a spool, and your plan stays as it is.
+              </p>
             </section>
 
             <section class="col g8">
@@ -255,6 +269,9 @@ export class ReviewPage {
     load: (id) => this.api.get('/api/v1/inbox/{alert_id}', { path: { alert_id: id } }),
   });
 
+  /** C17.12: an old link or bookmark. */
+  protected readonly isGone = computed(() => this.alert.problem()?.status === 404);
+
   protected readonly coverage = createResource({
     params: () => {
       const data = this.alert.data();
@@ -289,6 +306,15 @@ export class ReviewPage {
 
     return data ? answerOf(data) : null;
   });
+
+  /** "Change my answer" shows the buttons again; the old answer stays until another is chosen. */
+  protected readonly changing = linkedSignal({ source: () => this.id(), computation: () => false });
+
+  protected readonly blocked = computed(
+    () => this.offline() || this.actions.isAnswering(this.id()),
+  );
+
+  protected readonly resultText = computed(() => resultLine(this.alert.data()!));
 
   protected readonly isRunning = computed(() => {
     const data = this.alert.data();
@@ -363,9 +389,14 @@ export class ReviewPage {
   }
 
   protected say(value: Answer | null): void {
-    if (!this.offline()) {
-      this.actions.answer(this.id(), value, () => this.alert.reload());
+    if (this.blocked()) {
+      return;
     }
+
+    this.actions.answer(this.id(), value, this.answer(), () => {
+      this.changing.set(false);
+      this.alert.reload();
+    });
   }
 
   protected view(pictureId: string, event: Event): void {

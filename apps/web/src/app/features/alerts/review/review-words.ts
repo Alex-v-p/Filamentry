@@ -4,12 +4,20 @@ import type { InboxDetail } from '../data/alert-types';
 
 export type Answer = 'confirmed' | 'dismissed';
 
-export function answerOf({ status }: Pick<InboxDetail, 'status'>): Answer | null {
-  if (status === 'saw_it_too') {
-    return 'confirmed';
+/** From the answer itself: the status of a muted alert says only "Muted". */
+export function answerOf({ answer }: Pick<InboxDetail, 'answer'>): Answer | null {
+  return answer;
+}
+
+/** What the answer leaves alone about the result, which may be there already. */
+export function resultLine(alert: Pick<InboxDetail, 'print_of_alert' | 'result_noted'>): string {
+  if (alert.result_noted) {
+    return `You noted this print as ${alert.result_noted}. Your answer doesn’t change that.`;
   }
 
-  return status === 'looks_fine' ? 'dismissed' : null;
+  return alert.print_of_alert?.ended_by
+    ? 'Your answer doesn’t change the result of the print.'
+    : 'Its result stays open until you or the printer report one.';
 }
 
 /** The print of this alert still runs, as far as anybody knows. */
@@ -95,7 +103,7 @@ export function foundBy(found: string | null): string | null {
 }
 
 export function keptWords(alert: InboxDetail): string {
-  if (alert.status === 'saw_it_too') {
+  if (alert.answer === 'confirmed') {
     return 'As long as this print';
   }
 

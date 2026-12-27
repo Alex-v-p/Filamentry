@@ -254,6 +254,20 @@ def test_marking_as_new_keeps_the_answer_and_never_makes_it_large_again(
     assert (page["new_count"], page["to_look_at_count"]) == (1, 0)
 
 
+def test_an_opened_alert_has_its_answer_also_while_its_kind_is_muted(
+    session_factory: Factory, client: TestClient
+) -> None:
+    problem = _report(session_factory, VISUAL, attempt_id=uuid4())
+    assert _open(client, problem)["answer"] is None
+
+    client.post(f"/api/v1/alerts/{problem}/answer", json={"answer": "confirmed"})
+    muted = client.put("/api/v1/alerts/kinds/possible_problem", json={"muted": True, "version": 0})
+    assert muted.status_code == 200, muted.text
+    opened = _open(client, problem)
+
+    assert (opened["status"], opened["answer"]) == ("muted", "confirmed")
+
+
 def test_a_noted_result_handles_the_end_and_leaves_the_camera_alone(
     session_factory: Factory, client: TestClient
 ) -> None:
