@@ -1,14 +1,121 @@
-/** Parts of a model with several (slice S6b). Built by another slice: until then it takes no place on the page. */
-import { Component, input, output } from '@angular/core';
+/** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
+import { Component, computed, inject, input, output } from '@angular/core';
 
+import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { createResource } from '../../../core/data/resource';
+import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
+import { Connection } from '../../../core/shell/connection';
+import { Button } from '../../../shared/ui/button/button';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { ModelChange, ModelSaves } from '../data/model-saves';
+import { ModelStore } from '../data/model-store';
+import { openEditParts } from './edit-parts';
+import { PartEdit, editOf, editsWith } from './part-changes';
+import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
+import { PURPOSE_TEXT, Part, Plate, countWords, partStatus, splitRefusal } from './part-words';
 
 type PartsBlock = components['schemas']['PartsBlock'];
 
+type ContentsSaid = components['schemas']['ContentsSaidOut'];
+
+const NO_CONNECTION = 'No connection.';
+
 @Component({
   selector: 'app-model-parts',
-  host: { class: 'contents' },
-  template: '',
+  imports: [Button, Icon],
+  host: { class: 'col g20' },
+  template: `
+    @for (group of groups(); track group.title) {
+      <section class="col g8" [attr.aria-label]="group.title">
+        <h2 class="t3">{{ group.title }}</h2>
+
+        <ul class="panel divide-y divide-line">
+          @for (row of group.rows; track row.part.id) {
+            <li class="row g8 p-3">
+              <div class="col g4 grow min-w-0">
+                <p class="b [overflow-wrap:anywhere]">{{ row.part.name }}</p>
+
+                <p class="s m">{{ row.facts }}</p>
+
+                <p class="s">{{ row.status }}</p>
+              </div>
+
+              <button
+                appButton
+                icon
+                kind="quiet"
+                [attr.aria-label]="'More for ' + row.part.name"
+                (click)="openPartMenu(row.part, $event.currentTarget)"
+              >
+                <app-icon name="more" />
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    <div class="row wrap g8">
+      <button appButton small [unavailable]="isOffline()" (click)="editAll($event.currentTarget)">
+        Edit parts
+      </button>
+
+      <button appButton small [unavailable]="isOffline()" (click)="addPart($event.currentTarget)">
+        Add a part
+      </button>
+
+      @if (parts().removed.length > 0) {
+        <button
+          appButton
+          small
+          [unavailable]="isOffline()"
+          (click)="bringBack($event.currentTarget)"
+        >
+          Bring back a removed part
+        </button>
+      }
+    </div>
+
+    <section class="col g8" aria-label="What is on each plate">
+      <h2 class="t3">What is on each plate</h2>
+
+      @if (plates.data()) {
+        @if (plateRows().length === 0) {
+          <p class="s m">This model has no plates yet.</p>
+        } @else {
+          <ul class="panel divide-y divide-line">
+            @for (row of plateRows(); track row.plate.plate_id) {
+              <li class="row g8 p-3">
+                <div class="col g4 grow min-w-0">
+                  <p class="b [overflow-wrap:anywhere]">{{ row.title }}</p>
+
+                  <p class="s">{{ row.contents }}</p>
+                </div>
+
+                <button
+                  appButton
+                  small
+                  [unavailable]="isOffline() || !hasRevisions()"
+                  [attr.aria-label]="'Change what is on ' + row.title"
+                  (click)="changeContents(row.plate, $event.currentTarget)"
+                >
+                  Change
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      } @else if (plates.problem()) {
+        <p class="s">The plates didn’t load.</p>
+
+        <button appButton small (click)="plates.reload()">Try again</button>
+      } @else {
+        <p class="s m" role="status">Loading</p>
+      }
+    </section>
+  `,
 })
 export class ModelParts {
   readonly modelId = input.required<string>();
@@ -17,4 +124,402 @@ export class ModelParts {
 
   /** Something of the model was saved: the page reads it again. */
   readonly changed = output<void>();
+
+  private readonly api = inject(ApiClient);
+
+  private readonly saves = inject(ModelSaves);
+
+  private readonly actions = inject(SaveActions);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly connection = inject(Connection);
+
+  private readonly store = inject(ModelStore);
+
+  protected readonly plates = createResource({
+    params: () => this.modelId(),
+    load: (id) =>
+      this.api.get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: id } }),
+    keepPrevious: true,
+  });
+
+  protected readonly isOffline = computed(() => this.connection.isOffline());
+
+  /** Without the revisions nobody can tell which parts are on a plate. */
+  protected readonly hasRevisions = computed(() => !!this.store.detail.data());
+
+  /** Which part every revision is of: the contents of a plate name revisions. */
+  private readonly partOfRevision = computed(
+    () =>
+      new Map(
+        (this.store.detail.data()?.parts ?? []).flatMap((part) =>
+          part.revisions.map((revision) => [revision.id, part.id] as const),
+        ),
+      ),
+  );
+
+  protected readonly groups = computed(() => {
+    const rows = this.parts().parts.map((part) => {
+      const plates = this.platesOf(part.id);
+      const facts = [
+        `${part.quantity} needed`,
+        ...(part.kind === 'optional' ? [PURPOSE_TEXT.optional] : []),
+        ...(plates.length > 0
+          ? [`${plates.length === 1 ? 'Plate' : 'Plates'} ${plates.join(', ')}`]
+          : []),
+      ];
+
+      return { part, facts: facts.join(' · '), status: partStatus(part) };
+    });
+    const needed = rows.filter((row) => row.part.kind === 'needed');
+    const extras = rows.filter((row) => row.part.kind !== 'needed');
+
+    return [
+      { title: 'Parts', rows: needed },
+      { title: 'Test prints and extras', rows: extras },
+    ].filter((group) => group.rows.length > 0);
+  });
+
+  protected readonly plateRows = computed(() =>
+    (this.plates.data()?.plates ?? []).map((plate) => {
+      const onIt = plate.contents.map((content) => {
+        const partId = this.partOfRevision().get(content.revision_id);
+        const name = this.parts().parts.find((part) => part.id === partId)?.name;
+
+        return `${content.copies} × ${name ?? 'a part that isn’t in this list'}`;
+      });
+
+      if (plate.unassigned_objects.length > 0) {
+        onIt.push(`${countWords(plate.unassigned_objects.length, 'piece')} not recognised`);
+      }
+
+      const number = `Plate ${plate.slicer_plate_id}`;
+      const title = plate.name && plate.name !== number ? `${number}, ${plate.name}` : number;
+      const contents = plate.contents_known ? onIt.join(', ') : 'Not set';
+
+      return { plate, title, contents: contents || 'Nothing yet' };
+    }),
+  );
+
+  protected openPartMenu(part: Part, origin: EventTarget | null): void {
+    const element = origin as HTMLElement;
+
+    openMenu(this.surfaces, {
+      title: `More for ${part.name}`,
+      origin: element,
+      entries: this.entries(part, element),
+    });
+  }
+
+  protected async editAll(origin: EventTarget | null): Promise<void> {
+    const done = await openEditParts(
+      this.surfaces,
+      { modelId: this.modelId(), parts: this.parts().parts },
+      origin as HTMLElement,
+    );
+
+    if (done) {
+      this.saves.saved(done, 'Parts saved', () => this.reload());
+    }
+  }
+
+  protected async addPart(origin: EventTarget | null): Promise<void> {
+    const values = await askPartValues(
+      this.surfaces,
+      'Add a part',
+      {
+        values: { name: '', quantity: 1, kind: 'needed' },
+        button: 'Add part',
+        unsaved: 'The new part isn’t added.',
+      },
+      origin as HTMLElement,
+    );
+
+    if (values) {
+      await this.run({
+        doing: `adding ${values.name}`,
+        notDone: `${values.name} isn’t added.`,
+        done: `${values.name} added`,
+        send: (idempotencyKey) =>
+          this.api.post('/api/v1/library/models/{model_id}/parts', {
+            path: { model_id: this.modelId() },
+            body: values,
+            idempotencyKey,
+          }),
+      });
+    }
+  }
+
+  protected async bringBack(origin: EventTarget | null): Promise<void> {
+    const removed = this.parts().removed;
+    const partId = await askPartChoice(
+      this.surfaces,
+      'Bring back a removed part',
+      {
+        label: 'Part',
+        text: 'Its revisions and prints come back with it.',
+        button: 'Bring back',
+        choices: removed.map((part) => ({ value: part.id, text: part.name ?? 'Part' })),
+      },
+      origin as HTMLElement,
+    );
+    const part = removed.find((one) => one.id === partId);
+
+    if (part) {
+      await this.run({
+        doing: `bringing back ${part.name}`,
+        notDone: `${part.name} isn’t back.`,
+        done: `${part.name} is back`,
+        send: (idempotencyKey) =>
+          this.api.patch('/api/v1/library/parts/{part_id}', {
+            path: { part_id: part.id },
+            body: { version: part.version, archived: false },
+            idempotencyKey,
+          }),
+      });
+    }
+  }
+
+  protected async changeContents(plate: Plate, origin: EventTarget | null): Promise<void> {
+    if (!this.hasRevisions()) {
+      return;
+    }
+
+    const rows = this.parts().parts.map((part) => ({
+      partId: part.id,
+      name: part.name ?? 'Part',
+      copies: plate.contents
+        .filter((content) => this.partOfRevision().get(content.revision_id) === part.id)
+        .reduce((sum, content) => sum + content.copies, 0),
+    }));
+    // Removed parts and parts of other models have no row, and saving would drop them.
+    const isUnlisted = plate.contents.some(
+      (content) =>
+        !rows.some((row) => row.partId === this.partOfRevision().get(content.revision_id)),
+    );
+    const onIt = this.plateRows().find((row) => row.plate.plate_id === plate.plate_id)?.contents;
+    const title = `plate ${plate.slicer_plate_id}`;
+    const chosen = await askPlateContents(
+      this.surfaces,
+      {
+        plateName: title,
+        rows,
+        unrecognised: plate.unassigned_objects.length,
+        blocked: isUnlisted ? (onIt ?? '') : null,
+      },
+      origin as HTMLElement,
+    );
+
+    if (chosen) {
+      await this.saveContents(plate, title, chosen);
+    }
+  }
+
+  private saveContents(plate: Plate, title: string, chosen: PlateRow[]): Promise<unknown> {
+    return this.actions.run<ContentsSaid>({
+      doing: `changing what is on ${title}`,
+      notDone: `What is on ${title} isn’t changed.`,
+      send: (idempotencyKey) =>
+        this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
+          path: { plate_id: plate.plate_id },
+          body: {
+            version: plate.version,
+            contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
+          },
+          idempotencyKey,
+        }),
+      refused: () => this.reload(),
+      done: (said) => {
+        this.reload();
+
+        return {
+          text: `What is on ${title} is saved`,
+          undo: said ? this.undoContents(said) : undefined,
+        };
+      },
+    });
+  }
+
+  /** Saving may also have filled in confirmed prints, which have an undo of their own. */
+  private undoContents(said: ContentsSaid): SaveAction<unknown> | undefined {
+    const eventId = said.event_id;
+    const printsUndoId = said.prints_undo_id;
+    const undone = () => {
+      this.reload();
+
+      return { text: 'Undone' };
+    };
+    const plate: SaveAction<unknown> | undefined = eventId
+      ? {
+          doing: 'the undo',
+          notDone: printsUndoId
+            ? 'The prints are changed back, but what is on the plate isn’t.'
+            : 'Couldn’t undo this.',
+          send: (idempotencyKey) =>
+            this.api.post('/api/v1/library/undo/{event_id}', {
+              path: { event_id: eventId },
+              idempotencyKey,
+            }),
+          refused: () => this.reload(),
+          done: undone,
+        }
+      : undefined;
+
+    if (!printsUndoId) {
+      return plate;
+    }
+
+    return {
+      doing: 'the undo of the prints',
+      notDone: 'Nothing is undone.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/printer/undo', {
+          body: { undo_id: printsUndoId },
+          idempotencyKey,
+        }),
+      done: () => {
+        if (!plate) {
+          return undone();
+        }
+
+        void this.actions.run(plate);
+
+        return undefined;
+      },
+    };
+  }
+
+  private entries(part: Part, origin: HTMLElement): MenuEntry[] {
+    const offline = this.isOffline() ? NO_CONNECTION : undefined;
+    const others = this.parts().parts.filter((one) => one.id !== part.id);
+    const refusal = splitRefusal(part, this.platesOf(part.id).length);
+
+    return [
+      {
+        text: 'Change name, purpose or number',
+        unavailable: offline,
+        run: () => void this.changePart(part, origin),
+      },
+      {
+        text: 'Merge with another part',
+        unavailable: offline ?? (others.length === 0 ? 'There is no other part' : undefined),
+        run: () => void this.merge(part, origin),
+      },
+      {
+        text: 'Split into one part per plate',
+        unavailable: offline ?? refusal ?? undefined,
+        run: () => void this.split(part),
+      },
+      {
+        text: 'Remove part',
+        hint: 'You can undo this',
+        danger: true,
+        unavailable:
+          offline ?? (others.length === 0 ? 'A model keeps at least one part' : undefined),
+        run: () =>
+          void this.savePart(part, { is_removed: true }, `${part.name} removed`, 'removing'),
+      },
+    ];
+  }
+
+  private async changePart(part: Part, origin: HTMLElement): Promise<void> {
+    const values = await askPartValues(
+      this.surfaces,
+      `Change ${part.name}`,
+      {
+        values: { name: part.name ?? '', quantity: part.quantity, kind: part.kind },
+        button: 'Save',
+        unsaved: `Your changes to ${part.name} aren’t saved.`,
+      },
+      origin,
+    );
+
+    if (values) {
+      await this.savePart(part, values, `${values.name} saved`, 'changing');
+    }
+  }
+
+  private savePart(
+    part: Part,
+    change: Partial<PartEdit>,
+    done: string,
+    doing: string,
+  ): Promise<unknown> {
+    const edits = editsWith(this.parts().parts, part.id, editOf(part, change));
+
+    return this.run({
+      doing: `${doing} ${part.name}`,
+      notDone: `${part.name} isn’t changed.`,
+      done,
+      send: (idempotencyKey) =>
+        this.api.put('/api/v1/catalogue/models/{model_id}/parts', {
+          path: { model_id: this.modelId() },
+          body: { parts: edits },
+          idempotencyKey,
+        }),
+    });
+  }
+
+  private async merge(part: Part, origin: HTMLElement): Promise<void> {
+    const others = this.parts().parts.filter((one) => one.id !== part.id);
+    const intoId = await askPartChoice(
+      this.surfaces,
+      `Merge ${part.name}`,
+      {
+        label: 'Into',
+        text: 'The numbers are added up. The name and purpose of the other part are kept. Only parts with the same shape can be merged.',
+        button: 'Merge',
+        choices: others.map((one) => ({ value: one.id, text: one.name ?? 'Part' })),
+      },
+      origin,
+    );
+    const into = others.find((one) => one.id === intoId);
+
+    if (into) {
+      await this.run({
+        doing: `merging ${part.name}`,
+        notDone: `${part.name} isn’t merged.`,
+        done: `${part.name} is merged into ${into.name}`,
+        send: (idempotencyKey) =>
+          this.api.post('/api/v1/catalogue/parts/{part_id}/merge', {
+            path: { part_id: part.id },
+            body: { into_part_id: into.id },
+            idempotencyKey,
+          }),
+      });
+    }
+  }
+
+  private split(part: Part): Promise<unknown> {
+    // A refusal, such as one object on several plates, shows the server's reason.
+    return this.run({
+      doing: `splitting ${part.name}`,
+      notDone: `${part.name} isn’t split.`,
+      done: `${part.name} is split`,
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/catalogue/parts/{part_id}/split', {
+          path: { part_id: part.id },
+          idempotencyKey,
+        }),
+    });
+  }
+
+  /** The numbers of the plates that print this part. */
+  private platesOf(partId: string): string[] {
+    return (this.plates.data()?.plates ?? [])
+      .filter((plate) =>
+        plate.contents.some((content) => this.partOfRevision().get(content.revision_id) === partId),
+      )
+      .map((plate) => plate.slicer_plate_id);
+  }
+
+  private run(change: ModelChange) {
+    return this.saves.run(change, () => this.reload());
+  }
+
+  private reload(): void {
+    this.plates.reload();
+    this.changed.emit();
+  }
 }

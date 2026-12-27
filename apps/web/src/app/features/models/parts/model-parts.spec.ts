@@ -1,0 +1,200 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
+import {
+  cleanUpPage,
+  find,
+  settle,
+  setUpSurfaces,
+} from '../../../shared/ui/surface/surface-testing';
+import { Toasts } from '../../../shared/ui/toast';
+import { ModelStore } from '../data/model-store';
+import { ModelParts } from './model-parts';
+
+const PART = {
+  quantity: 1,
+  kind: 'needed',
+  version: 1,
+  good_pieces: 0,
+  failed_prints: 0,
+  has_unknown_prints: false,
+};
+
+describe('the parts of a model', () => {
+  it('says what is on each plate, and never guesses contents that are not known', async () => {
+    const detail = {
+      parts: [{ id: 'frame', revisions: [{ id: 'r1' }] }],
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ModelStore, useValue: { detail: { data: signal(detail) } } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(ModelParts);
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('parts', {
+      parts: [{ ...PART, id: 'frame', name: 'Frame' }],
+      removed: [{ id: 'old', name: 'Clip', quantity: 1, kind: 'needed', version: 1 }],
+    });
+    TestBed.tick();
+
+    const plate = { name: 'Plate 01', version: 1, unassigned_objects: [] };
+
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/imports/models/m1/plates')
+      .flush({
+        plates: [
+          {
+            ...plate,
+            plate_id: 'a',
+            slicer_plate_id: '01',
+            contents: [{ revision_id: 'r1', copies: 2 }],
+            contents_known: true,
+          },
+          {
+            ...plate,
+            plate_id: 'b',
+            slicer_plate_id: '02',
+            name: 'Plate 02',
+            contents: [],
+            contents_known: false,
+          },
+        ],
+      });
+    await fixture.whenStable();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent!;
+
+    expect(text).toContain('2 × Frame');
+    expect(text).toContain('Not set');
+    expect(text).toContain('Plate 01');
+  });
+});
+
+describe('changing what is on a plate', () => {
+  const PLATE = {
+    plate_id: 'a',
+    slicer_plate_id: '06',
+    name: 'Plate 06',
+    version: 1,
+    contents_known: true,
+    unassigned_objects: [] as string[],
+  };
+
+  let http: HttpTestingController;
+
+  async function open(plate: object, detail: object | undefined): Promise<HTMLElement> {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    await setUpSurfaces({
+      providers: [
+        { provide: ModelStore, useValue: { detail: { data: signal(detail) } } },
+        { provide: FORM_SURFACES, useExisting: Surfaces },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+
+    const fixture = TestBed.createComponent(ModelParts);
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('parts', {
+      parts: [{ ...PART, id: 'hood', name: 'Hood' }],
+      removed: [],
+    });
+    document.querySelector('main')!.append(fixture.nativeElement);
+    await settle();
+    http.expectOne('/api/v1/imports/models/m1/plates').flush({ plates: [{ ...PLATE, ...plate }] });
+    await settle();
+
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  async function press(label: string): Promise<void> {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (one) => (one.getAttribute('aria-label') ?? one.textContent!.trim()) === label,
+    );
+
+    expect(button, label).toBeTruthy();
+    button!.click();
+    await settle();
+  }
+
+  const DETAIL = { parts: [{ id: 'hood', revisions: [{ id: 'r1' }] }] };
+
+  afterEach(() => {
+    cleanUpPage();
+  });
+
+  it('can’t save a plate that holds something the dialog can’t list', async () => {
+    await open(
+      {
+        contents: [
+          { revision_id: 'r1', copies: 1 },
+          { revision_id: 'gone', copies: 1 },
+        ],
+      },
+      DETAIL,
+    );
+    await press('Change what is on Plate 06');
+    await press('Save');
+
+    http.expectNone('/api/v1/catalogue/plates/a/contents');
+    expect(document.body.textContent).toContain('can’t be changed');
+  });
+
+  it('says that pieces that aren’t recognised count as named after saving', async () => {
+    await open({ contents: [{ revision_id: 'r1', copies: 2 }], unassigned_objects: ['x'] }, DETAIL);
+    await press('Change what is on Plate 06');
+
+    expect(document.body.textContent).toContain('1 piece on this plate isn’t recognised');
+  });
+
+  it('doesn’t open before the revisions of the model are read', async () => {
+    await open({ contents: [{ revision_id: 'r1', copies: 2 }] }, undefined);
+    await press('Change what is on Plate 06');
+
+    expect(document.querySelector('app-plate-contents-dialog')).toBeNull();
+  });
+
+  it('undoes the prints that were filled in along with the plate', async () => {
+    await open({ contents: [], contents_known: false }, DETAIL);
+
+    const toasts = vi.spyOn(TestBed.inject(Toasts), 'success');
+
+    await press('Change what is on Plate 06');
+    const input = find('app-plate-contents-dialog input') as HTMLInputElement;
+
+    input.value = '1';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('change'));
+    await settle();
+    await press('Save');
+    http
+      .expectOne('/api/v1/catalogue/plates/a/contents')
+      .flush({ event_id: 'e1', prints_undo_id: 'p1', to_count: [] });
+    await settle();
+
+    toasts.mock.calls.at(-1)![1]!.action!.run();
+    await settle();
+
+    const prints = http.expectOne('/api/v1/printer/undo');
+
+    expect(prints.request.body).toEqual({ undo_id: 'p1' });
+    prints.flush({});
+    await settle();
+    http.expectOne('/api/v1/library/undo/e1').flush({});
+    await settle();
+
+    expect(toasts.mock.calls.at(-1)![0]).toBe('Undone');
+  });
+});
