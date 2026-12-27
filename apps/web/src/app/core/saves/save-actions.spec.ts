@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 
 import { cleanUpPage, setUpSurfaces } from '../../shared/ui/surface/surface-testing';
 import { ApiProblem } from '../api/problem';
+import { ANSWER_LIMIT_MS } from './answer-limit';
 import { ItemAnswers, readItemAnswers } from './item-answers';
 import { PendingSaves } from './pending-saves';
 import { SaveAction, SaveActions } from './save-actions';
@@ -111,6 +112,17 @@ describe('an action without a form', () => {
 
     await lookUp({ state: 'done' });
     expect(shown()).toBe('Fan guard archived');
+  });
+
+  it('says nothing about an action that was let go of before its answer', async () => {
+    const { actions, archive } = await setup();
+    const running = actions.run(archive(NEVER));
+
+    TestBed.inject(PendingSaves).discardAll();
+    await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
+
+    expect(await running).toBe('no_answer');
+    expect(shown()).toBe('');
   });
 
   it('only says that it did not work once the server never saw it', async () => {
