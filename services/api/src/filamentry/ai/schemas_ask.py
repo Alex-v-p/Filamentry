@@ -221,6 +221,12 @@ class ChangePanelRequest(BaseModel):
 
 
 # ── One question ────────────────────────────────────────────────────────────────────────────────
+class StartedQuestion(BaseModel):
+    """What the save of a question stores for good, so never any of its text."""
+
+    run_id: UUID
+
+
 class AskedQuestion(BaseModel):
     run_id: UUID
     status: RunStatus
