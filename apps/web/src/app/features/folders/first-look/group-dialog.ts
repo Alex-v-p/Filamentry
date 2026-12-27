@@ -1,12 +1,7 @@
 /** "What are these files?" (B92, B93) and "Change" on a clear group. */
 import { Component, computed, signal } from '@angular/core';
 
-import {
-  SurfaceFrame,
-  SurfaceMain,
-  SurfaceOther,
-  injectSurface,
-} from '../../../shared/ui/surface';
+import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import type { Group, GroupChoice } from '../data/folder-types';
 import { ROLE_WORDS } from '../data/folder-words';
 import { FileChoice, fileChoices, groupChoice, leaveAllOut, needsPartName } from './group-words';

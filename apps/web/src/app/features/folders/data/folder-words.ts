@@ -79,9 +79,7 @@ export function leftOutWords(reason: LeftOutFile['reason']): string {
 }
 
 export function checkedWords(folder: Folder): string {
-  const when = folder.last_good_check_at
-    ? pastMoment(folder.last_good_check_at, Date.now())
-    : null;
+  const when = folder.last_good_check_at ? pastMoment(folder.last_good_check_at, Date.now()) : null;
 
   return when ? `Last full check: ${when}` : 'Not checked yet';
 }

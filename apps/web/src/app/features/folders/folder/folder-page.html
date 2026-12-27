@@ -22,12 +22,7 @@
           <p class="s m">{{ item.path }}. {{ checked() }}</p>
         </div>
 
-        <app-status
-          [kind]="status()!.kind"
-          [icon]="status()!.icon"
-          [words]="status()!.word"
-          pill
-        />
+        <app-status [kind]="status()!.kind" [icon]="status()!.icon" [words]="status()!.word" pill />
 
         <div class="row wrap g8">
           @if (item.first_look && item.first_look !== 'done') {
@@ -41,14 +36,14 @@
       </div>
 
       @if (item.state === 'checking') {
-        @if (item.files_checked !== null && item.files_to_check) {
-          <app-progress-bar
-            label="Checking the folder"
-            [value]="(item.files_checked / item.files_to_check) * 100"
-          />
-        } @else {
-          <p class="s m">Checking the folder</p>
-        }
+        <app-progress-bar
+          label="Checking the folder"
+          [percent]="
+            item.files_checked !== null && item.files_to_check
+              ? (item.files_checked / item.files_to_check) * 100
+              : null
+          "
+        />
       }
 
       @if (item.is_paused) {

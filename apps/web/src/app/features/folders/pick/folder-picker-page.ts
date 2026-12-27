@@ -1,12 +1,5 @@
 /** Choose a folder (B46). It shows only names below the location; there is no field for a path. */
-import {
-  Component,
-  ElementRef,
-  computed,
-  inject,
-  signal,
-  viewChildren,
-} from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 

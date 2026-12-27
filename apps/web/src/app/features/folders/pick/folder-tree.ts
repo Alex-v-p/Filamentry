@@ -51,7 +51,11 @@ export function moveFor(key: string, rows: readonly TreeRow[], index: number): T
         return { kind: 'close', path: row.entry.path };
       }
 
-      const parent = rows.findLastIndex((one, at) => at < index && one.level < row.level);
+      let parent = index - 1;
+
+      while (parent >= 0 && rows[parent].level >= row.level) {
+        parent -= 1;
+      }
 
       return parent < 0 ? null : { kind: 'focus', index: parent };
     }

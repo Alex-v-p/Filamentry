@@ -27,9 +27,7 @@ describe('choices about a group', () => {
       key: 'k',
       name: 'Hook',
       join_with: undefined,
-      files: [
-        { path: 'hooks/hook.stl', role: 'part', part_name: 'Hook', revision_number: null },
-      ],
+      files: [{ path: 'hooks/hook.stl', role: 'part', part_name: 'Hook', revision_number: null }],
     });
   });
 

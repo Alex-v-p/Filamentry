@@ -23,16 +23,18 @@
             Reading your files. You can leave: it goes on, and this page waits for you.
           </p>
 
-          @if (data.files_total) {
-            <app-progress-bar
-              label="Files read"
-              [value]="(data.files_read / data.files_total) * 100"
-            />
+          <app-progress-bar
+            label="Files read"
+            [percent]="data.files_total ? (data.files_read / data.files_total) * 100 : null"
+          />
 
-            <p class="s m">{{ data.files_read }} of {{ data.files_total }} files</p>
-          } @else {
-            <p class="s m">Counting the files</p>
-          }
+          <p class="s m">
+            {{ data.files_read }}
+            @if (data.files_total) {
+              of {{ data.files_total }}
+            }
+            files read
+          </p>
 
           <button type="button" class="btn self-start" (click)="cancel()">
             Cancel and don’t watch
@@ -105,12 +107,7 @@
                       Bring back
                     </button>
                   } @else if (group.standing !== 'already_here') {
-                    <button
-                      #edit_
-                      type="button"
-                      class="btn sm"
-                      (click)="edit(group, edit_)"
-                    >
+                    <button #edit_ type="button" class="btn sm" (click)="edit(group, edit_)">
                       {{ group.standing === 'needs_you' ? 'Answer' : 'Change' }}
                     </button>
                   }
