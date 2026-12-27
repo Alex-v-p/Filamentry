@@ -2,7 +2,8 @@
 
 Q21 decides which parts and how many sets; K1 decides the copies of each plate (D5). So only what
 differs between the old and the new choice reaches the copies: extra ones that the owner asked for
-stay, and so does a print that waits to be printed again.
+stay, and so does a print that waits to be printed again. Copies that are only still there because
+they were printed are used first when more are needed.
 """
 
 from collections import Counter
@@ -55,8 +56,13 @@ def choose(session: Session, project: ProjectRow, change: PartsChange) -> Chosen
         is_wanted = (
             plate_id in plates and not is_dropped and _is_for(pieces.get(plate_id), wanted.keys())
         )
-        more = is_needed.get(plate_id, 0) - was_needed.get(plate_id, 0)
-        copies[plate_id] = _copies_of(session, row, more, is_wanted=is_wanted)
+        copies[plate_id] = _copies_of(
+            session,
+            row,
+            was_needed.get(plate_id, 0),
+            is_needed.get(plate_id, 0),
+            is_wanted=is_wanted,
+        )
 
     _add_what_is_missing(copies, is_needed, wanted, pieces)
 
@@ -121,13 +127,26 @@ def _is_for(pieces: Pieces | None, part_ids: Collection[UUID]) -> bool:
     return not pieces or any(part_id in part_ids for part_id in pieces)
 
 
-def _copies_of(session: Session, row: ProjectPlateRow, more: int, *, is_wanted: bool) -> int:
+def _copies_of(
+    session: Session, row: ProjectPlateRow, was_needed: int, is_needed: int, *, is_wanted: bool
+) -> int:
     if row.is_removed:
         return 0
 
     started = started_copies(session, row.project_id, row.plate_id)
 
-    return min(max(row.copies + more, started, 1), MOST_COPIES) if is_wanted else started
+    if not is_wanted:
+        return started
+
+    if was_needed == 0:
+        copies = max(row.copies, is_needed)
+    else:
+        more = is_needed - was_needed
+        # Printed or printing, and above what the old choice needed: these are there already.
+        printed_extra = max(min(started, row.copies) - was_needed, 0)
+        copies = row.copies + more - min(printed_extra, max(more, 0))
+
+    return min(max(copies, started, 1), MOST_COPIES)
 
 
 def _add_what_is_missing(

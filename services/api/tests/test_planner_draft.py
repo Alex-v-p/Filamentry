@@ -509,3 +509,41 @@ def test_choosing_the_parts_takes_a_removal_out_of_the_draft(parts: PartsScene) 
     )
 
     assert choose_parts(parts, project_id).count == 0
+
+
+def test_a_printed_part_that_is_chosen_again_isnt_printed_again(parts: PartsScene) -> None:
+    session = parts.session
+    project_id = parts.build()
+    parts.print_plate("05", project_id)
+
+    choose_parts(parts, project_id, "Rear sleeve")
+    accept_draft(session)
+    # Not needed any more, but what was printed stays.
+    assert stored_copies(parts, project_id)["05"] == 1
+
+    choose_parts(parts, project_id)
+    accept_draft(session)
+    assert stored_copies(parts, project_id)["05"] == 1
+
+    choose_parts(parts, project_id, sets=2)
+    accept_draft(session)
+    assert stored_copies(parts, project_id)["05"] == 2
+
+
+def test_printed_copies_count_when_the_sets_go_down_and_up_again(parts: PartsScene) -> None:
+    session = parts.session
+    project_id = parts.build(sets=2)
+    parts.print_plate("04", project_id, started="2026-01-15 02:00")
+    parts.print_plate("04", project_id, copy=2, started="2026-01-15 04:00")
+    change(session, of_plate(parts, project_id, "10", "copies", copies=3))
+    accept_draft(session)
+    copies = []
+
+    for sets in (1, 2, 3):
+        choose_parts(parts, project_id, sets=sets)
+        accept_draft(session)
+        stored = stored_copies(parts, project_id)
+        copies.append((stored["04"], stored["10"]))
+
+    # Plate 10 isn't printed yet, so the extra copy that the owner asked for stays extra.
+    assert copies == [(2, 2), (2, 3), (3, 4)]
