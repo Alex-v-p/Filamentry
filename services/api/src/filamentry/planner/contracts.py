@@ -307,6 +307,26 @@ class PieceFacts:
     times_built: int  # finished builds, "Built once"
 
 
+# --- The plan of the demo data --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SamplePlate:
+    plate_id: UUID
+    spool_id: UUID
+    slot: int
+    takes_out_spool_id: UUID | None
+
+
+@dataclass(frozen=True)
+class SamplePlan:
+    model_id: UUID
+    plates: tuple[SamplePlate, ...]  # in the order in which they print, each with one filament
+    spool_loads: int
+    accepted_at: datetime  # on the clock of the recording, like the next one
+    bed_free_at: datetime  # the end of the print that is outside the plan
+
+
 # --- The planning list ----------------------------------------------------------------------------
 
 

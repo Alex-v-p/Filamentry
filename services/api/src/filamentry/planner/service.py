@@ -7,7 +7,7 @@ The planning list (``items``, ``uses``, ``stopping``, ``plate_removal``) and the
 print could start (``first_moment``): nothing is calculated or reserved yet.
 
 Also the owner's hours, dates, planning and filament values (``preferences``), the sample hours
-of the demo data (``demo_removal``) and undoing those (``undoing``).
+and plan of the demo data (``demo_removal``, ``demo_plan``) and undoing those (``undoing``).
 """
 
 import time
@@ -36,10 +36,10 @@ from filamentry.planner.contracts import (
     ModelNeeds,
     PlannerDate,
 )
+from filamentry.planner.demo_plan import load_sample_plan, remove_sample_plan
 from filamentry.planner.demo_removal import (
     count_demo,
     load_sample_hours,
-    remove_demo,
     remove_sample_hours,
 )
 from filamentry.planner.engine.meter import Meter
@@ -87,6 +87,7 @@ __all__ = [
     "list_dates",
     "list_items",
     "load_sample_hours",
+    "load_sample_plan",
     "model_needs",
     "open_project_again",
     "other_filament",
@@ -99,6 +100,7 @@ __all__ = [
     "remove_demo",
     "remove_plate",
     "remove_sample_hours",
+    "remove_sample_plan",
     "save_preferences",
     "stop_project",
     "today",
@@ -113,6 +115,16 @@ CHECK_ALL_WITHIN_S = 10.0
 _LEAST_PER_MODEL_S = 1.0
 # Only the clock ends a check.
 _STEPS = 10**9
+
+
+# --- The demo data --------------------------------------------------------------------------------
+
+
+def remove_demo(session: Session) -> None:
+    """The sample plan with its project, and the sample hours and dates. The lock of the planner
+    goes before that of the settings."""
+    remove_sample_plan(session)
+    remove_sample_hours(session)
 
 
 # --- The check ------------------------------------------------------------------------------------

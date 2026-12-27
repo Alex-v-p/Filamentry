@@ -1,7 +1,7 @@
 """Loads the sample data through the public functions of the modules, all or nothing.
 
-Everything is marked as a sample and dated on the clock of the recording. There is no plan and no
-running print: the plan needs the planner, and "Two-tone label" comes from the recording itself.
+Everything is marked as a sample and dated on the clock of the recording. There is no running print:
+"Two-tone label" comes from the recording itself.
 """
 
 from collections.abc import Mapping
@@ -29,6 +29,7 @@ from filamentry.demo.data import (
 )
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ARCHIVED, MODELS
+from filamentry.demo.plan_data import load_plan
 from filamentry.demo.printer_slots import fill_recorded_slots
 from filamentry.demo.spool_data import SPOOLS
 from filamentry.imports import service as imports
@@ -49,6 +50,7 @@ from filamentry.library.contracts import (
     TagSuggestion,
 )
 from filamentry.library.saved_filters import SavedFilters, SavedSort
+from filamentry.planner import service as planner
 from filamentry.spools import service as spools
 from filamentry.spools.administration import (
     NewReading,
@@ -92,6 +94,9 @@ def load_demo(session: Session) -> Loaded:
 
         return Loaded.ALREADY_THERE
 
+    # Of a demo whose models were deleted since. The lock of the planner goes before all others.
+    planner.remove_sample_plan(session)
+
     for spool in _missing_spools(session):
         _add_spool(session, spool)
 
@@ -102,6 +107,10 @@ def load_demo(session: Session) -> Loaded:
         _add_model(session, model)
 
     _add_saved_search(session)
+
+    # The plan goes by these hours. They never replace those of the owner.
+    planner.load_sample_hours(session)
+    load_plan(session)
 
     return Loaded.LOADED
 

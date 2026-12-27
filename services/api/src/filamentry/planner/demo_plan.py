@@ -1,0 +1,396 @@
+"""The accepted plan that comes with the demo data: loading it and taking it away again.
+
+Only the loader of the sample data writes a plan like this, without a calculation and without the
+check for spools in use: by the rules nobody could accept it then, because a print outside the plan
+has printed from two of its spools since 18:01 (D5, "Sample data beside your own"). Every later
+change follows the rules.
+"""
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import (
+    APP,
+    OWNER,
+    SAMPLE_ENTRY,
+    ActivityEvent,
+    LinkedItem,
+    UndoRule,
+)
+from filamentry.core.clock import local_timezone, utc_now
+from filamentry.core.quantities import format_decimal
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import PlateRequirement
+from filamentry.library import service as library
+from filamentry.library.contracts import PartKind
+from filamentry.planner import plan_store, preferences
+from filamentry.planner.accepting import history, holding, plan_rows
+from filamentry.planner.accepting.applying import hold_all, move_reservations
+from filamentry.planner.builds.answers import begin_project
+from filamentry.planner.builds.runs import match_copies
+from filamentry.planner.builds.stored import OPEN, STOPPED
+from filamentry.planner.builds.wanted import is_test_plate, parts_on
+from filamentry.planner.contracts import PlannerValues, SamplePlan
+from filamentry.planner.demo_removal import SAMPLE_WEEKDAY_HOURS, SAMPLE_WEEKEND_HOURS
+from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
+from filamentry.planner.engine.reserve import reserve_grams
+from filamentry.planner.engine.types import ReservePolicy
+from filamentry.planner.first_moment import operator_hours
+from filamentry.planner.follow.schedule import Bed, NextPrint, make_schedule
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
+from filamentry.planner.plan_contracts import (
+    Cause,
+    CauseCode,
+    LinkKind,
+    NewPlan,
+    PlanBasis,
+    PlanLine,
+    PlanMadeWith,
+    PlanRun,
+    PlanState,
+    PlanTotals,
+)
+from filamentry.planner.plan_models import PlanRow, PlanRunRow, PlateLinkRow
+from filamentry.planner.removing import take_out_of_plan
+from filamentry.printer import service as printer
+from filamentry.spools import service as spools
+
+# Always the same, so that the demo is recognised when it is loaded again or removed.
+SAMPLE_PROJECT_ID = UUID("00000000-0000-7000-8000-0000000d9011")
+
+_ZERO = Decimal(0)
+_DAYS = 14
+
+
+def load_sample_plan(session: Session, sample: SamplePlan) -> bool:
+    """Whether it is the accepted plan. With a plan of the owner's own, or without one of its
+    spools, it only stands in the earlier versions, not accepted, and reserves nothing.
+
+    Requires that ``remove_sample_plan`` took away an earlier one, which also takes the lock of the
+    planner.
+    """
+    plates = imports.plate_requirements(session, [one.plate_id for one in sample.plates])
+    is_accepted = plan_store.accepted_plan(session) is None and _has_every_spool(session, sample)
+
+    _add_project(session, sample, plates)
+    plan = _plan_of(session, sample, plates)
+
+    if not is_accepted:
+        _store_not_accepted(session, plan, sample.accepted_at)
+
+        return False
+
+    # Every spool counts as unchanged, so only the kind of spool is checked and not what is free.
+    unchanged = holding.read_revisions(holding.stored_revisions(session))
+    models = history.models_of(session, plan.runs)
+    note = move_reservations(
+        session,
+        OWNER,
+        release=(),
+        reserve=holding.lines_to_reserve(session, plan.runs),
+        models=models,
+        unchanged_since=unchanged,
+    )
+    plan_id = plan_rows.store_and_accept(session, plan, sample.accepted_at)
+    what = history.names(models)
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=OWNER,
+            action=history.ACCEPTED,
+            target_type=history.PLAN,
+            target_id=plan_id,
+            sentence=t"Accepted the plan for {what}",
+            detail=note.detail,
+            items=(*models, _item_of(session, plan_id), *note.items),
+            changes=dict(note.changes),
+            facts={
+                "plan_id": str(plan_id),
+                "reserved_g": format_decimal(plan.totals.reserved_g),
+                "replaces": None,
+            },
+            undo=UndoRule(possible=False, reason=SAMPLE_ENTRY),
+            occurred_at=sample.accepted_at,
+            sample=True,
+        ),
+    )
+
+    return True
+
+
+def _item_of(session: Session, plan_id: UUID) -> LinkedItem:
+    plan = plan_store.read_plan(session, plan_id)
+    assert plan is not None  # noqa: S101 - it was stored just now
+
+    return history.plan_item(plan)
+
+
+def _has_every_spool(session: Session, sample: SamplePlan) -> bool:
+    """The owner can have used one up, or never weighed it, before the demo was loaded again."""
+    in_use = {one.spool_id for one in spools.list_stock(session) if one.net_g is not None}
+
+    return all(one.spool_id in in_use for one in sample.plates)
+
+
+def _store_not_accepted(session: Session, plan: NewPlan, at: datetime) -> None:
+    """In the earlier versions. The owner's open proposal stays the open one."""
+    waiting = plan_store.open_proposal(session)
+
+    if waiting is not None:
+        plan_rows.close(session, waiting.plan_id, PlanState.TURNED_DOWN, at)
+
+    plan_id = plan_store.store_proposal(session, plan, at)
+    plan_rows.close(session, plan_id, PlanState.TURNED_DOWN, at)
+
+    if waiting is not None:
+        plan_rows.open_again(session, waiting.plan_id, PlanState.PROPOSAL)
+
+
+# --- The project ----------------------------------------------------------------------------------
+
+
+def _add_project(
+    session: Session, sample: SamplePlan, plates: Mapping[UUID, PlateRequirement]
+) -> None:
+    """As "Add models" makes it, without the optional parts and without an entry of its own."""
+    parts = [one for one in library.parts_of(session, sample.model_id) if one.best_revision]
+    session.add(
+        ProjectRow(
+            id=SAMPLE_PROJECT_ID, model_id=sample.model_id, sets=1, created_at=sample.accepted_at
+        )
+    )
+    session.flush()
+    session.add_all(
+        ProjectPartRow(
+            project_id=SAMPLE_PROJECT_ID,
+            part_id=part.part_id,
+            revision_id=part.best_revision.revision_id,
+            needed=part.quantity,
+            kind=part.kind,
+            is_included=part.kind is not PartKind.OPTIONAL,
+        )
+        for part in parts
+        if part.best_revision is not None
+    )
+    begin_project(
+        session,
+        SAMPLE_PROJECT_ID,
+        {part.best_revision.revision_id for part in parts if part.best_revision is not None},
+        sample.accepted_at,
+    )
+
+    in_order = sorted(plates.values(), key=lambda one: one.slicer_plate_id)
+    rows = [
+        ProjectPlateRow(
+            project_id=SAMPLE_PROJECT_ID, plate_id=plate.plate_id, copies=1, position=position
+        )
+        for position, plate in enumerate(in_order, start=1)
+    ]
+    session.add_all(rows)
+    session.flush()
+
+    for row in rows:
+        match_copies(session, row, is_demo=True)
+
+    # The test prints have a fit check, and everything else waits for it.
+    kinds = {part.part_id: str(part.kind) for part in parts}
+    on_plate = parts_on(session, in_order)
+    tests = [row for row in rows if is_test_plate(on_plate[row.plate_id], kinds)]
+    session.add_all(
+        PlateLinkRow(before_id=test.id, after_id=other.id, kind=kind)
+        for test in tests
+        for other in rows
+        if other not in tests
+        for kind in LinkKind
+    )
+    session.flush()
+
+
+# --- The plan -------------------------------------------------------------------------------------
+
+
+def _values(session: Session) -> PlannerValues:
+    """The settings of the design. Loading the demo changes none of the owner's."""
+    return replace(
+        preferences.get_preferences(session),
+        weekday_hours=SAMPLE_WEEKDAY_HOURS,
+        weekend_hours=SAMPLE_WEEKEND_HOURS,
+        prints_may_run_overnight=True,
+        avoid_night_ends=False,
+        avoid_leftovers=False,
+        swap_time_s=15 * 60,
+        extra_percent=Decimal(8),
+        extra_g=Decimal(3),
+    )
+
+
+def _plan_of(
+    session: Session, sample: SamplePlan, plates: Mapping[UUID, PlateRequirement]
+) -> NewPlan:
+    settings = _values(session)
+    policy = ReservePolicy(factor=1 + settings.extra_percent / 100, fixed_g=settings.extra_g)
+    first_day = sample.bed_free_at.astimezone(local_timezone()).date() - timedelta(days=1)
+    calendar = Calendar(operator_hours(settings, [], first_day, _DAYS), first_day, _DAYS)
+    schedule = make_schedule(
+        calendar,
+        Bed(free_from=to_seconds(sample.bed_free_at), is_empty=False),
+        [NextPrint(one.plate_id, plates[one.plate_id].duration_s) for one in sample.plates],
+        settings.swap_time_s,
+    )
+    times = {one.key: one for one in schedule.prints}
+    run_ids = {
+        row.plate_id: row.id
+        for row in session.scalars(select(RunRow).where(RunRow.project_id == SAMPLE_PROJECT_ID))
+    }
+    runs = []
+
+    for place, one in enumerate(sample.plates, start=1):
+        plate = plates[one.plate_id]
+        timed = times[one.plate_id]
+        taken_off = calendar.attended.fit(timed.end, settings.swap_time_s)
+        [channel] = plate.channels
+        runs.append(
+            PlanRun(
+                run_id=run_ids[one.plate_id],
+                plate_id=one.plate_id,
+                project_id=SAMPLE_PROJECT_ID,
+                copy_number=1,
+                try_number=1,
+                is_demo=True,
+                place=place,
+                starts_at=to_instant(timed.start),
+                ends_at=to_instant(timed.end),
+                off_bed_at=None if taken_off is None else to_instant(taken_off.begin),
+                estimate_id=plate.estimate_id,
+                estimate_state=None if plate.state is None else plate.state.state,
+                duration_s=plate.duration_s,
+                lines=(
+                    PlanLine(
+                        channel=channel.channel,
+                        spool_id=one.spool_id,
+                        slot=one.slot,
+                        takes_out_spool_id=one.takes_out_spool_id,
+                        estimate_g=channel.grams,
+                        reserved_g=reserve_grams(channel.grams, policy),
+                    ),
+                ),
+            )
+        )
+
+    print_s = sum(run.duration_s or 0 for run in runs)
+    swap_s = len(runs) * settings.swap_time_s
+    ends = [one.end for one in schedule.prints]
+    whole_s = max(ends) - to_seconds(sample.bed_free_at)
+    last_end = to_instant(max(ends))
+
+    return NewPlan(
+        causes=(Cause(CauseCode.FIRST_PLAN),),
+        # It wasn't calculated from anything, so nothing can be compared with it.
+        basis=PlanBasis("the sample plan", {}),
+        made_with=PlanMadeWith(preferences.get_preferences(session).version, settings),
+        totals=PlanTotals(
+            plates_planned=len(runs),
+            plates_total=len(runs),
+            reserved_g=sum((run.lines[0].reserved_g or _ZERO for run in runs), _ZERO),
+            print_s=print_s,
+            swap_s=swap_s,
+            waiting_s=max(whole_s - print_s - swap_s, 0),
+            visits=len(schedule.visits),
+            night_ends=sum(calendar.sleep_at(end) is not None for end in ends),
+            spool_loads=sample.spool_loads,
+            last_print_ends_at=last_end,
+            off_bed_at=None if schedule.off_bed is None else to_instant(schedule.off_bed),
+            fastest_ends_at=last_end,
+            fastest_visits=len(schedule.visits),
+        ),
+        runs=tuple(runs),
+        is_proven=True,
+        is_demo=True,
+        draft_version=0,
+    )
+
+
+# --- Taking it away -------------------------------------------------------------------------------
+
+
+def remove_sample_plan(session: Session) -> None:
+    """Takes the sample plan, its project and its reservations away, and nothing else.
+
+    A later plan of the owner that has some of its plates loses those. What a print of it still
+    holds goes with that print.
+    """
+    plan_store.lock_planner(session)
+    run_ids = set(session.scalars(select(RunRow.id).where(RunRow.project_id == SAMPLE_PROJECT_ID)))
+    accepted = plan_store.accepted_plan(session)
+
+    if accepted is not None and {run.run_id for run in accepted.runs} & run_ids:
+        hold_all(session, accepted)
+
+        if {run.run_id for run in accepted.runs} <= run_ids:
+            _release(session, run_ids)
+        else:
+            take_out_of_plan(session, APP, run_ids)
+    else:
+        _release(session, run_ids)
+
+    _delete_plans(session, run_ids)
+    _delete_project(session, run_ids)
+
+
+def _release(session: Session, run_ids: Collection[UUID]) -> None:
+    held = holding.held_without_a_print(session).keys() & set(run_ids)
+
+    if held:
+        move_reservations(session, APP, release=held, models=())
+
+
+def _delete_plans(session: Session, run_ids: Collection[UUID]) -> None:
+    """Those that have only prints of the sample project. An undo then finds no plan before the
+    owner's own (D9, "An accepted plan")."""
+    if not run_ids:
+        return
+
+    with_sample = select(PlanRunRow.plan_id).where(PlanRunRow.run_id.in_(run_ids))
+    with_others = select(PlanRunRow.plan_id).where(PlanRunRow.run_id.not_in(run_ids))
+    plan_ids: Sequence[UUID] = session.scalars(
+        select(PlanRow.id).where(
+            PlanRow.is_demo, PlanRow.id.in_(with_sample), PlanRow.id.not_in(with_others)
+        )
+    ).all()
+    session.execute(
+        update(PlanRow)
+        .where(PlanRow.previous_plan_id.in_(plan_ids))
+        .values(previous_plan_id=None)
+        .execution_options(synchronize_session=False)
+    )
+    session.execute(delete(PlanRow).where(PlanRow.id.in_(plan_ids)))
+    session.flush()
+    session.expire_all()
+
+
+def _delete_project(session: Session, run_ids: Collection[UUID]) -> None:
+    """A print of the owner's own that was made of it stays, and so does its project, stopped."""
+    has_own_print = any(
+        not one.simulated for one in printer.attempts_for_runs(session, sorted(run_ids))
+    )
+    project = session.get(ProjectRow, SAMPLE_PROJECT_ID, populate_existing=True)
+
+    if project is None:
+        return
+
+    if has_own_print:
+        if project.state == OPEN:
+            project.state = STOPPED
+            project.stopped_at = utc_now()
+    else:
+        session.execute(delete(ProjectRow).where(ProjectRow.id == SAMPLE_PROJECT_ID))
+        session.expire_all()
+
+    session.flush()

@@ -98,7 +98,3 @@ def count_demo(session: Session) -> DemoHours:
         sample_dates=session.scalar(dates) or 0,
         has_own_hours=owner == HoursOwner.OWNER,
     )
-
-
-def remove_demo(session: Session) -> None:
-    remove_sample_hours(session)
