@@ -1,11 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ModelStore } from '../data/model-store';
 import { modelsRoutes } from '../models.routes';
+import { ModelFrame } from './model-frame';
 
 const PAGE = '/api/v1/catalogue/models/m1/page';
 
@@ -152,6 +155,27 @@ describe('the model page', () => {
 
     expect(text()).toContain('Sleeve');
     expect(text()).toContain('didn’t load');
+  });
+
+  it('keeps the data of the model before apart when another one opens', async () => {
+    await open('/m1');
+    await answer(PAGE, page);
+    await answer(DETAIL, detail);
+
+    const before = harness.fixture.debugElement.query(By.directive(ModelFrame));
+    const store = before.injector.get(ModelStore);
+
+    await harness.navigateByUrl('/m2');
+    await settle();
+    await answer(PAGE.replace('m1', 'm2'), {
+      ...page,
+      model: { ...page.model, id: 'm2', name: 'Collar' },
+    });
+
+    expect(text()).toContain('Collar');
+    expect(text()).not.toContain('Sleeve');
+    expect(store.modelId()).toBe('m1');
+    expect(store.data()!.model.name).toBe('Sleeve');
   });
 
   it('says that a model that is gone cannot be found', async () => {

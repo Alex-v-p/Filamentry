@@ -19,7 +19,7 @@ export const modelsRoutes: Routes = [
     children: [
       {
         path: '',
-        loadComponent: () => import('./page/model-frame').then((module) => module.ModelFrame),
+        loadComponent: () => import('./page/model-route').then((module) => module.ModelRoute),
         children: [
           { path: '', pathMatch: 'full', children: [] },
           drawer('edit', 'edit'),

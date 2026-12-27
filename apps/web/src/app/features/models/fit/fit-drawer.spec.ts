@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import type { FitAnswer } from '../data/model-types';
 import {
+  PAGE_URL,
   choose,
   field,
   openStore,
   pageOf,
   press,
+  refuse,
   revisionOf,
   settle,
   type,
@@ -62,5 +65,55 @@ describe('"Did it fit?"', () => {
     await press(element(), 'Save result');
 
     expect(request(SAVE_URL, 'PUT').request.body.use_now).toBe(true);
+  });
+
+  it('asks in words when another device gave another result', async () => {
+    const { element, answer, http, request } = await openFitOfA();
+    const fit = { verdict: 'poor_fit', attempt_id: null, reasons: [], noted_on: '2026-01-12' };
+
+    await press(element(), 'Fits');
+    await press(element(), 'Save result');
+    refuse(request(SAVE_URL, 'PUT'), 'changed_elsewhere');
+    await settle();
+    await answer(
+      PAGE_URL,
+      pageOf({}, [
+        revisionOf('b', { status: 'fits' }),
+        revisionOf('a', { version: 2, fit: fit as unknown as FitAnswer }),
+      ]),
+    );
+
+    expect(element().textContent).toContain('Poor fit');
+    expect(element().textContent).not.toContain('poor_fit');
+    http.expectNone({ url: SAVE_URL, method: 'PUT' });
+  });
+
+  it('never ticks "Use from now on" by itself when it saves over a newer version', async () => {
+    const { element, answer, request } = await openFitOfA();
+
+    await press(element(), 'Fits');
+    await press(element(), 'Save result');
+    refuse(request(SAVE_URL, 'PUT'), 'changed_elsewhere');
+    await settle();
+    // Meanwhile no other revision fits any more, which would tick the box of a new form.
+    await answer(PAGE_URL, pageOf({}, [revisionOf('b'), revisionOf('a', { version: 2 })]));
+
+    expect(request(SAVE_URL, 'PUT').request.body).toMatchObject({ version: 2, use_now: false });
+  });
+
+  it('keeps the text of "Something else" that was stored elsewhere', async () => {
+    const fit = {
+      verdict: 'poor_fit',
+      attempt_id: null,
+      reasons: ['something_else'],
+      other_reason: 'Warped at the rim',
+      noted_on: '2026-01-12',
+    } as unknown as FitAnswer;
+    const { element, request } = await openFitOfA([revisionOf('b'), revisionOf('a', { fit })]);
+
+    await type(element(), 'Note', 'Snug');
+    await press(element(), 'Save result');
+
+    expect(request(SAVE_URL, 'PUT').request.body.other_reason).toBe('Warped at the rim');
   });
 });

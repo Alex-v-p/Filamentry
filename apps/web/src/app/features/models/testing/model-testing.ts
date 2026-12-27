@@ -7,7 +7,6 @@ import {
 } from '@angular/common/http/testing';
 import { EnvironmentProviders, Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
 
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import type { SaveOutcome } from '../../../core/saves/save-outcomes';
@@ -184,7 +183,7 @@ export async function openStore(
 
   /** The look-up of a save without an answer gets this result. */
   const lookUp = async (outcome: SaveOutcome): Promise<void> => {
-    vi.spyOn(lookUps, 'read').mockReturnValue(of(outcome));
+    lookUps.answer = outcome;
     await TestBed.inject(PendingSaves).lookUpNow();
     await settle();
   };

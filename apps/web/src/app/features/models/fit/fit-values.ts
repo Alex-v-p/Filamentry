@@ -2,6 +2,7 @@
 import { localDay } from '../../../core/format/instant';
 import type { components } from '../../../core/api/generated/api';
 import type { LocalDay } from '../../../shared/ui/forms';
+import type { FieldGroup } from '../../../shared/ui/forms/form/merge';
 import type { Revision } from '../data/model-types';
 import { SIDES, Side, measuredBody, parseSide } from '../units/measured';
 
@@ -17,6 +18,9 @@ export interface FitValues {
   tooLoose: boolean;
 
   somethingElse: boolean;
+
+  /** Not on screen: a text that was stored with "Something else", so that saving here keeps it. */
+  otherReason: string | null;
 
   /** The attempt tried, or `''` for none. */
   printId: string;
@@ -41,6 +45,27 @@ export interface PrintToTry {
   day: LocalDay | null;
 }
 
+/** Reasons, or sides, from two devices never end up in one answer that nobody gave. */
+export const FIT_GROUPS: readonly FieldGroup<FitValues>[] = [
+  {
+    keys: ['tooTight', 'tooLoose', 'somethingElse'],
+    label: 'What was wrong?',
+    noun: 'what was wrong',
+    show: reasonsText,
+  },
+  { keys: ['x', 'y', 'z'], label: 'Measured size', noun: 'the measured size' },
+];
+
+function reasonsText(values: FitValues): string {
+  const reasons = [
+    values.tooTight ? 'Too tight' : null,
+    values.tooLoose ? 'Too loose' : null,
+    values.somethingElse ? 'Something else' : null,
+  ];
+
+  return reasons.filter(Boolean).join(', ') || 'Nothing chosen';
+}
+
 /** The newest confirmed print, its day and the revision's note; stored answers win. */
 export function firstValues(
   revision: Revision,
@@ -58,6 +83,7 @@ export function firstValues(
     tooTight: fit?.reasons.includes('too_tight') ?? false,
     tooLoose: fit?.reasons.includes('too_loose') ?? false,
     somethingElse: fit?.reasons.includes('something_else') ?? false,
+    otherReason: fit?.other_reason ?? null,
     printId: fit ? (fit.attempt_id ?? '') : (tried?.id ?? ''),
     date: fit?.noted_on ?? tried?.day ?? today,
     note: revision.note ?? '',
@@ -88,6 +114,7 @@ export function fitBody(values: FitValues, version: number) {
     version,
     verdict,
     reasons,
+    other_reason: reasons.includes('something_else') ? values.otherReason : null,
     note: values.note.trim() || null,
     noted_on: values.date,
     attempt_id: values.printId || null,

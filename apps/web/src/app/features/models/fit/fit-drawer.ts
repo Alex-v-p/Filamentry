@@ -11,6 +11,7 @@ import {
   Choice,
   ConflictChoice,
   ConflictValues,
+  CurrentRecord,
   DateField,
   EditFormDirective,
   MistakeSummary,
@@ -20,6 +21,7 @@ import {
   TextAreaField,
   TextField,
   createEditForm,
+  dayText,
   injectLocalNow,
   lengthRule,
 } from '../../../shared/ui/forms';
@@ -35,9 +37,11 @@ import {
 import { Toasts } from '../../../shared/ui/toast';
 import { Done, ModelSaves } from '../data/model-saves';
 import type { ModelStore } from '../data/model-store';
+import type { Revision } from '../data/model-types';
 import { historyRows, resultWords } from '../history/history-values';
 import { SIDES, SIDE_NAMES, Side, sideRule } from '../units/measured';
 import {
+  FIT_GROUPS,
   FitValues,
   Verdict,
   converted,
@@ -58,6 +62,7 @@ const EMPTY: FitValues = {
   tooTight: false,
   tooLoose: false,
   somethingElse: false,
+  otherReason: null,
   printId: '',
   date: null,
   note: '',
@@ -102,6 +107,8 @@ class FitDrawer {
   protected readonly surface = injectSurface<Data>();
 
   private readonly store = this.surface.data.store;
+
+  private readonly modelId = this.store.modelId()!;
 
   private readonly revisionId = this.surface.data.revisionId;
 
@@ -165,18 +172,33 @@ class FitDrawer {
     item: { noun: 'model', id: this.surface.data.store.modelId()! },
     record: { values: EMPTY, version: 0 },
     fields: {
-      verdict: { label: 'Result', noun: 'the result' },
+      verdict: {
+        label: 'Result',
+        noun: 'the result',
+        show: (verdict) => VERDICTS.find((one) => one.value === verdict)?.text ?? 'Not chosen',
+      },
       tooTight: { label: 'Too tight', noun: 'what was wrong' },
       tooLoose: { label: 'Too loose', noun: 'what was wrong' },
       somethingElse: { label: 'Something else', noun: 'what was wrong' },
-      printId: { label: 'Which print did you try?', noun: 'the print' },
-      date: { label: 'Tried on', noun: 'the date' },
+      // Kept with the other reasons, and never in question.
+      otherReason: { label: 'Other reason', noun: 'the reason', same: () => true },
+      printId: {
+        label: 'Which print did you try?',
+        noun: 'the print',
+        show: (id) => this.printChoices().find((one) => one.value === id)?.text ?? 'Another print',
+      },
+      date: {
+        label: 'Tried on',
+        noun: 'the date',
+        show: (day) => (day ? dayText(day) : 'Unknown'),
+      },
       note: { label: 'Note', noun: 'the note' },
       x: { label: 'Width', noun: 'the width' },
       y: { label: 'Depth', noun: 'the depth' },
       z: { label: 'Height', noun: 'the height' },
       useNow: { label: 'Use from now on', noun: 'the choice' },
     },
+    groups: FIT_GROUPS,
     rules: (path) => {
       lengthRule(path.note, MOST_NOTE_CHARACTERS);
       sideRule(path.x, 'x');
@@ -200,17 +222,13 @@ class FitDrawer {
     readCurrent: () =>
       this.api
         .get('/api/v1/catalogue/models/{model_id}/page', {
-          path: { model_id: this.store.modelId()! },
+          path: { model_id: this.modelId },
         })
         .pipe(
           map((page) => {
             const revision = page.revisions.find((one) => one.id === this.revisionId)!;
 
-            return {
-              values: this.valuesOf(revision, page.revisions),
-              version: revision.version,
-              changedAt: null,
-            };
+            return this.withOwnUseNow(this.recordOf(revision, page.revisions));
           }),
         ),
     whenClosed: {
@@ -262,17 +280,29 @@ class FitDrawer {
     }
   }
 
-  private valuesOf(
-    revision: NonNullable<ReturnType<FitDrawer['revision']>>,
+  /**
+   * "Use from now on" isn't stored: its first value only follows from the other revisions. So a
+   * newer page never ticks or clears the box that the owner looked at.
+   */
+  private withOwnUseNow(record: CurrentRecord<FitValues>): CurrentRecord<FitValues> {
+    return { ...record, values: { ...record.values, useNow: this.form.values().useNow } };
+  }
+
+  private recordOf(
+    revision: Revision,
     revisions: readonly { id: string; status: string }[],
-  ): FitValues {
+  ): CurrentRecord<FitValues> {
     const prints = this.prints().map(({ print }) => ({
       id: print.attempt_id!,
       day: dayOfPrint(print.finished_at),
     }));
     const otherFits = revisions.some((one) => one.id !== revision.id && one.status === 'fits');
 
-    return firstValues(revision, prints, otherFits, this.today().day);
+    return {
+      values: firstValues(revision, prints, otherFits, this.today().day),
+      version: revision.version,
+      changedAt: null,
+    };
   }
 
   /** An answer of the page never replaces what is typed: `refresh` leaves changed fields alone. */
@@ -287,11 +317,9 @@ class FitDrawer {
           this.toasts.success('That revision isn’t there any more');
           this.surface.close();
         } else if (revision && detail) {
-          this.form.refresh({
-            values: this.valuesOf(revision, data!.revisions),
-            version: revision.version,
-            changedAt: null,
-          });
+          const record = this.recordOf(revision, data!.revisions);
+
+          this.form.refresh(this.form.changed() ? this.withOwnUseNow(record) : record);
         }
       });
     });

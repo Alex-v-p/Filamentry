@@ -133,6 +133,11 @@ export class ModelFrame {
       return;
     }
 
+    // `ModelRoute` replaces this frame: what is still being saved here keeps its own model.
+    if (this.store.modelId() && this.store.modelId() !== id) {
+      return;
+    }
+
     const address = modelAddress(child);
     const navigation = this.router.currentNavigation() ?? this.router.lastSuccessfulNavigation();
 
