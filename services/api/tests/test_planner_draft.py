@@ -1,0 +1,332 @@
+"""The one draft: a value per field, what is refused, discarding, and storing it with a plan."""
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from filamentry.activity.contracts import OWNER
+from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.planner import draft, plan_store
+from filamentry.planner.builds import links, undoing
+from filamentry.planner.builds.adding import add_projects
+from filamentry.planner.builds.editing import read_edit_page
+from filamentry.planner.builds.stored import find_project
+from filamentry.planner.models import ProjectPlateRow, RunRow
+from filamentry.planner.schemas_builds import DraftView, EditPlateView, NewProject
+from filamentry.planner.schemas_draft import DraftChange
+from tests.planner_scene import PlannerScene, open_project
+from tests.test_planner_builds_support import PartsScene, enclosure_with_parts
+
+pytestmark = pytest.mark.postgres
+
+_READ: TypeAdapter[DraftChange] = TypeAdapter(DraftChange)
+
+
+@pytest.fixture
+def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> PlannerScene:
+    """The enclosure as a model with one part, on Thursday 17:40."""
+    return open_project(session, monkeypatch)
+
+
+def about(scene: PlannerScene, number: str, kind: str, **values: Any) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "project_id": str(scene.project_id),
+        "plate_id": str(scene.plates[number]),
+        **values,
+    }
+
+
+def change(session: Session, *bodies: dict[str, Any]) -> DraftView:
+    return draft.change_draft(session, [_READ.validate_python(one) for one in bodies])
+
+
+def plate_row(scene: PlannerScene, number: str) -> ProjectPlateRow:
+    return scene.session.scalars(
+        select(ProjectPlateRow)
+        .where(
+            ProjectPlateRow.project_id == scene.project_id,
+            ProjectPlateRow.plate_id == scene.plates[number],
+        )
+        .execution_options(populate_existing=True)
+    ).one()
+
+
+def on_page(scene: PlannerScene, number: str) -> EditPlateView:
+    [project] = [
+        one for one in read_edit_page(scene.session).projects if one.project_id == scene.project_id
+    ]
+
+    return next(one for one in project.plates if one.plate_id == scene.plates[number])
+
+
+# --- One value per field --------------------------------------------------------------------------
+
+
+def test_the_last_change_of_a_field_counts_and_each_raises_the_version(
+    scene: PlannerScene,
+) -> None:
+    first = change(scene.session, about(scene, "04", "copies", copies=2))
+    second = change(scene.session, about(scene, "04", "copies", copies=3))
+    same = change(scene.session, about(scene, "04", "copies", copies=3))
+
+    assert [one.count for one in (first, second, same)] == [1, 1, 1]
+    assert first.version < second.version == same.version
+    assert on_page(scene, "04").copies == 3
+    assert plate_row(scene, "04").copies == 1
+
+
+def test_the_value_that_is_stored_already_is_no_change(scene: PlannerScene) -> None:
+    changed = change(scene.session, about(scene, "04", "needed", is_optional=True))
+    back = change(scene.session, about(scene, "04", "needed", is_optional=False))
+
+    assert (changed.count, back.count) == (1, 0)
+    assert back.version > changed.version
+
+
+def test_a_pin_set_on_one_device_is_there_for_the_other(
+    scene: PlannerScene, client: TestClient
+) -> None:
+    """D5, criterion 33."""
+    scene.session.commit()
+    pin = {"kind": "pin", "run_id": str(scene.runs["06"]), "place": 3}
+    saved = client.patch(
+        "/api/v1/planner/draft",
+        json={"changes": [pin]},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+
+    assert saved.status_code == 200
+    [entry] = client.get("/api/v1/planner/draft").json()["changes"]
+    assert (entry["change"]["place"], entry["sentence"]) == (
+        3,
+        "Front hood and grille is pinned to place 3",
+    )
+
+
+def test_a_choice_for_a_plate_that_started_is_dropped(scene: PlannerScene) -> None:
+    change(
+        scene.session,
+        {"kind": "pin", "run_id": str(scene.runs["01"]), "place": 2},
+        about(scene, "01", "overnight", overnight="never"),
+        about(scene, "04", "needed", is_optional=True),
+    )
+    scene.set_clock("2026-01-15 20:00")
+    scene.start("01")
+
+    assert [one.change.kind for one in draft.read_draft(scene.session).changes] == ["needed"]
+    assert change(scene.session, about(scene, "01", "needed", is_optional=True)).count == 1
+
+
+# --- Refused --------------------------------------------------------------------------------------
+
+
+def test_fewer_copies_than_are_printed_is_refused(scene: PlannerScene) -> None:
+    change(scene.session, about(scene, "01", "copies", copies=2))
+    draft.store_in_projects(scene.session, draft.used_changes(scene.session))
+    scene.set_clock("2026-01-16 12:00")
+    scene.finish("01")
+    second = scene.session.scalars(
+        select(RunRow.id).where(RunRow.plate_id == scene.plates["01"], RunRow.copy_number == 2)
+    ).one()
+    scene.runs["01"] = second
+    scene.finish("01")
+
+    with pytest.raises(InvalidInputError) as refused:
+        change(scene.session, about(scene, "01", "copies", copies=1))
+
+    assert refused.value.code == "already_printed"
+
+
+def test_plates_cant_wait_for_each_other(scene: PlannerScene) -> None:
+    after = str(scene.plates["04"])
+    change(scene.session, about(scene, "03", "after", after_plate_ids=[after]))
+
+    with pytest.raises(ConflictError) as refused:
+        change(
+            scene.session,
+            about(scene, "04", "fit_check", waiting_plate_ids=[str(scene.plates["03"])]),
+            about(scene, "04", "after", after_plate_ids=[str(scene.plates["03"])]),
+        )
+
+    assert refused.value.code == "waits_for_each_other"
+
+
+def test_never_overnight_cant_be_chosen_for_the_frame(scene: PlannerScene) -> None:
+    """D5, criterion 30."""
+    with pytest.raises(ConflictError) as refused:
+        change(scene.session, about(scene, "04", "overnight", overnight="never"))
+
+    assert refused.value.code == "too_long_for_a_day"
+    assert refused.value.context["available_s"] == 15 * 3600 + 45 * 60
+    assert not on_page(scene, "04").never_overnight_is_possible
+    assert change(scene.session, about(scene, "11", "overnight", overnight="never")).count == 1
+
+
+# --- Order and fit checks -------------------------------------------------------------------------
+
+
+def test_a_fit_check_sets_the_order_and_taking_the_order_away_ends_the_waiting(
+    scene: PlannerScene,
+) -> None:
+    rail = str(scene.plates["07"])
+    change(scene.session, about(scene, "03", "fit_check", waiting_plate_ids=[rail]))
+    waiting = on_page(scene, "07")
+    assert waiting.after_plate_ids == waiting.waits_for_fit_of == [scene.plates["03"]]
+
+    change(scene.session, about(scene, "07", "after", after_plate_ids=[]))
+    free = on_page(scene, "07")
+    assert (free.after_plate_ids, free.waits_for_fit_of) == ([], [])
+
+    change(scene.session, about(scene, "03", "fit_check", waiting_plate_ids=[rail]))
+    change(scene.session, about(scene, "03", "fit_check", waiting_plate_ids=[]))
+    ordered = on_page(scene, "07")
+    assert (ordered.after_plate_ids, ordered.waits_for_fit_of) == ([scene.plates["03"]], [])
+
+
+# --- Discarding -----------------------------------------------------------------------------------
+
+
+def test_discarding_can_be_undone_and_keeps_a_later_change(scene: PlannerScene) -> None:
+    change(
+        scene.session,
+        about(scene, "04", "copies", copies=2),
+        about(scene, "03", "needed", is_optional=True),
+    )
+    discarded = draft.discard_draft(scene.session, OWNER)
+    assert draft.read_draft(scene.session).count == 0
+    change(scene.session, about(scene, "04", "copies", copies=5))
+    assert discarded.event_id is not None
+
+    undoing.undo(scene.session, OWNER, discarded.event_id)
+
+    assert draft.read_draft(scene.session).count == 2
+    assert on_page(scene, "04").copies == 5
+    assert draft.discard_draft(scene.session, OWNER).event_id is not None
+    assert draft.discard_draft(scene.session, OWNER).event_id is None
+
+
+# --- With a plan ----------------------------------------------------------------------------------
+
+
+def snapshot(scene: PlannerScene) -> tuple[Any, ...]:
+    assert scene.project_id is not None
+    project = find_project(scene.session, scene.project_id)
+    of_project = links.Links.read(scene.session, scene.project_id)
+    runs = scene.session.scalars(
+        select(RunRow)
+        .where(RunRow.project_id == scene.project_id)
+        .order_by(RunRow.id)
+        .execution_options(populate_existing=True)
+    ).all()
+
+    return (
+        project.deadline_at,
+        project.when_late,
+        [
+            (row.copies, row.is_optional, row.overnight, row.filament_rules, row.is_removed)
+            for row in (plate_row(scene, number) for number in sorted(scene.runs))
+        ],
+        sorted(of_project.order),
+        sorted(of_project.waiting),
+        [(run.id, run.copy_number, run.is_left_out, run.chosen_spools) for run in runs],
+    )
+
+
+def test_storing_the_draft_and_putting_it_back(scene: PlannerScene) -> None:
+    """D5, criterion 33: undo after accepting brings the draft back."""
+    session = scene.session
+    change(
+        session,
+        about(scene, "04", "copies", copies=2),
+        about(scene, "03", "needed", is_optional=True),
+        about(scene, "11", "overnight", overnight="always"),
+        about(scene, "05", "removed", is_removed=True),
+        about(scene, "10", "print_again", times=1),
+        about(scene, "03", "fit_check", waiting_plate_ids=[str(scene.plates["07"])]),
+        about(scene, "11", "filament", channel=1, always_spool_id=str(scene.spools["Black D"])),
+        {"kind": "left_out", "run_id": str(scene.runs["09"]), "is_left_out": True},
+        {
+            "kind": "spool",
+            "run_id": str(scene.runs["10"]),
+            "channel": 1,
+            "spool_id": str(scene.spools["Black C"]),
+        },
+        {"kind": "project_first", "project_id": str(scene.project_id)},
+        {
+            "kind": "deadline",
+            "project_id": str(scene.project_id),
+            "deadline_at": "2026-01-18T22:00:00Z",
+            "when_late": "do_not_plan",
+        },
+    )
+    before = snapshot(scene)
+    used = draft.used_changes(session)
+    plan_store.lock_planner(session)
+
+    kept = draft.store_in_projects(session, used)
+
+    assert draft.read_draft(session).count == 0
+    assert plate_row(scene, "04").copies == 2
+    assert plate_row(scene, "10").copies == 2
+    assert plate_row(scene, "05").is_removed
+    copies = session.scalars(select(RunRow).where(RunRow.plate_id == scene.plates["04"])).all()
+    assert sorted(run.copy_number for run in copies) == [1, 2]
+    assert snapshot(scene) != before
+
+    draft.put_back(session, kept, used)
+
+    assert snapshot(scene) == before
+    assert draft.used_changes(session) == used
+
+
+def test_more_copies_beside_the_draft_raise_its_total(scene: PlannerScene) -> None:
+    """D5, "There is one draft": 3 becomes 4, and discarding goes back to the project's number."""
+    change(scene.session, about(scene, "04", "copies", copies=3))
+
+    added = add_projects(scene.session, OWNER, [NewProject(model_id=scene.model_id)])
+
+    assert added.project_ids == [scene.project_id]
+    assert on_page(scene, "04").copies == 4
+    draft.discard_draft(scene.session, OWNER)
+    assert on_page(scene, "04").copies == 2
+
+
+# --- "What to print" ------------------------------------------------------------------------------
+
+
+def test_the_page_changes_nothing_and_adds_up_what_is_left(scene: PlannerScene) -> None:
+    before = snapshot(scene)
+    change(scene.session, about(scene, "03", "needed", is_optional=True))
+    page = read_edit_page(scene.session)
+    [project] = page.projects
+
+    assert (page.has_changes, page.can_calculate) == (True, True)
+    assert (project.needed.plates, project.with_optional and project.with_optional.plates) == (
+        10,
+        11,
+    )
+    assert {one.colour_name: one.plates for one in project.colours} == {"White": 6, "Black": 5}
+    assert snapshot(scene) == before
+
+
+def test_parts_and_colours_choose_other_plates(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parts: PartsScene = enclosure_with_parts(session, monkeypatch)
+    project_id = parts.build()
+    chosen = [one.model_dump(mode="json") for one in parts.choices("Rear sleeve")]
+    change(session, {"kind": "parts", "project_id": str(project_id), "sets": 2, "parts": chosen})
+    [project] = [one for one in read_edit_page(session).projects if one.project_id == project_id]
+    copies: dict[UUID, int] = {one.plate_id: one.copies for one in project.plates}
+
+    assert project.sets == 2
+    assert parts.plates["05"] not in copies
+    assert (copies[parts.plates["04"]], copies[parts.plates["01"]]) == (2, 1)
+    # The project itself doesn't change before a plan is accepted.
+    assert parts.project(project_id).sets == 1
