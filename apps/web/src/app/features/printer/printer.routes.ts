@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import type { PageInfo } from '../../core/shell/page-info';
+import { leavePageGuard } from '../../shared/ui/surface/leave-page';
 
 /** A page below the Printer page. */
 function inside(title: string, up: string): { page: PageInfo } {
@@ -51,6 +52,7 @@ export const printerRoutes: Routes = [
   {
     path: 'prints/:id/model',
     data: inside('Which model is this?', '/printer/prints'),
+    canDeactivate: [leavePageGuard],
     loadComponent: () =>
       import('./link/choose-model-page').then((module) => module.ChooseModelPage),
   },

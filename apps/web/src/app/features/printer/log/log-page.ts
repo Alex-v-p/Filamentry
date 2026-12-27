@@ -1,11 +1,34 @@
-import { Component } from '@angular/core';
+/** `/printer/log`: the form of a new print over "Prints to confirm" (D6, "Screens"). */
+import { Component, ElementRef, afterNextRender, inject } from '@angular/core';
+import { Router } from '@angular/router';
 
-import { MissingPage } from '../../../core/shell/missing-page';
+import { ConfirmList } from '../confirm/confirm-list';
+import { printerLinks } from '../printer-links';
+import { PrintForms } from '../prints/print-forms';
 
-/** Stands in until slice S5 builds this page. */
 @Component({
   selector: 'app-log-page',
-  imports: [MissingPage],
-  template: '<app-missing-page [built]="false" />',
+  imports: [ConfirmList],
+  template: '<app-confirm-list />',
 })
-export class LogPage {}
+export class LogPage {
+  private readonly router = inject(Router);
+
+  private readonly forms = inject(PrintForms);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  constructor() {
+    afterNextRender(() => void this.openForm());
+  }
+
+  private async openForm(): Promise<void> {
+    const origin = this.element.querySelector<HTMLElement>('h1') ?? this.element;
+
+    await this.forms.open({ use: 'log' }, origin);
+
+    if (this.router.url.startsWith(printerLinks.log)) {
+      await this.router.navigateByUrl(printerLinks.confirm, { replaceUrl: true });
+    }
+  }
+}
