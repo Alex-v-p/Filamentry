@@ -64,10 +64,11 @@ def slots_during(
     return [to_assignment(row) for row in rows]
 
 
-def contents_so_far(session: Session, printer_id: UUID) -> list[KnownContent]:
+def contents_so_far(session: Session, printer_id: UUID | None) -> list[KnownContent]:
     """Everything that the owner has entered about the slots by now. Without a limit in time: what
-    is said later about when a print ran, or what was in a slot, can reach back to any of it."""
-    rows = slots_during(session, printer_id, datetime.min.replace(tzinfo=UTC), None)
+    is said later about when a print ran, or what was in a slot, can reach back to any of it.
+    ``printer_id`` None: no printer is connected."""
+    rows = slots_during(session, printer_id or NO_PRINTER, datetime.min.replace(tzinfo=UTC), None)
     began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
     found = {
         KnownContent(

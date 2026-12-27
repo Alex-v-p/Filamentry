@@ -11488,6 +11488,8 @@ export interface components {
             conflicts: components["schemas"]["EstimateConflictOut"][];
             /** Duration S */
             duration_s: number | null;
+            /** Grams Include Waste */
+            grams_include_waste: boolean | null;
             /** Is Confirmed */
             is_confirmed: boolean;
             /** More File Ids */
@@ -18376,6 +18378,8 @@ export interface components {
             files: components["schemas"]["FilesToPrint"];
             /** Has Only Sample Spools */
             has_only_sample_spools: boolean;
+            /** Is In Plan */
+            is_in_plan: boolean;
             last_print: components["schemas"]["LastGoodPrint"] | null;
             /** Lines */
             lines: components["schemas"]["CheckedLine"][];

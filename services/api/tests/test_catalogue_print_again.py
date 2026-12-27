@@ -133,6 +133,7 @@ def test_a_sliced_model_can_be_added_once(drawer: Drawer) -> None:
     assert added[0].json() == added[1].json()
     assert drawer.runs() == 1
     assert drawer.scene.session.scalar(select(func.count()).select_from(ReservationRow)) == 0
+    assert (answer["is_in_plan"], drawer.open()["is_in_plan"]) == (False, True)
 
 
 def test_the_first_moment_comes_from_the_planner(drawer: Drawer) -> None:

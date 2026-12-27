@@ -48,7 +48,8 @@
         </dd>
       </div>
 
-      @if (showsFigures) {
+      <!-- With several parts every plate has its own under "Plates". -->
+      @if (showsFigures && !data.parts) {
         <div class="flex gap-3">
           <dt class="m w-28 flex-none">Estimate</dt>
 

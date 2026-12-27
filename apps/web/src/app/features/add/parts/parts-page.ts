@@ -1,9 +1,10 @@
 /** `/add/:importId/parts`: "Are these the parts?" (D10, Q2). Every change goes into the draft. */
-import { Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { Component, DOCUMENT, computed, inject, input, linkedSignal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { Button } from '../../../shared/ui/button/button';
-import { MenuEntry } from '../../../shared/ui/surface';
+import { MenuEntry, Surfaces } from '../../../shared/ui/surface';
+import { askQuestion } from '../../models/states/question-dialog';
 import { PartRowChange, PartTable, PartTableRow } from '../../models/parts/part-table';
 import { countWords } from '../../models/parts/part-words';
 import { DraftNotes } from './draft-notes';
@@ -75,6 +76,10 @@ export class PartsPage {
   readonly importId = input.required<string>();
 
   private readonly router = inject(Router);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly document = inject(DOCUMENT);
 
   protected readonly store = injectImportDraft(this.importId);
 
@@ -159,10 +164,23 @@ export class PartsPage {
     this.save(this.parts().map((part) => (partKey(part) === key ? { ...part, ...change } : part)));
   }
 
-  protected asOnePart(): void {
-    this.typed.set(null);
-    this.store()?.change({ parts: [], one_part: true }, true);
-    void this.toNaming();
+  /** The saved parts stay in the draft, so that Back brings them back with their names (Q16.10). */
+  protected async asOnePart(): Promise<void> {
+    const isSure = await askQuestion(
+      this.surfaces,
+      {
+        title: 'Treat the whole file as one part?',
+        text: `You then can’t follow its ${this.parts().length} parts one by one. Back brings them back until you add the file.`,
+        keep: 'Cancel',
+        confirm: 'Treat as one part',
+      },
+      this.document.activeElement as HTMLElement,
+    );
+
+    if (isSure) {
+      this.store()?.change({ one_part: true }, true);
+      void this.toNaming();
+    }
   }
 
   protected next(): void {

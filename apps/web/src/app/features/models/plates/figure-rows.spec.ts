@@ -39,6 +39,7 @@ function setOf(origin: 'gcode' | 'typed', grams: (string | null)[]): FigureSet {
     conflicts: [],
     is_confirmed: false,
     asks_shape: false,
+    grams_include_waste: null,
     more_file_ids: [],
     outcome_key: 'k',
   };

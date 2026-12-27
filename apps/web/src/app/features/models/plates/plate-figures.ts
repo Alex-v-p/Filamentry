@@ -293,6 +293,7 @@ export class PlateFigureList {
                 channels: figures.channels,
                 not_used: figures.not_used,
                 duration_s: figures.duration_s,
+                grams_include_waste: figures.grams_include_waste,
               },
             ]
           : [],

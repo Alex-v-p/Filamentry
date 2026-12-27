@@ -242,6 +242,8 @@ class FigureSetView:
     duration_s: int | None
     verdict: EstimateVerdict
     shape_not_checked: bool
+    # The answer about filament flushed between colours. None: nobody said.
+    grams_include_waste: bool | None
     colour_change_waste: Literal["probably_missing"] | None
     conflicts: tuple[EstimateConflict, ...]
     is_confirmed: bool

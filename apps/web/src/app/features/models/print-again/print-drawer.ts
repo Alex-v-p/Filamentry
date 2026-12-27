@@ -45,6 +45,7 @@ import {
   hasMistake,
   hasTypedFigures,
   lineKey,
+  ofOtherPlates,
   plateKey,
   startChoices,
   withFilament,
@@ -66,6 +67,7 @@ import {
   changeWords,
   duration,
   fitTitle,
+  fits,
   grams,
   needWords,
   optionWords,
@@ -802,7 +804,8 @@ export class PrintDrawer {
         this.weigh(change.spool!.spool_id);
         break;
       case 'another_spool': {
-        const short = this.answer()!.lines.find((line) => line.verdict === 'too_little');
+        // The server offers it only when one line doesn't fit, also when nobody can tell.
+        const short = this.answer()!.lines.find((line) => !fits(line));
 
         if (short && change.spool) {
           this.pickSpool(lineKey(short.plate_id, short.channel), change.spool.spool_id);
@@ -916,12 +919,31 @@ export class PrintDrawer {
 
       this.figuresKey.reset();
       this.sayFiguresSaved(answer, saved.event_ids);
-      this.openForms.set(new Set());
-      this.typedAgainst = null;
-      this.change({ typed: {}, times: {}, added: {}, aside: {} });
+
+      const { typed, times, added } = this.choices();
+      const left = {
+        typed: ofOtherPlates(typed, saved.plate_ids),
+        times: ofOtherPlates(times, saved.plate_ids),
+        added: ofOtherPlates(added, saved.plate_ids),
+        aside: {},
+      };
+      const isAllSaved = !hasTypedFigures({ ...this.choices(), ...left });
+
+      if (isAllSaved) {
+        this.openForms.set(new Set());
+        this.typedAgainst = null;
+        this.change({ typed: {}, times: {}, added: {}, aside: {} });
+      } else {
+        this.typedAgainst = null;
+        this.change(left);
+        this.addProblem.set(
+          'The figures you typed for a plate that isn’t ticked aren’t saved. Tick it to save them.',
+        );
+      }
+
       this.ask();
 
-      return true;
+      return isAllSaved;
     } catch (error) {
       const problem = error as ApiProblem;
 

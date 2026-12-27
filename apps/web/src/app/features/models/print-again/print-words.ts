@@ -53,6 +53,10 @@ const CANT: Record<string, VerdictWords> = {
   },
 };
 
+export function fits(line: CheckedLine): boolean {
+  return line.verdict in FITS;
+}
+
 export function verdictWords(line: CheckedLine): VerdictWords {
   const spool = line.spools.at(-1);
   const name = spool?.spool.label ?? 'this spool';

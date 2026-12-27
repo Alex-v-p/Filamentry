@@ -12196,6 +12196,17 @@
             ],
             "title": "Duration S"
           },
+          "grams_include_waste": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams Include Waste"
+          },
           "is_confirmed": {
             "title": "Is Confirmed",
             "type": "boolean"
@@ -12254,6 +12265,7 @@
           "duration_s",
           "verdict",
           "shape_not_checked",
+          "grams_include_waste",
           "colour_change_waste",
           "conflicts",
           "is_confirmed",
@@ -32420,6 +32432,10 @@
             "title": "Has Only Sample Spools",
             "type": "boolean"
           },
+          "is_in_plan": {
+            "title": "Is In Plan",
+            "type": "boolean"
+          },
           "last_print": {
             "anyOf": [
               {
@@ -32525,7 +32541,8 @@
           "since",
           "still_needed",
           "can_add",
-          "times"
+          "times",
+          "is_in_plan"
         ],
         "title": "PrintAgain",
         "type": "object"

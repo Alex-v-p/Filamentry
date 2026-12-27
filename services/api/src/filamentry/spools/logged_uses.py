@@ -22,7 +22,7 @@ from filamentry.spools.print_spools import (
     overlaps,
 )
 
-type _Place = tuple[SlotKind, int | None]
+type Place = tuple[SlotKind, int | None]
 type Filament = tuple[PrintUse, UseOfSpools]
 
 
@@ -69,7 +69,7 @@ def spools_of_logged(
     news = _news(filaments, named, stretch, rows, {spool.id for spool in stock})
     by_id = {spool.id: spool for spool in stock}
     found: list[Filament] = []
-    told: set[_Place] = set()
+    told: set[Place] = set()
 
     for filament in filaments:
         changed = [one for place, one in news.items() if filament.may_use(place, one.began)]
@@ -112,9 +112,9 @@ class _Named:
     """
 
     use: PrintUse
-    places: frozenset[_Place]
+    places: frozenset[Place]
     only_from: datetime | None
-    place: _Place | None = None
+    place: Place | None = None
     joined: SlotInterval | None = None
     was_emptied: bool = False
     has_no_slot: bool = False
@@ -171,12 +171,12 @@ class _Named:
 
         return cls(use, places, first.loaded_from)
 
-    def may_use(self, place: _Place, moment: datetime) -> bool:
+    def may_use(self, place: Place, moment: datetime) -> bool:
         """Whether it may use this slot at this moment or later."""
         return self.only_from is None or place in self.places or moment < self.only_from
 
 
-def known_places(use: PrintUse, stretch: PrintStretch) -> frozenset[_Place]:
+def known_places(use: PrintUse, stretch: PrintStretch) -> frozenset[Place]:
     """The slots that its spool was in during the print, by what was known when it was named."""
     if use.chosen_spool_id is None or stretch.looked_from is None:
         return frozenset()
@@ -210,7 +210,7 @@ def _news(
     stretch: PrintStretch,
     rows: Sequence[SlotInterval],
     stock_ids: Collection[UUID],
-) -> dict[_Place, _News]:
+) -> dict[Place, _News]:
     known = {one for each in filaments for one in each.use.known_when_named or ()}
     found = {}
 
@@ -263,7 +263,7 @@ def _news(
 def _can_join(
     row: SlotInterval,
     began: datetime,
-    place: _Place,
+    place: Place,
     filaments: Sequence[_Named],
     stretch: PrintStretch,
 ) -> bool:
@@ -305,7 +305,7 @@ def _is_known(
     return False
 
 
-def _usable_until(filaments: Sequence[_Named], place: _Place) -> datetime | None:
+def _usable_until(filaments: Sequence[_Named], place: Place) -> datetime | None:
     """Until when one of the filaments may use this slot. None: the whole print."""
     moments = [
         None if one.only_from is None or place in one.places else one.only_from for one in filaments
@@ -450,7 +450,7 @@ def _earliest_start(
     return left_at if was_elsewhere else unknown_since
 
 
-def _common(uses: Sequence[PrintUse], place: _Place) -> PrintUse:
+def _common(uses: Sequence[PrintUse], place: Place) -> PrintUse:
     """Only what all of these filaments have in common is known about the one in this slot."""
     first = uses[0]
     has_one_material = len({use.material for use in uses}) == 1
@@ -480,5 +480,5 @@ def _rows(slots: Sequence[SlotInterval]) -> list[SlotInterval]:
     return sorted(slots, key=lambda row: row.loaded_from)
 
 
-def _place(row: SlotInterval) -> _Place:
+def _place(row: SlotInterval) -> Place:
     return SlotKind(row.slot_kind), row.channel

@@ -327,6 +327,16 @@ def test_every_plate_of_the_model_has_its_figures_on_the_page(rails: Parts) -> N
     assert plates["04"]["figures"]["summary"]["state"] == "current"
     assert plates["07"]["figures"]["summary"]["state"] == "old"
 
+    # The answer about the waste comes back, so that a later change keeps it.
+    figures = {
+        "channels": [{"channel": 1, "material": "PETG", "colour_hex": "#111111", "grams": "21"}],
+        "duration_s": 3600,
+        "grams_include_waste": True,
+    }
+    rails.call("POST", f"/imports/plates/{plates['04']['plate_id']}/estimates", figures)
+    plates = {one["number"]: one for one in rails.call("GET", path)["plates"]}
+    assert plates["04"]["figures"]["grams_include_waste"] is True
+
 
 def test_another_part_can_join_the_plate(rails: Parts) -> None:
     said = rails.say("07", Drive_rail=2, Frame=1)

@@ -68,6 +68,7 @@ export function answerOf(change: Partial<PrintAgain> = {}): PrintAgain {
     plates_fitting: ['p1'],
     add_spool_g: null,
     has_only_sample_spools: false,
+    is_in_plan: false,
     since: null,
     still_needed: [],
     can_add: true,

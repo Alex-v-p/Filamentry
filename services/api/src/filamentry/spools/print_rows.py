@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.forms_shown import since_taken_back
-from filamentry.spools.logged_uses import Filament, spools_of_logged
+from filamentry.spools.logged_uses import Filament, Place, known_places, spools_of_logged
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -35,6 +35,19 @@ def stored_uses(uses: tuple[PrintUse, ...]) -> list[dict[str, object]]:
 def uses_of(attempt: AttemptUsage) -> tuple[PrintUse, ...]:
     """As it was told. Never empty: when nothing is known, one filament of any kind."""
     return _USES.validate_python(attempt.uses or ()) or (PrintUse(),)
+
+
+def is_logged(attempt: AttemptUsage) -> bool:
+    """By hand: the owner named the spools, and no printer said from which slots."""
+    return any(use.known_when_named is not None for use in uses_of(attempt))
+
+
+def places_when_named(attempt: AttemptUsage, spool_id: UUID) -> frozenset[Place]:
+    """Of a print logged by hand: the slots that this spool was in during it, by what the slots said
+    when the owner named the spools. A line without a slot belongs there (D4, criterion 64)."""
+    [use, *_] = uses_of(attempt)
+
+    return known_places(replace(use, chosen_spool_id=spool_id), stretch_of(attempt))
 
 
 def merged_records(attempt: AttemptUsage) -> frozenset[UUID]:

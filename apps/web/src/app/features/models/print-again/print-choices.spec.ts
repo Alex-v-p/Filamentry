@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { closingSentence, hasMistake, startChoices, wishOf } from './print-choices';
+import { closingSentence, hasMistake, ofOtherPlates, startChoices, wishOf } from './print-choices';
 import { answerOf } from './print-testing';
 
 const NAMES = { revision: 'b', spool: 'Black E' };
 
 describe('choices of Print again', () => {
+  it('keeps what was typed for a plate that was not saved', () => {
+    const typed = { 'p1:1': 'a', 'p2:1': 'b', ':1': 'c', p2: 'd' };
+
+    expect(ofOtherPlates(typed, ['p1'])).toEqual({ 'p2:1': 'b', p2: 'd' });
+  });
+
   it('takes revision and copies from the address', () => {
     const choices = startChoices({ rev: 'a', copies: '3' });
 
