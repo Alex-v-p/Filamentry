@@ -1,7 +1,7 @@
 /**
  * The library before the first model: boards G3 and G74. A way whose page isn't built is left
- * out; with no way left the page only says that the library is empty. "Load demo data" waits for
- * its window (D9).
+ * out; with no way left the page only says that the library is empty. "Load demo data" shows as soon
+ * as the server says that it can be loaded, and opens the window of D9.
  */
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -10,6 +10,11 @@ import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { IconName } from '../../../shared/ui/icon/icons';
+import { Surfaces } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
+import { DemoData } from '../../settings/demo/demo-data';
+import { loadText } from '../../settings/demo/demo-words';
+import { openLoadDemo } from '../../settings/demo/load-dialog';
 import { libraryLinks } from '../data/library-links';
 
 interface Way {
@@ -89,6 +94,21 @@ function waysToStart(): Way[] {
             }
           </li>
         }
+
+        @if (demoText(); as text) {
+          <li class="row g16 wrap border-t border-line py-4">
+            <app-icon name="lib" [size]="24" />
+
+            <span class="grow basis-48">
+              <span class="b block">Load demo data</span>
+              <span class="s m block">{{ text }}</span>
+            </span>
+
+            <button type="button" class="btn" [disabled]="isOffline()" (click)="loadDemo()">
+              {{ demo.isBusy() ? 'Show progress' : 'Load' }}
+            </button>
+          </li>
+        }
       </ul>
 
       <p class="s m">You don’t need a printer or AI for any of this.</p>
@@ -105,4 +125,29 @@ export class FirstUse {
   private readonly connection = inject(Connection);
 
   protected readonly isOffline = computed(() => this.connection.isOffline());
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly toasts = inject(Toasts);
+
+  protected readonly demo = inject(DemoData);
+
+  protected readonly demoText = computed(() => {
+    const demo = this.demo.demo();
+
+    return demo && demo.state !== 'loaded' ? loadText(demo) : null;
+  });
+
+  constructor() {
+    void this.demo.read().then((demo) => {
+      // The setup page was closed while it was loading: this is where that is seen (F23.20).
+      if (demo?.state === 'loading') {
+        this.loadDemo();
+      }
+    });
+  }
+
+  protected loadDemo(): void {
+    void openLoadDemo(this.surfaces, this.toasts, this.demo);
+  }
 }

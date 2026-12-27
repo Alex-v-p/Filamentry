@@ -142,7 +142,7 @@ def save_controls(
 
     row.check_version(version_read)
 
-    if changes.get("sample_ai_on", {}).get("to") and not sample_scope.exists():
+    if changes.get("sample_ai_on", {}).get("to") and not sample_scope.exists(session):
         raise ConflictError(
             "The sample AI is only there with demo data and without an AI node.",
             code="no_sample_ai",
@@ -195,7 +195,7 @@ def provider_for(session: Session, feature: Feature) -> AiProvider:
             code="ai_test_failed",
         )
 
-    provider = _provider(row)
+    provider = _provider(session, row)
 
     # Prints and pictures: it recognises nothing, and the findings of the recording are its own.
     if feature is Feature.DETECTION and sample_scope.is_limited(provider):
@@ -211,7 +211,7 @@ def provider_for_trial(session: Session) -> AiProvider:
     if not row.enabled:
         raise _switched_off("AI is switched off.")
 
-    provider = _provider(row)
+    provider = _provider(session, row)
 
     if sample_scope.is_limited(provider):
         raise _sample_only()
@@ -229,9 +229,9 @@ def _sample_only() -> ServiceUnavailableError:
     )
 
 
-def _provider(row: Controls) -> AiProvider:
+def _provider(session: Session, row: Controls) -> AiProvider:
     """The node, or the sample AI where there is none. Never one after the other failed."""
-    if sample_scope.is_on(row):
+    if sample_scope.is_on(session, row):
         return SampleProvider()
 
     try:
@@ -326,7 +326,7 @@ def check_health(*, test_reply: bool = False) -> tuple[AiState, str | None, dict
     """
     with unit_of_work() as session:
         row = controls(session)
-        is_enabled, has_sample = row.enabled, sample_scope.is_on(row)
+        is_enabled, has_sample = row.enabled, sample_scope.is_on(session, row)
 
     if not is_enabled:
         return AiState.SWITCHED_OFF, "AI is switched off.", None
@@ -404,7 +404,7 @@ def status(session: Session) -> Status:
     is_real = (
         ProviderKind(settings.ai_provider) is ProviderKind.OPENAI_COMPATIBLE and is_node_set_up()
     )
-    has_sample_ai = sample_scope.is_on(row)
+    has_sample_ai = sample_scope.is_on(session, row)
     sample = has_sample_ai or (is_node_set_up() and not is_real)
     kind = ProviderKind.OFF
 

@@ -17,6 +17,9 @@ export type SessionInfo = components['schemas']['SessionState'];
 
 export type SessionState = components['schemas']['SessionStatus'];
 
+/** What a first setup begins with. */
+export type StartWith = components['schemas']['StartWith'];
+
 export type PasswordChanged = components['schemas']['PasswordChanged'];
 
 /** How the last session of this tab ended. `ended`: not by the owner's doing here. */
@@ -162,8 +165,17 @@ export class SessionStore {
    * One key per set of values, kept by the caller: the same key never goes out with others. The
    * request is cancelled when the caller stops listening.
    */
-  setup(setupToken: string, password: string, idempotencyKey: string): Observable<SessionInfo> {
-    const body = { setup_token: setupToken, password: normalisedPassword(password) };
+  setup(
+    setupToken: string,
+    password: string,
+    startWith: StartWith,
+    idempotencyKey: string,
+  ): Observable<SessionInfo> {
+    const body = {
+      setup_token: setupToken,
+      password: normalisedPassword(password),
+      start_with: startWith,
+    };
 
     return this.changing$(this.api.post('/api/v1/auth/setup', { body, idempotencyKey }));
   }

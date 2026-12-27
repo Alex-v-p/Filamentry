@@ -25,6 +25,7 @@ from filamentry.activity.days import groups_of
 from filamentry.activity.entries import entries_of, known_results
 from filamentry.activity.models import ActivityRecord
 from filamentry.activity.naming import items_like
+from filamentry.activity.samples import key_of_sample
 from filamentry.activity.stored import linked_again, read_parts, text_of
 from filamentry.core.clock import utc_now
 from filamentry.core.correlation import current_correlation_id
@@ -69,6 +70,11 @@ def record(session: Session, event: ActivityEvent) -> UUID:
 
     root, undo_values = _undo_values(session, event)
     text = text_of(event, inherited=linked_again(root.items) if root else [])
+    dedupe_key = event.dedupe_key
+
+    if event.sample and dedupe_key is None:
+        dedupe_key = key_of_sample(event.action, event.occurred_at, text.summary)
+
     now = utc_now()
 
     created = session.execute(
@@ -95,7 +101,7 @@ def record(session: Session, event: ActivityEvent) -> UUID:
             ai=event.ai,
             correlation_id=current_correlation_id(),
             corrects_event_id=event.corrects_event_id,
-            dedupe_key=event.dedupe_key,
+            dedupe_key=dedupe_key,
             **undo_values,
         )
         .on_conflict_do_nothing(index_elements=[ActivityRecord.dedupe_key])
@@ -107,7 +113,7 @@ def record(session: Session, event: ActivityEvent) -> UUID:
 
     # The same event was delivered twice at the same moment.
     return session.execute(
-        select(ActivityRecord.id).where(ActivityRecord.dedupe_key == event.dedupe_key)
+        select(ActivityRecord.id).where(ActivityRecord.dedupe_key == dedupe_key)
     ).scalar_one()
 
 

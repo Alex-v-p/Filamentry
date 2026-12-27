@@ -28,14 +28,14 @@ class OnlySampleModelsError(ConflictError):
         super().__init__("The sample AI only knows the sample models.")
 
 
-def exists() -> bool:
+def exists(session: Session) -> bool:
     """Whether AI settings offer it. A node that is set up later ends it."""
-    return demo_state.is_demo_data_loaded() and not providers.is_node_set_up()
+    return demo_state.is_demo_data_loaded(session) and not providers.is_node_set_up()
 
 
-def is_on(controls: Controls) -> bool:
+def is_on(session: Session, controls: Controls) -> bool:
     """Its own switch. Whether AI is on as a whole is another question."""
-    return controls.sample_ai_on and exists()
+    return controls.sample_ai_on and exists(session)
 
 
 def is_limited(provider: AiProvider) -> bool:

@@ -279,7 +279,7 @@ def _models(
 ) -> list[ModelSummary]:
     """Of the same kind as the print, demo or own, and not archived."""
     summaries = library.model_summaries(session, sorted(per_model))
-    leaves_samples_out = not attempt.simulated and print_kind.are_samples_demo_now()
+    leaves_samples_out = not attempt.simulated and print_kind.are_samples_demo_now(session)
 
     return [
         model

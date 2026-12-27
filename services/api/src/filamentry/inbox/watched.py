@@ -65,7 +65,7 @@ def _printer(session: Session) -> WatchedPrinter | None:
 
 def _detection(session: Session, printer_id: UUID | None) -> WatchedDetection:
     """Each source has a switch of its own; the findings of the recording need no AI."""
-    source = alerts.printer_source()
+    source = alerts.printer_source(session)
     of = DetectionSource.DEMO if source is PrinterSource.DEMO else DetectionSource.OWN
     blocked_by = detection_settings.blocked_by(session, of)
 

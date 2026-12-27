@@ -1,19 +1,19 @@
 """Loads the sample data through the public functions of the modules, all or nothing.
 
-Everything is marked as a sample and dated on the clock of the recording. There is no plan and no
-running print: the plan needs the planner, and "Two-tone label" comes from the recording itself.
+Everything is marked as a sample and dated on the clock of the recording. There is no running print:
+"Two-tone label" comes from the recording itself. The place for the sample plan is in ``_load``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER, Actor, ActorType
+from filamentry.activity.samples import samples_once
 from filamentry.ai import suggestions as ai_suggestions
 from filamentry.core.colours import SWATCHES
 from filamentry.core.errors import ConflictError
@@ -30,7 +30,8 @@ from filamentry.demo.data import (
 from filamentry.demo.files import open_file
 from filamentry.demo.library_data import ARCHIVED, MODELS
 from filamentry.demo.printer_slots import fill_recorded_slots
-from filamentry.demo.spool_data import SPOOLS
+from filamentry.demo.spool_data import SPOOLS, spool_id_of
+from filamentry.demo.state import DemoStatus, lock_demo, mark_loaded, read_progress
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.library import service as library
@@ -48,7 +49,10 @@ from filamentry.library.contracts import (
     SuggestionOrigin,
     TagSuggestion,
 )
+from filamentry.library.demo_removal import Shared
+from filamentry.library.made_by_loading import MadeByLoading, note_what_is_made
 from filamentry.library.saved_filters import SavedFilters, SavedSort
+from filamentry.planner import service as planner
 from filamentry.spools import service as spools
 from filamentry.spools.administration import (
     NewReading,
@@ -56,10 +60,11 @@ from filamentry.spools.administration import (
     SpoolDescription,
     SpoolFilter,
 )
-from filamentry.spools.contracts import DemoSpool
+from filamentry.spools.contracts import DemoSpool, SpoolStock
 
 SAMPLE_AI = Actor(ActorType.AI, "sample AI")
 SAVED_SEARCH = "Black PETG under 50 g"
+NOTHING_MADE = Shared(frozenset(), frozenset(), frozenset())
 
 type _Revisions = Mapping[tuple[str | None, str], UUID]
 
@@ -69,47 +74,86 @@ class Loaded(StrEnum):
     ALREADY_THERE = "already_there"
 
 
-def load_demo(session: Session) -> Loaded:
-    """Does nothing when it is there already, whatever the owner did to it since."""
-    # Two at once: the second one waits and finds it loaded.
-    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("demo", 0))))
-    model_ids = library.ranked_models(session, LibraryQuery(include_archived=True)).model_ids
-    present = library.model_summaries(session, model_ids)
+def load_demo(session: Session, on_model: Callable[[int], None] = lambda done: None) -> Loaded:
+    """Beside whatever the owner has, and never touching it (D9, "Yours is never touched").
 
-    if any(not model.is_demo for model in present):
-        raise ConflictError(
-            "This library already has models of your own. Load the demo in an empty one.",
-            code="library_in_use",
-        )
+    Does nothing when it is there already, whatever the owner did to it since. ``on_model`` hears
+    how many sample models are there; nothing is stored before the caller commits.
+    """
+    # Two at once: the second one waits and finds it loaded.
+    lock_demo(session)
+    model_ids = library.ranked_models(session, LibraryQuery(include_archived=True)).model_ids
+    summaries = library.model_summaries(session, model_ids)
+    present = [model.id for model in summaries if model.is_demo]
 
     if present:
         # For a demo from before its files got pictures, or whose job never got to its end.
-        for stored_file_id, name in library.model_files_of(session, model_ids):
+        for stored_file_id, name in library.model_files_of(session, present):
             imports.queue_pictures(session, stored_file_id, name)
 
         # For a demo from before the recording was configured; it keeps what was said since.
         fill_recorded_slots(session)
 
+        if read_progress(session).status is not DemoStatus.LOADED:
+            mark_loaded(session, NOTHING_MADE, [])
+
         return Loaded.ALREADY_THERE
 
-    for spool in _missing_spools(session):
-        _add_spool(session, spool)
+    with samples_once(), note_what_is_made() as made:
+        _load(session, on_model, made)
 
+    return Loaded.LOADED
+
+
+def _load(session: Session, on_model: Callable[[int], None], made: MadeByLoading) -> None:
+    differences = [
+        words
+        for spool in _missing_spools(session)
+        if (words := _add_spool(session, spool)) is not None
+    ]
     fill_recorded_slots(session)
+    done = 0
 
     # The oldest first, so that the history and the IDs are in the order in which it happened.
     for model in sorted((*MODELS, *ARCHIVED), key=lambda one: one.added):
         _add_model(session, model)
 
-    _add_saved_search(session)
+        if model in MODELS:
+            done += 1
+            on_model(done)
 
-    return Loaded.LOADED
+    search_ids = _add_saved_search(session)
+    hours = planner.load_sample_hours(session)
+
+    # --- The sample plan ---
+    # PLACE FOR(plan-returns): the sample plan is loaded here, after the hours that it needs, dated
+    # ``at("2026-01-15 18:10")``. With an accepted plan of the owner it goes into the planner's
+    # history as "Demo, not accepted" and reserves nothing; then add the sentence about it to
+    # ``differences``. Removing it is there already: ``planner/demo_removal.py`` takes away every
+    # plan, project and planned print that is marked as demo.
+
+    if hours.own_hours_kept:
+        differences.append("Your hours stay. The sample hours weren’t loaded.")
+    if hours.dates_skipped == 1:
+        differences.append("1 sample date wasn’t loaded, because it overlaps one of yours.")
+    if hours.dates_skipped > 1:
+        differences.append(
+            f"{hours.dates_skipped} sample dates weren’t loaded, because they overlap yours."
+        )
+
+    shared = Shared(
+        tag_names=frozenset(made.tag_names),
+        collections=frozenset(made.collections),
+        saved_searches=search_ids,
+    )
+    mark_loaded(session, shared, differences)
 
 
-def _add_saved_search(session: Session) -> None:
+def _add_saved_search(session: Session) -> frozenset[UUID]:
+    """Its ID, or nothing when it wasn't added."""
     # Refused when the name is there: his own, or that of an earlier time, which stays as it is.
     with library.recorded_as_demo(at("2026-01-13 21:00")), suppress(ConflictError):
-        library.create_saved_search(
+        saved = library.create_saved_search(
             session,
             OWNER,
             SAVED_SEARCH,
@@ -121,60 +165,78 @@ def _add_saved_search(session: Session) -> None:
             ),
         )
 
+        return frozenset({saved.id})
+
+    return frozenset()
+
 
 # --- Spools -------------------------------------------------------------------------------------
 
 
 def _missing_spools(session: Session) -> list[DemoSpoolData]:
-    """The sample spools that aren't there. They stay when the sample models are deleted.
+    """The sample spools that aren't there. They stay when only the sample models are deleted."""
+    stock = _all_spools(session)
+    present = {one.spool_id for one in stock}
 
-    Refused when a spool of the owner has the name of a missing one: two in use can't share it.
-    """
+    # By both too, for a demo from before the sample spools had fixed IDs.
+    codes = {one.code for one in stock if one.simulated}
+    labels = {one.label for one in stock if one.simulated}
+
+    return [
+        one
+        for one in SPOOLS
+        if spool_id_of(one) not in present and one.code not in codes and one.label not in labels
+    ]
+
+
+def _all_spools(session: Session) -> list[SpoolStock]:
     everything = SpoolFilter(include_retired=True)
     _, total = spools.find_spools(session, everything, limit=0, offset=0)
     found, _ = spools.find_spools(session, everything, limit=total, offset=0)
-    stock = [spool.stock for spool in found]
 
-    # By both, because the owner can rename a sample spool and its code can be another one.
-    codes = {one.code for one in stock if one.simulated}
-    labels = {one.label for one in stock if one.simulated}
-    missing = [one for one in SPOOLS if one.code not in codes and one.label not in labels]
-    own_labels = {
-        one.label.lower(): one.label for one in stock if not one.simulated and not one.retired
-    }
-
-    for spool in missing:
-        if spool.label.lower() in own_labels:
-            raise ConflictError(
-                f"You have a spool called {own_labels[spool.label.lower()]}, and the demo has one"
-                " with that name too. Rename yours, then load the demo again.",
-                code="label_in_use",
-            )
-
-    return missing
+    return [spool.stock for spool in found]
 
 
-def _add_spool(session: Session, data: DemoSpoolData) -> None:
+def _free_label(session: Session, label: str) -> str:
+    """Two spools in use can't share a name, so the sample gets the next free one (D4)."""
+    taken = {one.label.lower() for one in _all_spools(session) if not one.retired}
+    names = (label, *(f"{label} {number}" for number in range(2, len(taken) + 3)))
+
+    return next(name for name in names if name.lower() not in taken)
+
+
+def _add_spool(session: Session, data: DemoSpoolData) -> str | None:
+    """Returns what is different about it, because the owner has its code or its name."""
     moment = at(data.added)
+    label = _free_label(session, data.label)
     reading = None
 
     if data.gross_g is not None:
         reading = NewReading(gross_g=data.gross_g, tare_g=data.tare_g, measured_at=moment)
 
-    spools.add_spool(
+    spool_id = spools.add_spool(
         session,
         OWNER,
         NewSpool(
             description=SpoolDescription(
-                label=data.label,
+                label=label,
                 material=data.material,
                 colour_name=data.colour,
                 colour_hex=SWATCHES[data.colour],
             ),
             reading=reading,
         ),
-        demo=DemoSpool(code=data.code, added_at=moment),
+        demo=DemoSpool(code=data.code, added_at=moment, spool_id=spool_id_of(data)),
     )
+    [stock] = spools.list_stock(session, [spool_id])
+    differs = []
+
+    if label != data.label:
+        differs.append(f"is called {label}, because you have a spool with that name")
+    if stock.code != data.code:
+        differs.append(f"has the code {stock.code}, because {data.code} is in use")
+
+    return f"The sample spool {data.label} {' and '.join(differs)}." if differs else None
 
 
 # --- Models -------------------------------------------------------------------------------------

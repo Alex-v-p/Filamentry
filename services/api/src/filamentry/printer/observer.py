@@ -10,8 +10,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.demo_port import hold_recording
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.printer import alerting, ingest, picture_rhythm, registry, signals, tracking
@@ -82,6 +85,23 @@ def sync_printers(session: Session, specs: list[registry.PrinterSpec]) -> None:
         )
 
     _let_go_of_removed(session, [spec.key for spec in specs])
+
+
+def _still_in_use(
+    session: Session, specs: list[registry.PrinterSpec]
+) -> list[registry.PrinterSpec]:
+    """The recorded demo only while it is the source: not beside the owner's own printer, and not
+    without the demo data.
+
+    Under a lock that the removal waits for: a round that began before it could otherwise bring the
+    demo printer back afterwards.
+    """
+    hold_recording(session)
+
+    if alerts.printer_source(session) is PrinterSource.DEMO:
+        return specs
+
+    return [spec for spec in specs if not spec.description.simulated]
 
 
 def _let_go_of_removed(session: Session, configured_keys: list[str]) -> None:
@@ -239,6 +259,7 @@ class Observation:
         specs = registry.configured_printers(get_settings(), get_printer_settings())
 
         with unit_of_work(factory) as session:
+            specs = _still_in_use(session, specs)
             sync_printers(session, specs)
 
         keys = {spec.key for spec in specs}

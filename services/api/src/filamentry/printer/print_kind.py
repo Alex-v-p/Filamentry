@@ -45,9 +45,9 @@ def refuse_other_kind(session: Session, attempt: Attempt, model_id: UUID) -> Non
 
 
 def _is_sample_now(session: Session, model_id: UUID) -> bool:
-    return are_samples_demo_now() and is_sample_model(session, model_id)
+    return are_samples_demo_now(session) and is_sample_model(session, model_id)
 
 
-def are_samples_demo_now() -> bool:
+def are_samples_demo_now(session: Session) -> bool:
     """With an own printer as the source a sample model is printed for real."""
-    return alerts.printer_source() is PrinterSource.DEMO
+    return alerts.printer_source(session) is PrinterSource.DEMO

@@ -21,6 +21,8 @@ const RETRY_MS = 10_000;
 export class DemoState {
   private readonly answer = signal<Answer | null>(null);
 
+  private readonly poller = signal<{ refresh: () => void } | null>(null);
+
   /** Null shows no strip: nothing known yet, or no sample data loaded. */
   readonly strip: Signal<DemoStrip | null> = computed(() => {
     const answer = this.answer();
@@ -39,6 +41,11 @@ export class DemoState {
     return answer !== null && answer.printer_source !== 'demo';
   });
 
+  /** The demo data was just loaded or removed here. */
+  refresh(): void {
+    untracked(this.poller)?.refresh();
+  }
+
   /**
    * Asks now, every 30 s while visible and after a lost connection, until the caller is destroyed.
    * Call in an injection context.
@@ -51,6 +58,8 @@ export class DemoState {
       intervalMs: REFRESH_MS,
       onData: (answer) => this.answer.set(answer),
     });
+
+    this.poller.set(poller);
 
     // The server may have restarted with other data.
     effect(() => {

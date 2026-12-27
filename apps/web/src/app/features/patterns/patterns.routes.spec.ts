@@ -19,6 +19,7 @@ function sessionInfo(state: SessionState): SessionInfo {
     state,
     auth_enabled: true,
     expires_at: null,
+    demo_offered: false,
     insecure_cookie: false,
     insecure_transport: false,
     csrf_token: state === 'signed_in' ? 'synthetic-token' : null,

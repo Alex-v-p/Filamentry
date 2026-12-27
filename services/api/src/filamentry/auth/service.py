@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from filamentry.auth import history, sessions, throttle
+from filamentry.auth import history, sessions, start_choice, throttle
 from filamentry.auth.contracts import (
     Attempt,
     Refused,
@@ -169,7 +169,13 @@ WHERE_THE_CODE_IS = {
 }
 
 
-def set_up(session: Session, setup_code: str, password: str, address: str) -> Attempt:
+def set_up(
+    session: Session,
+    setup_code: str,
+    password: str,
+    address: str,
+    start_with: start_choice.StartWith = start_choice.StartWith.EMPTY,
+) -> Attempt:
     counters = throttle.lock(session, address)
 
     if waiting := _refuse_if_waiting(counters):
@@ -207,7 +213,11 @@ def set_up(session: Session, setup_code: str, password: str, address: str) -> At
     if was_reset:
         history.password_set_after_reset(session)
     else:
-        history.first_password_set(session, library_is_empty=library.is_empty(session))
+        library_is_empty = library.is_empty(session)
+        with_demo_data = start_choice.start(session, start_with)
+        history.first_password_set(
+            session, library_is_empty=library_is_empty, with_demo_data=with_demo_data
+        )
 
     history.signed_in(session)
 

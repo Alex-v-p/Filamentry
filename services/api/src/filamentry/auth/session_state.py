@@ -6,9 +6,11 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from filamentry.auth import service, sessions, transport
+from filamentry.auth.contracts import SetupReason
 from filamentry.auth.https_address import known_https_address
 from filamentry.auth.schemas import SessionState, SessionStatus
 from filamentry.auth.secrets_hashing import csrf_token_for
+from filamentry.auth.start_choice import is_demo_offered
 from filamentry.core.settings import get_settings
 
 
@@ -45,6 +47,7 @@ def state_with_token(session: Session, request: Request, token: str | None) -> S
             state=SessionStatus.SETUP_REQUIRED,
             setup_reason=needed.reason,
             setup_code_kind=needed.code_kind,
+            demo_offered=needed.reason is SetupReason.FIRST and is_demo_offered(session),
             **_installation(request),
         )
 

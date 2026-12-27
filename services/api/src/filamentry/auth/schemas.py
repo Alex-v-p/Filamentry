@@ -18,6 +18,7 @@ from filamentry.auth.passwords import (
     PasswordTooLongError,
     normalised_password,
 )
+from filamentry.auth.start_choice import StartWith
 from filamentry.core.errors import Problem
 from filamentry.core.idempotency import SaveState
 
@@ -43,6 +44,8 @@ class SessionState(BaseModel):
     # Only while setup is required.
     setup_reason: SetupReason | None = None
     setup_code_kind: SetupCodeKind | None = None
+    # Only at the first setup: whether it can start with the demo data.
+    demo_offered: bool = False
 
     # Only while signed out: the time of the backup that was put back, until somebody signs in.
     restored_from: datetime | None = None
@@ -145,6 +148,8 @@ SetupCode = Annotated[SecretStr, AfterValidator(_setup_code)]
 class SetupRequest(BaseModel):
     setup_token: SetupCode
     password: NewPassword
+    # Counts at the first setup only: a reset never changes what is in the library.
+    start_with: StartWith = StartWith.EMPTY
 
 
 class SignInRequest(BaseModel):

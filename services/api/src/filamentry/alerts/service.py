@@ -137,9 +137,9 @@ _RESULT_CATEGORIES = (
 )
 
 
-def printer_source() -> PrinterSource:
+def printer_source(session: Session) -> PrinterSource:
     """Which printer is on, the same answer the alerts themselves go by."""
-    return sources.printer_source()
+    return sources.printer_source(session)
 
 
 def note_look(

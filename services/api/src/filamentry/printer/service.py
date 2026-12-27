@@ -413,7 +413,7 @@ def source_state(session: Session) -> SourceState:
     For the recorded demo that is the step it is at, so "the last 7 days" of a demo print are
     counted from the day of the recording.
     """
-    kind = _SOURCE_KINDS[alerts.printer_source()]
+    kind = _SOURCE_KINDS[alerts.printer_source(session)]
     printer = followed_printer(session, kind)
 
     if printer is None:
@@ -478,7 +478,7 @@ def ensure_recorded_printer(session: Session) -> UUID | None:
 
 def followed_by(session: Session, *, is_demo: bool) -> Printer | None:
     """The printer that is on, for a print of this kind. None: it is of the other kind, or off."""
-    kind = _SOURCE_KINDS[alerts.printer_source()]
+    kind = _SOURCE_KINDS[alerts.printer_source(session)]
 
     return followed_printer(session, kind) if (kind is SourceKind.DEMO) == is_demo else None
 

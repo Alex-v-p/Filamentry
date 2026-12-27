@@ -39,6 +39,7 @@ async function openDialog() {
   http.expectOne('/api/v1/auth/session').flush({
     state: 'signed_in',
     auth_enabled: true,
+    demo_offered: false,
     insecure_cookie: false,
     insecure_transport: false,
   });
@@ -148,6 +149,7 @@ describe('changing the password', () => {
       http.expectOne('/api/v1/auth/session').flush({
         state: 'signed_out',
         auth_enabled: true,
+        demo_offered: false,
         insecure_cookie: false,
         insecure_transport: false,
       }),

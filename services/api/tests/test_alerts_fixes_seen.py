@@ -13,6 +13,7 @@ from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.core.clock import utc_now
 from filamentry.core.settings import get_settings
+from tests.demo_loaded import demo_counts_as_loaded
 from tests.test_alerts_support import at, signal
 
 pytestmark = pytest.mark.postgres
@@ -31,6 +32,7 @@ def use_source(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> UseSource
 
         if source == "recording":
             monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+            demo_counts_as_loaded(monkeypatch)
         elif source == "own":
             monkeypatch.setenv("FILAMENTRY_CC2_ENABLED", "true")
 

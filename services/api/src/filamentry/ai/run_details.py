@@ -99,21 +99,21 @@ def settings_page(session: Session) -> AiSettingsPage:
     row = service.controls(session)
     values = {name: getattr(row, column) for name, column in SETTING_COLUMNS.items()}
     # A node that was set up later ends the sample AI, whatever was saved before.
-    values["sample_ai_on"] = sample_scope.is_on(row)
+    values["sample_ai_on"] = sample_scope.is_on(session, row)
 
     return AiSettingsPage(
         **values,
         version=row.version,
         parts=_parts(session, row),
         node=_node(session, row),
-        has_sample_ai=sample_scope.exists(),
+        has_sample_ai=sample_scope.exists(session),
     )
 
 
 def _node(session: Session, row: Controls) -> AiNode:
     settings = get_settings()
     is_set_up = is_node_set_up()
-    has_sample = sample_scope.is_on(row)
+    has_sample = sample_scope.is_on(session, row)
     health = session.get(Health, service.SINGLE_ROW)
     # What was found out about the node before it was taken away says nothing any more.
     known = health if is_set_up else None
@@ -172,7 +172,7 @@ def blocked_by(session: Session, row: Controls, feature: str) -> AiBlock | None:
     """Why this can't work now, whatever its own switch says. The weightiest reason."""
     settings = get_settings()
 
-    if sample_scope.is_on(row):
+    if sample_scope.is_on(session, row):
         if not row.enabled:
             return AiBlock.AI_OFF
 

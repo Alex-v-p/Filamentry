@@ -40,6 +40,42 @@
         </div>
       </div>
     </div>
+  } @else if (phase() === 'loading') {
+    <div class="panel col g16 p-6">
+      <h1 class="t3">Setting up Filamentry</h1>
+
+      <app-load-steps [demo]="demo.demo()" afterSetup />
+
+      @if (demo.phase() === 'no_answer') {
+        <app-note
+          kind="warn"
+          icon="nolink"
+          heading="No answer from the server"
+          body="It may have worked. Filamentry goes on asking."
+        />
+      }
+
+      <p class="s m">You can close this page. The server goes on.</p>
+    </div>
+  } @else if (phase() === 'not-loaded') {
+    <div class="panel col g16 p-6">
+      <div class="note warn" role="status">
+        <app-icon name="warn" />
+
+        <div class="grow">
+          <h1 class="b">You’re set up, but the demo data didn’t load</h1>
+
+          <p class="s">{{ demo.problem() }}</p>
+        </div>
+      </div>
+
+      <p class="s m">You can also start empty, and load it later from the settings.</p>
+
+      <div class="row g8 wrap">
+        <button type="button" class="btn pri" (click)="loadDemoAgain()">Try again</button>
+        <button type="button" class="btn" (click)="startEmpty()">Start empty</button>
+      </div>
+    </div>
   } @else {
     <form class="col g32" novalidate (submit)="submit($event)">
       <div class="col g8">
@@ -99,6 +135,10 @@
           </p>
         }
       </div>
+
+      @if (isDemoOffered()) {
+        <app-start-choice [(chosen)]="chosenStart" [isLocked]="locked()" />
+      }
 
       <div class="col g12">
         @if (wait.isWaiting()) {

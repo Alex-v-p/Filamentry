@@ -9,26 +9,27 @@ from sqlalchemy.orm import Session
 
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import PrinterSource
-from filamentry.core.settings import get_settings
+from filamentry.core.demo_port import demo_now
+from filamentry.library.demo_removal import has_own_models
 from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import DemoState
+from filamentry.spools.demo_removal import has_own_spools
 
 
-def is_demo_data_loaded() -> bool:
-    """For the demo seed to answer from what it loaded.
-
-    ASSUMPTION(demo-loaded): until there is a seed, the installation setting that marks an
-    installation as demo data says so.
-    """
-    return get_settings().demo
+def is_demo_data_loaded(session: Session) -> bool:
+    return demo_now(session).is_loaded
 
 
 def _has_own_items(session: Session) -> bool:
     """Whether something of the owner's own stands beside the samples ("Demo mark" in D0).
 
-    ASSUMPTION(demo-own-items): only prints are looked at. Own models, spools, plans and plates
-    join when their modules can tell them from the samples.
+    ASSUMPTION(demo-own-items): plans and plates aren't looked at. One of the owner's own needs a
+    model or a spool of his own too, except a sample model planned with another source, and then
+    the marks show anyway.
     """
+    if has_own_models(session) or has_own_spools(session):
+        return True
+
     own_print = select(Attempt.id).where(
         Attempt.simulated.is_(False),
         Attempt.merged_into_id.is_(None),
@@ -44,10 +45,10 @@ def _shows_marks(session: Session, source: PrinterSource) -> bool:
 
 
 def current(session: Session) -> DemoState:
-    source = alerts.printer_source()
+    source = alerts.printer_source(session)
 
     return DemoState(
-        demo_data_loaded=is_demo_data_loaded(),
+        demo_data_loaded=is_demo_data_loaded(session),
         printer_source=source,
         # Not only while demo data is loaded: recorded prints and alerts stay after it is gone.
         show_demo_marks=_shows_marks(session, source),

@@ -1,8 +1,9 @@
 """The seven sample spools. Those of docs/handover/fixtures/spools.csv are as they are there."""
 
 from decimal import Decimal
+from uuid import UUID
 
-from filamentry.demo.data import DemoSpoolData
+from filamentry.demo.data import DemoSpoolData, fixed_id
 
 SPOOLS = (
     DemoSpoolData(
@@ -24,3 +25,8 @@ SPOOLS = (
     ),
     DemoSpoolData("S-01", "Sage 1", "PLA", "Sage", "2025-10-07 20:00"),
 )
+
+
+def spool_id_of(spool: DemoSpoolData) -> UUID:
+    """The same each time, also when the spool got another code or name than the one here."""
+    return fixed_id(f"spool:{spool.code}")

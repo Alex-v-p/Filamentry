@@ -74,6 +74,8 @@ class DemoSpool:
 
     code: str
     added_at: datetime
+    # The same each time the demo data is loaded, so that the history finds it again.
+    spool_id: UUID | None = None
 
 
 class ReservationState(StrEnum):

@@ -21,6 +21,7 @@ function sessionInfo(state: SessionState): SessionInfo {
     state,
     auth_enabled: true,
     expires_at: null,
+    demo_offered: false,
     insecure_cookie: false,
     insecure_transport: false,
     csrf_token: state === 'signed_in' ? 'synthetic-token' : null,
@@ -180,7 +181,7 @@ describe('SessionStore', () => {
   it('reads the session again once a cancelled setup is over', async () => {
     const { store, http } = await loadAs('setup_required');
     const setting = store
-      .setup('synthetic-code', 'synthetic-password', 'synthetic-key')
+      .setup('synthetic-code', 'synthetic-password', 'empty', 'synthetic-key')
       .subscribe();
 
     setting.unsubscribe();
