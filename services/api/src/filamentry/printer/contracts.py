@@ -310,6 +310,8 @@ class AttemptSummary:
     ended_after: datetime | None
     ended_by: datetime | None
     usage_confirmed: bool
+    # When the app first knew of it, on the server's clock. Also of a print of the recorded demo.
+    recorded_at: datetime
     # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
     # never as 0 good copies.
     contents_known: bool = False

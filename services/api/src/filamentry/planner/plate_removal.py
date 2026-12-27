@@ -21,6 +21,7 @@ from filamentry.planner.contracts import ItemRefusal, ProjectState, RemovedPlate
 from filamentry.planner.models import ProjectPlateRow, ProjectRow
 from filamentry.planner.projects import (
     PROJECT,
+    has_print_of_plate,
     lock_project,
     model_item,
     model_name,
@@ -94,9 +95,15 @@ def find_plate(session: Session, project_id: UUID, plate_id: UUID) -> ProjectPla
 def check_removable(session: Session, project: ProjectRow, plate_id: UUID) -> None:
     run_ids = run_ids_of(session, project.id, plate_id)
 
-    if printer.attempts_for_runs(session, run_ids) or prints_of_project(
-        printer.unsettled_prints(session), project, run_ids=run_ids, plate_ids=[plate_id]
-    ):
+    has_prints = (
+        printer.attempts_for_runs(session, run_ids)
+        or prints_of_project(
+            printer.unsettled_prints(session), project, run_ids=run_ids, plate_ids=[plate_id]
+        )
+        or has_print_of_plate(session, project, [plate_id])
+    )
+
+    if has_prints:
         raise ConflictError(
             "This plate is printing or printed, so it stays.", code=ItemRefusal.HAS_PRINTS
         )
