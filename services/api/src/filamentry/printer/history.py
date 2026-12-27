@@ -29,14 +29,14 @@ from filamentry.activity.contracts import (
 )
 from filamentry.imports import service as imports
 from filamentry.library import service as library
-from filamentry.printer.history_format import said_by
+from filamentry.printer.history_format import UsedLine, said_by
 from filamentry.printer.history_reservations import Reservations, ReservedFilament
 from filamentry.printer.history_subject import PrintSubject
 from filamentry.printer.history_text import Words
 from filamentry.printer.models import Attempt
 from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState, UsageLine
+from filamentry.spools.contracts import ReservationState
 
 PRINTER = Actor(ActorType.CONNECTOR, "printer")
 
@@ -243,19 +243,19 @@ def reserved_for(session: Session, planned_run_id: UUID | None) -> list[Reserved
     ]
 
 
-def used(session: Session, attempt: Attempt) -> list[tuple[Decimal | None, LinkedItem | None]]:
-    """The confirmed lines, for a sentence. None: unknown grams, or an unknown spool."""
-    return lines_in_words(session, as_usage(attempt.usage_lines))
-
-
-def lines_in_words(
-    session: Session, lines: Iterable[UsageLine]
-) -> list[tuple[Decimal | None, LinkedItem | None]]:
-    named = list(lines)
+def used(session: Session, attempt: Attempt) -> list[UsedLine]:
+    """The confirmed lines, for a sentence."""
+    named = as_usage(attempt.usage_lines)
     items = spool_items(session, {line.spool_id for line in named if line.spool_id is not None})
 
     return [
-        (line.grams, None if line.spool_id is None else items.get(line.spool_id)) for line in named
+        UsedLine(
+            line.grams,
+            None if line.spool_id is None else items.get(line.spool_id),
+            # Zero after a weighing says nothing about the whole print.
+            at_least_g=(line.after_weigh_in_g or None) if line.grams is None else None,
+        )
+        for line in named
     ]
 
 
