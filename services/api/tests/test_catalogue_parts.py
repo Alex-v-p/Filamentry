@@ -361,6 +361,86 @@ def test_another_slice_keeps_what_was_said(partly: Parts, rest: dict[str, int]) 
     assert _print(partly, "good", is_known=True)["contents_known"]
 
 
+def _save_project_again(parts: Parts, *on_plate_2: str, shape_of_what: str = "odd") -> None:
+    """The slicer saves the same project later, with another setting."""
+    plates = [
+        one.model_copy(update={"settings": {**one.settings, "infill": "35"}})
+        for one in (a_plate("1", "frame", "clip"), a_plate("2", *on_plate_2))
+    ]
+    shapes = {"frame": "frame", "clip": "clip", "what": shape_of_what, "more": "more"}
+    here = {name for one in plates for name in (entry.key for entry in one.objects)}
+    parsed = a_project(plates, {key: shape for key, shape in shapes.items() if key in here})
+    record = parts.importer.one(
+        "enclosure.3mf",
+        f"saved again {on_plate_2} {shape_of_what}".encode(),
+        parsed.model_copy(update={"saved_at": on(12)}),
+        ImportTarget(ImportTargetKind.MODEL, model_id=parts.model_id),
+    )
+    assert record.project_id == parts.project_id
+
+
+@pytest.fixture
+def partly_from_project(parts: Parts) -> Parts:
+    plates = [a_plate("1", "frame", "clip"), a_plate("2", "frame", "what")]
+    shapes = {"frame": "frame", "clip": "clip", "what": "odd"}
+    parts.add(a_project(plates, shapes), {"Frame": ["frame"], "Clip": ["clip"]})
+
+    return parts
+
+
+@pytest.mark.parametrize(
+    "said", [{"Frame": 1, "Clip": 1}, {"Frame": 2}, {"Frame": 1, "Clip": 2}, {"Frame": 1}]
+)
+def test_the_project_saved_again_keeps_what_was_said(
+    partly_from_project: Parts, said: dict[str, int]
+) -> None:
+    parts = partly_from_project
+    answer = parts.say("2", **said)
+    _save_project_again(parts, "frame", "what")
+
+    assert (parts.on("2"), parts.unknown_on("2"), parts.state("2")) == (said, [], "current")
+    attempt = _print(parts, "good", is_known=True)
+    assert sorted(one["copies"] for one in attempt["contents"]) == sorted(said.values())
+
+    parts.undo(answer["event_id"])
+    assert (parts.on("2"), parts.unknown_on("2")) == ({"Frame": 1}, ["what"])
+
+
+@pytest.mark.parametrize("first", [{"Frame": 1, "Clip": 1}, {"Frame": 2}])
+def test_the_project_saved_again_keeps_the_last_thing_said(
+    partly_from_project: Parts, first: dict[str, int]
+) -> None:
+    parts = partly_from_project
+    parts.say("2", **first)
+    parts.say("2", Frame=1)
+    _save_project_again(parts, "frame", "what")
+
+    assert (parts.on("2"), parts.unknown_on("2")) == ({"Frame": 1}, [])
+
+
+@pytest.mark.parametrize("said", [{"Frame": 1, "Clip": 1}, {"Frame": 1, "Clip": 2}, {"Frame": 1}])
+@pytest.mark.parametrize(
+    ("on_plate", "shape", "unknown"),
+    [
+        (("frame", "what", "more"), "odd", ["more", "what"]),
+        (("frame", "what"), "another", ["what"]),
+    ],
+)
+def test_another_piece_in_the_project_is_asked_about_again(
+    partly_from_project: Parts,
+    said: dict[str, int],
+    on_plate: tuple[str, ...],
+    shape: str,
+    unknown: list[str],
+) -> None:
+    parts = partly_from_project
+    parts.say("2", **said)
+    _save_project_again(parts, *on_plate, shape_of_what=shape)
+
+    assert (parts.on("2"), parts.unknown_on("2")) == ({"Frame": 1}, unknown)
+    _print(parts, "good")
+
+
 def test_figures_that_come_later_keep_what_was_all_unknown(unknown: Parts) -> None:
     unknown.say("2", Frame=1)
     unknown.type_figures("2")

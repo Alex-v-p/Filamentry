@@ -1,5 +1,7 @@
 """The events about the project of the plate: a file that joins, an answer, a file that is gone."""
 
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import replace
 
 from filamentry.imports.figures.by_date import Version
@@ -10,7 +12,8 @@ from filamentry.imports.figures.events import (
     ProjectAnswered,
     ProjectKept,
 )
-from filamentry.imports.figures.fill_in import linked_to
+from filamentry.imports.figures.facts import PlateObject
+from filamentry.imports.figures.fill_in import is_known_as_another, linked_to
 from filamentry.imports.figures.plate_state import (
     Combination,
     PlateState,
@@ -32,6 +35,7 @@ type Applied = tuple[PlateState, str | None]
 
 def join_project(state: PlateState, question: ProjectQuestion) -> PlateState:
     """The table of "Which file is the project of the plate", for the revisions in the file."""
+    question = replace(question, new=_with_links_said_here(state, question.new))
     new = question.new
     combination = _combination_of(state, new)
     now = state.combination_of_files
@@ -73,7 +77,72 @@ def _combination_of(state: PlateState, file: ProjectFile) -> Combination | None:
         if shapes and current and current.is_another(one, shapes.accepted):
             return None
 
+    # What the owner said of its unknown objects can put parts on the plate that it doesn't name.
+    if _leaves_to_owner(state, file) and _has_revisions_in_use(state, file):
+        return state.combination_of_files
+
     return state.combination(objects)
+
+
+# --- What the owner said about objects that are no part -------------------------------------------
+
+
+def _with_links_said_here(state: PlateState, file: ProjectFile) -> ProjectFile:
+    """The project saved again has the same unknown objects, and they are what the owner said."""
+    unknown = {one.name for one in file.facts.objects or () if one.revision is None}
+
+    if not unknown or not _has_named_objects(state, file):
+        return file
+
+    links = [one for one in _known_objects(state) if one.name in unknown and one.revision]
+    linked = replace(file, facts=linked_to(links)(file.facts))
+
+    # The owner can have said something else since, and then the last thing said counts.
+    is_as_said = _copies_per_part(state, linked.facts.objects or ()) == _copies_per_part(
+        state, state.contents
+    )
+
+    return linked if is_as_said else file
+
+
+def _copies_per_part(state: PlateState, objects: Sequence[PlateObject]) -> Counter[str | None]:
+    copies: Counter[str | None] = Counter()
+
+    for one in objects:
+        copies[state.part_of.get(one.revision or "", one.part)] += one.copies
+
+    return copies
+
+
+def _leaves_to_owner(state: PlateState, file: ProjectFile) -> bool:
+    """The owner said what is on the plate, and this file has objects on it that it can't name."""
+    is_all_known = all(one.revision for one in file.facts.objects or ())
+
+    return not is_all_known and _has_named_objects(state, file)
+
+
+def _has_named_objects(state: PlateState, file: ProjectFile) -> bool:
+    """Exactly the objects that were on the plate when the owner said what is on it. One that got
+    another shape under the same name is another object."""
+    copies: Counter[str] = Counter()
+
+    for one in file.facts.objects or ():
+        copies[one.name or ""] += one.copies
+
+    known = {one.name: one for one in _known_objects(state)}
+
+    return state.names_all_of(copies) and not any(
+        one.name in known and is_known_as_another(one, known[one.name])
+        for one in file.facts.objects or ()
+        if one.revision is None
+    )
+
+
+def _known_objects(state: PlateState) -> tuple[PlateObject, ...]:
+    """Those of the project of the plate. Without one, of the last project that it had."""
+    here = state.project or next(reversed(state.projects), None)
+
+    return (here.file.facts.objects if here else None) or ()
 
 
 def _has_revisions_in_use(state: PlateState, file: ProjectFile) -> bool:
@@ -137,7 +206,9 @@ def with_files_that_fit(state: PlateState, revision: str) -> PlateState:
             replace(state, waiting=left),
             replace(question, is_whole_project=False, is_same_project_again=False),
         )
-        state = replace(joined, told=state.told, parts=state.parts)
+        state = replace(
+            joined, told=state.told, parts=state.parts, named_objects=state.named_objects
+        )
 
     return state
 
@@ -167,9 +238,12 @@ def _becomes_project(
     # A new version of the project says what is on the plate, also when nobody linked it yet.
     if objects and _has_revisions_in_use(state, file):
         is_linked = any(one.revision for one in objects)
+        says_contents = is_linked or question.is_same_project_again or not state.contents
 
-        if is_linked or question.is_same_project_again or not state.contents:
-            changed = told(changed, objects)
+        # Its unknown objects stay what the owner said that they are.
+        if says_contents and not _leaves_to_owner(state, file):
+            still_named = state.named_objects if _has_named_objects(state, file) else None
+            changed = replace(told(changed, objects), named_objects=still_named)
 
     is_on_plate = combination == changed.combination_of_files
 
