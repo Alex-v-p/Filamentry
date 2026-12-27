@@ -67,7 +67,7 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
     return page.attempt.usage_lines.map((saved) => {
       const line = lines.find((one) => one.spool?.spool_id === saved.spool_id);
       const atStart = page.slots_at_start.find((one) => one.spool?.spool_id === saved.spool_id);
-      const after = saved.grams === null ? saved.after_weigh_in_g : null;
+      const after = saved.grams === null ? (saved.after_weigh_in_g ?? null) : null;
 
       return {
         ...spoolOf(line?.spool ?? atStart?.spool),
