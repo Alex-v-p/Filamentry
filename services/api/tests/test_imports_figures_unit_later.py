@@ -58,7 +58,9 @@ class SleeveInInches:
     ) -> dict[str, Any]:
         """A 3MF with a block of this size, as the adding page shows it."""
         points, faces = block_points(size)
-        resources = f'<object id="1">{mesh([tuple(one) for one in points], faces)}</object>'
+        block_mesh = mesh([tuple(one) for one in points], faces)
+        # Equal blocks made within two seconds, the step of zip times, would be the same file.
+        resources = f'<!-- {name} --><object id="1">{block_mesh}</object>'
         path = placed_model(self.tmp_path / name, resources, [(1, placed)])
         block = Block(path.read_bytes(), really_read(path, name, self.tmp_path / f"{name}-out"))
 
