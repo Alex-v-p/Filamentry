@@ -110,23 +110,26 @@ export class ProjectMenu {
   }
 
   private undoStop(item: PlanItem, version: number): void {
+    const notDone = 'Couldn’t undo this.';
+
     void this.saves.run({
       doing: `undoing the stop of ${nameOf(item)}`,
       subject: item.project_id,
-      notDone: 'Couldn’t undo this.',
+      notDone,
       send: (idempotencyKey) => this.sendOpen(item, version, idempotencyKey),
       done: () => this.changes.changed(),
-      refused: () => this.changes.changed(),
+      refused: (problem) => this.changes.refused(problem, notDone, item.project_id),
     });
   }
 
   private openAgain(item: PlanItem): void {
     const name = nameOf(item);
+    const notDone = `${name} isn’t opened again.`;
 
     void this.saves.run({
       doing: `opening ${name} again`,
       subject: item.project_id,
-      notDone: `${name} isn’t opened again.`,
+      notDone,
       send: (idempotencyKey) => this.sendOpen(item, item.version, idempotencyKey),
       done: () => {
         this.changes.changed();
@@ -138,7 +141,7 @@ export class ProjectMenu {
 
         return { text: `${name} is open again, not planned yet` };
       },
-      refused: () => this.changes.changed(),
+      refused: (problem) => this.changes.refused(problem, notDone, item.project_id),
     });
   }
 

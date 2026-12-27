@@ -18,7 +18,7 @@ import { ShowMore } from '../../shared/ui/lists/show-more';
 import { DemoMark } from '../../shared/ui/numbers/demo-mark';
 import { plannerLinks } from '../planner/data/planner-links';
 import type { PlanItem } from '../planner/data/read-projects';
-import { isDemo, printsText } from '../planner/states/waiting-words';
+import { isDemo, openStatus, printsText } from '../planner/states/waiting-words';
 import { ProjectMenu } from './project-menu';
 
 /** Rows of projects with their menu, on the planner without a plan and on the projects page. */
@@ -44,6 +44,8 @@ export class ProjectList {
   protected readonly modelLink = plannerLinks.model;
 
   protected readonly isDemo = isDemo;
+
+  protected readonly openStatus = openStatus;
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 

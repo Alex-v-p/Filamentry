@@ -25,7 +25,9 @@
           <app-status kind="ok" icon="check" words="Finished" />
         }
         @default {
-          <span class="s m">Not planned</span>
+          @if (openStatus(item); as status) {
+            <span class="s m">{{ status }}</span>
+          }
         }
       }
 

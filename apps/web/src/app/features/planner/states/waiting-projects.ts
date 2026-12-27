@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { ProjectList } from '../../projects/project-list';
 import type { PlanItem } from '../data/planner-store';
-import { waitingHeading, waitingNames } from './waiting-words';
+import { isNothingReserved, waitingHeading, waitingNames } from './waiting-words';
 
 /**
  * Projects are open and nothing is planned (board K24.24, with the list below it). "See the new
@@ -26,6 +26,10 @@ export class WaitingProjects {
   readonly moreAsked = output<void>();
 
   protected readonly heading = computed(() => waitingHeading(this.total()));
+
+  protected readonly nothingReserved = computed(() =>
+    isNothingReserved(this.items(), this.total()),
+  );
 
   protected readonly names = computed(() => waitingNames(this.items(), this.total()));
 }

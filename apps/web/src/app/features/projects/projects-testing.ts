@@ -14,6 +14,7 @@ export function project(name: string, changes: Partial<PlanItem> = {}): PlanItem
     prints_total: 1,
     prints_waiting: 1,
     plates: [],
+    progress: { is_printing: false, has_print_to_confirm: false, holds_filament: false },
     ...changes,
   };
 }

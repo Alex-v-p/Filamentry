@@ -19,6 +19,7 @@ const item = (name: string, waiting = 2): PlanItem => ({
   prints_total: 2,
   prints_waiting: waiting,
   plates: [],
+  progress: { is_printing: false, has_print_to_confirm: false, holds_filament: false },
 });
 
 describe('PlannerPage', () => {
@@ -83,6 +84,25 @@ describe('PlannerPage', () => {
       '/models/model-Split%20sleeve',
       '/projects',
     ]);
+  });
+
+  it('doesn’t say that nothing is reserved while a project holds filament', async () => {
+    const holding = {
+      ...item('NAS enclosure'),
+      progress: { is_printing: true, has_print_to_confirm: false, holds_filament: true },
+    };
+
+    await answer([holding, item('Split sleeve')]);
+
+    expect(text()).toContain('NAS enclosure and Split sleeve.');
+    expect(text()).not.toContain('Nothing is reserved');
+    expect(text()).toContain('Printing now');
+  });
+
+  it('doesn’t say that nothing is reserved while not every project is loaded', async () => {
+    await answer([item('NAS enclosure')], 25);
+
+    expect(text()).not.toContain('Nothing is reserved');
   });
 
   it('says that the plan didn’t load', async () => {

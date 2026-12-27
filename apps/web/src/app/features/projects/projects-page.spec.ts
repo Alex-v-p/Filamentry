@@ -167,6 +167,46 @@ describe('ProjectsPage', () => {
     expect(toastText()).toContain('Fan guard is open again');
   });
 
+  it('doesn’t offer to open the old version again', async () => {
+    const stopped = project('Fan guard', { state: 'stopped' });
+
+    await answerLists([], [stopped]);
+    await press('Show finished');
+    await answerLists([], [stopped]);
+    await openMenuOf('Fan guard');
+    pressItem('Open again');
+    await settle();
+    await answer(http, `${GUARD}/open`, CHANGED_ELSEWHERE, 409);
+
+    expect(toastText()).toContain('Fan guard isn’t opened again.');
+    expect(() => button('Try again')).toThrow();
+    // The lists are read again.
+    await answerLists([], [{ ...stopped, version: 8 }]);
+  });
+
+  it('says what goes on in an open project, and "Not planned" only when nothing does', async () => {
+    const nothing = project('Idle').progress;
+    const holding = { ...nothing, holds_filament: true };
+
+    await answerLists(
+      [
+        project('Idle'),
+        project('Busy', { progress: { ...holding, is_printing: true } }),
+        project('Done', { progress: { ...holding, has_print_to_confirm: true } }),
+        project('Held', { progress: holding }),
+      ],
+      [],
+    );
+
+    const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')].map(
+      (row) => row.textContent ?? '',
+    );
+
+    expect(rows.map((row) => row.includes('Not planned'))).toEqual([true, false, false, false]);
+    expect(rows[1]).toContain('Printing now');
+    expect(rows[2]).toContain('Print to confirm');
+  });
+
   it('says why a project of a deleted model can’t be opened again', async () => {
     await answerLists([], [project('Gone')]);
     await press('Show finished');

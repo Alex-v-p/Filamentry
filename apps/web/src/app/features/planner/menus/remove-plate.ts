@@ -1,10 +1,14 @@
 import { Injectable, inject } from '@angular/core';
+import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { SaveActions } from '../../../core/saves/save-actions';
 import type { MenuItem } from '../../../shared/ui/surface';
 import { ProjectChanges } from '../data/project-changes';
 import type { PlanItem } from '../data/read-projects';
+
+type PlateRemoved = components['schemas']['PlateRemoved'];
 
 /**
  * "Remove from this plan" in the menu of a plate (board K26.7, message K28.10). "What to print"
@@ -37,16 +41,20 @@ export class RemovePlate {
   }
 
   private remove(item: PlanItem, plateId: string, name: string): void {
-    void this.saves.run<{ event_id: string }>({
+    const notDone = `${name} isn’t removed.`;
+
+    void this.saves.run<PlateRemoved>({
       doing: `removing ${name}`,
       subject: plateId,
-      notDone: `${name} isn’t removed.`,
+      notDone,
       send: (idempotencyKey) =>
         this.api.post('/api/v1/planner/items/{project_id}/plates/{plate_id}/remove', {
           path: { project_id: item.project_id, plate_id: plateId },
           body: { version: item.version },
           idempotencyKey,
         }),
+      // The stored answer is the whole one, with the entry for Undo.
+      readStored: (result) => of(result as unknown as PlateRemoved),
       done: (removed) => {
         this.changes.changed();
 
@@ -55,7 +63,7 @@ export class RemovePlate {
           undo: removed ? this.undo(name, removed.event_id) : undefined,
         };
       },
-      refused: () => this.changes.changed(),
+      refused: (problem) => this.changes.refused(problem, notDone, plateId),
     });
   }
 

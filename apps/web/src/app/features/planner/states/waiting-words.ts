@@ -30,6 +30,24 @@ export function printsText(item: PlanItem): string {
   return `${total}${sets}${started ? `, ${item.prints_waiting} not started` : ''}`;
 }
 
+/** What an open project says at the end of its row. Null: it still holds filament for a print. */
+export function openStatus({ progress }: PlanItem): string | null {
+  if (progress.has_print_to_confirm) {
+    return 'Print to confirm';
+  }
+
+  if (progress.is_printing) {
+    return 'Printing now';
+  }
+
+  return progress.holds_filament ? null : 'Not planned';
+}
+
+/** Only when that is known of every project, also of those that aren't loaded. */
+export function isNothingReserved(items: readonly PlanItem[], total: number): boolean {
+  return items.length >= total && items.every((item) => !item.progress.holds_filament);
+}
+
 export function isDemo(item: PlanItem): boolean {
   const prints = item.plates.flatMap((plate) => plate.prints);
 
