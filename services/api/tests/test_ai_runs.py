@@ -2,9 +2,11 @@
 
 import json
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -33,13 +35,14 @@ from filamentry.ai.schemas import AiBlock, RunButton
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ConflictError, ServiceUnavailableError
-from filamentry.core.jobs import Job, JobRegistry, JobStatus, run_next_job
+from filamentry.core.jobs import Job, JobContext, JobRegistry, JobStatus, run_next_job
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
 from tests.test_activity_history_support import ACTIVITY
 from tests.test_activity_sentences_support import check_entry, the_entry
 from tests.test_ai_fakes import use_fake_ai
 from tests.test_ai_routes import _answer_with, _set_up_node
+from tests.test_library_parts import wait_until_blocked
 
 pytestmark = pytest.mark.postgres
 
@@ -507,3 +510,35 @@ def test_the_start_values(session_factory: Factory) -> None:
         assert (row.enabled, row.ask_enabled, row.tags_enabled, row.meaning_on) == (True,) * 4
         off = (row.summaries_enabled, row.auto_generate, row.auto_accept_tags, row.sample_ai_on)
         assert off == (False,) * 4
+
+
+# --- At the same moment as a save of the settings -------------------------------------------------
+
+
+@pytest.mark.parametrize("step", ["start", "_waits_for_node"])
+def test_turning_ai_off_while_a_job_begins_blocks_neither(
+    session_factory: Factory, node: _Node, models: list[UUID], step: str
+) -> None:
+    run_id = _request(session_factory, models)
+    run = _run(session_factory, run_id)
+    job = SimpleNamespace(job_id=run.job_id)
+
+    def begin() -> object:
+        with unit_of_work(session_factory) as session:
+            if step == "start":
+                return runs.start(session, cast(JobContext, job), run_id)
+
+            return runs._waits_for_node(session, cast(JobContext, job), run_id)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with unit_of_work(session_factory) as session:
+            # The first half of ``runs.save_settings``: the row is written, the runs come next.
+            service.save_controls(session, OWNER, 1, {"enabled": False})
+            beginning = pool.submit(begin)
+            wait_until_blocked(session_factory)
+            assert runs.cancel_all(session, OWNER, StopReason.AI_OFF) == [run_id]
+
+        # Cancelled by then, so there is nothing to begin.
+        assert not beginning.result(timeout=10)
+
+    assert _run(session_factory, run_id).error_code == StopReason.AI_OFF

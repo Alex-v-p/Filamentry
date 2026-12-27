@@ -17,6 +17,8 @@ from filamentry.ai.coverage_rules import PrintCoverage
 from filamentry.ai.models import DetectionSample, DetectionSwitch
 from filamentry.ai.providers.base import ChatRequest, TimedOut
 from filamentry.ai.schemas_detection import DetectionSwitchUpdate
+from filamentry.alerts import service as alerts
+from filamentry.alerts.contracts import AlertCategory, AlertSignal, Severity
 from filamentry.alerts.models import Incident
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
@@ -291,6 +293,42 @@ def test_preparing_is_no_part_of_the_print(watched: Watched) -> None:
 
     assert _numbers(coverage) == (10, 10)
     assert coverage.stretches[0].began_at >= START + timedelta(seconds=300)
+
+
+def test_heating_again_in_the_middle_of_a_print_is_checked_too(watched: Watched) -> None:
+    watched.go(0, 150)
+    watched.go(180, 240, PrinterStatus.PREPARING)
+    watched.go(270, 300)
+    coverage = watched.coverage()
+
+    assert _numbers(coverage) == (10, 10)
+    assert coverage.missed == ()
+
+
+def test_an_alert_of_an_unknown_kind_is_never_nothing_seen(watched: Watched) -> None:
+    watched.go(0, 150)
+    assert watched.coverage().nothing_seen
+
+    with unit_of_work(watched.bench.factory) as session:
+        alerts.report(
+            session,
+            AlertSignal(
+                finding_key="another",
+                incident_key="another",
+                category=AlertCategory.VISUAL_FAILURE,
+                severity=Severity.WARNING,
+                title="Possible problem",
+                detail="",
+                observed_at=START,
+                attempt_id=watched.attempt_id(),
+            ),
+        )
+
+    assert not watched.coverage().nothing_seen
+
+    with unit_of_work(watched.bench.factory) as session:
+        older = detection_status.coverage(session, watched.attempt_id())
+        assert (older.verdict, older.possible_issues) == ("possible_issue", [])
 
 
 def test_a_failure_while_the_print_ends_changes_nothing(watched: Watched) -> None:

@@ -11,7 +11,14 @@ from filamentry.activity.contracts import OWNER
 from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import runs, sample_scope, service
 from filamentry.ai.contracts import AiState, Feature, RunStatus, TrialKind, TrialRunState
-from filamentry.ai.models import DetectionSwitch, Run, Trial, TrialPicture, TrialRun
+from filamentry.ai.models import (
+    DetectionChange,
+    DetectionSwitch,
+    Run,
+    Trial,
+    TrialPicture,
+    TrialRun,
+)
 from filamentry.ai.pictures import PictureOrigin
 from filamentry.ai.providers.base import ChatRequest
 from filamentry.ai.providers.sample import NoSampleAnswer, SampleProvider
@@ -22,6 +29,8 @@ from filamentry.core.jobs import JobRegistry, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
+from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.models import Attempt
 
 pytestmark = pytest.mark.postgres
 
@@ -342,3 +351,28 @@ def test_wires_are_close_to_cables_and_hold_is_not_close_to_hook() -> None:
 
     assert closeness(wires, cable) == pytest.approx(1)
     assert closeness(hold, hook) == pytest.approx(0)
+
+
+def test_the_prints_of_the_recording_go_with_what_was_noted_about_them(
+    session_factory: Factory,
+) -> None:
+    def note(session: Session, *, simulated: bool, stopped_by: str | None = None) -> UUID:
+        attempt = Attempt(
+            origin=AttemptOrigin.OBSERVED, state=AttemptState.SUCCEEDED, simulated=simulated
+        )
+        session.add(attempt)
+        session.flush()
+        session.add(DetectionChange(attempt_id=attempt.id, at=utc_now(), stopped_by=stopped_by))
+
+        return attempt.id
+
+    with unit_of_work(session_factory) as session:
+        note(session, simulated=True)
+        note(session, simulated=True, stopped_by="detection_off")
+        own = note(session, simulated=False)
+
+        assert service.count_demo(session).checked_prints == 1
+        service.remove_demo(session)
+
+    with session_factory() as session:
+        assert session.scalars(select(DetectionChange.attempt_id)).all() == [own]

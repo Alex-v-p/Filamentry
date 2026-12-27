@@ -25,6 +25,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.settings import get_settings
 from filamentry.printer.contracts import CameraFrame, PrinterStatus
 from filamentry.printer.observer import Observation
+from filamentry.storage import borrowed
 from tests.test_ai_detection_support import picture_of
 from tests.test_printer_support import (
     START,
@@ -138,6 +139,16 @@ def test_a_print_that_runs_already_is_saved_from_now_on(
 
     _see(own_printer, 60)
     assert len(_files()) == 1
+
+
+def test_saved_pictures_are_in_a_backup_and_no_cache(
+    client: TestClient, own_printer: Bench
+) -> None:
+    _ask(client)
+    _see(own_printer, 30)
+
+    with own_printer.factory() as session:
+        assert borrowed.alert_and_trial_pictures(session) == set(_files()) != set()
 
 
 def test_one_picture_every_30_seconds_and_none_in_a_pause(

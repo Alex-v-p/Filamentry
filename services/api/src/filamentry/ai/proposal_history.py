@@ -465,6 +465,12 @@ def _newest_entry(
     return next((entry for entry in entries if suggestion_id in ids_in(entry)), None)
 
 
+def entry_of_undo(session: Session, proposal: _Decided) -> ActivityEntry | None:
+    model_id = _model(session, proposal).id
+
+    return _newest_entry(session, model_id, proposal.id, (_UNDONE,))
+
+
 def added_tags_changed(
     session: Session, actor: Actor, changed: Sequence[TagOnModel], *, is_back: bool
 ) -> UUID | None:

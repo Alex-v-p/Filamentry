@@ -957,6 +957,9 @@ def undo_entry(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     rows = list(session.scalars(select(Suggestion).where(Suggestion.id.in_(ids))))
     is_on_models = {row.state == SuggestionState.ACCEPTED for row in rows}
 
+    if not rows and entry.action == "ai.proposal_accepted" and len(ids) == 1:
+        return _undo_older_entry(session, actor, ids[0])
+
     if len(rows) != len(ids) or len(is_on_models) != 1:
         raise _changed_in_history()
 
@@ -970,6 +973,23 @@ def undo_entry(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     (undone_id,) = done.event_ids
 
     return UndoEffect(undone_id, activity.get_event(session, undone_id).changes)
+
+
+def _undo_older_entry(session: Session, actor: Actor, proposal_id: UUID) -> UndoEffect:
+    """A tag of the older routes, which has a ``Proposal`` and can't be put back."""
+    proposal = session.get(Proposal, proposal_id)
+
+    if proposal is None or proposal.status != ProposalStatus.ACCEPTED:
+        raise _changed_in_history()
+
+    undo(session, actor, proposal_id)
+    undone = proposal_history.entry_of_undo(session, proposal)
+
+    # He took the tag off himself before, which has an entry of its own.
+    if undone is None:
+        raise _changed_in_history()
+
+    return UndoEffect(undone.id, undone.changes)
 
 
 def _changed_in_history() -> ConflictError:

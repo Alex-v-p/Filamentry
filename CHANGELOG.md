@@ -11,9 +11,11 @@ First version in progress. The library, filament, the live printer page, activit
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
-- **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
+- **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted. It can be searched and filtered, and it keeps up to ten pictures of a possible problem, for 7 days unless you choose otherwise. Undoing the result of a print brings its alert back.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
-- **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
+- **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection. One request goes to your AI computer at a time, questions first.
+- **Suggested tags and descriptions:** by fixed rules, also without AI, and by AI. Tags for new models are only suggested when you turn that on. Tags that AI added by itself can be undone and put back, and the app fills in every number of a description itself.
+- **Camera detection:** off for your own printer until you tried it with your model. It says how much of a print was really checked and why the rest wasn't, and it can save the pictures of one print for a trial. Those pictures, and the ones of alerts, are in every backup.
 - **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so, among them adding a file, the planner, alerts and AI.
 - **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.

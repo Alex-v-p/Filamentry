@@ -220,6 +220,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/automatic-tags/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep Automatic Tags */
+        post: operations["ai_keep_automatic_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/automatic-tags/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put Back Automatic Tags */
+        post: operations["ai_put_back_automatic_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/automatic-tags/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Automatic Tags */
+        post: operations["ai_undo_automatic_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Library Change */
+        get: operations["ai_get_library_change"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Library Change */
+        post: operations["ai_accept_library_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}/panels/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Change Panel
+         * @description Closing the last open panel ends a change that nobody decided about.
+         */
+        post: operations["ai_close_change_panel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}/panels/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Change Panel */
+        post: operations["ai_open_change_panel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}/turn-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn Down Library Change */
+        post: operations["ai_turn_down_library_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/changes/{change_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Library Change
+         * @description Takes back only what it added and nobody changed since.
+         */
+        post: operations["ai_undo_library_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/controls": {
         parameters: {
             query?: never;
@@ -232,6 +391,23 @@ export interface paths {
         /** Update Controls */
         put: operations["ai_update_controls"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/descriptions/{suggestion_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Description */
+        post: operations["ai_decide_description"];
         delete?: never;
         options?: never;
         head?: never;
@@ -275,6 +451,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/detection/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Detection Page
+         * @description Everything on the page Camera detection.
+         */
+        get: operations["ai_get_detection_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/detection/prints/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Print Coverage
+         * @description The one place with a percentage: for Printer, Alerts and the print check.
+         */
+        get: operations["ai_get_print_coverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/detection/samples": {
         parameters: {
             query?: never;
@@ -304,6 +520,134 @@ export interface paths {
         };
         /** Get Sample Frame */
         get: operations["ai_get_sample_frame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/detection/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Detection Settings */
+        put: operations["ai_update_detection_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/detection/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch Detection
+         * @description Refused with a ``DetectionBlock`` as its code, such as ``trial_needed``.
+         */
+        put: operations["ai_switch_detection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/detection/try-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Detection Again
+         * @description One attempt with the newest picture.
+         */
+        post: operations["ai_try_detection_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/latest-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Runs */
+        get: operations["ai_get_latest_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/meaning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search By Meaning
+         * @description At most 6 models, without those that the word search finds.
+         */
+        get: operations["ai_search_by_meaning"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{model_id}/description": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest Description */
+        post: operations["ai_suggest_description"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{model_id}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Suggestions Of Model */
+        get: operations["ai_get_suggestions_of_model"];
         put?: never;
         post?: never;
         delete?: never;
@@ -414,6 +758,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Question About */
+        post: operations["ai_ask_question_about"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/questions/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Question
+         * @description Asked for every second while it is made; later the same answer again, without a new run.
+         */
+        get: operations["ai_get_question"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/questions/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Question */
+        post: operations["ai_cancel_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/runs": {
         parameters: {
             query?: never;
@@ -465,6 +863,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/runs/{run_id}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Continue Run
+         * @description A new run for the models that weren't done. It names the first one.
+         */
+        post: operations["ai_continue_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/{run_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Details */
+        get: operations["ai_get_run_details"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/runs/{run_id}/retry": {
         parameters: {
             query?: never;
@@ -476,6 +911,102 @@ export interface paths {
         put?: never;
         /** Retry Run */
         post: operations["ai_retry_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put Back Runs
+         * @description Undo of cancelling: the same runs, in their old place, with their old 24 hours.
+         */
+        post: operations["ai_put_back_runs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/saved-prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Saved Prints */
+        get: operations["ai_list_saved_prints"];
+        put?: never;
+        /**
+         * Save Next Print
+         * @description Refused with a ``SaveBlock`` as its code.
+         */
+        post: operations["ai_save_next_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/saved-prints/{saved_print_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Saved Pictures */
+        post: operations["ai_delete_saved_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/saved-prints/{saved_print_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Saving Print
+         * @description Stops saving pictures. The print itself goes on: nothing is sent to a printer.
+         */
+        post: operations["ai_stop_saving_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Settings */
+        get: operations["ai_get_ai_settings"];
+        /** Update Ai Settings */
+        put: operations["ai_update_ai_settings"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -530,6 +1061,397 @@ export interface paths {
         put?: never;
         /** Request Suggestions */
         post: operations["ai_request_suggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tag-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Tags
+         * @description One request is one run, whatever the number of models. Rules answer at once.
+         */
+        post: operations["ai_suggest_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tag-runs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Tag Run
+         * @description How many models and how long, for the question before a run.
+         */
+        get: operations["ai_preview_tag_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tag-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tag Suggestions
+         * @description Per model, the newest suggestion first, in a model AI before rules.
+         */
+        get: operations["ai_list_tag_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tag-suggestions/allow-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow Tags Again */
+        post: operations["ai_allow_tags_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tag-suggestions/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Tag Suggestions
+         * @description Each is saved by itself, so some can fail.
+         */
+        post: operations["ai_decide_tag_suggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Connection
+         * @description Four steps, at most 30 seconds together. Takes no turn (``turns``).
+         */
+        post: operations["ai_test_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Trial Page
+         * @description The trial with a result and the new one beside it, with all three sensitivities.
+         */
+        get: operations["ai_get_trial_page"];
+        put?: never;
+        /** Start New Trial */
+        post: operations["ai_start_new_trial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Trial
+         * @description Its pictures and result go for good. Detection stays as it is.
+         */
+        delete: operations["ai_remove_trial"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Label Trial Pictures */
+        put: operations["ai_label_trial_pictures"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/mistakes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trial Mistakes */
+        get: operations["ai_list_trial_mistakes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Trial Pictures
+         * @description In the order of the trial.
+         */
+        get: operations["ai_list_trial_pictures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/{picture_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trial Picture File */
+        get: operations["ai_get_trial_picture_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Trial Pictures
+         * @description For good, exactly these files.
+         */
+        post: operations["ai_delete_trial_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/from-alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Pictures Of Alert */
+        post: operations["ai_add_pictures_of_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/from-saved-print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Pictures Of Saved Print */
+        post: operations["ai_add_pictures_of_saved_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/leave-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave Out Trial Pictures */
+        post: operations["ai_leave_out_trial_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put Back Trial Pictures */
+        post: operations["ai_put_back_trial_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/pictures/remove-new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove New Trial Pictures
+         * @description For "Remove all": the pictures that weren't in a run yet. ``put-back`` undoes it.
+         */
+        post: operations["ai_remove_new_trial_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Trial Again
+         * @description Refused with a ``TrialBlock`` as its code.
+         */
+        post: operations["ai_run_trial_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/run/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Trial Run */
+        post: operations["ai_cancel_trial_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/trial/{trial_id}/run/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue Trial Run */
+        post: operations["ai_continue_trial_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -609,6 +1531,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/uploads/trials/{trial_id}/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Trial Picture
+         * @description One file. A picture that isn't used is an answer too, with its reason.
+         */
+        post: operations["ai_upload_trial_picture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts": {
         parameters: {
             query?: never;
@@ -660,6 +1602,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/{alert_id}/pictures/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Alert Pictures
+         * @description For good. The alert, its times and its answer stay.
+         */
+        post: operations["alerts_delete_alert_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/{alert_id}/seen": {
         parameters: {
             query?: never;
@@ -704,6 +1666,81 @@ export interface paths {
         get?: never;
         /** Set Alert Kind */
         put: operations["alerts_set_alert_kind"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Alerts
+         * @description Seen or new, for one, a selection or all. Takes the place of the two ``seen`` routes.
+         */
+        post: operations["alerts_mark_alerts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/picture-keeping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Picture Keeping */
+        get: operations["alerts_get_picture_keeping"];
+        /** Set Picture Keeping */
+        put: operations["alerts_set_picture_keeping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/picture-keeping/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Picture Keeping
+         * @description What a shorter time would delete now. Changes nothing.
+         */
+        get: operations["alerts_preview_picture_keeping"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/pictures/{picture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alert Picture */
+        get: operations["alerts_get_alert_picture"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2763,6 +3800,63 @@ export interface paths {
          * @description Yes to one question about another disk; 409 when that question isn't open any more.
          */
         post: operations["imports_trust_watched_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inbox
+         * @description ``from`` and ``to`` are local days, both included, and win over ``when``.
+         */
+        get: operations["inbox_get_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{alert_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Inbox Alert */
+        get: operations["inbox_get_inbox_alert"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/watched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Watched
+         * @description The side column of the inbox.
+         */
+        get: operations["inbox_get_watched"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5050,6 +6144,15 @@ export interface components {
          * @enum {string}
          */
         AbilityState: "supported" | "unavailable_now" | "not_tested" | "not_supported" | "no_permission";
+        /** AcceptChangeRequest */
+        AcceptChangeRequest: {
+            /** Collection Id */
+            collection_id?: string | null;
+            /** Model Ids */
+            model_ids: string[];
+            /** Name */
+            name: string | null;
+        };
         /**
          * AcceptedPrint
          * @description One print of the list that the owner saw.
@@ -5278,6 +6381,17 @@ export interface components {
             /** Undo Until */
             undo_until: string | null;
         };
+        /** AddedPictures */
+        AddedPictures: {
+            /** Added */
+            added: number;
+            /** Already There */
+            already_there: number;
+            /** Picture Ids */
+            picture_ids: string[];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedPictures"][];
+        };
         /** AddIn */
         AddIn: {
             /** Outcome Key */
@@ -5285,6 +6399,11 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * AddOutcome
+         * @enum {string}
+         */
+        AddOutcome: "added" | "already_there" | "skipped";
         /**
          * AddSpoolRequest
          * @description Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.
@@ -5440,6 +6559,114 @@ export interface components {
             reason: string;
         };
         /**
+         * AiBlock
+         * @description Why a part can't work now, whatever its switch says.
+         * @enum {string}
+         */
+        AiBlock: "ai_off" | "not_set_up" | "no_answer" | "not_allowed" | "test_failed" | "no_picture_model" | "sample_only";
+        /**
+         * AiNode
+         * @description Never its address. Names of models are None when they aren't set up.
+         */
+        AiNode: {
+            /** Checked At */
+            checked_at: string | null;
+            /** Embedding Model */
+            embedding_model: string | null;
+            /** Name */
+            name: string;
+            /** Picture Model */
+            picture_model: string | null;
+            state: components["schemas"]["AiState"];
+            /** State Since */
+            state_since: string | null;
+            test: components["schemas"]["ConnectionTest"] | null;
+            /** Text Model */
+            text_model: string | null;
+        };
+        /**
+         * AiPart
+         * @description What can be on or off, and can work or not.
+         * @enum {string}
+         */
+        AiPart: "answers" | "tags" | "descriptions" | "meaning" | "detection";
+        /** AiPartState */
+        AiPartState: {
+            blocked_by: components["schemas"]["AiBlock"] | null;
+            /** Is On */
+            is_on: boolean;
+            part: components["schemas"]["AiPart"];
+        };
+        /** AiSettingsPage */
+        AiSettingsPage: {
+            /** Accept Ai Tags */
+            accept_ai_tags: boolean;
+            /** Ai On */
+            ai_on: boolean;
+            /** Answers On */
+            answers_on: boolean;
+            /** Background Expiry S */
+            background_expiry_s: number;
+            /** Descriptions On */
+            descriptions_on: boolean;
+            /** Has Sample Ai */
+            has_sample_ai: boolean;
+            /** Meaning On */
+            meaning_on: boolean;
+            node: components["schemas"]["AiNode"];
+            /** Parts */
+            parts: components["schemas"]["AiPartState"][];
+            /** Queue Limit */
+            queue_limit: number;
+            /** Run Timeout S */
+            run_timeout_s: number;
+            /** Sample Ai On */
+            sample_ai_on: boolean;
+            /** Tags For New Models */
+            tags_for_new_models: boolean;
+            /** Tags On */
+            tags_on: boolean;
+            /** Version */
+            version: number;
+        };
+        /** AiSettingsSaved */
+        AiSettingsSaved: {
+            /** Cancelled Run Ids */
+            cancelled_run_ids: string[];
+            /** Cancelled Runs */
+            cancelled_runs: number;
+            /** Event Id */
+            event_id: string | null;
+            settings: components["schemas"]["AiSettingsPage"];
+        };
+        /** AiSettingsUpdate */
+        AiSettingsUpdate: {
+            /** Accept Ai Tags */
+            accept_ai_tags: boolean;
+            /** Ai On */
+            ai_on: boolean;
+            /** Answers On */
+            answers_on: boolean;
+            /** Background Expiry S */
+            background_expiry_s: number;
+            /** Descriptions On */
+            descriptions_on: boolean;
+            /** Meaning On */
+            meaning_on: boolean;
+            /** Queue Limit */
+            queue_limit: number;
+            /** Run Timeout S */
+            run_timeout_s: number;
+            /** Sample Ai On */
+            sample_ai_on: boolean;
+            /** Tags For New Models */
+            tags_for_new_models: boolean;
+            /** Tags On */
+            tags_on: boolean;
+            /** Version */
+            version: number;
+        };
+        /**
          * AiState
          * @description Asleep or unreachable is a different fact from switched off.
          * @enum {string}
@@ -5575,6 +6802,12 @@ export interface components {
             started_at: string;
         };
         /**
+         * AlertPictureOrigin
+         * @description Where a picture came from. It stays with the picture, whatever the source is later.
+         * @enum {string}
+         */
+        AlertPictureOrigin: "own_printer" | "recording";
+        /**
          * AlertState
          * @enum {string}
          */
@@ -5645,6 +6878,16 @@ export interface components {
             state: components["schemas"]["AlertState"];
             /** Title */
             title: string;
+        };
+        /** AllowAgainRequest */
+        AllowAgainRequest: {
+            /** Suggestion Ids */
+            suggestion_ids: string[];
+        };
+        /** AllowedAgain */
+        AllowedAgain: {
+            /** Allowed */
+            allowed: number;
         };
         /** AllSeenRequest */
         AllSeenRequest: {
@@ -5801,9 +7044,63 @@ export interface components {
              */
             suggest_for: components["schemas"]["ModelChoice"][];
         };
+        /** AnswerLink */
+        AnswerLink: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "link";
+        };
         /** AnswerRequest */
         AnswerRequest: {
             answer: components["schemas"]["AlertAnswer"] | null;
+        };
+        /** AnswerSource */
+        AnswerSource: {
+            /** Id */
+            id: string | null;
+            /** Kind */
+            kind: string;
+            /** Line */
+            line: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+        };
+        /** AnswerText */
+        AnswerText: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
+        /**
+         * AnswerValue
+         * @description A number, date or word that the app filled in, never the model.
+         */
+        AnswerValue: {
+            kind: components["schemas"]["ValueKind"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "value";
+            /** Value */
+            value: string;
         };
         /** ApprovedFilament */
         ApprovedFilament: {
@@ -5845,6 +7142,46 @@ export interface components {
             archived: boolean;
             /** Model Ids */
             model_ids: string[];
+        };
+        /** AskedQuestion */
+        AskedQuestion: {
+            answer: components["schemas"]["WrittenAnswer"] | null;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /** Candidates */
+            candidates: components["schemas"]["AnswerLink"][];
+            change: components["schemas"]["LibraryChangeOut"] | null;
+            /** Doing */
+            doing: string | null;
+            filters: components["schemas"]["QuestionFilters"] | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Is Subject Chosen */
+            is_subject_chosen: boolean;
+            /** Longest Wait S */
+            longest_wait_s: number | null;
+            /** Model Name */
+            model_name: string | null;
+            outcome: components["schemas"]["QuestionOutcome"] | null;
+            print_check: components["schemas"]["PrintCheckOut"] | null;
+            /** Question */
+            question: string | null;
+            /** Questions Before */
+            questions_before: number | null;
+            /** Refused Printer Command */
+            refused_printer_command: boolean;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Sample */
+            sample: boolean;
+            status: components["schemas"]["RunStatus"];
+            subject: components["schemas"]["AnswerLink"] | null;
         };
         /** AskRequest */
         AskRequest: {
@@ -5982,6 +7319,20 @@ export interface components {
             /** Version */
             version: number;
             waiting_because: components["schemas"]["WaitingBecause"] | null;
+        };
+        /** AutomaticTagsChanged */
+        AutomaticTagsChanged: {
+            /** Changed */
+            changed: number;
+            /** Event Id */
+            event_id: string | null;
+            /** Event Ids */
+            event_ids: string[];
+        };
+        /** AutomaticTagsRequest */
+        AutomaticTagsRequest: {
+            /** Suggestion Ids */
+            suggestion_ids: string[];
         };
         /**
          * AvoidRevision
@@ -6160,6 +7511,14 @@ export interface components {
             /** Offset S */
             offset_s: number;
         };
+        /** Body_ai_upload_trial_picture */
+        Body_ai_upload_trial_picture: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_imports_replace_import_file */
         Body_imports_replace_import_file: {
             /**
@@ -6299,6 +7658,12 @@ export interface components {
              */
             remove: string[];
         };
+        /**
+         * CameraProblem
+         * @description The sorts of problem that a picture can show.
+         * @enum {string}
+         */
+        CameraProblem: "loose_strands" | "lifted_corner" | "part_moved";
         /** CameraView */
         CameraView: {
             /** Age S */
@@ -6417,6 +7782,13 @@ export interface components {
             /** Models */
             models?: number | null;
         };
+        /** ChangedPictures */
+        ChangedPictures: {
+            /** Changed */
+            changed: number;
+            /** Picture Ids */
+            picture_ids: string[];
+        };
         /**
          * ChangedPrint
          * @description ``has_unknown_spool``: for a part of the print nobody will know what was in the slot.
@@ -6442,6 +7814,12 @@ export interface components {
             started_at: string | null;
         };
         /**
+         * ChangedSince
+         * @description What changed since the suggestion was made. It then can't be accepted.
+         * @enum {string}
+         */
+        ChangedSince: "name" | "notes" | "other_names" | "revision" | "tags" | "filament_or_plan" | "prints";
+        /**
          * ChangeFolderIn
          * @description A field that isn't sent stays as it is.
          */
@@ -6456,6 +7834,28 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ChangeItem */
+        ChangeItem: {
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is Removed */
+            is_removed: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string;
+        };
+        /** ChangePanelRequest */
+        ChangePanelRequest: {
+            /**
+             * Panel Id
+             * Format: uuid
+             */
+            panel_id: string;
+        };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
             /**
@@ -6469,6 +7869,16 @@ export interface components {
              */
             new_password: string;
         };
+        /**
+         * ChangeSort
+         * @enum {string}
+         */
+        ChangeSort: "new_collection" | "collection_models" | "tag_models";
+        /**
+         * ChangeState
+         * @enum {string}
+         */
+        ChangeState: "open" | "saving" | "accepted" | "turned_down" | "ended" | "undone";
         /** ChannelIn */
         ChannelIn: {
             /** Channel */
@@ -6509,6 +7919,44 @@ export interface components {
         CheckedAgain: {
             /** Verdicts */
             verdicts: components["schemas"]["MaterialVerdict"][];
+        };
+        /**
+         * CheckedPrint
+         * @description A print with its coverage. ``coverage`` None: it was never checked.
+         */
+        CheckedPrint: {
+            /** Alerts */
+            alerts: components["schemas"]["PrintAlert"][];
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            coverage: components["schemas"]["PrintCoverageOut"] | null;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Name */
+            name: string;
+            /** Started At */
+            started_at: string | null;
+        };
+        /** CheckedProblem */
+        CheckedProblem: {
+            /**
+             * Alert Id
+             * Format: uuid
+             */
+            alert_id: string;
+            handling: components["schemas"]["Handling"];
+            /** Is In Newest Check */
+            is_in_newest_check: boolean;
+            /** Kind */
+            kind: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
         };
         /**
          * CheckInterval
@@ -6573,6 +8021,16 @@ export interface components {
             origin: "slice_results" | "gcode" | "filament_sum";
         };
         /**
+         * ChosenFilter
+         * @description One filter of the library with its values, as the address of the page names it.
+         */
+        ChosenFilter: {
+            /** Name */
+            name: string;
+            /** Values */
+            values: string[];
+        };
+        /**
          * ChosenSpoolBody
          * @description The spool for one colour of a plate. Without a set number it is for every set.
          */
@@ -6609,6 +8067,19 @@ export interface components {
          * @enum {string}
          */
         ClosedBy: "problem" | "owner" | "monitoring_paused" | "no_longer_watched";
+        /** CloseModel */
+        CloseModel: {
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string;
+            reason: components["schemas"]["MeaningReason"];
+            /** Sample */
+            sample: boolean;
+        };
         /** CollectionCreate */
         CollectionCreate: {
             /** Name */
@@ -6767,6 +8238,24 @@ export interface components {
          * @enum {string}
          */
         ConnectionProblem: "no_answer" | "refused" | "no_free_connection" | "unreadable_status" | "damaged_pictures" | "same_picture";
+        /**
+         * ConnectionStep
+         * @enum {string}
+         */
+        ConnectionStep: "address" | "text" | "pictures" | "meaning";
+        /**
+         * ConnectionTest
+         * @description Four steps, always in this order.
+         */
+        ConnectionTest: {
+            /** Steps */
+            steps: components["schemas"]["StepResult"][];
+            /**
+             * Tested At
+             * Format: date-time
+             */
+            tested_at: string;
+        };
         /** ConnectionView */
         ConnectionView: {
             /** Diagnostics */
@@ -6978,6 +8467,27 @@ export interface components {
             /** Watched Until */
             watched_until: string | null;
         };
+        /** CoverageStretch */
+        CoverageStretch: {
+            /**
+             * Began At
+             * Format: date-time
+             */
+            began_at: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "checked" | "not_checked" | "paused";
+            /** Looks */
+            looks: number;
+            reason: components["schemas"]["MissReason"] | null;
+        };
         /** DateInFileOut */
         DateInFileOut: {
             /** At */
@@ -7148,6 +8658,11 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** DeletedPictures */
+        DeletedPictures: {
+            /** Deleted */
+            deleted: number;
+        };
         /** DeletedSpool */
         DeletedSpool: {
             /**
@@ -7195,6 +8710,18 @@ export interface components {
             show_demo_marks: boolean;
         };
         /**
+         * DescriptionChoice
+         * @enum {string}
+         */
+        DescriptionChoice: "accept" | "reject" | "drop" | "undo";
+        /**
+         * DescriptionDecision
+         * @description A text that the owner edits first is saved with "Edit" of the model, as his own.
+         */
+        DescriptionDecision: {
+            decision: components["schemas"]["DescriptionChoice"];
+        };
+        /**
          * DescriptionOrigin
          * @description The description is a suggestion of AI that the owner accepted and hasn't edited since.
          */
@@ -7236,10 +8763,31 @@ export interface components {
             tags: string[];
         };
         /**
+         * DetectionBlock
+         * @description Why detection can't be on, or doesn't check, for a source. Codes of a refusal too.
+         * @enum {string}
+         */
+        DetectionBlock: "trial_needed" | "ai_off" | "not_set_up" | "no_picture_model" | "no_camera" | "no_printer";
+        /**
          * DetectionKind
          * @enum {string}
          */
         DetectionKind: "loose_strands" | "lifted_corner" | "part_moved";
+        /**
+         * DetectionModel
+         * @description The model that reads the pictures of the owner's own prints.
+         */
+        DetectionModel: {
+            /** Changed Since Trial */
+            changed_since_trial: boolean;
+            /** Name */
+            name: string | null;
+            /** Node Name */
+            node_name: string;
+            /** Not Checking Since */
+            not_checking_since: string | null;
+            state: components["schemas"]["AiState"];
+        };
         /** DetectionOut */
         DetectionOut: {
             /** Attempts */
@@ -7249,6 +8797,84 @@ export interface components {
             model_state: components["schemas"]["AiState"];
             /** Sample */
             sample: boolean;
+        };
+        /** DetectionPage */
+        DetectionPage: {
+            /** Earlier Prints */
+            earlier_prints: components["schemas"]["CheckedPrint"][];
+            /** Expected Sizes */
+            expected_sizes: {
+                [key: string]: number;
+            };
+            model: components["schemas"]["DetectionModel"];
+            recent_pictures: components["schemas"]["KeptPictures"];
+            settings: components["schemas"]["DetectionSettingsOut"];
+            source: components["schemas"]["DetectionSource"] | null;
+            /** Switches */
+            switches: components["schemas"]["DetectionSwitchOut"][];
+            this_print: components["schemas"]["CheckedPrint"] | null;
+            trial: components["schemas"]["TrialNote"] | null;
+        };
+        /**
+         * DetectionSaid
+         * @enum {string}
+         */
+        DetectionSaid: "other_problem" | "too_short" | "nothing_checked" | "partly_checked" | "nothing_wrong";
+        /** DetectionSettingsOut */
+        DetectionSettingsOut: {
+            /** Keep Recent S */
+            keep_recent_s: number;
+            /** Persistence S */
+            persistence_s: number;
+            sensitivity: components["schemas"]["Sensitivity"];
+            /** Version */
+            version: number;
+        };
+        /** DetectionSettingsUpdate */
+        DetectionSettingsUpdate: {
+            /** Keep Recent S */
+            keep_recent_s: number;
+            /** Persistence S */
+            persistence_s: number;
+            sensitivity: components["schemas"]["Sensitivity"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * DetectionSource
+         * @enum {string}
+         */
+        DetectionSource: "demo" | "own";
+        /** DetectionSwitchOut */
+        DetectionSwitchOut: {
+            blocked_by: components["schemas"]["DetectionBlock"] | null;
+            /** Changed At */
+            changed_at: string | null;
+            /** Is On */
+            is_on: boolean;
+            source: components["schemas"]["DetectionSource"];
+            /** Version */
+            version: number;
+        };
+        /** DetectionSwitchUpdate */
+        DetectionSwitchUpdate: {
+            /** Is On */
+            is_on: boolean;
+            sensitivity?: components["schemas"]["Sensitivity"] | null;
+            source: components["schemas"]["DetectionSource"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * DetectionTry
+         * @description What "Try again" gave. It adds no expected picture.
+         *
+         *     Neither checked nor a ``reason``: the print is paused or not printing yet, so nothing is due.
+         */
+        DetectionTry: {
+            reason: components["schemas"]["MissReason"] | null;
+            /** Was Checked */
+            was_checked: boolean;
         };
         /**
          * Device
@@ -8691,6 +10317,22 @@ export interface components {
          * @enum {string}
          */
         FreeUnknownUntil: "print_ends" | "print_confirmed" | "weighed";
+        /** FromAlertRequest */
+        FromAlertRequest: {
+            /**
+             * Alert Id
+             * Format: uuid
+             */
+            alert_id: string;
+        };
+        /** FromSavedPrintRequest */
+        FromSavedPrintRequest: {
+            /**
+             * Saved Print Id
+             * Format: uuid
+             */
+            saved_print_id: string;
+        };
         /**
          * GramRow
          * @description One model, for its plate that needs the least of the chosen filament.
@@ -8765,6 +10407,12 @@ export interface components {
          * @enum {string}
          */
         GroupStanding: "ready" | "needs_you" | "left_out" | "already_here" | "unsure";
+        /**
+         * Handling
+         * @description What the owner did with the alert of a possible problem.
+         * @enum {string}
+         */
+        Handling: "open" | "marked_as_seen" | "saw_it_too" | "looks_fine";
         /** HeaderLastPrint */
         HeaderLastPrint: {
             /** Alert Handled */
@@ -9231,6 +10879,247 @@ export interface components {
          * @enum {string}
          */
         ImportTargetKind: "new_model" | "model" | "revision";
+        /**
+         * InboxAction
+         * @description The one button of a row. ``None``: only its details.
+         * @enum {string}
+         */
+        InboxAction: "review" | "note_result" | "say_how_it_went" | "enter_filament" | "confirm_print" | "show_print" | "open_printer" | "connection_details" | "open_plan" | "see_fixes" | "weigh_spool" | "see_new_plan";
+        /** InboxDetail */
+        InboxDetail: {
+            action: components["schemas"]["InboxAction"] | null;
+            action_subject: components["schemas"]["InboxSubject"] | null;
+            /** Attempt Id */
+            attempt_id: string | null;
+            category: components["schemas"]["AlertCategory"];
+            earlier_alert: components["schemas"]["RelatedAlert"] | null;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+            /** Found By */
+            found_by: string | null;
+            group: components["schemas"]["InboxGroup"];
+            /** Has Coverage */
+            has_coverage: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is New */
+            is_new: boolean;
+            /** Is To Look At */
+            is_to_look_at: boolean;
+            /** Is Today */
+            is_today: boolean;
+            kind: components["schemas"]["AlertKind"];
+            /** Not Watched From */
+            not_watched_from: string | null;
+            outcome: components["schemas"]["InboxOutcome"] | null;
+            /** Periods */
+            periods: number;
+            picture: components["schemas"]["InboxPicture"] | null;
+            /** Pictures */
+            pictures: components["schemas"]["InboxPicture"][];
+            /** Pictures In Trial */
+            pictures_in_trial: number;
+            /** Pictures Kept Until */
+            pictures_kept_until: string | null;
+            print_of_alert: components["schemas"]["PrintOfAlert"] | null;
+            printer: components["schemas"]["PrinterKnows"] | null;
+            problem: components["schemas"]["CameraProblem"] | null;
+            /** Result Noted */
+            result_noted: string | null;
+            /** Seen In */
+            seen_in: number;
+            /** Shown Periods */
+            shown_periods: components["schemas"]["InboxPeriod"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            status: components["schemas"]["InboxStatus"];
+            /** Subjects */
+            subjects: components["schemas"]["InboxSubject"][];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /** InboxGap */
+        InboxGap: {
+            /**
+             * Began At
+             * Format: date-time
+             */
+            began_at: string;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+        };
+        /**
+         * InboxGroup
+         * @description Where a row stands in the normal view.
+         * @enum {string}
+         */
+        InboxGroup: "large" | "also" | "closed";
+        /** InboxKindCount */
+        InboxKindCount: {
+            /** Count */
+            count: number;
+            /** Is Muted */
+            is_muted: boolean;
+            kind: components["schemas"]["AlertKind"];
+        };
+        /**
+         * InboxOutcome
+         * @description How the problem itself stands, in the words of D7 "Inbox order". It says what the statuses
+         *     ``open`` and ``closed_by_itself`` mean for this kind.
+         * @enum {string}
+         */
+        InboxOutcome: "result_not_noted" | "needs_you" | "still_low" | "unknown_now" | "still_lost" | "lost_again" | "outside_your_hours" | "no_action_needed" | "does_not_fit" | "your_reminder" | "cancelled" | "camera_back" | "status_back" | "normal_again" | "went_on" | "fits_again" | "print_ended" | "weighed" | "confirmed" | "planned" | "kept_out" | "no_longer_fits";
+        /**
+         * InboxPage
+         * @description Sorted by the server. Counts are for the other filters that are on.
+         */
+        InboxPage: {
+            /** All Count */
+            all_count: number;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Failures While Muted */
+            failures_while_muted: number;
+            /** Has Any */
+            has_any: boolean;
+            /** Has Groups */
+            has_groups: boolean;
+            /** Items */
+            items: components["schemas"]["InboxRow"][];
+            /** Kind Counts */
+            kind_counts: components["schemas"]["InboxKindCount"][];
+            /** Limit */
+            limit: number;
+            /** New Count */
+            new_count: number;
+            /** Offset */
+            offset: number;
+            /** Period Total */
+            period_total: number;
+            /** To Look At Count */
+            to_look_at_count: number;
+            /** Total */
+            total: number;
+        };
+        /** InboxPeriod */
+        InboxPeriod: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Unwatched */
+            unwatched: components["schemas"]["InboxGap"][];
+        };
+        /** InboxPicture */
+        InboxPicture: {
+            /** Gone At */
+            gone_at: string | null;
+            gone_why: components["schemas"]["PictureGone"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is After Alert */
+            is_after_alert: boolean;
+            origin: components["schemas"]["AlertPictureOrigin"];
+            /** Score */
+            score: number | null;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+        };
+        /** InboxRow */
+        InboxRow: {
+            action: components["schemas"]["InboxAction"] | null;
+            action_subject: components["schemas"]["InboxSubject"] | null;
+            /** Attempt Id */
+            attempt_id: string | null;
+            category: components["schemas"]["AlertCategory"];
+            group: components["schemas"]["InboxGroup"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is New */
+            is_new: boolean;
+            /** Is To Look At */
+            is_to_look_at: boolean;
+            /** Is Today */
+            is_today: boolean;
+            kind: components["schemas"]["AlertKind"];
+            outcome: components["schemas"]["InboxOutcome"] | null;
+            /** Periods */
+            periods: number;
+            picture: components["schemas"]["InboxPicture"] | null;
+            problem: components["schemas"]["CameraProblem"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            status: components["schemas"]["InboxStatus"];
+            /** Subjects */
+            subjects: components["schemas"]["InboxSubject"][];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * InboxStatus
+         * @description The words behind a row (D7, "Inbox order").
+         * @enum {string}
+         */
+        InboxStatus: "open" | "back" | "closed_by_itself" | "paused_watching" | "no_longer_watched" | "to_look_at" | "not_reviewed" | "saw_it_too" | "looks_fine" | "result_noted" | "to_confirm" | "muted";
+        /**
+         * InboxSubject
+         * @description What an alert is about, with its present name.
+         */
+        InboxSubject: {
+            /** Code */
+            code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * InboxWhen
+         * @enum {string}
+         */
+        InboxWhen: "today" | "7d" | "30d" | "all";
         /** ItemAdded */
         ItemAdded: {
             /**
@@ -9277,6 +11166,13 @@ export interface components {
             name: string;
             /** Used By */
             used_by: string[];
+        };
+        /** KeptPictures */
+        KeptPictures: {
+            /** Count */
+            count: number;
+            /** Size Bytes */
+            size_bytes: number | null;
         };
         /**
          * KeptValue
@@ -9326,6 +11222,14 @@ export interface components {
             count: number;
             kind: components["schemas"]["AlertKind"];
         };
+        /** KindFound */
+        KindFound: {
+            /** Failures */
+            failures: number;
+            /** Found */
+            found: number;
+            kind: components["schemas"]["DetectionKind"];
+        };
         /** KnownItemOut */
         KnownItemOut: {
             /** Code */
@@ -9348,6 +11252,17 @@ export interface components {
         LabelsPrinted: {
             /** Spool Ids */
             spool_ids: string[];
+        };
+        /** LabelsRequest */
+        LabelsRequest: {
+            label: components["schemas"]["TrialLabel"] | null;
+            /** Picture Ids */
+            picture_ids: string[];
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
         };
         /**
          * LastKnown
@@ -9434,6 +11349,22 @@ export interface components {
             tare_g: string | null;
             /** Tare Is Guess */
             tare_is_guess: boolean;
+        };
+        /**
+         * LatestRuns
+         * @description In the order of D8, "Latest runs".
+         */
+        LatestRuns: {
+            /** Recent */
+            recent: components["schemas"]["RunRow"][];
+            /** Running */
+            running: components["schemas"]["RunRow"][];
+            /** Stopped By Ai Off */
+            stopped_by_ai_off: components["schemas"]["RunRow"][];
+            /** Waiting */
+            waiting: components["schemas"]["RunRow"][];
+            /** Waiting Total */
+            waiting_total: number;
         };
         /** LateSwapMove */
         LateSwapMove: {
@@ -9546,6 +11477,41 @@ export interface components {
          * @enum {string}
          */
         LeftOutReason: "left_out" | "unticked" | "discarded" | "cancelled" | "forgotten" | "ignored" | "waited_90_days" | "turned_down" | "too_big";
+        /** LibraryChangeOut */
+        LibraryChangeOut: {
+            collection: components["schemas"]["AnswerLink"] | null;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Items */
+            items: components["schemas"]["ChangeItem"][];
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /** Name */
+            name: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            same_name: components["schemas"]["AnswerLink"] | null;
+            /** Sample */
+            sample: boolean;
+            sort: components["schemas"]["ChangeSort"];
+            state: components["schemas"]["ChangeState"];
+        };
         /**
          * LibraryCounts
          * @description The numbers of the contents list. Only ``archived`` counts archived models.
@@ -9862,6 +11828,22 @@ export interface components {
             /** Total Grams */
             total_grams?: string | null;
         };
+        /** MarksRequest */
+        MarksRequest: {
+            /** Items */
+            items: components["schemas"]["ShownAlert"][];
+            /** Seen */
+            seen: boolean;
+        };
+        /** MarksResult */
+        MarksResult: {
+            /** Changed */
+            changed: number;
+            /** Event Id */
+            event_id: string | null;
+            /** Left Alone */
+            left_alone: string[];
+        };
         /** MatchRequest */
         MatchRequest: {
             /**
@@ -9954,6 +11936,39 @@ export interface components {
             state: components["schemas"]["MaterialState"];
         };
         /**
+         * MeaningField
+         * @enum {string}
+         */
+        MeaningField: "name" | "other_name" | "tag" | "note" | "part_name";
+        /**
+         * MeaningReason
+         * @description The best pair of words. Without one a model isn't in the answer.
+         */
+        MeaningReason: {
+            field: components["schemas"]["MeaningField"];
+            /** Text */
+            text: string;
+            /** Word */
+            word: string;
+        };
+        /** MeaningResults */
+        MeaningResults: {
+            /** Is First Clearly Closest */
+            is_first_clearly_closest: boolean;
+            /** Items */
+            items: components["schemas"]["CloseModel"][];
+            /** Models Ready */
+            models_ready: number;
+            /** Models Total */
+            models_total: number;
+            state: components["schemas"]["MeaningState"];
+        };
+        /**
+         * MeaningState
+         * @enum {string}
+         */
+        MeaningState: "ready" | "building" | "off" | "not_set_up" | "no_answer";
+        /**
          * MeasuredOut
          * @description What this weighing says about the print of the form: its grams, or why it says nothing.
          */
@@ -10008,6 +12023,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** MissedLooks */
+        MissedLooks: {
+            /** Count */
+            count: number;
+            reason: components["schemas"]["MissReason"];
+        };
+        /** MissedPictures */
+        MissedPictures: {
+            /** Count */
+            count: number;
+            reason: components["schemas"]["MissReason"];
+        };
         /** MissingFileOut */
         MissingFileOut: {
             /** File Name */
@@ -10029,6 +12056,17 @@ export interface components {
             /** Places */
             places: components["schemas"]["WatchedPlaceOut"][];
         };
+        /**
+         * MissReason
+         * @description Why a look wasn't checked, in the order of D7.
+         * @enum {string}
+         */
+        MissReason: "no_frame" | "stale_frame" | "frozen_frame" | "unsupported_picture" | "model_unavailable" | "model_timeout" | "invalid_reply" | "not_run" | "skipped" | "not_on_yet" | "detection_off" | "ai_off" | "no_picture_model" | "watching_paused" | "before_first_status" | "sample_ai_only";
+        /**
+         * MistakeSort
+         * @enum {string}
+         */
+        MistakeSort: "missed" | "false_alarm";
         /**
          * ModelCandidate
          * @description A plate that this print may be of, always with the same four facts.
@@ -10465,6 +12503,24 @@ export interface components {
             preview_file_id: string | null;
             reason: components["schemas"]["Reason"];
         };
+        /** ModelSuggestions */
+        ModelSuggestions: {
+            /** Is Demo */
+            is_demo: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string;
+            /** Own Tags */
+            own_tags: string[];
+            /** Own Tags Only */
+            own_tags_only: boolean;
+            /** Suggestions */
+            suggestions: components["schemas"]["TagSuggestionOut"][];
+        };
         /** ModelSummary */
         ModelSummary: {
             /**
@@ -10573,6 +12629,14 @@ export interface components {
             paused: boolean;
             /** Paused Until */
             paused_until?: string | null;
+        };
+        /** MutedKind */
+        MutedKind: {
+            kind: components["schemas"]["AlertKind"];
+            /** Until */
+            until: string | null;
+            /** Until Attempt Id */
+            until_attempt_id: string | null;
         };
         /** NameDecline */
         NameDecline: {
@@ -10722,6 +12786,10 @@ export interface components {
         NewTag: {
             /** Tag */
             tag: string;
+        };
+        /** NewTrialRequest */
+        NewTrialRequest: {
+            kind: components["schemas"]["TrialKind"];
         };
         /** NotCounted */
         NotCounted: {
@@ -11149,6 +13217,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[TrialPictureOut] */
+        Page_TrialPictureOut_: {
+            /** Items */
+            items: components["schemas"]["TrialPictureOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /**
          * PageAction
          * @enum {string}
@@ -11501,10 +13580,67 @@ export interface components {
             use_camera_picture: boolean;
         };
         /**
+         * PictureGone
+         * @enum {string}
+         */
+        PictureGone: "time" | "owner";
+        /**
+         * PictureIds
+         * @description Exactly these pictures, all of this trial; others are refused.
+         */
+        PictureIds: {
+            /** Picture Ids */
+            picture_ids: string[];
+        };
+        /**
+         * PictureKeepingPreview
+         * @description What would go at once with another choice.
+         */
+        PictureKeepingPreview: {
+            /** Alerts */
+            alerts: number;
+            /** Pictures */
+            pictures: number;
+        };
+        /** PictureKeepingRequest */
+        PictureKeepingRequest: {
+            /** Keep Pictures S */
+            keep_pictures_s: number | null;
+            /** Version */
+            version: number;
+        };
+        /** PictureKeepingView */
+        PictureKeepingView: {
+            /** Keep Pictures S */
+            keep_pictures_s: number | null;
+            /** Version */
+            version: number;
+        };
+        /**
          * PictureOfPrint
          * @enum {string}
          */
         PictureOfPrint: "photo" | "camera" | "model" | "none";
+        /**
+         * PictureOrigin
+         * @description Where a picture came from, stored with it for good. It decides which trial may have it.
+         *
+         *     The first two have the values of ``AlertPictureOrigin``.
+         * @enum {string}
+         */
+        PictureOrigin: "own_printer" | "recording" | "sample_set" | "owner_file";
+        /** PicturesDeleted */
+        PicturesDeleted: {
+            /** Deleted */
+            deleted: number;
+            /** In Trial */
+            in_trial: number;
+        };
+        /**
+         * PictureView
+         * @enum {string}
+         */
+        PictureView: "all" | "not_labelled" | "skipped" | "left_out";
         /**
          * PlanFacts
          * @description What the accepted plan says about one model.
@@ -11831,6 +13967,15 @@ export interface components {
          * @enum {string}
          */
         PreviewVersion: "light" | "full";
+        /** PrintAlert */
+        PrintAlert: {
+            /**
+             * Alert Id
+             * Format: uuid
+             */
+            alert_id: string;
+            problem: components["schemas"]["DetectionKind"] | null;
+        };
         /**
          * PrintButton
          * @enum {string}
@@ -11870,6 +14015,79 @@ export interface components {
             printer_id: string;
         };
         /**
+         * PrintCheckOut
+         * @description ``print_check_rules.PrintCheck`` with the facts it was made from.
+         */
+        PrintCheckOut: {
+            about: components["schemas"]["AnswerLink"] | null;
+            coverage: components["schemas"]["PrintCoverageOut"] | null;
+            /** Earlier Problems */
+            earlier_problems: components["schemas"]["CheckedProblem"][];
+            /** Has Picture */
+            has_picture: boolean;
+            /** May Say Nothing Unusual */
+            may_say_nothing_unusual: boolean;
+            /** Not Checked Since */
+            not_checked_since: string | null;
+            /** Nothing New Since */
+            nothing_new_since: string | null;
+            /** Open Problems */
+            open_problems: components["schemas"]["CheckedProblem"][];
+            /** Picture Taken At */
+            picture_taken_at: string | null;
+            printer: components["schemas"]["PrinterReport"];
+            title: components["schemas"]["PrintCheckTitle"];
+        };
+        /**
+         * PrintCheckTitle
+         * @enum {string}
+         */
+        PrintCheckTitle: "no_printer" | "printer_failure" | "nothing_printing" | "no_contact" | "printer_unknown" | "paused" | "possible_problem" | "only_camera" | "no_picture" | "old_picture" | "not_checked" | "checking_stopped" | "something_seen" | "nothing_new" | "nothing_seen";
+        /**
+         * PrintCoverageOut
+         * @description ``coverage_rules.PrintCoverage``. Nobody else works out a percentage.
+         */
+        PrintCoverageOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Checked */
+            checked: number;
+            /**
+             * Claim
+             * @enum {string}
+             */
+            claim: "of_print" | "while_it_printed" | "so_far" | "until_last_status" | "since_first_status";
+            /** Counted Until */
+            counted_until: string | null;
+            /** End Known */
+            end_known: boolean;
+            /** Expected */
+            expected: number;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Missed */
+            missed: components["schemas"]["MissedLooks"][];
+            /** Nothing Seen */
+            nothing_seen: boolean;
+            /** Paused S */
+            paused_s: number;
+            /** Pauses */
+            pauses: number;
+            /** Percent */
+            percent: number | null;
+            /** Reached Without Alert */
+            reached_without_alert: number;
+            /** Start Known */
+            start_known: boolean;
+            /** Stretches */
+            stretches: components["schemas"]["CoverageStretch"][];
+        };
+        /**
          * PrintedWithin
          * @description Counted in local days, today included.
          * @enum {string}
@@ -11880,6 +14098,20 @@ export interface components {
          * @enum {string}
          */
         PrintEnd: "running" | "ended" | "not_known";
+        /**
+         * PrinterKnows
+         * @description The printer's own report, with its age. ``state`` None: it never gave one.
+         */
+        PrinterKnows: {
+            /** Is Fresh */
+            is_fresh: boolean;
+            /** Percent */
+            percent: number | null;
+            /** Reported At */
+            reported_at: string | null;
+            /** State */
+            state: string | null;
+        };
         /** PrinterPage */
         PrinterPage: {
             /** Earlier */
@@ -11901,6 +14133,24 @@ export interface components {
             /** Watching Paused Until */
             watching_paused_until: string | null;
         };
+        /** PrinterReport */
+        PrinterReport: {
+            /** Ended At */
+            ended_at: string | null;
+            /** Is Fresh */
+            is_fresh: boolean;
+            /** Last Status At */
+            last_status_at: string | null;
+            /** Percent */
+            percent: number | null;
+            says: components["schemas"]["PrinterSays"];
+        };
+        /**
+         * PrinterSays
+         * @description The state in the last status, or why there is none.
+         * @enum {string}
+         */
+        PrinterSays: "printing" | "paused" | "failed" | "idle" | "unknown" | "connecting" | "not_watching";
         /**
          * PrinterSource
          * @description Which printer the app follows. ``demo`` is the recorded demo, ``cc2`` the owner's own.
@@ -12024,6 +14274,18 @@ export interface components {
             /** Spools */
             spools: components["schemas"]["SpoolRefOut"][];
             unknown_slot: components["schemas"]["SlotRefOut"] | null;
+        };
+        /**
+         * PrintOfAlert
+         * @description Whether the print of an alert still runs, and how it ended by the printer. What the owner
+         *     noted is ``result_noted``.
+         */
+        PrintOfAlert: {
+            /** Ended After */
+            ended_after: string | null;
+            /** Ended By */
+            ended_by: string | null;
+            state: components["schemas"]["AttemptState"];
         };
         /**
          * PrintOrder
@@ -12400,11 +14662,47 @@ export interface components {
          * @enum {string}
          */
         QuestionCode: "same_file" | "same_project" | "same_shape" | "close_shape" | "shape_for_model" | "which_plate" | "saved_link" | "which_model" | "plate_per_file" | "which_part" | "new_plate_contents" | "which_project" | "shape_sliced" | "keep_or_new_figures" | "tick_sliced_as_now";
+        /** QuestionFilters */
+        QuestionFilters: {
+            /** Filters */
+            filters: components["schemas"]["ChosenFilter"][];
+            /** Taken For */
+            taken_for: components["schemas"]["WordTakenFor"][];
+            /** Unused Words */
+            unused_words: string[];
+        };
         /**
          * QuestionKind
          * @enum {string}
          */
         QuestionKind: "belongs_to" | "new_revision" | "parts";
+        /**
+         * QuestionOutcome
+         * @enum {string}
+         */
+        QuestionOutcome: "answer" | "filters" | "print_check" | "change" | "suggest_tags" | "which_one" | "no_source" | "printer_command" | "not_about_the_app" | "unusable_reply" | "too_late" | "no_answer" | "cancelled" | "sample_only" | "no_sample_answer" | "no_longer_kept";
+        /** QuestionRequest */
+        QuestionRequest: {
+            /**
+             * Is Chosen
+             * @default false
+             */
+            is_chosen: boolean;
+            /** Question */
+            question: string;
+            /** Replaces Run Id */
+            replaces_run_id?: string | null;
+            subject?: components["schemas"]["QuestionSubject"] | null;
+        };
+        /** QuestionSubject */
+        QuestionSubject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["SubjectKind"];
+        };
         /** Reading[float] */
         Reading_float_: {
             /** Observed At */
@@ -12499,6 +14797,21 @@ export interface components {
             detail: string;
             /** File Name */
             file_name: string;
+        };
+        /** RelatedAlert */
+        RelatedAlert: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Title */
+            title: string;
         };
         /**
          * RelatedAnswer
@@ -12827,6 +15140,74 @@ export interface components {
             differences: components["schemas"]["Difference"][];
             row: components["schemas"]["ComparedRow"];
         };
+        /**
+         * RunButton
+         * @enum {string}
+         */
+        RunButton: "cancel" | "try_again" | "continue" | "details";
+        /** RunDetails */
+        RunDetails: {
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            button: components["schemas"]["RunButton"];
+            button_off: components["schemas"]["AiBlock"] | null;
+            /** Came Of It */
+            came_of_it: string | null;
+            /** Done */
+            done: number | null;
+            /** Drops At */
+            drops_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** First Try Id */
+            first_try_id: string | null;
+            /** Id */
+            id: string | null;
+            /** Items */
+            items: components["schemas"]["RunItemOut"][];
+            /** Model Name */
+            model_name: string | null;
+            /** Place */
+            place: number | null;
+            result: components["schemas"]["RunResultLink"] | null;
+            /** Sample */
+            sample: boolean;
+            sort: components["schemas"]["RunSort"];
+            /** Started At */
+            started_at: string | null;
+            started_by: components["schemas"]["RunStarter"] | null;
+            status: components["schemas"]["RunStatus"];
+            /** Stop Reason */
+            stop_reason: string | null;
+            subject: components["schemas"]["RunSubject"] | null;
+            /** Took S */
+            took_s: number | null;
+            /** Total */
+            total: number | null;
+            /** Used */
+            used: components["schemas"]["UsedThings"][];
+        };
+        /** RunItemOut */
+        RunItemOut: {
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string | null;
+            /** Reason */
+            reason: string | null;
+            state: components["schemas"]["RunItemState"];
+        };
+        /**
+         * RunItemState
+         * @enum {string}
+         */
+        RunItemState: "waiting" | "done" | "not_done";
         /** RunList */
         RunList: {
             /** Runs */
@@ -12882,10 +15263,81 @@ export interface components {
             status: components["schemas"]["RunStatus"];
         };
         /**
+         * RunResultLink
+         * @enum {string}
+         */
+        RunResultLink: "answer" | "filters" | "change" | "tags" | "description";
+        /** RunRow */
+        RunRow: {
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            button: components["schemas"]["RunButton"];
+            button_off: components["schemas"]["AiBlock"] | null;
+            /** Done */
+            done: number | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string | null;
+            /** Place */
+            place: number | null;
+            /** Sample */
+            sample: boolean;
+            sort: components["schemas"]["RunSort"];
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["RunStatus"];
+            /** Stop Reason */
+            stop_reason: string | null;
+            subject: components["schemas"]["RunSubject"] | null;
+            /** Total */
+            total: number | null;
+        };
+        /**
+         * RunSort
+         * @enum {string}
+         */
+        RunSort: "question" | "tags" | "description" | "camera_checks" | "trial" | "meaning";
+        /** RunsPutBack */
+        RunsPutBack: {
+            /** Put Back */
+            put_back: number;
+        };
+        /** RunsPutBackRequest */
+        RunsPutBackRequest: {
+            /** Run Ids */
+            run_ids: string[];
+        };
+        /**
+         * RunStarter
+         * @enum {string}
+         */
+        RunStarter: "owner" | "import" | "app";
+        /**
          * RunStatus
          * @enum {string}
          */
         RunStatus: "queued" | "running" | "succeeded" | "failed" | "timed_out" | "cancelled";
+        /**
+         * RunSubject
+         * @description The model or print it is about, with its present name.
+         */
+        RunSubject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
         /**
          * Said
          * @description Where the form starts from.
@@ -12974,6 +15426,11 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * SaveBlock
+         * @enum {string}
+         */
+        SaveBlock: "demo_pictures" | "no_printer" | "no_camera" | "disk_full";
         /**
          * SavedAs
          * @enum {string}
@@ -13218,6 +15675,47 @@ export interface components {
              */
             revision_id: string;
         };
+        /** SavedPrintOut */
+        SavedPrintOut: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Trial */
+            in_trial: number;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Max Bytes */
+            max_bytes: number;
+            /** Name */
+            name: string | null;
+            /** Pictures */
+            pictures: number;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["SavedPrintState"];
+        };
+        /** SavedPrints */
+        SavedPrints: {
+            blocked_by: components["schemas"]["SaveBlock"] | null;
+            /** Items */
+            items: components["schemas"]["SavedPrintOut"][];
+        };
+        /**
+         * SavedPrintState
+         * @enum {string}
+         */
+        SavedPrintState: "waiting" | "saving" | "ended" | "stopped" | "limit" | "disk_full";
         /** SavedResult */
         SavedResult: {
             /**
@@ -13321,6 +15819,19 @@ export interface components {
             } | null;
             state: components["schemas"]["SaveState"];
         };
+        /** SavePrintRequest */
+        SavePrintRequest: {
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * Max Bytes
+             * @default 100000000
+             */
+            max_bytes: number;
+        };
         /**
          * SaveState
          * @enum {string}
@@ -13354,6 +15865,34 @@ export interface components {
          * @enum {string}
          */
         Sensitivity: "low" | "normal" | "high";
+        /**
+         * SensitivityFigures
+         * @description ``trial_figures.TrialFigures`` for one sensitivity. None: nothing to measure, never 0.
+         */
+        SensitivityFigures: {
+            /** By Kind */
+            by_kind: components["schemas"]["KindFound"][];
+            /** Failures */
+            failures: number;
+            /** Failures Found */
+            failures_found: number | null;
+            /** Failures Not Checked */
+            failures_not_checked: number;
+            /** False Alarms */
+            false_alarms: number | null;
+            /** False Alarms Per Hour */
+            false_alarms_per_hour: number | null;
+            /** Fine S */
+            fine_s: number;
+            /** Not Recognised */
+            not_recognised: number | null;
+            /** Problem Pictures */
+            problem_pictures: number;
+            sensitivity: components["schemas"]["Sensitivity"];
+            turn_on_blocked_by: components["schemas"]["TrialBlock"] | null;
+            /** Usual Delay S */
+            usual_delay_s: number | null;
+        };
         /** SessionState */
         SessionState: {
             /** Auth Enabled */
@@ -13663,6 +16202,19 @@ export interface components {
             revision_label?: string | null;
         };
         /**
+         * ShownAlert
+         * @description An alert as the page showed it. With more periods by now it stays as it is.
+         */
+        ShownAlert: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Periods */
+            periods: number;
+        };
+        /**
          * ShownStatus
          * @description "Behaviour: status of an import".
          * @enum {string}
@@ -13767,6 +16319,17 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SkippedPictures */
+        SkippedPictures: {
+            /** Count */
+            count: number;
+            reason: components["schemas"]["SkipReason"];
+        };
+        /**
+         * SkipReason
+         * @enum {string}
+         */
+        SkipReason: "demo_picture" | "not_a_picture" | "too_large" | "too_many" | "same_second" | "no_longer_kept";
         /** SlicedFileRowOut */
         SlicedFileRowOut: {
             answer: components["schemas"]["FileForPlateIn"] | null;
@@ -14061,6 +16624,21 @@ export interface components {
             after: components["schemas"]["AmountOut"];
             before: components["schemas"]["AmountOut"];
             spool: components["schemas"]["SpoolRefOut"];
+        };
+        /**
+         * SpoolAmount
+         * @description A row of the planner's numbers under "Why doesn't it fit".
+         */
+        SpoolAmount: {
+            /** Is At Least */
+            is_at_least: boolean;
+            needed: components["schemas"]["AnswerValue"] | null;
+            on_spool: components["schemas"]["AnswerValue"] | null;
+            /** Plates */
+            plates: components["schemas"]["AnswerLink"][];
+            reserved: components["schemas"]["AnswerValue"] | null;
+            short: components["schemas"]["AnswerValue"] | null;
+            spool: components["schemas"]["AnswerLink"];
         };
         /**
          * SpoolEffect
@@ -14424,6 +17002,20 @@ export interface components {
             /** Vision Model */
             vision_model: string | null;
         };
+        /**
+         * StepOutcome
+         * @enum {string}
+         */
+        StepOutcome: "passed" | "failed" | "not_set_up" | "not_run";
+        /** StepResult */
+        StepResult: {
+            outcome: components["schemas"]["StepOutcome"];
+            /** Reason */
+            reason: string | null;
+            step: components["schemas"]["ConnectionStep"];
+            /** Took S */
+            took_s: number | null;
+        };
         /** StorageOut */
         StorageOut: {
             backups: components["schemas"]["BackupsOut"];
@@ -14509,6 +17101,32 @@ export interface components {
          * @enum {string}
          */
         SubfolderState: "available" | "empty" | "unreachable" | "other_disk" | "gone" | "checking";
+        /**
+         * SubjectKind
+         * @enum {string}
+         */
+        SubjectKind: "model" | "plan" | "print";
+        /** SuggestedDescription */
+        SuggestedDescription: {
+            changed_since: components["schemas"]["ChangedSince"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /** Model Version */
+            model_version: string | null;
+            /** Parts */
+            parts: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+            /** Sample */
+            sample: boolean;
+            status: components["schemas"]["ProposalStatus"];
+        };
         /** SuggestedLineView */
         SuggestedLineView: {
             /** Channel */
@@ -14558,6 +17176,44 @@ export interface components {
              */
             type: "suggested_tag";
         };
+        /** SuggestedTags */
+        SuggestedTags: {
+            counts: components["schemas"]["SuggestionCounts"];
+            /** Items */
+            items: components["schemas"]["ModelSuggestions"][];
+            /** Limit */
+            limit: number;
+            /** Never Looked At */
+            never_looked_at: number;
+            /** Offset */
+            offset: number;
+            run: components["schemas"]["RunRow"] | null;
+            /** Total */
+            total: number;
+        };
+        /** SuggestionCounts */
+        SuggestionCounts: {
+            /** Added */
+            added: number;
+            /** Ai */
+            ai: number;
+            /** Rejected */
+            rejected: number;
+            /** Review */
+            review: number;
+            /** Rules */
+            rules: number;
+        };
+        /**
+         * SuggestionDecision
+         * @enum {string}
+         */
+        SuggestionDecision: "accept" | "reject" | "change" | "drop" | "undo";
+        /**
+         * SuggestionMaker
+         * @enum {string}
+         */
+        SuggestionMaker: "rule" | "ai";
         /**
          * SuggestionOrigin
          * @enum {string}
@@ -14575,6 +17231,23 @@ export interface components {
             /** Tags */
             tags: components["schemas"]["NameSuggestion"][];
         };
+        /** SuggestionsOfModel */
+        SuggestionsOfModel: {
+            description: components["schemas"]["SuggestedDescription"] | null;
+            description_run: components["schemas"]["RunRow"] | null;
+            /** Tags */
+            tags: components["schemas"]["TagSuggestionOut"][];
+        };
+        /**
+         * SuggestionState
+         * @enum {string}
+         */
+        SuggestionState: "open" | "accepted" | "changed" | "rejected" | "replaced" | "dropped";
+        /**
+         * SuggestionView
+         * @enum {string}
+         */
+        SuggestionView: "review" | "ai" | "rules" | "rejected" | "added";
         /** SuggestRequest */
         SuggestRequest: {
             /**
@@ -14636,6 +17309,43 @@ export interface components {
             /** Accept */
             accept: boolean;
         };
+        /** TagDecisionRequest */
+        TagDecisionRequest: {
+            decision: components["schemas"]["SuggestionDecision"];
+            /**
+             * Suggestion Id
+             * Format: uuid
+             */
+            suggestion_id: string;
+            /** Tag */
+            tag?: string | null;
+        };
+        /**
+         * TagDecisionResult
+         * @description Each is saved by itself. ``error_code`` None: it was saved.
+         */
+        TagDecisionResult: {
+            /** Error Code */
+            error_code: string | null;
+            /** Message */
+            message: string | null;
+            suggestion: components["schemas"]["TagSuggestionOut"] | null;
+            /**
+             * Suggestion Id
+             * Format: uuid
+             */
+            suggestion_id: string;
+        };
+        /** TagDecisionResults */
+        TagDecisionResults: {
+            /** Results */
+            results: components["schemas"]["TagDecisionResult"][];
+        };
+        /** TagDecisionsRequest */
+        TagDecisionsRequest: {
+            /** Decisions */
+            decisions: components["schemas"]["TagDecisionRequest"][];
+        };
         /** TagInfo */
         TagInfo: {
             added_by: components["schemas"]["TagAddedBy"];
@@ -14690,11 +17400,66 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** TagRunPreview */
+        TagRunPreview: {
+            /** Expected S */
+            expected_s: number | null;
+            /** Models */
+            models: number;
+        };
+        /**
+         * TagRunRequest
+         * @description ``model_ids`` None: the models never looked at, the newest first.
+         */
+        TagRunRequest: {
+            /** Model Ids */
+            model_ids: string[] | null;
+            /** With Ai */
+            with_ai: boolean;
+            /** With Rules */
+            with_rules: boolean;
+        };
+        /** TagRunStarted */
+        TagRunStarted: {
+            /** From Rules */
+            from_rules: number;
+            run: components["schemas"]["RunRow"] | null;
+        };
         /**
          * TagState
          * @enum {string}
          */
         TagState: "manual" | "suggested" | "accepted" | "rejected" | "locked";
+        /** TagSuggestionOut */
+        TagSuggestionOut: {
+            changed_since: components["schemas"]["ChangedSince"] | null;
+            /** Changed To */
+            changed_to: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Existing Tag */
+            existing_tag: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Automatic */
+            is_automatic: boolean;
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            maker: components["schemas"]["SuggestionMaker"];
+            /** Reason */
+            reason: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+            /** Sample */
+            sample: boolean;
+            state: components["schemas"]["SuggestionState"];
+            /** Tag */
+            tag: string;
+        };
         /** TareCorrectionView */
         TareCorrectionView: {
             after: components["schemas"]["AmountOut"];
@@ -14793,6 +17558,36 @@ export interface components {
             /** Readable Files */
             readable_files: number;
         };
+        /**
+         * TrialBlock
+         * @description Why a button of the trial is off. Codes of a refusal too.
+         * @enum {string}
+         */
+        TrialBlock: "ai_off" | "not_set_up" | "no_answer" | "no_picture_model" | "sample_ai" | "too_few_labels" | "too_few_failures" | "trial_runs" | "example_only" | "in_use";
+        /**
+         * TrialCounts
+         * @description Every group apart; none is ever added to the good ones.
+         */
+        TrialCounts: {
+            /** Added Since Result */
+            added_since_result: number;
+            /** Failures */
+            failures: number;
+            /** Labelled */
+            labelled: number;
+            /** Left Out */
+            left_out: number;
+            /** Not Labelled */
+            not_labelled: number;
+            /** Pictures */
+            pictures: number;
+            /** Single Problem Pictures */
+            single_problem_pictures: number;
+            /** Skipped */
+            skipped: number;
+            /** Without Time */
+            without_time: number;
+        };
         /** TrialCreate */
         TrialCreate: {
             /**
@@ -14808,6 +17603,68 @@ export interface components {
              */
             persistence_s: number;
             /** @default normal */
+            sensitivity: components["schemas"]["Sensitivity"];
+        };
+        /**
+         * TrialKind
+         * @enum {string}
+         */
+        TrialKind: "own" | "sample";
+        /**
+         * TrialLabel
+         * @enum {string}
+         */
+        TrialLabel: "loose_strands" | "lifted_corner" | "part_moved" | "nothing_wrong";
+        /** TrialMistake */
+        TrialMistake: {
+            /** Explanation */
+            explanation: string | null;
+            kind: components["schemas"]["DetectionKind"];
+            /** Labels */
+            labels: components["schemas"]["TrialLabel"][];
+            /** Not Checked */
+            not_checked: number;
+            not_checked_reason: components["schemas"]["MissReason"] | null;
+            /** Pictures */
+            pictures: components["schemas"]["TrialPictureOut"][];
+            said: components["schemas"]["DetectionSaid"] | null;
+            /** Said In */
+            said_in: number | null;
+            said_kind: components["schemas"]["DetectionKind"] | null;
+            sort: components["schemas"]["MistakeSort"];
+        };
+        /** TrialMistakes */
+        TrialMistakes: {
+            /** False Alarms */
+            false_alarms: number;
+            /** Items */
+            items: components["schemas"]["TrialMistake"][];
+            /** Limit */
+            limit: number;
+            /** Missed */
+            missed: number;
+            /** Offset */
+            offset: number;
+            sensitivity: components["schemas"]["Sensitivity"];
+            /** Total */
+            total: number;
+        };
+        /**
+         * TrialNote
+         * @description What the page quotes of the trial with a result.
+         */
+        TrialNote: {
+            /** Failures */
+            failures: number;
+            /** Failures Found */
+            failures_found: number | null;
+            /** False Alarms */
+            false_alarms: number | null;
+            /** Fine S */
+            fine_s: number;
+            /** Is Example */
+            is_example: boolean;
+            kind: components["schemas"]["TrialKind"];
             sensitivity: components["schemas"]["Sensitivity"];
         };
         /** TrialOut */
@@ -14843,6 +17700,109 @@ export interface components {
             sensitivity: components["schemas"]["Sensitivity"];
             /** Status */
             status: string;
+        };
+        /**
+         * TrialPage
+         * @description Both None: there is no trial, so the page is the start of one.
+         */
+        TrialPage: {
+            /** Has Saved Pictures */
+            has_saved_pictures: boolean;
+            new: components["schemas"]["TrialView"] | null;
+            /** Sample Pictures */
+            sample_pictures: number;
+            with_result: components["schemas"]["TrialView"] | null;
+        };
+        /** TrialPictureOut */
+        TrialPictureOut: {
+            /** File Name */
+            file_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            label: components["schemas"]["TrialLabel"] | null;
+            /** Left Out */
+            left_out: boolean;
+            origin: components["schemas"]["PictureOrigin"];
+            /** Position */
+            position: number;
+            /** Skipped */
+            skipped: boolean;
+            /** Taken At */
+            taken_at: string | null;
+        };
+        /** TrialResultOut */
+        TrialResultOut: {
+            /** Checked */
+            checked: number;
+            /** Figures */
+            figures: components["schemas"]["SensitivityFigures"][];
+            /** Model Changed Since */
+            model_changed_since: boolean;
+            /** Not Checked */
+            not_checked: number;
+            /** Not Checked Reasons */
+            not_checked_reasons: components["schemas"]["MissedPictures"][];
+            /** Persistence S */
+            persistence_s: number;
+            run: components["schemas"]["TrialRunOut"];
+        };
+        /** TrialRunOut */
+        TrialRunOut: {
+            /** Done */
+            done: number;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Left S */
+            left_s: number | null;
+            /** Model Version */
+            model_version: string | null;
+            /** Sample */
+            sample: boolean;
+            /** Started At */
+            started_at: string | null;
+            state: components["schemas"]["TrialRunState"];
+            stop_reason: components["schemas"]["MissReason"] | null;
+            /** Total */
+            total: number;
+        };
+        /**
+         * TrialRunState
+         * @enum {string}
+         */
+        TrialRunState: "running" | "stopped" | "finished" | "cancelled";
+        /**
+         * TrialState
+         * @enum {string}
+         */
+        TrialState: "preparing" | "running" | "stopped" | "result";
+        /** TrialView */
+        TrialView: {
+            change_blocked_by: components["schemas"]["TrialBlock"] | null;
+            counts: components["schemas"]["TrialCounts"];
+            current_run: components["schemas"]["TrialRunOut"] | null;
+            /** Expected Run S */
+            expected_run_s: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Example */
+            is_example: boolean;
+            kind: components["schemas"]["TrialKind"];
+            result: components["schemas"]["TrialResultOut"] | null;
+            run_blocked_by: components["schemas"]["TrialBlock"] | null;
+            state: components["schemas"]["TrialState"];
+            /** Usual Gap S */
+            usual_gap_s: number | null;
         };
         /**
          * Trouble
@@ -14910,6 +17870,12 @@ export interface components {
             /** Net G Before */
             net_g_before: string | null;
             spool: components["schemas"]["SpoolRefOut"];
+        };
+        /** UndoneChange */
+        UndoneChange: {
+            change: components["schemas"]["LibraryChangeOut"];
+            /** Kept */
+            kept: components["schemas"]["AnswerLink"][];
         };
         /** UndoneEntry */
         UndoneEntry: {
@@ -15022,6 +17988,13 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** UploadedPicture */
+        UploadedPicture: {
+            outcome: components["schemas"]["AddOutcome"];
+            /** Picture Id */
+            picture_id: string | null;
+            reason: components["schemas"]["SkipReason"] | null;
+        };
         /** UploadOut */
         UploadOut: {
             /** Batch Id */
@@ -15089,6 +18062,16 @@ export interface components {
             spool: components["schemas"]["SpoolRefOut"];
         };
         /**
+         * UsedThings
+         * @description What a run used, as things and numbers: "2 revisions". Never a question or a note.
+         */
+        UsedThings: {
+            /** Count */
+            count: number;
+            /** Kind */
+            kind: string;
+        };
+        /**
          * UsedUpObstacle
          * @description Why a spool can't be marked as used up. The first that applies, in this order.
          * @enum {string}
@@ -15126,6 +18109,11 @@ export interface components {
             net_g: string | null;
             spool: components["schemas"]["SpoolRefOut"];
         };
+        /**
+         * ValueKind
+         * @enum {string}
+         */
+        ValueKind: "grams" | "millimetres" | "percent" | "count" | "seconds" | "bytes" | "day" | "instant" | "words";
         /** VersionRequest */
         VersionRequest: {
             /** Version */
@@ -15158,6 +18146,37 @@ export interface components {
          * @enum {string}
          */
         WaitingWork: "printer" | "files" | "ai";
+        /**
+         * Watched
+         * @description The side column: what is watched now.
+         */
+        Watched: {
+            camera: components["schemas"]["WatchedCamera"] | null;
+            detection: components["schemas"]["WatchedDetection"];
+            /** Kinds */
+            kinds: number;
+            /** Muted */
+            muted: components["schemas"]["MutedKind"][];
+            printer: components["schemas"]["WatchedPrinter"] | null;
+        };
+        /** WatchedCamera */
+        WatchedCamera: {
+            /** Has Camera */
+            has_camera: boolean;
+            /** Is Fresh */
+            is_fresh: boolean;
+            /** Last Picture At */
+            last_picture_at: string | null;
+        };
+        /** WatchedDetection */
+        WatchedDetection: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Blocked By */
+            blocked_by: string | null;
+            /** Is On */
+            is_on: boolean;
+        };
         /**
          * WatchedOut
          * @description ``other_disk`` waits for the owner's answer (``trust-root``); "try again" is a new scan.
@@ -15196,6 +18215,18 @@ export interface components {
             id: string;
             /** Path */
             path: string;
+        };
+        /**
+         * WatchedPrinter
+         * @description The words of the header, as a code.
+         */
+        WatchedPrinter: {
+            /** Paused Until */
+            paused_until: string | null;
+            /** Since */
+            since: string | null;
+            /** State */
+            state: string;
         };
         /**
          * WatchedSubfolderOut
@@ -15366,6 +18397,12 @@ export interface components {
             /** Value */
             value: string | null;
         };
+        /** WordTakenFor */
+        WordTakenFor: {
+            filter: components["schemas"]["ChosenFilter"];
+            /** Word */
+            word: string;
+        };
         /** WorkerHealthOut */
         WorkerHealthOut: {
             /** Not Done */
@@ -15381,6 +18418,26 @@ export interface components {
          * @enum {string}
          */
         WorkerState: "working" | "stopped" | "unknown";
+        /**
+         * WrittenAnswer
+         * @description Always with a source. ``not_known`` is empty when nothing is missing.
+         */
+        WrittenAnswer: {
+            /** Amounts */
+            amounts: components["schemas"]["SpoolAmount"][];
+            main_link: components["schemas"]["AnswerLink"] | null;
+            /** Not Known */
+            not_known: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[][];
+            other_link: components["schemas"]["AnswerLink"] | null;
+            /** Sentences */
+            sentences: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[][];
+            /** Sources */
+            sources: components["schemas"]["AnswerSource"][];
+            /** Title */
+            title: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+            /** Warnings */
+            warnings: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -15821,6 +18878,319 @@ export interface operations {
             };
         };
     };
+    ai_keep_automatic_tags: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomaticTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomaticTagsChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_put_back_automatic_tags: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomaticTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomaticTagsChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_undo_automatic_tags: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomaticTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomaticTagsChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_library_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_accept_library_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_close_change_panel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePanelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_open_change_panel: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePanelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_turn_down_library_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_undo_library_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoneChange"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     ai_get_controls: {
         parameters: {
             query?: never;
@@ -15872,6 +19242,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ControlsOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_decide_description: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                suggestion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescriptionDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestedDescription"];
                 };
             };
             /** @description Any failure */
@@ -15945,6 +19352,66 @@ export interface operations {
             };
         };
     };
+    ai_get_detection_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_print_coverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintCoverageOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     ai_list_samples: {
         parameters: {
             query: {
@@ -15995,6 +19462,233 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_update_detection_settings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectionSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionSettingsOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_switch_detection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectionSwitchUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionSwitchOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_try_detection_again: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionTry"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_latest_runs: {
+        parameters: {
+            query?: {
+                all_waiting?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LatestRuns"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_search_by_meaning: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeaningResults"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_suggest_description: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRow"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_suggestions_of_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOfModel"];
+                };
             };
             /** @description Any failure */
             default: {
@@ -16211,6 +19905,105 @@ export interface operations {
             };
         };
     };
+    ai_ask_question_about: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskedQuestion"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskedQuestion"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_cancel_question: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskedQuestion"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     ai_list_runs: {
         parameters: {
             query?: {
@@ -16308,6 +20101,70 @@ export interface operations {
             };
         };
     };
+    ai_continue_run: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRow"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_run_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetails"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     ai_retry_run: {
         parameters: {
             query?: never;
@@ -16328,6 +20185,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_put_back_runs: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunsPutBackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsPutBack"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_list_saved_prints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPrints"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_save_next_print: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePrintRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPrintOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_delete_saved_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                saved_print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_stop_saving_print: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                saved_print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPrintOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_ai_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettingsPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_update_ai_settings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettingsSaved"];
                 };
             };
             /** @description Any failure */
@@ -16421,6 +20507,758 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunList"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_suggest_tags: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagRunStarted"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_preview_tag_run: {
+        parameters: {
+            query?: {
+                model_ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagRunPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_list_tag_suggestions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                show?: components["schemas"]["SuggestionView"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestedTags"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_allow_tags_again: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllowAgainRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedAgain"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_decide_tag_suggestions: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagDecisionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagDecisionResults"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_test_connection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_trial_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_start_new_trial: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTrialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_remove_trial: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_label_trial_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_list_trial_mistakes: {
+        parameters: {
+            query: {
+                limit?: number;
+                offset?: number;
+                sensitivity: components["schemas"]["Sensitivity"];
+                show?: components["schemas"]["MistakeSort"] | null;
+            };
+            header?: never;
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialMistakes"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_list_trial_pictures: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                show?: components["schemas"]["PictureView"];
+            };
+            header?: never;
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TrialPictureOut_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_get_trial_picture_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                picture_id: string;
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_delete_trial_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PictureIds"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_add_pictures_of_alert: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromAlertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_add_pictures_of_saved_print: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromSavedPrintRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_leave_out_trial_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PictureIds"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_put_back_trial_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PictureIds"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_remove_new_trial_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedPictures"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_run_trial_again: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialRunOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_cancel_trial_run: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialRunOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ai_continue_trial_run: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialRunOut"];
                 };
             };
             /** @description Any failure */
@@ -16633,6 +21471,43 @@ export interface operations {
             };
         };
     };
+    ai_upload_trial_picture: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                trial_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_ai_upload_trial_picture"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedPicture"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     alerts_list_alerts: {
         parameters: {
             query?: {
@@ -16741,6 +21616,39 @@ export interface operations {
             };
         };
     };
+    alerts_delete_alert_pictures: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturesDeleted"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     alerts_set_alert_seen: {
         parameters: {
             query?: never;
@@ -16808,7 +21716,9 @@ export interface operations {
     alerts_set_alert_kind: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 kind: components["schemas"]["AlertKind"];
             };
@@ -16828,6 +21738,165 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_KindChoiceView_"];
                 };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_mark_alerts: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarksRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarksResult"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_get_picture_keeping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureKeepingView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_set_picture_keeping: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PictureKeepingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureKeepingView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_preview_picture_keeping: {
+        parameters: {
+            query?: {
+                keep_pictures_s?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureKeepingPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    alerts_get_alert_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any failure */
             default: {
@@ -20885,6 +25954,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchedOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inbox_get_inbox: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                kind?: components["schemas"]["AlertKind"][] | null;
+                limit?: number;
+                offset?: number;
+                q?: string;
+                to?: string | null;
+                to_look_at?: boolean;
+                when?: components["schemas"]["InboxWhen"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inbox_get_inbox_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDetail"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inbox_get_watched: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Watched"];
                 };
             };
             /** @description Any failure */

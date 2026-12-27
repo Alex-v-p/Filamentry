@@ -190,10 +190,13 @@ def test_missing_and_damaged_files_come_back_and_others_stay() -> None:
             f"files/{_original(b'damaged')}": b"damaged",
             f"files/{_original(b'missing')}": b"missing",
             "files/pictures/prints/one/picture": b"picture",
+            "files/pictures/alerts/one/two": b"of an alert",
+            "files/pictures/saved/one/two.jpg": b"saved",
+            "files/pictures/trials/one/two.jpg": b"in a trial",
         }
     )
 
-    assert server_steps.put_back_files(archive) == 3
+    assert server_steps.put_back_files(archive) == 6
 
     assert damaged.read_bytes() == b"damaged"
     assert own.read_bytes() == b"added later"

@@ -351,6 +351,45 @@ def test_try_again_adds_no_expected_picture_and_takes_the_note_away(
     assert (coverage["checked"], coverage["expected"]) == (1, 3)
 
 
+def test_try_again_in_a_pause_asks_nothing(
+    client: TestClient, bench: Bench, own_printer: PictureModel
+) -> None:
+    def asleep(_: ChatRequest) -> str:
+        raise TimedOut("slow")
+
+    _turn_on_now(bench)
+    own_printer.reply = asleep
+    _see(bench, 30)
+    asked = len(own_printer.requests)
+    own_printer.reply = PictureModel.scores_in_picture
+    _see(bench, 40, PrinterStatus.PAUSED)
+
+    assert client.post(f"{BASE}/try-again").json() == {"was_checked": False, "reason": None}
+    assert len(own_printer.requests) == asked
+    assert _page(client)["this_print"]["coverage"]["checked"] == 0
+
+
+def test_a_later_picture_never_makes_an_old_look_checked(
+    client: TestClient, bench: Bench, own_printer: PictureModel
+) -> None:
+    def asleep(_: ChatRequest) -> str:
+        raise TimedOut("slow")
+
+    _turn_on_now(bench)
+    own_printer.reply = asleep
+    _see(bench, 30)
+
+    # Nobody looked for a while, and then a picture comes in just before the next look.
+    observation = look(150, progress=0)
+    at = observation.observed_at
+    frame = CameraFrame(at, None, "image/png", picture_of({}, at), str(at), simulated=False)
+    bench.see(observation, frame)
+    own_printer.reply = PictureModel.scores_in_picture
+
+    assert client.post(f"{BASE}/try-again").json() == {"was_checked": True, "reason": None}
+    assert _page(client)["this_print"]["coverage"]["checked"] == 0
+
+
 def test_try_again_without_a_print_or_while_it_is_off_asks_no_model(
     client: TestClient, bench: Bench, own_printer: PictureModel
 ) -> None:

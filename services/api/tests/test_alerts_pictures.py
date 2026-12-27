@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.ai import frames
 from filamentry.alerts import inbox, pictures
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import (
@@ -314,6 +315,27 @@ def test_files_without_a_row_are_cleaned_up_and_young_ones_are_not(
 
     _clean_up_at(session_factory, monkeypatch, utc_now() + timedelta(minutes=11))
     assert len(_files()) == 1 and not lost.exists()
+
+
+def test_pictures_from_before_a_restore_stay_for_the_data_from_before_it(
+    session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    too_old = utc_now() - timedelta(days=8)
+    _see(session_factory, uuid4(), at=too_old)
+    lost = get_settings().pictures_dir / "alerts" / str(uuid4()) / "of-the-other-data"
+    lost.parent.mkdir(parents=True)
+    lost.write_bytes(b"synthetic")
+    frames.keep_older_pictures()
+
+    later = utc_now() + timedelta(minutes=11)
+    _clean_up_at(session_factory, monkeypatch, later)
+    [row] = _rows(session_factory)
+    assert row.gone_at is not None and len(_files()) == 2
+
+    # After the next good backup.
+    frames.let_go_of_older_pictures()
+    _clean_up_at(session_factory, monkeypatch, later)
+    assert _files() == []
 
 
 def test_a_disk_that_fails_costs_the_picture_not_the_alert(
