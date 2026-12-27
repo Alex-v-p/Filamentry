@@ -16,7 +16,7 @@ from filamentry.filament import service as filament
 from filamentry.filament.schemas_slots import SlotChanged
 from filamentry.printer import attempts, completion
 from filamentry.printer.attempts import NewAttempt
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.spools import slot_starts
 from filamentry.spools.contracts import UsageLine
@@ -37,14 +37,16 @@ def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> Scene:
     return enclosure_scene(session)
 
 
-def print_of(scene: Scene, kind: str) -> Attempt:
+def print_of(scene: Scene, kind: str, black_a: str | None = "9") -> Attempt:
     if kind == "reported":
         print_ = clip(scene, started="18:01", ended="18:40")
-        confirm(scene, print_, ("Black A", "9"))
+        confirm(scene, print_, ("Black A", black_a))
 
         return print_
 
-    return log(scene, (UsageLine(scene.spools["Black A"], 1, Decimal(9), TYPED),))
+    grams = None if black_a is None else Decimal(black_a)
+
+    return log(scene, (UsageLine(scene.spools["Black A"], 1, grams, TYPED),))
 
 
 def log(scene: Scene, lines: tuple[UsageLine, ...]) -> Attempt:
@@ -154,6 +156,78 @@ def test_a_start_that_is_unknown_again_takes_no_spool_out(scene: Scene, kind: st
 
     assert booked(scene, print_) == {"Black A": 9, "Black C": None}
     assert not is_free(scene, print_)
+
+
+# Black C joins by itself at 18:10. No form was saved since, so no line is booked for it.
+BLACK_A_USED = pytest.mark.parametrize("black_a", ["9", None], ids=["9 g", "unknown grams"])
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+@pytest.mark.parametrize("kind", KINDS)
+@BLACK_A_USED
+def test_an_unknown_start_keeps_a_spool_that_joined_without_a_form(
+    scene: Scene, kind: str, black_a: str | None
+) -> None:
+    """ASSUMPTION(joined-unknown): D4 has "the same two lines and the same hold" for a print that
+    isn't confirmed yet. One that is confirmed goes the same way."""
+    print_ = print_of(scene, kind, black_a)
+    grams = None if black_a is None else Decimal(black_a)
+    black_c_in = put(scene, 1, "Black C", "18:10")
+    before = scene.free("Black C")
+    assert before.new_plates_g == 0
+
+    unknown = in_since(scene, None)
+
+    after = scene.free("Black C")
+    assert (after.new_plates_g, after.is_upper_bound) == (0, before.is_upper_bound)
+    assert booked(scene, print_) == {"Black A": grams, "Black C": None}
+    assert not print_.settlement_complete
+
+    # Undone, put back and undone: it stays. Without the swap it goes.
+    [undone] = undo(scene, unknown.event_id)
+    assert scene.free("Black C").new_plates_g == 0
+    [put_back] = undo(scene, undone)
+    assert scene.free("Black C").new_plates_g == 0
+    undo(scene, put_back)
+    undo(scene, black_c_in.event_id)
+    assert booked(scene, print_) == {"Black A": grams}
+    assert scene.free("Black C").new_plates_g == 14
+
+
+@pytest.mark.usefixtures("saved_at_seven")
+def test_a_known_time_after_the_print_takes_that_spool_out_again(scene: Scene) -> None:
+    print_ = print_of(scene, "reported")
+    put(scene, 1, "Black C", "18:10")
+    in_since(scene, None)
+
+    in_since(scene, "18:50")
+
+    assert booked(scene, print_) == {"Black A": 9}
+    assert is_free(scene, print_)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("has_lines", [False, True], ids=["result only", "with Black A"])
+@BLACK_A_USED
+def test_a_result_that_is_not_known_keeps_a_spool_that_joined_without_a_form(
+    scene: Scene, kind: str, black_a: str | None, *, has_lines: bool
+) -> None:
+    """D6, "Every route of the grams", 5 and 6."""
+    print_ = print_of(scene, kind, black_a)
+    put(scene, 1, "Black C", "18:10")
+    before = scene.free("Black C")
+    assert before.new_plates_g == 0
+    grams = None if black_a is None else Decimal(black_a)
+    lines = (UsageLine(scene.spools["Black A"], 1, grams, TYPED),) if has_lines else None
+    form = completion.Confirmation(
+        result=OwnerResult.UNKNOWN, lines=lines, corrects=print_.settlement_number
+    )
+
+    completion.confirm(scene.session, OWNER, print_, form, "not known")
+
+    after = scene.free("Black C")
+    assert (after.new_plates_g, after.is_upper_bound) == (0, before.is_upper_bound)
+    assert not print_.settlement_complete
 
 
 def test_c60_the_named_spool_in_another_slot_takes_the_open_line_away(scene: Scene) -> None:

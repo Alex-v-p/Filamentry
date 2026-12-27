@@ -23,7 +23,7 @@ from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.left_slots import just_left, leave_at, leave_empty, left_by
 from filamentry.spools.models import SlotInterval, Spool
-from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft
+from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft, joined_prints
 from filamentry.spools.reopened_prints import (
     PrintsAtStart,
     lines_opened_by,
@@ -262,6 +262,9 @@ def assign_slot(
         left_slots=left_slots,
     )
 
+    # A line for the spool of the slot itself only says what the print held already, and it is kept
+    # when moved grams go back. So undoing that move stays possible.
+    held_already = frozenset() if spool is None else joined_prints(reopened.opened, spool.id)
     facts = reopened.as_facts()
     also_needs = []
     others: tuple[LinkedItem, ...] = ()
@@ -291,7 +294,7 @@ def assign_slot(
         left=[*otherwise_elsewhere, *([] if left is None else [left.row])],
         facts=facts,
         also_needs=also_needs,
-        changed_prints=sorted(reopened.booked_in | closed_in),
+        changed_prints=sorted((reopened.booked_in - held_already) | closed_in),
         demo_at=demo_at,
     )
 
