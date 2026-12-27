@@ -2,6 +2,7 @@
  * Codes to words (docs/design/D7.md, boards C19, C20 and C39). Titles and texts of alerts come
  * from the server; only states, buttons, kinds and icons are worded here.
  */
+import { formatTime, localDay } from '../../../core/format/instant';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import type {
   AlertCategory,
@@ -153,3 +154,22 @@ const ACTION_WORDS: Record<Exclude<InboxAction, 'weigh_spool'>, string> = {
   see_fixes: 'See the fixes',
   see_new_plan: 'See the new plan',
 };
+
+/** "until tomorrow 07:00", "until this print ends", "until you turn it on". */
+export function mutedUntilWords(
+  muted: { until: string | null; until_attempt_id: string | null },
+  today: string = localDay(new Date().toISOString())!,
+): string {
+  if (muted.until_attempt_id) {
+    return 'until this print ends';
+  }
+
+  if (!muted.until) {
+    return 'until you turn it on';
+  }
+
+  const time = formatTime(muted.until);
+  const day = localDay(muted.until)!;
+
+  return day > today && time === '07:00' ? 'until tomorrow 07:00' : `until ${time}`;
+}

@@ -1,5 +1,5 @@
 import type { InboxOutcome, InboxStatus } from '../data/alert-types';
-import { actionWords, rowMark, rowState } from './alert-text';
+import { actionWords, mutedUntilWords, rowMark, rowState } from './alert-text';
 
 /** One line per row of board C39, then the ends of C19. */
 const ROWS: [string, InboxStatus, InboxOutcome | null, string | null][] = [
@@ -49,5 +49,17 @@ describe('the words of an alert', () => {
     const row = { category: 'low_stock', outcome: 'your_reminder', action: 'weigh_spool' } as const;
 
     expect(rowMark(row).icon).toBe('scale');
+  });
+});
+
+describe('how long a kind stays muted', () => {
+  const muted = (until: string | null, attempt: string | null = null) =>
+    mutedUntilWords({ until, until_attempt_id: attempt }, '2026-01-15');
+
+  it('says when it comes back', () => {
+    expect(muted('2026-01-16T06:00:00Z')).toBe('until tomorrow 07:00');
+    expect(muted('2026-01-15T18:31:00Z')).toBe('until 19:31');
+    expect(muted(null, 'print')).toBe('until this print ends');
+    expect(muted(null)).toBe('until you turn it on');
   });
 });
