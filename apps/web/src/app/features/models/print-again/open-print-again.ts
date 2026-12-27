@@ -1,9 +1,8 @@
-/**
- * Entry of Print again and Plan a print (slice S5b), which another slice builds. Until then the page shows no control that leads here.
- */
+/** Entry of Print again and Plan a print: a drawer over the model page (docs/design/D2.md). */
 import type { SurfaceRef, Surfaces } from '../../../shared/ui/surface';
+import { PrintDrawer } from './print-drawer';
 
-export const PRINT_AGAIN_IS_BUILT = false;
+export const PRINT_AGAIN_IS_BUILT = true;
 
 export interface PrintAgainData {
   modelId: string;
@@ -12,9 +11,10 @@ export interface PrintAgainData {
   query: Readonly<Record<string, string>>;
 }
 
-export function openPrintAgain(
-  _surfaces: Surfaces,
-  _data: PrintAgainData,
-): SurfaceRef<void> | null {
-  return null;
+export function openPrintAgain(surfaces: Surfaces, data: PrintAgainData): SurfaceRef<void> {
+  return surfaces.open<PrintDrawer, PrintAgainData>(PrintDrawer, {
+    kind: 'drawer',
+    title: 'Print again',
+    data,
+  });
 }
