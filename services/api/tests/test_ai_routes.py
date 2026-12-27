@@ -1,16 +1,26 @@
 """The HTTP face: status, versioned controls and idempotent decisions."""
 
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.ai import jobs as ai_jobs
+from filamentry.ai import node_test, runs
+from filamentry.ai.contracts import Feature
+from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
 from filamentry.alerts.models import Incident
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import Lane
-from filamentry.core.settings import get_settings
+from filamentry.core.idempotency import IdempotencyRecord
+from filamentry.core.jobs import JobRegistry, Lane
+from filamentry.core.settings import Settings, get_settings
 from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
 
 pytestmark = pytest.mark.postgres
@@ -127,3 +137,269 @@ def test_values_beyond_their_limits_are_refused(client: TestClient) -> None:
     assert too_long_expiry.status_code == 422
     assert too_long_filter.status_code == 422
     assert too_far_frame.status_code == 422
+
+
+# ── AI settings, the node and its test ──────────────────────────────────────────────────────────
+SETTINGS = "/api/v1/ai/settings"
+
+
+def _set_up_node(patch: pytest.MonkeyPatch, **models: str) -> None:
+    patch.setenv("FILAMENTRY_AI_PROVIDER", "openai_compatible")
+    patch.setenv("FILAMENTRY_AI_BASE_URL", "http://127.0.0.1:9/v1")
+
+    for name, model in {"text": "llama3", **models}.items():
+        patch.setenv(f"FILAMENTRY_AI_{name.upper()}_MODEL", model)
+
+    get_settings.cache_clear()
+
+
+def _answer_with(
+    patch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
+) -> list[str]:
+    """Every request of the node's provider ends here. Returns the paths that were asked."""
+    asked: list[str] = []
+    create = OpenAiCompatibleProvider.__init__
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+
+        return handler(request)
+
+    def with_transport(self: OpenAiCompatibleProvider, settings: Settings) -> None:
+        create(self, settings, httpx.MockTransport(answer))
+
+    patch.setattr(OpenAiCompatibleProvider, "__init__", with_transport)
+
+    return asked
+
+
+def _working_node(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/models"):
+        return httpx.Response(200, json={"data": [{"id": "llama3"}]})
+
+    if request.url.path.endswith("/embeddings"):
+        vectors = [{"index": index, "embedding": [1.0, 0.0]} for index in range(2)]
+
+        return httpx.Response(200, json={"data": vectors})
+
+    # The model for pictures gives nonsense.
+    is_text = b'"model":"llama3"' in request.content.replace(b": ", b":")
+    content = '{"ok": true}' if is_text else "nonsense"
+
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+def _outcomes(test: dict[str, Any]) -> dict[str, str]:
+    return {step["step"]: step["outcome"] for step in test["steps"]}
+
+
+def _blocks(page: dict[str, Any]) -> dict[str, str | None]:
+    return {part["part"]: part["blocked_by"] for part in page["parts"]}
+
+
+def test_a_step_that_fails_blocks_only_what_needs_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up_node(monkeypatch, vision="look", embedding="embed")
+    _answer_with(monkeypatch, _working_node)
+
+    tested = client.post("/api/v1/ai/test").json()
+    page = client.get(SETTINGS).json()
+
+    assert _outcomes(tested) == {
+        "address": "passed",
+        "text": "passed",
+        "pictures": "failed",
+        "meaning": "passed",
+    }
+    assert page["node"]["test"] == tested
+    assert _blocks(page) == {
+        "answers": None,
+        "tags": None,
+        "descriptions": None,
+        "meaning": None,
+        "detection": "test_failed",
+    }
+    assert "127.0.0.1" not in client.get(SETTINGS).text
+
+
+def test_a_node_that_does_not_answer_runs_no_other_step(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    _set_up_node(monkeypatch)
+    asked = _answer_with(monkeypatch, refuse)
+
+    tested = client.post("/api/v1/ai/test").json()
+
+    assert tested["steps"][0]["reason"] == "ai_unreachable"
+    assert _outcomes(tested) == {
+        "address": "failed",
+        "text": "not_run",
+        "pictures": "not_set_up",
+        "meaning": "not_set_up",
+    }
+    assert len(asked) == 1
+    node = client.get(SETTINGS).json()["node"]
+    assert node["state"] == "unreachable" and node["state_since"] is not None
+
+
+def test_a_test_ends_in_time_however_slow_the_node_is(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    released = threading.Event()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/models"):
+            released.wait(10)
+
+        return _working_node(request)
+
+    monkeypatch.setattr(node_test, "TOTAL_S", 0.3)
+    _set_up_node(monkeypatch, embedding="embed")
+    _answer_with(monkeypatch, slow)
+    began_at = time.monotonic()
+
+    tested = client.post("/api/v1/ai/test").json()
+
+    assert time.monotonic() - began_at < 5
+    released.set()
+    assert tested["steps"][1]["reason"] == "ai_timed_out"
+    assert _outcomes(tested)["meaning"] == "not_run"
+
+
+def test_with_ai_off_no_request_leaves_at_all(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up_node(monkeypatch, vision="look", embedding="embed")
+    asked = _answer_with(monkeypatch, _working_node)
+    page = client.get(SETTINGS).json()
+    saved = client.put(SETTINGS, json={**page, "ai_on": False}).json()
+
+    assert saved["settings"]["node"]["state"] == "switched_off"
+    assert saved["event_id"] is not None
+
+    refused = client.post("/api/v1/ai/test")
+    assert (refused.status_code, refused.json()["code"]) == (503, "ai_switched_off")
+    assert client.post("/api/v1/ai/status/check").json()["state"] == "switched_off"
+    client.post("/api/v1/ai/ask", json={"question": "Which version fit?"})
+    client.get("/api/v1/ai/latest-runs")
+
+    registry = JobRegistry()
+    ai_jobs.register(registry)
+
+    for loop in registry.loops:
+        loop.run(session_factory)
+
+    assert asked == []
+
+    # On again: the check asks the address, and the test runs by itself.
+    client.put(SETTINGS, json={**saved["settings"], "ai_on": True})
+    ai_jobs.watch_health(session_factory)
+    assert asked == ["/v1/models"]
+
+    for _ in range(2):
+        next(loop for loop in registry.loops if loop.name == "ai.test").run(session_factory)
+
+    assert asked.count("/v1/embeddings") == 1
+    assert client.get(SETTINGS).json()["node"]["test"] is not None
+
+
+def test_settings_keep_their_limits_and_replay_harmlessly(client: TestClient) -> None:
+    page = client.get(SETTINGS).json()
+    headers = {"Idempotency-Key": "save-settings-once"}
+
+    too_long = client.put(SETTINGS, json={**page, "run_timeout_s": 300})
+    first = client.put(SETTINGS, json={**page, "queue_limit": 60}, headers=headers)
+    again = client.put(SETTINGS, json={**page, "queue_limit": 60}, headers=headers)
+    stale = client.put(SETTINGS, json={**page, "queue_limit": 70})
+
+    assert too_long.status_code == 422
+    assert first.status_code == 200 and again.json() == first.json()
+    assert first.json()["settings"]["version"] == page["version"] + 1
+    assert stale.json()["code"] == "changed_elsewhere"
+
+
+def test_a_cancelled_run_is_put_back_over_http(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = FakeLibrary()
+    library.install(monkeypatch)
+    use_fake_ai(monkeypatch)
+    body = {"model_ids": [str(library.by_key["sleeve"])]}
+    run_id = client.post("/api/v1/ai/suggestions", json=body).json()["runs"][0]["id"]
+
+    client.post(f"/api/v1/ai/runs/{run_id}/cancel")
+    cancelled = client.get("/api/v1/ai/latest-runs").json()["recent"][0]
+    put_back = client.post("/api/v1/ai/runs/put-back", json={"run_ids": [run_id]}).json()
+    waiting = client.get("/api/v1/ai/latest-runs").json()["waiting"][0]
+    nothing_left = client.post(f"/api/v1/ai/runs/{run_id}/continue").json()
+
+    assert (cancelled["stop_reason"], cancelled["button"]) == ("cancelled", "try_again")
+    assert put_back == {"put_back": 1}
+    assert (waiting["id"], waiting["place"], waiting["button"]) == (run_id, 1, "cancel")
+    assert nothing_left["code"] == "run_not_finished"
+    run_jobs(session_factory, Lane.BACKGROUND)
+    done = client.get(f"/api/v1/ai/runs/{run_id}/details").json()
+    assert (done["status"], done["result"], done["came_of_it"]) == (
+        "succeeded",
+        "tags",
+        "not_decided",
+    )
+
+
+@pytest.mark.parametrize("switch", ["tags_on", "ai_on"])
+def test_undo_after_turning_something_off_puts_back_exactly_those_runs(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    switch: str,
+) -> None:
+    use_fake_ai(monkeypatch)
+
+    # More than the 20 that the list of latest runs shows.
+    with unit_of_work(session_factory) as session:
+        run_ids = [str(runs.create(session, Feature.TAGS, request={}).id) for _ in range(25)]
+
+    client.post(f"/api/v1/ai/runs/{run_ids.pop(0)}/cancel")
+    page = client.get(SETTINGS).json()
+
+    off = client.put(SETTINGS, json={**page, switch: False}).json()
+    assert off["cancelled_runs"] == 24
+    assert off["cancelled_run_ids"] == run_ids
+
+    client.put(SETTINGS, json={**off["settings"], switch: True})
+    body = {"run_ids": off["cancelled_run_ids"]}
+    assert client.post("/api/v1/ai/runs/put-back", json=body).json() == {"put_back": 24}
+    waiting = client.get("/api/v1/ai/latest-runs", params={"all_waiting": True}).json()["waiting"]
+    assert [row["id"] for row in waiting] == run_ids
+
+
+def test_no_save_about_a_question_stores_its_text(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stored results of saves are never deleted, and a question is kept for 30 days only."""
+    use_fake_ai(monkeypatch)
+    marker = "secret-marker-question"
+
+    with unit_of_work(session_factory) as session:
+        request = {"question": marker, "model_id": None}
+        run_id = runs.create(session, Feature.ASK, request=request).id
+
+    base = f"/api/v1/ai/runs/{run_id}"
+    saves = [
+        client.post(f"{base}/cancel"),
+        client.post("/api/v1/ai/runs/put-back", json={"run_ids": [str(run_id)]}),
+        client.post(f"{base}/cancel"),
+        client.post(f"{base}/retry"),
+    ]
+
+    assert [save.status_code for save in saves] == [200] * 4
+
+    with session_factory() as session:
+        stored = [record.result for record in session.scalars(select(IdempotencyRecord))]
+
+    assert len(stored) == 4
+    assert marker not in repr(stored)

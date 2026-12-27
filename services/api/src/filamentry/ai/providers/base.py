@@ -28,6 +28,12 @@ class Unreachable(AiError):
     state = AiState.UNREACHABLE
 
 
+class RequestFailed(AiError):
+    """The server answers, but with an HTTP error. It says nothing about the next request."""
+
+    code = "ai_request_failed"
+
+
 class Refused(AiError):
     code = "ai_endpoint_refused"
     state = AiState.REFUSED
@@ -39,6 +45,12 @@ class TimedOut(AiError):
 
 class InvalidReply(AiError):
     code = "ai_invalid_reply"
+
+
+class ModelMissing(NotConfigured):
+    """The server answers, but doesn't have the model that was chosen at installation."""
+
+    code = "ai_model_missing"
 
 
 @dataclass(frozen=True)
@@ -63,6 +75,8 @@ class ChatRequest:
 class HealthReport:
     state: AiState
     detail: str | None = None
+    # The code of what is wrong. None: ready.
+    code: str | None = None
 
 
 class AiProvider(Protocol):

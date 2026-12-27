@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor
 from filamentry.ai import jobs as ai_jobs
+from filamentry.ai import service
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.jobs import JobRegistry, Lane, run_next_job
@@ -305,6 +306,8 @@ def run_jobs(factory: sessionmaker[Session], lane: Lane) -> None:
 
 
 def use_fake_ai(patch: pytest.MonkeyPatch) -> None:
+    """A stand-in for the owner's node, with descriptions turned on: they start off."""
+    patch.setitem(service.DEFAULT_CONTROLS, "summaries_enabled", True)
     patch.setenv("FILAMENTRY_AI_PROVIDER", "fake")
     # The settings may have been read before this test chose its provider.
     get_settings.cache_clear()

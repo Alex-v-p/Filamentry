@@ -1,13 +1,14 @@
 """One schema-checked JSON reply, with one repair attempt (H42b)."""
 
 import re
+import time
 from collections.abc import Callable
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from filamentry.ai.contracts import DetectionKind
-from filamentry.ai.providers.base import AiProvider, ChatRequest, InvalidReply
+from filamentry.ai.providers.base import AiProvider, ChatRequest, InvalidReply, TimedOut
 from filamentry.ai.text import PlainText, VisibleText
 
 
@@ -55,10 +56,19 @@ def ask_model[T: BaseModel](
     timeout_s: float,
     checkpoint: Callable[[], None] = lambda: None,
 ) -> T:
-    """Raises ``InvalidReply`` when the second reply still does not match."""
+    """Raises ``InvalidReply`` when the second reply still does not match.
+
+    ``timeout_s`` is for both replies together: whoever waits for this turn counts on it.
+    """
     repair_note = None
+    ends_at = time.monotonic() + timeout_s
 
     for _ in range(2):
+        time_left_s = ends_at - time.monotonic()
+
+        if time_left_s <= 0:
+            raise TimedOut("The AI took too long to answer.")
+
         attempt = ChatRequest(
             task=request.task,
             instructions=request.instructions,
@@ -67,7 +77,7 @@ def ask_model[T: BaseModel](
             pictures=request.pictures,
             repair_note=repair_note,
         )
-        text = provider.chat(attempt, timeout_s=timeout_s, checkpoint=checkpoint)
+        text = provider.chat(attempt, timeout_s=time_left_s, checkpoint=checkpoint)
 
         try:
             return reply_type.model_validate_json(_unfenced(text))
