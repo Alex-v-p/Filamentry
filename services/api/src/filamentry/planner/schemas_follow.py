@@ -1,10 +1,10 @@
 """Requests and answers of the accepted plan while it runs: the page, plates, risk and marks."""
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.planner.plan_contracts import EndKnownFrom, MissedVisitAnswer
@@ -293,12 +293,25 @@ class MissedVisit(BaseModel):
 
 
 class NewReminder(BaseModel):
-    """ "Remind me after Frame": to weigh this spool once that print has ended."""
+    """ "Remind me after Frame": to weigh this spool once that print has ended.
 
-    attempt_id: UUID
+    A plate of the plan is named by its planned print, also before it starts. Any other print, such
+    as the label, by its attempt.
+    """
+
+    run_id: UUID | None = None
+    attempt_id: UUID | None = None
     spool_id: UUID
+
+    @model_validator(mode="after")
+    def _names_one_print(self) -> Self:
+        if (self.run_id is None) == (self.attempt_id is None):
+            raise ValueError("Name one print: a planned one or one that was started.")
+
+        return self
 
 
 class ReminderView(BaseModel):
+    """Setting one isn't written in the history (D9), so Undo takes away this reminder."""
+
     reminder_id: UUID
-    event_id: UUID | None
