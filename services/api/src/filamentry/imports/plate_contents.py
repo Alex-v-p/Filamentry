@@ -4,6 +4,7 @@ What was known and changes makes every set of figures be compared again (D3, E11
 nobody knew is no change. When a part is split, its plates get the revision of their own part here.
 """
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -28,6 +29,8 @@ from filamentry.imports import (
 )
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figures.events import ContentsSet
+from filamentry.imports.figures.facts import Placement, PlateObject
+from filamentry.imports.grouping import name_key
 from filamentry.imports.models import Plate, PlateEvent, ProjectObject, RevisionShapeRow
 from filamentry.imports.objects import object_rows
 from filamentry.library import service as library
@@ -53,25 +56,27 @@ def say_contents(
     contents = _in_use_of(session, plate, before, wanted)
 
     # The channels are not asked, so they stay with the parts that were there.
-    has_same_copies = _copies(contents) == _copies(before)
-
-    if has_same_copies and not plate.unassigned_objects:
+    if _copies(contents) == _copies(before) and not plate.unassigned_objects:
         return None
 
     plate.check_version(version)
+    old, new = _in_words(session, before, plate.unassigned_objects), _in_words(session, contents)
+    links = _what_the_unknown_are(session, plate, before, contents)
 
-    if not has_same_copies:
-        old, new = _in_words(session, before), _in_words(session, contents)
+    if links is None:
         figure_events.change_contents(session, actor, plate, contents)
-        task = _task_of_last_contents(session, plate.id)
-        figure_history.record_plate_copies(session, actor, plate, old, new, task)
+    else:
+        _fill_in(session, actor, plate, before, contents, links)
+
+    task = _task_of_last_contents(session, plate.id)
+    figure_history.record_plate_copies(session, actor, plate, old, new, task)
 
     # The owner named all of it, so no object is left that nobody knows.
     plate.unassigned_objects = []
     plate.updated_at = utc_now()
     session.flush()
 
-    return None if has_same_copies else _newest_entry(session, plate.id)
+    return _newest_entry(session, plate.id)
 
 
 def _copies(contents: Sequence[PlateContent]) -> dict[UUID, int]:
@@ -119,8 +124,10 @@ def _in_use_of(
     return plates.merged_contents(contents)
 
 
-def _in_words(session: Session, contents: Sequence[PlateContent]) -> str:
-    """``1 × Frame and 2 × Rail``."""
+def _in_words(
+    session: Session, contents: Sequence[PlateContent], unknown: Sequence[str] = ()
+) -> str:
+    """``1 × Frame and 2 × Rail``, or ``1 × Frame and 1 piece not recognised``."""
     refs = library.revision_refs(session, [one.revision_id for one in contents])
     named = sorted(
         (refs[one.revision_id].part_name or refs[one.revision_id].model_name, one.copies)
@@ -128,7 +135,13 @@ def _in_words(session: Session, contents: Sequence[PlateContent]) -> str:
         if one.revision_id in refs
     )
 
-    return " and ".join(f"{copies} × {name}" for name, copies in named) or "not set"
+    words = [f"{copies} × {name}" for name, copies in named]
+
+    if words and unknown:
+        pieces = "piece" if len(unknown) == 1 else "pieces"
+        words.append(f"{len(unknown)} {pieces} not recognised")
+
+    return " and ".join(words) or "not set"
 
 
 def _task_of_last_contents(session: Session, plate_id: UUID) -> UUID:
@@ -146,6 +159,148 @@ def _newest_entry(session: Session, plate_id: UUID) -> UUID | None:
     return entries[0].id if entries else None
 
 
+# --- Filling in what nobody knew ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Unknown:
+    """An object on the plate that is no part yet."""
+
+    key: str
+    name: str
+    copies: int
+
+
+def _what_the_unknown_are(
+    session: Session, plate: Plate, before: Sequence[PlateContent], wanted: Sequence[PlateContent]
+) -> dict[str, tuple[UUID, int]] | None:
+    """The revision and copies of each unknown object, by its key, when that is all that the owner
+    filled in. None: something else changed too, or the numbers don't fit these objects."""
+    if not plate.unassigned_objects:
+        return None
+
+    added = Counter(_copies(wanted))
+    added.subtract(_copies(before))
+
+    if any(copies < 0 for copies in added.values()):
+        return None
+
+    added = +added
+
+    # Nothing of what was unknown is a part.
+    if not added:
+        return {}
+
+    refs = library.revision_refs(session, list(added))
+    names = {name_key(refs[one].part_name or refs[one].model_name): one for one in added}
+    links: dict[str, tuple[UUID, int]] = {}
+    unknown = _unknown_objects(session, plate)
+
+    # Which of several objects is which part is only told apart by its name. Else the largest number
+    # goes first, to the part with the most pieces left; the totals are what the owner said.
+    for one in sorted(unknown, key=lambda one: (name_key(one.name) not in names, -one.copies)):
+        revision_id = names.get(name_key(one.name))
+
+        if revision_id is None or added[revision_id] < one.copies:
+            revision_id = max(added, key=lambda each: (added[each], each))
+
+        if added[revision_id] < one.copies:
+            return None
+
+        added[revision_id] -= one.copies
+        links[one.key] = (revision_id, one.copies)
+
+    return None if +added else links
+
+
+def _unknown_objects(session: Session, plate: Plate) -> list[_Unknown]:
+    rows = object_rows(session, plate.project_id) if plate.project_id else {}
+    known = _objects_of_project(session, plate.id)
+    copies: Counter[str] = Counter()
+
+    if known:
+        for one in known:
+            if one.revision is None:
+                copies[one.name or ""] += one.copies
+    else:
+        copies.update(
+            {
+                key: number
+                for key, number in plate.objects.items()
+                if key not in rows or rows[key].revision_id is None
+            }
+        )
+
+    return [
+        _Unknown(key, rows[key].name if key in rows else key, number)
+        for key, number in copies.items()
+    ]
+
+
+def _objects_of_project(session: Session, plate_id: UUID) -> tuple[PlateObject, ...]:
+    """Empty for a plate without a file that has its shapes. That one can't be asked again."""
+    state = figure_store.read_states(session, [plate_id]).get(plate_id)
+    here = state.project if state else None
+
+    return (here.file.facts.objects if here else None) or ()
+
+
+def _fill_in(
+    session: Session,
+    actor: Actor,
+    plate: Plate,
+    before: Sequence[PlateContent],
+    contents: Sequence[PlateContent],
+    links: Mapping[str, tuple[UUID, int]],
+) -> None:
+    """E11 for what was never known: it is filled in for the plate and for its figures, so nothing
+    changes. The objects get their part here on this plate only, and with this event."""
+    task = figure_store.new_task()
+    figure_catch_up.catch_up(
+        session, [plate.id], revision_ids=[one.revision_id for one in contents]
+    )
+    refs = library.revision_refs(session, [one.revision_id for one in contents])
+
+    def placed(revision_id: UUID, copies: int, key: str | None = None) -> PlateObject:
+        part_id = refs[revision_id].part_id
+
+        return PlateObject(
+            (Placement(copies),), part=str(part_id), revision=str(revision_id), name=key
+        )
+
+    objects = (
+        *(placed(one.revision_id, one.copies) for one in before),
+        *(placed(revision_id, copies, key) for key, (revision_id, copies) in links.items()),
+    )
+    event = ContentsSet(objects, figure_events.local_moment(utc_now()), is_entered=True)
+    plates.set_contents(session, plate.id, contents)
+    figure_store.append(session, actor, plate.id, [event], task)
+    figure_catch_up.catch_up(session, [plate.id])
+
+
+def _settle_unknown_objects(session: Session, plate_id: UUID) -> None:
+    """After an undo: what the owner no longer names is "not recognised" again."""
+    plate = session.get(Plate, plate_id)
+
+    # A project with its shapes has them worked out with the rest.
+    if plate is None or _objects_of_project(session, plate_id):
+        return
+
+    is_named = session.scalar(
+        select(PlateEvent.id)
+        .where(
+            PlateEvent.plate_id == plate_id,
+            PlateEvent.kind == ContentsSet.__name__,
+            PlateEvent.payload["is_entered"].as_boolean(),
+            PlateEvent.undone_at.is_(None),
+        )
+        .limit(1)
+    )
+    unknown = [] if is_named else _unknown_objects(session, plate)
+    plate.unassigned_objects = sorted(name for one in unknown for name in [one.name] * one.copies)
+    session.flush()
+
+
 # --- Undo -----------------------------------------------------------------------------------------
 
 
@@ -156,7 +311,12 @@ def _undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
         for field, values in undone.changes.items()
     }
 
-    return UndoEffect(figure_answers.undo_event(session, actor, event_id), changes)
+    undone_id = figure_answers.undo_event(session, actor, event_id)
+
+    if undone.target_id is not None:
+        _settle_unknown_objects(session, undone.target_id)
+
+    return UndoEffect(undone_id, changes)
 
 
 def _preview(session: Session, event_id: UUID) -> UndoEffect:

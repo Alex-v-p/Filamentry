@@ -19,7 +19,13 @@ from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.imports.models import ImportRecord
-from filamentry.imports.parsing.types import ParsedFile, ParsedObject, ParsedPlate
+from filamentry.imports.parsing.types import (
+    FileContainer,
+    ImportKind,
+    ParsedFile,
+    ParsedObject,
+    ParsedPlate,
+)
 from filamentry.library import service as library
 from filamentry.printer import service as printer
 from tests.test_imports_figures_story import on
@@ -64,6 +70,13 @@ def a_project(plates: list[ParsedPlate], shapes: Mapping[str, str]) -> ParsedFil
     )
 
 
+def a_sliced_file(plates: list[ParsedPlate]) -> ParsedFile:
+    """It names its objects, without their shapes, so it is never the project of a plate."""
+    return a_project(plates, {}).model_copy(
+        update={"kind": ImportKind.SLICED_EXPORT, "container": FileContainer.SLICED_3MF}
+    )
+
+
 @dataclass
 class Parts:
     """A model with several parts from one project file, through the routes."""
@@ -73,12 +86,20 @@ class Parts:
     importer: Importer
     model_id: UUID | None = None
 
-    def add(self, parsed: ParsedFile, parts: Mapping[str, list[str]]) -> None:
+    project_id: UUID | None = None
+
+    def add(
+        self, parsed: ParsedFile, parts: Mapping[str, list[str]], name: str = "enclosure.3mf"
+    ) -> None:
         """``parts``: the objects of each part. An object that isn't named stays unknown."""
-        record = self.importer.one("enclosure.3mf", b"enclosure", parsed)
+        record = self.importer.one(name, b"enclosure", parsed)
         self.model_id = record.model_id
+        self.project_id = record.project_id
+        self.link(parts)
+
+    def link(self, parts: Mapping[str, list[str]]) -> None:
         body = {"parts": [{"name": name, "object_keys": keys} for name, keys in parts.items()]}
-        self.call("PUT", f"/imports/projects/{record.project_id}/parts", body)
+        self.call("PUT", f"/imports/projects/{self.project_id}/parts", body)
 
     def call(self, method: str, path: str, body: Any = None, *, status: int | None = None) -> Any:
         answer = self.client.request(method, f"{API}{path}", json=body)
@@ -110,6 +131,9 @@ class Parts:
 
         return {refs[one.revision_id].part_name or "": one.copies for one in plate.contents}
 
+    def unknown_on(self, number: str) -> list[str]:
+        return list(self.plates[number].unassigned_objects)
+
     def state(self, number: str) -> str | None:
         plate = self.plates[number]
 
@@ -134,6 +158,11 @@ class Parts:
             f"/catalogue/plates/{self.plates[number].plate_id}/contents",
             {"version": self.version(number), "contents": contents},
         )
+
+    def type_figures(self, number: str) -> None:
+        channels = [{"channel": 1, "material": "PETG", "colour_hex": "#111111", "grams": "21"}]
+        body = {"channels": channels, "total_grams": "21", "duration_s": 3600}
+        self.call("POST", f"/imports/plates/{self.plates[number].plate_id}/estimates", body)
 
     def undo(self, event_id: str) -> None:
         self.call("POST", f"/activity/{event_id}/undo")
@@ -215,6 +244,19 @@ def test_plates_that_share_an_object_of_the_file_stay_one_part(parts: Parts) -> 
     assert parts.on("2") == {"Rail": 1}
 
 
+@pytest.mark.xfail(
+    strict=True, reason="Issue 1: a link of an object is about all plates (figure_catch_up.py)"
+)
+def test_a_part_splits_also_when_its_plates_share_an_object(parts: Parts) -> None:
+    """D10 only refuses a part that was printed, or that is on one plate."""
+    plates = [a_plate("1", "rail"), a_plate("2", "rail"), a_plate("3", "frame")]
+    parsed = a_project(plates, {"rail": "rail", "frame": "frame"})
+    parts.add(parsed, {"Rail": ["rail"], "Frame": ["frame"]})
+    parts.call("POST", f"/catalogue/parts/{parts.ids['Rail']}/split")
+
+    assert (parts.on("1"), parts.on("2")) == ({"Rail 1": 1}, {"Rail 2": 1})
+
+
 def test_edit_parts_saves_the_whole_form(rails: Parts) -> None:
     rows = [
         {"id": str(part_id), "name": name.upper(), "quantity": 9, "kind": "needed"}
@@ -260,25 +302,111 @@ def test_filling_in_what_nobody_knew_is_no_change(parts: Parts, client: TestClie
 
     parts.say("2", Frame=1)
     assert parts.on("2") == {"Frame": 1}
-    assert parts.plates["2"].unassigned_objects == ()
+    assert parts.unknown_on("2") == []
     assert parts.state("2") == before
+
+
+@pytest.fixture(params=["project", "sliced"])
+def partly(request: pytest.FixtureRequest, parts: Parts) -> Parts:
+    """Plate 2 holds a frame and a piece that nobody recognised, in both kinds of files."""
+    plates = [a_plate("1", "frame", "clip"), a_plate("2", "frame", "what")]
+    known = {"Frame": ["frame"], "Clip": ["clip"]}
+
+    if request.param == "project":
+        shapes = {"frame": "frame", "clip": "clip", "what": "odd"}
+        parts.add(a_project(plates, shapes), known)
+    else:
+        parts.add(a_sliced_file(plates), known, "enclosure.gcode.3mf")
+
+    assert parts.unknown_on("2") == ["what"]
+
+    return parts
+
+
+@pytest.mark.parametrize("rest", [{"Frame": 1, "Clip": 1}, {"Frame": 2}])
+def test_filling_in_the_unknown_rest_is_no_change(partly: Parts, rest: dict[str, int]) -> None:
+    before = partly.state("2")
+    said = partly.say("2", **rest)
+    assert (partly.on("2"), partly.state("2")) == (rest, "current")
+    assert partly.unknown_on("2") == []
+
+    partly.undo(said["event_id"])
+    assert (partly.on("2"), partly.state("2")) == ({"Frame": 1}, before)
+    assert partly.unknown_on("2") == ["what"]
+
+
+def test_figures_that_come_later_keep_what_was_said(partly: Parts) -> None:
+    partly.say("2", Frame=1, Clip=1)
+    partly.type_figures("2")
+
+    assert partly.on("2") == {"Frame": 1, "Clip": 1}
+    assert partly.unknown_on("2") == []
+    assert partly.state("2") == "current"
+    assert _print(partly, "good", is_known=True)["contents_known"]
+
+
+def test_figures_that_come_later_keep_what_was_all_unknown(unknown: Parts) -> None:
+    unknown.say("2", Frame=1)
+    unknown.type_figures("2")
+
+    assert (unknown.on("2"), unknown.unknown_on("2")) == ({"Frame": 1}, [])
+    _print(unknown, "good", is_known=True)
+
+
+def test_saying_that_the_unknown_piece_is_nothing_can_be_undone(partly: Parts) -> None:
+    said = partly.say("2", Frame=1)
+    assert partly.unknown_on("2") == []
+
+    partly.undo(said["event_id"])
+    assert partly.on("2") == {"Frame": 1}
+    assert partly.unknown_on("2") == ["what"]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Issue 2: the state of a plate can't say it (figure_store.py)"
+)
+def test_a_piece_that_is_nothing_stays_that(parts: Parts) -> None:
+    plates = [a_plate("1", "frame"), a_plate("2", "frame", "what")]
+    parts.add(a_project(plates, {"frame": "frame", "what": "odd"}), {"Frame": ["frame"]})
+    parts.say("2", Frame=1)
+    parts.type_figures("2")
+
+    assert parts.unknown_on("2") == []
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Issue 2: the state of a plate can't say it (plate_state.py)"
+)
+def test_one_unknown_object_can_be_two_pieces(parts: Parts) -> None:
+    plates = [a_plate("1", "frame", "clip"), a_plate("2", "frame", "what")]
+    shapes = {"frame": "frame", "clip": "clip", "what": "odd"}
+    parts.add(a_project(plates, shapes), {"Frame": ["frame"], "Clip": ["clip"]})
+    parts.say("2", Frame=1, Clip=2)
+
+    assert parts.on("2") == {"Frame": 1, "Clip": 2}
+    assert parts.state("2") == "current"
 
 
 # --- A print of which nobody knew the contents ----------------------------------------------------
 
 
-@pytest.fixture
-def unknown(parts: Parts) -> Parts:
+@pytest.fixture(params=["project", "sliced"])
+def unknown(request: pytest.FixtureRequest, parts: Parts) -> Parts:
     plates = [a_plate("1", "frame"), a_plate("2", "what")]
-    parts.add(a_project(plates, {"frame": "frame", "what": "odd"}), {"Frame": ["frame"]})
+
+    if request.param == "project":
+        shapes = {"frame": "frame", "what": "odd"}
+        parts.add(a_project(plates, shapes), {"Frame": ["frame"]})
+    else:
+        parts.add(a_sliced_file(plates), {"Frame": ["frame"]}, "enclosure.gcode.3mf")
 
     return parts
 
 
-def _print(parts: Parts, result: str) -> Json:
+def _print(parts: Parts, result: str, *, is_known: bool = False) -> Json:
     body = {"plate_id": str(parts.plates["2"].plate_id), "result": result}
     logged: Json = parts.call("POST", "/printer/attempts", body)
-    assert not logged["contents_known"]
+    assert logged["contents_known"] is is_known
 
     return logged
 
@@ -336,6 +464,75 @@ def test_undoing_it_makes_the_print_unknown_again(unknown: Parts) -> None:
 
     assert not _good(unknown, attempt)["contents_known"]
     assert unknown.on("2") == {}
+    assert unknown.unknown_on("2") == ["what"]
+
+    # Neither does a print from after the undo hold "nothing".
+    _print(unknown, "good")
+
+
+# --- One piece named after its plate was printed --------------------------------------------------
+
+
+@pytest.fixture
+def pieces(parts: Parts) -> Parts:
+    """Plate 2 holds two pieces that nobody recognised."""
+    plates = [a_plate("1", "frame"), a_plate("2", "hook", "knob")]
+    shapes = {"frame": "frame", "hook": "hook", "knob": "knob"}
+    parts.add(a_project(plates, shapes), {"Frame": ["frame"]})
+
+    return parts
+
+
+def _name_piece(parts: Parts, name: str) -> Json:
+    with parts.factory() as session:
+        [part] = [
+            one
+            for one in library.parts_of(session, parts.model_id or UUID(int=0))
+            if one.name == name
+        ]
+
+    assert part.best_revision is not None
+    body = {"revision_id": str(part.best_revision.revision_id), "copies": 1}
+    plate_id = parts.plates["2"].plate_id
+    found: Json = parts.call("POST", f"/catalogue/plates/{plate_id}/named-piece", body)
+
+    return found
+
+
+def test_pieces_that_are_named_one_after_the_other(pieces: Parts) -> None:
+    attempt = _print(pieces, "good")
+    pieces.link({"Hook": ["hook"]})
+    first = _name_piece(pieces, "Hook")
+    [asked] = first["to_count"]
+    assert [one["proposed_good"] for one in asked["pieces"]] == [1]
+
+    now = _good(pieces, attempt)
+    assert ([one["copies"] for one in now["contents"]], now["contents_known"]) == ([1], False)
+
+    # The same again, as from another tab.
+    again = _name_piece(pieces, "Hook")
+    assert again["prints_undo_id"] is None
+    assert _good(pieces, attempt)["version"] == now["version"]
+
+    pieces.link({"Knob": ["knob"]})
+    _name_piece(pieces, "Knob")
+    now = _good(pieces, attempt)
+    assert ([one["copies"] for one in now["contents"]], now["contents_known"]) == ([1, 1], True)
+    assert _name_piece(pieces, "Knob")["prints_undo_id"] is None
+
+
+def test_a_piece_that_was_skipped_keeps_the_print_unknown(pieces: Parts) -> None:
+    attempt = _print(pieces, "good")
+    pieces.link({"Hook": ["hook"]})
+    pieces.link({"Knob": ["knob"]})
+    said = _name_piece(pieces, "Knob")
+
+    assert said["still_unknown"] == [attempt["id"]]
+    assert not _good(pieces, attempt)["contents_known"]
+
+    # Everything on the plate fills it in after all.
+    assert pieces.say("2", Hook=1, Knob=1)["still_unknown"] == []
+    assert _good(pieces, attempt)["contents_known"]
 
 
 def test_a_print_with_known_contents_never_changes(rails: Parts) -> None:

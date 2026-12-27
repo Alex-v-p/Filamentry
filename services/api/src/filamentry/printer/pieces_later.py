@@ -4,6 +4,7 @@ how many were good, and that one of them failed later (D10, "Counting").
 Grams, spools and dates of the print never change here. What nobody knows stays unknown.
 """
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -51,6 +52,8 @@ class FilledContents:
     to_count: tuple[PrintToCount, ...]
     # None: there was no print to fill in.
     undo_id: UUID | None
+    # Prints of which it still isn't known what they held, because nobody can tell from this.
+    still_unknown: tuple[UUID, ...] = ()
 
 
 def was_printed(session: Session, revision_ids: Collection[UUID]) -> bool:
@@ -91,20 +94,22 @@ def fill_contents(
 ) -> FilledContents:
     """Every print of this plate whose contents nobody knew held these parts (``copies`` per part).
 
-    Each gets the revision that was in use when it was printed, not the one of now.
+    Each gets the revision that was in use when it was printed, not the one of now. A print of
+    which nobody can tell that stays unknown.
     """
+    prints = lock_prints_with_unknown_contents(session, plate_id)
+    held: dict[UUID, _Held] = {}
 
-    def on_plate(attempt: Attempt) -> dict[UUID, int]:
+    for attempt in prints:
         moment = attempt.started_at or attempt.ended_by or attempt.created_at
         in_use = library.revisions_in_use_at(session, copies.keys(), moment)
 
-        return {in_use[part_id]: number for part_id, number in copies.items() if part_id in in_use}
+        # Without the revision of one of its parts the rest isn't everything it held.
+        if in_use.keys() == copies.keys():
+            contents = {in_use[part_id]: number for part_id, number in copies.items()}
+            held[attempt.id] = _Held(contents, is_everything=True)
 
-    prints = lock_prints_with_unknown_contents(session, plate_id)
-
-    return _fill(
-        session, actor, prints, {one.id: on_plate(one) for one in prints}, is_everything=True
-    )
+    return _fill(session, actor, prints, held)
 
 
 def add_named_piece(
@@ -114,33 +119,61 @@ def add_named_piece(
     revision_id: UUID,
     copies: int,
     *,
-    is_everything: bool,
+    on_plate: Mapping[UUID, int] | None,
 ) -> FilledContents:
     """One piece got its name after the plate was printed. It is the revision that was just named,
-    because that object is what was printed (I332). ``is_everything``: no other piece of the plate
-    is still unknown."""
-    prints = lock_prints_with_unknown_contents(session, plate_id)
-    contents = {
-        one.id: {
-            **{row.revision_id: row.copies for row in contents_of(session, one.id)},
-            revision_id: copies,
-        }
-        for one in prints
-    }
+    because that object is what was printed (I332).
 
-    return _fill(session, actor, prints, contents, is_everything=is_everything)
+    ``on_plate``: everything on the plate, by revision. None: other pieces of it are still unknown.
+    """
+    prints = lock_prints_with_unknown_contents(session, plate_id)
+    held: dict[UUID, _Held] = {}
+
+    for attempt in prints:
+        before = {row.revision_id: row.copies for row in contents_of(session, attempt.id)}
+        contents = {**before, revision_id: copies}
+        is_everything = on_plate is not None and _holds_all(session, contents, on_plate)
+
+        # Another piece got its part without a word about this print. A first piece would then be
+        # taken for all of it (``print_edits``), so the print stays unknown.
+        if before or is_everything or on_plate is None:
+            held[attempt.id] = _Held(contents, is_everything)
+
+    return _fill(session, actor, prints, held)
+
+
+def _holds_all(session: Session, held: Mapping[UUID, int], on_plate: Mapping[UUID, int]) -> bool:
+    """By part: the plate can have another revision by now than the print had."""
+    refs = library.revision_refs(session, [*held, *on_plate])
+
+    def per_part(contents: Mapping[UUID, int]) -> Counter[UUID]:
+        copies: Counter[UUID] = Counter()
+
+        for revision_id, number in contents.items():
+            if revision_id in refs:
+                copies[refs[revision_id].part_id] += number
+
+        return copies
+
+    return per_part(on_plate) <= per_part(held)
+
+
+@dataclass(frozen=True)
+class _Held:
+    """What a print held. Not ``is_everything``: something else on it is still unknown."""
+
+    copies: dict[UUID, int]
+    is_everything: bool
 
 
 def _fill(
-    session: Session,
-    actor: Actor,
-    prints: Sequence[Attempt],
-    contents: Mapping[UUID, dict[UUID, int]],
-    *,
-    is_everything: bool,
+    session: Session, actor: Actor, prints: Sequence[Attempt], held: Mapping[UUID, _Held]
 ) -> FilledContents:
+    still_unknown = tuple(one.id for one in prints if one.id not in held)
+    prints = [one for one in prints if one.id in held]
+
     if not prints:
-        return FilledContents((), None)
+        return FilledContents((), None, still_unknown)
 
     with undoable(session, UndoKind.CONFIRMED, prints) as act:
         for attempt in prints:
@@ -150,8 +183,8 @@ def _fill(
                 actor,
                 attempt.id,
                 attempt.version,
-                contents[attempt.id],
-                is_everything=is_everything,
+                held[attempt.id].copies,
+                is_everything=held[attempt.id].is_everything,
             )
 
         if len(prints) == 1:
@@ -165,7 +198,7 @@ def _fill(
     )
     to_count = [_to_count(session, one) for one in newest_first]
 
-    return FilledContents(tuple(one for one in to_count if one.pieces), act.undo_id)
+    return FilledContents(tuple(one for one in to_count if one.pieces), act.undo_id, still_unknown)
 
 
 def _to_count(session: Session, attempt: Attempt) -> PrintToCount:

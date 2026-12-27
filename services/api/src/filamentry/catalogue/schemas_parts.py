@@ -82,3 +82,5 @@ class ContentsSaidOut(BaseModel):
     prints_undo_id: UUID | None
     # Newest first.
     to_count: list[PrintToCountOut]
+    # Prints that are still "not set": nobody can tell from this what they held.
+    still_unknown: list[UUID] = []

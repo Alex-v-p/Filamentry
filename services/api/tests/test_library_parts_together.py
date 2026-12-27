@@ -28,6 +28,7 @@ from filamentry.library.contracts import (
     PrintFact,
     PrintOutcome,
 )
+from filamentry.library.in_use import standings_of
 from filamentry.library.models import ModelFile, Part, Revision
 from filamentry.library.revisions import local_today
 from filamentry.library.service import PartEdit, PartOfPlate
@@ -108,13 +109,51 @@ def test_merging_adds_the_numbers_and_an_undo_takes_them_apart(rails: Rails) -> 
     )
 
     assert rails.now == {"Rail L": (8, "needed"), "Frame": (1, "needed")}
-    labels = rails.session.scalars(
-        select(Revision.label).where(Revision.part_id == rails.left).order_by(Revision.created_at)
-    ).all()
-    assert labels == ["1", "2"]
+    left, right = (
+        rails.session.get_one(Revision, rails.revisions[one]) for one in (rails.left, rails.right)
+    )
+    assert (left.label, right.part_id, right.merged_into_id) == ("1", rails.left, left.id)
 
     rails.undo(event_id)
     assert rails.now == before
+    assert (right.label, right.part_id, right.merged_into_id) == ("1", rails.right, None)
+
+
+def test_only_another_shape_gets_the_next_number(rails: Rails) -> None:
+    longer = library.add_revision(rails.session, OWNER, NewRevision(rails.right, "2", use_now=True))
+    library.set_preferred(rails.session, OWNER, rails.revisions[rails.right], True)
+    library.add_revision(rails.session, OWNER, NewRevision(rails.left, "2", use_now=False))
+    shapes = {**rails.shapes, longer: ("longer rail",)}
+    library.merge_parts(rails.session, OWNER, rails.right, rails.left, shapes=shapes)
+    moved = rails.session.get_one(Revision, longer)
+
+    assert (moved.label, moved.merged_into_id) == ("3", None)
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Issue 3: standings.py doesn't follow Revision.merged_into_id yet"
+)
+def test_the_good_pieces_of_both_parts_count(rails: Rails) -> None:
+    for part_id, good in ((rails.left, 3), (rails.right, 5)):
+        attempt_id = uuid4()
+        fact = PrintFact(
+            attempt_id, rails.revisions[part_id], PrintOutcome.SUCCESS, good, good, 0, utc_now()
+        )
+        library.record_prints(rails.session, attempt_id, [fact])
+
+    def good_of(part_id: UUID) -> int | None:
+        best = standings_of(rails.session, [part_id])[part_id].best
+        assert best is not None
+
+        return best.copies.good
+
+    event_id = library.merge_parts(
+        rails.session, OWNER, rails.right, rails.left, shapes=rails.shapes
+    )
+    assert good_of(rails.left) == 8
+
+    rails.undo(event_id)
+    assert (good_of(rails.left), good_of(rails.right)) == (3, 5)
 
 
 def test_only_parts_with_the_same_known_shape_merge(rails: Rails) -> None:
@@ -388,3 +427,54 @@ def test_the_revision_of_then_and_not_the_one_of_now(rails: Rails) -> None:
     library.set_preferred(rails.session, OWNER, second, True)
     library.set_preferred(rails.session, OWNER, first, True)
     assert (used(6), used(2), used(-1)) == (first, second, first)
+
+
+class Then:
+    """A part of which the second revision was added before it was printed."""
+
+    def __init__(self, rails: Rails, use_now: bool | None) -> None:
+        self.session, self.part_id = rails.session, rails.frame
+        self.first = rails.revisions[rails.frame]
+        self.second = library.add_revision(
+            self.session, OWNER, NewRevision(self.part_id, "2", use_now=use_now)
+        )
+        self.printed_at = utc_now()
+
+    def used(self) -> UUID | None:
+        """The one in use when it was printed: after what is above, before what follows."""
+        self.session.flush()
+        found = library.revisions_in_use_at(self.session, [self.part_id], self.printed_at)
+
+        return found.get(self.part_id)
+
+
+def test_a_choice_from_after_the_print_says_nothing_about_it(rails: Rails) -> None:
+    """Revision 2 came into use without an answer, so by the rule."""
+    then = Then(rails, use_now=None)
+    event_id = library.set_preferred(then.session, OWNER, then.first, True)
+    assert then.used() == then.second
+
+    rails.undo(event_id)
+    assert then.used() == then.second
+
+
+def test_a_revision_that_was_only_added_was_never_in_use(rails: Rails) -> None:
+    then = Then(rails, use_now=False)
+    library.add_revision(then.session, OWNER, NewRevision(then.part_id, "3", use_now=True))
+
+    assert then.used() == then.first
+
+
+def test_a_later_verdict_says_nothing_about_an_earlier_print(rails: Rails) -> None:
+    then = Then(rails, use_now=None)
+    fits = FitNote(then.first, FitResult.FIT_CONFIRMED, None, local_today())
+    library.record_fit(then.session, OWNER, fits)
+
+    assert then.used() == then.second
+
+
+def test_a_deleted_revision_gives_no_answer(rails: Rails) -> None:
+    then = Then(rails, use_now=None)
+    library.delete_revision(then.session, OWNER, then.second)
+
+    assert then.used() is None

@@ -141,6 +141,7 @@ def _said(prints: FilledContents, event_id: UUID | None = None) -> ContentsSaidO
     return ContentsSaidOut(
         event_id=event_id,
         prints_undo_id=prints.undo_id,
+        still_unknown=list(prints.still_unknown),
         to_count=[
             PrintToCountOut.model_validate(one, from_attributes=True) for one in prints.to_count
         ],

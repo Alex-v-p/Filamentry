@@ -122,12 +122,15 @@ def _move_revisions(
     *,
     in_use_in_target: UUID | None = None,
     with_next_numbers: bool = False,
+    same_as: Mapping[UUID, UUID] | None = None,
 ) -> RevisionMove:
     """Moves revisions with their files, verdicts and prints, which all hang on the revision.
 
     ``with_next_numbers``: a name that is taken becomes the next number of the target, instead of
-    getting the name of its old part behind it.
+    getting the name of its old part behind it. ``same_as``: the ones that become one with a
+    revision of the target, by their ID. They take no number.
     """
+    same_as = same_as or {}
     in_target = session.scalars(
         select(Revision)
         .where(Revision.part_id == target.id)
@@ -154,7 +157,7 @@ def _move_revisions(
             old_label = revision.label
             suffix = f" ({source.name or 'merged'})"
 
-            if with_next_numbers:
+            if with_next_numbers and revision.id not in same_as:
                 revision.label = next_revision_label(live_labels)
 
             while revision.label.lower() in labels:
@@ -164,7 +167,9 @@ def _move_revisions(
 
         if revision.archived_at is None:
             labels.add(revision.label.lower())
-            live_labels.append(revision.label)
+
+            if revision.id not in same_as:
+                live_labels.append(revision.label)
 
         revision.part_id = target.id
         session.flush()
@@ -210,6 +215,7 @@ def merge_into(
     with in_use.keep_in_use(session, source.id, target.id) as kept:
         in_use_in_source = kept.in_use.get(source.id)
         in_use_in_target = kept.in_use.get(target.id)
+        same_as = _same_shapes(session, revisions, target, in_use_in_target, shapes or {})
         move = _move_revisions(
             session,
             revisions,
@@ -217,7 +223,9 @@ def merge_into(
             target,
             in_use_in_target=in_use_in_target,
             with_next_numbers=shapes is not None,
+            same_as=same_as,
         )
+        _become_one(revisions, same_as)
 
         if shapes is not None and in_use_in_source and in_use_in_target:
             extra_values = _take_over_fit(session, in_use_in_source, in_use_in_target)
@@ -262,6 +270,46 @@ def _check_same_shape(session: Session, source: Part, target: Part, shapes: Shap
 
     if found[0] != found[1]:
         raise ConflictError("These parts have different shapes.", code="different_shapes")
+
+
+def _same_shapes(
+    session: Session,
+    revisions: Sequence[Revision],
+    target: Part,
+    in_use_in_target: UUID | None,
+    shapes: Shapes,
+) -> dict[UUID, UUID]:
+    """Per moved revision the one of the target with the same shape: the one in use there when it
+    has that shape, else the newest."""
+    kept: dict[tuple[str, ...], UUID] = {}
+
+    for one in session.scalars(
+        select(Revision)
+        .where(
+            Revision.part_id == target.id,
+            Revision.archived_at.is_(None),
+            Revision.merged_into_id.is_(None),
+        )
+        .order_by(Revision.id == in_use_in_target, Revision.created_at, Revision.id)
+    ):
+        if one.id in shapes:
+            kept[shapes[one.id]] = one.id
+
+    return {
+        one.id: kept[shapes[one.id]]
+        for one in revisions
+        if one.archived_at is None and shapes.get(one.id) in kept
+    }
+
+
+def _become_one(revisions: Sequence[Revision], same_as: Mapping[UUID, UUID]) -> None:
+    """Each keeps its own row, with its files and prints, so that an undo takes them apart again."""
+    for one in revisions:
+        # Also what became one with it in an earlier merge.
+        kept_id = same_as.get(one.id) or same_as.get(one.merged_into_id or one.id)
+
+        if kept_id is not None:
+            one.merged_into_id = kept_id
 
 
 def _take_over_fit(session: Session, source_id: UUID, target_id: UUID) -> list[str]:
@@ -538,6 +586,7 @@ def split_part(
     session.add(part)
     session.flush()
     move = _move_revisions(session, revisions, source, part)
+    _no_longer_one(session, [source, part])
     changed_values = [part_value(part.id, "archived"), *move.changed_values()]
 
     if first_name_change:
@@ -567,3 +616,21 @@ def split_part(
     reindex(session, model.id)
 
     return part.id
+
+
+def _no_longer_one(session: Session, parts: Sequence[Part]) -> None:
+    """A revision is never one with a revision of another part."""
+    revisions = {
+        one.id: one
+        for one in session.scalars(
+            select(Revision).where(Revision.part_id.in_([part.id for part in parts]))
+        )
+    }
+
+    for one in revisions.values():
+        kept = revisions.get(one.merged_into_id) if one.merged_into_id else None
+
+        if kept is not None and kept.part_id != one.part_id:
+            one.merged_into_id = None
+
+    session.flush()

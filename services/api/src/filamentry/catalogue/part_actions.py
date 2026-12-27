@@ -44,18 +44,19 @@ def save_parts(
 ) -> PartsChange:
     """ "Edit parts": all of it or nothing."""
     saved = library.save_parts(
-        session, actor, model_id, edits, shapes=_shapes_in_use(session, model_id)
+        session, actor, model_id, edits, shapes=_shapes_of(session, model_id)
     )
     tell_open_builds(session, model_id, saved.changed_part_ids, saved.event_id)
 
     return PartsChange(model_id, saved.event_id)
 
 
-def _shapes_in_use(session: Session, model_id: UUID) -> Mapping[UUID, tuple[str, ...]]:
+def _shapes_of(session: Session, model_id: UUID) -> Mapping[UUID, tuple[str, ...]]:
+    """Of every revision: those with the same shape become one when their parts are merged."""
     revision_ids = [
-        part.best_revision.revision_id
-        for part in library.parts_of(session, model_id)
-        if part.best_revision is not None
+        revision.ref.revision_id
+        for part in library.model_context(session, model_id).parts
+        for revision in part.revisions
     ]
 
     return imports.shape_keys(session, revision_ids)
@@ -64,7 +65,7 @@ def _shapes_in_use(session: Session, model_id: UUID) -> Mapping[UUID, tuple[str,
 def merge(session: Session, actor: Actor, part_id: UUID, into_part_id: UUID) -> PartsChange:
     model_id, _ = _part(session, into_part_id)
     event_id = library.merge_parts(
-        session, actor, part_id, into_part_id, shapes=_shapes_in_use(session, model_id)
+        session, actor, part_id, into_part_id, shapes=_shapes_of(session, model_id)
     )
     tell_open_builds(session, model_id, [part_id, into_part_id], event_id)
 
@@ -173,7 +174,9 @@ def say_contents(
 def piece_named(
     session: Session, actor: Actor, plate_id: UUID, revision_id: UUID, copies: int
 ) -> FilledContents:
-    """After "It's a new part" or "It's a new revision" for a piece that nobody recognised."""
+    """After "It's a new part" or "It's a new revision" for a piece that nobody recognised.
+
+    ``copies``: how many of it are on the plate, all together."""
     plate = imports.plate_requirements(session, [plate_id]).get(plate_id)
 
     if plate is None:
@@ -182,11 +185,13 @@ def piece_named(
     if not any(content.revision_id == revision_id for content in plate.contents):
         raise InvalidInputError("This piece isn't on the plate.")
 
+    on_plate = {content.revision_id: content.copies for content in plate.contents}
+
     return printer.add_named_piece(
         session,
         actor,
         plate_id,
         revision_id,
         copies,
-        is_everything=not plate.unassigned_objects,
+        on_plate=None if plate.unassigned_objects else on_plate,
     )
