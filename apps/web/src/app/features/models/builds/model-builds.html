@@ -64,10 +64,7 @@
             <p class="t2">{{ piecesText(one.progress) }}</p>
 
             <p class="s m">
-              {{ platesText(one.progress) }}
-              @if (one.sets > 1) {
-                , {{ one.sets }} sets
-              }
+              {{ platesText(one.progress) }}{{ one.sets > 1 ? ', ' + one.sets + ' sets' : '' }}
             </p>
 
             @if (one.status === 'finished') {

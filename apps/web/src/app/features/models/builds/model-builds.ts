@@ -11,7 +11,6 @@ import { forkJoin, map } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { formatDate } from '../../../core/format/instant';
-import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
 import { PartsChoice, type PartsDone } from '../../planner/add-models/parts-choice';
@@ -46,7 +45,6 @@ const MOST_LISTED = 200;
   selector: 'app-model-builds',
   imports: [
     AnotherBuild,
-    Button,
     CalculateRun,
     FailedPiece,
     LoadContent,
