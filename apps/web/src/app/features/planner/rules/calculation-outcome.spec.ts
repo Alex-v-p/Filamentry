@@ -8,7 +8,7 @@ import { CalculationRun, CalculationView } from './calculation-run';
 
 const view = (changes: Partial<CalculationView>): CalculationView => ({
   calculation_id: 'first',
-  kind: 'plan',
+  kind: 'proposal',
   state: 'running',
   used_s: 0,
   limit_s: 60,

@@ -3,6 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
+
 import { settingsView } from '../../settings/testing';
 import { RulesPage } from './rules-page';
 
@@ -14,7 +17,12 @@ describe('RulesPage', () => {
     vi.useFakeTimers();
 
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: FORM_SURFACES, useExisting: Surfaces },
+      ],
     });
 
     http = TestBed.inject(HttpTestingController);

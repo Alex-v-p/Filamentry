@@ -3,6 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
+
 import type { components } from '../../../core/api/generated/api';
 import { FitPage } from './fit-page';
 
@@ -64,7 +67,12 @@ describe('FitPage', () => {
     vi.useFakeTimers();
 
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: FORM_SURFACES, useExisting: Surfaces },
+      ],
     });
 
     http = TestBed.inject(HttpTestingController);
