@@ -61,10 +61,17 @@ class RevisionMove:
     # The one that was in use in the target already and stays so, where that says something: it
     # was chosen, or ``preferred`` was only kept by the app.
     target_preferred: Revision | None
+    # The one of the target that ``preferred`` became one with, and that has its choice now.
+    choice_went_to: Revision | None = None
 
     @property
     def effects(self) -> MoveEffects:
         label = self.preferred.label if self.preferred else None
+
+        # The target used that revision already, so there is nothing to tell.
+        if self.choice_went_to is not None:
+            label = None
+
         stays_in_use = self.target_preferred is None
 
         return MoveEffects(
@@ -89,10 +96,11 @@ class RevisionMove:
         if self.preferred is not None:
             source, target = str(self.source_id), str(self.target_id)
             moved_id = str(self.preferred.id)
+            chosen_id = str((self.choice_went_to or self.preferred).id)
             target_before = str(self.target_preferred.id) if self.target_preferred else None
             changes["preferred"] = change(
                 {source: moved_id, target: target_before},
-                {source: None, target: target_before or moved_id},
+                {source: None, target: target_before or chosen_id},
             )
 
         return changes
@@ -152,6 +160,15 @@ def _move_revisions(
         preferred.preferred_at = None
         preferred.kept_by_app = False
 
+    choice_went_to = None
+
+    # A revision that becomes one with another is never in use itself. The choice of the owner was
+    # about this shape, so it goes to the one that stays.
+    if preferred is not None and target_preferred is None and preferred.id in same_as:
+        choice_went_to = next(one for one in in_target if one.id == same_as[preferred.id])
+        choice_went_to.preferred_at = preferred.preferred_at
+        preferred.preferred_at = None
+
     for revision in revisions:
         if revision.archived_at is None and revision.label.lower() in labels:
             old_label = revision.label
@@ -174,7 +191,9 @@ def _move_revisions(
         revision.part_id = target.id
         session.flush()
 
-    return RevisionMove(source.id, target.id, revisions, renamed, preferred, target_preferred)
+    return RevisionMove(
+        source.id, target.id, revisions, renamed, preferred, target_preferred, choice_went_to
+    )
 
 
 # --- Merging --------------------------------------------------------------------------------------

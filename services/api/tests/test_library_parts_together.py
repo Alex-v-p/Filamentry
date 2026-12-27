@@ -189,6 +189,46 @@ def test_the_fit_comes_from_the_other_part_only_without_an_answer(
     )
 
 
+def test_a_choice_of_the_owner_goes_to_the_revision_that_stays(rails: Rails) -> None:
+    """D10: revisions with the same shape become one, and fit follows the part merged into."""
+    chosen_id = library.add_revision(
+        rails.session, OWNER, NewRevision(rails.right, "2", use_now=True)
+    )
+    library.set_preferred(rails.session, OWNER, chosen_id, True)
+    library.record_fit(
+        rails.session, OWNER, FitNote(chosen_id, FitResult.FIT_CONFIRMED, None, local_today())
+    )
+    chosen, kept = (
+        rails.session.get_one(Revision, one) for one in (chosen_id, rails.revisions[rails.left])
+    )
+    chosen_at = chosen.preferred_at
+    assert chosen_at is not None
+    assert kept.preferred_at is None
+
+    def in_use_of(part_id: UUID) -> UUID:
+        best = standings_of(rails.session, [part_id])[part_id].best
+        assert best is not None
+
+        return best.revision.id
+
+    event_id = library.merge_parts(
+        rails.session,
+        OWNER,
+        rails.right,
+        rails.left,
+        shapes={**rails.shapes, chosen_id: ("rail",)},
+    )
+    assert in_use_of(rails.left) == kept.id
+    assert (chosen.merged_into_id, chosen.preferred_at) == (kept.id, None)
+    assert (kept.preferred_at, kept.kept_by_app) == (chosen_at, False)
+    assert (kept.fit, chosen.fit) == (FitResult.FIT_CONFIRMED, FitResult.UNTESTED)
+
+    rails.undo(event_id)
+    assert (in_use_of(rails.left), in_use_of(rails.right)) == (kept.id, chosen_id)
+    assert (kept.preferred_at, chosen.preferred_at) == (None, chosen_at)
+    assert (kept.fit, chosen.fit) == (FitResult.UNTESTED, FitResult.FIT_CONFIRMED)
+
+
 # --- Splitting ------------------------------------------------------------------------------------
 
 
