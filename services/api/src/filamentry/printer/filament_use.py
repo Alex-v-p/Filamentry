@@ -9,6 +9,7 @@ status can be lost without a change of the print itself.
 
 import logging
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
+from filamentry.core.listeners import announce
 from filamentry.core.signals import SignalState
 from filamentry.printer import merged_records, same_print
 from filamentry.printer.contracts import (
@@ -44,6 +46,13 @@ logger = logging.getLogger(__name__)
 _REFUSED = "Print %s could not be reported (%s)"
 
 _RESULTS = (AttemptState.SUCCEEDED, AttemptState.FAILED, AttemptState.CANCELLED)
+
+
+@dataclass(frozen=True)
+class PrintChanged:
+    """Announced with every report of a print, also when nothing about its filament is new."""
+
+    attempt_id: UUID
 
 
 # --- Reporting ------------------------------------------------------------------------------------
@@ -88,6 +97,7 @@ def report(session: Session, attempt: Attempt) -> bool:
         ),
     )
     read_usage_again(session, attempt)
+    announce(session, PrintChanged(attempt.id))
 
     return is_new
 
