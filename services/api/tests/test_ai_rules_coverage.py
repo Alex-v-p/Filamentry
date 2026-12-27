@@ -8,11 +8,11 @@ from typing import Literal
 import pytest
 
 from filamentry.ai import coverage_rules
+from filamentry.ai.contracts import MissReason
 from filamentry.ai.coverage_rules import (
     LOOK_EVERY,
     CheckingChange,
     Look,
-    MissReason,
     Period,
     PrintCoverage,
     PrintRecord,

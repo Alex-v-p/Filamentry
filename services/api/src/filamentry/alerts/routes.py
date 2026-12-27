@@ -8,8 +8,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from filamentry.alerts import grouping, inbox, mutes, views
-from filamentry.alerts.contracts import AlertKind
+from filamentry.alerts import grouping, inbox, mutes, routes_pictures, views
+from filamentry.alerts.contracts import AlertKind, not_built_yet
 from filamentry.alerts.schemas import (
     AlertDetail,
     AlertList,
@@ -21,6 +21,8 @@ from filamentry.alerts.schemas import (
     KindChoiceRequest,
     KindChoiceView,
     KindCount,
+    MarksRequest,
+    MarksResult,
     SeenRequest,
 )
 from filamentry.auth.dependencies import OwnerDep
@@ -31,6 +33,8 @@ from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.quantities import UtcInstant
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
+# Before ``/{alert_id}``, which would take its fixed paths for an ID.
+router.include_router(routes_pictures.router)
 
 
 @router.get("", response_model=AlertList)
@@ -123,6 +127,21 @@ def mark_all_alerts_seen(
         operation=lambda: AllSeenResult(
             changed=inbox.mark_all_seen(session, actor, as_of=request.as_of)
         ),
+    )
+
+
+@router.post("/marks", response_model=MarksResult)
+def mark_alerts(
+    session: SessionDep, actor: OwnerDep, request: MarksRequest, key: IdempotencyKey
+) -> MarksResult:
+    """Seen or new, for one, a selection or all. Takes the place of the two ``seen`` routes."""
+    return run_once(
+        session,
+        scope="alerts.marks",
+        key=key,
+        request=request,
+        result_type=MarksResult,
+        operation=not_built_yet,
     )
 
 

@@ -7,7 +7,7 @@ and nothing about the request is logged.
 import base64
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -190,6 +190,15 @@ class OpenAiCompatibleProvider:
             raise InvalidReply("The AI server's answer had no message.") from error
 
         return str(text)
+
+    def embedding_model_name(self) -> str | None:
+        return self.settings.ai_embedding_model
+
+    def embeddings(
+        self, texts: Sequence[str], *, timeout_s: float, checkpoint: Callable[[], None]
+    ) -> list[list[float]]:
+        # Not built yet, so also not set up when a model is configured.
+        raise NotConfigured("Search by meaning is not set up.")
 
     def health(self) -> HealthReport:
         try:

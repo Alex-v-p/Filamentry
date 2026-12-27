@@ -14,11 +14,11 @@ from filamentry.ai import (
     detection_rules,
     detection_schedule,
     detection_status,
+    jobs_trials,
     printer_clock,
     service,
     trials,
 )
-from filamentry.ai import jobs as ai_jobs
 from filamentry.ai.contracts import Sensitivity
 from filamentry.ai.models import DetectionSample, Trial, TrialFrame
 from filamentry.ai.providers import fake
@@ -305,7 +305,7 @@ def test_a_trial_whose_job_died_can_be_started_again(camera: Camera) -> None:
         trials.start(session, OWNER, trial.id)
         session.execute(update(Job).values(status=JobStatus.FAILED))
 
-    ai_jobs.close_orphaned_trials(camera.factory)
+    jobs_trials.close_orphaned_trials(camera.factory)
 
     with unit_of_work(camera.factory) as session:
         assert session.get_one(Trial, trial.id).status == "failed"

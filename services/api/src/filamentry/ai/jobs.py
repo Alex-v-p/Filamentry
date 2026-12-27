@@ -1,28 +1,28 @@
-"""Background work of the ai module."""
+"""Background work of the ai module: the node and the runs. Each other part has its ``jobs_*``."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import (
-    ask,
-    detection,
-    detection_schedule,
-    retention,
+    jobs_ask,
+    jobs_detection,
+    jobs_meaning,
+    jobs_tags,
+    jobs_trials,
     runs,
     service,
-    suggestions,
-    trials,
 )
-from filamentry.ai.contracts import Feature, ProviderKind, RunStatus
-from filamentry.ai.models import Run, Trial
+from filamentry.ai.contracts import ProviderKind, RunStatus
+from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, LoopTask
+from filamentry.core.jobs import Job, JobRegistry, JobStatus, LoopTask
 from filamentry.core.settings import get_settings
 
 HEALTH_INTERVAL_S = 60
-LOOK_INTERVAL_S = 5
 HOUSEKEEPING_INTERVAL_S = 300
+
+_PARTS = (jobs_ask, jobs_tags, jobs_meaning, jobs_detection, jobs_trials)
 
 
 def watch_health(factory: sessionmaker[Session]) -> None:
@@ -56,37 +56,10 @@ def close_orphaned_runs(factory: sessionmaker[Session]) -> None:
                 runs.finish(session, run, RunStatus.FAILED, error=error)
 
 
-def close_orphaned_trials(factory: sessionmaker[Session]) -> None:
-    """The same for a trial, which would otherwise stay queued and refuse to start again."""
-    with unit_of_work(factory) as session:
-        orphans = session.execute(
-            select(Trial)
-            .join(Job, Job.id == Trial.job_id)
-            .where(
-                Trial.status == trials.QUEUED,
-                Job.status.in_([JobStatus.FAILED, JobStatus.CANCELLED]),
-            )
-            .with_for_update(of=Trial)
-        ).scalars()
-
-        for trial in orphans:
-            trials.fail(session, trial, "It stopped unexpectedly. It can be started again.")
-
-
-def clean_up(factory: sessionmaker[Session]) -> None:
-    retention.remove_old_frames(factory)
-    close_orphaned_runs(factory)
-    close_orphaned_trials(factory)
-
-
 def register(registry: JobRegistry) -> None:
     """Adds this module's job handlers and loops."""
-    registry.handler(runs.JOB_KIND[Feature.ASK], ask.execute, Lane.ASK)
-    registry.handler(runs.JOB_KIND[Feature.TAGS], suggestions.execute, Lane.BACKGROUND)
-    registry.handler(runs.JOB_KIND[Feature.SUMMARIES], suggestions.execute, Lane.BACKGROUND)
-    registry.handler(detection.JOB_KIND, detection.execute, Lane.DETECTION)
-    registry.handler(trials.JOB_KIND, trials.execute, Lane.BACKGROUND)
     registry.loop(LoopTask("ai.health", HEALTH_INTERVAL_S, watch_health))
-    registry.loop(LoopTask("ai.generate", HEALTH_INTERVAL_S, suggestions.generate_missing))
-    registry.loop(LoopTask("ai.detection", LOOK_INTERVAL_S, detection_schedule.schedule_looks))
-    registry.loop(LoopTask("ai.cleanup", HOUSEKEEPING_INTERVAL_S, clean_up))
+    registry.loop(LoopTask("ai.runs_cleanup", HOUSEKEEPING_INTERVAL_S, close_orphaned_runs))
+
+    for part in _PARTS:
+        part.register(registry)

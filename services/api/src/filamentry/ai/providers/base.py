@@ -1,7 +1,4 @@
-"""The small protocol every provider implements.
-
-Embeddings (search by meaning, idea L8) would be a further method here; none is built.
-"""
+"""The small protocol every provider implements."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -77,6 +74,16 @@ class AiProvider(Protocol):
         self, request: ChatRequest, *, timeout_s: float, checkpoint: Callable[[], None]
     ) -> str:
         """The raw reply text. ``checkpoint`` is called while waiting and may raise."""
+        ...
+
+    def embedding_model_name(self) -> str | None:
+        """None: search by meaning isn't set up."""
+        ...
+
+    def embeddings(
+        self, texts: Sequence[str], *, timeout_s: float, checkpoint: Callable[[], None]
+    ) -> list[list[float]]:
+        """One vector per text, in their order. ``NotConfigured`` without an embedding model."""
         ...
 
     def health(self) -> HealthReport: ...
