@@ -51,5 +51,9 @@ export function printOffer(model: ModelSummary): { link: string; words: string }
     return null;
   }
 
-  return { link, words: isPrinted ? 'Print again' : 'Plan a print' };
+  return {
+    // Without a file there is nothing to work out; its page says how to add one (G43.5).
+    link: model.standing.has_file ? link : libraryLinks.model(model.id),
+    words: isPrinted ? 'Print again' : 'Plan a print',
+  };
 }

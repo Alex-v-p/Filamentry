@@ -14,6 +14,12 @@ describe('the way to print a model', () => {
     expect(printOffer(model({ print_count: 2 }))).toEqual({ link: '/again', words: 'Print again' });
   });
 
+  it('leads to the page of a model without a file', () => {
+    const empty = model({ print_count: 0, standing: standing({ has_file: false }) });
+
+    expect(printOffer(empty)).toEqual({ link: `/models/${empty.id}`, words: 'Plan a print' });
+  });
+
   it('offers nothing for several needed parts', () => {
     expect(printOffer(model({ standing: standing({ needed_parts: 2 }) }))).toBeNull();
   });
