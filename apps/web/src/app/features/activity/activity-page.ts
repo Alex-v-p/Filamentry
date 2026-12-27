@@ -10,6 +10,7 @@ import {
   inject,
   untracked,
 } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../core/api/api-client';
 import { createResource } from '../../core/data/resource';
@@ -35,7 +36,7 @@ import {
   queryOf,
 } from './data/activity-address';
 import { createFeed } from './data/activity-feed';
-import type { DaysAnswer, Entry } from './data/activity-types';
+import type { DaysAnswer, Entry, Group } from './data/activity-types';
 import { dayHeading, everythingText, shownDays } from './data/entry-words';
 import { groupKey } from './data/feed-merge';
 import { entriesWord, filterTail } from './data/filter-words';
@@ -43,6 +44,16 @@ import { ActivityFilterBar } from './filters/filter-bar';
 import { ActivityRow, UndoAsked } from './list/activity-row';
 import { ActivityUndo } from './undo/activity-undo';
 import { openUndoDialog } from './undo/undo-dialog';
+
+/** An entry that a link leads to and that isn't in the list yet. */
+interface WantedEntry {
+  id: string;
+
+  occurredAt: string;
+
+  /** The filters were cleared for it, and the list without them is on its way. */
+  waitsForRows: boolean;
+}
 
 const COUNT_WORDS = { one: 'entry', many: 'entries' };
 
@@ -233,8 +244,8 @@ export class ActivityPage {
   /** The entry whose undo was asked for here: its row gets the focus. */
   private askedUndo: string | null = null;
 
-  /** An entry to show once the list that holds it has arrived. */
-  private wantedEntry: string | null = null;
+  /** The entry that is looked for. Another filter or another link ends the search. */
+  private wantedEntry: WantedEntry | null = null;
 
   protected readonly narrowed = computed(() => isFiltered(this.view()));
 
@@ -366,16 +377,19 @@ export class ActivityPage {
   }
 
   protected change(changes: Partial<ActivityView>): void {
+    this.wantedEntry = null;
     void this.filters.set(changes);
   }
 
   protected clear(): void {
+    this.wantedEntry = null;
     void this.filters.clear();
     // "Clear all" goes away with the filters.
     this.focusAfterRender(() => focusPage(this.document));
   }
 
   protected widen(without: Partial<ActivityView>): void {
+    this.wantedEntry = null;
     void this.filters.set(without);
     this.focusAfterRender(() => focusPage(this.document));
   }
@@ -383,15 +397,15 @@ export class ActivityPage {
   protected rowsLoaded(): void {
     this.filters.rowsLoaded();
 
-    if (this.wantedEntry) {
-      const eventId = this.wantedEntry;
-
-      this.wantedEntry = null;
-      this.focusAfterRender(() => this.focusEntry(eventId));
+    if (this.wantedEntry?.waitsForRows && !this.narrowed()) {
+      this.wantedEntry.waitsForRows = false;
+      void this.loadUntilShown(this.wantedEntry);
     }
   }
 
   protected stepFailed(): void {
+    this.wantedEntry = null;
+
     const retry = this.filters.undoStep();
 
     this.toasts.error('The history didn’t load.', {
@@ -419,14 +433,84 @@ export class ActivityPage {
     }
   }
 
-  /** "Undone at 18:02" and "Open entry". */
-  protected showEntry(eventId: string): void {
+  /** "Undone at 18:02" and "Open entry". The filters stay when there is no such entry any more. */
+  protected async showEntry(eventId: string): Promise<void> {
+    this.wantedEntry = null;
+
     if (this.focusEntry(eventId)) {
       return;
     }
 
-    this.wantedEntry = eventId;
-    void this.filters.clear();
+    const wanted: WantedEntry = { id: eventId, occurredAt: '', waitsForRows: false };
+
+    this.wantedEntry = wanted;
+
+    const found = await firstValueFrom(
+      this.api.get('/api/v1/activity/{event_id}', { path: { event_id: eventId } }),
+    ).catch(() => null);
+
+    if (this.wantedEntry !== wanted) {
+      return;
+    }
+
+    if (!found) {
+      this.endSearch(wanted);
+
+      return;
+    }
+
+    wanted.occurredAt = found.event.occurred_at;
+
+    if (this.narrowed()) {
+      wanted.waitsForRows = true;
+      void this.filters.clear();
+    } else {
+      void this.loadUntilShown(wanted);
+    }
+  }
+
+  private async loadUntilShown(wanted: WantedEntry): Promise<void> {
+    while (
+      !this.groupOf(wanted.id) &&
+      this.isOlderThanList(wanted) &&
+      this.feed.hasOlder() &&
+      !this.feed.isLoadingOlder()
+    ) {
+      await this.feed.showOlder();
+
+      if (this.wantedEntry !== wanted) {
+        return;
+      }
+
+      if (this.feed.olderFailed()) {
+        break;
+      }
+    }
+
+    // It was written after the list was read, and still waits behind "Show new entries".
+    if (!this.groupOf(wanted.id) && !this.isOlderThanList(wanted)) {
+      await this.feed.readAgain(wanted.id).catch(() => undefined);
+    }
+
+    if (this.wantedEntry === wanted) {
+      this.endSearch(wanted);
+    }
+  }
+
+  private isOlderThanList({ occurredAt }: WantedEntry): boolean {
+    const oldest = this.feed.days().at(-1)?.groups.at(-1);
+
+    return !!oldest && Date.parse(occurredAt) < Date.parse(oldest.occurred_at);
+  }
+
+  private endSearch(wanted: WantedEntry): void {
+    this.wantedEntry = null;
+
+    if (this.groupOf(wanted.id)) {
+      this.focusAfterRender(() => this.focusEntry(wanted.id));
+    } else {
+      this.toasts.error('That entry can’t be shown.');
+    }
   }
 
   protected undo({ entry, button }: UndoAsked): void {
@@ -441,7 +525,8 @@ export class ActivityPage {
 
     openUndoDialog(this.surfaces, button, {
       entry,
-      openEntry: (eventId) => this.showEntry(eventId),
+      openEntry: (eventId) => void this.showEntry(eventId),
+      refused: () => void this.readStates(),
     });
   }
 
@@ -463,6 +548,7 @@ export class ActivityPage {
           path: { event_id: entry.id },
           idempotencyKey,
         }),
+      refused: () => void this.readStates(),
       done: (result) => {
         void this.showUndone(entry.id, result?.event_id ?? null);
         this.toasts.success(removed, {
@@ -484,8 +570,14 @@ export class ActivityPage {
           path: { event_id: eventId },
           idempotencyKey,
         }),
+      refused: () => void this.readStates(),
       done: (result) => void this.showUndone(eventId, result?.event_id ?? null),
     });
+  }
+
+  /** After a refusal: another device was first, so the rows show an older state. */
+  private async readStates(): Promise<void> {
+    await this.feed.readStates().catch(() => this.feed.first.reload());
   }
 
   private async showUndone(undone: string, added: string | null): Promise<void> {
@@ -511,11 +603,15 @@ export class ActivityPage {
     }
   }
 
-  private focusEntry(eventId: string): boolean {
-    const group = this.feed
+  private groupOf(eventId: string): Group | undefined {
+    return this.feed
       .days()
       .flatMap((day) => day.groups)
       .find((one) => one.steps.some((step) => step.id === eventId));
+  }
+
+  private focusEntry(eventId: string): boolean {
+    const group = this.groupOf(eventId);
 
     return !!group && this.focusRow(groupKey(group));
   }

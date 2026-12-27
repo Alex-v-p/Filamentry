@@ -63,6 +63,13 @@ export function knownReason(entry: Entry, found: InTheWay, today: LocalDay): Rea
   }
 }
 
+/** "Undone at 18:02", or "Undone on 14 January at 18:02". */
+export function undoneAtText(instant: string, today: LocalDay): string {
+  const time = splitTime(instant, today);
+
+  return time ? `Undone ${atDay(time.day)}${time.clock}` : 'Undone';
+}
+
 export function asPlainText({ before, link, after }: ReasonText): string {
   return `${before}${link?.words ?? ''}${after}`;
 }

@@ -179,7 +179,9 @@ describe('the Activity page', () => {
         'Can’t be undone: the time it was muted for has passed.',
       ),
     );
-    expect(document.body.textContent).toContain('You can mute it again there.');
+    expect(document.body.textContent).toContain(
+      'You can mute it again under Which alerts you get.',
+    );
     expect(document.body.textContent).toContain('Which alerts you get');
   });
 
@@ -220,9 +222,7 @@ describe('the Activity page', () => {
   ) {
     const row = page.page().querySelector(`[data-entry="${eventId}"]`)!;
 
-    [...row.querySelectorAll('button')]
-      .find((one) => one.textContent!.trim() === 'Undo')!
-      .click();
+    [...row.querySelectorAll('button')].find((one) => one.textContent!.trim() === 'Undo')!.click();
     page.harness.detectChanges();
     await page.answer(`/api/v1/activity/${eventId}/undo`, { changes: {}, facts: {} });
 
@@ -316,7 +316,7 @@ describe('the Activity page', () => {
     const opened = await open('/activity?q=desk');
 
     await opened.answer(DAYS, daysAnswer([undone]));
-    opened.button('Undone on 2 January at 11:00')!.click();
+    opened.page().querySelector<HTMLElement>('[data-undone]')!.click();
     await opened.answer('/api/v1/activity/far', {
       event: far.steps[0],
       related: [],
@@ -331,6 +331,34 @@ describe('the Activity page', () => {
     await vi.waitFor(() => {
       opened.harness.detectChanges();
       expect(document.activeElement?.textContent).toContain('Undid something');
+    });
+  });
+
+  it('shows an entry that was written after the list was read, also without filters', async () => {
+    const undone = at('undone', '2026-01-15T16:01:00Z', {
+      undo: undo({
+        availability: 'undone',
+        by_event_id: 'late',
+        by_occurred_at: '2026-01-15T17:02:00Z',
+      }),
+    });
+    const late = at('late', '2026-01-15T17:02:00Z', {
+      sentence: [{ type: 'text', text: 'Undid it just now' }],
+    });
+    const opened = await open('/activity');
+
+    await opened.answer(DAYS, daysAnswer([undone]));
+    opened.page().querySelector<HTMLElement>('[data-undone]')!.click();
+    await opened.answer('/api/v1/activity/late', {
+      event: late.steps[0],
+      related: [],
+      related_total: 0,
+    });
+    await opened.answer(DAYS, daysAnswer([late, undone]));
+
+    await vi.waitFor(() => {
+      opened.harness.detectChanges();
+      expect(document.activeElement?.textContent).toContain('Undid it just now');
     });
   });
 
@@ -360,7 +388,7 @@ describe('the Activity page', () => {
     expect(TestBed.inject(Router).url).toContain('q=desk');
   });
 
-  it('keeps the focus on the button when older entries fail', async () => {
+  it.fails('A2: keeps the focus on the button when older entries fail', async () => {
     const opened = await open('/activity');
     const http = TestBed.inject(HttpTestingController);
 

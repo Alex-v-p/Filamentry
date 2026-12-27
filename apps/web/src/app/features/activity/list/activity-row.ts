@@ -13,7 +13,7 @@ import type { Entry, Group } from '../data/activity-types';
 import { ACTOR_ICONS, groupLook, resultLook } from '../data/entry-words';
 import { groupKey } from '../data/feed-merge';
 import { ACTOR_NAMES } from '../data/filter-words';
-import { rowReason } from '../data/undo-reasons';
+import { rowReason, undoneAtText } from '../data/undo-reasons';
 import { Reason } from './reason';
 import { Sentence } from './sentence';
 
@@ -100,9 +100,10 @@ export interface UndoAsked {
             <button
               type="button"
               class="link ml-1 min-h-6 border-0 bg-transparent p-0"
+              data-undone
               (click)="showEntry.emit(first().undo.by_event_id!)"
             >
-              Undone at {{ time(at) }}
+              {{ undoneAt(at) }}
             </button>
           }
         </p>
@@ -190,6 +191,10 @@ export class ActivityRow {
 
     return print ? { words: 'Say how it went', link: printerLinks.confirmPrint(print.id) } : null;
   });
+
+  protected undoneAt(instant: string): string {
+    return undoneAtText(instant, localDay(new Date().toISOString())!);
+  }
 
   protected askUndo(event: Event): void {
     this.undo.emit({ entry: this.first(), button: event.currentTarget as HTMLElement });

@@ -51,6 +51,9 @@ export function createFeed(query: () => ActivityQuery) {
     return 1;
   });
 
+  /** The entries of own actions, which never wait behind "Show 1 new entry". */
+  const ownEventIds = new Set<string>();
+
   const isLoadingOlder = signal(false);
   const olderFailed = signal(false);
 
@@ -149,11 +152,7 @@ export function createFeed(query: () => ActivityQuery) {
     }
   };
 
-  /**
-   * Reads the loaded parts again after an own action, whose effect shows at once: states and
-   * buttons of older entries change with it. What others wrote meanwhile keeps waiting.
-   */
-  const readAgain = async (ownEventId: string | null): Promise<void> => {
+  const readParts = async (showsAll: boolean): Promise<void> => {
     const loaded = first.data();
     const wanted = query();
     const since = newestRecordedAt();
@@ -169,11 +168,17 @@ export function createFeed(query: () => ActivityQuery) {
       return;
     }
 
+    const shownIds = new Set(
+      days().flatMap((day) => day.groups.flatMap((group) => group.steps.map((step) => step.id))),
+    );
     const isOfOthers = (group: Group) =>
-      ownEventId !== null &&
+      !showsAll &&
       since !== null &&
       group.steps.every(
-        (step) => step.id !== ownEventId && Date.parse(step.recorded_at) > Date.parse(since),
+        (step) =>
+          !ownEventIds.has(step.id) &&
+          !shownIds.has(step.id) &&
+          Date.parse(step.recorded_at) > Date.parse(since),
       );
     const shown = found
       .map((day) => ({ ...day, groups: day.groups.filter((group) => !isOfOthers(group)) }))
@@ -184,6 +189,22 @@ export function createFeed(query: () => ActivityQuery) {
     totals.set(answer.totals);
     poller.refresh();
   };
+
+  /**
+   * Reads the loaded parts again after an own action, whose effect shows at once: states and
+   * buttons of older entries change with it. What others wrote meanwhile keeps waiting, except
+   * when the entry of the action isn't known (null).
+   */
+  const readAgain = (ownEventId: string | null): Promise<void> => {
+    if (ownEventId !== null) {
+      ownEventIds.add(ownEventId);
+    }
+
+    return readParts(ownEventId === null);
+  };
+
+  /** Reads the states of the loaded entries again, when something else turned out to be first. */
+  const readStates = (): Promise<void> => readParts(false);
 
   return {
     first,
@@ -196,5 +217,6 @@ export function createFeed(query: () => ActivityQuery) {
     showNew,
     showOlder,
     readAgain,
+    readStates,
   };
 }

@@ -1,7 +1,12 @@
 /** The filters of the Activity page: how they stand in the address and what the server is asked. */
 import type { paths } from '../../../core/api/generated/api';
 import { FilterCodec, choiceFilter, textFilter } from '../../../core/data/url-filters';
-import { LocalDay, addDays, resolveLocalTime } from '../../../shared/ui/forms/values/local-time';
+import {
+  LocalDay,
+  addDays,
+  resolveLocalTime,
+  toLocalDay,
+} from '../../../shared/ui/forms/values/local-time';
 import type { ActorType, Result, Topic } from './activity-types';
 
 export const PERIODS = ['', 'today', '7d', '30d'] as const;
@@ -57,7 +62,7 @@ export type ActivityQuery = NonNullable<
   paths['/api/v1/activity/days']['get']['parameters']['query']
 >;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -70,10 +75,17 @@ function choicesFilter<Choice extends string>(choices: readonly Choice[]): Filte
   };
 }
 
-function matchingFilter(pattern: RegExp): FilterCodec<string> {
+/** Only days on the calendar, in years that a moment before or after still fits in. */
+function isRealDay(text: string): boolean {
+  const [, year, month, date] = (DAY.exec(text) ?? []).map(Number);
+
+  return year >= 1900 && year < 9999 && toLocalDay(year, month, date) !== null;
+}
+
+function acceptedFilter(isAccepted: (text: string) => boolean): FilterCodec<string> {
   return {
     fallback: '',
-    read: (values) => (pattern.test(values[0] ?? '') ? values[0] : ''),
+    read: (values) => (isAccepted(values[0] ?? '') ? values[0] : ''),
     write: (value) => (value ? [value] : []),
   };
 }
@@ -81,12 +93,12 @@ function matchingFilter(pattern: RegExp): FilterCodec<string> {
 export const activityFilterSpec = {
   q: textFilter(),
   when: choiceFilter(PERIODS, ''),
-  from: matchingFilter(DAY),
-  to: matchingFilter(DAY),
+  from: acceptedFilter(isRealDay),
+  to: acceptedFilter(isRealDay),
   who: choicesFilter(ACTORS),
   about: choicesFilter(TOPICS),
   result: choicesFilter(RESULTS),
-  item: matchingFilter(UUID),
+  item: acceptedFilter((text) => UUID.test(text)),
 };
 
 export function isFiltered(view: ActivityView): boolean {

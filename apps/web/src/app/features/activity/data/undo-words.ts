@@ -7,7 +7,7 @@ import { printerLinks } from '../../printer/printer-links';
 import type { Entry, UndoPreview } from './activity-types';
 import { FIELD_NAMES, dayAndMonth } from './entry-words';
 import { itemPage } from './item-pages';
-import { spoolAmounts, spoolName } from './preview-rows';
+import { spoolAmounts, spoolName, valueText } from './preview-rows';
 import { InTheWay, NO_REASON, ReasonText, knownReason } from './undo-reasons';
 
 export interface WindowWords {
@@ -118,10 +118,19 @@ interface KindNow {
 interface RefusalFacts extends InTheWay {
   kind_now?: KindNow;
 
+  /** The newer values in words, from a module whose fields have no name here. */
+  newer_detail?: string;
+
   day?: number;
 
   date?: string;
 }
+
+/** What the undone entry was, when a newer weighing counts. */
+const OLDER_WEIGHTS: Record<string, string> = {
+  'spool.weighed': 'old weighing',
+  'spool.tare_corrected': 'old correction',
+};
 
 const ABOUT_A_MUTE = new Set([
   'mute_ended',
@@ -133,7 +142,7 @@ const ABOUT_A_MUTE = new Set([
 /** Why the server says no, with D9's words where it has them for the reason. */
 export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): Refusal {
   const facts = problem.context as RefusalFacts;
-  const { reason, by_event_id, by_occurred_at, newer_changes, day, date } = facts;
+  const { reason, by_event_id, by_occurred_at, newer_changes, newer_detail, day, date } = facts;
   // Any other answer, such as "This was already undone.", has its own sentence.
   const otherwise = problem.code === 'cannot_be_undone' ? NO_REASON : problem.detail;
   const refusal: Refusal = {
@@ -159,7 +168,9 @@ export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): R
     return {
       ...refusal,
       title: `${item?.name ?? 'The spool'} was weighed again`,
-      reason: asReason('Undoing the old correction has no effect on it.'),
+      reason: asReason(
+        `Undoing the ${OLDER_WEIGHTS[entry.action] ?? 'older change'} has no effect on it.`,
+      ),
       newerEventId: by_event_id ?? null,
     };
   }
@@ -170,22 +181,48 @@ export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): R
     return { ...refusal, reason: asReason(obstacle) };
   }
 
+  if (reason !== 'changed_since') {
+    return refusal;
+  }
+
+  const when = by_occurred_at
+    ? `${formatDate(by_occurred_at)}, ${formatTime(by_occurred_at)}`
+    : null;
+
+  if (entry.topic === 'settings') {
+    const changed = when ? `You changed this again on ${when}.` : 'This was changed since.';
+    const sentences = [changed, newer_detail, 'Change it in Settings instead.'];
+
+    return { ...refusal, reason: asReason(sentences.filter(Boolean).join(' ')) };
+  }
+
   const [field, change] = Object.entries(newer_changes ?? {})[0] ?? [];
-  const newValue = (change as { to?: unknown } | undefined)?.to;
-  const name = reason === 'changed_since' ? FIELD_NAMES[field ?? '']?.toLowerCase() : null;
+  const name = FIELD_NAMES[field ?? '']?.toLowerCase();
+  const newValue = change ? newValueText(change as NewerChange) : null;
 
-  if (name && typeof newValue === 'string' && by_occurred_at) {
-    const when = `${formatDate(by_occurred_at)}, ${formatTime(by_occurred_at)}`;
-
+  if (name && newValue && when) {
     return {
       ...refusal,
       reason: asReason(
-        `You changed this ${name} again on ${when}, to “${newValue}”. Undoing the older change would lose that.`,
+        `You changed this ${name} again on ${when}, to ${newValue}. Undoing the older change would lose that.`,
       ),
     };
   }
 
   return refusal;
+}
+
+interface NewerChange {
+  to: unknown;
+
+  unit?: string;
+}
+
+/** What the owner typed stands in quotes. Null for a value that means nothing to the owner. */
+function newValueText({ to, unit }: NewerChange): string | null {
+  const text = valueText(to, unit);
+
+  return text && typeof to === 'string' && to && !unit ? `“${text}”` : text;
 }
 
 function asReason(text: string): ReasonText {
@@ -195,7 +232,7 @@ function asReason(text: string): ReasonText {
 /** "It stays muted until tomorrow 07:00." */
 export function kindNowText(kind: KindNow): string {
   if (!kind.muted) {
-    return 'You can mute it again there.';
+    return 'You can mute it again under Which alerts you get.';
   }
 
   if (kind.until_attempt_id) {

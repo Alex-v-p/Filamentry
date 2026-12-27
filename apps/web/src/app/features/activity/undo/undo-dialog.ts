@@ -40,6 +40,9 @@ export interface UndoDialogData {
 
   /** Shows and focuses an entry on the page, for "Open entry". */
   openEntry: (eventId: string) => void;
+
+  /** The server said no, so the list shows an older state. */
+  refused: () => void;
 }
 
 type View = 'loading' | 'preview' | 'unanswered' | 'not-undone' | 'refused' | 'failed';
@@ -312,6 +315,10 @@ export class UndoDialog {
     if (!this.surface.isOpen()) {
       const reason = isNeverSeen ? 'It wasn’t undone.' : end.problem.detail;
 
+      if (end.problem.status === 409) {
+        this.surface.data.refused();
+      }
+
       this.toasts.error(`Couldn’t undo this. ${reason}`);
 
       return;
@@ -335,6 +342,7 @@ export class UndoDialog {
 
     const refusal = refusalOf(this.entry, problem, localDay(new Date().toISOString())!);
 
+    this.surface.data.refused();
     this.refusal.set(refusal);
     this.view.set('refused');
 

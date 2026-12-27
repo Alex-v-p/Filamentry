@@ -37,6 +37,15 @@ describe('the lines of the undo window', () => {
     ]);
   });
 
+  it('shows the finished line of a module instead of its raw values', () => {
+    const preview = {
+      changes: { muted: { from: true, to: false }, muted_until: { from: 'x', to: null } },
+      facts: { detail: 'On again.' },
+    };
+
+    expect(previewRows(entry(), preview)).toEqual([{ label: '', value: 'On again.' }]);
+  });
+
   it('shows one line per changed value', () => {
     const preview = { changes: { name: { from: 'Comb', to: 'Cable comb' } }, facts: {} };
 

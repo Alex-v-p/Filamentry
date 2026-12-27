@@ -114,7 +114,7 @@ describe('the words of the undo window', () => {
       refusalOf(entry(), refused(context), TODAY).now;
 
     expect(nowOf({ reason: 'mute_end_passed', kind_now: kindNow({ muted: false }) })).toBe(
-      'You can mute it again there.',
+      'You can mute it again under Which alerts you get.',
     );
     expect(nowOf({ reason: 'mute_ended' })).toBeNull();
   });
@@ -122,7 +122,9 @@ describe('the words of the undo window', () => {
   it('says until when a kind stays muted', () => {
     const until = (muted_until: string) => kindNowText(kindNow({ muted_until }));
 
-    expect(kindNowText(kindNow({ muted: false }))).toBe('You can mute it again there.');
+    expect(kindNowText(kindNow({ muted: false }))).toBe(
+      'You can mute it again under Which alerts you get.',
+    );
     expect(until('2026-01-15T19:00:00Z')).toBe('It stays muted until 20:00.');
     expect(until('2026-01-16T06:00:00Z')).toBe('It stays muted until tomorrow 07:00.');
     expect(until('2026-01-18T06:00:00Z')).toBe('It stays muted until 18 January, 07:00.');

@@ -33,8 +33,9 @@ export const printerLinks = {
 
   alerts: '/alerts',
 
-  // D9, D7, D8, D2 and D3 bring these pages.
-  activity: null as string | null,
+  activity: '/activity',
+
+  // D7, D8, D2 and D3 bring these pages.
 
   printerSettings: null as string | null,
 

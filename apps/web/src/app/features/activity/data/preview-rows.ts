@@ -56,7 +56,7 @@ export function previewRows(entry: Entry, preview: UndoPreview): PreviewRow[] {
     value: `${amount.now} to ${amount.after}`,
   }));
 
-  // The planner writes its own line about what comes back.
+  // Settings, alerts and mutes write their own line about what comes back.
   const detail = preview.facts['detail'];
 
   if (typeof detail === 'string') {
@@ -83,7 +83,7 @@ function grams(value: string | null): string {
 }
 
 /** Null for a value that means nothing to the owner, such as an ID or a nested record. */
-function valueText(value: unknown, unit: string | undefined): string | null {
+export function valueText(value: unknown, unit: string | undefined): string | null {
   if (value === null || value === undefined) {
     return 'Unknown';
   }

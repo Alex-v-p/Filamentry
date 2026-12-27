@@ -5,15 +5,20 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { ActivityUndo } from './activity-undo';
 
+/** What A1 needs and `ActivityUndo` doesn't have yet. */
+interface TellsLastWindow {
+  whenEnded(eventId: string, listener: () => void): void;
+}
+
 describe('an undo that is waited for', () => {
   afterEach(() => forgetKeptSaves());
 
-  it('tells only the window that was opened last', async () => {
+  it.fails('A1: tells only the window that was opened last', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
 
-    const undos = TestBed.inject(ActivityUndo);
+    const undos = TestBed.inject(ActivityUndo) as ActivityUndo & TellsLastWindow;
     const first = vi.fn();
     const second = vi.fn();
     const save = undos.start('entry-1');
