@@ -1,6 +1,6 @@
 """The arithmetic of the detector: thresholds, persistence and trial figures. No I/O."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -11,7 +11,16 @@ THRESHOLDS = {Sensitivity.LOW: 0.85, Sensitivity.NORMAL: 0.7, Sensitivity.HIGH: 
 MIN_FRAMES = 2
 # How often a running print is looked at. Not a setting (docs/design/D7.md).
 LOOK_INTERVAL_S = 30
+# The model gets the time of "Give up after", but never more than this.
+LONGEST_WAIT_S = 60
+# So many looks in a row without an answer make "Not checking since 18:24".
+UNANSWERED_IN_A_ROW = 3
 SECONDS_PER_HOUR = 3600
+
+
+def reached(scores: Mapping[str, float], sensitivity: Sensitivity) -> list[str]:
+    """The kinds with a score at or above the limit, which is the lowest one that counts."""
+    return [kind for kind, score in scores.items() if score >= THRESHOLDS[sensitivity]]
 
 
 @dataclass(frozen=True)

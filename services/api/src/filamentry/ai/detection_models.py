@@ -62,16 +62,16 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
 
     attempt_id: Mapped[UUID]
     printer_id: Mapped[UUID] = mapped_column(index=True)
-    slot: Mapped[int]  # which sampling interval since 1970, so two loops cannot count one twice
-    # How many expected looks this row stands for: more than 1 only for a stretch never run.
-    looks: Mapped[int] = mapped_column(default=1)
-    sampled_at: Mapped[datetime]  # on the printer's clock, which a recording has of its own
+    slot: Mapped[int]  # which 30 seconds since 1970, so two loops cannot count one twice
+    looks: Mapped[int] = mapped_column(default=1)  # always 1
+    # When it was due, in the rhythm of its print and on the clock of the printer.
+    sampled_at: Mapped[datetime]
     status: Mapped[str]
     reason: Mapped[str | None]
     frame_key: Mapped[str | None]
     frame_at: Mapped[datetime | None]
-    evidence_path: Mapped[str | None]  # relative to the cache folder
-    findings: Mapped[dict[str, Any]]  # kind -> confidence, above the sensitivity threshold
+    evidence_path: Mapped[str | None]  # relative to the folder for pictures
+    findings: Mapped[dict[str, Any]]  # of ``scores`` those in ``reached``, for the older routes
     # Every kind with its score, also below the limit. None: not checked.
     scores: Mapped[dict[str, Any] | None]
     # The kinds at or above the limit that was in use at that moment.
@@ -82,7 +82,7 @@ class DetectionSample(IdMixin, CreatedMixin, Base):
 
 
 class DetectionWatch(IdMixin, CreatedMixin, Base):
-    """When the detector was there for one print, to say what it could not see."""
+    """The start that the looks at one own print are counted from, settled at the first round."""
 
     __tablename__ = "ai_detection_watches"
     __table_args__ = (UniqueConstraint("attempt_id"),)
@@ -90,9 +90,9 @@ class DetectionWatch(IdMixin, CreatedMixin, Base):
     attempt_id: Mapped[UUID]
     # On the printer's clock. None: the printer did not say.
     attempt_started_at: Mapped[datetime | None]
-    # Real time: these two say whether the detector itself was there.
-    seen_running_at: Mapped[datetime]  # the last round that found the print running
-    ended_at: Mapped[datetime | None]  # the first round that no longer did
+    # The same moment as long as the printer is still preparing; after that a later one.
+    seen_running_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]  # not used any more
 
 
 class DetectionReport(IdMixin, CreatedMixin, Base):

@@ -1,4 +1,7 @@
-"""How long the camera pictures of the detector are kept.
+"""How long the recent camera pictures of the detector are kept: as long as the owner chose.
+
+An alert has a copy of its own, with its own time (``alerts``), and so has a trial. Pictures of a
+print that the owner asked to save stay until the day he chose.
 
 The database decides, and a picture is deleted only after that decision is stored. A failure in
 between leaves a file that nothing points to; the next round removes it.
@@ -10,17 +13,14 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import frames
+from filamentry.ai import detection_settings, frames, saved_prints
 from filamentry.ai.contracts import MissReason, SampleStatus
-from filamentry.ai.models import DetectionReport, DetectionSample
+from filamentry.ai.models import DetectionSample
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 
 logger = logging.getLogger(__name__)
 
-# ASSUMPTION(frame-retention): a one-hour buffer, and evidence of an incident for 30 days.
-BUFFER = timedelta(hours=1)
-INCIDENT_EVIDENCE = timedelta(days=30)
 ABANDONED_AFTER = timedelta(minutes=10)
 # A new picture is on disk just before its look is stored, so a young file is never touched.
 UNREFERENCED_AFTER = timedelta(minutes=10)
@@ -35,26 +35,20 @@ def remove_old_frames(factory: sessionmaker[Session]) -> None:
         _close_abandoned(session, now)
 
     _delete_unreferenced(factory, now)
+    saved_prints.remove_expired(factory)
+    saved_prints.remove_unreferenced(factory)
 
 
 def _let_go_of_expired(session: Session, now: datetime) -> None:
-    evidence = {
-        sample_id
-        for ids in session.execute(select(DetectionReport.sample_ids)).scalars()
-        for sample_id in ids
-    }
-    past_buffer = session.execute(
-        select(DetectionSample).where(
-            DetectionSample.created_at < now - BUFFER,
+    keep_for = timedelta(seconds=detection_settings.settings(session).keep_recent_s)
+    session.execute(
+        update(DetectionSample)
+        .where(
+            DetectionSample.created_at < now - keep_for,
             DetectionSample.evidence_path.is_not(None),
         )
-    ).scalars()
-
-    for sample in past_buffer:
-        if str(sample.id) in evidence and sample.created_at > now - INCIDENT_EVIDENCE:
-            continue
-
-        sample.evidence_path = None
+        .values(evidence_path=None)
+    )
 
 
 def _close_abandoned(session: Session, now: datetime) -> None:
