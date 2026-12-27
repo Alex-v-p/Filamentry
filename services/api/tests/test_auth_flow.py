@@ -3,6 +3,7 @@
 import json
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
@@ -13,7 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.models import ActivityRecord
-from filamentry.auth import jobs, reset, secrets_hashing, service, sessions
+from filamentry.auth import jobs, reset, secrets_hashing, service, sessions, throttle
 from filamentry.auth.dependencies import SESSION_COOKIE
 from filamentry.auth.models import Credential, SignInSession, Throttle
 from filamentry.core.clock import utc_now
@@ -75,6 +76,16 @@ def _actions(factory: Factory) -> list[str]:
         return list(
             session.scalars(select(ActivityRecord.action).order_by(ActivityRecord.occurred_at))
         )
+
+
+@contextmanager
+def _no_time_passes() -> Iterator[None]:
+    """The first delay is one second, which a busy machine can need for a single request."""
+    now = utc_now()
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(throttle, "utc_now", lambda: now)
+        yield
 
 
 def _stop_waiting(factory: Factory) -> None:
@@ -218,10 +229,11 @@ def test_wrong_passwords_slow_down_but_never_lock_out(
     _set_up(device)
     other = _device()
 
-    for _ in range(3):
-        assert _sign_in(other, "wrong-password").status_code == 401
+    with _no_time_passes():
+        for _ in range(3):
+            assert _sign_in(other, "wrong-password").status_code == 401
 
-    early = _sign_in(other)
+        early = _sign_in(other)
 
     assert early.status_code == 429
     assert int(early.headers["retry-after"]) >= 1
@@ -243,14 +255,15 @@ def test_the_delay_is_kept_per_address_and_cannot_be_spoofed(device: TestClient)
     _set_up(device)
     attacker = _device_at("192.168.1.66")
 
-    for _ in range(3):
-        _sign_in(attacker, "wrong-password")
+    with _no_time_passes():
+        for _ in range(3):
+            _sign_in(attacker, "wrong-password")
 
-    spoofed = attacker.post(
-        "/api/v1/auth/sign-in",
-        json={"password": PASSWORD},
-        headers={"X-Forwarded-For": "10.1.1.1"},
-    )
+        spoofed = attacker.post(
+            "/api/v1/auth/sign-in",
+            json={"password": PASSWORD},
+            headers={"X-Forwarded-For": "10.1.1.1"},
+        )
 
     assert spoofed.status_code == 429
     assert _sign_in(_device_at("192.168.1.20")).status_code == 200
@@ -261,10 +274,12 @@ def test_guesses_from_many_addresses_are_slowed_without_a_lockout(
 ) -> None:
     _set_up(device)
 
-    for index in range(21):
-        assert _sign_in(_device_at(f"10.0.0.{index}"), "wrong-password").status_code == 401
+    with _no_time_passes():
+        for index in range(21):
+            guess = _sign_in(_device_at(f"10.0.0.{index}"), "wrong-password")
+            assert guess.status_code == 401
 
-    stranger = _sign_in(_device_at("10.0.1.1"))
+        stranger = _sign_in(_device_at("10.0.1.1"))
 
     assert stranger.status_code == 429
     assert int(stranger.headers["retry-after"]) <= 5
