@@ -462,31 +462,34 @@ describe('ReviewPage', () => {
     ]);
   });
 
-  it('keeps typed part names when the file is loaded again', async () => {
-    const parts = ['1', '2'].map((key) => ({
-      name: `Object ${key}`,
+  it('leads to the page for the parts, and never writes over what was saved there', async () => {
+    const parts = ['Rail', 'Lid'].map((name) => ({
+      name,
       quantity: 1,
       kind: 'needed' as const,
-      object_keys: [key],
-      object_names: [key],
+      object_keys: [name],
+      object_names: [name],
       existing_part_id: null,
       change: 'new' as const,
       confidence: 'unsure' as const,
       reasons: [],
     }));
-    const withParts = () =>
-      detail({ review: { ...detail().review!, parts: structuredClone(parts) } });
-    const firstName = () =>
-      fixture.nativeElement.querySelector('input[maxlength="200"]') as HTMLInputElement;
+    const saved = [{ name: 'Both', quantity: 2, kind: 'needed', object_keys: ['Rail', 'Lid'] }];
 
-    await answer(http, FILE, withParts());
-    await type('input[maxlength="200"]', 'Lid');
+    await answer(
+      http,
+      FILE,
+      detail({
+        draft: { tags: [], parts: saved } as unknown as ImportDetail['draft'],
+        review: { ...detail().review!, parts } as ImportDetail['review'],
+      }),
+    );
 
-    // Any newer answer brings new arrays, such as after accepting a tag.
-    fixture.componentInstance['store']()!.set(withParts());
-    await settle();
-
-    expect(firstName().value).toBe('Lid');
+    expect(button('Next: parts').getAttribute('href')).toBe('/add/one/parts');
+    expect(text()).toContain('Both');
+    expect(text()).not.toContain('Add to library');
+    expect(fixture.nativeElement.querySelector('input[maxlength="200"]')).toBeNull();
+    http.expectNone(`${FILE}/draft`);
   });
 
   it('sends the .gcode again with the same key after a lost answer', async () => {

@@ -48,7 +48,6 @@ import { ImportsApi } from '../data/imports-api';
 import { reasonFor } from '../text/reason-words';
 import { isBeingRead } from '../text/status-words';
 import { AddToLibrary } from './add-to-library';
-import { PartsBlock } from './parts-block';
 import { partChosenTwice, withAllParts } from './shape-choices';
 
 type FileForPlate = components['schemas']['FileForPlateIn'];
@@ -108,7 +107,6 @@ const PROBLEM_WORDS: Record<string, string> = {
     Note,
     OutcomeBlock,
     PartPerShape,
-    PartsBlock,
     PlatePerFile,
     ProjectQuestion,
     RouterLink,
@@ -404,6 +402,18 @@ export class ReviewPage {
     return this.problemWords() || 'It can’t be added like this. Choose another answer.';
   });
 
+  /** As saved on the page for parts, else as the file proposes them. */
+  protected readonly partNames = computed(() => {
+    const saved = this.draft().parts ?? [];
+
+    return (saved.length > 0 ? saved : (this.review()?.parts ?? [])).map((part) => part.name);
+  });
+
+  /** A new model with several parts is named and added after its parts are checked (D10, Q2). */
+  protected readonly hasPartsStep = computed(
+    () => this.isNewModel() && (this.review()?.parts?.length ?? 0) > 1 && !this.draft().one_part,
+  );
+
   protected readonly canAddSliced = computed(() => {
     const kind = this.detail()?.found?.kind;
     const lacksGrams = this.review()?.plates.some((plate) => !plate.after?.total_grams);
@@ -464,15 +474,6 @@ export class ReviewPage {
   /** For answers the server refuses and that can't be changed in their own block. */
   protected chooseAgain(): void {
     this.change({ belongs_to: null, shapes: [], files: [], revision: null });
-  }
-
-  protected confirmParts(changes: Partial<ImportDraft>): void {
-    this.store()?.partNames.set({});
-    this.change(changes);
-  }
-
-  protected renameParts(parts: NonNullable<ImportDraft['parts']>): void {
-    this.store()?.change({ parts, one_part: false });
   }
 
   protected retrySliced(item: UploadItem<ImportDetail>): void {
@@ -668,10 +669,7 @@ export class ReviewPage {
       return 'The .gcode is still uploading.';
     }
 
-    const hasTypedNames = Object.keys(store.partNames()).length > 0;
-    const areSaved = (this.draft().parts?.length ?? 0) > 0;
-
-    return hasTypedNames && !areSaved ? 'The part names you typed aren’t saved.' : null;
+    return null;
   }
 
   private platesOf(code: Question['code']): string[] {

@@ -71,12 +71,6 @@ export class DraftStore {
   /** Fields changed here and on another device: the owner says which value counts (P18). */
   readonly conflicts = this.inQuestion.asReadonly();
 
-  /**
-   * Part names as typed, by the objects of the part. They live here so that a newer answer of the
-   * server doesn't wipe them. The server only takes them once the parts are confirmed.
-   */
-  readonly partNames = signal<Readonly<Record<string, string>>>({});
-
   /** The server's draft with what was typed since. */
   readonly draft: Signal<Partial<ImportDraft>> = computed(() => ({
     ...this.answer()?.draft,
