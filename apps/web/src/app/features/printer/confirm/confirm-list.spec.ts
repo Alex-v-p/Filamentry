@@ -87,4 +87,21 @@ describe('prints to confirm', () => {
       prints: [{ attempt_id: 'print-1', version: 3, basis: 'seen-basis' }],
     });
   });
+
+  it('sends no second request while nobody knows about the first', async () => {
+    const { element, http } = await show();
+
+    press(element, 'Accept all estimates (1)');
+    await settle();
+    press(find('app-ask-dialog'), 'Accept it');
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/accept-estimates').error(new ProgressEvent('error'));
+    await settle();
+
+    press(element, 'Accept all estimates (1)');
+    await settle();
+
+    expect(document.querySelector('app-ask-dialog')).toBeNull();
+    http.expectNone('/api/v1/printer/attempts/accept-estimates');
+  });
 });

@@ -1,4 +1,12 @@
-import { PrintRow, dayText, endedText, rowResult, rowUsed } from './print-words';
+import {
+  AttemptView,
+  PrintRow,
+  dayText,
+  endedText,
+  goodParts,
+  rowResult,
+  rowUsed,
+} from './print-words';
 
 const ROW = {
   result: null,
@@ -36,5 +44,14 @@ describe('the words of a list of prints', () => {
     expect(endedText(end)).toBe('Before Thu 18:36');
     expect(endedText({ ...end, ended_by: null })).toBe('Unknown');
     expect(dayText(end.ended_by)).toBe('Thu 15 Jan');
+  });
+
+  it('counts no good pieces while one part is unknown', () => {
+    const contents = [
+      { good: 2, copies: 2 },
+      { good: null, copies: 2 },
+    ] as AttemptView['contents'];
+
+    expect(goodParts(contents)).toEqual({ good: null, copies: 4 });
   });
 });

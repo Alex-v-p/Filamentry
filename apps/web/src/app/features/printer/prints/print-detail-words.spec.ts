@@ -43,4 +43,29 @@ describe('the filament of one print', () => {
       '9 g goes back on Black A, unless it was weighed since.',
     );
   });
+
+  it('keeps where proposed grams come from, per spool and slot', () => {
+    const unknown = (channel: number) => ({
+      spool: null,
+      channel,
+      before_g: null,
+      suggested_g: null,
+      origin: null,
+    });
+    const proposed = (channel: number, grams: string, provenance: string) => ({
+      spool_id: null,
+      channel,
+      grams,
+      provenance,
+    });
+    const facts = {
+      lines: [unknown(0), unknown(1)],
+      proposal: { lines: [proposed(1, '7.000', 'manual'), proposed(0, '3.000', 'slicer')] },
+    } as unknown as Parameters<typeof filamentRows>[1];
+
+    expect(filamentRows(page(null, null), facts).map((row) => [row.used, row.how])).toEqual([
+      ['3 g', 'Estimated, not taken off'],
+      ['7 g', 'Entered by you, not taken off'],
+    ]);
+  });
 });

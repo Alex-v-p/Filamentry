@@ -30,14 +30,16 @@ type AttemptView = components['schemas']['AttemptView'];
         <div class="row g8 wrap">
           <a class="btn sm" [routerLink]="links.printModel(print().id)">Change</a>
 
-          <button
-            type="button"
-            class="btn sm quiet"
-            [attr.aria-disabled]="isOff() || null"
-            (click)="unlink()"
-          >
-            Unlink
-          </button>
+          @if (canUnlink()) {
+            <button
+              type="button"
+              class="btn sm quiet"
+              [attr.aria-disabled]="isOff() || null"
+              (click)="unlink()"
+            >
+              Unlink
+            </button>
+          }
         </div>
       } @else if (candidate(); as candidate) {
         <p class="b">{{ candidate.model_name }}</p>
@@ -100,6 +102,11 @@ export class ModelLinkCard {
     return content?.model_name ?? 'Linked to a plate';
   });
 
+  /** A print that was only logged for a part has no link to take back. */
+  protected readonly canUnlink = computed(
+    () => !!(this.print().match?.plate_id || this.print().planned_run_id),
+  );
+
   /** Nothing is asked for a print that is linked, or that the owner said isn't in the library. */
   private readonly candidates = createResource({
     params: () => (this.linked() || this.print().match ? undefined : this.print().id),
@@ -129,8 +136,10 @@ export class ModelLinkCard {
     }
 
     this.isSaving.set(true);
-    await this.linking.unlink(this.print(), attemptName(this.print()), () => this.changed.emit());
-    this.isSaving.set(false);
+    await this.linking.unlink(this.print(), attemptName(this.print()), {
+      ended: () => this.ended(),
+      again: () => void this.unlink(),
+    });
   }
 
   private async save(plateId: string | null, modelName?: string): Promise<void> {
@@ -141,9 +150,14 @@ export class ModelLinkCard {
     const print = this.print();
 
     this.isSaving.set(true);
-    await this.linking.link({ print, name: attemptName(print), plateId, modelName }, () =>
-      this.changed.emit(),
+    await this.linking.link(
+      { print, name: attemptName(print), plateId, modelName },
+      { ended: () => this.ended(), again: () => void this.save(plateId, modelName) },
     );
+  }
+
+  private ended(): void {
     this.isSaving.set(false);
+    this.changed.emit();
   }
 }

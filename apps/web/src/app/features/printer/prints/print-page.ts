@@ -44,9 +44,17 @@ import {
   printTime,
   removeText,
   timeNote,
+  wasteText,
 } from './print-detail-words';
 import { PrintForms } from './print-forms';
-import { attemptName, dayText, reportedWords, resultWords } from './print-words';
+import {
+  ResultWords,
+  attemptName,
+  dayText,
+  goodParts,
+  reportedWords,
+  resultWords,
+} from './print-words';
 import { lanePieces, timelineRows } from './timeline';
 
 const STRETCH_STEP = 24;
@@ -136,7 +144,7 @@ const FITS: Record<string, string> = {
                 <button
                   type="button"
                   class="btn self-start"
-                  [attr.aria-disabled]="offline() || null"
+                  [attr.aria-disabled]="offline() || isBusy() || null"
                   (click)="putBack()"
                 >
                   Put it back
@@ -148,7 +156,7 @@ const FITS: Record<string, string> = {
               <p class="note warn">Not counted yet, maybe the same as another print</p>
             }
 
-            @if (facts.data()?.same_print; as question) {
+            @if (!data.attempt.removed_at && facts.data()?.same_print; as question) {
               <app-same-print-question
                 [question]="question"
                 [attempt]="data.attempt"
@@ -244,7 +252,9 @@ const FITS: Record<string, string> = {
                       }
                     </div>
 
-                    @if (!confirmed()) {
+                    @if (!confirmed() && data.attempt.removed_at) {
+                      <p class="m">It wasn’t confirmed.</p>
+                    } @else if (!confirmed()) {
                       <p class="note">Not confirmed yet</p>
                     } @else {
                       <dl class="col g4">
@@ -277,6 +287,8 @@ const FITS: Record<string, string> = {
                     <button type="button" class="btn sm self-start" (click)="facts.reload()">
                       Try again
                     </button>
+                  } @else if (!facts.data()) {
+                    <p class="s m" role="status">Loading</p>
                   } @else {
                     <ul class="panel">
                       @for (row of filament(); track $index) {
@@ -299,6 +311,15 @@ const FITS: Record<string, string> = {
                         <li class="m p-4">No filament noted.</li>
                       }
                     </ul>
+                  }
+
+                  @if (waste(); as waste) {
+                    <div class="note warn">
+                      <p>
+                        <b class="block">Colour-change waste probably not included</b>
+                        {{ waste }}
+                      </p>
+                    </div>
                   }
 
                   @if (cost(); as cost) {
@@ -372,6 +393,10 @@ export class PrintPage {
     requireSync: true,
   });
 
+  protected readonly isBusy = signal(false);
+
+  private isGone = false;
+
   protected readonly stretchesShown = signal(STRETCH_STEP);
 
   protected readonly page = createResource({
@@ -391,7 +416,7 @@ export class PrintPage {
     params: () => {
       const attempt = this.page.data()?.attempt;
 
-      return attempt && attempt.state !== 'running' && !attempt.removed_at
+      return attempt && attempt.state !== 'running'
         ? { attempt_id: attempt.id, version: attempt.version }
         : undefined;
     },
@@ -420,6 +445,7 @@ export class PrintPage {
     const document = inject(DOCUMENT);
     const chrome = inject(PageChrome);
 
+    inject(DestroyRef).onDestroy(() => (this.isGone = true));
     keepFresh(this.page);
     chrome.describe(() => (this.page.data() ? { title: this.name() } : {}));
 
@@ -505,7 +531,13 @@ export class PrintPage {
     return !!data && isConfirmed(data);
   });
 
-  protected readonly said = computed(() => reportedWords(this.page.data()!.attempt.state));
+  protected readonly said = computed<ResultWords>(() => {
+    const { state, end } = this.page.data()!.attempt;
+
+    return end === 'not_known'
+      ? { kind: 'none', icon: 'q', words: 'Status unknown' }
+      : reportedWords(state);
+  });
 
   protected readonly saidText = computed(() => {
     const data = this.page.data()!;
@@ -518,6 +550,11 @@ export class PrintPage {
     const percent = progress === null ? null : `${Math.round(progress)} %`;
 
     if (attempt.state === 'running') {
+      // Contact was lost: nobody knows whether it still prints.
+      if (attempt.end === 'not_known') {
+        return percent ? `Status unknown, last known ${percent}` : 'Status unknown';
+      }
+
       return percent ? `Printing, ${percent}` : 'Printing';
     }
 
@@ -556,6 +593,8 @@ export class PrintPage {
   );
 
   protected readonly filament = computed(() => filamentRows(this.page.data()!, this.facts.data()));
+
+  protected readonly waste = computed(() => wasteText(this.page.data()!, this.facts.data()));
 
   protected readonly cost = computed(() => costText(this.page.data()!));
 
@@ -606,13 +645,9 @@ export class PrintPage {
   protected readonly resultFacts = computed(() => {
     const data = this.page.data()!;
     const { attempt } = data;
-    const [content] = attempt.contents;
-    const good = attempt.contents.reduce((sum, one) => sum + (one.good ?? 0), 0);
-    const copies = attempt.contents.reduce((sum, one) => sum + one.copies, 0);
     const result = resultWords({
       result: attempt.owner_result,
-      good: content ? good : null,
-      copies: content ? copies : null,
+      ...goodParts(attempt.contents),
       doesNotFit: false,
     });
     const facts = [{ label: 'Result', value: result?.words ?? 'Unknown' }];
@@ -707,7 +742,9 @@ export class PrintPage {
     entries.push({
       text: 'Remove from history',
       icon: 'x',
-      unavailable: origins[data.attempt.origin] ?? (this.offline() ? 'No connection' : undefined),
+      unavailable:
+        origins[data.attempt.origin] ??
+        (this.offline() || this.isBusy() ? 'Not possible right now' : undefined),
       run: () => void this.remove(origin),
     });
 
@@ -733,6 +770,16 @@ export class PrintPage {
       return;
     }
 
+    await this.sendRemoval(id, version, name);
+  }
+
+  private async sendRemoval(id: string, version: number, name: string): Promise<void> {
+    if (this.isBusy()) {
+      return;
+    }
+
+    this.isBusy.set(true);
+
     await this.actions.run<{ undo_id?: string | null }>({
       doing: `removing ${name}`,
       notDone: `${name} isn’t removed.`,
@@ -744,11 +791,20 @@ export class PrintPage {
         }),
       readStored: (result) =>
         of({ undo_id: (result as unknown as { undo_id?: string } | null)?.undo_id ?? null }),
+      refusedAction: { label: 'Try again', run: () => void this.sendRemoval(id, version, name) },
       done: (view) => {
+        this.isBusy.set(false);
         this.messages.withUndo(`${name} removed`, name, view?.undo_id ?? null);
-        void this.router.navigateByUrl(printerLinks.prints);
+
+        // A late answer moves nobody who has left this print.
+        if (!this.isGone && this.id() === id) {
+          void this.router.navigateByUrl(printerLinks.prints);
+        }
       },
-      refused: () => this.reload(),
+      refused: () => {
+        this.isBusy.set(false);
+        this.reload();
+      },
     });
   }
 
@@ -757,9 +813,11 @@ export class PrintPage {
     const { id, version } = data.attempt;
     const name = this.name();
 
-    if (this.offline()) {
+    if (this.offline() || this.isBusy()) {
       return;
     }
+
+    this.isBusy.set(true);
 
     await this.actions.run({
       doing: `putting ${name} back`,
@@ -770,12 +828,17 @@ export class PrintPage {
           body: { version },
           idempotencyKey,
         }),
+      refusedAction: { label: 'Try again', run: () => void this.putBack() },
       done: () => {
+        this.isBusy.set(false);
         this.reload();
 
         return { text: 'Put back' };
       },
-      refused: () => this.reload(),
+      refused: () => {
+        this.isBusy.set(false);
+        this.reload();
+      },
     });
   }
 }

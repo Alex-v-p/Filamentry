@@ -21,6 +21,14 @@ export interface Link {
   modelName?: string;
 }
 
+export interface LinkEnd {
+  /** The result is known, however late. Until then the caller sends nothing else. */
+  ended: (worked: boolean) => void;
+
+  /** "Try again" after a refusal, through the caller so that it is busy again. */
+  again: () => void;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ModelLinking {
   private readonly api = inject(ApiClient);
@@ -29,7 +37,7 @@ export class ModelLinking {
 
   private readonly messages = inject(SavedMessages);
 
-  link({ print, name, plateId, modelName }: Link, done: () => void): Promise<ActionOutcome> {
+  link({ print, name, plateId, modelName }: Link, end: LinkEnd): Promise<ActionOutcome> {
     const words = plateId ? `${name} linked to ${modelName}` : `${name} isn’t linked to a model`;
 
     return this.actions.run<AttemptView>({
@@ -47,15 +55,16 @@ export class ModelLinking {
           idempotencyKey,
         }),
       readStored: (result) => this.stored(print.id, result),
+      refusedAction: { label: 'Try again', run: end.again },
       done: (view) => {
         this.messages.withUndo(words, name, view?.undo_id ?? null);
-        done();
+        end.ended(true);
       },
-      refused: () => done(),
+      refused: () => end.ended(false),
     });
   }
 
-  unlink(print: AttemptView, name: string, done: () => void): Promise<ActionOutcome> {
+  unlink(print: AttemptView, name: string, end: LinkEnd): Promise<ActionOutcome> {
     return this.actions.run<AttemptView>({
       doing: `unlinking ${name}`,
       notDone: `${name} is still linked.`,
@@ -66,11 +75,12 @@ export class ModelLinking {
           idempotencyKey,
         }),
       readStored: (result) => this.stored(print.id, result),
+      refusedAction: { label: 'Try again', run: end.again },
       done: (view) => {
         this.messages.withUndo(`${name} unlinked`, name, view?.undo_id ?? null);
-        done();
+        end.ended(true);
       },
-      refused: () => done(),
+      refused: () => end.ended(false),
     });
   }
 

@@ -145,6 +145,22 @@ export function durationText(seconds: number | null, isMinimum: boolean): string
   return isMinimum ? `At least ${length}` : length;
 }
 
+/** The good and all pieces of a print's parts, for the words of its result. */
+export function goodParts(contents: AttemptView['contents']): {
+  good: number | null;
+  copies: number | null;
+} {
+  if (!contents.length) {
+    return { good: null, copies: null };
+  }
+
+  const isUnknown = contents.some((one) => one.good === null);
+  const good = isUnknown ? null : contents.reduce((sum, one) => sum + one.good!, 0);
+  const copies = contents.reduce((sum, one) => sum + one.copies, 0);
+
+  return { good, copies };
+}
+
 export function attemptName(print: AttemptView): string {
   const linked = print.contents.find((content) => content.model_name !== null)?.model_name;
 

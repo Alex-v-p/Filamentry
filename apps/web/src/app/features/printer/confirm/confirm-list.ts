@@ -407,6 +407,15 @@ export class ConfirmList {
       return;
     }
 
+    await this.send(prints);
+  }
+
+  /** Busy until the result is known: without an answer the request is still being looked up. */
+  private async send(prints: components['schemas']['AcceptedPrint'][]): Promise<void> {
+    if (this.isAccepting()) {
+      return;
+    }
+
     const noun = prints.length === 1 ? '1 print' : `${prints.length} prints`;
 
     this.isAccepting.set(true);
@@ -420,14 +429,17 @@ export class ConfirmList {
           idempotencyKey,
         }),
       readStored: (result) => of(result as unknown as Accepted),
+      refusedAction: { label: 'Try again', run: () => void this.send(prints) },
       done: (result) => {
+        this.isAccepting.set(false);
         this.list.reload();
         this.sayAccepted(result);
       },
-      refused: () => this.list.reload(),
+      refused: () => {
+        this.isAccepting.set(false);
+        this.list.reload();
+      },
     });
-
-    this.isAccepting.set(false);
   }
 
   private sayAccepted(result: Accepted | null): void {

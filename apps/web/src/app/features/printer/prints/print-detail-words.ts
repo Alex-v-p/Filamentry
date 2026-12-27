@@ -36,6 +36,7 @@ const HOW: Partial<Record<UsageLine['provenance'], string>> = {
 };
 
 const NOT_TAKEN_OFF: Record<string, string> = {
+  manual: 'Entered by you, not taken off',
   typed: 'Entered by you, not taken off',
   slicer: 'Estimated, not taken off',
   measured: 'Measured, not taken off',
@@ -65,7 +66,9 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
 
   if (isConfirmed(page)) {
     return page.attempt.usage_lines.map((saved) => {
-      const line = lines.find((one) => one.spool?.spool_id === saved.spool_id);
+      const line = lines.find(
+        (one) => (one.spool?.spool_id ?? null) === saved.spool_id && one.channel === saved.channel,
+      );
       const atStart = page.slots_at_start.find((one) => one.spool?.spool_id === saved.spool_id);
       const after = saved.grams === null ? (saved.after_weigh_in_g ?? null) : null;
 
@@ -82,21 +85,51 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
     });
   }
 
+  // Each proposed line is used once: two unknown spools differ only in their slot.
+  const proposals = [...(facts?.proposal?.lines ?? [])];
+
   return lines.map((line) => {
-    const proposed = facts?.proposal?.lines.find(
-      (one) => one.spool_id === (line.spool?.spool_id ?? null),
+    const index = proposals.findIndex(
+      (one) => one.spool_id === (line.spool?.spool_id ?? null) && one.channel === line.channel,
     );
-    const value = proposed?.grams ?? line.suggested_g;
-    const origin = proposed?.grams ? 'typed' : (line.origin ?? '');
+    const proposed = index < 0 ? null : proposals.splice(index, 1)[0];
+    const isProposed = !!proposed && proposed.grams !== null;
+    const value = isProposed ? proposed.grams : line.suggested_g;
+    const origin = (isProposed ? proposed.provenance : line.origin) ?? '';
+    const isKnown = toThousandths(value) !== null;
 
     return {
       ...spoolOf(line.spool),
       slot: slotOf(line.channel),
       before: grams(line.before_g),
-      used: toThousandths(value) === null ? 'Unknown' : grams(value),
-      how: toThousandths(value) === null ? 'Needs you' : (NOT_TAKEN_OFF[origin] ?? 'Not taken off'),
+      used: isKnown ? grams(value) : 'Unknown',
+      how: isKnown ? (NOT_TAKEN_OFF[origin] ?? 'Not taken off') : 'Needs you',
     };
   });
+}
+
+/**
+ * D6's note, while a line of a file with several colours still has the slicer's figure. The API
+ * says this only for lines that aren't saved yet.
+ */
+export function wasteText(page: PrintPageData, facts: Facts | undefined): string | null {
+  if (isConfirmed(page) || page.attempt.removed_at) {
+    return null;
+  }
+
+  const lines = facts?.lines ?? [];
+  const isMissing = filamentRows(page, facts).some(
+    (row, index) => row.how === 'Estimated, not taken off' && lines[index].waste_missing,
+  );
+
+  if (!isMissing) {
+    return null;
+  }
+
+  const names = lines.flatMap((line) => (line.spool ? [line.spool.label] : []));
+  const list = names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+  return `The print probably used more than these amounts. Weigh ${list} to know how much.`;
 }
 
 export function costText(page: PrintPageData): string | null {

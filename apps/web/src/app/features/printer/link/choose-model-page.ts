@@ -1,5 +1,5 @@
 /** "Which model is this?" (J7): candidates with their facts, a search, and nothing until the button. */
-import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -10,6 +10,7 @@ import { Connection } from '../../../core/shell/connection';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { SearchField } from '../../../shared/ui/forms/fields/search-field';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { protectChanges } from '../../../shared/ui/surface';
 import { printerLinks } from '../printer-links';
 import { attemptName } from '../prints/print-words';
 import { Candidate, factRows } from './candidate-words';
@@ -256,6 +257,25 @@ export class ChooseModelPage {
 
   protected readonly isOff = computed(() => this.isSaving() || this.connection.isOffline());
 
+  private readonly isLinked = signal(false);
+
+  private isGone = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.isGone = true));
+
+    protectChanges(() => (this.hasChoice() ? `${this.name()} isn’t linked yet.` : null));
+  }
+
+  /** Another model or plate than the one the page chose itself. */
+  private hasChoice(): boolean {
+    const first = this.candidates.data()?.items[0]?.plate_id ?? null;
+    const isOtherModel = this.searchedModel() !== null || this.picked() !== first;
+    const isOtherPlate = this.pickedPlate() !== (this.chosen()?.plate_id ?? null);
+
+    return !this.isLinked() && (isOtherModel || isOtherPlate);
+  }
+
   protected lookUp(modelId: string): void {
     this.searchedModel.set(modelId);
     this.text.set('');
@@ -282,15 +302,27 @@ export class ChooseModelPage {
 
     this.isSaving.set(true);
 
-    const outcome = await this.linking.link(
+    await this.linking.link(
       { print, name: attemptName(print), plateId, modelName },
-      () => this.print.reload(),
+      {
+        ended: (worked) => this.ended(print.id, worked),
+        again: () => void this.save(plateId, modelName),
+      },
     );
+  }
 
+  private ended(printId: string, worked: boolean): void {
     this.isSaving.set(false);
 
-    if (outcome === 'done') {
-      await this.router.navigateByUrl(printerLinks.print(print.id), { replaceUrl: true });
+    if (!worked) {
+      this.print.reload();
+      return;
+    }
+
+    this.isLinked.set(true);
+
+    if (!this.isGone) {
+      void this.router.navigateByUrl(printerLinks.print(printId), { replaceUrl: true });
     }
   }
 }
