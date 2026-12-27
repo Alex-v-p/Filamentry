@@ -442,7 +442,7 @@ def _record(
             sentence=t"Saved whether the test prints of {what} fit",
             detail=f"{fitting} of {total} parts fit.",
             changes={"open_checks": change(None, len(checks.open_plates()))},
-            facts={"answers": said},
+            facts={"parts_fit": said},
             ends_undo=ends_undo,
         ),
     )
