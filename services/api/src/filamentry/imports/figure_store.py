@@ -6,6 +6,7 @@ needs a fixed number of queries; whether figures count is still worked out at ev
 
 from collections import Counter
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
+from filamentry.core.listeners import announce
 from filamentry.imports import plates
 from filamentry.imports.contracts import PlateContent
 from filamentry.imports.figures import events as event_types
@@ -55,6 +57,13 @@ _EVENTS: dict[str, TypeAdapter[Event]] = {
         event_types.UnitChanged,
     )
 }
+
+
+@dataclass(frozen=True)
+class FiguresChanged:
+    """Announced after a change of what a plate holds or which figures count."""
+
+    plate_id: UUID
 
 
 def new_task() -> UUID:
@@ -236,6 +245,7 @@ def _save(session: Session, plate_id: UUID, state: PlateState, last_number: int)
     session.flush()
     _store_places(session, plate_id, state)
     store_what_is_on_it(session, plate_id, state)
+    announce(session, FiguresChanged(plate_id))
 
 
 def _store_places(session: Session, plate_id: UUID, state: PlateState) -> None:

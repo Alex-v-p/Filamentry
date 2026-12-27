@@ -362,6 +362,9 @@ class ReservationRow(IdMixin, TimestampMixin, Base):
     # The attempt whose settlement closed it, so undoing a wrong link can restore it. Stays when
     # that settlement is taken back: its filament was free in between, so it may be promised.
     closed_by_attempt_id: Mapped[UUID | None]
+    # The print that was no longer this run while nobody would print the run again, so that it came
+    # free. Linking that print to it again, as an undo does, holds it again when it still fits.
+    given_up_by_attempt_id: Mapped[UUID | None]
     # From then on its filament could be promised to other runs.
     closed_at: Mapped[datetime | None]
 

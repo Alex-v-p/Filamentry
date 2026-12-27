@@ -21,6 +21,9 @@ from filamentry.planner.contracts import (
     PlannerSettings,
     PlannerUndo,
     PlannerValues,
+    ProjectState,
+    StoppedProject,
+    StopPreview,
 )
 
 # A percentage with one decimal travels as a string, like grams.
@@ -211,8 +214,57 @@ class ItemAdded(BaseModel):
     run_ids: list[UUID]  # one per plate and set
 
 
-class ItemRemoval(BaseModel):
+class ProjectChange(BaseModel):
+    version: int  # as the page showed it
+
+
+class KeptPrintView(BaseModel):
+    plate_name: str | None  # else the name of the print. None: it has neither
+    is_printing: bool  # else it waits to be confirmed
+
+
+class StopPreviewView(BaseModel):
+    """What stopping a project does. Prints that run or wait to be confirmed are left alone."""
+
     version: int
+    prints_freed: int
+    freed_g: Grams
+    kept_g: Grams
+    kept: list[KeptPrintView]
+    has_prints: bool
+
+    @classmethod
+    def of(cls, preview: StopPreview) -> Self:
+        return cls.model_validate(asdict(preview))
+
+
+class ProjectStopped(BaseModel):
+    version: int  # for opening it again
+    freed_g: Grams
+    kept_g: Grams
+    can_undo: bool  # nothing was reserved or printed
+
+    @classmethod
+    def of(cls, stopped: StoppedProject) -> Self:
+        done = stopped.done
+
+        return cls(
+            version=stopped.version,
+            freed_g=done.freed_g,
+            kept_g=done.kept_g,
+            can_undo=done.can_undo,
+        )
+
+
+class ProjectOpened(BaseModel):
+    version: int
+
+
+class PlateRemoved(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int
+    event_id: UUID  # for Undo
 
 
 class ApprovedFilament(BaseModel):
@@ -242,8 +294,14 @@ class ListedPlateView(BaseModel):
     prints: list[ListedPrintView]
 
 
+class ProjectProgressView(BaseModel):
+    is_printing: bool
+    has_print_to_confirm: bool
+    holds_filament: bool  # reserved, or in use by a print that isn't confirmed
+
+
 class PlanItemView(BaseModel):
-    """An open project. Nothing is reserved for it."""
+    """A project, open or not."""
 
     project_id: UUID
     version: int
@@ -251,9 +309,12 @@ class PlanItemView(BaseModel):
     model_name: str | None
     sets: int
     added_at: UtcInstant
+    state: ProjectState
+    closed_at: UtcInstant | None  # when it was stopped or finished
     prints_total: int
     prints_waiting: int  # no print of it has started
     plates: list[ListedPlateView]
+    progress: ProjectProgressView
 
     @classmethod
     def of(cls, item: PlanItem) -> Self:

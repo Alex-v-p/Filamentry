@@ -113,12 +113,6 @@ def unlink_run(
     return note
 
 
-def _lock_for_runs(session: Session, *planned_run_ids: UUID | None) -> None:
-    """A planned run is locked before any spool, and the report of the print comes first."""
-    if any(planned_run_ids):
-        filament_use.lock_spools(session, *planned_run_ids)
-
-
 def _end_active_match(session: Session, attempt: Attempt) -> Match | None:
     match = active_match(session, attempt.id)
 
@@ -159,7 +153,8 @@ def apply_match(
     if planned_run_id is not None and not is_free_run(session, attempt, planned_run_id):
         planned_run_id = None
 
-    _lock_for_runs(session, attempt.planned_run_id, planned_run_id)
+    # Also without a planned run: taking back a fit locks the model, and spools go before models.
+    filament_use.lock_spools(session, attempt.planned_run_id, planned_run_id)
     current = active_match(session, attempt.id)
     before = _link_of(session, attempt, current, planned_run_id)
 
@@ -280,7 +275,8 @@ def undo_match(session: Session, actor: Actor, attempt: Attempt) -> UUID | None:
     if match is None and attempt.planned_run_id is None:
         return None
 
-    _lock_for_runs(session, attempt.planned_run_id)
+    # Spools go before models, as in ``apply_match``.
+    filament_use.lock_spools(session, attempt.planned_run_id)
     before = _link_of(session, attempt, match, None)
     _end_active_match(session, attempt)
     unlink_run(session, attempt)

@@ -26,7 +26,7 @@ infra/                         reverse proxy and database helpers
 | `library` | Models, revisions, sources, tags, collections, stored files, search |
 | `imports` | Bounded STL/3MF parsing, plates, slices, previews, watched folders (`imports/folders/`) |
 | `spools` | Physical spools, weigh-ins, slot assignments, reservations, the ledger |
-| `planner` | Projects, constraints, feasibility, schedule revisions, replanning |
+| `planner` | Projects, the draft, calculated and accepted plans, which printed piece counts where |
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
 | `alerts` | Incidents and the local event inbox |
 | `ai` | Provider adapter, controls, runs, proposals, detection |
@@ -38,7 +38,7 @@ infra/                         reverse proxy and database helpers
 ## Rules
 
 - A module exposes service functions; routes are thin. Other modules use those functions, never its tables.
-- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file.
+- A module that others depend on may not call them. When they have to know about a change, it announces it with `core/listeners.py`, in the same transaction, and `modules.py` says who listens: `imports` hears which revision of a part is in use (`library/in_use.py`) and which unit the owner gave an STL (`library/units.py`). A listener can also answer: `library/shape_files.py` asks which file holds the shape of a revision, `catalogue/model_page.py` answers from `imports`, and every size shown or compared comes from that file. The planner listens to the revision in use, to `printer` (`PrintChanged`) and to `spools` (`StockChanged`): see "Plans". When such a module needs an answer from the planner, it asks `core/plan_port.py`, which `modules.py` connects.
 - `imports` never imports `printer`, `spools` or `planner`. The observer interface has no method that changes printer state.
 - Slow or failure-prone work (previews, scans, AI runs, observation) runs in the worker from a PostgreSQL-backed job queue. Jobs are safe to deliver twice.
 - Every meaningful change writes its activity event in the same transaction. Consequential requests carry an idempotency key.
@@ -107,14 +107,14 @@ The library learns about prints because `printer` reports them (`library.service
 | Live signals | `Reading`: value, `observed_at` and a state: fresh, stale, unknown, unavailable, unsupported, permission_denied. Stale keeps the last value; only fresh may look live | `core/signals.py` |
 | Errors | `application/problem+json` with a stable `code`, a readable `detail`, field `errors`, `context`, `about_key` (see "Outcome of a save") and the correlation ID. Services raise a `DomainError`; routes build no error responses. `not_found` is a record that doesn't exist (any more); an address that the server doesn't know is `unknown_route` | `core/errors.py` |
 | Transactions | One per request (`SessionDep`), committed before the response is sent. Services never commit | `core/database.py` |
-| Lock order | Prints, then planned runs, slots, spools and models, each in ID order. A transaction about several of them locks them up front (`spools.service.lock_for_settlements`, `library.service.lock_models_of_prints`), so two requests never wait for each other in a circle. Adding files, their models and plates have their own order in `imports/locks.py` | |
+| Lock order | The planner's own lock and its projects, then prints, planned runs, slots, spools and models, each in ID order. A transaction about several of them locks them up front (`spools.service.lock_for_settlements`, `library.service.lock_models_of_prints`), so two requests never wait for each other in a circle. Adding files, their models and plates have their own order in `imports/locks.py` | |
 | Repeated requests | Every request that creates or changes something carries `Idempotency-Key`; the key is looked up before everything except the session, and `run_once` returns the first result. Whatever can refuse a request because of the present state belongs inside `run_once`, so a repeat isn't refused. The same key for a different request is a 409. Exceptions stand with a reason in `tests/test_core_save_routes.py` | `core/idempotency.py` |
 | Saves without an answer | The page asks for the outcome by the key: done, refused, working or closed (below) | `core/idempotency.py` |
 | Repeated events | A natural key with a unique constraint (`finding_key`, `event_key`, `observation_key`), inserted with `ON CONFLICT DO NOTHING` | |
 | History | `activity.service.record(session, ActivityEvent(...))` in the same transaction, with the finished `sentence` as in `docs/design/D9.md`, "What is written down". Actions are named `<thing>.<past tense>` (`spool.weighed`); `changes` is `{field: {from, to, unit}}`, without a unit where there is none. Entries are never rewritten (see "History" below) | `activity/contracts.py`, `activity/sentences.py` |
 | Correlation | One UUID per logical task, in `X-Correlation-Id`, jobs, history and logs | `core/correlation.py` |
 | Two devices | Editable records use `VersionMixin`; an edit sends the `version` it read, and `check_version` answers 409 `changed_elsewhere` | `core/database.py` |
-| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` between the steps of long work, or `report_progress()` within one; a job that does neither for 30 minutes counts as hung and restarts the worker. The worker renews the lease beside the job, so another one takes over within about a minute after a kill, never earlier. Stops, kills and database outages cost no attempt. After an outage the job goes back in the queue as soon as the database answers. After 5 lost runs in a row (kills and outages) the job ends as stopped, not as failed work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
+| Jobs | At least once, with a lease, retries, cancellation and independent lanes (default, parsing, ask, detection, planning, background). A handler is safe to run twice, uses short transactions and calls `checkpoint()` between the steps of long work, or `report_progress()` within one; a job that does neither for 30 minutes counts as hung and restarts the worker. The worker renews the lease beside the job, so another one takes over within about a minute after a kill, never earlier. Stops, kills and database outages cost no attempt. After an outage the job goes back in the queue as soon as the database answers. After 5 lost runs in a row (kills and outages) the job ends as stopped, not as failed work. A `dedupe_key` merges requests while a job waits; a request during its run is done afterwards | `core/jobs.py` |
 | Lists | `Page`: items, total, limit, offset | `core/pagination.py` |
 
 ## Models, parts and plates
@@ -188,6 +188,33 @@ Whether a model can be printed with the spools there are, without a schedule (`d
 - **Three answers.** Unknown things (a spool that was never weighed, an unknown slot, a print that isn't confirmed) first count as nothing. "Doesn't fit" is only said when the model wouldn't fit either if all of them turned out well; in between nobody can tell, and the first reason in D1's order is given.
 - **Time.** One request checks for 10 s at most, whatever it asks: `planner.service.SpoolCheck` holds the time limit and the spools, read once. A model that isn't done by then can't be told (`check_ran_out`); the others keep their answer.
 - **Slots** (`spools.service.slot_states`): spool, empty or unknown, for the slots that the printer last reported, those that the owner filled in and the spool holder. A printer that never reported its slots says so (`SourceState.has_unreported_slots`), and then any spool can be in one. `printer.service.source_state` says which printer is followed and what time it is there.
+
+## Plans
+
+What a plan must do is in `docs/design/D5.md`; this is how the code is divided.
+
+| Where in `planner/` | Holds |
+| --- | --- |
+| `plan_contracts.py`, `plan_models.py` | The states, codes and facts that the parts below share, and their tables |
+| `plan_store.py` | The one place that writes and reads whole plans, and the planner's lock |
+| `problem/`, `calculating/`, `explain/`, `nights.py` | The question for the engine, the calculation, and what the answer says to the owner. Also `start_now.py` and `spool_choices.py`. The solver runs in a process of its own (`calculating/solver_process.py`), which is stopped on cancel, replacement and time-out |
+| `accepting/`, `removing.py`, `versions.py` | Accepting with all its reservations, undoing that, removing the plan, earlier versions |
+| `builds/`, `draft.py`, `fit_checks.py`, `add_models.py` | Projects, pieces and everything that changes what to print |
+| `follow/`, `marks.py`, `reminders.py`, `plan_alerts.py`, `calendar_file.py` | The accepted plan while it runs. It never changes by itself: only its times move |
+
+- **A proposal reserves nothing.** Only accepting does, for every line of the plan or for none. At most one plan is accepted and one proposal is open; the database guards both. A stored plan never changes, except for its state and for the prints of a project that is stopped.
+- **A project that finishes** keeps its plates in the accepted plan, with their filament: an optional one stands under Next, and one that isn't needed any more gives spares. A new plan keeps only what still gives something (`problem/book.py`): the optional plates, and the parts that miss a piece. Stopping a project does take its prints out of the plan.
+- **A fit check closes** by one rule (`fit_rule.py`), for the running plan, the calculation and the page: one print of the test has the answer "fits" for every part with a piece that isn't bad, and no "doesn't fit".
+- **A planned print keeps its ID** from plan to plan, because reservations, prints and "already had" hang on it. A version has its own copy of what it planned, so it can still be read when the print has left the planning list.
+- **A pin belongs to a plan**, not to a project. It stands in the plan's own `draft`, and each new plan takes over the pins of the accepted one (`NewPlan.draft`).
+- **Made with.** Each plan keeps the settings it was calculated with and their version. `preferences.leftovers_go_first` compares that version of the accepted plan: "Avoid small leftovers" goes before the nearest order when the owner switched it on after that plan was made, and accepting a plan made since ends that. Nothing else has to be cleared.
+- **What a plan rests on** (`PlanBasis`) covers the draft, the settings, the projects, slots, figures and prints, and the stock number of every spool that was looked at, also those it doesn't use. It is worked out again under the planner's lock before anything is saved.
+- **Lock order.** The planner's lock (`plan_store.lock_planner`), project rows, prints, planned prints, slots, spools, models, each in ID order. Everything that changes a project, the draft or a plan takes the planner's lock first; the settings row comes after it, never before. `accepting.applying.hold_all` locks all of the rest up front for accepting, undoing and removing, and `projects.lock_project` for stopping a project. Code that holds a print, a spool or a model never asks for the planner's lock.
+- **Hearing about changes** (`listening.py`). A listener never changes anything itself. It marks the session, and right before the commit that becomes one waiting job, `planner.follow`, when there is a plan, a proposal, a project or a reminder. Not earlier: all transactions share that job, so adding it makes the others wait, and one that still has to lock a spool could then wait in a circle. A round every minute does the same for what nobody announces: time that passes, a new spool, a changed slot.
+- **Edits of a model.** The library announces another revision in use (`RevisionInUse`) and an edit of its parts (`library/part_edits.py`). Each becomes a job of the planner that brings it to the open projects (`builds/following.py`), because whoever announces it holds the lock of the model.
+- **The solver has a lane of its own** (`planning`). `planner.follow` runs in the default lane, so a change is heard while a calculation runs.
+- **Never stored:** what is free, how far a project is, the status of a row, a forecast. Those are worked out at every read.
+- **Tests** start from `tests/planner_scene.py`: the enclosure of the design at five moments.
 
 ## Which figures count
 

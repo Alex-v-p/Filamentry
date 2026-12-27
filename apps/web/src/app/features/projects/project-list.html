@@ -1,0 +1,56 @@
+<ul class="panel col px-5">
+  @for (item of items(); track item.project_id) {
+    <li class="row g12 border-line py-4 not-first:border-t">
+      <span class="min-w-0 grow [overflow-wrap:anywhere]">
+        <span class="row g8 wrap">
+          @if (item.model_name) {
+            <a [routerLink]="modelLink(item.model_id)">
+              <b>{{ item.model_name }}</b>
+            </a>
+          } @else {
+            <b>Unknown model</b>
+          }
+
+          <app-demo-mark [demo]="isDemo(item)" />
+        </span>
+
+        <span class="s m block">{{ factsOf(item) }}</span>
+      </span>
+
+      @switch (item.state) {
+        @case ('stopped') {
+          <app-status kind="none" icon="minus" words="Stopped" />
+        }
+        @case ('finished') {
+          <app-status kind="ok" icon="check" words="Finished" />
+        }
+        @default {
+          @if (openStatus(item); as status) {
+            <span class="s m">{{ status }}</span>
+          }
+        }
+      }
+
+      <button
+        #more
+        type="button"
+        class="btn sm quiet icon flex-none"
+        aria-haspopup="menu"
+        [attr.aria-label]="'Options for ' + (item.model_name ?? 'Unknown model')"
+        (click)="menu.open(item, more)"
+      >
+        <app-icon name="more" />
+      </button>
+    </li>
+  }
+</ul>
+
+<app-show-more
+  noun="projects"
+  endText=""
+  [shown]="items().length"
+  [total]="total()"
+  [busy]="busy()"
+  [failed]="failed()"
+  (more)="showMore()"
+/>

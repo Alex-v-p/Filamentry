@@ -2,6 +2,7 @@
 ``lock_spools``."""
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,10 +11,18 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.listeners import announce
 from filamentry.core.quantities import format_decimal
 from filamentry.spools.books import SpoolBook
 from filamentry.spools.contracts import AmountState, SpoolStock
 from filamentry.spools.models import Spool, Tare
+
+
+@dataclass(frozen=True)
+class StockChanged:
+    """Announced after a change of what is on these spools, or free there."""
+
+    spool_ids: frozenset[UUID]
 
 
 def lock_spools(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Spool]:
@@ -60,13 +69,15 @@ def mark_stock_changed(session: Session, spool_ids: Iterable[UUID]) -> None:
     A direct update, so the owner's edit version stays the same: a print that is settled must not
     make an open edit form fail.
     """
+    changed = frozenset(spool_ids)
     session.flush()
     session.execute(
         update(Spool)
-        .where(Spool.id.in_(set(spool_ids)))
+        .where(Spool.id.in_(changed))
         .values(stock_revision=Spool.stock_revision + 1, updated_at=Spool.updated_at)
         .execution_options(synchronize_session=False)
     )
+    announce(session, StockChanged(changed))
 
 
 def current_tares(session: Session, spool_ids: Iterable[UUID]) -> dict[UUID, Tare]:

@@ -89,6 +89,12 @@ _HARMLESS_ELSEWHERE = {
     ("POST", "/api/v1/ai/runs/{run_id}/cancel"),
     # Drops an uploaded file that the library already has.
     ("POST", "/api/v1/imports/records/{record_id}/cancel"),
+    # Takes a project off the owner's own planning list. A print that runs goes on.
+    ("POST", "/api/v1/planner/items/{project_id}/stop"),
+    # Stops the app's own calculation of a plan.
+    ("POST", "/api/v1/planner/calculations/{calculation_id}/cancel"),
+    # Writes down that a spare piece, which is printed already, counts for another project.
+    ("POST", "/api/v1/planner/pieces/move"),
 }
 
 

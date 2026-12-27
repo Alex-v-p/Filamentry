@@ -3,8 +3,8 @@
 Without a schedule: what a model needs, and whether the spools there are can print one copy of it.
 The rule itself is in ``material_check``; here is what it goes by, read once for all models.
 
-The planning list (``items``, ``uses``) and the first moment a print could start
-(``first_moment``): nothing is calculated or reserved yet.
+The planning list (``items``, ``uses``, ``stopping``, ``plate_removal``) and the first moment a
+print could start (``first_moment``): nothing is calculated or reserved yet.
 
 Also the owner's hours, dates, planning and filament values (``preferences``), the sample hours
 of the demo data (``demo_removal``) and undoing those (``undoing``).
@@ -44,13 +44,15 @@ from filamentry.planner.demo_removal import (
 )
 from filamentry.planner.engine.meter import Meter
 from filamentry.planner.first_moment import first_moment
-from filamentry.planner.items import add_item, remove_item
+from filamentry.planner.items import add_item
 from filamentry.planner.material_check import judge, ran_out
 from filamentry.planner.models import DateRow, SettingsRow
 from filamentry.planner.needs import model_needs
+from filamentry.planner.plate_removal import remove_plate
 from filamentry.planner.preferences import get_preferences, leftovers_go_first, save_preferences
 from filamentry.planner.setting_rules import refusal
 from filamentry.planner.shelf import Shelf
+from filamentry.planner.stopping import open_project_again, preview_stop, stop_project
 from filamentry.planner.stored_dates import today
 from filamentry.planner.undoing import preview_undo, undo
 from filamentry.planner.uses import (
@@ -79,13 +81,16 @@ __all__ = [
     "list_items",
     "load_sample_hours",
     "model_needs",
+    "open_project_again",
     "plan_facts",
+    "preview_stop",
     "preview_undo",
     "remove_dates",
     "remove_demo",
-    "remove_item",
+    "remove_plate",
     "remove_sample_hours",
     "save_preferences",
+    "stop_project",
     "today",
     "undo",
     "uses_of",

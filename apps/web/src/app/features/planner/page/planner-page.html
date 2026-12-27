@@ -1,0 +1,38 @@
+@if (!viewport.isPhone()) {
+  <h1 class="t1 mb-10" data-page-title>Planner</h1>
+}
+
+<app-load-state
+  [resource]="store.list"
+  failedTitle="The plan didn’t load"
+  safeText="Your plan and reserved filament are safe. Trying again every 30 seconds."
+  what="Loading the planner"
+>
+  <ng-template appLoadSkeleton>
+    <div class="col g24">
+      <app-skeleton-text />
+
+      <app-skeleton-rows />
+    </div>
+  </ng-template>
+
+  <ng-template appLoadEmpty>
+    <app-planner-first-use [offline]="connection.isOffline()" />
+  </ng-template>
+
+  <ng-template appLoadContent let-list>
+    <app-planner-waiting-projects
+      [items]="list.items"
+      [total]="list.total"
+      [busy]="store.list.busy() && store.list.outdated()"
+      [failed]="moreFailed()"
+      (moreAsked)="store.showMore()"
+    />
+  </ng-template>
+</app-load-state>
+
+@if (store.list.data()) {
+  <p class="mt-8">
+    <a class="btn" [routerLink]="projectsLink">All projects</a>
+  </p>
+}

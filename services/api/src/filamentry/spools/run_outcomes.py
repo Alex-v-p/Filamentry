@@ -1,15 +1,17 @@
 """What happens to a run's reservations once it was printed: wait, close, reopen or restore."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
+from filamentry.core.listeners import announce
 from filamentry.spools.books import ACTIVE_STATES, SpoolBook, load_books
 from filamentry.spools.contracts import AttemptTimes, ReservationState
+from filamentry.spools.free_filament import confirmed_on_other_spools, what_is_free
 from filamentry.spools.free_filament_types import HeldAs
 from filamentry.spools.models import AttemptUsage, ReservationRow, SettlementLine
 from filamentry.spools.print_contracts import ReturnReservation
@@ -184,6 +186,15 @@ class RestoredReservations:
     is_restored: bool = True
 
 
+@dataclass(frozen=True)
+class GivenUpAsked:
+    """A question: will this planned print, that has no print any more, never be printed? Whoever
+    planned it listens (``core/listeners.py``) and then puts it in ``given_up``."""
+
+    planned_run_id: UUID
+    given_up: set[UUID] = field(default_factory=set)
+
+
 def restore_reservations(
     session: Session, planned_run_id: UUID, attempt_id: UUID, wanted: ReturnReservation
 ) -> RestoredReservations:
@@ -192,8 +203,15 @@ def restore_reservations(
     Requires the locks on the run, its attempt and its spools, and that the two are unlinked. Never
     refuses: a plate whose filament is gone or was promised elsewhere comes back short, or with
     ``IF_IT_FITS`` not at all. A used up spool can't hold anything, so its plate doesn't come back.
+    Nor does one that was given up meanwhile: all it kept comes free.
     """
     rows = rows_of_runs(session, [planned_run_id])
+    asked = GivenUpAsked(planned_run_id)
+    announce(session, asked)
+
+    if planned_run_id in asked.given_up:
+        return _let_go(session, rows, attempt_id)
+
     # Also those that wait again because the usage was taken back.
     closed = [row for row in rows if row.closed_by_attempt_id == attempt_id]
     waiting = [
@@ -233,6 +251,58 @@ def restore_reservations(
     return RestoredReservations(closed, waiting, short_g, changed_spools)
 
 
+def _let_go(
+    session: Session, rows: Sequence[ReservationRow], attempt_id: UUID
+) -> RestoredReservations:
+    kept = [
+        row for row in rows if row.state in ACTIVE_STATES or row.closed_by_attempt_id == attempt_id
+    ]
+
+    for row in kept:
+        row.state = ReservationState.RELEASED
+        row.given_up_by_attempt_id = attempt_id
+        row.closed_by_attempt_id = None
+        row.closed_at = row.closed_at or utc_now()
+
+    session.flush()
+
+    return RestoredReservations([], [], {}, {row.spool_id for row in kept}, is_restored=False)
+
+
+def take_up_again(session: Session, planned_run_id: UUID, attempt_id: UUID) -> set[UUID]:
+    """The print is this run after all: holds what came free when it was unlinked from a run that
+    was given up. Returns the spools of what is held again.
+
+    Requires the locks on the run and its spools, and that the two are linked again. Per spool, and
+    only when it still fits. Where it doesn't, or where the spool is used up, the print holds what
+    any print without a reservation holds. A newer reservation of the run stays the only one.
+    """
+    rows = rows_of_runs(session, [planned_run_id])
+
+    if any(row.state in ACTIVE_STATES for row in rows):
+        return set()
+
+    given_up = [row for row in rows if row.given_up_by_attempt_id == attempt_id]
+    books = load_books(session, {row.spool_id for row in given_up})
+    held_again: set[UUID] = set()
+
+    for spool_id, book in books.items():
+        of_spool = [row for row in given_up if row.spool_id == spool_id]
+        needed_g = sum((row.reserved_g for row in of_spool), Decimal(0))
+        # What the print holds or used by itself is in the reservation.
+        others = what_is_free(confirmed_on_other_spools(book.facts, attempt_id), now=utc_now())
+
+        if book.spool.retired_at is None and needed_g <= (others.new_plates_g or Decimal(0)):
+            held_again.add(spool_id)
+
+            for row in of_spool:
+                _hold_again(row)
+
+    session.flush()
+
+    return held_again
+
+
 def _shortage(session: Session, rows: Sequence[ReservationRow]) -> tuple[dict[UUID, Decimal], bool]:
     """Per spool, what these need beyond what new plates can get; and whether one is used up."""
     books = load_books(session, {row.spool_id for row in rows})
@@ -255,6 +325,7 @@ def _hold_again(row: ReservationRow) -> None:
     row.started_at = None
     row.ended_after = None
     row.ended_by = None
+    row.given_up_by_attempt_id = None
     row.closed_by_attempt_id = None
     row.closed_at = None
 

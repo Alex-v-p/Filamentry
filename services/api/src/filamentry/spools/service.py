@@ -23,10 +23,17 @@ from filamentry.spools.free_filament_types import (
     SpoolFacts,
     UsedStretch,
 )
+from filamentry.spools.history import anchor as anchor_value
 from filamentry.spools.history import usage as usage_value
 from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.late_swaps import moves_that_apply
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
+from filamentry.spools.planning_stock import (
+    HeldForRun,
+    PlanningStock,
+    WhyNotNew,
+    stock_for_plan,
+)
 from filamentry.spools.preferences import get_preferences, update_preferences
 from filamentry.spools.previews import free_filament
 from filamentry.spools.print_answers import (
@@ -82,12 +89,16 @@ __all__ = [
     "AnchorKind",
     "ExactCost",
     "FreeFilament",
+    "HeldForRun",
     "LinkedEstimate",
+    "PlanningStock",
     "PrintOnSpool",
     "SpoolFacts",
     "UsedStretch",
+    "WhyNotNew",
     "add_spool",
     "adjust_spool",
+    "anchor_value",
     "assign_slot",
     "attempt_costs",
     "attempt_usage",
@@ -140,6 +151,7 @@ __all__ = [
     "spool_history",
     "spool_ledger",
     "spools_of_print",
+    "stock_for_plan",
     "undo",
     "unlink_run",
     "update_preferences",

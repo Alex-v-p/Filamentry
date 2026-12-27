@@ -1,4 +1,5 @@
-"""Undoing a save of the hours, settings or dates, and putting it back (D9, "Undo").
+"""Undoing a save of the hours, settings or dates, or a removed plate, and putting it back
+(D9, "Undo").
 
 A preview works out the same change as the undo and stores nothing.
 """
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
+    OWNER,
     ActivityEntry,
     ActivityEvent,
     Actor,
@@ -20,7 +22,15 @@ from filamentry.activity.contracts import (
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
-from filamentry.planner import history_text, preferences, stored_dates
+from filamentry.planner import (
+    history_text,
+    marks,
+    plan_store,
+    plan_undoing,
+    preferences,
+    stored_dates,
+)
+from filamentry.planner.builds import undoing as builds_undoing
 from filamentry.planner.contracts import (
     DateKind,
     HoursOwner,
@@ -30,10 +40,19 @@ from filamentry.planner.contracts import (
 )
 from filamentry.planner.history_text import SWAP_HOURS
 from filamentry.planner.models import DateRow, SettingsRow
+from filamentry.planner.plate_removal import (
+    check_removable,
+    find_plate,
+    plate_changes,
+    plate_detail,
+    write_removed,
+)
+from filamentry.planner.projects import PROJECT, find_project, lock_project
 from filamentry.planner.setting_rules import check_values, has_swap_hours
 
 _ABOUT_SETTINGS = ("settings.changed",)
 _ABOUT_DATES = ("dates.added", "dates.changed", "dates.removed")
+_ABOUT_PLATES = ("project.plate_removed",)
 
 
 def register(registry: UndoRegistry) -> None:
@@ -46,6 +65,24 @@ def register(registry: UndoRegistry) -> None:
             newer_detail=_newer_detail,
         ),
     )
+    registry.add(
+        _ABOUT_PLATES,
+        UndoHandler(
+            preview=lambda session, event_id: _effect(preview_undo(session, event_id)),
+            undo=lambda session, actor, event_id: _effect(undo(session, actor, event_id)),
+        ),
+    )
+    registry.add(
+        (*builds_undoing.ACTIONS, *marks.MARKS),
+        UndoHandler(
+            preview=lambda session, event_id: _short_effect(preview_undo(session, event_id)),
+            undo=lambda session, actor, event_id: _short_effect(undo(session, actor, event_id)),
+        ),
+    )
+
+
+def _short_effect(done: PlannerUndo) -> UndoEffect:
+    return UndoEffect(done.event_id, done.changes, {"detail": done.detail} if done.detail else {})
 
 
 def _newer_detail(newer_changes: Mapping[str, Any]) -> str:
@@ -117,7 +154,18 @@ def preview_undo(session: Session, event_id: UUID) -> PlannerUndo:
 
     Writes nothing, and leaves the settings unlocked: a save never waits for it.
     """
-    _, plan = _plan(session, preferences.read_settings(session), event_id)
+    if plan_undoing.is_about_a_plan(session, event_id):
+        return plan_undoing.preview_undo_accepting(session, event_id)
+
+    action = _first_action(session, event_id)
+
+    if action in builds_undoing.ACTIONS:
+        return builds_undoing.preview_undo(session, OWNER, event_id)
+
+    if not _is_undone_here(action):
+        return _preview_mark(session, event_id)
+
+    _, plan = _plan(session, preferences.read_settings(session), event_id, will_apply=False)
 
     return plan.result(None)
 
@@ -128,12 +176,29 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     Raises ConflictError: ``already_undone``, ``cannot_be_undone`` with the reason, or
     ``not_undone_here`` for an entry of another module.
     """
-    # The same lock order as a save: the settings row first.
-    step, plan = _plan(session, preferences.lock_settings(session), event_id)
+    if plan_undoing.is_about_a_plan(session, event_id):
+        return plan_undoing.undo_accepting(session, actor, event_id)
+
+    action = _first_action(session, event_id)
+
+    if action in builds_undoing.ACTIONS:
+        return builds_undoing.undo(session, actor, event_id)
+
+    if not _is_undone_here(action):
+        return _undo_mark(session, actor, event_id)
+
+    # The planner's own lock before the settings row, as accepting takes them. A save only takes
+    # the settings row.
+    plan_store.lock_planner(session)
+    step, plan = _plan(session, preferences.lock_settings(session), event_id, will_apply=True)
     plan.apply(actor)
     words = activity.undo_text(session, event_id, change=plan.detail)
     entry = step.root
-    subject = "dates" if entry.target_type == stored_dates.DATE_TARGET else "settings"
+
+    if entry.target_type == PROJECT:
+        subject = "project.plate_removal"
+    else:
+        subject = "dates" if entry.target_type == stored_dates.DATE_TARGET else "settings"
 
     recorded = activity.record(
         session,
@@ -153,7 +218,44 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     return plan.result(recorded)
 
 
-def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _Plan]:
+def _first_action(session: Session, event_id: UUID) -> str:
+    """The kind of entry that a chain of undos started with."""
+    entry = activity.get_event(session, event_id)
+
+    while entry.undoes_event_id is not None:
+        entry = activity.get_event(session, entry.undoes_event_id)
+
+    return entry.action
+
+
+def _is_undone_here(action: str) -> bool:
+    return action in (*_ABOUT_SETTINGS, *_ABOUT_DATES, *_ABOUT_PLATES)
+
+
+def _undo_mark(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
+    recorded = marks.undo_mark(session, actor, event_id)
+
+    if recorded is None:
+        raise ConflictError("This can't be undone here.", code="not_undone_here")
+
+    return PlannerUndo(event_id=recorded, changes={}, detail="")
+
+
+def _preview_mark(session: Session, event_id: UUID) -> PlannerUndo:
+    """The undo itself, taken back again."""
+    tried = session.begin_nested()
+
+    try:
+        _undo_mark(session, OWNER, event_id)
+    finally:
+        tried.rollback()
+
+    return PlannerUndo(event_id=None, changes={}, detail="")
+
+
+def _plan(
+    session: Session, row: SettingsRow, event_id: UUID, *, will_apply: bool
+) -> tuple[_Step, _Plan]:
     undone = entry = activity.require_undoable(session, event_id)
     is_undo = True
 
@@ -168,6 +270,9 @@ def _plan(session: Session, row: SettingsRow, event_id: UUID) -> tuple[_Step, _P
 
     if entry.action in _ABOUT_DATES:
         return step, _dates_plan(session, row, step)
+
+    if entry.action == "project.plate_removed":
+        return step, _plate_plan(session, step, will_apply=will_apply)
 
     raise ConflictError("This can't be undone here.", code="not_undone_here")
 
@@ -424,4 +529,34 @@ def _dates_plan(session: Session, settings: SettingsRow, step: _Step) -> _Plan:
         detail=_dates_line(target),
         changes={"dates": change(now, target)},
         sample_dates_removed=sample_is_gone,
+    )
+
+
+# --- A removed plate ------------------------------------------------------------------------------
+
+
+def _plate_plan(session: Session, step: _Step, *, will_apply: bool) -> _Plan:
+    """Also while the project is stopped: the plate is back once that is opened again."""
+    project_id = step.root.target_id
+    assert project_id is not None  # noqa: S101 - an entry about a project names it
+    plate_id = UUID(step.root.facts["plate_id"])
+    project = (lock_project if will_apply else find_project)(session, project_id)
+    row = find_plate(session, project_id, plate_id)
+
+    if (
+        row is None
+        or row.is_removed != step.is_undo
+        or row.copies != step.root.facts.get("copies", row.copies)
+    ):
+        raise _changed_refusal()
+
+    if not step.is_undo:
+        check_removable(session, project, plate_id)
+
+    is_removed = not step.is_undo
+
+    return _Plan(
+        apply=lambda _: write_removed(session, project, row, is_removed=is_removed),
+        detail=plate_detail(row, is_removed=is_removed),
+        changes=plate_changes(row, is_removed=is_removed),
     )

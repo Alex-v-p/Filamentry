@@ -1,4 +1,4 @@
-"""The planning list: adding, listing and taking off, without reserving anything."""
+"""The planning list: adding and listing, without reserving anything."""
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
-from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -27,9 +26,8 @@ from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewPart, NewRevision
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import ModelInPlan
-from filamentry.planner.models import ProjectPartRow, ProjectRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectRow
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationLine
 from filamentry.spools.models import ReservationRow
 from tests.filament_scene import Scene, empty_scene, follow
 from tests.test_activity_sentences_support import the_entry, written_out
@@ -549,84 +547,7 @@ def test_a_print_of_a_sample_model_is_demo_only_with_the_recording(
     assert [one["is_demo"] for one in item["plates"][0]["prints"]] == [False, True]
 
 
-# --- Taking it off, and what stands in the way ----------------------------------------------------
-
-
-def remove(client: TestClient, item: dict[str, Any], key: str | None = None) -> Any:
-    return client.post(
-        f"{ITEMS}/{item['project_id']}/remove",
-        json={"version": item["version"]},
-        headers={"Idempotency-Key": key or str(uuid4())},
-    )
-
-
-def test_an_item_is_taken_off_once(client: TestClient, shop: Shop, session: Session) -> None:
-    shop.plate(BLACK)
-    shop.saved()
-    add(client, shop)
-    [item] = listed(client)
-
-    assert [remove(client, item, key="take-it-off").status_code for _ in range(2)] == [204, 204]
-    assert listed(client) == []
-    assert session.scalar(select(func.count()).select_from(RunRow)) == 0
-    assert len(entries(client, "project.removed")) == 1
-    assert remove(client, item).status_code == 404
-
-
-def test_copies_added_on_another_device_are_not_taken_off_unseen(
-    client: TestClient, shop: Shop
-) -> None:
-    shop.plate(BLACK)
-    shop.saved()
-    add(client, shop)
-    [seen] = listed(client)
-    add(client, shop)
-
-    assert refused(remove(client, seen)) == "changed_elsewhere"
-    assert listed(client)[0]["prints_total"] == 2
-
-
-def test_an_item_with_filament_reserved_stays(client: TestClient, shop: Shop) -> None:
-    shop.plate(BLACK)
-    black = shop.spool("Black A")
-    shop.saved()
-    run_id = UUID(add(client, shop).json()["run_ids"][0])
-    # 12.50 g x 1.08 + 3 g = 16.5 g, rounded up.
-    line = ReservationLine(
-        planned_run_id=run_id,
-        spool_id=UUID(black),
-        channel=1,
-        reserved_g=Decimal(17),
-        estimate_g=Decimal("12.50"),
-        estimate_provenance=Provenance.MANUAL,
-        label="Plate 1",
-    )
-    spools.replace_reservations(shop.session, OWNER, release_runs=[], reserve=[line])
-    shop.saved()
-
-    [item] = listed(client)
-    assert refused(remove(client, item)) == "in_your_plan"
-    assert len(listed(client)) == 1
-
-    spools.replace_reservations(shop.session, OWNER, release_runs=[run_id], reserve=[])
-    shop.saved()
-
-    assert remove(client, item).status_code == 204
-    assert listed(client) == []
-
-
-def test_an_item_with_a_print_stays(client: TestClient, shop: Shop) -> None:
-    plate = shop.plate(BLACK)
-    shop.spool("Black A")
-    shop.saved()
-    run_id = UUID(add(client, shop).json()["run_ids"][0])
-    shop.scene.runs["Plate 1"] = run_id
-    shop.scene.start_print("Plate 1", 1, run="Plate 1", plate_id=plate)
-    shop.saved()
-
-    [item] = listed(client)
-    assert (item["prints_total"], item["prints_waiting"]) == (1, 0)
-    assert refused(remove(client, item)) == "has_prints"
+# --- What stands in the way of a model ------------------------------------------------------------
 
 
 def test_the_three_facts_about_a_model_stand_apart(client: TestClient, shop: Shop) -> None:

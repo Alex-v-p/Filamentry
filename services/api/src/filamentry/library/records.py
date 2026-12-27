@@ -39,6 +39,7 @@ from filamentry.library.models import (
     Revision,
     TagName,
 )
+from filamentry.library.part_edits import announce_part_edits
 from filamentry.library.undo_rows import Rows, changes_since, keep
 
 # --- Writing history ----------------------------------------------------------------------------
@@ -152,7 +153,9 @@ def log(
         if before is None:
             raise ValueError(f"{action} can be undone, so it needs the rows as they were.")
 
-        keep(session, event_id, changes_since(session, before))
+        changed_rows = list(changes_since(session, before))
+        keep(session, event_id, changed_rows)
+        announce_part_edits(session, event_id, changed_rows)
 
     return event_id
 

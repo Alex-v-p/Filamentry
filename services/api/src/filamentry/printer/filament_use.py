@@ -9,6 +9,7 @@ status can be lost without a change of the print itself.
 
 import logging
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import DomainError
+from filamentry.core.listeners import announce
 from filamentry.core.signals import SignalState
 from filamentry.printer import merged_records, same_print
 from filamentry.printer.contracts import (
@@ -44,6 +46,13 @@ logger = logging.getLogger(__name__)
 _REFUSED = "Print %s could not be reported (%s)"
 
 _RESULTS = (AttemptState.SUCCEEDED, AttemptState.FAILED, AttemptState.CANCELLED)
+
+
+@dataclass(frozen=True)
+class PrintChanged:
+    """Announced with every report of a print, also when nothing about its filament is new."""
+
+    attempt_id: UUID
 
 
 # --- Reporting ------------------------------------------------------------------------------------
@@ -88,6 +97,7 @@ def report(session: Session, attempt: Attempt) -> bool:
         ),
     )
     read_usage_again(session, attempt)
+    announce(session, PrintChanged(attempt.id))
 
     return is_new
 
@@ -143,15 +153,25 @@ def report_same_prints(session: Session, same_ids: Collection[UUID]) -> None:
         report(session, session.get_one(Attempt, same_id, with_for_update=True))
 
 
-def report_open_prints(session: Session, also_hold: Collection[UUID] = ()) -> None:
+def report_open_prints(
+    session: Session,
+    also_hold: Collection[UUID] = (),
+    *,
+    planned_run_ids: Collection[UUID] | None = None,
+) -> None:
     """Every print that runs or waits for its grams, in one transaction.
 
     For whoever is about to rely on what is free: a new plan, a weighing. One that is refused keeps
     what was told about it before, and never stops what the owner is doing. ``also_hold``: prints
-    that the caller changes afterwards, locked together with these.
+    that the caller changes afterwards, locked together with these. ``planned_run_ids``: for a
+    caller that then changes what these hold. They and every spool are locked before the first
+    report, which can lock a spool itself.
     """
     open_ids = _open_print_ids(session)
     hold_prints(session, {*open_ids, *also_hold})
+
+    if planned_run_ids is not None:
+        lock_spools(session, *planned_run_ids)
 
     for attempt_id in open_ids:
         attempt = session.get_one(Attempt, attempt_id, with_for_update=True)

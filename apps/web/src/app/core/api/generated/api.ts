@@ -1346,8 +1346,7 @@ export interface paths {
         };
         /**
          * Preview Late Swap
-         * @description Both spools before and after the move. The lists name one print at each place. ``channel``: 0
-         *     for a print whose line has no slot; without the list, everything on the spools moves.
+         * @description Both spools before and after the move. The three lists name one print at each place.
          */
         get: operations["filament_preview_late_swap"];
         put?: never;
@@ -1957,23 +1956,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/imports/folders/{folder_id}/files/{file_id}/forget": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Forget Folder File */
-        post: operations["imports_forget_folder_file"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/imports/folders/{folder_id}/files/{file_id}/place": {
         parameters: {
             query?: never;
@@ -1985,26 +1967,6 @@ export interface paths {
         put?: never;
         /** Set Folder File Place */
         post: operations["imports_set_folder_file_place"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/imports/folders/{folder_id}/files/{file_id}/places": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Places For Folder File
-         * @description "Find it": files of the same kind, those with the same content first.
-         */
-        get: operations["imports_list_places_for_folder_file"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2095,23 +2057,6 @@ export interface paths {
         put?: never;
         /** Bring Back Folder File */
         post: operations["imports_bring_back_folder_file"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/imports/folders/{folder_id}/missing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Missing Folder Files */
-        get: operations["imports_list_missing_folder_files"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3929,6 +3874,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planner/add/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Models To Add */
+        get: operations["planner_list_models_to_add"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/calculations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Calculation
+         * @description Calculates a proposal and replaces the one that is being calculated.
+         */
+        post: operations["planner_start_calculation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/calculations/{calculation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calculation */
+        get: operations["planner_get_calculation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/calculations/{calculation_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Calculation
+         * @description Stops the app's own calculation. The accepted plan stays as it is.
+         */
+        post: operations["planner_cancel_calculation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/calculations/{calculation_id}/longer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look Longer
+         * @description The same calculation again, with five minutes.
+         */
+        post: operations["planner_look_longer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/calendar.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calendar File */
+        get: operations["planner_get_calendar_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planner/dates": {
         parameters: {
             query?: never;
@@ -3968,6 +4024,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planner/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Draft */
+        get: operations["planner_get_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Draft
+         * @description Stores these changes at once. The accepted plan stays as it is.
+         */
+        patch: operations["planner_change_draft"];
+        trace?: never;
+    };
+    "/api/v1/planner/draft/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Draft */
+        post: operations["planner_discard_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Edit Page
+         * @description "What to print": every open project as it is with the draft.
+         */
+        get: operations["planner_get_edit_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/fit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fit Checks
+         * @description The check that this plate belongs to, else the oldest open one.
+         */
+        get: operations["planner_get_fit_checks"];
+        put?: never;
+        /**
+         * Save Fit Answers
+         * @description "Save the answer only". Accepting the plan with it is ``/plan/accept-change``.
+         */
+        post: operations["planner_save_fit_answers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planner/items": {
         parameters: {
             query?: never;
@@ -3977,7 +4115,7 @@ export interface paths {
         };
         /**
          * List Items
-         * @description The open projects, newest first.
+         * @description The open projects, or the finished and stopped ones, newest first.
          */
         get: operations["planner_list_items"];
         put?: never;
@@ -3992,7 +4130,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/planner/items/{project_id}/remove": {
+    "/api/v1/planner/items/{project_id}/open": {
         parameters: {
             query?: never;
             header?: never;
@@ -4002,10 +4140,552 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove Item
-         * @description Takes the whole item off the list, while none of its prints started or has filament.
+         * Open Project Again
+         * @description Opens a stopped project again, not planned. Also the Undo of stopping it.
          */
-        post: operations["planner_remove_item"];
+        post: operations["planner_open_project_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/items/{project_id}/plates/{plate_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Plate
+         * @description Takes a plate out of the project, unless it started or is the only one.
+         */
+        post: operations["planner_remove_plate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/items/{project_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Stop
+         * @description What stopping it would free and leave alone. Changes nothing.
+         */
+        get: operations["planner_preview_stop"];
+        put?: never;
+        /**
+         * Stop Project
+         * @description Takes the project off the planning list. Never stops a print.
+         */
+        post: operations["planner_stop_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/models/{model_id}/printed-before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Older Pieces
+         * @description What has to be answered before this model can be added. ``part``: the ticked ones.
+         */
+        get: operations["planner_get_older_pieces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/nights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Nights
+         * @description The three night plans. Follow it as a calculation; the answer is in ``nights``.
+         */
+        post: operations["planner_start_nights"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Page
+         * @description The planner page, on the times that are expected now.
+         */
+        get: operations["planner_get_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/pieces/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Pieces Failed
+         * @description Good pieces that turn out not to work.
+         */
+        post: operations["planner_mark_pieces_failed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/pieces/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Pieces
+         * @description Counts a printed spare for another project.
+         */
+        post: operations["planner_move_pieces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/plan/accept-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Change
+         * @description The plan of a preview, made and accepted in one step.
+         */
+        post: operations["planner_accept_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/plan/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Plan Removal
+         * @description What removing the plan would free and leave alone. Changes nothing.
+         */
+        get: operations["planner_preview_plan_removal"];
+        put?: never;
+        /**
+         * Remove Plan
+         * @description Frees the plates that haven't started. It stops no print.
+         */
+        post: operations["planner_remove_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/plates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Plates */
+        get: operations["planner_list_plates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/plates/{run_id}/spools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spool Choices
+         * @description The spools for one planned print, or for it and ``also`` together.
+         */
+        get: operations["planner_get_spool_choices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Change
+         * @description What the plan would become. Changes nothing.
+         */
+        post: operations["planner_preview_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/prints/{attempt_id}/ends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say When Print Ends
+         * @description What the owner says about the end of a print that the app can't see.
+         */
+        post: operations["planner_say_when_print_ends"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/prints/{attempt_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Print
+         * @description "It's one of my plates".
+         */
+        post: operations["planner_link_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/prints/{attempt_id}/outside": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave Print Outside
+         * @description "Leave it out of the plan".
+         */
+        post: operations["planner_leave_print_outside"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["planner_list_projects"];
+        put?: never;
+        /**
+         * Add Projects
+         * @description Adds all the chosen models, or none. Nothing is reserved.
+         */
+        post: operations["planner_add_projects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/projects/{project_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Progress */
+        get: operations["planner_get_progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/projects/{project_id}/revisions/{revision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Revision
+         * @description Whether pieces of this revision count in this project, or are printed again.
+         */
+        post: operations["planner_answer_revision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/proposals/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Proposal */
+        get: operations["planner_get_proposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/proposals/{plan_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Plan
+         * @description Reserves everything in the plan, or nothing. A 409 has one of the codes of
+         *     ``PlanRefusal``.
+         */
+        post: operations["planner_accept_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/proposals/{plan_id}/turn-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Down Plan
+         * @description "Keep my plan". The draft stays.
+         */
+        post: operations["planner_turn_down_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Reminder */
+        post: operations["planner_add_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/reminders/{reminder_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Reminder
+         * @description Undo of "Remind me after Frame".
+         */
+        post: operations["planner_remove_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Risk
+         * @description Whether a second try of the next plate would have a spool.
+         */
+        get: operations["planner_get_risk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/runs/{run_id}/keep-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Run Out
+         * @description "Keep it left out": the note about room in the plan doesn't come back.
+         */
+        post: operations["planner_keep_run_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/runs/{run_id}/keep-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Run Risk
+         * @description "Keep the plan" with a plate that has no spool for a second try.
+         */
+        post: operations["planner_keep_run_risk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/runs/{run_id}/started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Start Facts
+         * @description What the form of "Mark as started" goes by.
+         */
+        get: operations["planner_get_start_facts"];
+        put?: never;
+        /**
+         * Mark Started
+         * @description Writes down that the owner started this plate. It starts nothing.
+         */
+        post: operations["planner_mark_started"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4023,6 +4703,46 @@ export interface paths {
         get: operations["planner_get_settings"];
         /** Update Settings */
         put: operations["planner_update_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/spools/{spool_id}/keep-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Plan With Short Spool
+         * @description "Keep my plan" with a spool that a weighing left short. That weight doesn't ask again.
+         */
+        post: operations["planner_keep_plan_with_short_spool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/start-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Start Now
+         * @description What could be printed now and is done by ``back``, a local time. It starts nothing.
+         */
+        get: operations["planner_get_start_now"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4048,6 +4768,80 @@ export interface paths {
          * @description Undoes a save of the planner, or an undo. The answer has the new entry, to put it back.
          */
         post: operations["planner_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Versions
+         * @description Accepted plans and those that were turned down, newest first.
+         */
+        get: operations["planner_list_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/versions/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Version */
+        get: operations["planner_get_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/versions/{plan_id}/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Version
+         * @description "Propose this order again": calculates a proposal in that order.
+         */
+        post: operations["planner_propose_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/visits/{run_id}/missed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Missed Visit */
+        post: operations["planner_answer_missed_visit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5106,6 +5900,25 @@ export interface components {
          */
         AbilityState: "supported" | "unavailable_now" | "not_tested" | "not_supported" | "no_permission";
         /**
+         * AcceptChange
+         * @description Makes the plan that a preview showed and accepts it, in one step or not at all.
+         *
+         *     After weighing a spool, and for "Accept new plan" when a part doesn't fit. An open proposal
+         *     isn't replaced by it.
+         */
+        AcceptChange: {
+            fit?: components["schemas"]["FitAnswers"] | null;
+            /** Offer */
+            offer: string;
+        };
+        /** AcceptedFilament */
+        AcceptedFilament: {
+            /** Colour Name */
+            colour_name: string;
+            /** Material */
+            material: string;
+        };
+        /**
          * AcceptedPrint
          * @description One print of the list that the owner saw.
          */
@@ -5120,6 +5933,45 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** AcceptedRowView */
+        AcceptedRowView: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Good Pieces */
+            good_pieces: number | null;
+            /** Has Started */
+            has_started: boolean;
+            /** Is In Accepted Plan */
+            is_in_accepted_plan: boolean;
+            /** Is Optional */
+            is_optional: boolean;
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Is Placeholder */
+            is_placeholder: boolean;
+            left_out: components["schemas"]["LeftOutView"] | null;
+            /** Lines */
+            lines: components["schemas"]["PlannedLineView"][];
+            /** Overnight */
+            overnight: string;
+            /** Pieces */
+            pieces: number | null;
+            /** Place */
+            place: number | null;
+            plate: components["schemas"]["PlateView"];
+            /** Progress Pct */
+            progress_pct: number | null;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            short: components["schemas"]["RowShortageView"] | null;
+            status: components["schemas"]["RowStatus"];
+            times: components["schemas"]["TimesView"];
+            waits_for_fit_of: components["schemas"]["PlateView"] | null;
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
         /** AcceptedTagPart */
         AcceptedTagPart: {
             /** Text */
@@ -5129,6 +5981,28 @@ export interface components {
              * @enum {string}
              */
             type: "accepted_tag";
+        };
+        /** AcceptedView */
+        AcceptedView: {
+            /** Event Id */
+            event_id: string | null;
+            /** Number */
+            number: number;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Spools */
+            spools: number;
+            /** Was Accepted */
+            was_accepted: boolean;
         };
         /** AcceptEstimatesRequest */
         AcceptEstimatesRequest: {
@@ -5143,6 +6017,19 @@ export interface components {
             skipped: components["schemas"]["SkippedAttempt"][];
             /** Undo Id */
             undo_id?: string | null;
+        };
+        /**
+         * AcceptPlanRequest
+         * @description A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved.
+         */
+        AcceptPlanRequest: {
+            /** Basis */
+            basis: string;
+            /**
+             * Printed Before
+             * @default []
+             */
+            printed_before: components["schemas"]["PrintedBeforeAnswer"][];
         };
         /** AcceptPreviewIn */
         AcceptPreviewIn: {
@@ -5341,6 +6228,19 @@ export interface components {
             version: number;
         };
         /**
+         * AddModelsFilter
+         * @enum {string}
+         */
+        AddModelsFilter: "all" | "has_estimate" | "fits_filament";
+        /**
+         * AddModelsRequest
+         * @description All chosen models together: all are added, or none.
+         */
+        AddModelsRequest: {
+            /** Models */
+            models: components["schemas"]["NewProject"][];
+        };
+        /**
          * AddSpoolRequest
          * @description Without a reading the amount is unknown. ``tare_g`` saves an empty weight without one.
          *
@@ -5493,6 +6393,29 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /**
+         * AfterChange
+         * @description "Prints after": all the plates it is printed after.
+         */
+        AfterChange: {
+            /** After Plate Ids */
+            after_plate_ids: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "after";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * AiState
@@ -5860,6 +6783,33 @@ export interface components {
         AnswerRequest: {
             answer: components["schemas"]["AlertAnswer"] | null;
         };
+        /**
+         * ApprovalChange
+         * @description Another colour or material, for this planned print only. ``estimate_id`` null: the figures
+         *     aren't there yet, so nothing can be calculated with it.
+         */
+        ApprovalChange: {
+            /** Channel */
+            channel: number;
+            /** Colour Name */
+            colour_name?: string | null;
+            /** Estimate Id */
+            estimate_id?: string | null;
+            /** Is Approved */
+            is_approved: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "approval";
+            /** Material */
+            material?: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
         /** ApprovedFilament */
         ApprovedFilament: {
             /** Colour Name */
@@ -6003,8 +6953,6 @@ export interface components {
             match: components["schemas"]["MatchView"] | null;
             /** Merge Candidates */
             merge_candidates: string[];
-            /** Model Id */
-            model_id?: string | null;
             /** Notes */
             notes: string | null;
             origin: components["schemas"]["AttemptOrigin"];
@@ -6292,6 +7240,33 @@ export interface components {
             photo: string;
         };
         /**
+         * BrokenRule
+         * @enum {string}
+         */
+        BrokenRule: "swap_hours" | "no_overnight" | "deadline" | "pin";
+        /**
+         * BrokenRuleView
+         * @description The must rule on time that can't be kept, always with the plate and the numbers.
+         */
+        BrokenRuleView: {
+            /** Available S */
+            available_s: number | null;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Earliest At */
+            earliest_at: string | null;
+            /** Earliest Is Proven */
+            earliest_is_proven: boolean;
+            /** Needed S */
+            needed_s: number | null;
+            /** Place */
+            place: number | null;
+            plate: components["schemas"]["PlateView"];
+            /** Possible Place */
+            possible_place: number | null;
+            rule: components["schemas"]["BrokenRule"];
+        };
+        /**
          * BulkAnswer
          * @description The result per model. What could be done is done, also when other models were refused.
          */
@@ -6356,6 +7331,64 @@ export interface components {
              */
             remove: string[];
         };
+        /**
+         * CalculationKind
+         * @enum {string}
+         */
+        CalculationKind: "proposal" | "nights";
+        /**
+         * CalculationOutcome
+         * @enum {string}
+         */
+        CalculationOutcome: "new_plan" | "same_as_accepted" | "no_plan" | "time_was_up" | "input_changed" | "no_hours" | "end_unknown" | "nothing_to_plan";
+        /**
+         * CalculationRequest
+         * @description The accepted plan plus the whole draft is always what is calculated.
+         */
+        CalculationRequest: {
+            /** @default calculated_again */
+            cause: components["schemas"]["CauseCode"];
+            night_switches?: components["schemas"]["NightSwitchesView"] | null;
+            /** Plate Id */
+            plate_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Proposal Id */
+            proposal_id?: string | null;
+        };
+        /**
+         * CalculationState
+         * @enum {string}
+         */
+        CalculationState: "waiting" | "running" | "done" | "cancelled" | "replaced" | "failed";
+        /**
+         * CalculationView
+         * @description Asked every second while it is busy. The bar shows the time used, not how far it is.
+         */
+        CalculationView: {
+            /**
+             * Calculation Id
+             * Format: uuid
+             */
+            calculation_id: string;
+            /** Draft Was Saved */
+            draft_was_saved: boolean;
+            /** Is Proven */
+            is_proven: boolean | null;
+            kind: components["schemas"]["CalculationKind"];
+            /** Limit S */
+            limit_s: number;
+            nights: components["schemas"]["NightsView"] | null;
+            no_plan: components["schemas"]["NoPlanView"] | null;
+            outcome: components["schemas"]["CalculationOutcome"] | null;
+            /** Proposal Id */
+            proposal_id: string | null;
+            /** Replaced By */
+            replaced_by: string | null;
+            state: components["schemas"]["CalculationState"];
+            /** Used S */
+            used_s: number;
+        };
         /** CameraView */
         CameraView: {
             /** Age S */
@@ -6409,6 +7442,86 @@ export interface components {
          * @enum {string}
          */
         CannotJudgeCode: "no_file" | "no_material" | "no_colour" | "old_estimate" | "not_confirmed" | "no_estimate" | "incomplete_estimate" | "too_few_pieces" | "never_weighed" | "slot_unknown" | "spool_in_use" | "check_ran_out";
+        /** CannotStartView */
+        CannotStartView: {
+            /** Duration S */
+            duration_s: number | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** In Use By */
+            in_use_by: string | null;
+            /** Is Demo */
+            is_demo: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Project Name */
+            project_name: string | null;
+            reason: components["schemas"]["NotNow"];
+            /** Run Id */
+            run_id: string | null;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            /** Short G */
+            short_g: string | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            /** Spools */
+            spools: components["schemas"]["SpoolInPlan"][];
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /** CanStartView */
+        CanStartView: {
+            /** Delays Plan S */
+            delays_plan_s: number | null;
+            /** Duration S */
+            duration_s: number | null;
+            effect: components["schemas"]["StartEffect"];
+            /** Is Demo */
+            is_demo: boolean;
+            /** Left After G */
+            left_after_g: string | null;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /** Plan Ends Before At */
+            plan_ends_before_at: string | null;
+            /** Plan Ends Now At */
+            plan_ends_now_at: string | null;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Project Name */
+            project_name: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            /** Spools */
+            spools: components["schemas"]["SpoolInPlan"][];
+            times: components["schemas"]["TimesView"];
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
         /**
          * Capability
          * @enum {string}
@@ -6460,6 +7573,20 @@ export interface components {
             spool: components["schemas"]["SpoolSuggestion"] | null;
         };
         /**
+         * CauseCode
+         * @description Why a plan was calculated. The first one of a plan gives its title.
+         * @enum {string}
+         */
+        CauseCode: "first_plan" | "model_added" | "plates_changed" | "pinned" | "left_out" | "project_first" | "deadline" | "rules" | "nights" | "print_failed" | "did_not_fit" | "print_again" | "print_unlinked" | "spool_weighed" | "spool_added" | "new_figures" | "new_revision" | "visit_missed" | "earlier_version" | "calculated_again";
+        /** CauseView */
+        CauseView: {
+            code: components["schemas"]["CauseCode"];
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * Change
          * @description What was changed. ``event_id`` is what Undo takes; null when nothing had to change.
          */
@@ -6474,6 +7601,12 @@ export interface components {
             /** Models */
             models?: number | null;
         };
+        /**
+         * ChangedInput
+         * @description What changed since a proposal was calculated.
+         * @enum {string}
+         */
+        ChangedInput: "draft" | "weight" | "slot" | "estimate" | "rules" | "project" | "print" | "first_start_passed";
         /**
          * ChangedPrint
          * @description ``has_unknown_spool``: for a part of the print nobody will know what was in the slot.
@@ -6718,6 +7851,15 @@ export interface components {
              */
             spool_id: string;
         };
+        /** ColourCount */
+        ColourCount: {
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Plates */
+            plates: number;
+        };
         /**
          * ComparedRow
          * @enum {string}
@@ -6742,9 +7884,6 @@ export interface components {
         /**
          * ConfirmedPrint
          * @description A confirmed print whose grams came off a spool that wasn't in the slot after all.
-         *
-         *     ``channel``: the slot of the line with these grams, to give back with the move. Null: the line
-         *     has none.
          */
         ConfirmedPrint: {
             /**
@@ -6752,8 +7891,6 @@ export interface components {
              * Format: uuid
              */
             attempt_id: string;
-            /** Channel */
-            channel: number | null;
             from_spool: components["schemas"]["SpoolRefOut"];
             /** Grams */
             grams: string | null;
@@ -6987,6 +8124,26 @@ export interface components {
             /** Simulated Prints */
             simulated_prints: number;
         };
+        /** CopiesChange */
+        CopiesChange: {
+            /** Copies */
+            copies: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "copies";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /** CorrectedCountOut */
         CorrectedCountOut: {
             /** Corrected */
@@ -7003,21 +8160,6 @@ export interface components {
             typed: string;
             /** Used */
             used: string;
-        };
-        /**
-         * CostLine
-         * @description What one filament of the print cost. ``spool`` None: "Unknown spool".
-         */
-        CostLine: {
-            /** Channel */
-            channel: number | null;
-            /** Cost */
-            cost: string | null;
-            /** Grams */
-            grams: string | null;
-            /** Is Minimum */
-            is_minimum: boolean;
-            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"] | null;
         };
         /** CoverageOut */
         CoverageOut: {
@@ -7178,6 +8320,52 @@ export interface components {
             until_time: string;
             /** Version */
             version: number;
+        };
+        /**
+         * DayView
+         * @description One row of the timeline: a local day, of 23 or 25 hours when the clock changes.
+         */
+        DayView: {
+            /** Asleep */
+            asleep: components["schemas"]["SpanView"][];
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Swap Hours */
+            swap_hours: components["schemas"]["SpanView"][];
+        };
+        /** DeadlineChange */
+        DeadlineChange: {
+            /** Deadline At */
+            deadline_at: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "deadline";
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * When Late
+             * @default plan_anyway
+             * @enum {string}
+             */
+            when_late: "plan_anyway" | "do_not_plan";
         };
         /** Decision */
         Decision: {
@@ -7401,6 +8589,7 @@ export interface components {
             /** Event Ids */
             event_ids: string[];
         };
+        DraftChange: components["schemas"]["CopiesChange"] | components["schemas"]["NeededChange"] | components["schemas"]["AfterChange"] | components["schemas"]["FitCheckChange"] | components["schemas"]["OvernightChange"] | components["schemas"]["FilamentChange"] | components["schemas"]["RemovedChange"] | components["schemas"]["PrintAgainChange"] | components["schemas"]["PinChange"] | components["schemas"]["SpoolChange"] | components["schemas"]["ApprovalChange"] | components["schemas"]["LeftOutChange"] | components["schemas"]["DeadlineChange"] | components["schemas"]["PartsChange"] | components["schemas"]["ProjectFirstChange"];
         /**
          * DraftChangeIn
          * @description Only the fields that changed. ``clear`` names those that the app fills in again.
@@ -7414,6 +8603,29 @@ export interface components {
             clear: string[];
             /** Version */
             version: number;
+        };
+        /** DraftDiscarded */
+        DraftDiscarded: {
+            /** Event Id */
+            event_id: string | null;
+            /** Version */
+            version: number;
+        };
+        /** DraftEntryView */
+        DraftEntryView: {
+            change: components["schemas"]["DraftChange"];
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Field */
+            field: string;
+            /** Is Used */
+            is_used: boolean;
+            kind: components["schemas"]["DraftKind"];
+            /** Sentence */
+            sentence: string;
         };
         /** DraftFileOut */
         DraftFileOut: {
@@ -7435,6 +8647,11 @@ export interface components {
             type: string;
         };
         /**
+         * DraftKind
+         * @enum {string}
+         */
+        DraftKind: "copies" | "needed" | "after" | "fit_check" | "overnight" | "filament" | "removed" | "print_again" | "pin" | "spool" | "approval" | "left_out" | "deadline" | "parts" | "project_first";
+        /**
          * DraftPartIn
          * @description One part of the parts step.
          */
@@ -7450,16 +8667,180 @@ export interface components {
             quantity?: number | null;
         };
         /**
+         * DraftPreview
+         * @description A picker that isn't saved yet: a pin, a deadline, overnight or a spool.
+         */
+        DraftPreview: {
+            /** Changes */
+            changes: components["schemas"]["DraftChange"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "draft";
+        };
+        /**
          * DraftPurpose
          * @enum {string}
          */
         DraftPurpose: "files" | "revision" | "shape" | "attach";
+        /**
+         * DraftUpdate
+         * @description Every change is stored at once. There is no version to send: per field the last one counts,
+         *     also between two devices.
+         */
+        DraftUpdate: {
+            /** Changes */
+            changes: components["schemas"]["DraftChange"][];
+        };
+        /** DraftView */
+        DraftView: {
+            /** Changes */
+            changes: components["schemas"]["DraftEntryView"][];
+            /** Count */
+            count: number;
+            /** Version */
+            version: number;
+        };
+        /** EditLineView */
+        EditLineView: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            estimate_state: components["schemas"]["EstimateState"] | null;
+            /** Grams */
+            grams: string | null;
+            /** Material */
+            material: string | null;
+            /** Rule */
+            rule: string;
+        };
+        /**
+         * EditPlateView
+         * @description A plate as it is with the draft. What has started can't be changed, except its copies.
+         */
+        EditPlateView: {
+            /** After Plate Ids */
+            after_plate_ids: string[];
+            /** Can Be Changed */
+            can_be_changed: boolean;
+            /** Can Be Removed */
+            can_be_removed: boolean;
+            /** Can Go After */
+            can_go_after: string[];
+            /** Copies */
+            copies: number;
+            /** Duration S */
+            duration_s: number | null;
+            /** Fewest Copies */
+            fewest_copies: number;
+            /** Has Fit Check */
+            has_fit_check: boolean;
+            /** Is Left Out */
+            is_left_out: boolean;
+            /** Is Optional */
+            is_optional: boolean;
+            /** Lines */
+            lines: components["schemas"]["EditLineView"][];
+            /** Name */
+            name: string | null;
+            /** Never Overnight Is Possible */
+            never_overnight_is_possible: boolean;
+            /** Number */
+            number: string | null;
+            /**
+             * Overnight
+             * @enum {string}
+             */
+            overnight: "as_rules" | "always" | "never";
+            /** Part Names */
+            part_names: string[];
+            /** Pinned Places */
+            pinned_places: number[];
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Run Ids */
+            run_ids: string[];
+            status: components["schemas"]["RowStatus"] | null;
+            /** Waits For Fit Of */
+            waits_for_fit_of: string[];
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /** EditProjectView */
+        EditProjectView: {
+            /** Colours */
+            colours: components["schemas"]["ColourCount"][];
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Has Several Parts */
+            has_several_parts: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string | null;
+            needed: components["schemas"]["EditTotals"];
+            /** Plates */
+            plates: components["schemas"]["EditPlateView"][];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Sets */
+            sets: number;
+            /** When Late */
+            when_late: ("plan_anyway" | "do_not_plan") | null;
+            with_optional: components["schemas"]["EditTotals"] | null;
+        };
+        /**
+         * EditTotals
+         * @description Of the plates with current figures. ``without`` names the others.
+         */
+        EditTotals: {
+            /** Duration S */
+            duration_s: number | null;
+            /** Grams */
+            grams: string | null;
+            /** Plates */
+            plates: number;
+            /** Without */
+            without: components["schemas"]["PlateView"][];
+        };
+        /** EditView */
+        EditView: {
+            /** Can Calculate */
+            can_calculate: boolean;
+            /** Draft Version */
+            draft_version: number;
+            /** Has Changes */
+            has_changes: boolean;
+            /** Projects */
+            projects: components["schemas"]["EditProjectView"][];
+        };
         /**
          * EmptyBecause
          * @description Why no grams are filled in.
          * @enum {string}
          */
         EmptyBecause: "estimate_old" | "not_confirmed" | "changed_during_print" | "other_result" | "none";
+        /**
+         * EndKnownFrom
+         * @description Where the end of the running print comes from, the best source first.
+         * @enum {string}
+         */
+        EndKnownFrom: "printer" | "owner" | "estimate";
         /**
          * EndView
          * @description When a print ended. ``earliest_at`` None: nobody knows the end of a print logged by hand.
@@ -7701,6 +9082,38 @@ export interface components {
             colour_name: string | null;
             /** Material */
             material: string | null;
+        };
+        /**
+         * FilamentChange
+         * @description The must rule of one colour. Nothing filled in: any spool of the plate's own filament.
+         */
+        FilamentChange: {
+            /** Always Spool Id */
+            always_spool_id?: string | null;
+            /** Channel */
+            channel: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "filament";
+            /** Like Spool Id */
+            like_spool_id?: string | null;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Same
+             * @default []
+             */
+            same: ("brand" | "family" | "finish")[];
         };
         /** FilamentChoiceModel */
         FilamentChoiceModel: {
@@ -8023,7 +9436,7 @@ export interface components {
          * FolderState
          * @enum {string}
          */
-        filamentry__imports__watched_disk__FolderState: "not_scanned" | "available" | "unavailable" | "empty" | "other_disk" | "checking" | "rests";
+        filamentry__imports__watched_disk__FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
         /**
          * Choice
          * @description One choice of a filter. ``value`` is what the query takes: a name, an ID or a code.
@@ -8179,6 +9592,14 @@ export interface components {
             /** Slots */
             slots: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"][];
             source: components["schemas"]["filamentry__printer__contracts__SourceKind"];
+        };
+        /**
+         * FilamentToWeigh
+         * @description "Weigh Black A and White": less than 20 g stays free there, or a print outside took some.
+         */
+        FilamentToWeigh: {
+            /** Spools */
+            spools: components["schemas"]["SpoolInPlan"][];
         };
         /** FileFacts */
         FileFacts: {
@@ -8430,19 +9851,6 @@ export interface components {
             /** Version */
             version: number;
         };
-        /**
-         * FirstLookAnswerOut
-         * @description What the owner said about a file in "What are these files?".
-         */
-        FirstLookAnswerOut: {
-            /** Group */
-            group: string;
-            /** Part Name */
-            part_name: string | null;
-            /** Revision Number */
-            revision_number: number | null;
-            role: components["schemas"]["FileInGroupRole"];
-        };
         /** FirstLookChoicesIn */
         FirstLookChoicesIn: {
             /** Collection */
@@ -8473,8 +9881,6 @@ export interface components {
         FirstLookOut: {
             /** Collection */
             collection: string | null;
-            /** Files Left Out */
-            files_left_out: number;
             /** Files Read */
             files_read: number;
             /** Files Total */
@@ -8485,21 +9891,11 @@ export interface components {
              */
             folder_id: string;
             groups: components["schemas"]["Page_FirstLookGroupOut_"];
-            /** Models Added */
-            models_added: number;
-            /** Models To Add */
-            models_to_add: number;
-            /** Models Waiting */
-            models_waiting: number;
             /** Other Files */
             other_files: number;
             /** Ready To Add */
             ready_to_add: number;
             state: components["schemas"]["FirstLookState"];
-            /** Unreadable */
-            unreadable: string[];
-            /** Unreadable Count */
-            unreadable_count: number;
             /** Version */
             version: number;
         };
@@ -8527,6 +9923,39 @@ export interface components {
             /** Reasons */
             reasons: components["schemas"]["FitReason"][];
             verdict: components["schemas"]["FitResult"];
+        };
+        /** FitAnswers */
+        FitAnswers: {
+            /** Plates */
+            plates: components["schemas"]["FitPlateAnswer"][];
+        };
+        /**
+         * FitCheckAnswer
+         * @enum {string}
+         */
+        FitCheckAnswer: "fits" | "does_not_fit" | "not_sure";
+        /**
+         * FitCheckChange
+         * @description The plates that wait until the owner has checked this one. Empty: no check.
+         */
+        FitCheckChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fit_check";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Waiting Plate Ids */
+            waiting_plate_ids: string[];
         };
         /** FitCreate */
         FitCreate: {
@@ -8584,6 +10013,91 @@ export interface components {
             noted_on: string;
             verdict: components["schemas"]["FitResult"];
         };
+        /** FitPartAnswer */
+        FitPartAnswer: {
+            answer: components["schemas"]["FitCheckAnswer"];
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
+        /** FitPartView */
+        FitPartView: {
+            answer: components["schemas"]["FitCheckAnswer"] | null;
+            /** Good Pieces */
+            good_pieces: number | null;
+            /** Name */
+            name: string | null;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /**
+         * FitPlateAnswer
+         * @description At "Doesn't fit" at least one part and one reason; the reason goes for all those parts.
+         */
+        FitPlateAnswer: {
+            /** New Version At */
+            new_version_at?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Parts */
+            parts: components["schemas"]["FitPartAnswer"][];
+            /** Photo Id */
+            photo_id?: string | null;
+            reason?: components["schemas"]["FitReason"] | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
+        /** FitPlateView */
+        FitPlateView: {
+            /** Can Answer */
+            can_answer: boolean;
+            /** Is Confirmed */
+            is_confirmed: boolean;
+            /** New Version At */
+            new_version_at: string | null;
+            /** Note */
+            note: string | null;
+            /** Parts */
+            parts: components["schemas"]["FitPartView"][];
+            /** Photo Id */
+            photo_id: string | null;
+            plate: components["schemas"]["PlateView"];
+            reason: components["schemas"]["FitReason"] | null;
+            times: components["schemas"]["TimesView"];
+        };
+        /**
+         * FitPreview
+         * @description "What then moves" after "Doesn't fit".
+         */
+        FitPreview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fit";
+            /** New Version At */
+            new_version_at?: string | null;
+            /** Part Ids */
+            part_ids: string[];
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
         /**
          * FitReason
          * @description What was wrong. Too tight and too loose exclude each other.
@@ -8613,12 +10127,45 @@ export interface components {
             /** Fits */
             fits: components["schemas"]["FitRow"][];
         };
+        /** FitSaved */
+        FitSaved: {
+            /** All Fit */
+            all_fit: boolean;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Is Open */
+            is_open: boolean;
+            /** Needs New Plan */
+            needs_new_plan: boolean;
+        };
         /**
          * FitState
          * @description Every model has exactly one of these.
          * @enum {string}
          */
         FitState: "fits" | "poor_or_failed" | "not_checked";
+        /**
+         * FitView
+         * @description The checks of one project that belong together. Empty: no fit check is waiting.
+         */
+        FitView: {
+            /** New Version Default At */
+            new_version_default_at: string | null;
+            next_plate: components["schemas"]["PlateView"] | null;
+            /** Next Start At */
+            next_start_at: string | null;
+            /** Plates */
+            plates: components["schemas"]["FitPlateView"][];
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Waiting */
+            waiting: components["schemas"]["PlateView"][];
+        };
         /** FoldedRequest */
         FoldedRequest: {
             /** Is Folded */
@@ -8641,7 +10188,6 @@ export interface components {
         FolderFileOut: {
             /** File Name */
             file_name: string;
-            first_look?: components["schemas"]["FirstLookAnswerOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -8658,18 +10204,6 @@ export interface components {
              * Format: date-time
              */
             seen_at: string;
-        };
-        /**
-         * FolderFilePlaceOut
-         * @description A row of "Find it": a file of the same kind that no other file needs.
-         */
-        FolderFilePlaceOut: {
-            /** File Name */
-            file_name: string;
-            /** Has Same Content */
-            has_same_content: boolean;
-            /** Path */
-            path: string;
         };
         /** FolderOut */
         FolderOut: {
@@ -8713,10 +10247,6 @@ export interface components {
             /** Skipped Links */
             skipped_links: string[];
             state: components["schemas"]["filamentry__imports__folders__schemas__FolderState"];
-            /** Unreadable */
-            unreadable: string[];
-            /** Unreadable Count */
-            unreadable_count: number;
             /** Version */
             version: number;
         };
@@ -8942,6 +10472,27 @@ export interface components {
             /** Watching Paused Until */
             watching_paused_until: string | null;
         };
+        /**
+         * HeadlineCode
+         * @description The first that applies, in this order (D5, "Headline").
+         * @enum {string}
+         */
+        HeadlineCode: "start_now" | "check_bed" | "take_it_off" | "be_back_today" | "be_back_later" | "add_slice" | "no_clock_times" | "all_printed";
+        /** HeadlineView */
+        HeadlineView: {
+            /** At */
+            at: string | null;
+            /** Be On Time */
+            be_on_time: boolean;
+            code: components["schemas"]["HeadlineCode"];
+            /** Is Tentative */
+            is_tentative: boolean;
+            /** Latest Arrival At */
+            latest_arrival_at: string | null;
+            risky_plate: components["schemas"]["PlateView"] | null;
+            starts: components["schemas"]["PlateView"] | null;
+            takes_off: components["schemas"]["PlateView"] | null;
+        };
         /** Health */
         Health: {
             /** Status */
@@ -8972,6 +10523,16 @@ export interface components {
          * @enum {string}
          */
         HeldAs: "reservation" | "linked_estimate" | "whole_spool" | "unsplit_total";
+        /** HeldSpoolView */
+        HeldSpoolView: {
+            /**
+             * Grams
+             * Format: decimal
+             * @example 12.5
+             */
+            grams: string;
+            spool: components["schemas"]["SpoolInPlan"];
+        };
         /**
          * HistoryKind
          * @description Every kind of line of H40.
@@ -9360,11 +10921,6 @@ export interface components {
             /** Run Ids */
             run_ids: string[];
         };
-        /** ItemRemoval */
-        ItemRemoval: {
-            /** Version */
-            version: number;
-        };
         /** ItemRequest */
         ItemRequest: {
             /**
@@ -9388,6 +10944,14 @@ export interface components {
             spools: components["schemas"]["ChosenSpoolBody"][];
         };
         /**
+         * KeepShortSpool
+         * @description "Keep my plan" after a weighing.
+         */
+        KeepShortSpool: {
+            /** Weighed At */
+            weighed_at: string | null;
+        };
+        /**
          * KeptFile
          * @description ``used_by`` are other models; empty when something else in the app still uses the file.
          */
@@ -9396,6 +10960,13 @@ export interface components {
             name: string;
             /** Used By */
             used_by: string[];
+        };
+        /** KeptPrintView */
+        KeptPrintView: {
+            /** Is Printing */
+            is_printing: boolean;
+            /** Plate Name */
+            plate_name: string | null;
         };
         /**
          * KeptValue
@@ -9496,8 +11067,6 @@ export interface components {
             attempt_id: string;
             /** Cost */
             cost: string | null;
-            /** Cost Exact */
-            cost_exact: string | null;
             /**
              * Grams
              * Format: decimal
@@ -9556,18 +11125,13 @@ export interface components {
             /** Tare Is Guess */
             tare_is_guess: boolean;
         };
-        /**
-         * LateSwapMove
-         * @description ``channel``: that of the ``ConfirmedPrint``. Null: everything on that spool.
-         */
+        /** LateSwapMove */
         LateSwapMove: {
             /**
              * Attempt Id
              * Format: uuid
              */
             attempt_id: string;
-            /** Channel */
-            channel?: number | null;
             /**
              * From Spool Id
              * Format: uuid
@@ -9593,8 +11157,8 @@ export interface components {
          * LateSwapResult
          * @description ``event_ids``: one entry per print, to undo together; empty when that isn't possible.
          *
-         *     ``left_out``: prints to which this no longer applies, because they were corrected or moved in
-         *     the meantime, the slot change was undone or corrected, or the spool is used up by now.
+         *     ``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to
+         *     them.
          */
         LateSwapResult: {
             /** Event Ids */
@@ -9647,6 +11211,26 @@ export interface components {
             /** Tare G */
             tare_g: string | null;
         };
+        /**
+         * LeftOutBy
+         * @enum {string}
+         */
+        LeftOutBy: "owner" | "planner";
+        /** LeftOutChange */
+        LeftOutChange: {
+            /** Is Left Out */
+            is_left_out: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "left_out";
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
         /** LeftOutOut */
         LeftOutOut: {
             /** File Name */
@@ -9672,6 +11256,27 @@ export interface components {
          * @enum {string}
          */
         LeftOutReason: "left_out" | "unticked" | "discarded" | "cancelled" | "forgotten" | "ignored" | "waited_90_days" | "turned_down" | "too_big";
+        /** LeftOutView */
+        LeftOutView: {
+            /** At Least */
+            at_least: boolean;
+            by: components["schemas"]["LeftOutBy"];
+            /** Channel */
+            channel: number | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** In Use By */
+            in_use_by: string | null;
+            /** Material */
+            material: string | null;
+            /** Needed G */
+            needed_g: string | null;
+            reason: components["schemas"]["PlanLeftOutReason"] | null;
+            /** Short G */
+            short_g: string | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            waits_for: components["schemas"]["PlateView"] | null;
+        };
         /**
          * LibraryCounts
          * @description The numbers of the contents list. Only ``archived`` counts archived models.
@@ -9804,6 +11409,17 @@ export interface components {
              * @enum {string}
              */
             type: "link";
+        };
+        /**
+         * LinkPrint
+         * @description "It's one of my plates".
+         */
+        LinkPrint: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
         };
         /** LinkState */
         "LinkState-Input": {
@@ -9988,6 +11604,32 @@ export interface components {
             /** Total Grams */
             total_grams?: string | null;
         };
+        /** MarkedView */
+        MarkedView: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+        };
+        /**
+         * MarkStarted
+         * @description Writes down a print that the owner started in OrcaSlicer. Nothing goes to a printer.
+         */
+        MarkStarted: {
+            /** Spools */
+            spools: components["schemas"]["StartSpool"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         /** MatchRequest */
         MatchRequest: {
             /**
@@ -10134,6 +11776,20 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** MissedVisit */
+        MissedVisit: {
+            answer: components["schemas"]["MissedVisitAnswer"];
+            /**
+             * Planned At
+             * Format: date-time
+             */
+            planned_at: string;
+        };
+        /**
+         * MissedVisitAnswer
+         * @enum {string}
+         */
+        MissedVisitAnswer: "started" | "not_started" | "seen";
         /** MissingFileOut */
         MissingFileOut: {
             /** File Name */
@@ -10155,27 +11811,6 @@ export interface components {
             /** Places */
             places: components["schemas"]["WatchedPlaceOut"][];
         };
-        /** MissingFolderFileOut */
-        MissingFolderFileOut: {
-            /** File Name */
-            file_name: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Missing Since
-             * Format: date-time
-             */
-            missing_since: string;
-            /** Model Id */
-            model_id: string | null;
-            /** Path */
-            path: string;
-            /** Places */
-            places: string[];
-        };
         /**
          * ModelCandidate
          * @description A plate that this print may be of, always with the same four facts.
@@ -10193,8 +11828,6 @@ export interface components {
             /** Model Name */
             model_name: string;
             name: components["schemas"]["CandidateFact"];
-            /** Picture File Id */
-            picture_file_id: string | null;
             /** Plate Count */
             plate_count: number;
             /**
@@ -10553,6 +12186,13 @@ export interface components {
             preview_file_id: string | null;
             preview_state: components["schemas"]["PreviewState"];
         };
+        /** ModelsAdded */
+        ModelsAdded: {
+            /** Has Accepted Plan */
+            has_accepted_plan: boolean;
+            /** Project Ids */
+            project_ids: string[];
+        };
         /** ModelSizeForm */
         ModelSizeForm: {
             measured_mm: components["schemas"]["MeasuredSides-Input"] | null;
@@ -10598,6 +12238,23 @@ export interface components {
             same_file_as: components["schemas"]["SameFile"][];
             /** Unreadable File */
             unreadable_file: boolean;
+        };
+        /** ModelsToAdd */
+        ModelsToAdd: {
+            /** All */
+            all: number;
+            /** Fits Filament */
+            fits_filament: number;
+            /** Has Estimate */
+            has_estimate: number;
+            /** Items */
+            items: components["schemas"]["ModelToAdd"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /** ModelSuggestion */
         ModelSuggestion: {
@@ -10689,6 +12346,40 @@ export interface components {
             /** Tags */
             tags: string[];
         };
+        /** ModelToAdd */
+        ModelToAdd: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Can Be Added */
+            can_be_added: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            estimate_state: components["schemas"]["EstimateState"] | null;
+            fits: components["schemas"]["MaterialState"];
+            /** Grams */
+            grams: string | null;
+            /** Has Several Parts */
+            has_several_parts: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is In Plan */
+            is_in_plan: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string;
+            /** Plates */
+            plates: number;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            /** Why Not */
+            why_not: string | null;
+        };
         /**
          * ModelUpdate
          * @description Replaces the editable values; ``version`` is the one that was read.
@@ -10722,6 +12413,25 @@ export interface components {
             paused: boolean;
             /** Paused Until */
             paused_until?: string | null;
+        };
+        /**
+         * MoveView
+         * @description A plate whose start, place or spool differs from the plan it is compared with.
+         */
+        MoveView: {
+            /** Place Before */
+            place_before: number | null;
+            /** Place Now */
+            place_now: number | null;
+            plate: components["schemas"]["PlateView"];
+            /** Spools Before */
+            spools_before: components["schemas"]["SpoolInPlan"][];
+            /** Spools Now */
+            spools_now: components["schemas"]["SpoolInPlan"][];
+            /** Starts Before At */
+            starts_before_at: string | null;
+            /** Starts Now At */
+            starts_now_at: string | null;
         };
         /** NameDecline */
         NameDecline: {
@@ -10797,6 +12507,26 @@ export interface components {
             /** Without Filters */
             without_filters: components["schemas"]["WithoutFilter"][];
         };
+        /** NeededChange */
+        NeededChange: {
+            /** Is Optional */
+            is_optional: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "needed";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /**
          * NeededGrams
          * @description What the needed plates take together, without the spare.
@@ -10857,6 +12587,59 @@ export interface components {
             revision_id?: string | null;
         };
         /**
+         * NewProject
+         * @description One ticked model. A model with one part has no ``parts``.
+         *
+         *     ``printed_before`` answers the questions about older pieces. While one is open the request is
+         *     refused with ``pieces_not_answered``, and with ``pieces_taken`` when fewer pieces are left than
+         *     the page showed. Both name the questions, and nothing is made.
+         */
+        NewProject: {
+            /**
+             * Is Another One
+             * @default false
+             */
+            is_another_one: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /**
+             * Parts
+             * @default []
+             */
+            parts: components["schemas"]["PartChoice"][];
+            /**
+             * Printed Before
+             * @default []
+             */
+            printed_before: components["schemas"]["OlderPiecesAnswer"][];
+            /**
+             * Sets
+             * @default 1
+             */
+            sets: number;
+        };
+        /**
+         * NewReminder
+         * @description "Remind me after Frame": to weigh this spool once that print has ended.
+         *
+         *     A plate of the plan is named by its planned print, also before it starts. Any other print, such
+         *     as the label, by its attempt.
+         */
+        NewReminder: {
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+        };
+        /**
          * NewSpoolStart
          * @description ``expected_code`` is only final after saving: another spool can be added in between.
          */
@@ -10872,6 +12655,64 @@ export interface components {
             /** Tag */
             tag: string;
         };
+        /**
+         * NightChoice
+         * @enum {string}
+         */
+        NightChoice: "fastest" | "no_ends_at_night" | "no_printing_at_night";
+        /** NightPlanView */
+        NightPlanView: {
+            choice: components["schemas"]["NightChoice"];
+            /** Days */
+            days: components["schemas"]["DayView"][];
+            /** Exceptions */
+            exceptions: components["schemas"]["PlateView"][];
+            /** Is Accepted Plan */
+            is_accepted_plan: boolean;
+            /** Nights Printing */
+            nights_printing: number | null;
+            no_plan: components["schemas"]["NoPlanView"] | null;
+            /** Rows */
+            rows: components["schemas"]["PlanRowView"][];
+            switches: components["schemas"]["NightSwitchesView"];
+            /** Time Was Up */
+            time_was_up: boolean;
+            totals: components["schemas"]["TotalsView"] | null;
+        };
+        /**
+         * NightsRequest
+         * @description The rules as they are on the page, saved or not. Null: the saved ones.
+         */
+        NightsRequest: {
+            settings?: components["schemas"]["SettingsRequest"] | null;
+        };
+        /** NightsView */
+        NightsView: {
+            /** Headline */
+            headline: string;
+            /** Plans */
+            plans: components["schemas"]["NightPlanView"][];
+        };
+        /** NightSwitchesView */
+        NightSwitchesView: {
+            /** Avoid Night Ends */
+            avoid_night_ends: boolean;
+            /**
+             * Exception Plate Ids
+             * @default []
+             */
+            exception_plate_ids: string[];
+            /** Prints May Run Overnight */
+            prints_may_run_overnight: boolean;
+        };
+        /**
+         * NoPlanView
+         * @description Why there is no plan at all. Too little filament never gives this.
+         */
+        NoPlanView: {
+            /** Broken */
+            broken: components["schemas"]["BrokenRuleView"][];
+        };
         /** NotCounted */
         NotCounted: {
             reason: components["schemas"]["WhyNotFree"];
@@ -10882,11 +12723,28 @@ export interface components {
          * @enum {string}
          */
         NotCountedReason: "order_unknown" | "empty_weight_unknown" | "undone";
+        /** NoteSaved */
+        NoteSaved: {
+            /** Event Id */
+            event_id: string | null;
+        };
         /**
          * NotMeasuredReason
          * @enum {string}
          */
         NotMeasuredReason: "not_weighed" | "unknown" | "at_most" | "rough" | "estimated" | "other_print" | "not_lighter";
+        /**
+         * NotNow
+         * @description Why something can't start now, the first that applies.
+         * @enum {string}
+         */
+        NotNow: "spool_not_loaded" | "spool_in_use" | "no_estimate" | "old_estimate" | "not_confirmed" | "waits_for_fit" | "too_little_filament" | "too_long";
+        /**
+         * NoUsableSpool
+         * @description The cells of board K62.
+         * @enum {string}
+         */
+        NoUsableSpool: "no_spool_of_colour" | "not_weighed" | "no_spools" | "in_use" | "only_sample_spools";
         /** ObservationView */
         ObservationView: {
             /** Bed C */
@@ -10952,6 +12810,50 @@ export interface components {
             count: number;
             /** Value */
             value: string;
+        };
+        /** OlderPiecesAnswer */
+        OlderPiecesAnswer: {
+            /** Offered */
+            offered: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Use Them */
+            use_them: boolean;
+        };
+        /**
+         * OlderPiecesQuestion
+         * @description Good pieces that were printed before the first build of this model. Q21 asks whether they
+         *     count, above the parts. Nothing is chosen for you.
+         */
+        OlderPiecesQuestion: {
+            /** Is In Use */
+            is_in_use: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string;
+            /** Part Name */
+            part_name: string | null;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Revision Label */
+            revision_label: string;
+        };
+        /** OlderPiecesView */
+        OlderPiecesView: {
+            /** Questions */
+            questions: components["schemas"]["OlderPiecesQuestion"][];
         };
         /** OldFacets */
         OldFacets: {
@@ -11033,6 +12935,29 @@ export interface components {
             other_attempt_id: string;
             /** Version */
             version: number;
+        };
+        /** OvernightChange */
+        OvernightChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "overnight";
+            /**
+             * Overnight
+             * @enum {string}
+             */
+            overnight: "as_rules" | "always" | "never";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * OwnerResult
@@ -11188,17 +13113,6 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** Page[MissingFolderFileOut] */
-        Page_MissingFolderFileOut_: {
-            /** Items */
-            items: components["schemas"]["MissingFolderFileOut"][];
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-            /** Total */
-            total: number;
-        };
         /** Page[ObservationView] */
         Page_ObservationView_: {
             /** Items */
@@ -11225,6 +13139,17 @@ export interface components {
         Page_PlanItemView_: {
             /** Items */
             items: components["schemas"]["PlanItemView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[PlanSummaryView] */
+        Page_PlanSummaryView_: {
+            /** Items */
+            items: components["schemas"]["PlanSummaryView"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -11370,6 +13295,84 @@ export interface components {
          * @enum {string}
          */
         PageState: "no_printer" | "paused_by_owner" | "connecting" | "no_free_connection" | "status_lost" | "state_unknown" | "preparing" | "printing" | "paused" | "failed" | "cancelled" | "finished" | "ended_unknown" | "idle";
+        /**
+         * PageView
+         * @description The planner page in one answer, on the clock of its source.
+         */
+        PageView: {
+            /** Calculation Id */
+            calculation_id: string | null;
+            /** Days */
+            days: components["schemas"]["DayView"][];
+            /** Draft Changes */
+            draft_changes: number;
+            /** Has Clock Times */
+            has_clock_times: boolean;
+            headline: components["schemas"]["HeadlineView"] | null;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Left Out */
+            left_out: number;
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Open Fit Checks */
+            open_fit_checks: number;
+            /** Open Proposal Id */
+            open_proposal_id: string | null;
+            panel: components["schemas"]["PanelView"] | null;
+            plan: components["schemas"]["PlanSummaryView"] | null;
+            /** Projects */
+            projects: components["schemas"]["PlanProjectView"][];
+            rules: components["schemas"]["RulesView"];
+            running: components["schemas"]["RunningPrintView"] | null;
+            /** Spools */
+            spools: components["schemas"]["PlanSpoolView"][];
+            state: components["schemas"]["PlannerPageState"];
+            /** Title */
+            title: string;
+            to_confirm: components["schemas"]["ToConfirmView"] | null;
+            to_weigh: components["schemas"]["FilamentToWeigh"] | null;
+            totals: components["schemas"]["TotalsView"] | null;
+            /** Visits */
+            visits: components["schemas"]["VisitView"][];
+        };
+        /**
+         * PanelCode
+         * @description The one panel above the headline, the first that applies (D5, "Panels").
+         * @enum {string}
+         */
+        PanelCode: "print_failed" | "grams_missing" | "end_unknown" | "print_outside" | "print_outside_linked" | "away" | "rule_broken" | "change_after_weighing" | "print_unlinked" | "new_revision" | "estimate_not_current" | "new_estimate" | "which_spool" | "visit_missed" | "did_it_start" | "new_plan_ready" | "draft" | "figures_to_confirm" | "no_old_estimate" | "room_in_plan" | "not_connected" | "reminder" | "later_than_planned" | "longer_print" | "clock_change";
+        /** PanelView */
+        PanelView: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            code: components["schemas"]["PanelCode"];
+            /** Ends Before At */
+            ends_before_at: string | null;
+            /** Ends Now At */
+            ends_now_at: string | null;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+            /** Offer */
+            offer: string | null;
+            /** Planned At */
+            planned_at: string | null;
+            /** Plates */
+            plates: components["schemas"]["PlateView"][];
+            /** Proposal Id */
+            proposal_id: string | null;
+            /** Sentences */
+            sentences: string[];
+            /** Spools */
+            spools: components["schemas"]["SpoolInPlan"][];
+            /** Title */
+            title: string;
+        };
         /** ParseProblemOut */
         ParseProblemOut: {
             /** Code */
@@ -11382,6 +13385,20 @@ export interface components {
          * @enum {string}
          */
         PartChange: "new" | "same" | "changed_shape";
+        /** PartChoice */
+        PartChoice: {
+            /** Accepted Filaments */
+            accepted_filaments?: components["schemas"]["AcceptedFilament"][] | null;
+            /** Is Included */
+            is_included: boolean;
+            /** Matching Group */
+            matching_group?: string | null;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
         /** PartChoiceIn */
         PartChoiceIn: {
             /** Existing Part Id */
@@ -11475,6 +13492,32 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PartProgressView */
+        PartProgressView: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string | null;
+            /** Needed */
+            needed: number;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+            /** Planned */
+            planned: number;
+            /** Printing */
+            printing: number;
+            /** Ready */
+            ready: number;
+            /** Spare */
+            spare: number;
+            /** Still To Do */
+            still_to_do: number;
+            /** To Confirm */
+            to_confirm: number;
+        };
         /** PartProposalOut */
         PartProposalOut: {
             change: components["schemas"]["PartChange"];
@@ -11561,6 +13604,26 @@ export interface components {
             parts: components["schemas"]["PartRow"][];
             /** Removed */
             removed: components["schemas"]["ArchivedPart"][];
+        };
+        /**
+         * PartsChange
+         * @description "Parts and colours" of a model with several parts.
+         */
+        PartsChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "parts";
+            /** Parts */
+            parts: components["schemas"]["PartChoice"][];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Sets */
+            sets: number;
         };
         /** PartSplit */
         PartSplit: {
@@ -11666,6 +13729,77 @@ export interface components {
          */
         PictureOfPrint: "photo" | "camera" | "model" | "none";
         /**
+         * PieceMove
+         * @description Gives a good spare piece of one project to another one.
+         */
+        PieceMove: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Count */
+            count: number;
+            /**
+             * From Project Id
+             * Format: uuid
+             */
+            from_project_id: string;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /**
+             * To Project Id
+             * Format: uuid
+             */
+            to_project_id: string;
+        };
+        /** PiecesChanged */
+        PiecesChanged: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Projects */
+            projects: components["schemas"]["ProgressView"][];
+        };
+        /**
+         * PiecesFailed
+         * @description "This one doesn't work", after the print was confirmed. The grams stay as they are.
+         */
+        PiecesFailed: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Count */
+            count: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /** PinChange */
+        PinChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pin";
+            /** Place */
+            place: number | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
+        /**
          * PlanFacts
          * @description What the accepted plan says about one model.
          */
@@ -11680,7 +13814,7 @@ export interface components {
         };
         /**
          * PlanItemView
-         * @description An open project. Nothing is reserved for it.
+         * @description A project, open or not.
          */
         PlanItemView: {
             /**
@@ -11688,6 +13822,8 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /** Closed At */
+            closed_at: string | null;
             /**
              * Model Id
              * Format: uuid
@@ -11701,6 +13837,7 @@ export interface components {
             prints_total: number;
             /** Prints Waiting */
             prints_waiting: number;
+            progress: components["schemas"]["ProjectProgressView"];
             /**
              * Project Id
              * Format: uuid
@@ -11708,8 +13845,46 @@ export interface components {
             project_id: string;
             /** Sets */
             sets: number;
+            state: components["schemas"]["ProjectState"];
             /** Version */
             version: number;
+        };
+        /**
+         * PlanLeftOutReason
+         * @description Why the planner left a plate out: the first that applies, in this order (board K61).
+         * @enum {string}
+         */
+        PlanLeftOutReason: "no_estimate" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "not_found";
+        /**
+         * PlannedLineView
+         * @description One colour of a print: its spool, slot and grams.
+         */
+        PlannedLineView: {
+            /** Channel */
+            channel: number;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Estimate G */
+            estimate_g: string | null;
+            estimate_state: components["schemas"]["EstimateState"] | null;
+            /** Grams Unknown */
+            grams_unknown: boolean;
+            /** Material */
+            material: string | null;
+            /** Needed G */
+            needed_g: string | null;
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Slot */
+            slot: number | null;
+            /** Slot Is Loaded */
+            slot_is_loaded: boolean;
+            /** Slot Is Unknown */
+            slot_is_unknown: boolean;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            takes_out: components["schemas"]["SpoolInPlan"] | null;
         };
         /** PlannedSpoolView */
         PlannedSpoolView: {
@@ -11721,6 +13896,152 @@ export interface components {
              * Format: uuid
              */
             spool_id: string;
+        };
+        /**
+         * PlannerPageState
+         * @enum {string}
+         */
+        PlannerPageState: "first_use" | "nothing_planned" | "plan" | "finished";
+        /**
+         * PlannerPlateFilter
+         * @enum {string}
+         */
+        PlannerPlateFilter: "all" | "to_print" | "left_out" | "to_confirm" | "finished";
+        /** PlanProjectView */
+        PlanProjectView: {
+            /** End Is Tentative */
+            end_is_tentative: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /** Is First */
+            is_first: boolean;
+            /** Name */
+            name: string | null;
+            /** Next Start At */
+            next_start_at: string | null;
+            /** Plates Done */
+            plates_done: number;
+            /** Plates Total */
+            plates_total: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /** PlanRemovedView */
+        PlanRemovedView: {
+            /**
+             * Freed G
+             * Format: decimal
+             * @example 12.5
+             */
+            freed_g: string;
+            /** Has Open Project */
+            has_open_project: boolean;
+            /**
+             * Kept G
+             * Format: decimal
+             * @example 12.5
+             */
+            kept_g: string;
+        };
+        /**
+         * PlanRowView
+         * @description A row of "Plates in order".
+         */
+        PlanRowView: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Duration S */
+            duration_s: number | null;
+            /** Good Pieces */
+            good_pieces: number | null;
+            /** Has Started */
+            has_started: boolean;
+            /** Is In Accepted Plan */
+            is_in_accepted_plan: boolean;
+            /** Is Optional */
+            is_optional: boolean;
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Is Placeholder */
+            is_placeholder: boolean;
+            left_out: components["schemas"]["LeftOutView"] | null;
+            /** Lines */
+            lines: components["schemas"]["PlannedLineView"][];
+            /** Overnight */
+            overnight: string;
+            /** Pieces */
+            pieces: number | null;
+            /** Place */
+            place: number | null;
+            plate: components["schemas"]["PlateView"];
+            /** Progress Pct */
+            progress_pct: number | null;
+            /** Shape Not Checked */
+            shape_not_checked: boolean;
+            status: components["schemas"]["RowStatus"];
+            times: components["schemas"]["TimesView"];
+            waits_for_fit_of: components["schemas"]["PlateView"] | null;
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /** PlanSpoolView */
+        PlanSpoolView: {
+            /** Free G */
+            free_g: string | null;
+            /** Free Unknown Until */
+            free_unknown_until: string | null;
+            /** Is In Use By */
+            is_in_use_by: string | null;
+            /** Left After G */
+            left_after_g: string | null;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Slot */
+            slot: number | null;
+            spool: components["schemas"]["SpoolInPlan"];
+            /** Waste Missing */
+            waste_missing: boolean;
+        };
+        /**
+         * PlanState
+         * @description At most one plan is accepted, and at most one proposal is open.
+         * @enum {string}
+         */
+        PlanState: "proposal" | "accepted" | "turned_down" | "replaced" | "undone" | "finished" | "removed";
+        /**
+         * PlanSummaryView
+         * @description A line in "Earlier versions", and the link to a proposal.
+         */
+        PlanSummaryView: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /** Is Demo */
+            is_demo: boolean;
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /** Number */
+            number: number | null;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            state: components["schemas"]["PlanState"];
+            /** Title */
+            title: string;
+            totals: components["schemas"]["TotalsView"];
         };
         /** PlateAnswer */
         PlateAnswer: {
@@ -11970,15 +14291,105 @@ export interface components {
              */
             plate_id: string;
         };
+        /** PlateRemoved */
+        PlateRemoved: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * PlateShortageView
+         * @description A line of "plate by plate" on a spool that falls short (A19, K18, K16).
+         */
+        PlateShortageView: {
+            /** At Least */
+            at_least: boolean;
+            /** Available G */
+            available_g: string | null;
+            /**
+             * Needed G
+             * Format: decimal
+             * @example 12.5
+             */
+            needed_g: string;
+            /** Plates */
+            plates: components["schemas"]["PlateView"][];
+            /** Short G */
+            short_g: string | null;
+            spool: components["schemas"]["SpoolInPlan"];
+        };
+        /**
+         * PlateSort
+         * @enum {string}
+         */
+        PlateSort: "plan" | "number" | "longest" | "most_filament";
+        /** PlatesView */
+        PlatesView: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Items */
+            items: components["schemas"]["AcceptedRowView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * PlateView
+         * @description One print of a plate, with what the page needs to name it.
+         */
+        PlateView: {
+            /** Copy Number */
+            copy_number: number;
+            /** Has Copies */
+            has_copies: boolean;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /** Part Names */
+            part_names: string[];
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Try Number */
+            try_number: number;
+        };
         /** PreferredState */
         PreferredState: {
             /** Preferred */
             preferred: boolean;
         };
+        PreviewChange: components["schemas"]["RulesPreview"] | components["schemas"]["DraftPreview"] | components["schemas"]["FitPreview"];
         /** PreviewOut */
         PreviewOut: {
             /** Groups */
             groups: components["schemas"]["GroupModel"][];
+        };
+        /** PreviewRequest */
+        PreviewRequest: {
+            change: components["schemas"]["PreviewChange"];
         };
         /**
          * PreviewState
@@ -11991,6 +14402,53 @@ export interface components {
          * @enum {string}
          */
         PreviewVersion: "light" | "full";
+        /**
+         * PreviewView
+         * @description Nothing is stored. After 10 s without an answer ``took_too_long``, and nothing else.
+         */
+        PreviewView: {
+            /** Headline */
+            headline: string | null;
+            /** Is Same As Accepted */
+            is_same_as_accepted: boolean;
+            /** Late S */
+            late_s: number | null;
+            /** Longest Between Nights S */
+            longest_between_nights_s: number | null;
+            /** Moves */
+            moves: components["schemas"]["MoveView"][];
+            no_plan: components["schemas"]["NoPlanView"] | null;
+            /** Offer */
+            offer: string | null;
+            /** Rows */
+            rows: components["schemas"]["PlanRowView"][];
+            /** Too Long For A Day */
+            too_long_for_a_day: components["schemas"]["PlateView"][];
+            /** Took Too Long */
+            took_too_long: boolean;
+            totals: components["schemas"]["TotalsView"] | null;
+            totals_before: components["schemas"]["TotalsView"] | null;
+        };
+        /** PrintAgainChange */
+        PrintAgainChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "print_again";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Times */
+            times: number;
+        };
         /**
          * PrintButton
          * @enum {string}
@@ -12029,6 +14487,49 @@ export interface components {
              */
             printer_id: string;
         };
+        /** PrintedBeforeAnswer */
+        PrintedBeforeAnswer: {
+            /** Offered */
+            offered: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Use Them */
+            use_them: boolean;
+        };
+        /**
+         * PrintedBeforeQuestion
+         * @description Asked once, at the first build of a model with several parts. Nothing is chosen for you.
+         */
+        PrintedBeforeQuestion: {
+            /** Is In Use */
+            is_in_use: boolean;
+            /** Part Name */
+            part_name: string | null;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string | null;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Revision Label */
+            revision_label: string;
+        };
         /**
          * PrintedWithin
          * @description Counted in local days, today included.
@@ -12040,6 +14541,14 @@ export interface components {
          * @enum {string}
          */
         PrintEnd: "running" | "ended" | "not_known";
+        /**
+         * PrintEndsAt
+         * @description When a print ends, as the owner says. Null takes the answer away.
+         */
+        PrintEndsAt: {
+            /** Ends At */
+            ends_at: string | null;
+        };
         /** PrinterPage */
         PrinterPage: {
             /** Earlier */
@@ -12236,21 +14745,15 @@ export interface components {
             attempt: components["schemas"]["AttemptView"];
             /** Cost */
             cost: string | null;
-            /** Cost Exact */
-            cost_exact: string | null;
             /** Cost Is Estimate */
             cost_is_estimate: boolean;
             /** Cost Is Minimum */
             cost_is_minimum: boolean;
-            /** Cost Lines */
-            cost_lines: components["schemas"]["CostLine"][];
             /** Duration Is Minimum */
             duration_is_minimum: boolean;
             /** Duration S */
             duration_s: number | null;
             end: components["schemas"]["EndView"];
-            /** Finish At */
-            finish_at: string | null;
             /** Last Seen At */
             last_seen_at: string | null;
             /** Model Id */
@@ -12260,9 +14763,6 @@ export interface components {
             picture: components["schemas"]["PictureOfPrint"];
             /** Progress Pct */
             progress_pct: number | null;
-            /** Remaining S */
-            remaining_s: number | null;
-            removal: components["schemas"]["RemovalPreview"] | null;
             /** Slots At Start */
             slots_at_start: components["schemas"]["SlotAtStart"][];
             start_is: components["schemas"]["StartKnown"] | null;
@@ -12295,10 +14795,6 @@ export interface components {
             attempt_id: string;
             /** Copies */
             copies: number | null;
-            /** Cost */
-            cost: string | null;
-            /** Cost Is Minimum */
-            cost_is_minimum: boolean;
             /** Does Not Fit */
             does_not_fit: boolean;
             /** Duration Is Minimum */
@@ -12326,8 +14822,6 @@ export interface components {
             needs_you: boolean;
             /** Part Names */
             part_names: string[];
-            /** Picture File Id */
-            picture_file_id: string | null;
             /** Plate Id */
             plate_id: string | null;
             reported: components["schemas"]["AttemptState"];
@@ -12429,6 +14923,38 @@ export interface components {
              */
             type: string;
         };
+        /** ProgressChanged */
+        ProgressChanged: {
+            /** Event Id */
+            event_id: string | null;
+            progress: components["schemas"]["ProgressView"];
+        };
+        /**
+         * ProgressView
+         * @description How far a project is. ``plates_unknown`` prints have contents that nobody knows: their pieces
+         *     are missing in the numbers, and are never 0.
+         */
+        ProgressView: {
+            /** Is Complete */
+            is_complete: boolean;
+            /** Parts */
+            parts: components["schemas"]["PartProgressView"][];
+            /** Pieces Needed */
+            pieces_needed: number;
+            /** Pieces Ready */
+            pieces_ready: number;
+            /** Plates Done */
+            plates_done: number;
+            /** Plates Total */
+            plates_total: number;
+            /** Plates Unknown */
+            plates_unknown: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /** ProjectAnswerIn */
         ProjectAnswerIn: {
             /** Is New File */
@@ -12458,11 +14984,31 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** ProjectChange */
+        ProjectChange: {
+            /** Version */
+            version: number;
+        };
         /**
          * ProjectChoice
          * @enum {string}
          */
         ProjectChoice: "new" | "here" | "later";
+        /**
+         * ProjectFilter
+         * @enum {string}
+         */
+        ProjectFilter: "open" | "needs_you" | "finished";
+        /** ProjectFirstChange */
+        ProjectFirstChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "project_first";
+            /** Project Id */
+            project_id: string | null;
+        };
         /** ProjectOfPlate */
         ProjectOfPlate: {
             /**
@@ -12473,10 +15019,24 @@ export interface components {
             /** Plate Name */
             plate_name: string;
         };
+        /** ProjectOpened */
+        ProjectOpened: {
+            /** Version */
+            version: number;
+        };
         /** ProjectPartsIn */
         ProjectPartsIn: {
             /** Parts */
             parts: components["schemas"]["PartChoiceIn"][];
+        };
+        /** ProjectProgressView */
+        ProjectProgressView: {
+            /** Has Print To Confirm */
+            has_print_to_confirm: boolean;
+            /** Holds Filament */
+            holds_filament: boolean;
+            /** Is Printing */
+            is_printing: boolean;
         };
         /** ProjectQuestionOut */
         ProjectQuestionOut: {
@@ -12494,10 +15054,122 @@ export interface components {
             plate_id: string;
         };
         /**
+         * ProjectSort
+         * @enum {string}
+         */
+        ProjectSort: "next_print" | "newest" | "name" | "deadline";
+        /**
+         * ProjectsShown
+         * @enum {string}
+         */
+        ProjectsShown: "open" | "finished";
+        /**
+         * ProjectState
+         * @enum {string}
+         */
+        ProjectState: "open" | "stopped" | "finished";
+        /**
+         * ProjectStatus
+         * @description The first that applies, in this order (D5, "Project status").
+         * @enum {string}
+         */
+        ProjectStatus: "problem" | "to_confirm" | "waits_for_fit" | "printing" | "next_print" | "fits_now" | "not_planned" | "finished" | "stopped";
+        /** ProjectStopped */
+        ProjectStopped: {
+            /** Can Undo */
+            can_undo: boolean;
+            /**
+             * Freed G
+             * Format: decimal
+             * @example 12.5
+             */
+            freed_g: string;
+            /**
+             * Kept G
+             * Format: decimal
+             * @example 12.5
+             */
+            kept_g: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * ProjectsView
+         * @description The counts are over all projects, not over the rows that were loaded.
+         */
+        ProjectsView: {
+            /** Finished */
+            finished: number;
+            /** Items */
+            items: components["schemas"]["ProjectView"][];
+            /** Limit */
+            limit: number;
+            /** Needs You */
+            needs_you: number;
+            /** Offset */
+            offset: number;
+            /** Open */
+            open: number;
+            /** Total */
+            total: number;
+        };
+        /** ProjectView */
+        ProjectView: {
+            /** Closed At */
+            closed_at: string | null;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** End Is Tentative */
+            end_is_tentative: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is First */
+            is_first: boolean;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Name */
+            name: string | null;
+            next_print: components["schemas"]["PlateView"] | null;
+            /** Next Start At */
+            next_start_at: string | null;
+            progress: components["schemas"]["ProgressView"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Proposal Id */
+            proposal_id: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Sets */
+            sets: number;
+            status: components["schemas"]["ProjectStatus"];
+            /** Version */
+            version: number;
+        };
+        /**
          * ProposalKind
          * @enum {string}
          */
         ProposalKind: "tag" | "summary" | "description" | "search_filter";
+        /**
+         * ProposalLayout
+         * @description Which page a proposal gets, the first that applies (D5, "Which layout a proposal has").
+         * @enum {string}
+         */
+        ProposalLayout: "spool_too_small" | "no_usable_spool" | "does_not_fit" | "after_failure" | "project_added" | "compare" | "first_plan";
+        /**
+         * ProposalNote
+         * @description The notes under the headline of a proposal.
+         * @enum {string}
+         */
+        ProposalNote: "saves_a_visit" | "partly_planned" | "spools_in_use" | "waste_missing" | "not_proven" | "figures_not_confirmed" | "late";
         /** ProposalOut */
         ProposalOut: {
             /** Accepted Value */
@@ -12554,10 +15226,121 @@ export interface components {
             };
         };
         /**
+         * ProposalProjectView
+         * @description The Projects block of a plan for several projects (K34).
+         */
+        ProposalProjectView: {
+            /** End Is Tentative */
+            end_is_tentative: boolean;
+            /** Is First */
+            is_first: boolean;
+            /** Last Print Ends At */
+            last_print_ends_at: string | null;
+            /** Name */
+            name: string | null;
+            /** Next Start At */
+            next_start_at: string | null;
+            /** Plates Planned */
+            plates_planned: number;
+            /** Plates Total */
+            plates_total: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /**
          * ProposalStatus
          * @enum {string}
          */
         ProposalStatus: "pending" | "accepted" | "rejected" | "undone" | "superseded";
+        /**
+         * ProposalView
+         * @description A calculated plan that isn't accepted. It reserves nothing.
+         */
+        ProposalView: {
+            about: components["schemas"]["PlateView"] | null;
+            about_left_out: components["schemas"]["LeftOutView"] | null;
+            /** Accepted Elsewhere */
+            accepted_elsewhere: boolean;
+            /** Basis */
+            basis: string;
+            /** Can Accept */
+            can_accept: boolean;
+            /** Cause */
+            cause: string;
+            /** Causes */
+            causes: components["schemas"]["CauseView"][];
+            /** Changed */
+            changed: components["schemas"]["ChangedInput"][];
+            /** Days */
+            days: components["schemas"]["DayView"][];
+            /** Days Before */
+            days_before: components["schemas"]["DayView"][];
+            /** Ends Later S */
+            ends_later_s: number | null;
+            /** Has Accepted Plan */
+            has_accepted_plan: boolean;
+            /** Headline */
+            headline: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is Proven */
+            is_proven: boolean;
+            /** Late S */
+            late_s: number | null;
+            layout: components["schemas"]["ProposalLayout"];
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /** Moves */
+            moves: components["schemas"]["MoveView"][];
+            /** Newest Plan Id */
+            newest_plan_id: string | null;
+            night_switches: components["schemas"]["NightSwitchesView"] | null;
+            no_usable_spool: components["schemas"]["NoUsableSpool"] | null;
+            /** Notes */
+            notes: components["schemas"]["ProposalNote"][];
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Printed Before */
+            printed_before: components["schemas"]["PrintedBeforeQuestion"][];
+            /** Projects */
+            projects: components["schemas"]["ProposalProjectView"][];
+            /** Rows */
+            rows: components["schemas"]["PlanRowView"][];
+            /** Rows Before */
+            rows_before: components["schemas"]["PlanRowView"][];
+            /** Shortages */
+            shortages: components["schemas"]["PlateShortageView"][];
+            /** Smallest Changes */
+            smallest_changes: components["schemas"]["SmallestChangeView"][];
+            state: components["schemas"]["PlanState"];
+            /** Title */
+            title: string;
+            totals: components["schemas"]["TotalsView"];
+            totals_before: components["schemas"]["TotalsView"] | null;
+            /** Visits */
+            visits: components["schemas"]["VisitView"][];
+            /** Why */
+            why: string[];
+        };
+        /**
+         * ProposeAgain
+         * @description What "Propose this order again" is about: null when nothing of it can be planned.
+         */
+        ProposeAgain: {
+            /** Can Propose */
+            can_propose: boolean;
+            /** Printed Since */
+            printed_since: number;
+        };
         /**
          * Provenance
          * @description Origin of a quantity or fact. Kept beside the value, never merged into it.
@@ -12698,18 +15481,77 @@ export interface components {
             model_name: string;
         };
         /**
-         * RemovalPreview
-         * @description What "Remove from history" would do, to say in its question.
+         * ReminderView
+         * @description Setting one isn't written in the history (D9), so Undo takes away this reminder.
          */
-        RemovalPreview: {
-            /** Opens Plate */
-            opens_plate: boolean;
-            /** Plate Name */
-            plate_name: string | null;
-            /** Returned */
-            returned: components["schemas"]["ReturnedGrams"][];
-            /** Unchanged */
-            unchanged: components["schemas"]["UnchangedSpool"][];
+        ReminderView: {
+            /**
+             * Reminder Id
+             * Format: uuid
+             */
+            reminder_id: string;
+        };
+        /**
+         * RemovedChange
+         * @description "Remove from this plan": out of the project, and the plates that waited go on.
+         */
+        RemovedChange: {
+            /** Is Removed */
+            is_removed: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "removed";
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /**
+         * RemovePlanPreview
+         * @description What "Remove plan" frees, and what goes on being held for prints that started.
+         */
+        RemovePlanPreview: {
+            /** Freed */
+            freed: components["schemas"]["HeldSpoolView"][];
+            /**
+             * Freed G
+             * Format: decimal
+             * @example 12.5
+             */
+            freed_g: string;
+            /** Kept */
+            kept: components["schemas"]["HeldSpoolView"][];
+            /** Kept For */
+            kept_for: string[];
+            /**
+             * Kept G
+             * Format: decimal
+             * @example 12.5
+             */
+            kept_g: string;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Still In Use */
+            still_in_use: components["schemas"]["SpoolInPlan"][];
+        };
+        /** RemovePlanRequest */
+        RemovePlanRequest: {
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
         };
         /**
          * ReservationState
@@ -12822,16 +15664,6 @@ export interface components {
          * @enum {string}
          */
         ResultLayout: "one" | "several" | "some_words" | "none";
-        /** ReturnedGrams */
-        ReturnedGrams: {
-            /**
-             * Grams
-             * Format: decimal
-             * @example 12.5
-             */
-            grams: string;
-            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
-        };
         /**
          * ReviewOut
          * @description Everything a review page shows about where the file goes and what that does.
@@ -12864,6 +15696,20 @@ export interface components {
          * @enum {string}
          */
         RevisionAction: "new_revision" | "new_part" | "same";
+        /**
+         * RevisionAnswer
+         * @description "Keep the one I have" or "Print it again", once for all prints of that revision in this
+         *     project. ``may_be_printed``: "Print revision 1 anyway".
+         */
+        RevisionAnswer: {
+            /** Counts */
+            counts: boolean;
+            /**
+             * May Be Printed
+             * @default false
+             */
+            may_be_printed: boolean;
+        };
         /** RevisionAnswerIn */
         RevisionAnswerIn: {
             action: components["schemas"]["RevisionAction"];
@@ -13020,11 +15866,86 @@ export interface components {
             /** Use Now */
             use_now?: boolean | null;
         };
+        /**
+         * RiskView
+         * @description Before a plate that has no spool for a second try. ``plate`` null: there is no such plate.
+         */
+        RiskView: {
+            /** Choices */
+            choices: components["schemas"]["SmallestChangeView"][];
+            /** Is Kept */
+            is_kept: boolean;
+            /** Lines */
+            lines: components["schemas"]["PlannedLineView"][];
+            plate: components["schemas"]["PlateView"] | null;
+            /** Shortages */
+            shortages: components["schemas"]["PlateShortageView"][];
+            /** Starts At */
+            starts_at: string | null;
+        };
         /** RowDifference */
         RowDifference: {
             /** Differences */
             differences: components["schemas"]["Difference"][];
             row: components["schemas"]["ComparedRow"];
+        };
+        /**
+         * RowShortageView
+         * @description "Black C is 2 g short", of a plate that is planned.
+         */
+        RowShortageView: {
+            /** At Least */
+            at_least: boolean;
+            /**
+             * Short G
+             * Format: decimal
+             * @example 12.5
+             */
+            short_g: string;
+            spool: components["schemas"]["SpoolInPlan"];
+        };
+        /**
+         * RowStatus
+         * @description The status of a plate's row, the first that applies in this order (D5, "Row status").
+         * @enum {string}
+         */
+        RowStatus: "failed" | "partly_good" | "cancelled" | "to_confirm" | "printing" | "finished" | "left_out_by_you" | "no_estimate" | "waits_for_slice" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "waits_for_fit" | "planned";
+        /**
+         * RulesPreview
+         * @description "With these changes" on the rules page.
+         */
+        RulesPreview: {
+            /**
+             * Always Overnight Plate Ids
+             * @default []
+             */
+            always_overnight_plate_ids: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rules";
+            settings: components["schemas"]["SettingsRequest"];
+        };
+        /**
+         * RulesView
+         * @description The block "Your rules".
+         */
+        RulesView: {
+            /** Avoid Leftovers */
+            avoid_leftovers: boolean;
+            /** Avoid Night Ends */
+            avoid_night_ends: boolean;
+            /** Fewer Loads */
+            fewer_loads: boolean;
+            /** Finish Later S */
+            finish_later_s: number;
+            /** First Project Name */
+            first_project_name: string | null;
+            /** Prints May Run Overnight */
+            prints_may_run_overnight: boolean;
+            /** Swap Time S */
+            swap_time_s: number;
         };
         /** RunList */
         RunList: {
@@ -13041,6 +15962,24 @@ export interface components {
             /** Name */
             name: string | null;
             progress_pct: components["schemas"]["Reading_float_"];
+        };
+        /** RunningPrintView */
+        RunningPrintView: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            end_known_from: components["schemas"]["EndKnownFrom"] | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Name */
+            name: string | null;
+            plate: components["schemas"]["PlateView"] | null;
+            /** Progress Pct */
+            progress_pct: number | null;
+            /** Started At */
+            started_at: string | null;
         };
         /** RunOut */
         RunOut: {
@@ -14198,6 +17137,38 @@ export interface components {
             slots: components["schemas"]["SlotAssignmentView"][];
         };
         /**
+         * SmallestChangeKind
+         * @enum {string}
+         */
+        SmallestChangeKind: "leave_out" | "weigh_again" | "add_spool" | "split_plate" | "allow_once" | "move_deadline" | "print_rest_first" | "other_colour";
+        /**
+         * SmallestChangeView
+         * @description One of at most three, each calculated for real. The first is the main button.
+         */
+        SmallestChangeView: {
+            /** Changes */
+            changes: components["schemas"]["DraftChange"][];
+            /** Channel */
+            channel: number | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Ends Later S */
+            ends_later_s: number | null;
+            kind: components["schemas"]["SmallestChangeKind"];
+            /** Minimum G */
+            minimum_g: string | null;
+            /** Plates */
+            plates: components["schemas"]["PlateView"][];
+            /** Plates Added */
+            plates_added: components["schemas"]["PlateView"][];
+            /** Project Id */
+            project_id: string | null;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+            totals: components["schemas"]["TotalsView"] | null;
+        };
+        /**
          * SourceFilter
          * @enum {string}
          */
@@ -14255,11 +17226,92 @@ export interface components {
             /** Version Text */
             version_text?: string | null;
         };
+        /** SpanView */
+        SpanView: {
+            /**
+             * From At
+             * Format: date-time
+             */
+            from_at: string;
+            /**
+             * Until At
+             * Format: date-time
+             */
+            until_at: string;
+        };
         /** SpoolAfter */
         SpoolAfter: {
             after: components["schemas"]["AmountOut"];
             before: components["schemas"]["AmountOut"];
             spool: components["schemas"]["SpoolRefOut"];
+        };
+        /** SpoolChange */
+        SpoolChange: {
+            /** Channel */
+            channel: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "spool";
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Spool Id */
+            spool_id: string | null;
+        };
+        /** SpoolChoicesView */
+        SpoolChoicesView: {
+            /** Groups */
+            groups: components["schemas"]["SpoolGroupView"][];
+            /** None Holds All */
+            none_holds_all: boolean;
+            /** Plates */
+            plates: components["schemas"]["PlateView"][];
+            /** Without Sample Spools */
+            without_sample_spools: number;
+        };
+        /**
+         * SpoolChoiceVerdict
+         * @enum {string}
+         */
+        SpoolChoiceVerdict: "fits" | "too_little" | "in_use" | "not_weighed" | "other_colour" | "other_material";
+        /** SpoolChoiceView */
+        SpoolChoiceView: {
+            /** Brand */
+            brand: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Family */
+            family: string | null;
+            /** Finish */
+            finish: string | null;
+            /** Free G */
+            free_g: string | null;
+            /** Free Unknown Until */
+            free_unknown_until: string | null;
+            /** In Use By */
+            in_use_by: string | null;
+            /** Is Chosen */
+            is_chosen: boolean;
+            /** Is Planned */
+            is_planned: boolean;
+            /** Left After G */
+            left_after_g: string | null;
+            /** Material */
+            material: string | null;
+            /** Needed G */
+            needed_g: string | null;
+            /** Short G */
+            short_g: string | null;
+            /** Slot */
+            slot: number | null;
+            spool: components["schemas"]["SpoolInPlan"];
+            verdict: components["schemas"]["SpoolChoiceVerdict"];
+            /** Waste Missing */
+            waste_missing: boolean;
         };
         /**
          * SpoolEffect
@@ -14295,6 +17347,37 @@ export interface components {
              */
             grams: string;
             spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
+        };
+        /**
+         * SpoolGroupView
+         * @description One group per colour: a plate in two colours has two.
+         */
+        SpoolGroupView: {
+            /** Channel */
+            channel: number;
+            /** Choices */
+            choices: components["schemas"]["SpoolChoiceView"][];
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Colour Name */
+            colour_name: string | null;
+            estimate_state: components["schemas"]["EstimateState"] | null;
+            /** Material */
+            material: string | null;
+        };
+        /** SpoolInPlan */
+        SpoolInPlan: {
+            /** Code */
+            code: string | null;
+            /** Colour Hex */
+            colour_hex: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
         };
         /**
          * SpoolLeft
@@ -14573,11 +17656,84 @@ export interface components {
             weighed_holds_g: string;
         };
         /**
+         * StartEffect
+         * @enum {string}
+         */
+        StartEffect: "next_in_plan" | "no_effect" | "delays_plan" | "no_plan";
+        /**
+         * StartFactsView
+         * @description What the form of "Mark as started" goes by.
+         */
+        StartFactsView: {
+            busy_with: components["schemas"]["RunningPrintView"] | null;
+            /** Can Start */
+            can_start: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            /** Earliest At */
+            earliest_at: string | null;
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            open_fit_check: components["schemas"]["PlateView"] | null;
+            plate: components["schemas"]["PlateView"];
+            /** Spools */
+            spools: components["schemas"]["StartSpoolView"][];
+            /** Why Not */
+            why_not: string | null;
+        };
+        /**
          * StartKnown
          * @description How the start of an observed print is known.
          * @enum {string}
          */
         StartKnown: "seen" | "range" | "first_report" | "already_printing";
+        /** StartNowView */
+        StartNowView: {
+            /**
+             * Back At
+             * Format: date-time
+             */
+            back_at: string;
+            /** Does Not Fit */
+            does_not_fit: components["schemas"]["CannotStartView"][];
+            /** Does Not Fit Total */
+            does_not_fit_total: number;
+            /** End Is Unknown */
+            end_is_unknown: boolean;
+            /** First Start At */
+            first_start_at: string | null;
+            /** Fits */
+            fits: components["schemas"]["CanStartView"][];
+            /** Fits Total */
+            fits_total: number;
+            /** Free At */
+            free_at: string | null;
+            /** Without Sample Spools */
+            without_sample_spools: number;
+        };
+        /** StartSpool */
+        StartSpool: {
+            /** Channel */
+            channel: number;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
+        };
+        /** StartSpoolView */
+        StartSpoolView: {
+            /** Channel */
+            channel: number;
+            /** Is Planned */
+            is_planned: boolean;
+            /** Slot */
+            slot: number | null;
+            spool: components["schemas"]["SpoolInPlan"];
+        };
         /** StatusCounts */
         StatusCounts: {
             /** Added */
@@ -14622,6 +17778,32 @@ export interface components {
             text_model: string | null;
             /** Vision Model */
             vision_model: string | null;
+        };
+        /**
+         * StopPreviewView
+         * @description What stopping a project does. Prints that run or wait to be confirmed are left alone.
+         */
+        StopPreviewView: {
+            /**
+             * Freed G
+             * Format: decimal
+             * @example 12.5
+             */
+            freed_g: string;
+            /** Has Prints */
+            has_prints: boolean;
+            /** Kept */
+            kept: components["schemas"]["KeptPrintView"][];
+            /**
+             * Kept G
+             * Format: decimal
+             * @example 12.5
+             */
+            kept_g: string;
+            /** Prints Freed */
+            prints_freed: number;
+            /** Version */
+            version: number;
         };
         /** StorageOut */
         StorageOut: {
@@ -14961,6 +18143,33 @@ export interface components {
             started_at: string | null;
         };
         /**
+         * TimesView
+         * @description Null: no clock times. ``…_tentative``: the page says "about".
+         */
+        TimesView: {
+            /** End Is Tentative */
+            end_is_tentative: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /** Off Bed At */
+            off_bed_at: string | null;
+            /** Start Is Tentative */
+            start_is_tentative: boolean;
+            /** Starts At */
+            starts_at: string | null;
+        };
+        /** ToConfirmView */
+        ToConfirmView: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /** Free After G */
+            free_after_g: string | null;
+            plate: components["schemas"]["PlateView"] | null;
+            /** Prints */
+            prints: number;
+            spool: components["schemas"]["SpoolInPlan"] | null;
+        };
+        /**
          * TotalsOut
          * @description Figures that don't count are unknown. Null: nothing is known.
          */
@@ -14976,6 +18185,39 @@ export interface components {
             /** Plates Without Grams */
             plates_without_grams: number;
         };
+        /** TotalsView */
+        TotalsView: {
+            /** Fastest Ends At */
+            fastest_ends_at: string | null;
+            /** Fastest Visits */
+            fastest_visits: number | null;
+            /** Last Print Ends At */
+            last_print_ends_at: string | null;
+            /** Night Ends */
+            night_ends: number | null;
+            /** Off Bed At */
+            off_bed_at: string | null;
+            /** Plates Planned */
+            plates_planned: number;
+            /** Plates Total */
+            plates_total: number;
+            /** Print S */
+            print_s: number | null;
+            /**
+             * Reserved G
+             * Format: decimal
+             * @example 12.5
+             */
+            reserved_g: string;
+            /** Spool Loads */
+            spool_loads: number | null;
+            /** Swap S */
+            swap_s: number | null;
+            /** Visits */
+            visits: number | null;
+            /** Waiting S */
+            waiting_s: number | null;
+        };
         /**
          * TreeEntryOut
          * @description A subfolder in the picker.
@@ -14990,7 +18232,7 @@ export interface components {
             /** Path */
             path: string;
             /** Readable Files */
-            readable_files: number | null;
+            readable_files: number;
         };
         /** TrialCreate */
         TrialCreate: {
@@ -15073,6 +18315,22 @@ export interface components {
             disk_question_id: string;
         };
         /**
+         * TurnDownRequest
+         * @description "Keep my plan". Without an accepted plan there is only "Not now", which saves nothing.
+         */
+        TurnDownRequest: {
+            /** Basis */
+            basis: string;
+        };
+        /** TurnedDownView */
+        TurnedDownView: {
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+        };
+        /**
          * TypedEstimateIn
          * @description "Enter estimates" for one plate, by its number in the file.
          */
@@ -15093,15 +18351,6 @@ export interface components {
             not_used: number[];
             /** Plate */
             plate: string;
-        };
-        /**
-         * UnchangedSpool
-         * @description A spool of the print that gets nothing back. ``net_g`` None: it stays unknown.
-         */
-        UnchangedSpool: {
-            /** Net G */
-            net_g: string | null;
-            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
         };
         /**
          * UndoAvailability
@@ -15338,6 +18587,60 @@ export interface components {
         VersionRequest: {
             /** Version */
             version: number;
+        };
+        /**
+         * VersionView
+         * @description One version, compared with the version that was accepted before it. A plan that was turned
+         *     down is compared with the plan in use then.
+         */
+        VersionView: {
+            before: components["schemas"]["TotalsView"] | null;
+            /** Causes */
+            causes: components["schemas"]["CauseView"][];
+            /** Days */
+            days: components["schemas"]["DayView"][];
+            /** Is First */
+            is_first: boolean;
+            /** Kept Risk At */
+            kept_risk_at: string | null;
+            /** Moves */
+            moves: components["schemas"]["MoveView"][];
+            propose_again: components["schemas"]["ProposeAgain"] | null;
+            /** Rows */
+            rows: components["schemas"]["PlanRowView"][];
+            summary: components["schemas"]["PlanSummaryView"];
+        };
+        /** VisitStepView */
+        VisitStepView: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            checks_fit_of: components["schemas"]["PlateView"] | null;
+            /** Is Tentative */
+            is_tentative: boolean;
+            /** Lines */
+            lines: components["schemas"]["PlannedLineView"][];
+            starts: components["schemas"]["PlateView"] | null;
+            takes_off: components["schemas"]["PlateView"] | null;
+        };
+        /** VisitView */
+        VisitView: {
+            /** Is Tentative */
+            is_tentative: boolean;
+            /** Steps */
+            steps: components["schemas"]["VisitStepView"][];
+            /**
+             * Window End At
+             * Format: date-time
+             */
+            window_end_at: string;
+            /**
+             * Window Start At
+             * Format: date-time
+             */
+            window_start_at: string;
         };
         /**
          * WaitingBecause
@@ -18222,7 +21525,6 @@ export interface operations {
         parameters: {
             query: {
                 attempt_id: string[];
-                channel?: number[] | null;
                 from_spool_id: string[];
                 settlement_number: number[];
                 to_spool_id: string;
@@ -19448,38 +22750,6 @@ export interface operations {
             };
         };
     };
-    imports_forget_folder_file: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                file_id: string;
-                folder_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     imports_set_folder_file_place: {
         parameters: {
             query?: never;
@@ -19504,38 +22774,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    imports_list_places_for_folder_file: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-                folder_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FolderFilePlaceOut"][];
-                };
             };
             /** @description Any failure */
             default: {
@@ -19773,40 +23011,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    imports_list_missing_folder_files: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path: {
-                folder_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page_MissingFolderFileOut_"];
-                };
             };
             /** @description Any failure */
             default: {
@@ -23782,6 +26986,201 @@ export interface operations {
             };
         };
     };
+    planner_list_models_to_add: {
+        parameters: {
+            query?: {
+                filter?: components["schemas"]["AddModelsFilter"];
+                limit?: number;
+                offset?: number;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelsToAdd"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_start_calculation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_calculation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calculation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_cancel_calculation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                calculation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_look_longer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                calculation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_calendar_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": unknown;
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     planner_list_dates: {
         parameters: {
             query?: {
@@ -23919,11 +27318,202 @@ export interface operations {
             };
         };
     };
+    planner_get_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_change_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_discard_draft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftDiscarded"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_edit_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_fit_checks: {
+        parameters: {
+            query?: {
+                plate?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FitView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_save_fit_answers: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FitAnswers"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FitSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     planner_list_items: {
         parameters: {
             query?: {
                 limit?: number;
                 offset?: number;
+                show?: components["schemas"]["ProjectsShown"];
             };
             header?: never;
             path?: never;
@@ -23986,7 +27576,7 @@ export interface operations {
             };
         };
     };
-    planner_remove_item: {
+    planner_open_project_again: {
         parameters: {
             query?: never;
             header: {
@@ -23999,9 +27589,902 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ItemRemoval"];
+                "application/json": components["schemas"]["ProjectChange"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOpened"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_remove_plate: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plate_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateRemoved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_preview_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopPreviewView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_stop_project: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectStopped"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_older_pieces: {
+        parameters: {
+            query?: {
+                is_another_one?: boolean;
+                part?: string[] | null;
+                sets?: number;
+            };
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OlderPiecesView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_start_nights: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NightsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_mark_pieces_failed: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiecesFailed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiecesChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_move_pieces: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PieceMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiecesChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_accept_change: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_preview_plan_removal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovePlanPreview"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_remove_plan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRemovedView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_list_plates: {
+        parameters: {
+            query?: {
+                filter?: components["schemas"]["PlannerPlateFilter"];
+                limit?: number;
+                offset?: number;
+                q?: string;
+                sort?: components["schemas"]["PlateSort"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatesView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_spool_choices: {
+        parameters: {
+            query?: {
+                also?: string[] | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolChoicesView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_preview_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_say_when_print_ends: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintEndsAt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_link_print: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkPrint"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_leave_print_outside: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_list_projects: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                show?: components["schemas"]["ProjectFilter"];
+                sort?: components["schemas"]["ProjectSort"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectsView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_add_projects: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelsAdded"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_answer_revision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                project_id: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressChanged"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_accept_plan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_turn_down_plan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnDownRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnedDownView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_add_reminder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReminder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_remove_reminder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {
@@ -24009,6 +28492,171 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_risk: {
+        parameters: {
+            query?: {
+                plate?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_keep_run_out: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_keep_run_risk: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_start_facts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartFactsView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_mark_started: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkStarted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkedView"];
+                };
             };
             /** @description Any failure */
             default: {
@@ -24085,6 +28733,75 @@ export interface operations {
             };
         };
     };
+    planner_keep_plan_with_short_spool: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                spool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepShortSpool"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSaved"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_start_now: {
+        parameters: {
+            query?: {
+                back?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartNowView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     planner_preview_undo: {
         parameters: {
             query?: never;
@@ -24137,6 +28854,137 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UndoView"];
                 };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_list_versions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PlanSummaryView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_propose_version: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_answer_missed_visit: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissedVisit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any failure */
             default: {
