@@ -5425,7 +5425,8 @@ export interface components {
             /** Name */
             name: string;
             /** Size Bytes */
-            size_bytes: number;
+            size_bytes: number | null;
+            whose: components["schemas"]["Whose"];
         };
         /** BackupOut */
         BackupOut: {
@@ -5443,20 +5444,28 @@ export interface components {
          * @description Why a backup failed. ``scripts/backup`` writes these words.
          * @enum {string}
          */
-        BackupProblem: "no_room" | "file_missing" | "file_damaged" | "database_copy" | "file_copy" | "stopped" | "cut_off";
+        BackupProblem: "no_room" | "file_missing" | "file_damaged" | "database_copy" | "file_copy" | "stopped" | "no_folder" | "restore_halfway" | "cut_off";
         /** BackupsOut */
         BackupsOut: {
+            /** Can Read Folder */
+            can_read_folder: boolean;
             /** Choices */
             choices: components["schemas"]["BackupChoiceOut"][];
             /** Good Count */
             good_count: number;
             /** Good Size Bytes */
-            good_size_bytes: number;
+            good_size_bytes: number | null;
+            /** Is Restore Halfway */
+            is_restore_halfway: boolean;
             /** Is Running */
             is_running: boolean;
             last_good: components["schemas"]["BackupOut"] | null;
             last_restore: components["schemas"]["RestoreOut"] | null;
             last_try: components["schemas"]["BackupOut"] | null;
+            /** None Since Restore At */
+            none_since_restore_at: string | null;
+            /** Other Data Count */
+            other_data_count: number;
             /** Own Models Since */
             own_models_since: number;
             /** Shows Stopped Restore */
@@ -13585,6 +13594,12 @@ export interface components {
              */
             weigh_in_id: string;
         };
+        /**
+         * Whose
+         * @description Which data a backup holds, compared with the data in use.
+         * @enum {string}
+         */
+        Whose: "yours" | "before_restore" | "other_data";
         /**
          * WhyNotFree
          * @enum {string}
