@@ -1,0 +1,82 @@
+/** The sentences of a review that depend on the answer, the print and the pictures (C3, C17). */
+import { formatDateTime, formatTime } from '../../../core/format/instant';
+import type { InboxDetail } from '../data/alert-types';
+
+export type Answer = 'confirmed' | 'dismissed';
+
+export function answerOf({ status }: Pick<InboxDetail, 'status'>): Answer | null {
+  if (status === 'saw_it_too') {
+    return 'confirmed';
+  }
+
+  return status === 'looks_fine' ? 'dismissed' : null;
+}
+
+/** The print of this alert still runs, as far as anybody knows. */
+export function isPrintRunning(alert: Pick<InboxDetail, 'print_of_alert'>): boolean {
+  const print = alert.print_of_alert;
+
+  return print !== null && print.ended_by === null;
+}
+
+export function seenItTooText(alert: Pick<InboxDetail, 'print_of_alert' | 'pictures'>): string {
+  const hasPictures = alert.pictures.some((picture) => picture.gone_at === null);
+
+  if (!hasPictures) {
+    return 'It doesn’t change the result of the print.';
+  }
+
+  return isPrintRunning(alert)
+    ? 'Keeps the pictures with this print. You note the result when the print ends.'
+    : 'Keeps the pictures with this print. It doesn’t change the result of the print.';
+}
+
+const PROBLEM_WORDS = {
+  loose_strands: 'loose strands',
+  lifted_corner: 'a lifted corner',
+  part_moved: 'a part off the bed',
+};
+
+export function looksFineText(alert: Pick<InboxDetail, 'problem'>): string {
+  const what = alert.problem ? PROBLEM_WORDS[alert.problem] : 'this';
+
+  return `Closes it. No more alerts about ${what} during this print.`;
+}
+
+/** What the printer itself last said, with its age. Never that the print keeps running. */
+export function printerReport({ printer }: Pick<InboxDetail, 'printer'>): string {
+  if (!printer || printer.state === null) {
+    return 'Unknown';
+  }
+
+  const percent = printer.percent === null ? '' : `, ${printer.percent} %`;
+  const said = `${printer.state}${percent}`;
+
+  return printer.is_fresh
+    ? `${said.charAt(0).toUpperCase()}${said.slice(1)}`
+    : `Unknown. Last known at ${formatTime(printer.reported_at)}: ${said}`;
+}
+
+export function foundBy(found: string | null): string | null {
+  if (found === null) {
+    return null;
+  }
+
+  if (found === 'recording') {
+    return 'Demo recording. A scripted finding, not a real detection';
+  }
+
+  return found === 'sample' ? 'Sample AI, no real detection' : found;
+}
+
+export function keptWords(alert: InboxDetail): string {
+  if (alert.status === 'saw_it_too') {
+    return 'As long as this print';
+  }
+
+  if (alert.pictures_kept_until) {
+    return `Until ${formatDateTime(alert.pictures_kept_until)}`;
+  }
+
+  return alert.is_demo ? 'As long as the demo data' : 'Until you delete them';
+}

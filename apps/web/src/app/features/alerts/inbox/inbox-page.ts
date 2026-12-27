@@ -177,9 +177,11 @@ const REFRESH_MS = 30_000;
 
         <ng-template appLoadEmpty>
           <app-empty-state
-            heading="No alerts yet"
-            text="Problems with a print show up here, each one once."
-          />
+            heading="No alerts"
+            text="Filamentry tells you here when a print may be going wrong, when contact is lost, or when a print is done."
+          >
+            <a class="btn sm" [routerLink]="links.settings">Choose which alerts you get</a>
+          </app-empty-state>
         </ng-template>
 
         <ng-template appLoadContent>
