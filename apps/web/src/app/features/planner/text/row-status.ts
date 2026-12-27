@@ -22,7 +22,7 @@ export type RowStatus =
   | { code: 'spool_in_use'; spool: string }
   | { code: 'no_spool'; colour: string }
   | { code: 'misses_deadline' }
-  | { code: 'short'; spool: string; grams: number; atLeast: boolean }
+  | { code: 'short'; spool: string; grams: number | null; atLeast: boolean }
   | { code: 'plate_not_planned'; plate: string }
   | { code: 'waits_for_fit'; plates: string[] }
   | { code: 'planned' };
@@ -62,12 +62,17 @@ const TABLE: Table = {
   spool_in_use: ({ spool }) => view(`${spool} is in use`, 'warn', 'spool'),
   no_spool: ({ colour }) => view(`No ${colour.toLowerCase()} spool`, 'warn', 'warn'),
   misses_deadline: () => view('Doesn’t fit before the deadline', 'warn', 'clock'),
-  short: ({ spool, grams, atLeast }) =>
-    view(
+  short: ({ spool, grams, atLeast }) => {
+    if (grams === null) {
+      return view(`${spool} is short, grams unknown`, 'bad', 'warn');
+    }
+
+    return view(
       atLeast ? `At least ${grams} g short on ${spool}` : `${spool} is ${grams} g short`,
       'bad',
       'warn',
-    ),
+    );
+  },
   plate_not_planned: ({ plate }) => view(`${plate} isn’t planned`, 'warn', 'warn'),
   waits_for_fit: ({ plates }) => view(`Fit of ${plates.join(' and ')}`, 'none', 'ruler'),
   planned: () => view('Planned', 'none', 'clock'),

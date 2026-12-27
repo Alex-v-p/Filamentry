@@ -2,8 +2,37 @@
   <h1 class="t1 mb-10" data-page-title>Planner</h1>
 }
 
+@if (calculation.busy(); as busy) {
+  <app-calculation-panel
+    class="mb-6 block"
+    [secondsUsed]="busy.used_s"
+    [secondsLimit]="busy.limit_s"
+    (cancelAsked)="calculation.cancel()"
+  />
+}
+
+@if (calculation.notice(); as notice) {
+  <div class="panel col g8 mb-6 items-start p-5" role="status">
+    <h2 class="t3">{{ notice.title }}</h2>
+
+    <p>{{ notice.text }}</p>
+
+    <div class="row wrap g8">
+      @if (notice.action === 'rules') {
+        <a class="btn" [routerLink]="rulesLink">Change rules</a>
+      } @else if (notice.action; as action) {
+        <button type="button" class="btn" (click)="answerNotice(action)">
+          {{ action === 'longer' ? 'Look longer' : 'Calculate again' }}
+        </button>
+      }
+
+      <button type="button" class="btn quiet" (click)="calculation.notice.set(null)">Close</button>
+    </div>
+  </div>
+}
+
 <app-load-state
-  [resource]="store.list"
+  [resource]="planStore.plan"
   failedTitle="The plan didn’t load"
   safeText="Your plan and reserved filament are safe. Trying again every 30 seconds."
   what="Loading the planner"
@@ -16,23 +45,63 @@
     </div>
   </ng-template>
 
-  <ng-template appLoadEmpty>
-    <app-planner-first-use [offline]="connection.isOffline()" />
-  </ng-template>
+  <ng-template appLoadContent let-data>
+    @switch (data.page.state) {
+      @case ('plan') {
+        <app-accepted-plan
+          [data]="data"
+          [offline]="connection.isOffline()"
+          (commanded)="run($event)"
+          (changeAsked)="openChangePlan($event)"
+        />
+      }
 
-  <ng-template appLoadContent let-list>
-    <app-planner-waiting-projects
-      [items]="list.items"
-      [total]="list.total"
-      [busy]="store.list.busy() && store.list.outdated()"
-      [failed]="moreFailed()"
-      (moreAsked)="store.showMore()"
-    />
+      @case ('first_use') {
+        <app-planner-first-use [offline]="connection.isOffline()" />
+
+        <p class="mt-8">
+          <a class="btn" [routerLink]="projectsLink">All projects</a>
+        </p>
+      }
+
+      @default {
+        <div class="col g32">
+          @if (data.page.state === 'finished') {
+            <app-planner-finished-plan [page]="data.page" />
+          }
+
+          <app-load-state
+            variant="part"
+            [resource]="store.list"
+            failedTitle="Your projects didn’t load"
+            safeText="Your list and reserved filament are safe."
+            what="Loading your projects"
+          >
+            <ng-template appLoadSkeleton>
+              <app-skeleton-rows />
+            </ng-template>
+
+            <ng-template appLoadContent let-list>
+              @if (list.total > 0) {
+                <app-planner-waiting-projects
+                  [items]="list.items"
+                  [total]="list.total"
+                  [busy]="store.list.busy() && store.list.outdated()"
+                  [failed]="moreFailed()"
+                  [offline]="connection.isOffline()"
+                  [proposalId]="data.page.open_proposal_id"
+                  (moreAsked)="store.showMore()"
+                  (planAsked)="calculation.start('first_plan')"
+                />
+              }
+            </ng-template>
+          </app-load-state>
+
+          <p>
+            <a class="btn" [routerLink]="projectsLink">All projects</a>
+          </p>
+        </div>
+      }
+    }
   </ng-template>
 </app-load-state>
-
-@if (store.list.data()) {
-  <p class="mt-8">
-    <a class="btn" [routerLink]="projectsLink">All projects</a>
-  </p>
-}
