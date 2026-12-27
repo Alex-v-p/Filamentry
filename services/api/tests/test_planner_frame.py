@@ -138,25 +138,6 @@ NOT_BUILT: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/versions", None),
     ("GET", f"/versions/{ONE}", None),
     ("POST", f"/versions/{ONE}/propose", None),
-    ("GET", "/page", None),
-    ("GET", "/plates?filter=left_out&sort=number", None),
-    ("GET", "/risk", None),
-    ("GET", f"/runs/{ONE}/started", None),
-    (
-        "POST",
-        f"/runs/{ONE}/started",
-        {"started_at": MOMENT, "spools": [{"channel": 1, "spool_id": TWO}]},
-    ),
-    ("POST", f"/prints/{ONE}/link", {"run_id": TWO}),
-    ("POST", f"/prints/{ONE}/outside", None),
-    ("POST", f"/prints/{ONE}/ends", {"ends_at": MOMENT}),
-    ("POST", f"/visits/{ONE}/missed", {"planned_at": MOMENT, "answer": "not_started"}),
-    ("POST", "/reminders", {"attempt_id": ONE, "spool_id": TWO}),
-    ("POST", "/reminders", {"run_id": ONE, "spool_id": TWO}),
-    ("POST", f"/reminders/{ONE}/remove", None),
-    ("POST", f"/runs/{ONE}/keep-out", None),
-    ("POST", f"/runs/{ONE}/keep-risk", None),
-    ("GET", "/calendar.ics", None),
 ]
 
 

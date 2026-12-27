@@ -207,8 +207,21 @@ class PlateSort(StrEnum):
     MOST_FILAMENT = "most_filament"
 
 
+class RowShortageView(BaseModel):
+    """ "Black C is 2 g short", of a plate that is planned."""
+
+    spool: SpoolView
+    short_g: Grams
+    at_least: bool
+
+
+class AcceptedRowView(PlanRowView):
+    # With the status ``too_little_filament``. What a left-out plate misses is in ``left_out``.
+    short: RowShortageView | None
+
+
 class PlatesView(BaseModel):
-    items: list[PlanRowView]
+    items: list[AcceptedRowView]
     total: int
     limit: int
     offset: int
@@ -290,6 +303,12 @@ class NoteSaved(BaseModel):
 class MissedVisit(BaseModel):
     planned_at: UtcInstant  # as in the panel: another visit by now is refused
     answer: MissedVisitAnswer
+
+
+class KeepShortSpool(BaseModel):
+    """ "Keep my plan" after a weighing."""
+
+    weighed_at: UtcInstant | None  # as in the panel: another weighing by now is refused
 
 
 class NewReminder(BaseModel):
