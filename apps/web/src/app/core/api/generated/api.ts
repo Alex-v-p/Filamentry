@@ -3329,6 +3329,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planner/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Items
+         * @description The open projects, newest first.
+         */
+        get: operations["planner_list_items"];
+        put?: never;
+        /**
+         * Add Item
+         * @description Adds one item. Nothing is reserved. A 409 has one of the codes of ``ItemRefusal``.
+         */
+        post: operations["planner_add_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planner/items/{project_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Item
+         * @description Takes the whole item off the list, while none of its prints started or has filament.
+         */
+        post: operations["planner_remove_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planner/settings": {
         parameters: {
             query?: never;
@@ -5158,6 +5202,13 @@ export interface components {
         AnswerRequest: {
             answer: components["schemas"]["AlertAnswer"] | null;
         };
+        /** ApprovedFilament */
+        ApprovedFilament: {
+            /** Colour Name */
+            colour_name: string | null;
+            /** Material */
+            material: string | null;
+        };
         /** ArchivedMatch */
         ArchivedMatch: {
             /** Is Demo */
@@ -5780,6 +5831,31 @@ export interface components {
              * @enum {string}
              */
             origin: "slice_results" | "gcode" | "filament_sum";
+        };
+        /**
+         * ChosenSpoolBody
+         * @description The spool for one colour of a plate. Without a set number it is for every set.
+         */
+        ChosenSpoolBody: {
+            /** Channel */
+            channel: number;
+            /**
+             * Is Approved
+             * @default false
+             */
+            is_approved: boolean;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Set Number */
+            set_number?: number | null;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
         };
         /** ClearedOut */
         ClearedOut: {
@@ -7767,6 +7843,43 @@ export interface components {
          * @enum {string}
          */
         ImportTargetKind: "new_model" | "model" | "revision";
+        /** ItemAdded */
+        ItemAdded: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Run Ids */
+            run_ids: string[];
+        };
+        /** ItemRemoval */
+        ItemRemoval: {
+            /** Version */
+            version: number;
+        };
+        /** ItemRequest */
+        ItemRequest: {
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Plate Ids */
+            plate_ids: string[];
+            /** Revision Id */
+            revision_id?: string | null;
+            /**
+             * Sets
+             * @default 1
+             */
+            sets: number;
+            /**
+             * Spools
+             * @default []
+             */
+            spools: components["schemas"]["ChosenSpoolBody"][];
+        };
         /**
          * KeptFile
          * @description ``used_by`` are other models; empty when something else in the app still uses the file.
@@ -8179,6 +8292,36 @@ export interface components {
             materials: components["schemas"]["filamentry__filament__schemas_list__Choice"][];
             /** Needs Weighing */
             needs_weighing: number;
+        };
+        /** ListedPlateView */
+        ListedPlateView: {
+            /** Name */
+            name: string | null;
+            /** Number */
+            number: string | null;
+            /**
+             * Plate Id
+             * Format: uuid
+             */
+            plate_id: string;
+            /** Prints */
+            prints: components["schemas"]["ListedPrintView"][];
+        };
+        /** ListedPrintView */
+        ListedPrintView: {
+            /** Copy Number */
+            copy_number: number;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Is Waiting */
+            is_waiting: boolean;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Spools */
+            spools: components["schemas"]["PlannedSpoolView"][];
         };
         /**
          * ListTotal
@@ -9420,6 +9563,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[PlanItemView] */
+        Page_PlanItemView_: {
+            /** Items */
+            items: components["schemas"]["PlanItemView"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** Page[PrinterView] */
         Page_PrinterView_: {
             /** Items */
@@ -9865,6 +10019,50 @@ export interface components {
              * Format: date-time
              */
             next_start_at: string;
+        };
+        /**
+         * PlanItemView
+         * @description An open project. Nothing is reserved for it.
+         */
+        PlanItemView: {
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string | null;
+            /** Plates */
+            plates: components["schemas"]["ListedPlateView"][];
+            /** Prints Total */
+            prints_total: number;
+            /** Prints Waiting */
+            prints_waiting: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Sets */
+            sets: number;
+            /** Version */
+            version: number;
+        };
+        /** PlannedSpoolView */
+        PlannedSpoolView: {
+            approved: components["schemas"]["ApprovedFilament"] | null;
+            /** Channel */
+            channel: number;
+            /**
+             * Spool Id
+             * Format: uuid
+             */
+            spool_id: string;
         };
         /** PlateAnswer */
         PlateAnswer: {
@@ -20346,6 +20544,108 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DatesRemoved"];
                 };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_list_items: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PlanItemView_"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_add_item: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemAdded"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_remove_item: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemRemoval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any failure */
             default: {

@@ -31,6 +31,7 @@ import {
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { CollectionEmpty } from '../collections/collection-empty';
 import { ContentsList } from '../contents/contents-list';
 import { LibraryAddress } from '../data/library-address';
@@ -40,7 +41,6 @@ import { LibraryStore } from '../data/library-store';
 import { FilterBar } from '../filters/filter-bar';
 import { modelCount } from '../filters/filter-words';
 import { FilterNoMatch } from '../filters/no-match';
-import { injectRemoveByStep } from '../filters/remove-by-step';
 import { injectStepFailed } from '../filters/step-failed';
 import { FitsSections } from '../fits/fits-sections';
 import { OfflineAnswers } from '../fits/offline-answers';
@@ -91,6 +91,7 @@ const LARGE_FIRST_FROM = 4;
     LoadState,
     LostFilters,
     ModelTable,
+    MovesFocusOn,
     NgTemplateOutlet,
     NoModelsHere,
     OfflineAnswers,
@@ -126,8 +127,6 @@ export class LibraryPage {
   private readonly injector = inject(Injector);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
-  private readonly removeByStep = injectRemoveByStep();
 
   protected readonly links = libraryLinks;
 
@@ -275,7 +274,7 @@ export class LibraryPage {
   }
 
   protected removeFilter(changes: Partial<LibraryFilters>): void {
-    this.removeByStep(this.address.set(changes), 'first-filter');
+    void this.address.set(changes);
   }
 
   protected showMore(): void {

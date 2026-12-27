@@ -1,4 +1,4 @@
-"""After a late, older file the app keeps the current revision in use, until the owner says more."""
+"""After a late, older file the current revision stays in use: a verdict switches nothing."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -92,12 +92,13 @@ def base(importer: Importer, session_factory: sessionmaker[Session]) -> Base:
         ("v2", FitResult.FAILED),
     ],
 )
-def test_the_owners_verdict_counts(
+def test_the_owners_verdict_switches_nothing(
     base: Base, label: str, verdict: FitResult, attempt_id: UUID | None
 ) -> None:
+    """D2, criterion 52: only the owner brings another revision into use."""
     base.judge(label, verdict, attempt_id)
 
-    assert base.in_use() == "v3"
+    assert base.in_use() == "v2"
 
 
 def test_a_revision_added_by_hand_comes_into_use(base: Base) -> None:

@@ -1,13 +1,11 @@
 import { Location } from '@angular/common';
-import { FocusTrap, FocusTrapFactory } from '@angular/cdk/a11y';
-import { Overlay, OverlayRef } from '@angular/cdk/overlay';
-import { ComponentPortal } from '@angular/cdk/portal';
+import { FocusTrapFactory } from '@angular/cdk/a11y';
+import { Overlay } from '@angular/cdk/overlay';
 import { ViewportRuler } from '@angular/cdk/scrolling';
 import {
   DOCUMENT,
   EnvironmentInjector,
   Injectable,
-  Injector,
   Type,
   afterNextRender,
   effect,
@@ -16,35 +14,24 @@ import {
 } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 
+import { SessionCache } from '../../../core/data/session-cache';
 import { firstFocus } from './first-focus';
-import { RememberedPlace, rememberPlace } from './focus-return';
+import { rememberPlace } from './focus-return';
 import { OpenSurface } from './open-surface';
 import { PageLock } from './page-lock';
 import { PhoneForm } from './phone-form';
 import { listenToClosing } from './surface-closing';
+import { drawContent } from './surface-content';
+import { SurfaceEntry, canLieOn, markOrigin } from './surface-entry';
 import { SurfaceHistory, pathOf } from './surface-history';
 import { fitBesideControl, fitFullPage, placeSurface } from './surface-layout';
 import { SurfaceOpener, SurfaceOptions, SurfaceRef } from './surface-types';
 import { Tooltips } from './tooltips';
 
-/** Set by menu.html on the fields of a step: a pick list or calendar may lie on top. */
-const HOLDS_FIELDS = 'data-surface-fields';
-
-interface Entry {
-  surface: OpenSurface;
-  options: SurfaceOptions<unknown>;
-  overlayRef: OverlayRef;
-  focusTrap: FocusTrap;
-  origin: HTMLElement | null;
-  place: RememberedPlace | null;
-  /** The page it was opened on; null while that page is still being opened. */
-  path: string | null;
-}
-
 /**
  * Opens menus, popovers, pick lists, drawers and dialogs (docs/design/flows/D0.md): one at a time,
  * except a pick list that belongs to a field inside another surface. One that is saving or has
- * unsaved changes doesn't make room: then the new one doesn't open.
+ * unsaved changes doesn't make room: then the new one doesn't open, or waits (`waitsForRoom`).
  */
 @Injectable({ providedIn: 'root' })
 export class Surfaces implements SurfaceOpener {
@@ -67,7 +54,10 @@ export class Surfaces implements SurfaceOpener {
   private readonly tooltips = inject(Tooltips);
 
   /** From back to front. */
-  private entries: Entry[] = [];
+  private entries: SurfaceEntry[] = [];
+
+  /** Questions that open once the surface in their way has closed, see `waitsForRoom`. */
+  private readonly waiting = new Set<SurfaceRef<unknown>>();
 
   /** Closed surfaces that still take their last steps, see `beforeClosed`. */
   private readonly leaving = new Set<OpenSurface>();
@@ -82,6 +72,9 @@ export class Surfaces implements SurfaceOpener {
         this.closeOnOtherPages(pathOf(event.urlAfterRedirects));
       }
     });
+
+    // They are about the owner's data, and what was in their way closes with the sign-out.
+    inject(SessionCache).register(() => this.waiting.forEach((surface) => surface.close()));
 
     inject(ViewportRuler)
       .change()
@@ -100,7 +93,7 @@ export class Surfaces implements SurfaceOpener {
     });
   }
 
-  private get top(): Entry | undefined {
+  private get top(): SurfaceEntry | undefined {
     return this.entries.at(-1);
   }
 
@@ -129,6 +122,8 @@ export class Surfaces implements SurfaceOpener {
     options: SurfaceOptions<Data>,
     openedFrom: HTMLElement | null,
   ): void {
+    this.waiting.delete(surface);
+
     // Closed by its caller while it waited.
     if (!surface.isOpen()) {
       return;
@@ -138,10 +133,20 @@ export class Surfaces implements SurfaceOpener {
     const { origin, blocker } = room;
 
     if (blocker) {
+      const showOnceClosed = () =>
+        void blocker.closed.then(() => this.show(surface, component, options, origin));
+
+      if (options.waitsForRoom) {
+        this.waiting.add(surface);
+        showOnceClosed();
+
+        return;
+      }
+
       // "Discard changes" goes on to what was asked for, "Keep editing" drops it.
       const isWaiting = blocker.whenAnswered((discarded) => {
         if (discarded) {
-          void blocker.closed.then(() => this.show(surface, component, options, origin));
+          showOnceClosed();
         } else {
           surface.close();
         }
@@ -162,25 +167,10 @@ export class Surfaces implements SurfaceOpener {
       return;
     }
 
-    const overlayRef = this.overlay.create({
-      hasBackdrop: true,
-      backdropClass: 'veil',
-      disableAnimations: true,
-      // The layers of the page, the surfaces and the toast are ordered by z-index.
-      usePopover: false,
-    });
-    const injector = Injector.create({
+    const overlayRef = drawContent(component, surface, {
+      overlay: this.overlay,
       parent: this.environmentInjector,
-      providers: [{ provide: OpenSurface, useValue: surface }],
     });
-    const content = overlayRef.attach(new ComponentPortal(component, null, injector));
-
-    // The pane is a flex box: without this the content would only be as wide as its words.
-    Object.assign((content.location.nativeElement as HTMLElement).style, {
-      display: 'block',
-      width: '100%',
-    });
-    content.changeDetectorRef.detectChanges();
 
     // It can close itself while it is first drawn, before there is anything to take away. Left
     // on the screen it would count as closed, and nothing could close it any more.
@@ -194,7 +184,7 @@ export class Surfaces implements SurfaceOpener {
       return;
     }
 
-    const entry: Entry = {
+    const entry: SurfaceEntry = {
       surface: surface as unknown as OpenSurface,
       options,
       overlayRef,
@@ -208,7 +198,7 @@ export class Surfaces implements SurfaceOpener {
     overlayRef.overlayElement.style.outline = 'none';
 
     this.entries.push(entry);
-    this.markOrigin(entry, true);
+    markOrigin(entry, true);
     listenToClosing(entry, () => this.top === entry);
     this.arrange(entry);
     this.pageLock.update(this.entries);
@@ -270,13 +260,14 @@ export class Surfaces implements SurfaceOpener {
     openedFrom: HTMLElement | null,
   ): { origin: HTMLElement | null; blocker: OpenSurface | null } {
     let origin = openedFrom;
-    let closed: Entry | null = null;
+    let closed: SurfaceEntry | null = null;
 
     while (this.top && !canLieOn(this.top, options, origin)) {
       const below = this.top;
       const isInside = !!origin && below.overlayRef.overlayElement.contains(origin);
+      const isNextQuestion = !!options.waitsForRoom && !!below.options.waitsForRoom;
 
-      if (!below.surface.mayClose('replaced')) {
+      if (isNextQuestion || !below.surface.mayClose('replaced')) {
         this.pageLock.update(this.entries);
 
         if (!this.focusedElement()) {
@@ -347,9 +338,9 @@ export class Surfaces implements SurfaceOpener {
   }
 
   /** Off the screen, without moving the focus. */
-  private takeAway(entry: Entry): void {
+  private takeAway(entry: SurfaceEntry): void {
     this.entries = this.entries.filter((other) => other !== entry);
-    this.markOrigin(entry, false);
+    markOrigin(entry, false);
 
     entry.focusTrap.destroy();
     entry.overlayRef.dispose();
@@ -395,7 +386,7 @@ export class Surfaces implements SurfaceOpener {
     );
   }
 
-  private arrange(entry: Entry): void {
+  private arrange(entry: SurfaceEntry): void {
     const { surface, overlayRef, options, origin, focusTrap } = entry;
     const form = surface.form();
 
@@ -410,7 +401,7 @@ export class Surfaces implements SurfaceOpener {
   }
 
   /** After a change of the window; the phone tabs go away for the on-screen keyboard. */
-  private fit({ surface, overlayRef, origin }: Entry): void {
+  private fit({ surface, overlayRef, origin }: SurfaceEntry): void {
     if (surface.form() === 'page') {
       fitFullPage(overlayRef, this.document);
     } else if (!surface.isModal()) {
@@ -432,7 +423,7 @@ export class Surfaces implements SurfaceOpener {
     );
   }
 
-  private focusFirst(entry: Entry): void {
+  private focusFirst(entry: SurfaceEntry): void {
     afterNextRender(
       () => {
         if (this.top !== entry) {
@@ -448,18 +439,7 @@ export class Surfaces implements SurfaceOpener {
     );
   }
 
-  private markOrigin(entry: Entry, isOpen: boolean): void {
-    const { origin, surface } = entry;
-
-    // The box around a field is no control: the input inside it says whether its list is open.
-    const isControl = !!origin?.matches('button, a, input, [role]');
-
-    if (origin && isControl && ['menu', 'popover', 'list'].includes(surface.kind)) {
-      origin.setAttribute('aria-expanded', String(isOpen));
-    }
-  }
-
-  private hasFocusOrNobodyHas(entry: Entry): boolean {
+  private hasFocusOrNobodyHas(entry: SurfaceEntry): boolean {
     const focused = this.focusedElement();
 
     return !focused || entry.overlayRef.overlayElement.contains(focused);
@@ -470,21 +450,4 @@ export class Surfaces implements SurfaceOpener {
 
     return focused instanceof HTMLElement && focused !== this.document.body ? focused : null;
   }
-}
-
-function canLieOn(
-  below: Entry,
-  options: SurfaceOptions<unknown>,
-  origin: HTMLElement | null,
-): boolean {
-  const isForm = !['menu', 'list'].includes(below.surface.kind);
-
-  if (options.keepsBelow) {
-    return isForm;
-  }
-
-  const belongsToField = options.kind === 'list' || !!options.belongsToField;
-  const holdsOrigin = !!origin && below.overlayRef.overlayElement.contains(origin);
-
-  return belongsToField && holdsOrigin && (isForm || !!origin.closest(`[${HOLDS_FIELDS}]`));
 }

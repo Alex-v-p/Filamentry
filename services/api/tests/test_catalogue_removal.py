@@ -1,6 +1,7 @@
-"""Archiving and deleting for good are refused while a model is printing (C13, C14)."""
+"""When archiving and deleting for good are refused: printing, an open project, a plan."""
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -11,11 +12,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.imports.models import Plate
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
 from filamentry.planner import service as planner
-from filamentry.planner.contracts import PlanFacts
+from filamentry.planner.contracts import NewPlanItem, PlanFacts
+from filamentry.planner.models import ProjectRow
 from filamentry.printer.contents import contents_of, replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
@@ -215,6 +219,85 @@ def test_a_printing_model_is_not_deleted_and_says_why(
 
     assert preview["refusal"]["code"] == "printing_now"
     assert (refused.status_code, refused.json()["code"]) == (409, "printing_now")
+
+
+def on_the_planning_list(session: Session, model: MadeModel) -> UUID:
+    """The open project of the model."""
+    plate_id = imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model.model_id,
+            name="Plate 1",
+            contents=(PlateContent(model.revisions[None], 1),),
+            channels=(ChannelRequirement(1, *BLACK, None, Decimal(10)),),
+            duration_s=3600,
+        ),
+    )
+
+    return planner.add_item(session, OWNER, NewPlanItem(model.model_id, (plate_id,))).project_id
+
+
+def stop_project(session: Session, project_id: UUID) -> None:
+    """As stopping it will do: there is no function for that yet."""
+    session.get_one(ProjectRow, project_id).state = "stopped"
+
+
+def test_a_model_in_an_open_project_is_not_deleted_until_that_is_stopped(
+    made_library: MadeLibrary, client: TestClient, session: Session
+) -> None:
+    """D1, criterion 52: also through the API, and archiving it is allowed."""
+    hook = made_library.add("Hook", BLACK)
+    project_id = on_the_planning_list(session, hook)
+    library.set_archived(session, OWNER, hook.model_id, True)
+    session.commit()
+
+    preview = client.get(f"{URL}/models/{hook.model_id}/deletion").json()
+    refused = client.delete(f"{URL}/models/{hook.model_id}")
+
+    assert preview["refusal"] == {
+        "code": "open_project",
+        "detail": "It's in an open project. Stop the project first, then delete it.",
+    }
+    assert (refused.status_code, refused.json()["code"]) == (409, "open_project")
+    assert archived_names(session) == {"Hook"}
+    assert session.scalar(select(func.count()).select_from(Plate)) == 1
+
+    stop_project(session, project_id)
+    session.commit()
+
+    assert client.delete(f"{URL}/models/{hook.model_id}").status_code == 200
+    assert archived_names(session) == set()
+
+
+def test_the_reasons_not_to_delete_come_one_by_one(
+    made_library: MadeLibrary,
+    client: TestClient,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D1: printing first, then the project, then the plan."""
+    hook = made_library.add("Hook", BLACK)
+    project_id = on_the_planning_list(session, hook)
+    set_planned(monkeypatch, hook)
+    library.set_archived(session, OWNER, hook.model_id, True)
+    attempt = print_of(session, hook, AttemptState.RUNNING)
+    session.commit()
+
+    def reason() -> str:
+        code: str = client.delete(f"{URL}/models/{hook.model_id}").json()["code"]
+
+        return code
+
+    assert reason() == "printing_now"
+
+    attempt.state = AttemptState.SUCCEEDED
+    session.commit()
+    assert reason() == "open_project"
+
+    stop_project(session, project_id)
+    session.commit()
+    assert reason() == "planned"
 
 
 def test_what_the_library_refuses_leaves_everything_as_it_was(

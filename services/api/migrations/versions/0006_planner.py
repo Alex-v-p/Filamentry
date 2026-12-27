@@ -78,8 +78,124 @@ def upgrade() -> None:
         sa.CheckConstraint("kind IN ('away', 'home')", name=op.f("ck_planner_dates_kind_known")),
         sa.CheckConstraint("last_day >= first_day", name=op.f("ck_planner_dates_ends_after_start")),
     )
+    op.create_table(
+        "planner_projects",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("model_id", sa.Uuid(), nullable=False),
+        sa.Column("sets", sa.Integer(), nullable=False),
+        sa.Column("state", sa.String(10), nullable=False),
+        sa.Column("stopped_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("deadline_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("when_late", sa.String(12), nullable=True),
+        *_timestamps(),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_planner_projects")),
+        sa.CheckConstraint(
+            "state IN ('open', 'stopped', 'finished')", name=op.f("ck_planner_projects_state_known")
+        ),
+        sa.CheckConstraint("sets >= 1", name=op.f("ck_planner_projects_at_least_one_set")),
+        sa.CheckConstraint(
+            "when_late IN ('plan_anyway', 'do_not_plan')",
+            name=op.f("ck_planner_projects_when_late_known"),
+        ),
+    )
+    op.create_index(op.f("ix_planner_projects_model_id"), "planner_projects", ["model_id"])
+    op.create_table(
+        "planner_project_parts",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("part_id", sa.Uuid(), nullable=False),
+        sa.Column("revision_id", sa.Uuid(), nullable=False),
+        sa.Column("needed", sa.Integer(), nullable=False),
+        sa.Column("kind", sa.String(10), nullable=False),
+        sa.Column("is_included", sa.Boolean(), nullable=False),
+        sa.Column("accepted_filaments", JSONB(), nullable=True),
+        sa.Column("matching_group", sa.String(120), nullable=True),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_planner_project_parts")),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["planner_projects.id"],
+            name=op.f("fk_planner_project_parts_project_id"),
+            ondelete="CASCADE",
+        ),
+        sa.UniqueConstraint(
+            "project_id", "part_id", name=op.f("uq_planner_project_parts_project_id_part_id")
+        ),
+        sa.CheckConstraint(
+            "needed >= 1", name=op.f("ck_planner_project_parts_at_least_one_needed")
+        ),
+    )
+    op.create_table(
+        "planner_project_plates",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("plate_id", sa.Uuid(), nullable=False),
+        sa.Column("copies", sa.Integer(), nullable=False),
+        sa.Column("is_optional", sa.Boolean(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("overnight", sa.String(8), nullable=False),
+        sa.Column("filament_rules", JSONB(), nullable=True),
+        sa.Column("is_removed", sa.Boolean(), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_planner_project_plates")),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["planner_projects.id"],
+            name=op.f("fk_planner_project_plates_project_id"),
+            ondelete="CASCADE",
+        ),
+        sa.UniqueConstraint(
+            "project_id", "plate_id", name=op.f("uq_planner_project_plates_project_id_plate_id")
+        ),
+        sa.CheckConstraint(
+            "copies BETWEEN 1 AND 99", name=op.f("ck_planner_project_plates_copies_in_range")
+        ),
+        sa.CheckConstraint(
+            "overnight IN ('as_rules', 'always', 'never')",
+            name=op.f("ck_planner_project_plates_overnight_known"),
+        ),
+    )
+    op.create_table(
+        "planner_runs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
+        sa.Column("plate_id", sa.Uuid(), nullable=False),
+        sa.Column("copy_number", sa.Integer(), nullable=False),
+        sa.Column("try_number", sa.Integer(), nullable=False),
+        sa.Column("retry_of_id", sa.Uuid(), nullable=True),
+        sa.Column("is_demo", sa.Boolean(), nullable=False),
+        sa.Column("is_left_out", sa.Boolean(), nullable=False),
+        sa.Column("chosen_spools", JSONB(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_planner_runs")),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["planner_projects.id"],
+            name=op.f("fk_planner_runs_project_id"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["retry_of_id"],
+            ["planner_runs.id"],
+            name=op.f("fk_planner_runs_retry_of_id"),
+            ondelete="CASCADE",
+        ),
+        sa.UniqueConstraint(
+            "project_id",
+            "plate_id",
+            "copy_number",
+            "try_number",
+            name=op.f("uq_planner_runs_project_id_plate_id_copy_number_try_number"),
+        ),
+        sa.CheckConstraint(
+            "copy_number >= 1 AND try_number >= 1", name=op.f("ck_planner_runs_counted_from_one")
+        ),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("planner_runs")
+    op.drop_table("planner_project_plates")
+    op.drop_table("planner_project_parts")
+    op.drop_table("planner_projects")
     op.drop_table("planner_dates")
     op.drop_table("planner_settings")

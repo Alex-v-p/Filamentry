@@ -1,5 +1,6 @@
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router, Routes } from '@angular/router';
 
 import type { SessionState } from '../../../core/auth/session-store';
 import { PendingSaves } from '../../../core/saves/pending-saves';
@@ -8,10 +9,22 @@ import { cleanUpPage, openPanes, setUpSurfaces, settle } from '../surface/surfac
 import { Toasts } from './toasts';
 import { UnsavedToast } from './unsaved-toast';
 
-async function setUp() {
+@Component({ selector: 'app-test-page', template: '' })
+class TestPage {}
+
+/** A page that isn't loaded yet, as every page of the app is at first. */
+const loadSlowly = () =>
+  new Promise<typeof TestPage>((resolve) => setTimeout(() => resolve(TestPage), 20));
+
+const ROUTES: Routes = [
+  { path: 'library', component: TestPage },
+  { path: 'settings', loadComponent: loadSlowly },
+];
+
+async function setUp({ phone = false } = {}) {
   const session = signal<SessionState>('signed_in');
 
-  await setUpSurfaces({ session });
+  await setUpSurfaces({ session, phone, routes: ROUTES });
   TestBed.inject(UnsavedToast);
 
   const pending = TestBed.inject(PendingSaves);
@@ -20,8 +33,11 @@ async function setUp() {
     session,
     pending,
     toasts: TestBed.inject(Toasts),
-    addUnsaved: async (name: string) => {
-      const reopen = vi.fn(() => void pending.take(name));
+    addUnsaved: async (name: string, opens: () => void = () => undefined) => {
+      const reopen = vi.fn(() => {
+        pending.take(name);
+        opens();
+      });
 
       pending.keep({
         id: name,
@@ -109,6 +125,21 @@ describe('typed things that are not saved', () => {
     await click('Open again: New spool, Black F', '.cdk-overlay-pane');
     expect(reopen).toHaveBeenCalledOnce();
     expect(shown()).toBe('Black E isn’t saved.');
+  });
+
+  it.each([false, true])('goes to the page of a form from the list (phone: %s)', async (phone) => {
+    const { addUnsaved } = await setUp({ phone });
+    const router = TestBed.inject(Router);
+
+    router.setUpLocationChangeListener();
+    await router.navigateByUrl('/library');
+    await addUnsaved('Black E');
+    await addUnsaved('Your settings', () => void router.navigateByUrl('/settings'));
+    await click('Show');
+    await click('Open again: New spool, Your settings', '.cdk-overlay-pane');
+
+    await vi.waitFor(() => expect(router.url).toBe('/settings'));
+    expect(openPanes()).toHaveLength(0);
   });
 
   it('asks before it is closed, naming everything', async () => {

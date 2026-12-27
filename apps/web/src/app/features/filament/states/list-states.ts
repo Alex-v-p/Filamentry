@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { SkeletonRows } from '../../../shared/ui/feedback';
 import { ProblemBlock } from '../../../shared/ui/feedback/problem-block';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { filamentLinks } from '../data/filament-links';
 
 @Component({
@@ -73,11 +74,12 @@ export class NoneInUse {
 
 @Component({
   selector: 'app-no-match',
+  imports: [MovesFocusOn],
   host: { class: 'panel col g12 items-start p-6' },
   template: `
     <p class="b">No spools match</p>
 
-    <button type="button" class="btn" (click)="cleared.emit()">Clear all</button>
+    <button type="button" class="btn" appMovesFocusOn (click)="cleared.emit()">Clear all</button>
   `,
 })
 export class NoMatch {
@@ -86,7 +88,7 @@ export class NoMatch {
 
 @Component({
   selector: 'app-spools-load-failed',
-  imports: [Icon, ProblemBlock, RouterLink],
+  imports: [Icon, MovesFocusOn, ProblemBlock, RouterLink],
   host: { class: 'block' },
   template: `
     <div class="panel p-6">
@@ -96,7 +98,7 @@ export class NoMatch {
         heading="Your spools didn’t load"
         text="The app works, but its database doesn’t answer. Nothing is lost, your weights are safe. If this stays, check that the database container is running."
       >
-        <button type="button" class="btn pri" (click)="retry.emit()">
+        <button type="button" class="btn pri" appMovesFocusOn (click)="retry.emit()">
           <app-icon name="reset" />
           Try again
         </button>

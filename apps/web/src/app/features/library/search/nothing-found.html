@@ -22,14 +22,26 @@
 
       <div class="row g8 wrap">
         @for (removal of removals(); track removal.label) {
-          <button type="button" class="btn" (click)="remove(removal.changes)">
+          <button
+            type="button"
+            class="btn"
+            appMovesFocusOn="[data-filter]"
+            (click)="remove(removal.changes)"
+          >
             <app-icon name="x" />
             {{ removal.label }}
           </button>
         }
 
         @if (hasMoreFilters()) {
-          <button type="button" class="btn quiet" (click)="removeAll()">Remove all filters</button>
+          <button
+            type="button"
+            class="btn quiet"
+            appMovesFocusOn="[data-page-title]"
+            (click)="removeAll()"
+          >
+            Remove all filters
+          </button>
         }
 
         @if (viewport.isPhone()) {

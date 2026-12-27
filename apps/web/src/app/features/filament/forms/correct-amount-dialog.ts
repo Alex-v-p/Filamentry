@@ -17,6 +17,7 @@ import {
   createEditForm,
 } from '../../../shared/ui/forms';
 import {
+  MovesFocusOn,
   SurfaceFrame,
   SurfaceMain,
   SurfaceOther,
@@ -59,6 +60,7 @@ const LONGEST_NOTE = 200;
     EditFormDirective,
     FormField,
     GramsField,
+    MovesFocusOn,
     RadioField,
     SaveProblem,
     SurfaceFrame,
@@ -134,7 +136,9 @@ const LONGEST_NOTE = 200;
       @if (!page.data() && page.problem(); as problem) {
         <p role="alert">{{ problem.detail }}</p>
 
-        <button type="button" class="btn sm self-start" (click)="page.reload()">Try again</button>
+        <button type="button" class="btn sm self-start" appMovesFocusOn (click)="page.reload()">
+          Try again
+        </button>
       } @else if (!page.data()) {
         <p class="s m" role="status">Loading</p>
       }

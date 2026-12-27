@@ -9,6 +9,7 @@ import { shownMinutes } from '../../../core/format/duration';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback/status';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { MovesFocusOn } from '../../../shared/ui/surface';
 import { Monitoring } from '../connection/monitoring';
 import { ModelLinkCard } from '../link/model-link-card';
 import { printerLinks } from '../printer-links';
@@ -76,6 +77,7 @@ function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: nu
     EndedPrintPlace,
     Icon,
     ModelLinkCard,
+    MovesFocusOn,
     NgTemplateOutlet,
     NoPrinter,
     PlateBlock,
