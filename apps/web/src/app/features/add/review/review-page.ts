@@ -47,12 +47,6 @@ const ABOUT_THE_PLACE = new Set([
   'which_model',
 ]);
 
-const UNITS = [
-  { value: 'mm', words: 'Millimetres' },
-  { value: 'inch', words: 'Inches' },
-  { value: 'm', words: 'Metres' },
-] as const;
-
 @Component({
   selector: 'app-review-page',
   imports: [
@@ -89,8 +83,6 @@ export class ReviewPage {
   private readonly adding = inject(AddToLibrary);
 
   protected readonly links = importLinks;
-
-  protected readonly units = UNITS;
 
   protected readonly fileSize = formatFileSize;
 
