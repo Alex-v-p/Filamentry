@@ -1,15 +1,116 @@
 """The only way into the engine, for proposals, previews, nights and start now."""
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.planner.contracts import PlannerValues
-from filamentry.planner.engine.types import PlanningProblem
-from filamentry.planner.not_built import not_built
-from filamentry.planner.plan_contracts import NightSwitches
-from filamentry.planner.schemas_draft import DraftChange
+from filamentry.imports.contracts import EstimateState
+from filamentry.planner import plan_store, preferences
+from filamentry.planner.contracts import PlannerDate, PlannerValues
+from filamentry.planner.engine.reserve import channel_need, reserve_grams
+from filamentry.planner.engine.types import (
+    AcceptedPlace,
+    ActiveRun,
+    Allowances,
+    Budget,
+    ChannelNeed,
+    CompletedRun,
+    Deadline,
+    Dependency,
+    FilamentMatch,
+    FitGate,
+    LoadedSlot,
+    PlacePin,
+    PlanningProblem,
+    Printer,
+    ReservePolicy,
+    Rules,
+    Run,
+    Spool,
+    SpoolPin,
+)
+from filamentry.planner.plan_contracts import (
+    CalculationOutcome,
+    DraftKind,
+    LeftOut,
+    LeftOutBy,
+    LeftOutReason,
+    NightSwitches,
+    StoredPlan,
+)
+from filamentry.planner.problem.bed import Bed, look_at_bed
+from filamentry.planner.problem.book import Book, BookReader, RunInBook
+from filamentry.planner.problem.figures import FiguresReader, RunFigures
+from filamentry.planner.problem.hours import dates_from, hours_for_engine
+from filamentry.planner.problem.shelf_for_engine import (
+    engine_spool,
+    material_for_engine,
+    spools_in_use,
+)
+from filamentry.planner.problem.wishes import Wishes, current_wishes, draft_version
+from filamentry.planner.schemas_draft import (
+    DraftChange,
+    FilamentChange,
+    PinChange,
+    ProjectFirstChange,
+    SpoolChange,
+)
+from filamentry.planner.setting_rules import has_swap_hours
+from filamentry.planner.stored_dates import local_now
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import SourceState
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import SlotContent, SlotKind, SlotStates, SpoolStock
+from filamentry.spools.planning_stock import PlanningStock, stock_for_plan
+
+PRINTER_ID = "printer"
+# ASSUMPTION(slots-of-printer): a printer that never said how many slots it has gets those of the
+# Centauri Carbon 2, the only one the app knows. A spool on the holder isn't planned with.
+_USUAL_SLOTS = 4
+# No spool has this, so a rule about a value that nobody knows never matches.
+_NO_SPOOL = "no-such-spool"
+_HUNDRED = Decimal(100)
+
+
+@dataclass(frozen=True)
+class PlanQuestion:
+    """The question for the engine, with everything that is needed to understand its answer."""
+
+    problem: PlanningProblem
+    now: datetime
+    book: Book
+    figures: Mapping[UUID, RunFigures]
+    bed: Bed
+    source: SourceState
+    accepted: StoredPlan | None
+    settings: PlannerValues
+    settings_version: int
+    night_switches: NightSwitches | None
+    dates: tuple[PlannerDate, ...]
+    wishes: Wishes
+    draft_version: int
+    spools: Mapping[UUID, SpoolStock]
+    # Every spool that was looked at, also those that no plate can use.
+    stock: Mapping[UUID, PlanningStock]
+    slots: SlotStates
+    # Open prints that didn't go to the engine: they wait for the fit of one that is left out.
+    left_out: Mapping[UUID, LeftOut]
+
+    @property
+    def why_not(self) -> CalculationOutcome | None:
+        """Why there is nothing to calculate. None: go on."""
+        if not has_swap_hours(self.settings):
+            return CalculationOutcome.NO_HOURS
+
+        if self.bed.end_is_unknown:
+            return CalculationOutcome.END_UNKNOWN
+
+        return None if self.book.open_runs else CalculationOutcome.NOTHING_TO_PLAN
 
 
 def build_problem(
@@ -26,4 +127,561 @@ def build_problem(
     prints and spools. ``Rules.leftovers_first`` comes from ``preferences.leftovers_go_first`` with
     the ``settings_version`` of the accepted plan.
     """
-    not_built()
+    return ask(
+        session, moment, changes=changes, settings=settings, night_switches=night_switches
+    ).problem
+
+
+def planner_now(session: Session) -> datetime:
+    return printer.source_state(session).now
+
+
+def ask(
+    session: Session,
+    moment: datetime,
+    *,
+    changes: Sequence[DraftChange] = (),
+    settings: PlannerValues | None = None,
+    night_switches: NightSwitches | None = None,
+    misfits: Mapping[UUID, datetime | None] | None = None,
+    budget: Budget | None = None,
+) -> PlanQuestion:
+    """``misfits``: tests that don't fit by an answer that isn't saved, each with the moment that
+    its new version is ready."""
+    accepted = plan_store.accepted_plan(session)
+    wishes = _with_first_project(current_wishes(session, accepted), accepted).with_changes(changes)
+    source = printer.source_state(session)
+    saved = preferences.get_preferences(session)
+    values = settings or saved
+    book = BookReader(
+        session,
+        wishes,
+        misfits=misfits,
+        planned_estimates=(
+            {} if accepted is None else {run.run_id: run.estimate_id for run in accepted.runs}
+        ),
+    ).read()
+    on_shelf = spools_in_use(session)
+    dates = tuple(dates_from(session, local_now(session).date()))
+    stock = _stock_of(session, book, accepted, on_shelf)
+    builder = _Builder(
+        now=moment,
+        book=book,
+        figures=FiguresReader(session, book, wishes, on_shelf).read(),
+        bed=look_at_bed(session, moment, source),
+        accepted=accepted,
+        settings=values,
+        switches=night_switches,
+        wishes=wishes,
+        spools=on_shelf,
+        stock=stock,
+        slots=spools.slot_states(session, source.printer_id, source.channels),
+        leftovers_first=_leftovers_go_first(session, saved, values, accepted),
+    )
+    problem = replace(
+        builder.problem(), hours=hours_for_engine(values, dates), budget=budget or Budget()
+    )
+
+    return PlanQuestion(
+        problem=problem,
+        now=moment,
+        book=book,
+        figures=builder.figures,
+        bed=builder.bed,
+        source=source,
+        accepted=accepted,
+        settings=values,
+        settings_version=saved.version,
+        night_switches=night_switches,
+        dates=dates,
+        wishes=wishes,
+        draft_version=draft_version(session),
+        spools=on_shelf,
+        stock=stock,
+        slots=builder.slots,
+        left_out=builder.left_out,
+    )
+
+
+def _with_first_project(wishes: Wishes, accepted: StoredPlan | None) -> Wishes:
+    """ "Print this one first" stays with the plan until another order is chosen."""
+    if accepted is None or accepted.first_project_id is None:
+        return wishes
+
+    first = ProjectFirstChange(kind=DraftKind.PROJECT_FIRST, project_id=accepted.first_project_id)
+
+    return Wishes([first]).with_changes(wishes.all())
+
+
+def _leftovers_go_first(
+    session: Session, saved: PlannerValues, values: PlannerValues, accepted: StoredPlan | None
+) -> bool:
+    if accepted is None or not values.avoid_leftovers:
+        return False
+
+    # Switched on in a preview: that is what saving it would do.
+    if not saved.avoid_leftovers:
+        return True
+
+    return preferences.leftovers_go_first(session, accepted.made_with.settings_version)
+
+
+def _stock_of(
+    session: Session,
+    book: Book,
+    accepted: StoredPlan | None,
+    on_shelf: Mapping[UUID, SpoolStock],
+) -> dict[UUID, PlanningStock]:
+    """Of the spools of the kinds that the plates may use. A new plan takes the place of the
+    accepted one, so whatever hasn't started gives back what it holds."""
+    started = {run.run_id for run in book.started_runs}
+    planned = {run.run_id for run in book.runs.values() if run.is_open}
+    leaving = {
+        run.run_id
+        for run in (() if accepted is None else accepted.runs)
+        if run.place is not None and not run.had_started
+    }
+    leaving -= started | planned
+
+    if leaving:
+        leaving -= {
+            one.planned_run_id
+            for one in printer.attempts_for_runs(session, sorted(leaving))
+            if one.planned_run_id is not None
+        }
+
+    kinds = {run.is_demo for run in book.runs.values()}
+    found = stock_for_plan(session, planned_runs=planned | leaving)
+
+    return {
+        spool_id: one
+        for spool_id, one in found.items()
+        if spool_id in on_shelf and on_shelf[spool_id].simulated in kinds
+    }
+
+
+class _Builder:
+    def __init__(
+        self,
+        *,
+        now: datetime,
+        book: Book,
+        figures: Mapping[UUID, RunFigures],
+        bed: Bed,
+        accepted: StoredPlan | None,
+        settings: PlannerValues,
+        switches: NightSwitches | None,
+        wishes: Wishes,
+        spools: Mapping[UUID, SpoolStock],
+        stock: Mapping[UUID, PlanningStock],
+        slots: SlotStates,
+        leftovers_first: bool,
+    ) -> None:
+        self.now = now
+        self.book = book
+        self.figures = figures
+        self.bed = bed
+        self.accepted = accepted
+        self.settings = settings
+        self.switches = switches
+        self.wishes = wishes
+        self.spools = spools
+        self.stock = stock
+        self.slots = slots
+        self.leftovers_first = leftovers_first
+        self.policy = reserve_policy(settings)
+        self.left_out = self._waiting_for_what_is_left_out()
+        self.runs = sorted(
+            (run for run in book.open_runs if run.run_id not in self.left_out), key=self._rank_of
+        )
+        self.run_ids = {run.run_id for run in self.runs}
+
+    def problem(self) -> PlanningProblem:
+        engine_spools = self._spools()
+        known = {spool.id for spool in engine_spools}
+        active = self._active()
+        completed = self._completed(active)
+        # What an order or a fit check may name.
+        named = self.run_ids | {UUID(run.run_id) for run in active}
+        named |= {UUID(run.run_id) for run in completed}
+        first = self.book.first_project_id
+
+        return PlanningProblem(
+            as_of=self.now,
+            runs=tuple(self._run(run, rank, known) for rank, run in enumerate(self.runs)),
+            spools=engine_spools,
+            printers=(self._printer(known),),
+            hours=hours_for_engine(self.settings, ()),
+            dependencies=tuple(
+                Dependency(str(before), str(after))
+                for before, after in self.book.order
+                if before in named and after in self.run_ids
+            ),
+            gates=tuple(
+                FitGate(
+                    id=str(check.test_run_id),
+                    label=str(check.test_run_id),
+                    tests=(str(check.test_run_id),),
+                    dependents=tuple(
+                        str(run_id) for run_id in check.waiting_run_ids if run_id in self.run_ids
+                    ),
+                )
+                for check in self.book.fit_checks
+                if check.test_run_id in named and self.run_ids & set(check.waiting_run_ids)
+            ),
+            completed=completed,
+            active=active,
+            spool_pins=self._spool_pins(known),
+            place_pins=self._place_pins(),
+            first_run_ids=tuple(
+                str(run.run_id)
+                for run in self.runs
+                if first is not None and run.project_id == first
+            ),
+            accepted=self._accepted_places(),
+            deadlines=self._deadlines(active),
+            allowances=Allowances(
+                handling_s=self.settings.swap_time_s, swap_before_every_start=True
+            ),
+            rules=self._rules(),
+            reserve=self.policy,
+        )
+
+    # --- Who takes part ------------------------------------------------------------------------
+
+    def _waiting_for_what_is_left_out(self) -> dict[UUID, LeftOut]:
+        """A plate that waits for the fit check of a plate that is left out is left out too."""
+        gone = {run.run_id for run in self.book.runs.values() if run.is_open and run.is_left_out}
+        waiting: dict[UUID, LeftOut] = {}
+        grew = True
+
+        while grew:
+            grew = False
+
+            for check in self.book.fit_checks:
+                if check.test_run_id not in gone:
+                    continue
+
+                for run_id in check.waiting_run_ids:
+                    if run_id not in gone:
+                        gone.add(run_id)
+                        waiting[run_id] = LeftOut(
+                            LeftOutBy.PLANNER,
+                            LeftOutReason.WAITS_FOR_PLATE,
+                            waits_for_run_id=check.test_run_id,
+                        )
+                        grew = True
+
+        return waiting
+
+    def _rank_of(
+        self, run: RunInBook
+    ) -> tuple[tuple[int, int, str], bool, bool, float, str, int, int, str]:
+        """Lower plate numbers first; the same number: the project that goes first, then the
+        oldest (D5, "Order of what counts")."""
+        plate = self.book.plates.get(run.plate_id)
+        number = "" if plate is None else plate.slicer_plate_id
+        project = None if run.project_id is None else self.book.projects[run.project_id]
+
+        return (
+            (0, int(number), "") if number.isdecimal() else (1, 0, number),
+            project is None or project.project_id != self.book.first_project_id,
+            project is None,
+            0.0 if project is None else project.created_at.timestamp(),
+            str(run.project_id),
+            run.copy_number,
+            run.try_number,
+            str(run.run_id),
+        )
+
+    # --- One print -----------------------------------------------------------------------------
+
+    def _run(self, run: RunInBook, rank: int, known: set[str]) -> Run:
+        figures = self.figures[run.run_id]
+        plate = self.book.plates.get(run.plate_id)
+        pieces = None
+
+        if plate is not None and plate.contents_known and plate.contents:
+            pieces = sum(content.copies for content in plate.contents)
+
+        return Run(
+            id=str(run.run_id),
+            plate_id=str(run.plate_id),
+            label=str(run.run_id) if plate is None else plate.name,
+            channels=tuple(self._channels(run, figures, known)),
+            duration_s=figures.duration_s,
+            copy=run.copy_number,
+            optional=run.is_optional,
+            holds_older_version=figures.state is EstimateState.OLD and figures.holds_older_version,
+            pieces=pieces,
+            no_overnight_running=self._overnight(run),
+            rank=rank,
+            not_before=run.not_before,
+            waits_for_slice=run.waits_for_slice,
+        )
+
+    def _overnight(self, run: RunInBook) -> bool | None:
+        """None: as the rules say."""
+        if run.overnight == "never":
+            return True
+
+        exceptions = () if self.switches is None else self.switches.exception_plate_ids
+
+        return False if run.overnight == "always" or run.plate_id in exceptions else None
+
+    def _channels(self, run: RunInBook, figures: RunFigures, known: set[str]) -> list[ChannelNeed]:
+        return [
+            replace(
+                channel_need(
+                    one.channel,
+                    material_for_engine(one.material, is_demo=run.is_demo),
+                    one.colour_name,
+                    one.grams,
+                    policy=self.policy,
+                ),
+                only=self._only(run, one.channel, known),
+                other_colours=self._other_colours(run, one.material, one.colour_name),
+            )
+            for one in figures.channels
+        ]
+
+    def _only(self, run: RunInBook, channel: int, known: set[str]) -> FilamentMatch | None:
+        chosen = self.wishes.get(SpoolChange, run.run_id, channel)
+
+        # It is used up, or of the other kind. The owner chose it, so no other takes its place.
+        if chosen is not None and chosen.spool_id is not None and str(chosen.spool_id) not in known:
+            return FilamentMatch(spool_id=_NO_SPOOL)
+
+        rule = self.book.filament_rules.get((run.run_id, channel))
+
+        return None if rule is None else self._match_of(rule)
+
+    def _match_of(self, rule: FilamentChange) -> FilamentMatch | None:
+        if rule.always_spool_id is not None:
+            return FilamentMatch(spool_id=str(rule.always_spool_id))
+
+        if rule.like_spool_id is None or not rule.same:
+            return None
+
+        like = self.spools.get(rule.like_spool_id)
+        wanted = {name: None if like is None else getattr(like, name) for name in rule.same}
+
+        if None in wanted.values():
+            return FilamentMatch(spool_id=_NO_SPOOL)
+
+        return FilamentMatch(**wanted)
+
+    def _other_colours(
+        self, run: RunInBook, material: str | None, colour: str | None
+    ) -> tuple[str, ...] | None:
+        """The colours that every part on the plate accepts besides its own."""
+        plate = self.book.plates.get(run.plate_id)
+
+        if plate is None or run.project_id is None:
+            return ()
+
+        accepted: set[str] | None = None
+
+        for content in plate.contents:
+            part_id = self.book.part_of.get(content.revision_id)
+            lists = self.book.projects[run.project_id].accepted_colours
+            colours = None if part_id is None else lists.get(part_id)
+
+            if colours is None:
+                continue
+
+            names = {
+                name
+                for of_material, name in colours
+                if material is None or of_material.casefold() == material.casefold()
+            }
+            accepted = names if accepted is None else accepted & names
+
+        if accepted is None:
+            return None
+
+        return tuple(sorted(name for name in accepted if name != colour))
+
+    # --- Spools and slots ----------------------------------------------------------------------
+
+    def _spools(self) -> tuple[Spool, ...]:
+        return tuple(
+            engine_spool(self.spools[spool_id], one, planned=self.run_ids, now=self.now)
+            for spool_id, one in sorted(self.stock.items())
+        )
+
+    def _printer(self, known: set[str]) -> Printer:
+        feeders = [
+            place
+            for place in self.slots.slots
+            if place.slot_kind is SlotKind.FEEDER and place.channel is not None
+        ]
+        highest = max((place.channel or 0 for place in feeders), default=0)
+
+        return Printer(
+            id=PRINTER_ID,
+            label=PRINTER_ID,
+            channel_count=max(highest, _USUAL_SLOTS),
+            loaded=tuple(
+                LoadedSlot(place.channel, str(place.spool_id))
+                for place in feeders
+                if place.channel is not None
+                and place.content is SlotContent.SPOOL
+                and place.spool_id is not None
+                and str(place.spool_id) in known
+            ),
+            swap_before_first=True,
+        )
+
+    def _spool_pins(self, known: set[str]) -> tuple[SpoolPin, ...]:
+        pins: dict[tuple[UUID, int], SpoolPin] = {}
+        room = {
+            spool_id: _least(one.available_g, one.new_g) for spool_id, one in self.stock.items()
+        }
+
+        for run in self.runs:
+            for channel in self.figures[run.run_id].channels:
+                key = (run.run_id, channel.channel)
+                chosen = self.wishes.get(SpoolChange, *key)
+
+                if chosen is not None:
+                    if chosen.spool_id is not None and str(chosen.spool_id) in known:
+                        pins[key] = SpoolPin(str(key[0]), key[1], str(chosen.spool_id))
+
+                    continue
+
+                # Chosen with "Add to plan": a wish, so only while that spool has room for it.
+                wish = [one for one in run.chosen_spools if one.channel == channel.channel]
+                needed = reserve_grams(channel.grams, self.policy)
+
+                if not wish or str(wish[0].spool_id) not in known or needed is None:
+                    continue
+
+                spool_id = wish[0].spool_id
+                left = room[spool_id]
+
+                if self._had(run.run_id, channel.channel, spool_id, needed):
+                    pins[key] = SpoolPin(str(key[0]), key[1], str(spool_id))
+                elif left is not None and left >= needed:
+                    pins[key] = SpoolPin(str(key[0]), key[1], str(spool_id))
+                    room[spool_id] = left - needed
+
+        return tuple(pins.values())
+
+    def _had(self, run_id: UUID, channel: int, spool_id: UUID, needed: Decimal) -> bool:
+        return any(
+            (line.planned_run_id, line.channel or 1) == (run_id, channel) and line.grams >= needed
+            for line in self.stock[spool_id].held
+        )
+
+    # --- What happened already -----------------------------------------------------------------
+
+    def _active(self) -> tuple[ActiveRun, ...]:
+        """The engine knows one print per printer: the one that keeps it the longest."""
+        last = self.bed.last
+
+        if last is None:
+            return ()
+
+        return (
+            ActiveRun(
+                run_id=str(last.planned_run_id or last.attempt_id),
+                printer_id=PRINTER_ID,
+                finish_at=last.ends_at,
+                spool_ids=tuple(str(spool_id) for spool_id in last.spool_ids),
+            ),
+        )
+
+    def _completed(self, active: tuple[ActiveRun, ...]) -> tuple[CompletedRun, ...]:
+        """Tests that are off the printer, and still wait for the owner's answer."""
+        printing = {run.run_id for run in active}
+        tests = {check.test_run_id for check in self.book.fit_checks}
+
+        return tuple(
+            CompletedRun(str(run.run_id), None if run.attempt is None else run.attempt.ended_by)
+            for run in self.book.started_runs
+            if run.run_id in tests and str(run.run_id) not in printing
+        )
+
+    # --- The owner's wishes --------------------------------------------------------------------
+
+    def _place_pins(self) -> tuple[PlacePin, ...]:
+        started = len(self.book.started_runs)
+
+        return tuple(
+            PlacePin(str(pin.run_id), max(pin.place - started, 1))
+            for pin in self.wishes.of_kind(PinChange)
+            if pin.place is not None and pin.run_id in self.run_ids
+        )
+
+    def _accepted_places(self) -> tuple[AcceptedPlace, ...]:
+        if self.accepted is None:
+            return ()
+
+        return tuple(
+            AcceptedPlace(
+                run_id=str(run.run_id),
+                place=run.place,
+                spools=tuple(
+                    (line.channel, str(line.spool_id))
+                    for line in run.lines
+                    if line.spool_id is not None
+                ),
+            )
+            for run in self.accepted.runs
+            if run.place is not None and run.run_id in self.run_ids
+        )
+
+    def _deadlines(self, active: tuple[ActiveRun, ...]) -> tuple[Deadline, ...]:
+        of_project: defaultdict[UUID, list[str]] = defaultdict(list)
+        printing = {run.run_id for run in active}
+
+        for run in self.book.runs.values():
+            takes_part = run.run_id in self.run_ids or str(run.run_id) in printing
+
+            if run.project_id is not None and takes_part:
+                of_project[run.project_id].append(str(run.run_id))
+
+        return tuple(
+            Deadline(
+                id=str(project.project_id),
+                label=project.name or "",
+                run_ids=tuple(sorted(of_project[project.project_id])),
+                at=project.deadline_at,
+                hard=project.must_meet_deadline,
+                at_finish=True,
+            )
+            for project in self.book.projects.values()
+            if project.deadline_at is not None and of_project[project.project_id]
+        )
+
+    def _rules(self) -> Rules:
+        settings = self.settings
+        overnight = settings.prints_may_run_overnight
+        avoid_ends = settings.avoid_night_ends
+
+        if self.switches is not None:
+            overnight = self.switches.prints_may_run_overnight
+            avoid_ends = self.switches.avoid_night_ends
+
+        return Rules(
+            no_overnight_running=not overnight,
+            # "No swaps while you sleep" is always on.
+            no_overnight_swaps=True,
+            prefer_daytime_finish=avoid_ends,
+            finish_tolerance_s=settings.finish_later_s,
+            fewer_loads=settings.fewer_loads,
+            avoid_leftovers=settings.avoid_leftovers,
+            leftovers_first=self.leftovers_first,
+        )
+
+
+def reserve_policy(settings: PlannerValues) -> ReservePolicy:
+    return ReservePolicy(factor=1 + settings.extra_percent / _HUNDRED, fixed_g=settings.extra_g)
+
+
+def _least(available_g: Decimal | None, new_g: Decimal | None) -> Decimal | None:
+    if available_g is None or new_g is None:
+        return available_g
+
+    return min(available_g, new_g)
