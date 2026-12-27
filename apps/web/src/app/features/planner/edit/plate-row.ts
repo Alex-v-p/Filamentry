@@ -1,6 +1,6 @@
 /** One plate on "What to print" (boards K1, K59, K60). Every choice is stored in the draft at once. */
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -13,7 +13,8 @@ import { CheckGroupField, SegmentedField } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { type MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
-import { plannerLinks } from '../data/planner-links';
+import { addFileFor, plannerLinks } from '../data/planner-links';
+import { EnterFiguresDialog, type EnterFiguresData } from '../figures/enter-figures-dialog';
 import { CopiesPicker } from '../pickers/copies-picker';
 import { FilamentPicker, type FilamentRule } from '../pickers/filament-picker';
 import { FitCheckPicker } from '../pickers/fit-check-picker';
@@ -51,6 +52,8 @@ export class PlateRow {
   private readonly surfaces = inject(Surfaces);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly router = inject(Router);
 
   protected readonly connection = inject(Connection);
 
@@ -251,6 +254,7 @@ export class PlateRow {
   protected openOptions(origin: HTMLElement): void {
     const offline = this.connection.isOffline() ? 'Needs a connection' : undefined;
     const plate = this.plate();
+    const file = addFileFor({ plate_id: plate.plate_id, model_id: this.modelId() });
     const entries: MenuEntry[] = [
       {
         text: 'Overnight',
@@ -275,8 +279,18 @@ export class PlateRow {
         run: () => this.setCopies(plate.copies + 1),
       },
       'separator',
-      { text: 'Enter an estimate', icon: 'scale', link: this.modelLink() },
-      { text: 'Add a sliced file', icon: 'folder', link: this.modelLink() },
+      {
+        text: 'Enter an estimate',
+        icon: 'scale',
+        unavailable: offline,
+        run: () => this.enterEstimate(origin),
+      },
+      {
+        text: 'Add a sliced file',
+        icon: 'folder',
+        unavailable: offline,
+        run: () => void this.router.navigate([file.path], { queryParams: file.query }),
+      },
       'separator',
       {
         text: 'Remove from this plan',
@@ -284,7 +298,11 @@ export class PlateRow {
         danger: true,
         unavailable:
           offline ??
-          (plate.can_be_removed ? undefined : 'This is the only plate. Stop the project instead.'),
+          (plate.can_be_removed
+            ? undefined
+            : this.siblings().length > 1
+              ? 'A copy of it is already printed.'
+              : 'This is the only plate. Stop the project instead.'),
         run: () => this.remove(),
       },
     ];
@@ -294,6 +312,15 @@ export class PlateRow {
       heading: this.name(),
       origin,
       entries,
+    });
+  }
+
+  private enterEstimate(origin: HTMLElement): void {
+    this.surfaces.open<EnterFiguresDialog, EnterFiguresData>(EnterFiguresDialog, {
+      kind: 'dialog',
+      title: 'Enter an estimate',
+      origin,
+      data: { plateId: this.plate().plate_id, name: this.name() },
     });
   }
 

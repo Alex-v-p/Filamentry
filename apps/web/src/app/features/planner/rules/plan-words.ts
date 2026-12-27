@@ -3,7 +3,6 @@ import type { components } from '../../../core/api/generated/api';
 import { formatPrintTime } from '../../../shared/ui/numbers/units';
 import { formatWhen } from '../../../shared/ui/numbers/times';
 import { inject } from '@angular/core';
-import type { SwapHours, TimelineBar } from '../data/plan-types';
 import { timeText } from '../text/tentative';
 import { PlannerClock } from './planner-clock';
 
@@ -41,29 +40,7 @@ export function createWhen(): (value: string | null, isTentative?: boolean) => s
   };
 }
 
-export function timelineBars(rows: readonly PlanRowView[]): TimelineBar[] {
-  return rows.flatMap((row) =>
-    row.times.starts_at === null
-      ? []
-      : [
-          {
-            runId: row.plate.run_id,
-            label: plateName(row.plate),
-            colourHex: row.lines[0]?.colour_hex ?? null,
-            startAt: row.times.starts_at,
-            endsAt: row.times.ends_at,
-            waitsForFit: row.waits_for_fit_of !== null,
-            isFinished: row.status === 'finished',
-          },
-        ],
-  );
-}
-
-export function swapHours(days: readonly DayView[]): SwapHours[] {
-  return days.flatMap((day) =>
-    day.swap_hours.map((span) => ({ startAt: span.from_at, endAt: span.until_at })),
-  );
-}
+export { swapHours, timelineBars } from '../data/timeline-data';
 
 /** The sentence of a timeline: every bar in words. */
 export function timelineWords(

@@ -1,10 +1,12 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
 import { calculationNotice, type Notice } from '../text/calculation-text';
+import { AskedCalculations } from './asked-calculations';
 import type { CalculationView, CauseCode } from './page-types';
 import { plannerLinks } from './planner-links';
 import { CALCULATION_POLL_MS } from './planner-store';
@@ -19,6 +21,8 @@ export class PlanCalculation {
   private readonly saves = inject(SaveActions);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly asked = inject(AskedCalculations);
 
   /** While it is waiting or running. */
   readonly busy = signal<CalculationView | null>(null);
@@ -36,6 +40,8 @@ export class PlanCalculation {
 
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  private request: Subscription | null = null;
+
   private isGone = false;
 
   constructor() {
@@ -43,6 +49,19 @@ export class PlanCalculation {
       // It goes on on the server: only the asking stops.
       this.isGone = true;
       this.stopAsking();
+    });
+
+    // One that a menu or dialog asked for is this page's own.
+    effect(() => {
+      if (this.asked.next() !== null) {
+        untracked(() => {
+          const calculationId = this.asked.take()!;
+
+          this.notice.set(null);
+          this.askedHere.add(calculationId);
+          this.follow(calculationId);
+        });
+      }
     });
   }
 
@@ -124,7 +143,7 @@ export class PlanCalculation {
   private ask(calculationId: string): void {
     this.stopAsking();
 
-    this.api
+    this.request = this.api
       .get('/api/v1/planner/calculations/{calculation_id}', {
         path: { calculation_id: calculationId },
       })
@@ -143,7 +162,8 @@ export class PlanCalculation {
   }
 
   private take(view: CalculationView): void {
-    if (this.isGone) {
+    // A late answer about an older one must not stop following the newer one.
+    if (this.isGone || view.calculation_id !== this.lastId) {
       return;
     }
 
@@ -189,6 +209,9 @@ export class PlanCalculation {
   }
 
   private stopAsking(): void {
+    this.request?.unsubscribe();
+    this.request = null;
+
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;

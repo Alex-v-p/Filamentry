@@ -7,7 +7,7 @@ import { formatDuration } from '../../../core/format/duration';
 import { timeText } from '../text/tentative';
 import { formatWhen } from '../../../shared/ui/numbers/times';
 import type { PlanRow } from '../data/plan-types';
-import { rowStatusView, type RowStatus, type RowStatusView } from '../text/row-status';
+import type { RowStatus } from '../text/row-status';
 import { gramsUp } from './whole-grams';
 
 export type ServerRow = components['schemas']['PlanRowView'] &
@@ -18,13 +18,15 @@ type SpoolInPlan = components['schemas']['SpoolInPlan'];
 /** With `server` the table can draw tags, colours and menus; without it only the plain cells. */
 export type PlateRow = PlanRow & { server?: ServerRow };
 
-export type RowAction = 'fix' | 'weigh' | 'confirm' | 'add_file';
+export type RowAction = 'fix' | 'weigh' | 'confirm' | 'add_file' | 'enter' | 'check';
 
 export const ACTION_WORDS: Record<RowAction, string> = {
   fix: 'Fix',
   weigh: 'Weigh',
   confirm: 'Confirm',
   add_file: 'Add file',
+  enter: 'Enter',
+  check: 'Check',
 };
 
 export function spoolName(spool: SpoolInPlan): string {
@@ -46,22 +48,6 @@ function wholeGrams(value: string): string {
 /** Statuses of a print that is over: what it didn't use is released. */
 const RELEASED = new Set(['finished', 'partly_good', 'failed', 'cancelled']);
 
-/** The words and colour of the status column. */
-export function statusView(row: PlateRow): RowStatusView {
-  const server = row.server;
-  const short = server?.left_out?.short_g ?? server?.short?.short_g;
-
-  if (server?.status === 'too_little_filament' && !short && row.status.code === 'short') {
-    return {
-      words: `Too little filament on ${row.status.spool}`,
-      kind: 'bad',
-      icon: 'warn',
-    };
-  }
-
-  return rowStatusView(row.status);
-}
-
 export function rowStatus(row: ServerRow): RowStatus {
   const out = row.left_out;
   const spool = out?.spool ?? row.short?.spool ?? row.lines[0]?.spool;
@@ -69,7 +55,10 @@ export function rowStatus(row: ServerRow): RowStatus {
 
   switch (row.status) {
     case 'partly_good':
-      return { code: 'partly_good', good: row.good_pieces ?? 0, of: row.pieces ?? 0 };
+      // The server always sends both numbers with this status.
+      return row.good_pieces === null || row.pieces === null
+        ? { code: 'finished' }
+        : { code: 'partly_good', good: row.good_pieces, of: row.pieces };
 
     case 'printing':
       return {
@@ -99,13 +88,13 @@ export function rowStatus(row: ServerRow): RowStatus {
       return { code: 'misses_deadline' };
 
     case 'too_little_filament': {
-      const short = out?.short_g ?? row.short?.short_g;
+      const short = gramsUp(out?.short_g ?? row.short?.short_g);
 
       return {
         code: 'short',
         spool: spoolText,
-        // Unknown is not a number, never 0: `statusView` words it without one.
-        grams: short ? Number(gramsUp(short)?.replace(' g', '') ?? Number.NaN) : Number.NaN,
+        // Null: the server can't tell how much is missing.
+        grams: short === null ? null : Number(short.replace(' g', '')),
         atLeast: out?.at_least ?? row.short?.at_least ?? false,
       };
     }
@@ -246,8 +235,12 @@ export function rowAction(row: PlateRow): RowAction | null {
     case 'spool_not_weighed':
       return 'weigh';
 
-    // "Enter" and "Check" wait for a way to open a plate's figures from here.
     case 'no_estimate':
+      return 'enter';
+
+    case 'not_confirmed':
+      return 'check';
+
     case 'waits_for_slice':
     case 'needs_new_slice':
     case 'old_estimate':

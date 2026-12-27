@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   signal,
   viewChild,
 } from '@angular/core';
@@ -25,7 +26,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { importLinks } from '../data/import-links';
-import type { ImportDetail, ImportList, ImportRow } from '../data/import-types';
+import type { ImportDetail, ImportDraft, ImportList, ImportRow } from '../data/import-types';
 import { ImportsApi } from '../data/imports-api';
 import { reasonFor } from '../text/reason-words';
 import { isBeingRead, rowAction, statusWords } from '../text/status-words';
@@ -80,6 +81,13 @@ export class AddPage {
   private readonly viewport = inject(Viewport);
 
   protected readonly links = importLinks;
+
+  /** From the address, when the planner asks for the sliced file of one plate. */
+  readonly plate = input<string>();
+
+  readonly model = input<string>();
+
+  protected readonly isForPlate = computed(() => !!this.plate() && !!this.model());
 
   private readonly chooser = viewChild.required<ElementRef<HTMLInputElement>>('chooser');
 
@@ -448,6 +456,36 @@ export class AddPage {
     this.queue.setResult(itemId, { ...row, status: own.status });
   }
 
+  /**
+   * Answers "which plate" of the review with the plate the owner came from. Everything is still
+   * shown there, and nothing joins the library before that.
+   */
+  private async putWithPlate(row: ImportRow): Promise<void> {
+    // A file with several plates finds them by itself, and one that was added has its place.
+    if (row.status === 'added' || row.found?.plates !== 1) {
+      this.toasts.error('Choose on this page which plate the file is for.');
+      return;
+    }
+
+    const place = {
+      kind: 'plate' as const,
+      model_id: this.model()!,
+      plate_id: this.plate()!,
+      contents: [],
+    };
+    const body = {
+      version: row.version,
+      changes: { belongs_to: place } as unknown as ImportDraft,
+      clear: [],
+    };
+
+    try {
+      await firstValueFrom(this.api.changeDraft(row.id, body, new RequestKey().keyFor(body)));
+    } catch {
+      this.toasts.error('Choose on this page which plate the file is for.');
+    }
+  }
+
   /** One dropped file goes to its own page; a turned-down one stays here with its reason. */
   private openTheOnlyFile(): void {
     effect((onCleanup) => {
@@ -462,14 +500,26 @@ export class AddPage {
         return;
       }
 
-      const target = this.links.review(only.result.id);
+      const result = only.result;
+      const target = this.links.review(result.id);
       const open = () => {
         this.hasOpened = true;
         void this.router.navigateByUrl(target);
       };
 
-      if (!isBeingRead(only.result.status)) {
-        open();
+      if (!isBeingRead(result.status)) {
+        if (this.isForPlate()) {
+          this.hasOpened = true;
+          void this.putWithPlate(result).then(open);
+        } else {
+          open();
+        }
+
+        return;
+      }
+
+      // Which plate it is for can only be said of a file that is read.
+      if (this.isForPlate()) {
         return;
       }
 

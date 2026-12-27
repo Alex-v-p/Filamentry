@@ -212,6 +212,8 @@
     <a class="btn sm" [routerLink]="links.plates">Search and filter plates</a>
   </div>
 
+  <ng-content select="[failedPlate]" />
+
   <app-plate-table [rows]="tableRows()" (menuAsked)="openPlateMenu($event)" />
 
   @if (data().platesTotal > tableRows().length) {

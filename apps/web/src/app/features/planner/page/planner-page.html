@@ -53,7 +53,9 @@
           [offline]="connection.isOffline()"
           (commanded)="run($event)"
           (changeAsked)="openChangePlan($event)"
-        />
+        >
+          <app-planner-failed-plate failedPlate [proposalId]="data.page.open_proposal_id" />
+        </app-accepted-plan>
       }
 
       @case ('first_use') {

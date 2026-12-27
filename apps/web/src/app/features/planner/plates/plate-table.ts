@@ -5,6 +5,7 @@ import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { PlanRow } from '../data/plan-types';
+import { rowStatusView } from '../text/row-status';
 import {
   ACTION_WORDS,
   durationText,
@@ -13,7 +14,6 @@ import {
   rowTags,
   reserveLines,
   spoolName,
-  statusView,
   timeCell,
   type PlateRow,
   type RowAction,
@@ -83,7 +83,7 @@ export class PlateTable {
         duration: durationText(row),
         start: timeCell(row, 'start', now),
         end: timeCell(row, 'end', now),
-        status: statusView(row),
+        status: rowStatusView(row.status),
         action: rowAction(row),
       };
     });

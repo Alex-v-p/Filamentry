@@ -13,6 +13,11 @@ import { Surfaces, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { filamentLinks } from '../../filament/data/filament-links';
 import { ProjectChanges } from '../data/project-changes';
+import { addFileFor } from '../data/planner-links';
+import { CheckFiguresDialog, type CheckFiguresData } from '../figures/check-figures-dialog';
+import { EnterFiguresDialog, type EnterFiguresData } from '../figures/enter-figures-dialog';
+import { OtherFilamentDialog, type OtherFilamentData } from '../figures/other-filament-dialog';
+import { isSameFilament, type FigureLine } from '../figures/plate-figures';
 import { MarkStartedDialog, type MarkStartedData } from '../marks/mark-started-dialog';
 import { ConfirmDialog, type ConfirmQuestion } from '../messages/confirm-dialog';
 import { DraftChanges } from '../messages/draft-changes';
@@ -35,6 +40,10 @@ interface Context {
   wishes: DraftWishes;
   /** The rows of a proposal; without them the accepted plan is read. */
   planRows?: ServerRow[];
+}
+
+function isSameLine(one: FigureLine, other: FigureLine): boolean {
+  return one.channel === other.channel && isSameFilament(one, other);
 }
 
 /** The plates that wait for this one, so that the question names every one that goes along. */
@@ -129,13 +138,109 @@ export class PlateMenus {
       return;
     }
 
+    const agreed = await this.agreeOn(rows[0], chosen, origin);
+
+    if (agreed === 'away') {
+      return;
+    }
+
+    // "Keep black" goes back to the list of spools.
+    if (!agreed) {
+      await this.chooseSpool(rows, origin);
+      return;
+    }
+
     await this.draft.save({
       doing: 'choosing the spool',
       notDone: 'The spool isn’t chosen.',
-      changes: spoolChanges(data, chosen),
+      changes: spoolChanges(data, agreed),
       text: 'Spool chosen',
       calculate: 'plates_changed',
     });
+  }
+
+  /**
+   * Asks for the owner's OK, and figures, for every chosen spool with another filament than the
+   * plate is planned with (K27.27 to K27.29). Null when it wasn't given for one of them.
+   */
+  private async agreeOn(
+    row: ServerRow,
+    chosen: readonly ChosenSpool[],
+    origin: HTMLElement,
+  ): Promise<ChosenSpool[] | 'away' | null> {
+    const others = chosen.filter((one) => one.other);
+
+    if (others.length === 0) {
+      return [...chosen];
+    }
+
+    // The figures hold every colour of the plate, so they are asked for once, with all of them.
+    const lines = others[0].other!.lines.map(
+      (line) =>
+        others
+          .find((one) => one.channel === line.channel)
+          ?.other!.lines.find((one) => one.channel === line.channel) ?? line,
+    );
+    const own = await this.ownFilaments(row.plate.plate_id);
+
+    if (own && lines.every((line) => own.some((one) => isSameLine(one, line)))) {
+      return chosen.map((one) => (one.other ? { ...one, approval: null } : one));
+    }
+
+    let estimateId: string | null = null;
+
+    const end = await this.surfaces.open<OtherFilamentDialog, OtherFilamentData, 'away'>(
+      OtherFilamentDialog,
+      {
+        kind: 'dialog',
+        title: others.some((one) => one.other!.isOtherMaterial)
+          ? 'Print it in another material?'
+          : 'Print it in another colour?',
+        origin,
+        data: {
+          plate: row.plate,
+          lines,
+          channel: others[0].channel,
+          before: others[0].other!.before,
+          isOtherMaterial: others.some((one) => one.other!.isOtherMaterial),
+          agreed: (found) => (estimateId = found),
+        },
+      },
+    ).closed;
+
+    if (estimateId === null) {
+      return end ?? null;
+    }
+
+    const found: string = estimateId;
+
+    return chosen.map((one) => {
+      const line = one.other?.lines.find((other) => other.channel === one.channel);
+
+      return line
+        ? {
+            ...one,
+            approval: {
+              material: line.material ?? null,
+              colourName: line.colour_name ?? null,
+              estimateId: found,
+            },
+          }
+        : one;
+    });
+  }
+
+  /** What the plate was sliced for; null when that isn't known, so that the OK is asked for. */
+  private async ownFilaments(plateId: string): Promise<FigureLine[] | null> {
+    try {
+      const plate = await firstValueFrom(
+        this.api.get('/api/v1/imports/plates/{plate_id}', { path: { plate_id: plateId } }),
+      );
+
+      return plate.channels;
+    } catch {
+      return null;
+    }
   }
 
   /** The colour number of each plate of a choice for several; each plate has one colour. */
@@ -240,6 +345,11 @@ export class PlateMenus {
       rowButton: (row) => this.rowButton(row, origin, context),
       pin: (row) => void this.pin(row, origin, context),
       unpin: (row) => void this.savePin(row, null, context.wishes),
+      addFile: (row) => {
+        const link = addFileFor(row.plate);
+
+        void this.router.navigate([link.path], { queryParams: link.query });
+      },
       chooseSpool: (row) => void this.chooseSpool([row], origin),
       leaveOut: (row) => void this.leaveOut([row], origin, context),
       addToPlan: (row) => void this.addToPlan(row, context.wishes),
@@ -291,9 +401,31 @@ export class PlateMenus {
       }
 
       case 'add_file':
-        void this.router.navigateByUrl('/add');
+        this.doesFrom(origin, context).addFile(row);
+        break;
+
+      case 'enter':
+        this.enterFigures(row, origin);
+        break;
+
+      case 'check':
+        this.surfaces.open<CheckFiguresDialog, CheckFiguresData>(CheckFiguresDialog, {
+          kind: 'dialog',
+          title: 'Check the estimate',
+          origin,
+          data: { plates: [row.plate] },
+        });
         break;
     }
+  }
+
+  private enterFigures(row: ServerRow, origin: HTMLElement): void {
+    this.surfaces.open<EnterFiguresDialog, EnterFiguresData>(EnterFiguresDialog, {
+      kind: 'dialog',
+      title: 'Enter an estimate',
+      origin,
+      data: { plateId: row.plate.plate_id, name: plateName(row.plate) },
+    });
   }
 
   private async pin(row: ServerRow, origin: HTMLElement, context: Context): Promise<void> {

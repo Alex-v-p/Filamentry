@@ -6,6 +6,7 @@ import { firstValueFrom, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SaveActions } from '../../../core/saves/save-actions';
+import { Connection } from '../../../core/shell/connection';
 import { Surfaces, openMenu, type MenuEntry } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { spoolName } from '../plates/plate-row';
@@ -72,6 +73,8 @@ export class ChangePlanMenu {
 
   private readonly router = inject(Router);
 
+  private readonly connection = inject(Connection);
+
   private readonly draft = inject(DraftChanges);
 
   private readonly changes = inject(ProjectChanges);
@@ -85,19 +88,31 @@ export class ChangePlanMenu {
   }
 
   entries(origin: HTMLElement): MenuEntry[] {
+    const unavailable = this.connection.isOffline() ? 'Needs a connection' : undefined;
+
     return [
-      { text: 'What to print', link: plannerLinks.whatToPrint },
-      { text: 'Hours and rules', link: plannerLinks.rules },
-      { text: 'Fastest or quieter nights', link: plannerLinks.nights },
-      { text: 'What can I start now?', link: plannerLinks.startNow },
-      { text: 'All projects', link: plannerLinks.projects },
+      { text: 'What to print', icon: 'parts', link: plannerLinks.whatToPrint, unavailable },
+      { text: 'Hours and rules', icon: 'clock', link: plannerLinks.rules, unavailable },
+      { text: 'Fastest or quieter nights', icon: 'moon', link: plannerLinks.nights, unavailable },
+      { text: 'What can I start now?', icon: 'q', link: plannerLinks.startNow },
+      { text: 'All projects', icon: 'folder', link: plannerLinks.projects },
+      'separator',
       {
         text: 'Calculate again',
+        icon: 'reset',
+        unavailable,
         run: () => this.draft.calculate('calculated_again'),
       },
-      { text: 'Earlier versions', link: plannerLinks.versions },
+      { text: 'Earlier versions', icon: 'history', link: plannerLinks.versions },
       { text: 'Calendar file', link: plannerLinks.versions },
-      { text: 'Remove this plan', danger: true, run: () => void this.remove(origin) },
+      'separator',
+      {
+        text: 'Remove this plan',
+        icon: 'x',
+        danger: true,
+        unavailable,
+        run: () => void this.remove(origin),
+      },
     ];
   }
 

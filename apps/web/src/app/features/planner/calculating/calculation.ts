@@ -146,6 +146,13 @@ export class PlanCalculation {
   }
 
   private follow(view: CalculationView): void {
+    // The newer one goes on in its place: still busy, and drawn like before.
+    if (view.state === 'replaced' && view.replaced_by) {
+      this.current.set({ ...view, state: 'waiting', calculation_id: view.replaced_by });
+      this.pollAgain(view.replaced_by);
+      return;
+    }
+
     this.current.set(view);
 
     if (isBusy(view)) {
@@ -155,9 +162,7 @@ export class PlanCalculation {
 
     this.stopWaiting();
 
-    if (view.state === 'replaced' && view.replaced_by) {
-      this.pollAgain(view.replaced_by);
-    } else if (view.state === 'cancelled') {
+    if (view.state === 'cancelled') {
       this.current.set(null);
       this.toasts.success('Calculation cancelled');
     } else if (view.outcome === 'new_plan' && view.proposal_id) {

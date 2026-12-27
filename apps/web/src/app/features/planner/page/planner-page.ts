@@ -1,5 +1,6 @@
 /** `/planner`: the accepted plan, or what stands there while there is none. */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
@@ -11,12 +12,14 @@ import {
   SkeletonRows,
   SkeletonText,
 } from '../../../shared/ui/feedback';
-import { Surfaces, openMenu } from '../../../shared/ui/surface';
+import { Surfaces } from '../../../shared/ui/surface';
 import { CalculationPanel } from '../calculating/calculation-panel';
 import { plannerLinks } from '../data/planner-links';
 import { PlanCalculation } from '../data/plan-calculation';
 import { PlanPageStore } from '../data/plan-page-store';
 import { PlannerStore } from '../data/planner-store';
+import { FailedPlate } from '../failed/failed-plate';
+import { ChangePlanMenu } from '../menus/change-plan-menu';
 import type { PanelCommand } from '../panels/panel-buttons';
 import { PlanActions } from '../panels/plan-actions';
 import { FinishedPlan } from '../states/finished-plan';
@@ -24,14 +27,13 @@ import { FirstUse } from '../states/first-use';
 import { WaitingProjects } from '../states/waiting-projects';
 import type { NoticeAction } from '../text/calculation-text';
 import { AcceptedPlan } from './accepted-plan';
-import { changePlanEntries } from './change-plan-menu';
-import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-planner-page',
   imports: [
     AcceptedPlan,
     CalculationPanel,
+    FailedPlate,
     FinishedPlan,
     FirstUse,
     LoadContent,
@@ -60,6 +62,8 @@ export class PlannerPage {
   private readonly actions = inject(PlanActions);
 
   private readonly surfaces = inject(Surfaces);
+
+  private readonly changePlanMenu = inject(ChangePlanMenu);
 
   protected readonly projectsLink = plannerLinks.projects;
 
@@ -103,6 +107,10 @@ export class PlannerPage {
       case 'weigh':
         openWeighDrawer(this.surfaces, { spoolId: command.spoolId });
         return;
+      case 'mark_started':
+        return this.actions.markStarted(command.runId);
+      case 'check_figures':
+        return this.actions.checkFigures(command.plates);
       case 'discard_draft':
         return this.actions.discardDraft();
       case 'keep_out':
@@ -117,13 +125,7 @@ export class PlannerPage {
   }
 
   protected openChangePlan(origin: HTMLElement): void {
-    const entries = changePlanEntries({
-      offline: this.connection.isOffline(),
-      calculate: () => this.calculation.start('calculated_again'),
-      remove: () => this.actions.removePlan(origin),
-    });
-
-    openMenu(this.surfaces, { title: 'Change plan', origin, entries });
+    this.changePlanMenu.open(origin);
   }
 
   protected answerNotice(action: NoticeAction): void {

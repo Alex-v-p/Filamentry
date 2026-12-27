@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 import type { PlanPageData } from '../data/plan-page-store';
 import { AcceptedPlan } from './accepted-plan';
 
-const plate = { run_id: 'r1', plate_id: 'p1', number: '01', name: 'Clip tests' };
+const plate = { run_id: 'r1', plate_id: 'p1', number: '01', name: 'Clip tests', part_names: [] };
 
 const data = {
   page: {
@@ -115,6 +115,46 @@ describe('AcceptedPlan', () => {
 
     expect(text).toContain('Every time after the second test is tentative until the new slice');
     expect(text).toContain('about today at 21:00, tentative until the new slice is in.');
+  });
+
+  it('stops waiting for the slice once it is in, and keeps the times tentative', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        totals: { ...data.page.totals, last_print_ends_at: '2026-01-15T20:00:00Z' },
+      },
+      rows: [
+        {
+          plate,
+          // The flag of the accepted plan stays; only the status says that the slice is missing.
+          status: 'planned',
+          is_placeholder: true,
+          place: 1,
+          lines: [],
+          times: {
+            starts_at: '2026-01-15T18:00:00Z',
+            ends_at: '2026-01-15T20:00:00Z',
+            start_is_tentative: false,
+            end_is_tentative: true,
+          },
+          left_out: null,
+          waits_for_fit_of: null,
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(text).toContain('about today at 21:00, tentative');
+    expect(text).not.toContain('until the new slice is in');
   });
 
   it('says what to do next and keeps unknown times unknown', () => {

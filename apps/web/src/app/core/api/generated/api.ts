@@ -9099,6 +9099,7 @@ export interface components {
             earliest_at: string | null;
             /** Earliest Is Proven */
             earliest_is_proven: boolean;
+            leave_out?: components["schemas"]["PlateView"] | null;
             /** Needed S */
             needed_s: number | null;
             /** Place */
@@ -17807,6 +17808,8 @@ export interface components {
             has_copies: boolean;
             /** Is Demo */
             is_demo: boolean;
+            /** Model Id */
+            model_id?: string | null;
             /** Name */
             name: string | null;
             /** Number */

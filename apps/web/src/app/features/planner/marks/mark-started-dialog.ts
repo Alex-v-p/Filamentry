@@ -10,6 +10,7 @@ import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
 import { formatDateTime } from '../../../core/format/instant';
+import { SaveActions } from '../../../core/saves/save-actions';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { momentInstant } from '../../../shared/prints/result-form/print-times';
 import { Button } from '../../../shared/ui/button/button';
@@ -34,7 +35,8 @@ export interface MarkStartedData {
 
 const CANNOT_START: Record<string, string> = {
   waits_for_slice: 'Add the new slice of this plate first.',
-  already_printed: 'This plate is printed already.',
+  already_started: 'This plate has a print already.',
+  no_estimate: 'This plate has no current estimate. Mark it as printed instead.',
 };
 
 export function cannotStartText(facts: StartFacts): string | null {
@@ -128,6 +130,8 @@ export class MarkStartedDialog {
   private readonly api = inject(ApiClient);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly saves = inject(SaveActions);
 
   private readonly changes = inject(ProjectChanges);
 
@@ -302,15 +306,18 @@ export class MarkStartedDialog {
     }
   }
 
+  /** Without an answer nobody knows whether it was undone: then it is looked up. */
   private undo(eventId: string): void {
-    this.api
-      .post('/api/v1/planner/undo/{event_id}', {
-        path: { event_id: eventId },
-        idempotencyKey: crypto.randomUUID(),
-      })
-      .subscribe({
-        next: () => this.changes.changed(),
-        error: () => this.toasts.error('Couldn’t undo this.'),
-      });
+    void this.saves.run({
+      doing: 'undoing “Mark as started”',
+      notDone: 'Couldn’t undo this.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/planner/undo/{event_id}', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
+      done: () => this.changes.changed(),
+      refused: () => this.changes.changed(),
+    });
   }
 }

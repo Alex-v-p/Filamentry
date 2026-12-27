@@ -64,7 +64,7 @@ const TABLE: Table = {
   misses_deadline: () => view('Doesn’t fit before the deadline', 'warn', 'clock'),
   short: ({ spool, grams, atLeast }) => {
     if (grams === null) {
-      return view(`${spool} is short, grams unknown`, 'bad', 'warn');
+      return view(`Too little filament on ${spool}`, 'bad', 'warn');
     }
 
     return view(

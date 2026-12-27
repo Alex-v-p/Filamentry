@@ -33,7 +33,8 @@
             <p class="s m">{{ sentence }}</p>
           }
 
-          @if (view.is_proven) {
+          <!-- A later end that saves a visit is the best by the wishes, not the earliest. -->
+          @if (view.is_proven && !view.notes.includes('saves_a_visit')) {
             <p class="s m">No earlier finish is possible with your rules.</p>
           }
         </header>
@@ -157,6 +158,7 @@
                     type="radio"
                     [id]="'use-' + questionKey(question)"
                     [name]="questionKey(question)"
+                    [checked]="answers()[questionKey(question)] === true"
                     (change)="answer(question, true)"
                   />
                   Yes, use them
@@ -166,6 +168,7 @@
                   <input
                     type="radio"
                     [name]="questionKey(question)"
+                    [checked]="answers()[questionKey(question)] === false"
                     (change)="answer(question, false)"
                   />
                   No, print everything
@@ -284,7 +287,11 @@
         <section class="col g8" aria-labelledby="plates-heading">
           <h2 class="t2" id="plates-heading">Plates in order</h2>
 
-          <app-plate-table [rows]="rows(view)" [isProposal]="true" />
+          <app-plate-table
+            [rows]="rows(view)"
+            [isProposal]="true"
+            (menuAsked)="plateMenus.open($event)"
+          />
         </section>
       </div>
     </ng-template>

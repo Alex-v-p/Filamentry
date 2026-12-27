@@ -8,6 +8,7 @@ import { Router } from '@angular/router';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SaveActions, type ActionOutcome } from '../../../core/saves/save-actions';
+import { AskedCalculations } from '../data/asked-calculations';
 import { plannerLinks } from '../data/planner-links';
 import { ProjectChanges } from '../data/project-changes';
 
@@ -37,6 +38,8 @@ export class DraftChanges {
   private readonly changes = inject(ProjectChanges);
 
   private readonly router = inject(Router);
+
+  private readonly asked = inject(AskedCalculations);
 
   save(change: DraftSave): Promise<ActionOutcome> {
     return this.saves.run({
@@ -72,7 +75,11 @@ export class DraftChanges {
       notDone: 'No new plan is being looked for.',
       send: (idempotencyKey) =>
         this.api.post('/api/v1/planner/calculations', { body: { cause }, idempotencyKey }),
-      done: () => {
+      done: (calculation) => {
+        if (calculation) {
+          this.asked.ask(calculation.calculation_id);
+        }
+
         this.changes.changed();
         void this.router.navigateByUrl(plannerLinks.plan);
       },

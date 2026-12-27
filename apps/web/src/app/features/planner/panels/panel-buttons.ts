@@ -3,8 +3,8 @@
  * does one thing; none of them reaches the printer.
  */
 import { printerLinks } from '../../printer/printer-links';
-import type { PanelView, CauseCode } from '../data/page-types';
-import { plannerLinks } from '../data/planner-links';
+import type { PanelView, CauseCode, PlateView } from '../data/page-types';
+import { addFileFor, plannerLinks, type PlateLink } from '../data/planner-links';
 
 export type PanelCommand =
   | { kind: 'calculate'; cause: CauseCode }
@@ -13,6 +13,8 @@ export type PanelCommand =
   | { kind: 'leave_outside'; attemptId: string }
   | { kind: 'link_print'; attemptId: string }
   | { kind: 'enter_end'; attemptId: string }
+  | { kind: 'mark_started'; runId: string }
+  | { kind: 'check_figures'; plates: PlateView[] }
   | { kind: 'weigh'; spoolId: string }
   | { kind: 'discard_draft' }
   | { kind: 'keep_out'; runId: string }
@@ -24,6 +26,7 @@ export interface PanelButton {
 
   /** An address in the app, or a command. */
   link?: string;
+  query?: PlateLink['query'];
   command?: PanelCommand;
 
   primary?: boolean;
@@ -76,7 +79,10 @@ export function panelButtons(panel: PanelView): PanelButton[] {
         : [];
     case 'print_outside_linked':
       return attemptId
-        ? [{ text: 'Leave it out of the plan', command: { kind: 'leave_outside', attemptId } }]
+        ? [
+            { text: 'Open the print', link: printerLinks.print(attemptId) },
+            { text: 'Leave it out of the plan', command: { kind: 'leave_outside', attemptId } },
+          ]
         : [];
     case 'away':
       return [newPlan('rules'), { text: 'Hours and rules', link: plannerLinks.rules }];
@@ -107,7 +113,14 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     case 'new_revision':
       return [{ text: 'What to print', link: plannerLinks.whatToPrint }];
     case 'estimate_not_current':
-      return [{ text: 'What to print', link: plannerLinks.whatToPrint }];
+      // Several plates can have both kinds; then the list of plates has a button for each.
+      if (panel.facts['state'] === 'not_confirmed') {
+        return [checkEstimate(panel.plates)];
+      }
+
+      return panel.plates.length === 1
+        ? [addFile(plate)]
+        : [{ text: 'All plates', link: plannerLinks.plates }];
     case 'new_estimate':
       return [newPlan('new_figures', 'Calculate again')];
     case 'which_spool': {
@@ -115,8 +128,12 @@ export function panelButtons(panel: PanelView): PanelButton[] {
 
       return [
         {
-          text: 'Choose the spool',
-          link: slot ? printerLinks.slot(slot) : printerLinks.confirm,
+          text: slot || !attemptId ? 'Choose the spool' : 'Open the print',
+          link: slot
+            ? printerLinks.slot(slot)
+            : attemptId
+              ? printerLinks.print(attemptId)
+              : printerLinks.printer,
           primary: true,
         },
       ];
@@ -139,7 +156,11 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     case 'did_it_start':
       return plate && panel.planned_at
         ? [
-            { text: 'Mark as started', link: plannerLinks.plates, primary: true },
+            {
+              text: 'Mark as started',
+              command: { kind: 'mark_started', runId: plate.run_id },
+              primary: true,
+            },
             {
               text: 'I didn’t start it',
               command: {
@@ -161,9 +182,9 @@ export function panelButtons(panel: PanelView): PanelButton[] {
         { text: 'Discard changes', command: { kind: 'discard_draft' } },
       ];
     case 'figures_to_confirm':
-      return [{ text: 'What to print', link: plannerLinks.whatToPrint }];
+      return [checkEstimate(panel.plates)];
     case 'no_old_estimate':
-      return [{ text: 'What to print', link: plannerLinks.whatToPrint }];
+      return plate ? [addFile(plate)] : [];
     case 'room_in_plan':
       return plate
         ? [
@@ -182,4 +203,18 @@ export function panelButtons(panel: PanelView): PanelButton[] {
     case 'clock_change':
       return [];
   }
+}
+
+function checkEstimate(plates: PlateView[]): PanelButton {
+  return {
+    text: 'Check the estimate',
+    command: { kind: 'check_figures', plates },
+    primary: true,
+  };
+}
+
+function addFile(plate: PlateView): PanelButton {
+  const { path, query } = addFileFor(plate);
+
+  return { text: 'Add a sliced file', link: path, query, primary: true };
 }

@@ -72,9 +72,16 @@ describe('CalculationStatus without a possible plan', () => {
   });
 
   it('leaves the plate for later', async () => {
-    await open({});
-    await press('Leave Lower panel for later');
-    await expectDraftThenCalculation({ kind: 'left_out', run_id: 'run-7', is_left_out: true });
+    await open({ leave_out: { run_id: 'run-11', project_id: 'box', name: 'Upper panel' } });
+    await press('Leave Upper panel for later');
+    await expectDraftThenCalculation({ kind: 'left_out', run_id: 'run-11', is_left_out: true });
+  });
+
+  it('offers no plate to leave out when no single one meets the deadline', async () => {
+    await open({ leave_out: null });
+
+    expect(document.body.textContent).toContain('Move deadline to');
+    expect(document.body.textContent).not.toContain('for later');
   });
 
   it('offers to leave a plate out that breaks the hours', async () => {

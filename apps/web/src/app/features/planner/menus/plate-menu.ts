@@ -11,6 +11,7 @@ export interface PlateDoes {
   rowButton(row: ServerRow): void;
   pin(row: ServerRow): void;
   unpin(row: ServerRow): void;
+  addFile(row: ServerRow): void;
   chooseSpool(row: ServerRow): void;
   markStarted(row: ServerRow): void;
   markPrinted(row: ServerRow): void;
@@ -29,6 +30,9 @@ const WITHOUT_FIGURES = new Set([
   'old_estimate',
   'not_confirmed',
 ]);
+
+/** Plates that a new slice helps; "Enter" and "Check" are their row's button instead. */
+const TAKES_A_FILE = new Set(['no_estimate', 'not_confirmed']);
 
 export function plateMenu(
   row: PlanRow,
@@ -52,6 +56,10 @@ export function plateMenu(
   const top = button ? [item(ACTION_WORDS[button], () => does.rowButton(server))] : [];
 
   const status = server.status;
+
+  if (TAKES_A_FILE.has(status)) {
+    top.push(item('Add a sliced file', () => does.addFile(server), { icon: 'folder' }));
+  }
 
   if (status === 'to_confirm') {
     return [

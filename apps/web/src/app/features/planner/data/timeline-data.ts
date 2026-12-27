@@ -1,14 +1,17 @@
 /** A calculated plan as the day timeline and "When you're needed" take it. */
 import { loadLines, stepText } from '../text/visit-text';
+import type { components } from '../../../core/api/generated/api';
 import type { AcceptedRow, DayView, PlateView, VisitView } from './page-types';
 import type { SwapHours, TimelineBar, Visit } from './plan-types';
+
+type PlannedRow = components['schemas']['PlanRowView'];
 
 export function plateLabel(plate: PlateView): string {
   return [plate.number, plate.name].filter(Boolean).join(' ') || 'Unknown plate';
 }
 
 /** Prints without a start, such as those left out, have no bar. */
-export function timelineBars(rows: readonly AcceptedRow[]): TimelineBar[] {
+export function timelineBars(rows: readonly PlannedRow[]): TimelineBar[] {
   return rows.flatMap((row) => {
     const { starts_at: startAt, ends_at: endsAt } = row.times;
 
@@ -23,7 +26,7 @@ export function timelineBars(rows: readonly AcceptedRow[]): TimelineBar[] {
         runId: row.plate.run_id,
         label: plateLabel(row.plate),
         number: row.plate.number,
-        colourHex: line?.colour_hex ?? null,
+        colourHex: line?.spool?.colour_hex ?? line?.colour_hex ?? null,
         colourName: line?.colour_name ?? null,
         startAt,
         endsAt,
@@ -39,9 +42,8 @@ export function timelineBars(rows: readonly AcceptedRow[]): TimelineBar[] {
 
 /** A repeat stands in the plan and its new slice isn't in yet (board K24.44). */
 export function waitsForNewSlice(rows: readonly AcceptedRow[]): boolean {
-  return rows.some(
-    (row) => row.status === 'waits_for_slice' || (row.is_placeholder && row.times.end_is_tentative),
-  );
+  // Not `is_placeholder`: that stays with the accepted plan, also once the slice is in.
+  return rows.some((row) => row.status === 'waits_for_slice');
 }
 
 export function swapHours(days: readonly DayView[]): SwapHours[] {

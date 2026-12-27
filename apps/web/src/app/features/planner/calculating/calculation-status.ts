@@ -7,7 +7,7 @@ import { formatDateTime } from '../../../core/format/instant';
 import { Connection } from '../../../core/shell/connection';
 import { plannerLinks } from '../data/planner-links';
 import { SmallestChanges } from '../proposal/smallest-changes';
-import { whenText } from '../proposal/words';
+import { PlateView, plateName, whenText } from '../proposal/words';
 import { CalculationView, PlanCalculation } from './calculation';
 import { CalculationPanel } from './calculation-panel';
 
@@ -48,7 +48,7 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
             <app-smallest-changes #draft [changes]="[]" (taken)="again()" />
 
             @for (broken of view.no_plan?.broken ?? []; track $index) {
-              <h2 class="t2">No plan is possible: {{ broken.plate.name ?? 'a plate' }}</h2>
+              <h2 class="t2">No plan is possible: {{ about(broken) }}</h2>
 
               <p>{{ reason(broken) }}</p>
 
@@ -65,14 +65,16 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
                   </button>
                 }
 
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="draft.saving() || connection.isOffline()"
-                  (click)="leaveOut(broken, draft)"
-                >
-                  {{ leaveOutLabel(broken) }}
-                </button>
+                @if (toLeaveOut(broken); as plate) {
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="draft.saving() || connection.isOffline()"
+                    (click)="leaveOut(plate, draft)"
+                  >
+                    {{ leaveOutLabel(broken, plate) }}
+                  </button>
+                }
               </div>
             }
 
@@ -182,14 +184,24 @@ export class CalculationStatus {
     }
   }
 
-  protected leaveOutLabel(broken: BrokenRule): string {
-    return broken.rule === 'deadline'
-      ? `Leave ${broken.plate.name ?? 'the plate'} for later`
-      : 'Leave it out';
+  /** A deadline is about the whole project; the other rules are about one plate. */
+  protected about(broken: BrokenRule): string {
+    const { project_name, name } = broken.plate;
+
+    return (broken.rule === 'deadline' ? (project_name ?? name) : name) ?? 'a plate';
   }
 
-  protected leaveOut(broken: BrokenRule, draft: SmallestChanges): void {
-    draft.take([{ kind: 'left_out', run_id: broken.plate.run_id, is_left_out: true }]);
+  /** For a deadline only the plate that the planner tried: null when no single one helps. */
+  protected toLeaveOut(broken: BrokenRule): PlateView | null {
+    return broken.rule === 'deadline' ? (broken.leave_out ?? null) : broken.plate;
+  }
+
+  protected leaveOutLabel(broken: BrokenRule, plate: PlateView): string {
+    return broken.rule === 'deadline' ? `Leave ${plateName(plate)} for later` : 'Leave it out';
+  }
+
+  protected leaveOut(plate: PlateView, draft: SmallestChanges): void {
+    draft.take([{ kind: 'left_out', run_id: plate.run_id, is_left_out: true }]);
   }
 
   protected reason(broken: BrokenRule): string {

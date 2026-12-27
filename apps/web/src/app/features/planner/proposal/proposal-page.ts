@@ -25,13 +25,16 @@ import {
 import { PlanCalculation } from '../calculating/calculation';
 import { CalculationStatus } from '../calculating/calculation-status';
 import { plannerLinks } from '../data/planner-links';
+import { ProjectChanges } from '../data/project-changes';
 import { keepProjectsFresh } from '../data/read-projects';
+import { swapHours, timelineBars, visitLines } from '../data/timeline-data';
+import { PlateMenus } from '../menus/plate-menus';
+import { plateRow } from '../plates/plate-row';
 import { PlateTable } from '../plates/plate-table';
 import { DayTimeline } from '../timeline/day-timeline';
 import { VisitList } from '../visits/visit-list';
 import { MovesTable } from './moves-table';
 import { PlanTotals } from './plan-totals';
-import { planRows, swapHours, timelineBars, visitList } from './plan-shapes';
 import { ShortageList } from './shortage-list';
 import { SmallestChanges } from './smallest-changes';
 import {
@@ -93,6 +96,10 @@ export class ProposalPage {
   private readonly saves = inject(SaveActions);
 
   private readonly document = inject(DOCUMENT);
+
+  private readonly changes = inject(ProjectChanges);
+
+  protected readonly plateMenus = inject(PlateMenus);
 
   protected readonly connection = inject(Connection);
 
@@ -167,7 +174,7 @@ export class ProposalPage {
   }
 
   protected rows(view: ProposalView) {
-    return planRows(view.rows);
+    return view.rows.map(plateRow);
   }
 
   protected bars(view: ProposalView) {
@@ -187,7 +194,7 @@ export class ProposalPage {
   }
 
   protected visits(view: ProposalView) {
-    return visitList(view.visits);
+    return visitLines(view.visits, null);
   }
 
   protected description(view: ProposalView): string {
@@ -311,6 +318,7 @@ export class ProposalPage {
       },
       done: (accepted) => {
         this.deciding.set(null);
+        this.changes.changed();
         this.leaveFor(view.plan_id);
 
         const eventId = accepted?.event_id;
@@ -354,6 +362,7 @@ export class ProposalPage {
       },
       done: () => {
         this.deciding.set(null);
+        this.changes.changed();
         this.leaveFor(view.plan_id);
 
         return { text: 'Your plan stays as it was' };
@@ -377,7 +386,12 @@ export class ProposalPage {
           path: { event_id: eventId },
           idempotencyKey,
         }),
-      done: () => undefined,
+      done: () => {
+        this.changes.changed();
+
+        return { text: 'Undone. Your plan is as it was' };
+      },
+      refused: () => this.changes.changed(),
     };
   }
 }

@@ -33,7 +33,12 @@ import { type PanelCommand, panelButtons } from './panel-buttons';
       <div class="row wrap g8 mt-1">
         @for (button of buttons(); track button.text) {
           @if (button.link && !offline()) {
-            <a class="btn" [class.pri]="button.primary" [routerLink]="button.link">
+            <a
+              class="btn"
+              [class.pri]="button.primary"
+              [routerLink]="button.link"
+              [queryParams]="button.query ?? null"
+            >
               {{ button.text }}
             </a>
           } @else {

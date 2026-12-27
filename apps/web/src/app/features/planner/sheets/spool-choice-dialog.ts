@@ -13,6 +13,7 @@ import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../..
 import type { DraftChange } from '../messages/draft-changes';
 import { plateName, spoolName } from '../plates/plate-row';
 import { gramsDown, gramsUp } from '../plates/whole-grams';
+import { filamentName, type FigureLine } from '../figures/plate-figures';
 import { spoolInUseText } from '../text/spool-in-use';
 import { createDraftPreview } from './draft-preview';
 import { PreviewLines } from './preview-lines';
@@ -30,21 +31,58 @@ export interface ChosenSpool {
   spoolId: string;
   /** What it was, for Undo; null: the planner chose. */
   before: string | null;
+  /** Another filament than the plate is planned with: it needs the owner's OK and figures. */
+  other?: OtherFilament;
+  /** The OK, with the figures for it; null: back to the filament of the plate. */
+  approval?: { material: string | null; colourName: string | null; estimateId: string } | null;
+}
+
+export interface OtherFilament {
+  isOtherMaterial: boolean;
+  /** Every colour of the plate, with this one filled in. */
+  lines: FigureLine[];
+  before: string;
+}
+
+const OTHER_WORDS = {
+  other_colour: 'Another colour: needs your OK and new grams and print time',
+  other_material: 'Another material: needs your OK and a new sliced file',
+};
+
+function isOther(choice: SpoolChoice): boolean {
+  return choice.verdict === 'other_colour' || choice.verdict === 'other_material';
 }
 
 export function spoolChanges(data: SpoolChoiceData, chosen: readonly ChosenSpool[]): DraftChange[] {
   return data.runIds.flatMap((runId) =>
-    chosen.map((one) => ({
-      kind: 'spool' as const,
-      run_id: runId,
-      channel: data.channels?.get(runId) ?? one.channel,
-      spool_id: one.spoolId,
-    })),
+    chosen.flatMap((one) => {
+      const about = { run_id: runId, channel: data.channels?.get(runId) ?? one.channel };
+      const spool = { ...about, kind: 'spool' as const, spool_id: one.spoolId };
+
+      if (one.approval === undefined) {
+        return [spool];
+      }
+
+      return [
+        spool,
+        {
+          ...about,
+          kind: 'approval' as const,
+          is_approved: one.approval !== null,
+          material: one.approval?.material ?? null,
+          colour_name: one.approval?.colourName ?? null,
+          estimate_id: one.approval?.estimateId ?? null,
+        },
+      ];
+    }),
   );
 }
 
-/** Why a spool can't be chosen; undefined when it can. */
-export function refusalOf(choice: SpoolChoice): string | undefined {
+/**
+ * Why a spool can't be chosen; undefined when it can. The OK for another filament is for one
+ * planned print, so for several plates together it can't be given.
+ */
+export function refusalOf(choice: SpoolChoice, isOnePlate = false): string | undefined {
   switch (choice.verdict) {
     case 'fits':
       return undefined;
@@ -58,27 +96,25 @@ export function refusalOf(choice: SpoolChoice): string | undefined {
     case 'not_weighed':
       return 'Not weighed yet';
 
-    // ASSUMPTION(other-colour): giving the OK and new figures (K27.27 to K27.29) isn't built here.
     case 'other_colour':
-      return 'Another colour: needs your OK and new grams and print time';
-
     case 'other_material':
-      return 'Another material: needs your OK and a new sliced file';
+      return isOnePlate ? undefined : `${OTHER_WORDS[choice.verdict]}. Choose one plate at a time`;
   }
 }
 
-export function spoolChoice(choice: SpoolChoice): Choice<string> {
+export function spoolChoice(choice: SpoolChoice, isOnePlate = false): Choice<string> {
   const facts = [
     spoolName(choice.spool),
     choice.slot === null ? null : `slot ${choice.slot}`,
     choice.free_g === null ? 'free grams unknown' : `${gramsDown(choice.free_g)} free`,
     choice.is_planned ? 'planned now' : null,
+    isOnePlate && isOther(choice) ? OTHER_WORDS[choice.verdict as keyof typeof OTHER_WORDS] : null,
   ];
 
   return {
     value: choice.spool.spool_id,
     text: facts.filter(Boolean).join(' · '),
-    unavailable: refusalOf(choice),
+    unavailable: refusalOf(choice, isOnePlate),
   };
 }
 
@@ -137,6 +173,8 @@ export class SpoolChoiceDialog {
 
   private readonly api = inject(ApiClient);
 
+  private readonly isOnePlate = this.surface.data.runIds.length === 1;
+
   protected readonly spools = createResource({
     params: () => this.surface.data.runIds,
     load: ([first, ...also]) =>
@@ -168,19 +206,47 @@ export class SpoolChoiceDialog {
       chosen:
         group.choices.find((choice) => choice.is_chosen || choice.is_planned)?.spool.spool_id ??
         null,
-      choices: group.choices.map(spoolChoice),
+      choices: group.choices.map((choice) => spoolChoice(choice, this.isOnePlate)),
     })),
   );
 
   private readonly changed = computed(() =>
-    this.groups().flatMap((group) => {
+    this.groups().flatMap((group): ChosenSpool[] => {
       const spoolId = this.picked()[group.channel];
 
       return spoolId && spoolId !== group.chosen
-        ? [{ channel: group.channel, spoolId, before: group.chosen }]
+        ? [
+            {
+              channel: group.channel,
+              spoolId,
+              before: group.chosen,
+              other: this.otherFilament(group.channel, spoolId),
+            },
+          ]
         : [];
     }),
   );
+
+  /** Undefined: the spool holds what the plate is planned with. */
+  private otherFilament(channel: number, spoolId: string): OtherFilament | undefined {
+    const groups = this.spools.data()?.groups ?? [];
+    const group = groups.find((one) => one.channel === channel);
+    const choice = group?.choices.find((one) => one.spool.spool_id === spoolId);
+
+    if (!group || !choice || !isOther(choice)) {
+      return undefined;
+    }
+
+    return {
+      isOtherMaterial: choice.verdict === 'other_material',
+      lines: groups.map((one) => {
+        const { material, colour_name } = one.channel === channel ? choice : one;
+
+        return { channel: one.channel, material, colour_name };
+      }),
+      before: filamentName(group),
+    };
+  }
 
   protected readonly isChanged = computed(() => this.changed().length > 0);
 
@@ -188,8 +254,9 @@ export class SpoolChoiceDialog {
     this.tried() && !this.isChanged() ? 'Choose another spool first.' : null,
   );
 
+  /** Without figures for another filament there is nothing to calculate yet. */
   protected readonly preview = createDraftPreview(() =>
-    spoolChanges(this.surface.data, this.changed()),
+    this.changed().some((one) => one.other) ? [] : spoolChanges(this.surface.data, this.changed()),
   );
 
   private readonly isAsked = signal(false);

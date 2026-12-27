@@ -4,10 +4,12 @@ import { Injectable, inject } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { SaveActions, type SaveAction } from '../../../core/saves/save-actions';
 import { Surfaces } from '../../../shared/ui/surface';
+import type { PlateView } from '../data/page-types';
 import { ProjectChanges } from '../data/project-changes';
-import { LinkPrintDialog } from './link-print-dialog';
-import { PrintEndDialog } from './print-end-dialog';
-import { RemovePlanDialog } from './remove-plan-dialog';
+import { LinkPrintDialog, type LinkPrintData } from '../marks/link-print-dialog';
+import { MarkStartedDialog, type MarkStartedData } from '../marks/mark-started-dialog';
+import { PrintEndsDialog, type PrintEndsData } from '../marks/print-ends-dialog';
+import { CheckFiguresDialog, type CheckFiguresData } from '../figures/check-figures-dialog';
 
 interface Undoable {
   event_id: string | null;
@@ -105,30 +107,35 @@ export class PlanActions {
   }
 
   enterEnd(attemptId: string): void {
-    this.surfaces.open(PrintEndDialog, {
+    this.surfaces.open<PrintEndsDialog, PrintEndsData>(PrintEndsDialog, {
       kind: 'dialog',
       title: 'When does this print end?',
       data: { attemptId },
-      width: 400,
     });
   }
 
   linkPrint(attemptId: string): void {
-    this.surfaces.open(LinkPrintDialog, {
+    this.surfaces.open<LinkPrintDialog, LinkPrintData>(LinkPrintDialog, {
       kind: 'dialog',
       title: 'Which plate is printing?',
       data: { attemptId },
-      width: 400,
     });
   }
 
-  removePlan(origin?: HTMLElement): void {
-    this.surfaces.open(RemovePlanDialog, {
+  /** Writes down a print that the owner started. */
+  markStarted(runId: string): void {
+    this.surfaces.open<MarkStartedDialog, MarkStartedData>(MarkStartedDialog, {
       kind: 'dialog',
-      title: 'Remove this plan?',
-      origin,
-      width: 400,
-      ignoreOutsideClick: true,
+      title: 'Mark as started',
+      data: { runId },
+    });
+  }
+
+  checkFigures(plates: readonly PlateView[]): void {
+    this.surfaces.open<CheckFiguresDialog, CheckFiguresData>(CheckFiguresDialog, {
+      kind: 'dialog',
+      title: 'Check the estimate',
+      data: { plates, next: (left) => this.checkFigures(left) },
     });
   }
 

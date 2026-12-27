@@ -7,12 +7,9 @@ import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { FilamentDot } from '../../../shared/ui/filament';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { Surfaces, openMenu } from '../../../shared/ui/surface';
 import { printerLinks } from '../../printer/printer-links';
 import { plannerLinks } from '../data/planner-links';
 import type { PlanPageData } from '../data/plan-page-store';
-import type { PlanRow } from '../data/plan-types';
-import { planRow } from '../data/plate-rows';
 import {
   plateLabel,
   swapHours,
@@ -22,8 +19,9 @@ import {
 } from '../data/timeline-data';
 import type { PanelCommand } from '../panels/panel-buttons';
 import { PlanPanel } from '../panels/plan-panel';
-import { plateMenu } from '../menus/plate-menu';
-import { PlateTable } from '../plates/plate-table';
+import { PlateMenus } from '../menus/plate-menus';
+import { plateRow } from '../plates/plate-row';
+import { PlateTable, type PlateMenuAsked } from '../plates/plate-table';
 import { headlineWords } from '../text/headline-text';
 import {
   acceptedText,
@@ -57,7 +55,7 @@ export class AcceptedPlan {
 
   protected readonly viewport = inject(Viewport);
 
-  private readonly surfaces = inject(Surfaces);
+  private readonly plateMenus = inject(PlateMenus);
 
   protected readonly links = plannerLinks;
 
@@ -67,7 +65,7 @@ export class AcceptedPlan {
 
   protected readonly rows = computed(() => this.data().rows);
 
-  protected readonly tableRows = computed(() => this.rows().map(planRow));
+  protected readonly tableRows = computed(() => this.rows().map(plateRow));
 
   protected readonly bars = computed(() => timelineBars(this.rows()));
 
@@ -227,13 +225,10 @@ export class AcceptedPlan {
 
   protected readonly visitLimit = computed(() => (this.viewport.isPhone() ? 4 : 12));
 
-  protected openPlateMenu({ row, origin }: { row: PlanRow; origin: HTMLElement }): void {
-    const entries = plateMenu(row);
-
-    if (entries.length) {
-      const name = row.plateName ?? 'this plate';
-
-      openMenu(this.surfaces, { title: `Options for ${name}`, heading: name, origin, entries });
+  /** Offline the plan can only be read. */
+  protected openPlateMenu(asked: PlateMenuAsked): void {
+    if (!this.offline()) {
+      void this.plateMenus.open(asked);
     }
   }
 }

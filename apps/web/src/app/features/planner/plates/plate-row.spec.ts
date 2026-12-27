@@ -1,13 +1,7 @@
+import { rowStatusView } from '../text/row-status';
 import { plateMenu, type PlateDoes } from '../menus/plate-menu';
 import { placesOf } from '../sheets/pin-dialog';
-import {
-  plateRow,
-  reserveLines,
-  rowAction,
-  rowStatus,
-  statusView,
-  type ServerRow,
-} from './plate-row';
+import { plateRow, reserveLines, rowAction, rowStatus, type ServerRow } from './plate-row';
 import { gramsDown, gramsUp } from './whole-grams';
 import { draftWishes, type DraftView } from '../menus/draft-wishes';
 import { removeQuestion } from '../menus/change-plan-menu';
@@ -63,6 +57,7 @@ const DOES: PlateDoes = {
   rowButton: NOTHING,
   pin: NOTHING,
   unpin: NOTHING,
+  addFile: NOTHING,
   chooseSpool: NOTHING,
   markStarted: NOTHING,
   markPrinted: NOTHING,
@@ -101,6 +96,42 @@ describe('a plate row', () => {
 
     expect(status).toEqual({ code: 'short', spool: 'Black C B-06', grams: 2, atLeast: true });
     expect(rowAction(plateRow(serverRow('1', { status: 'too_little_filament' })))).toBe('fix');
+  });
+
+  it('has a button for a missing estimate and for one that isn’t confirmed', () => {
+    const none = serverRow('1', { status: 'no_estimate' });
+    const open = serverRow('1', { status: 'not_confirmed' });
+
+    expect(rowAction(plateRow(none))).toBe('enter');
+    expect(rowAction(plateRow(open))).toBe('check');
+    expect(menuOf(none)).toContain('Add a sliced file');
+    expect(menuOf(none, { onPhone: true })[0]).toBe('Enter');
+  });
+
+  it('never puts the needed grams in the reserve, and marks an old estimate', () => {
+    const line = (reserved: string | null, more = {}) =>
+      ({
+        channel: 1,
+        reserved_g: reserved,
+        needed_g: '314',
+        estimate_g: '287.40',
+        grams_unknown: false,
+        ...more,
+      }) as unknown as ServerRow['lines'][number];
+
+    expect(plateRow(serverRow('1', { status: 'finished', lines: [line(null)] })).reserveG).toBe(
+      null,
+    );
+    expect(
+      reserveLines(
+        plateRow(
+          serverRow('1', {
+            is_placeholder: true,
+            lines: [line('27', { grams_unknown: true }), line('5', { channel: 2 })],
+          }),
+        ),
+      ),
+    ).toEqual(['27 g, grams unknown', '5 g, old estimate']);
   });
 
   it('offers no marking on a proposal', () => {
@@ -170,7 +201,7 @@ describe('a plate row', () => {
     } as unknown as ServerRow['left_out'];
     const row = plateRow(serverRow('1', { status: 'too_little_filament', left_out }));
 
-    expect(statusView(row).words).toBe('Too little filament on White');
+    expect(rowStatusView(row.status).words).toBe('Too little filament on White');
   });
 
   it('says "None" once nothing is reserved, and "Unknown" only without grams', () => {
@@ -225,6 +256,21 @@ describe('a plate row', () => {
     );
 
     expect(changes.map((change) => change.kind === 'spool' && change.channel)).toEqual([1, 2]);
+  });
+
+  it('asks for the OK of another colour for one plate only', () => {
+    const white = {
+      spool: { spool_id: 'w', label: 'White', code: null, colour_hex: null },
+      slot: null,
+      is_planned: false,
+      verdict: 'other_colour',
+      free_g: '500.000',
+      short_g: null,
+    } as unknown as Parameters<typeof spoolChoice>[0];
+
+    expect(spoolChoice(white, true).unavailable).toBeUndefined();
+    expect(spoolChoice(white, true).text).toContain('needs your OK');
+    expect(spoolChoice(white).unavailable).toContain('Choose one plate at a time');
   });
 
   it('names the spools that stay in use when the plan is removed', () => {
