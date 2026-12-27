@@ -65,7 +65,7 @@ def test_it_is_loaded_by_the_worker_once(client: TestClient, session_factory: Fa
     assert client.get("/api/v1/printer/demo-state").json()["demo_data_loaded"]
     assert client.post("/api/v1/demo/load").json()["code"] == "demo_already_loaded"
     assert sentences(session_factory, "demo.loaded") == [
-        "Loaded the demo data 13 models and 7 spools."
+        "Loaded the demo data\n13 models and 7 spools."
     ]
 
     with session_factory() as session:
@@ -148,7 +148,7 @@ def test_the_first_setup_can_start_with_the_demo_data(
     run_jobs(session_factory)
 
     assert demo(device)["state"] == "loaded"
-    assert sentences(session_factory, "auth.password_set") == ["Set up Filamentry With demo data."]
+    assert sentences(session_factory, "auth.password_set") == ["Set up Filamentry\nWith demo data."]
     assert sentences(session_factory, "demo.loaded") == []
 
 

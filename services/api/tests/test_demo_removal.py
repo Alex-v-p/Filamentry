@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
@@ -20,7 +20,9 @@ from filamentry.core.errors import ConflictError
 from filamentry.core.settings import get_settings
 from filamentry.demo import removal
 from filamentry.demo.loading import load
+from filamentry.demo.seed import NOTHING_MADE
 from filamentry.demo.spool_data import SPOOLS, spool_id_of
+from filamentry.demo.state import mark_loaded
 from filamentry.library import demo_removal
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -34,7 +36,8 @@ from filamentry.library.memberships import join_collection
 from filamentry.library.models import Model, ModelFile, StoredFile
 from filamentry.library.saved_filters import SavedFilters
 from filamentry.planner import service as planner
-from filamentry.planner.models import ProjectRow
+from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.plan_models import PlanRow, PlanRunRow
 from filamentry.printer import registry
 from filamentry.printer import service as printer
 from filamentry.printer.config import get_printer_settings
@@ -43,6 +46,8 @@ from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.observer import Observation
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
+from filamentry.spools.models import ReservationRow, Spool
+from tests.planner_scene import accepted_plan
 from tests.test_printer_results_support import Workshop, workshop
 
 pytestmark = pytest.mark.postgres
@@ -185,7 +190,14 @@ def test_removing_twice_and_loading_again(own_things: Workshop) -> None:
     remove(factory)
 
     with factory() as session:
-        assert every_row(session) == gone
+        after = every_row(session)
+
+    # The record of the hours counts its changes; the hours themselves are "Not set" again.
+    for rows in (gone, after):
+        for row in rows["planner_settings"].values():
+            del row["version"], row["updated_at"]
+
+    assert after == gone
 
 
 def test_what_the_owner_shares_with_the_samples_stays(own_things: Workshop) -> None:
@@ -287,7 +299,7 @@ def test_an_own_print_of_a_sample_model_stays_with_its_grams_and_name(
         own_things.revisions["Tray"] = part.revisions[0].ref.revision_id
 
     logged = own_things.log(
-        label="Tray for the shed",
+        revision_id=str(own_things.revisions["Tray"]),
         started_at="20:10",
         ended_at="21:00",
         contents=[{"revision_id": str(own_things.revisions["Tray"]), "good": 1, "failed": 0}],
@@ -451,6 +463,48 @@ def test_an_own_plan_list_with_a_sample_model_is_stopped_and_the_samples_go(
         states = {row.model_id: row.state for row in session.scalars(select(ProjectRow))}
         assert sorted(states.values()) == ["open", "stopped"]
         assert states[own_things.models["Corner clip"]] == "open"
+
+
+def test_the_sample_plan_goes_with_what_it_reserved(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    scene.start_label()
+    mark_loaded(session, NOTHING_MADE, [])
+    shown = removal.preview(session)
+    assert (shown.has_sample_plan, shown.added) == (True, ())
+
+    removal.remove(session, shown.seen)
+
+    rows = every_row(session)
+    for table in ("planner_plans", "planner_projects", "planner_runs", "spools_reservations"):
+        assert rows[table] == {}, table
+
+
+def test_an_own_plan_with_a_sample_model_goes_and_frees_the_own_spools(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D9, "Removing": the plan goes, and is named first. The project is stopped, not deleted."""
+    scene = accepted_plan(session, monkeypatch)
+    # The same plan for the owner's own printer: his spools and his planned prints.
+    session.execute(update(Spool).values(simulated=False))
+    session.execute(update(ReservationRow).values(simulated=False))
+
+    for table in (PlanRow, PlanRunRow, RunRow):
+        session.execute(update(table).values(is_demo=False))
+
+    session.expire_all()
+    mark_loaded(session, NOTHING_MADE, [])
+    net_g, reserved_g, _ = scene.amounts("White")
+    assert reserved_g > 0
+    shown = removal.preview(session)
+    assert [(one.kind, one.name) for one in shown.added] == [("plan", "NAS enclosure")]
+
+    removal.remove(session, shown.seen)
+
+    assert scene.amounts("White") == (net_g, Decimal(0), net_g)
+    assert session.scalars(select(PlanRow.state)).all() == ["removed"]
+    assert session.scalars(select(ProjectRow.state)).all() == ["stopped"]
 
 
 def test_hours_of_the_owner_stay(session_factory: sessionmaker[Session]) -> None:
