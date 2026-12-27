@@ -23,7 +23,9 @@
   </ng-template>
 
   <ng-template appLoadContent let-page>
-    <div class="col g32 min-[900px]:grid min-[900px]:grid-cols-[320px_minmax(0,1fr)] min-[900px]:items-start">
+    <div
+      class="col g32 min-[900px]:grid min-[900px]:grid-cols-[320px_minmax(0,1fr)] min-[900px]:items-start"
+    >
       <div class="col g8">
         <ol class="col g4">
           @for (one of page.items; track one.plan_id) {

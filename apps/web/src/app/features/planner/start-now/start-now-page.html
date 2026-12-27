@@ -65,7 +65,7 @@
         </h2>
 
         <ul class="col g12">
-          @for (row of view.fits; track (row.run_id ?? row.plate_id)) {
+          @for (row of view.fits; track row.run_id ?? row.plate_id) {
             <li class="panel flex flex-col gap-3 p-4 min-[900px]:flex-row min-[900px]:items-center">
               <div class="min-w-0 grow">
                 <p class="t3">{{ name(row) }}</p>
@@ -106,8 +106,10 @@
           <h2 class="t2" id="start-not">Don’t fit</h2>
 
           <ul class="panel px-5">
-            @for (row of view.does_not_fit; track (row.run_id ?? row.plate_id)) {
-              <li class="flex flex-col gap-1 border-b border-line py-3 last:border-0 sm:flex-row sm:gap-4">
+            @for (row of view.does_not_fit; track row.run_id ?? row.plate_id) {
+              <li
+                class="flex flex-col gap-1 border-b border-line py-3 last:border-0 sm:flex-row sm:gap-4"
+              >
                 <b class="sm:w-64">{{ name(row) }}</b>
 
                 <span class="m grow">{{ reasonOf(row, when) }}</span>
@@ -121,7 +123,9 @@
         </section>
       }
 
-      <p class="s m mt-4">You start the print yourself from OrcaSlicer. Times are slicer estimates.</p>
+      <p class="s m mt-4">
+        You start the print yourself from OrcaSlicer. Times are slicer estimates.
+      </p>
     }
   </ng-template>
 </app-load-state>

@@ -9,13 +9,7 @@ import { Status } from '../../../shared/ui/feedback';
 import { plannerLinks } from '../data/planner-links';
 import { CalculationOutcome, noPlanWords } from '../rules/calculation-outcome';
 import { CalculationRun } from '../rules/calculation-run';
-import {
-  createWhen,
-  plateName,
-  swapHours,
-  timelineBars,
-  timelineWords,
-} from '../rules/plan-words';
+import { createWhen, plateName, swapHours, timelineBars, timelineWords } from '../rules/plan-words';
 import { DayTimeline } from '../timeline/day-timeline';
 
 type NightPlan = components['schemas']['NightPlanView'];

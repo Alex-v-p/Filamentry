@@ -21,9 +21,7 @@
       </p>
     } @else {
       <div class="col g8 mb-4 max-w-[860px]">
-        <h1 class="t1" [class.sr]="viewport.isPhone()" data-page-title>
-          Do the test prints fit?
-        </h1>
+        <h1 class="t1" [class.sr]="viewport.isPhone()" data-page-title>Do the test prints fit?</h1>
 
         <p class="m">
           {{ view.waiting.length }}
@@ -167,7 +165,9 @@
               }
             }
 
-            <p class="m">Nothing changes until you accept. Your answer about the fit is saved either way.</p>
+            <p class="m">
+              Nothing changes until you accept. Your answer about the fit is saved either way.
+            </p>
           </section>
         }
 
@@ -193,11 +193,7 @@
               Accept new plan
             </button>
 
-            <button
-              appButton
-              [unavailable]="connection.isOffline() || saving()"
-              (click)="save()"
-            >
+            <button appButton [unavailable]="connection.isOffline() || saving()" (click)="save()">
               Save the answer only
             </button>
           } @else {

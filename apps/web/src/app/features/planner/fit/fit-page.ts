@@ -22,12 +22,7 @@ import {
 import { protectChanges } from '../../../shared/ui/surface';
 import { plannerLinks } from '../data/planner-links';
 import { DayTimeline } from '../timeline/day-timeline';
-import {
-  createWhen,
-  plateName,
-  timelineBars,
-  timelineWords,
-} from '../rules/plan-words';
+import { createWhen, plateName, timelineBars, timelineWords } from '../rules/plan-words';
 
 type FitView = components['schemas']['FitView'];
 

@@ -182,9 +182,7 @@ export class RulesForm {
   protected setException(plate: PlateView, isOn: boolean): void {
     const others = this.editForm.values().alwaysOvernight.filter((id) => id !== plate.plate_id);
 
-    this.editForm.fields
-      .alwaysOvernight()
-      .value.set(isOn ? [...others, plate.plate_id] : others);
+    this.editForm.fields.alwaysOvernight().value.set(isOn ? [...others, plate.plate_id] : others);
   }
 
   protected compareNights(): void {
