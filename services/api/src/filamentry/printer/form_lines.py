@@ -18,6 +18,7 @@ from filamentry.imports.contracts import EstimateState
 from filamentry.printer import waiting
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.form_places import FormPlaces
+from filamentry.printer.line_origins import left_for_line
 from filamentry.printer.models import Attempt
 from filamentry.printer.print_filaments import is_same_filament
 from filamentry.printer.result_contracts import (
@@ -108,7 +109,7 @@ def _open_form(
             line,
             stock,
             _place_of(line, in_slots),
-            measured.get(line.spool_id or UUID(int=0)),
+            _measured_for(line, saved, measured),
             waste_missing=line.waste_missing or (line.spool_id, line.channel) in without_waste,
         )
         for line in saved
@@ -173,19 +174,28 @@ def _place_of(line: UsageLine, in_slots: Sequence[PrintSpool]) -> PrintSpool | N
     return next((one for one in in_slots if one.spool_id == line.spool_id is not None), None)
 
 
+def _measured_for(
+    line: UsageLine, saved: Sequence[UsageLine], measured: Mapping[UUID, Measured | NotMeasured]
+) -> Decimal | None:
+    """A weighing measures the whole spool, and other lines can have grams of it already."""
+    of_spool = None if line.spool_id is None else measured.get(line.spool_id)
+
+    return left_for_line(of_spool.used_g, line, saved) if isinstance(of_spool, Measured) else None
+
+
 def _saved_line(
     line: UsageLine,
     stock: Mapping[UUID, SpoolStock],
     place: PrintSpool | None,
-    measured: Measured | NotMeasured | None,
+    measured_g: Decimal | None,
     *,
     waste_missing: bool,
 ) -> DraftLine:
     """With the saved grams as they are. An open one gets what a weighing says since."""
     grams, provenance = line.grams, line.provenance
 
-    if grams is None and isinstance(measured, Measured):
-        grams, provenance = measured.used_g, Provenance.MEASURED
+    if grams is None and measured_g is not None:
+        grams, provenance = measured_g, Provenance.MEASURED
 
     return DraftLine(
         stock=None if line.spool_id is None else stock.get(line.spool_id),

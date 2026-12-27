@@ -54,8 +54,8 @@ class SettledPrint:
     released: Sequence[HeldFilament]
     # Reservations that stay, because it is unknown what the print used.
     kept: Sequence[HeldFilament]
-    # The owner moved these lines, all of the first spool, to the second.
-    moved: tuple[Spool, Spool] | None = None
+    # The owner moved these lines, of one or more other spools, to this one.
+    moved_to: Spool | None = None
     moved_lines: Sequence[UsedFilament] = ()
 
     @property
@@ -83,7 +83,7 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
         return Words(
             sentence=(
                 t"Moved {moved.how_much} of {settled.called}"
-                t" from {spool_item(moved.source)} to {spool_item(moved.target)}"
+                t" from {[spool_item(one) for one in moved.sources]} to {spool_item(moved.target)}"
             ),
             detail=joined(_left_change(settled) or ["What is left stays the same."]),
             items=_print_items(actor, settled, t"corrected {corrected}"),
@@ -106,12 +106,12 @@ def print_settled(actor: Actor, settled: SettledPrint) -> Words:
 @dataclass(frozen=True)
 class MovedFilament:
     how_much: str
-    source: Spool
+    sources: Sequence[Spool]
     target: Spool
 
 
 def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
-    """The same grams, but some of them from one other spool: a swap that was told later.
+    """The same grams, but some of them from another spool: a swap that was told later.
 
     None when the caller changed more: the entry is undone as a whole, and spools can only take
     back the grams.
@@ -119,11 +119,11 @@ def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
     if settled.also.result is not None or settled.also.changes:
         return None
 
-    if settled.moved is not None and settled.moved_lines:
-        source, target = settled.moved
-        how_much = _amount_on(settled.moved_lines, source.id, unknown="the filament")
+    if settled.moved_to is not None and settled.moved_lines:
+        from_spools = {line.spool.id: line.spool for line in settled.moved_lines if line.spool}
+        how_much = _amount_of(settled.moved_lines, unknown="the filament")
 
-        return MovedFilament(how_much, source, target)
+        return MovedFilament(how_much, in_code_order(from_spools), settled.moved_to)
 
     lines = [*(settled.used_before or ()), *settled.used_after]
 
@@ -144,7 +144,7 @@ def _moved_filament(settled: SettledPrint) -> MovedFilament | None:
 
     [(_, source_id), (grams, target_id)] = differing
 
-    return MovedFilament(amount(grams), spools[source_id], spools[target_id])
+    return MovedFilament(amount(grams), [spools[source_id]], spools[target_id])
 
 
 def _the_print(settled: SettledPrint) -> Wording:
@@ -274,14 +274,20 @@ def _amount_on(
 ) -> str:
     """ "9 g", or "at least 9 g" when a move left only that known."""
     lines = [line for line in used if (line.spool.id if line.spool else None) == spool_id]
-    grams = _per_used_spool(lines)[spool_id]
 
-    if grams is not None:
-        return amount(grams)
+    return _amount_of(lines, unknown=unknown)
+
+
+def _amount_of(lines: Sequence[UsedFilament], *, unknown: str) -> str:
+    """All of these lines together."""
+    known = [line.grams for line in lines if line.grams is not None]
+
+    if len(known) == len(lines):
+        return amount(sum(known, Decimal(0)))
 
     if any(line.at_least_g is not None for line in lines):
-        known = [line.at_least_g if line.grams is None else line.grams for line in lines]
+        at_least = [line.at_least_g for line in lines if line.grams is None and line.at_least_g]
 
-        return f"at least {amount(sum((one for one in known if one is not None), Decimal(0)))}"
+        return f"at least {amount(sum([*known, *at_least], Decimal(0)))}"
 
     return unknown

@@ -290,8 +290,8 @@ class Settlement:
     ``books_again``: the owner gave these lines earlier and says nothing about them now. What a
     line says about the part after a weighing is then about the weighing of that time.
 
-    ``moved``: all that this does is move the filament of one spool to another one, so the history
-    says that and offers to undo it.
+    ``moved``: all that this does is move filament to another spool, so the history says that and
+    offers to undo it.
     """
 
     attempt_id: UUID
@@ -306,7 +306,7 @@ class Settlement:
     record_event: bool = True
     form_showed: tuple[ShownSpool, ...] | None = None
     books_again: bool = False
-    moved: SpoolToSpool | None = None
+    moved: tuple[SpoolToSpool, ...] = ()
 
 
 class LineEffect(StrEnum):
