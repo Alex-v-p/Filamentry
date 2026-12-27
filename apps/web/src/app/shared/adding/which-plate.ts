@@ -95,6 +95,10 @@ interface Option {
             @if (option.reasons) {
               <span class="s m block">{{ option.reasons }}</span>
             }
+
+            @if (hints()[option.belongsTo.kind]; as hint) {
+              <span class="s m block">{{ hint }}</span>
+            }
           </span>
         </label>
       }
@@ -108,6 +112,12 @@ export class WhichPlate {
   readonly answer = input<BelongsTo | null>(null);
 
   readonly answered = output<BelongsTo>();
+
+  /** The words of the last choice, which adds nothing to what is there. */
+  readonly separateWords = input('A new model');
+
+  /** A line under the choices of a kind, saying what follows. */
+  readonly hints = input<Partial<Record<BelongsTo['kind'], string>>>({});
 
   protected readonly title = computed(() => questionTitle(this.question().code));
 
@@ -136,7 +146,7 @@ export class WhichPlate {
 
     options.push({
       value: valueOf(separate),
-      words: isSameFile ? 'Keep a separate entry' : 'A new model',
+      words: isSameFile ? 'Keep a separate entry' : this.separateWords(),
       reasons: '',
       belongsTo: separate,
     });
