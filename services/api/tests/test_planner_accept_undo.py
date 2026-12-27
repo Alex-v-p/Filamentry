@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import undo_requests
@@ -14,6 +15,8 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.core.undo import UndoRegistry
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement
 from filamentry.planner import draft, plan_store, plan_undoing, preferences, removing
 from filamentry.planner.accepting import finishing
 from filamentry.planner.accepting.undo import (
@@ -25,6 +28,7 @@ from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     AcceptedPlan,
     DraftKind,
+    NewPlan,
     NightSwitches,
     PlanState,
     StoredPlan,
@@ -33,7 +37,7 @@ from filamentry.planner.schemas_draft import PinChange, field_of
 from filamentry.printer.contracts import OwnerResult
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
-from tests.planner_scene import MAIN_PLATES
+from tests.planner_scene import BY_NUMBER, MAIN_PLATES
 from tests.test_planner_accept_support import (
     DESIGN,
     NOTHING,
@@ -211,6 +215,108 @@ def test_undoing_the_undo_accepts_it_again_under_its_own_number(desk: Desk) -> N
     assert back.event_id is not None
     undo_accepting(desk.session, OWNER, back.event_id)
     assert desk.reserved() == DESIGN
+
+
+def with_copies(desk: Desk, copies: int) -> NewPlan:
+    """The plan with this many times plate 01. The others are on Black B, where 06 leaves room."""
+    plan = desk.without("06")
+
+    for number in range(2, copies + 1):
+        plan = desk.added(plan, "01", "Black B", copy_number=number)
+
+    return plan
+
+
+def accept_copies(desk: Desk, copies: int) -> AcceptedPlan:
+    desk.choose_copies("01", copies)
+
+    return desk.accept(desk.propose(with_copies(desk, copies)))
+
+
+def prints_of_01(desk: Desk) -> set[UUID]:
+    desk.session.flush()
+    plate_id = desk.scene.plates["01"]
+
+    return set(desk.session.scalars(select(RunRow.id).where(RunRow.plate_id == plate_id)))
+
+
+def test_undo_brings_back_the_copies_that_the_plan_took_away(desk: Desk) -> None:
+    accept_copies(desk, 3)
+    before = (desk.reserved(), prints_of_01(desk))
+    assert (desk.reserved()["Black B"], len(prints_of_01(desk))) == (54, 3)
+
+    second = accept_copies(desk, 1)
+    assert (desk.reserved()["Black B"], len(prints_of_01(desk))) == (0, 1)
+    assert second.event_id is not None
+    preview = preview_undo_accepting(desk.session, second.event_id)
+    assert preview.detail == "Reserved 1,059 g to 1,113 g."
+    assert len(prints_of_01(desk)) == 1
+
+    undo(desk, second)
+    assert (desk.reserved(), prints_of_01(desk)) == before
+
+
+def test_undo_frees_the_copies_that_the_plan_added_and_they_can_come_back(desk: Desk) -> None:
+    desk.accept(desk.propose(desk.without("06")))
+    second = accept_copies(desk, 3)
+    added = prints_of_01(desk)
+    undone = undo(desk, second)
+    assert (desk.reserved()["Black B"], len(prints_of_01(desk))) == (0, 1)
+
+    back = undo_accepting(desk.session, OWNER, undone)
+    assert (desk.reserved()["Black B"], prints_of_01(desk)) == (54, added)
+
+    assert back.event_id is not None
+    undo_accepting(desk.session, OWNER, back.event_id)
+    assert (desk.reserved()["Black B"], len(prints_of_01(desk))) == (0, 1)
+
+
+def test_a_refused_undo_leaves_the_draft_and_the_prints_alone(desk: Desk) -> None:
+    desk.choose_copies("01", 2)
+    plan = desk.added(desk.without("06", "05"), "01", "Black A", copy_number=2)
+    desk.accept(desk.propose(plan))
+    desk.choose_copies("01", 1)
+    second = desk.accept(desk.propose(desk.without("06", "05")))
+    desk.scene.start_label()
+
+    # The second copy would get its grams on Black A again.
+    assert refused_undo(desk, second) == "spool_in_use"
+    assert (draft_fields(desk.session), len(prints_of_01(desk))) == ({}, 1)
+
+
+def test_a_plan_with_other_figures_by_now_cannot_be_put_back(desk: Desk) -> None:
+    """It would newly reserve an old estimate."""
+    accepted = desk.accept()
+    undone = undo(desk, accepted)
+    imports.set_manual_estimate(
+        desk.session,
+        OWNER,
+        desk.scene.plates["06"],
+        channels=[ChannelRequirement(1, "PETG", "Black", None, Decimal(60))],
+        total_grams=Decimal(60),
+        duration_s=BY_NUMBER["06"].duration_s,
+    )
+
+    assert refused_putting_back(desk, undone) == "changed_since"
+    assert desk.reserved() == NOTHING
+
+
+def test_a_plan_whose_first_start_has_passed_cannot_be_put_back(desk: Desk) -> None:
+    accepted = desk.accept()
+    undone = undo(desk, accepted)
+    desk.scene.set_clock("2026-01-17 12:00")
+
+    assert refused_putting_back(desk, undone) == "changed_since"
+    assert desk.reserved() == NOTHING
+
+
+def refused_putting_back(desk: Desk, undone: UUID) -> str:
+    with pytest.raises(ConflictError) as refused:
+        undo_accepting(desk.session, OWNER, undone)
+
+    assert refused.value.code == "cannot_be_undone"
+
+    return str(refused.value.context["reason"])
 
 
 # --- Removing the plan ----------------------------------------------------------------------------

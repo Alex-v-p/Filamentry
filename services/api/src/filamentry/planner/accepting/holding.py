@@ -35,6 +35,11 @@ def started_runs(session: Session, run_ids: Collection[UUID]) -> set[UUID]:
     }
 
 
+def without_a_record(session: Session, run_ids: Collection[UUID]) -> set[UUID]:
+    """Those that aren't in the planning list. What such a print held could never be found again."""
+    return set(run_ids) - set(session.scalars(select(RunRow.id).where(RunRow.id.in_(run_ids))))
+
+
 def held_without_a_print(session: Session) -> dict[UUID, list[ReservationLine]]:
     """What planned prints that haven't started hold now, also one that is in no plan any more."""
     run_ids = session.scalars(select(RunRow.id)).all()

@@ -13,19 +13,21 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, EstimateState
-from filamentry.planner import draft, plan_store, preferences
+from filamentry.planner import draft, plan_store, preferences, removing
 from filamentry.planner.accepting import accept as accepting
 from filamentry.planner.accepting import turn_down
 from filamentry.planner.accepting.extra_wanted import extra_wanted
 from filamentry.planner.builds import pieces
 from filamentry.planner.models import ProjectPlateRow, RunRow
 from filamentry.planner.plan_contracts import (
+    AcceptedPlan,
     DraftKind,
     NewPlan,
     NightSwitches,
     PlanRefusal,
     PlanState,
 )
+from filamentry.planner.problem import basis
 from filamentry.planner.schemas_calculate import PrintedBeforeQuestion
 from filamentry.planner.schemas_draft import PinChange
 from filamentry.spools import service as spools
@@ -319,6 +321,43 @@ def test_accept_change_makes_and_accepts_the_plan_and_leaves_an_open_proposal(
 
     with pytest.raises(ConflictError):
         desk.accept(open_id)
+
+
+def accept_offer(desk: Desk, monkeypatch: pytest.MonkeyPatch, plan: NewPlan) -> AcceptedPlan:
+    offered = replace(plan, basis=basis.basis_now(desk.session))
+    monkeypatch.setattr(accepting, "plan_of_offer", lambda session, offer: offered)
+
+    return accepting.accept_change(desk.session, OWNER, "the offer")
+
+
+def test_nothing_is_reserved_for_a_print_without_a_record(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing could free it again. The plan has a copy that isn't in its draft."""
+    plan = desk.added(desk.without("06"), "01", "Black B", copy_number=2)
+
+    with pytest.raises(ConflictError) as refused:
+        accept_offer(desk, monkeypatch, plan)
+
+    assert refused.value.code == PlanRefusal.PLAN_CHANGED
+    assert refused.value.context["changed"] == ["project"]
+    assert desk.reserved() == NOTHING
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=ConflictError,
+    reason="plan-accept issue 1: apply() has to call add_missing_prints of plan-calculate",
+)
+def test_a_new_second_try_is_freed_when_the_plan_is_removed(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = desk.added(desk.without("06"), "06", "Black B", try_number=2)
+    accepted = accept_offer(desk, monkeypatch, plan)
+    assert desk.reserved() == DESIGN
+
+    removing.remove_plan(desk.session, OWNER, accepted.plan_id)
+    assert desk.reserved() == NOTHING
 
 
 # --- Keep my plan ---------------------------------------------------------------------------------

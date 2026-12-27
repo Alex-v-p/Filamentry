@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from types import ModuleType
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from sqlalchemy import delete, select
@@ -22,7 +22,7 @@ from filamentry.imports import service as imports
 from filamentry.planner import draft, plan_store, preferences
 from filamentry.planner.accepting import accept as accepting
 from filamentry.planner.builds import pieces
-from filamentry.planner.models import ProjectRow, RunRow
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
     AcceptedPlan,
     ChangedInput,
@@ -34,7 +34,7 @@ from filamentry.planner.plan_contracts import (
 )
 from filamentry.planner.plan_models import DRAFT_ID, DraftChangeRow, DraftRow
 from filamentry.planner.problem import basis
-from filamentry.planner.schemas_draft import DraftChange, LeftOutChange, field_of
+from filamentry.planner.schemas_draft import CopiesChange, DraftChange, LeftOutChange, field_of
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState
@@ -104,8 +104,13 @@ def _basis_now(session: Session) -> PlanBasis:
 
 def _changed_since(session: Session, plan: StoredPlan) -> tuple[ChangedInput, ...]:
     now = _basis_now(session).parts
+    changed = [ChangedInput(name) for name in now if now[name] != plan.basis.parts.get(name)]
+    starts = [run.starts_at for run in plan.runs if run.starts_at and not run.had_started]
 
-    return tuple(ChangedInput(name) for name in now if now[name] != plan.basis.parts.get(name))
+    if any(start < printer.source_state(session).now for start in starts):
+        changed.append(ChangedInput.FIRST_START_PASSED)
+
+    return tuple(changed)
 
 
 def draft_version(session: Session) -> int:
@@ -149,14 +154,16 @@ def _change_draft(session: Session, changes: Sequence[DraftChange]) -> None:
 
 
 def _store_in_projects(session: Session, stored: dict[str, Any]) -> dict[str, Any]:
-    """Knows "Leave out" only; the others are just taken out of the draft."""
-    before = {}
+    """Knows "Leave out" and copies; the others are just taken out of the draft."""
+    before: dict[str, Any] = {}
 
     for name, value in stored.items():
         if value["kind"] == DraftKind.LEFT_OUT:
             run = session.get_one(RunRow, UUID(value["run_id"]))
             before[name] = {**value, "is_left_out": run.is_left_out}
             run.is_left_out = value["is_left_out"]
+        elif value["kind"] == DraftKind.COPIES:
+            before[name] = {**value, "copies": _set_copies(session, value)}
 
     session.execute(delete(DraftChangeRow).where(DraftChangeRow.field.in_(stored)))
     _touch_draft(session)
@@ -164,15 +171,56 @@ def _store_in_projects(session: Session, stored: dict[str, Any]) -> dict[str, An
     return before
 
 
+def _set_copies(session: Session, value: Mapping[str, Any]) -> int:
+    """Makes and drops planned prints as well, and returns how many copies there were."""
+    project_id, plate_id = UUID(value["project_id"]), UUID(value["plate_id"])
+    plate = session.scalars(
+        select(ProjectPlateRow).where(
+            ProjectPlateRow.project_id == project_id, ProjectPlateRow.plate_id == plate_id
+        )
+    ).one()
+    before, plate.copies = plate.copies, value["copies"]
+    session.execute(
+        delete(RunRow).where(
+            RunRow.project_id == project_id,
+            RunRow.plate_id == plate_id,
+            RunRow.copy_number > plate.copies,
+        )
+    )
+    session.add_all(
+        RunRow(
+            id=added_print_id(project_id, plate_id, copy_number=number),
+            project_id=project_id,
+            plate_id=plate_id,
+            copy_number=number,
+            is_demo=True,
+        )
+        for number in range(before + 1, plate.copies + 1)
+    )
+    session.flush()
+
+    return before
+
+
 def _put_back(session: Session, before: dict[str, Any], stored: dict[str, Any]) -> None:
     for value in before.values():
-        session.get_one(RunRow, UUID(value["run_id"])).is_left_out = value["is_left_out"]
+        if value["kind"] == DraftKind.COPIES:
+            _set_copies(session, value)
+        else:
+            session.get_one(RunRow, UUID(value["run_id"])).is_left_out = value["is_left_out"]
 
     for name, value in stored.items():
         if session.get(DraftChangeRow, name) is None:
             session.add(DraftChangeRow(field=name, kind=value["kind"], value=value))
 
     _touch_draft(session)
+
+
+def added_print_id(
+    project_id: UUID, plate_id: UUID, *, copy_number: int = 1, try_number: int = 1
+) -> UUID:
+    """The ID that a calculation gives to a print without a record, and the draft to a new copy."""
+    return uuid5(project_id, f"{plate_id}:{copy_number}:{try_number}")
 
 
 # --- Proposals ------------------------------------------------------------------------------------
@@ -273,6 +321,31 @@ class Desk:
     def leave_out(self, number: str) -> None:
         change = LeftOutChange(kind=DraftKind.LEFT_OUT, run_id=self.run(number), is_left_out=True)
         draft.change_draft(self.session, [change])
+
+    def choose_copies(self, number: str, copies: int) -> None:
+        change = CopiesChange(
+            kind=DraftKind.COPIES,
+            project_id=self.scene.project_id,
+            plate_id=self.scene.plates[number],
+            copies=copies,
+        )
+        draft.change_draft(self.session, [change])
+
+    def added(self, plan: NewPlan, number: str, spool: str, **about: int) -> NewPlan:
+        """The plan with one more print of this plate, on this spool: ``copy_number=2`` or
+        ``try_number=2``. It comes last."""
+        [run] = [one for one in self.plan.runs if one.run_id == self.run(number)]
+        last = max(one.place for one in plan.runs if one.place is not None)
+        assert self.scene.project_id is not None
+        one_more = replace(
+            run,
+            run_id=added_print_id(self.scene.project_id, run.plate_id, **about),
+            place=last + 1,
+            lines=tuple(replace(line, spool_id=self.scene.spools[spool]) for line in run.lines),
+            **about,  # type: ignore[arg-type]
+        )
+
+        return replace(plan, runs=(*plan.runs, one_more))
 
     def reserved(self) -> dict[str, int]:
         return {name: int(self.scene.amounts(name)[1]) for name in SPOOLS}

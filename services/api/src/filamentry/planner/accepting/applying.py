@@ -101,7 +101,10 @@ def apply(
     _refuse_old_figures(plan.runs, held, lines)
 
     from_the_draft = _from_the_draft(session, plan)
+    # The record of a second try has to be there already, because the draft can be about it. Those
+    # of added copies are made by the draft, so that Undo takes them away with it.
     draft_before = draft.store_in_projects(session, plan.draft) if plan.draft else {}
+    _refuse_without_a_record(session, plan.runs)
     rules_before = rules.save(session, actor, plan)
     note = move_reservations(
         session,
@@ -123,6 +126,17 @@ def apply(
     }
 
     return Applied(note, before, rules.changed_switches(rules_before))
+
+
+def _refuse_without_a_record(session: Session, runs: Sequence[PlanRun]) -> None:
+    """Nothing could free the filament of such a print again, or start it."""
+    planned = {run.run_id for run in runs if run.place is not None and not run.had_started}
+    unknown = holding.without_a_record(session, planned)
+
+    if unknown:
+        raise refuse_changed(
+            [ChangedInput.PROJECT], {"planned_run_ids": sorted(str(one) for one in unknown)}
+        )
 
 
 def _from_the_draft(session: Session, plan: NewPlan) -> dict[str, Any]:

@@ -4,12 +4,12 @@
 the planner's lock goes first. Undoing the undo accepts the same plan again, under its own number.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -29,8 +29,14 @@ from filamentry.planner import draft, plan_store
 from filamentry.planner.accepting import history, holding, plan_rows, rules
 from filamentry.planner.accepting.applying import apply, hold_all, move_reservations
 from filamentry.planner.contracts import PlannerUndo
-from filamentry.planner.models import ProjectRow, RunRow
-from filamentry.planner.plan_contracts import NewPlan, PlanState, StoredPlan
+from filamentry.planner.models import ProjectRow
+from filamentry.planner.plan_contracts import (
+    ChangedInput,
+    NewPlan,
+    PlanRun,
+    PlanState,
+    StoredPlan,
+)
 from filamentry.planner.plan_models import DraftRow
 from filamentry.planner.problem import basis
 from filamentry.spools import service as spools
@@ -78,7 +84,10 @@ def preview_undo_accepting(session: Session, event_id: UUID) -> PlannerUndo:
 def undo_accepting(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     """Refused once a print of it started, a weight was saved, another plan was accepted, or a
     spool that it would reserve on came in use."""
-    step, done = _do(session, actor, event_id)
+    # A refusal can come after the draft was put back, so all of it is one step.
+    with session.begin_nested():
+        step, done = _do(session, actor, event_id)
+
     models = history.models_of(session, history.planned(step.plan))
     what = history.names(models)
     words = activity.undo_text(session, event_id, thing=t"the plan for {what}", change=done.detail)
@@ -172,17 +181,26 @@ def _take_back(
     earlier = None if replaced is None else plan_store.read_plan(session, UUID(replaced))
     is_sample_gone = replaced is not None and earlier is None
     lines = [] if is_sample_gone else holding.read_lines(kept["held"])
-    _refuse_when_gone(session, {line.planned_run_id for line in lines})
+    waiting = {line.planned_run_id for line in lines}
+    _refuse_when_closed(session, _written_projects(plan, earlier, waiting))
     nothing_changed = (
         replaced is None and basis.basis_now(session).fingerprint == kept["basis_after"]
     )
+    # Before the draft goes back: that takes away the prints that this plan added, and what they
+    # hold can only be found through them.
+    held_runs = holding.held_without_a_print(session).keys()
 
-    note = _move(session, actor, plan, lines, holding.read_revisions(kept["stock_after"]))
+    # Backwards: accepting stored the draft first and the rules on top of it.
+    rules.put_back(session, actor, plan, kept["rules"])
 
     if plan.draft:
         draft.put_back(session, kept["draft"], kept["from_the_draft"])
 
-    rules.put_back(session, actor, plan, kept["rules"])
+    # Only now, because a plan with fewer copies had taken the other prints away.
+    _refuse_when_gone(session, waiting)
+    note = _move(
+        session, actor, plan, held_runs, lines, holding.read_revisions(kept["stock_after"])
+    )
     plan_rows.close(session, plan.plan_id, PlanState.UNDONE, utc_now())
     facts: dict[str, Any] = {"accepted": None, "proposal": None, "is_sample_gone": is_sample_gone}
 
@@ -193,6 +211,8 @@ def _take_back(
         proposal_id = _propose_again(session, plan, still_holds=nothing_changed)
         facts["proposal"] = None if proposal_id is None else str(proposal_id)
 
+    # Putting it back is accepting it again, so everything must still be as this leaves it.
+    facts["basis"] = basis.basis_now(session).fingerprint
     items = tuple(history.plan_item(one) for one in (plan, earlier) if one is not None)
 
     return facts, (*items, *note.items)
@@ -221,6 +241,7 @@ def _move(
     session: Session,
     actor: Actor,
     plan: StoredPlan,
+    held_runs: Collection[UUID],
     lines: Sequence[ReservationLine],
     unchanged_since: Mapping[UUID, int],
 ) -> ReservationNote:
@@ -232,8 +253,7 @@ def _move(
         return move_reservations(
             session,
             actor,
-            release=holding.held_without_a_print(session).keys()
-            | {line.planned_run_id for line in back},
+            release={*held_runs, *(line.planned_run_id for line in back)},
             reserve=back,
             models=history.models_of(session, history.planned(plan)),
             unchanged_since=unchanged_since,
@@ -256,7 +276,15 @@ def _put_back(
     if plan.state is not PlanState.UNDONE or accepted_id != left["accepted"]:
         raise _refusal(CHANGED_SINCE)
 
-    _refuse_when_gone(session, {run.run_id for run in history.planned(plan)})
+    if left["basis"] != basis.basis_now(session).fingerprint:
+        raise _refusal(CHANGED_SINCE)
+
+    # The basis knows no clock. The rest of this answer is about when the plan was calculated.
+    if ChangedInput.FIRST_START_PASSED in basis.changed_since(session, plan):
+        raise _refusal(CHANGED_SINCE)
+
+    # ``apply`` makes the prints that the undo took away, and refuses when one is missing then.
+    _refuse_when_closed(session, _projects_of(history.planned(plan)))
 
     try:
         applied = apply(
@@ -304,16 +332,37 @@ def _refuse_when_started(session: Session, plan: StoredPlan) -> None:
         raise _refusal(history.PRINT_STARTED, "A print of this plan has started.")
 
 
-def _refuse_when_gone(session: Session, run_ids: Collection[UUID]) -> None:
-    """A print whose project was stopped, or left the planning list, can't be planned again."""
-    still_there = session.scalar(
-        select(func.count())
-        .select_from(RunRow)
-        .outerjoin(ProjectRow, ProjectRow.id == RunRow.project_id)
-        .where(RunRow.id.in_(run_ids), or_(RunRow.project_id.is_(None), ProjectRow.state == "open"))
+def _projects_of(runs: Iterable[PlanRun]) -> set[UUID]:
+    return {run.project_id for run in runs if run.project_id is not None}
+
+
+def _written_projects(
+    plan: StoredPlan, earlier: StoredPlan | None, waiting: Collection[UUID]
+) -> set[UUID]:
+    """Those that undoing this plan changes: of what is reserved again, and of the draft."""
+    runs = [*plan.runs, *(earlier.runs if earlier else ())]
+    in_draft = {UUID(one["run_id"]) for one in plan.draft.values() if one.get("run_id")}
+    of_draft = {UUID(one["project_id"]) for one in plan.draft.values() if one.get("project_id")}
+
+    return of_draft | _projects_of(
+        run for run in runs if run.run_id in waiting or run.run_id in in_draft
     )
 
-    if still_there != len(set(run_ids)):
+
+def _refuse_when_closed(session: Session, project_ids: Collection[UUID]) -> None:
+    """A project that was stopped, or left the planning list, can't be planned again."""
+    still_open = session.scalar(
+        select(func.count())
+        .select_from(ProjectRow)
+        .where(ProjectRow.id.in_(project_ids), ProjectRow.state == "open")
+    )
+
+    if still_open != len(project_ids):
+        raise _refusal(CHANGED_SINCE)
+
+
+def _refuse_when_gone(session: Session, run_ids: Collection[UUID]) -> None:
+    if holding.without_a_record(session, run_ids):
         raise _refusal(CHANGED_SINCE)
 
 
