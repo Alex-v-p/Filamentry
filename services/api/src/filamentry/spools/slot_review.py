@@ -8,9 +8,17 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from filamentry.spools.contracts import AttemptToReview
+from filamentry.spools.contracts import AttemptToReview, SlotChange, SlotKind
+from filamentry.spools.logged_uses import known_places
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
-from filamentry.spools.print_rows import certainly_there_from
+from filamentry.spools.print_rows import (
+    PrintRows,
+    certainly_there_from,
+    load_prints,
+    stretch_of,
+    uses_of,
+)
+from filamentry.spools.print_spools import overlaps
 
 
 @dataclass(frozen=True)
@@ -42,9 +50,11 @@ def contradicted_by_content(
     left_places: Sequence[WrongContent],
     since: datetime,
     spool_id: UUID | None,
+    without_content: Sequence[AttemptToReview] = (),
 ) -> ContradictedPrints:
     """Something else was in the slot since then. ``spool_id`` None: it was empty.
 
+    ``without_content``: from ``charged_beside_no_content``, asked before the change.
     ``left_places`` are the slots that the spool left. The prints on it from there stay as they are,
     because there is no other spool to move their grams to (D4).
     """
@@ -54,7 +64,11 @@ def contradicted_by_content(
     if spool_id is None:
         return ContradictedPrints((), None, charged)
 
-    return ContradictedPrints(charged, spool_id if charged else None, from_left_places)
+    to_ask = tuple(
+        sorted({*charged, *without_content}, key=lambda one: (one.ended_by, str(one.attempt_id)))
+    )
+
+    return ContradictedPrints(to_ask, spool_id if to_ask else None, from_left_places)
 
 
 def contradicted_by_later_start(
@@ -128,6 +142,71 @@ def charged_during(
         return ()
 
     return _settled(session, or_(*relies_on_it), _changed_before_it_began(since))
+
+
+def charged_beside_no_content(
+    session: Session, change: SlotChange, since: datetime
+) -> tuple[AttemptToReview, ...]:
+    """Settled prints that used this slot while it was empty or unknown, charged to another spool
+    than the one that the change puts in it. Ask before the change (D4, criterion 56).
+
+    A print logged by hand used the slot when its spool was known to be in it. When that spool was
+    in no known slot, nothing says which one the print used, and its spool stays the answer (D4,
+    criterion 62).
+    """
+    if change.spool_id is None:
+        return ()
+
+    found = _settled(
+        session,
+        AttemptUsage.printer_id == change.printer_id,
+        AttemptUsage.uses.is_not(None),
+        AttemptUsage.is_removed.is_(False),
+        AttemptUsage.effective_at > since,
+        SettlementLine.spool_id != change.spool_id,
+        _charged_on_slot(change.channel),
+        _changed_before_it_began(since),
+    )
+    rows = load_prints(session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})])
+    place = (change.slot_kind, change.channel)
+
+    return tuple(
+        one
+        for one in found
+        if _used_without_content(rows, rows.attempts[one.attempt_id], one.charged_spool_id, place)
+    )
+
+
+def _used_without_content(
+    rows: PrintRows, attempt: AttemptUsage, spool_id: UUID, place: tuple[SlotKind, int | None]
+) -> bool:
+    """``spool_id``: that of the line. ``place``: the slot."""
+    stretch = stretch_of(attempt)
+    slots = rows.slots_of(attempt)
+    uses = uses_of(attempt)
+    start = stretch.looked_from
+
+    if start is None or any(
+        row.spool_id is not None
+        and (row.slot_kind, row.channel) == place
+        and overlaps(row, start, stretch.ended_by)
+        for row in slots
+    ):
+        return False
+
+    if all(use.known_when_named is None for use in uses):
+        return any((use.slot_kind, use.channel) == place for use in uses)
+
+    is_in_a_slot_now = any(
+        row.spool_id == spool_id
+        and row.slot_kind != SlotKind.UNKNOWN
+        and overlaps(row, start, stretch.ended_by)
+        for row in slots
+    )
+
+    return not is_in_a_slot_now and any(
+        use.chosen_spool_id == spool_id and place in known_places(use, stretch) for use in uses
+    )
 
 
 def _charged_between(

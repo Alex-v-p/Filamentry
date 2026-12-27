@@ -48,6 +48,7 @@ from filamentry.spools.slot_review import (
     ContradictedPrints,
     WrongContent,
     both_contradicted,
+    charged_beside_no_content,
     charged_during,
     contradicted_by_content,
     contradicted_by_later_start,
@@ -152,6 +153,7 @@ def assign_slot(
     # Read this before the intervals are ended.
     wrong_here = [WrongContent.of(row) for row in later_here if row.spool_id != change.spool_id]
     left_places = [WrongContent.of(row) for row in elsewhere]
+    without_content = charged_beside_no_content(session, change, since)
 
     open_elsewhere = [row for row in elsewhere if row.loaded_until is None]
     left_slots = [(SlotKind(row.slot_kind), row.channel) for row in open_elsewhere]
@@ -221,7 +223,7 @@ def assign_slot(
 
     if too_early is None:
         contradicted = contradicted_by_content(
-            session, wrong_here, left_places, since, change.spool_id
+            session, wrong_here, left_places, since, change.spool_id, without_content
         )
     else:
         contradicted = ContradictedPrints((), None, ())

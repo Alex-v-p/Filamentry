@@ -37,10 +37,13 @@ from filamentry.spools.contracts import (
     UsageLine,
 )
 from filamentry.spools.forms_shown import (
+    CHANGE_FACT,
     answers_about,
     has_form,
     note_opened,
     opened_when_booked_again,
+    take_opened_after,
+    taken_back_at,
     was_answered,
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
@@ -194,8 +197,17 @@ def with_open_lines(
     return tuple(found)
 
 
-def take_back_reopening(session: Session, facts: Mapping[str, Any], *, is_undo: bool) -> None:
-    """An undo of the change, or putting it back. A line that got its grams meanwhile stays."""
+def take_back_reopening(
+    session: Session, change_id: UUID, facts: Mapping[str, Any], *, is_undo: bool
+) -> None:
+    """An undo of the change, or putting it back. A line that got its grams meanwhile stays.
+    ``change_id``: the entry of the change itself."""
+    if not is_undo:
+        for stored in take_opened_after(session, change_id):
+            line = OpenLine.from_fact(stored)
+            assert line.spool_id is not None  # noqa: S101 - an undo only lets a spool join
+            _book(session, line.spool_id, close=(line,), open_=())
+
     for row_id, lines in _opened_by_undo(facts).items():
         spool_id = session.get_one(SlotInterval, row_id).spool_id
         assert spool_id is not None  # noqa: S101 - only a spool has another one beside it
@@ -259,17 +271,39 @@ def open_after_undo(
 
 def open_in_print(session: Session, attempt_id: UUID, number: int) -> bool:
     """The same for one print that is booked again as settlement ``number``: a slot can have changed
-    while it was taken back. True when its lines changed. Nothing opens when nobody knows what
-    its form showed."""
+    while it was taken back. True when its lines changed."""
     attempt = session.get_one(AttemptUsage, attempt_id)
 
-    if attempt.printer_id is None or not has_form(session, attempt_id):
+    if attempt.printer_id is None:
         return False
+
+    booked = [as_usage(line) for line in active_lines(session, attempt_id)]
+    since = taken_back_at(session, attempt_id, number, booked)
+    opened, is_changed = _open_at_starts(session, attempt_id, attempt.printer_id)
+
+    if since is not None:
+        joined, has_joined = _open_after_undos(session, attempt_id, attempt.printer_id, since)
+        opened += joined
+        is_changed = is_changed or has_joined
+
+    if opened:
+        note_opened(session, attempt_id, number, opened)
+
+    return is_changed
+
+
+def _open_at_starts(
+    session: Session, attempt_id: UUID, printer_id: UUID
+) -> tuple[list[dict[str, Any]], bool]:
+    """The lines beside a spool that went in during the print, and whether a line was booked.
+    Nothing opens when nobody knows what the form of the print showed."""
+    if not has_form(session, attempt_id):
+        return [], False
 
     rows = session.scalars(
         select(SlotInterval)
         .where(
-            SlotInterval.printer_id == attempt.printer_id,
+            SlotInterval.printer_id == printer_id,
             SlotInterval.spool_id.is_not(None),
             SlotInterval.voided_at.is_(None),
         )
@@ -281,15 +315,36 @@ def open_in_print(session: Session, attempt_id: UUID, number: int) -> bool:
     for row in rows:
         assert row.spool_id is not None  # noqa: S101 - by the query
 
-        if attempt_id in _confirmed_during(session, attempt.printer_id, (row.loaded_from,)):
+        if attempt_id in _confirmed_during(session, printer_id, (row.loaded_from,)):
             booked = _open_unasked(session, row, row.spool_id, [attempt_id])
             opened += _facts_of_row(booked, row)
             is_changed = is_changed or bool(booked.booked_in)
 
-    if opened:
-        note_opened(session, attempt_id, number, opened)
+    return opened, is_changed
 
-    return is_changed
+
+def _open_after_undos(
+    session: Session, attempt_id: UUID, printer_id: UUID, since: datetime
+) -> tuple[list[dict[str, Any]], bool]:
+    """The spools that joined because a slot change was undone while the print was taken back, so
+    after ``since``. The undo itself found nothing booked to open a line in."""
+    opened: list[dict[str, Any]] = []
+    is_changed = False
+
+    for change in history.slot_changes_undone_since(session, printer_id, since):
+        rows = _rows_of(session, change.facts)
+        before = SlotsBefore.of_undone(rows, change.facts)
+
+        for row in rows:
+            if row.voided_at is not None or row.spool_id is None:
+                continue
+
+            joining = prints_joined_by(session, row, before, [attempt_id])
+            booked = _open_joined(session, row, row.spool_id, joining)
+            opened += [{**one, CHANGE_FACT: str(change.id)} for one in _facts_of_row(booked, row)]
+            is_changed = is_changed or bool(booked.booked_in)
+
+    return opened, is_changed
 
 
 def _open_unasked(

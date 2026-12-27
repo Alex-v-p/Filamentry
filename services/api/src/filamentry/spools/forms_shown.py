@@ -7,6 +7,7 @@ from the slots as they are now.
 """
 
 from collections.abc import Collection, Iterable, Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -16,6 +17,9 @@ from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import ShownSpool, SlotKind, UsageLine
 from filamentry.spools.models import SettlementLine, SettlementRow
+
+# In a line that was opened because a slot change was undone meanwhile: the entry of that change.
+CHANGE_FACT = "change_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
 
@@ -38,12 +42,34 @@ def note_booked_again(
 ) -> None:
     """The app books what was taken back before, such as after an undone merge. The owner said it
     in the forms of that time, so those count and not the slots of today."""
-    rows = _rows(session, attempt_id)
+    _, found = _last_taken_back(session, attempt_id, number, lines)
+
+    if found:
+        again = _row(session, attempt_id, number)
+        again.forms_shown = [form for row in found for form in row.forms_shown]
+        again.opened_lines = [line for row in found for line in row.opened_lines]
+        session.flush()
+
+
+def taken_back_at(
+    session: Session, attempt_id: UUID, number: int, lines: Iterable[UsageLine]
+) -> datetime | None:
+    """When these lines, which settlement ``number`` books again, were taken back. None: never."""
+    taken_back, _ = _last_taken_back(session, attempt_id, number, lines)
+
+    return None if taken_back is None else taken_back.created_at
+
+
+def _last_taken_back(
+    session: Session, attempt_id: UUID, number: int, lines: Iterable[UsageLine]
+) -> tuple[SettlementRow | None, list[SettlementRow]]:
+    """The settlement before ``number`` that took these lines back, and those that counted until
+    then."""
     wanted = _amounts(lines)
     stretch: list[SettlementRow] = []
-    found: list[SettlementRow] = []
+    found: tuple[SettlementRow | None, list[SettlementRow]] = (None, [])
 
-    for row in rows:
+    for row in _rows(session, attempt_id):
         if row.number >= number:
             break
 
@@ -57,15 +83,11 @@ def note_booked_again(
 
         # The newest one counts.
         if _amounts(taken_back) == wanted:
-            found = stretch
+            found = (row, stretch)
 
         stretch = []
 
-    if found:
-        again = _row(session, attempt_id, number)
-        again.forms_shown = [form for row in found for form in row.forms_shown]
-        again.opened_lines = [line for row in found for line in row.opened_lines]
-        session.flush()
+    return found
 
 
 def note_opened(
@@ -75,6 +97,25 @@ def note_opened(
     row = _row(session, attempt_id, number)
     row.opened_lines = [*row.opened_lines, *lines]
     session.flush()
+
+
+def take_opened_after(session: Session, change_id: UUID) -> list[dict[str, Any]]:
+    """The lines that were opened because this slot change was undone, now that it is put back.
+    They aren't kept: undoing it once more opens what belongs there then."""
+    wanted = str(change_id)
+    rows = session.scalars(
+        select(SettlementRow)
+        .where(SettlementRow.opened_lines.contains([{CHANGE_FACT: wanted}]))
+        .order_by(SettlementRow.attempt_id, SettlementRow.number)
+    ).all()
+    taken = [line for row in rows for line in row.opened_lines if line.get(CHANGE_FACT) == wanted]
+
+    for row in rows:
+        row.opened_lines = [line for line in row.opened_lines if line.get(CHANGE_FACT) != wanted]
+
+    session.flush()
+
+    return taken
 
 
 def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[str, Any]]:

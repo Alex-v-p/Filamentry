@@ -12,7 +12,7 @@ spool that went in during the print joins by itself, and so does an unknown one 
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -45,6 +45,22 @@ class SlotsBefore:
 
     def __init__(self, rows: Sequence[SlotInterval]) -> None:
         self._said = [_Said.by(row) for row in rows if row.voided_at is None]
+
+    @classmethod
+    def of_undone(cls, rows: Sequence[SlotInterval], facts: Mapping[str, Any]) -> SlotsBefore:
+        """What they said while this change counted, when it is undone by now. ``facts``: of the
+        change."""
+        before = cls(())
+        ended = facts["ended_intervals"]
+
+        for row in rows:
+            if str(row.id) == facts["interval_id"]:
+                before._said.append(_Said.by(row))
+            elif str(row.id) in ended:
+                until = datetime.fromisoformat(ended[str(row.id)]["ended_at"])
+                before._said.append(replace(_Said.by(row), until=until))
+
+        return before
 
     def is_longer_now(self, row: SlotInterval, start: datetime, end: datetime | None) -> bool:
         """Whether this spool was in the slot at a moment of the print at which it wasn't before
