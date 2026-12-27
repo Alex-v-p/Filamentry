@@ -6,6 +6,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
+import { libraryLinks } from '../../library/data/library-links';
 import { SmallestChange, changeEffect, changeLabel } from './words';
 
 type DraftChange = components['schemas']['DraftUpdate']['changes'][number];
@@ -36,6 +37,20 @@ type DraftChange = components['schemas']['DraftUpdate']['changes'][number];
           <a class="btn self-start" [class.pri]="first" [routerLink]="link">{{ label(change) }}</a>
         } @else {
           <p class="b">{{ label(change) }}</p>
+
+          @if (change.kind === 'print_rest_first' && change.plates.length) {
+            <button
+              type="button"
+              class="btn self-start"
+              [class.pri]="first"
+              [disabled]="busy() || saving() || connection.isOffline()"
+              (click)="leaveForLater(change)"
+            >
+              {{ restLabel() }}
+            </button>
+          } @else if (change.kind === 'split_plate' && addFilesLink(); as link) {
+            <a class="btn self-start" [class.pri]="first" [routerLink]="link">Add sliced files</a>
+          }
         }
 
         <p class="s m">{{ effect(change) }}</p>
@@ -55,9 +70,12 @@ export class SmallestChanges {
   /** A calculation is running. */
   readonly busy = input(false);
 
+  /** The button that takes "Print the rest first": each page has its own words for it. */
+  readonly restLabel = input('See this plan');
+
   readonly taken = output<void>();
 
-  protected readonly saving = signal(false);
+  readonly saving = signal(false);
 
   protected readonly label = changeLabel;
 
@@ -72,6 +90,22 @@ export class SmallestChanges {
     return change.kind === 'weigh_again' && change.spool
       ? `/filament/spools/${change.spool.spool_id}`
       : null;
+  }
+
+  /** Null until the page that takes files exists. */
+  protected addFilesLink(): string | null {
+    return libraryLinks.addModel;
+  }
+
+  /** The server sends no draft change for "Print the rest first": it names the plates. */
+  protected leaveForLater(change: SmallestChange): void {
+    this.take(
+      change.plates.map((plate) => ({
+        kind: 'left_out',
+        run_id: plate.run_id,
+        is_left_out: true,
+      })),
+    );
   }
 
   take(changes: DraftChange[]): void {

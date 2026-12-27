@@ -93,7 +93,8 @@ function slotText(line: Line): string | null {
 
 // Colours of a plain .gcode are never added together.
 function reserveOf(row: Row): string | null {
-  if (row.lines.length > 1 && row.waste_missing) {
+  // Without lines nothing is known about the grams: a sum over none would read as 0.
+  if (row.lines.length === 0 || (row.lines.length > 1 && row.waste_missing)) {
     return null;
   }
 

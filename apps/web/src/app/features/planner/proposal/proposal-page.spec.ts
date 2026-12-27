@@ -3,6 +3,7 @@ import { Component, Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, RouterOutlet, withComponentInputBinding } from '@angular/router';
 
+import { libraryLinks } from '../../library/data/library-links';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import {
   answer,
@@ -216,5 +217,79 @@ describe('ProposalPage', () => {
 
     http.expectOne('/api/v1/planner/calculations');
     http.expectNone(ACCEPT);
+  });
+
+  // The server sends neither of these two with a change for the draft.
+  const bare = {
+    channel: null,
+    spool: null,
+    colour_name: null,
+    minimum_g: null,
+    deadline_at: null,
+    project_id: null,
+    changes: [],
+    totals: null,
+    ends_later_s: null,
+    plates_added: [],
+  };
+
+  const frame = {
+    run_id: 'run-12',
+    plate_id: 'plate-12',
+    project_id: 'box',
+    project_name: 'Box',
+    number: '12',
+    name: 'Frame',
+    part_names: [],
+    copy_number: 1,
+    has_copies: false,
+    try_number: 1,
+    is_demo: false,
+  };
+
+  it('leaves the blocked plates for later when the rest prints first', async () => {
+    await open(
+      proposal({
+        layout: 'spool_too_small',
+        can_accept: false,
+        smallest_changes: [{ ...bare, kind: 'print_rest_first', plates: [frame] }],
+      }),
+    );
+
+    await press('See this plan');
+
+    const saved = http.expectOne('/api/v1/planner/draft');
+
+    expect(saved.request.body).toEqual({
+      changes: [{ kind: 'left_out', run_id: 'run-12', is_left_out: true }],
+    });
+
+    saved.flush({ version: 2, count: 1, changes: [] });
+    await settle();
+
+    http.expectOne('/api/v1/planner/calculations');
+  });
+
+  it('links a plate to split to adding its sliced files', async () => {
+    const before = libraryLinks.addModel;
+    libraryLinks.addModel = '/add';
+
+    try {
+      await open(
+        proposal({
+          layout: 'spool_too_small',
+          can_accept: false,
+          smallest_changes: [{ ...bare, kind: 'split_plate', plates: [frame] }],
+        }),
+      );
+
+      const link = [...document.querySelectorAll('a')].find(
+        (one) => one.textContent?.trim() === 'Add sliced files',
+      );
+
+      expect(link?.getAttribute('href')).toBe('/add');
+    } finally {
+      libraryLinks.addModel = before;
+    }
   });
 });

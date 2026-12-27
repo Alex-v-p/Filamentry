@@ -4,8 +4,11 @@ import { RouterLink } from '@angular/router';
 import type { components } from '../../../core/api/generated/api';
 import { formatDuration } from '../../../core/format/duration';
 import { formatDateTime } from '../../../core/format/instant';
+import { Connection } from '../../../core/shell/connection';
 import { plannerLinks } from '../data/planner-links';
-import { PlanCalculation } from './calculation';
+import { SmallestChanges } from '../proposal/smallest-changes';
+import { whenText } from '../proposal/words';
+import { CalculationView, PlanCalculation } from './calculation';
 import { CalculationPanel } from './calculation-panel';
 
 type BrokenRule = components['schemas']['BrokenRuleView'];
@@ -16,7 +19,7 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
  */
 @Component({
   selector: 'app-calculation-status',
-  imports: [CalculationPanel, RouterLink],
+  imports: [CalculationPanel, RouterLink, SmallestChanges],
   host: { class: 'block empty:hidden' },
   template: `
     @if (calculation.running(); as view) {
@@ -41,14 +44,42 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
           }
 
           @case ('no_plan') {
+            <!-- Draws nothing: it only stores a change in the draft. -->
+            <app-smallest-changes #draft [changes]="[]" (taken)="again()" />
+
             @for (broken of view.no_plan?.broken ?? []; track $index) {
               <h2 class="t2">No plan is possible: {{ broken.plate.name ?? 'a plate' }}</h2>
 
               <p>{{ reason(broken) }}</p>
+
+              <div class="row g8 wrap">
+                @if (canMoveDeadline(broken)) {
+                  <button
+                    type="button"
+                    class="btn"
+                    [class.pri]="broken === firstMovable(view)"
+                    [disabled]="draft.saving() || connection.isOffline()"
+                    (click)="moveDeadline(broken, draft)"
+                  >
+                    Move deadline to {{ whenText(broken.earliest_at) }}
+                  </button>
+                }
+
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="draft.saving() || connection.isOffline()"
+                  (click)="leaveOut(broken, draft)"
+                >
+                  {{ leaveOutLabel(broken) }}
+                </button>
+              </div>
             }
 
             <div class="row g8 wrap">
-              <a class="btn pri" [routerLink]="links.rules">Change rules</a>
+              <a class="btn" [class.pri]="!firstMovable(view)" [routerLink]="links.rules">
+                Change rules
+              </a>
 
               <a class="btn" [routerLink]="links.whatToPrint">What to print</a>
             </div>
@@ -111,14 +142,54 @@ type BrokenRule = components['schemas']['BrokenRuleView'];
 export class CalculationStatus {
   protected readonly calculation = inject(PlanCalculation);
 
+  protected readonly connection = inject(Connection);
+
   /** The proposal that "Calculate again" starts from. */
   readonly proposalId = input<string | null>(null);
 
   protected readonly links = plannerLinks;
 
+  protected readonly whenText = whenText;
+
   protected again(): void {
     this.calculation.dismiss();
     this.calculation.start({ cause: 'calculated_again', proposal_id: this.proposalId() });
+  }
+
+  protected canMoveDeadline(broken: BrokenRule): boolean {
+    return (
+      broken.rule === 'deadline' && broken.earliest_at !== null && broken.plate.project_id !== null
+    );
+  }
+
+  protected firstMovable(view: CalculationView): BrokenRule | undefined {
+    return view.no_plan?.broken.find((broken) => this.canMoveDeadline(broken));
+  }
+
+  protected moveDeadline(broken: BrokenRule, draft: SmallestChanges): void {
+    const { project_id } = broken.plate;
+
+    if (project_id !== null) {
+      // Only a deadline that must be met ends without a plan, so it stays one that must.
+      draft.take([
+        {
+          kind: 'deadline',
+          project_id,
+          deadline_at: broken.earliest_at,
+          when_late: 'do_not_plan',
+        },
+      ]);
+    }
+  }
+
+  protected leaveOutLabel(broken: BrokenRule): string {
+    return broken.rule === 'deadline'
+      ? `Leave ${broken.plate.name ?? 'the plate'} for later`
+      : 'Leave it out';
+  }
+
+  protected leaveOut(broken: BrokenRule, draft: SmallestChanges): void {
+    draft.take([{ kind: 'left_out', run_id: broken.plate.run_id, is_left_out: true }]);
   }
 
   protected reason(broken: BrokenRule): string {

@@ -33,6 +33,7 @@ import { ProposalView, plateName } from '../proposal/words';
         <app-smallest-changes
           [changes]="view.smallest_changes"
           [busy]="calculation.busy()"
+          restLabel="Leave it for later"
           (taken)="calculateAgain(view)"
         />
 
