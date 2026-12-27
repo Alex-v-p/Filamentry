@@ -31,6 +31,7 @@ from filamentry.planner.projects import (
     PROJECT,
     STILL_RESERVED,
     find_project,
+    has_print_of_plate,
     lock_project,
     model_item,
     model_name,
@@ -164,11 +165,9 @@ def _preview(session: Session, project: ProjectRow) -> StopPreview:
             freed_runs += 1
 
     # One that is confirmed is done: only the others go on after the project is stopped.
+    plate_ids = plate_ids_of(session, project.id)
     going_on = prints_of_project(
-        printer.unsettled_prints(session),
-        project,
-        run_ids=run_ids,
-        plate_ids=plate_ids_of(session, project.id),
+        printer.unsettled_prints(session), project, run_ids=run_ids, plate_ids=plate_ids
     )
 
     return StopPreview(
@@ -177,7 +176,7 @@ def _preview(session: Session, project: ProjectRow) -> StopPreview:
         freed_g=freed_g,
         kept_g=kept_g,
         kept=_kept_prints(session, going_on),
-        has_prints=bool(attempts or going_on),
+        has_prints=bool(attempts or going_on) or has_print_of_plate(session, project, plate_ids),
     )
 
 

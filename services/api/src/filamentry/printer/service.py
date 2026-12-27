@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -168,9 +168,19 @@ def _progress(session: Session, printer_id: UUID) -> Reading[float]:
 
 def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list[AttemptSummary]:
     """Every attempt linked to these planned runs, oldest first."""
+    return _summaries(session, Attempt.planned_run_id.in_(planned_run_ids))
+
+
+def attempts_for_plates(session: Session, plate_ids: Collection[UUID]) -> list[AttemptSummary]:
+    """Every attempt of these plates, oldest first: also a confirmed one, and one that is no
+    planned run. Without those that were removed."""
+    return _summaries(session, Attempt.plate_id.in_(plate_ids), Attempt.removed_at.is_(None))
+
+
+def _summaries(session: Session, *conditions: ColumnElement[bool]) -> list[AttemptSummary]:
     attempts = session.scalars(
         select(Attempt)
-        .where(Attempt.planned_run_id.in_(planned_run_ids), Attempt.merged_into_id.is_(None))
+        .where(Attempt.merged_into_id.is_(None), *conditions)
         .order_by(Attempt.created_at, Attempt.id)
     )
 
@@ -188,6 +198,7 @@ def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list
             ended_by=attempt.ended_by,
             usage_confirmed=attempt.usage_confirmed,
             contents_known=attempt.contents_known,
+            recorded_at=attempt.created_at,
         )
         for attempt in attempts
     ]

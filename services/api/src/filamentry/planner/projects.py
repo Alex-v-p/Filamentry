@@ -1,6 +1,7 @@
 """What everything that changes a project shares: its lock, its name and its plates' values."""
 
 from collections.abc import Collection, Iterable
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,7 +13,8 @@ from filamentry.library import service as library
 from filamentry.planner import plan_store
 from filamentry.planner.contracts import ProjectState
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
-from filamentry.printer.contracts import UnsettledPrint
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import AttemptOrigin, AttemptSummary, UnsettledPrint
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState
 
@@ -96,22 +98,50 @@ def prints_of_project(
     """Those that are one of its planned prints, or that were linked to one of its plates only.
 
     ASSUMPTION(plate-only-link): the owner links a print to a plate and not to a planned print, so
-    a print of a plate since the project was added counts as a print of the project. It fills no
-    planned print: that keeps its own reservation (D6, route 43).
+    a print of a plate that began while the project was open counts as a print of the project. Of
+    two projects that were open then, nobody knows which one it was for, so it counts for both. It
+    fills no planned print: that keeps its own reservation (D6, route 43).
     """
     return [
         one
         for one in prints
         if one.planned_run_id in run_ids
-        or (one.planned_run_id is None and one.plate_id in plate_ids and _is_since(one, project))
+        or (one.planned_run_id is None and one.plate_id in plate_ids and _is_during(one, project))
     ]
 
 
-def _is_since(one: UnsettledPrint, project: ProjectRow) -> bool:
+def _is_during(one: UnsettledPrint, project: ProjectRow) -> bool:
     """A sample print is on the clock of the recording, which says nothing about the project."""
     moment = one.started_at or one.seen_running_until or one.ended_by
 
-    return one.is_demo or moment is None or moment >= project.created_at
+    return one.is_demo or moment is None or _was_open(project, moment)
+
+
+def _was_open(project: ProjectRow, moment: datetime) -> bool:
+    closed_at = project.finished_at or project.stopped_at
+
+    return project.created_at <= moment and (closed_at is None or moment <= closed_at)
+
+
+def has_print_of_plate(session: Session, project: ProjectRow, plate_ids: Collection[UUID]) -> bool:
+    """Whether a print of the project was linked to one of these plates only, also when all about
+    it is confirmed. By the same rule as ``prints_of_project``.
+
+    An imported print is from before the app. A sample print goes by when the app first saw it.
+    """
+    return any(
+        one.planned_run_id is None
+        and one.origin is not AttemptOrigin.IMPORTED
+        and _was_open(project, _began_at(one))
+        for one in printer.attempts_for_plates(session, plate_ids)
+    )
+
+
+def _began_at(one: AttemptSummary) -> datetime:
+    if one.simulated:
+        return one.recorded_at
+
+    return one.started_at or one.ended_after or one.ended_by or one.recorded_at
 
 
 def model_name(session: Session, model_id: UUID) -> str | None:
