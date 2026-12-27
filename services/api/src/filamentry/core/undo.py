@@ -31,6 +31,7 @@ Whoever builds these for a module adds them in the same ``register``.
   caller has nothing to check. It raises a ``ConflictError``: ``already_undone``,
   ``cannot_be_undone`` with a ``reason`` in the context, or a code of the module. After a refusal
   the caller's transaction must not be committed.
+- ``preview`` can give a finished ``detail`` in its facts, for values without words on the page.
 - ``preview`` gives the same effect or the same refusal, and leaves nothing behind.
 - Neither commits, and neither knows about ``Idempotency-Key``: the route calls ``run_once``.
 """
@@ -67,6 +68,8 @@ class UndoEffect:
 class UndoHandler:
     preview: Callable[[Session, UUID], UndoEffect]
     undo: Callable[[Session, Actor, UUID], UndoEffect]
+    # The ``newer_changes`` of a refusal in words, with their names. None: the page has them.
+    newer_detail: Callable[[Mapping[str, Any]], str] | None = None
 
 
 class Waiting(StrEnum):

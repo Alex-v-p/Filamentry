@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.filament_scene import enclosure_scene, follow
 from tests.test_activity_history_support import ACTIVITY, Factory, ask, entry
-from tests.test_planner_settings_support import saved
+from tests.test_planner_settings_support import DATES, away, saved
 
 pytestmark = pytest.mark.postgres
 
@@ -102,3 +102,14 @@ def test_a_refused_undo_of_settings_names_the_setting_and_its_newer_value(
 
     assert refused["context"]["reason"] == "changed_since"
     assert refused["context"]["newer_detail"] == "Time for a swap 20 min to 25 min."
+
+
+def test_a_refused_undo_of_dates_says_what_became_of_them(client: TestClient) -> None:
+    dates = client.post(DATES, json=away(5, 6)).json()
+    [added] = ask(client, action="dates.added")["items"]
+    client.delete(f"{DATES}/{dates['id']}", params={"version": dates["version"]})
+
+    refused = client.post(f"{ACTIVITY}/{added['id']}/undo").json()
+
+    assert refused["context"]["reason"] == "changed_since"
+    assert refused["context"]["newer_detail"] == "Removed."

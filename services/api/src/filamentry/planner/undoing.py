@@ -3,7 +3,7 @@
 A preview works out the same change as the undo and stores nothing.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
@@ -43,8 +43,32 @@ def register(registry: UndoRegistry) -> None:
         UndoHandler(
             preview=lambda session, event_id: _effect(preview_undo(session, event_id)),
             undo=lambda session, actor, event_id: _effect(undo(session, actor, event_id)),
+            newer_detail=_newer_detail,
         ),
     )
+
+
+def _newer_detail(newer_changes: Mapping[str, Any]) -> str:
+    """The values that were changed since, as they are now. They are kept as JSON."""
+    if "dates" in newer_changes:
+        return _dates_line(newer_changes["dates"]["to"])
+
+    return " ".join(
+        history_text.setting_line(
+            name,
+            preferences.read_value(name, values["from"]),
+            preferences.read_value(name, values["to"]),
+            is_named=True,
+        )
+        for name, values in newer_changes.items()
+    )
+
+
+def _dates_line(stored: dict[str, Any] | None) -> str:
+    if stored is None:
+        return "Removed."
+
+    return history_text.dates_detail(stored_dates.read_date(stored))
 
 
 def _effect(done: PlannerUndo) -> UndoEffect:
@@ -397,7 +421,7 @@ def _dates_plan(session: Session, settings: SettingsRow, step: _Step) -> _Plan:
 
     return _Plan(
         apply=apply,
-        detail="Removed." if wanted is None else history_text.dates_detail(wanted),
+        detail=_dates_line(target),
         changes={"dates": change(now, target)},
         sample_dates_removed=sample_is_gone,
     )

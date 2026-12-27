@@ -22,13 +22,17 @@ from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 def register(registry: UndoRegistry) -> None:
     registry.add(
         ("ai.controls_changed",),
-        UndoHandler(preview=_preview_settings, undo=_undo_settings),
+        UndoHandler(
+            preview=_preview_settings,
+            undo=_undo_settings,
+            newer_detail=history_text.settings_lines,
+        ),
     )
 
 
 def _preview_settings(session: Session, event_id: UUID) -> UndoEffect:
     """Leaves the settings unlocked: a save never waits for it."""
-    return UndoEffect(None, _taken_back(session, service.controls(session), event_id))
+    return _effect(None, _taken_back(session, service.controls(session), event_id))
 
 
 def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
@@ -58,7 +62,14 @@ def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect
         ),
     )
 
-    return UndoEffect(undone_id, changes)
+    return _effect(undone_id, changes)
+
+
+def _effect(event_id: UUID | None, changes: dict[str, Any]) -> UndoEffect:
+    """With the words of the settings page: the undo window has none for these values."""
+    detail = history_text.settings_changed(changes).detail
+
+    return UndoEffect(event_id, changes, facts={"detail": detail})
 
 
 def _taken_back(session: Session, row: Controls, event_id: UUID) -> dict[str, Any]:

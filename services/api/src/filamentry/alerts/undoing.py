@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import CHANGED_SINCE, NOT_OFFERED, OWNER, Actor
-from filamentry.alerts import grouping, history, inbox, mutes, service
+from filamentry.alerts import grouping, history, history_text, inbox, mutes, service
 from filamentry.alerts.models import Incident
 from filamentry.alerts.owner_state import OwnerState, read, state_of
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
@@ -38,7 +38,7 @@ def _handler(undo: _Undo) -> UndoHandler:
         finally:
             savepoint.rollback()
 
-        return UndoEffect(None, effect.changes)
+        return UndoEffect(None, effect.changes, effect.facts)
 
     return UndoHandler(preview=preview, undo=undo)
 
@@ -67,7 +67,9 @@ def _undo_on_alerts(session: Session, actor: Actor, event_id: UUID) -> UndoEffec
     session.flush()
     undone_id = history.record_undone(session, actor, entry, incidents, before)
 
-    return UndoEffect(undone_id, history.taken_back(entry))
+    changes = history.taken_back(entry)
+
+    return UndoEffect(undone_id, changes, facts={"detail": history_text.undo_line(changes)})
 
 
 def _locked(session: Session, alert_ids: Sequence[UUID]) -> Sequence[Incident]:
@@ -89,7 +91,11 @@ def _locked(session: Session, alert_ids: Sequence[UUID]) -> Sequence[Incident]:
 def _put_back_dot(incident: Incident, left: OwnerState, earlier: OwnerState) -> None:
     now = state_of(incident)
 
-    if (now.new_since, now.is_new) != (left.new_since, left.is_new):
+    # Noting how the print went handles its alert for good, and adds no entry about the alert.
+    noted_at = incident.result_noted_at
+    is_noted_since = noted_at and left.handled_at and noted_at > left.handled_at
+
+    if is_noted_since or (now.new_since, now.is_new) != (left.new_since, left.is_new):
         raise history.cannot_be_undone(CHANGED_SINCE)
 
     incident.handled_at = earlier.handled_at

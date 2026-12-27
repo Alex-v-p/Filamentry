@@ -264,6 +264,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     session.flush()
 
     until_when = None
+    detail = "On again."
 
     if choice.muted:
         until_when = history_text.kind_muted(
@@ -272,6 +273,11 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
             until_print_ends=choice.until_attempt_id is not None,
             now=clocks.source,
         ).detail
+        detail = history_text.muted_again(
+            until=until,
+            until_print_ends=choice.until_attempt_id is not None,
+            now=clocks.source,
+        )
 
     words = activity.undo_text(session, event_id, change=until_when)
     changes = history.taken_back(entry)
@@ -291,7 +297,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
         ),
     )
 
-    return UndoEffect(undone_id, changes)
+    return UndoEffect(undone_id, changes, facts={"detail": detail})
 
 
 def _check_not_over(

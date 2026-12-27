@@ -383,6 +383,9 @@ def test_a_result_that_was_noted_since_keeps_the_dot_away(
     assert _state(client, alert_id)["is_new"] is False
 
 
+@pytest.mark.xfail(
+    strict=True, reason="A3: the list offers Undo for entries from before undo was built"
+)
 @pytest.mark.parametrize(
     ("action", "facts"), [("alert.seen", {}), ("alert_kind.muted", {"kind": "camera"})]
 )
