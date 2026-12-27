@@ -25,6 +25,7 @@ from filamentry.auth import routes as auth_routes
 from filamentry.catalogue import model_page as catalogue_model_page
 from filamentry.catalogue import routes as catalogue_routes
 from filamentry.catalogue import undoing as catalogue_undoing
+from filamentry.core import plan_port
 from filamentry.core.jobs import JobRegistry
 from filamentry.core.listeners import subscribe
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
@@ -45,16 +46,25 @@ from filamentry.library import undoing as library_undoing
 from filamentry.library.in_use import RevisionInUse
 from filamentry.library.shape_files import ShapeFilesAsked
 from filamentry.planner import jobs as planner_jobs
+from filamentry.planner import listening as planner_listening
 from filamentry.planner import models as planner_models
+from filamentry.planner import plan_models as planner_plan_models
+from filamentry.planner import port as planner_port
 from filamentry.planner import routes as planner_routes
+from filamentry.planner import routes_accept as planner_routes_accept
+from filamentry.planner import routes_builds as planner_routes_builds
+from filamentry.planner import routes_calculate as planner_routes_calculate
+from filamentry.planner import routes_follow as planner_routes_follow
 from filamentry.planner import service as planner_service
 from filamentry.planner.contracts import PlannerUndo
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
+from filamentry.printer.filament_use import PrintChanged
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
+from filamentry.spools.stock import StockChanged
 from filamentry.storage import jobs as storage_jobs
 from filamentry.storage import models as storage_models
 from filamentry.storage import routes as storage_routes
@@ -64,6 +74,14 @@ subscribe(RevisionInUse, imports_figures.revision_in_use)
 
 # The library asks which file holds the shape of a revision; it may not call ``imports`` either.
 subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
+
+# Only a mark that the plan has to be followed again: a job does that once the change is saved.
+subscribe(PrintChanged, planner_listening.follow_later)
+subscribe(StockChanged, planner_listening.follow_later)
+subscribe(RevisionInUse, planner_listening.follow_later)
+
+# ``printer`` and ``imports`` ask what a change means for the plan; they may not call ``planner``.
+plan_port.connect(planner_port.PlannerPort())
 
 # The auth routes decide per route whether a session is needed; all others always need one.
 PUBLIC_ROUTERS: list[APIRouter] = [auth_routes.router]
@@ -76,6 +94,10 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     spools_routes.router,
     filament_routes.router,
     planner_routes.router,
+    planner_routes_calculate.router,
+    planner_routes_accept.router,
+    planner_routes_builds.router,
+    planner_routes_follow.router,
     printer_routes.router,
     alerts_routes.router,
     ai_routes.router,
@@ -92,6 +114,7 @@ MODEL_MODULES = [
     imports_models,
     library_models,
     planner_models,
+    planner_plan_models,
     printer_models,
     spools_models,
     storage_models,

@@ -163,6 +163,7 @@ class Lane(StrEnum):
     PARSING = "parsing"  # untrusted files
     ASK = "ask"  # the owner is waiting for an answer
     DETECTION = "detection"  # only the newest frame matters
+    PLANNING = "planning"  # the solver: minutes of work for one processor
     BACKGROUND = "background"  # may wait, for example tag suggestions
 
 
