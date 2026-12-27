@@ -8,12 +8,13 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.imports import file_actions
-from filamentry.imports.revision_plates import revision_plates_out
+from filamentry.imports.revision_plates import model_plate_figures_out, revision_plates_out
 from filamentry.imports.schemas_model_page import (
     FigureEventUndone,
     FileActionOut,
     FileNameIn,
     FileRevisionIn,
+    ModelPlateFiguresOut,
     RevisionPlatesOut,
 )
 
@@ -24,6 +25,12 @@ router = APIRouter()
 def list_revision_plates(session: SessionDep, revision_id: UUID) -> RevisionPlatesOut:
     """The plates of one revision with every set of figures, and what they need together."""
     return revision_plates_out(session, revision_id)
+
+
+@router.get("/models/{model_id}/plate-figures")
+def list_model_plate_figures(session: SessionDep, model_id: UUID) -> ModelPlateFiguresOut:
+    """Every plate with every set of figures. What they hold is changed in ``catalogue``."""
+    return model_plate_figures_out(session, model_id)
 
 
 @router.put("/models/{model_id}/files/{model_file_id}/revision")

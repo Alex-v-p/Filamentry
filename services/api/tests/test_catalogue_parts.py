@@ -208,6 +208,40 @@ def test_parts_merge_by_their_shape_only(parts: Parts) -> None:
     assert parts.on("2") == {"Right": 1}
 
 
+@pytest.mark.parametrize("was_said", [None, {"Right": 2}, {"Left": 1, "Right": 1}])
+def test_the_plate_of_a_merged_part_can_still_be_changed(
+    parts: Parts, was_said: dict[str, int] | None
+) -> None:
+    plates = [a_plate("1", "left"), a_plate("2", "right"), a_plate("3", "frame")]
+    shapes = {"left": "rail", "right": "rail", "frame": "frame"}
+    parts.add(a_project(plates, shapes), {"Left": ["left"], "Right": ["right"], "Frame": ["frame"]})
+
+    if was_said:
+        parts.say("2", **was_said)
+
+    copies = sum((was_said or {"Right": 1}).values())
+    before = parts.state("2")
+    ids = parts.ids
+    into = {"into_part_id": str(ids["Left"])}
+    parts.call("POST", f"/catalogue/parts/{ids['Right']}/merge", into)
+
+    # The page finds the part of a plate by the revisions it lists.
+    on_plate = parts.call("GET", f"/imports/models/{parts.model_id}/plates")["plates"]
+    contents = next(one["contents"] for one in on_plate if one["slicer_plate_id"] == "2")
+    detail = parts.call("GET", f"/library/models/{parts.model_id}")
+    [left] = [one for one in detail["parts"] if one["name"] == "Left"]
+    listed = {one["id"] for one in left["revisions"]}
+    assert {one["revision_id"] for one in contents} <= listed
+    assert sum(one["copies"] for one in contents) == copies
+
+    # The same number again is no change, so the figures stay as they are.
+    assert parts.say("2", Left=copies)["event_id"] is None
+    assert parts.state("2") == before
+
+    parts.say("2", Left=copies + 1)
+    assert parts.on("2") == {"Left": copies + 1}
+
+
 def test_a_split_gives_each_plate_its_own_part_and_keeps_the_figures(rails: Parts) -> None:
     part_id = rails.ids["Drive rail"]
     done = rails.call("POST", f"/catalogue/parts/{part_id}/split")
@@ -282,6 +316,16 @@ def test_other_contents_make_the_figures_of_that_plate_old(rails: Parts) -> None
 
     rails.undo(said["event_id"])
     assert (rails.on("07"), rails.state("07")) == ({"Drive rail": 2}, "current")
+
+
+def test_every_plate_of_the_model_has_its_figures_on_the_page(rails: Parts) -> None:
+    rails.say("07", Drive_rail=3)
+    path = f"/imports/models/{rails.model_id}/plate-figures"
+    plates = {one["number"]: one for one in rails.call("GET", path)["plates"]}
+
+    assert plates.keys() == {"03", "07", "04"}
+    assert plates["04"]["figures"]["summary"]["state"] == "current"
+    assert plates["07"]["figures"]["summary"]["state"] == "old"
 
 
 def test_another_part_can_join_the_plate(rails: Parts) -> None:

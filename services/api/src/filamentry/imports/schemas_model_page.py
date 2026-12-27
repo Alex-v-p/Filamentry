@@ -76,6 +76,13 @@ class RevisionPlatesOut(BaseModel):
     total: FiguresTotal
 
 
+class ModelPlateFiguresOut(BaseModel):
+    """Every plate of the model, for a model with several parts (D10)."""
+
+    plates: list[PlateFiguresOut]
+    total: FiguresTotal
+
+
 # --- The file to print ----------------------------------------------------------------------------
 
 

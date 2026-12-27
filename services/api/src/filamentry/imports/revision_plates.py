@@ -29,6 +29,7 @@ from filamentry.imports.schemas import PlateContentModel
 from filamentry.imports.schemas_model_page import (
     ColourGrams,
     FiguresTotal,
+    ModelPlateFiguresOut,
     PlateFiguresOut,
     RevisionPlatesOut,
     TotalKind,
@@ -197,6 +198,17 @@ def revision_plates_out(session: Session, revision_id: UUID) -> RevisionPlatesOu
         plates=[_plate_out(one) for one in found.plates],
         total=total_of(found.plates),
     )
+
+
+def model_plate_figures_out(session: Session, model_id: UUID) -> ModelPlateFiguresOut:
+    """Each plate as it is now, whatever parts are on it."""
+    of_model = queries.load_requirements(session, Plate.model_id == model_id)
+    figures = figures_of(session, [plate.plate_id for plate in of_model], None)
+    plates = [
+        RevisionPlate(plate, tuple(plate.contents), figures[plate.plate_id]) for plate in of_model
+    ]
+
+    return ModelPlateFiguresOut(plates=[_plate_out(one) for one in plates], total=total_of(plates))
 
 
 def _plate_out(one: RevisionPlate) -> PlateFiguresOut:
