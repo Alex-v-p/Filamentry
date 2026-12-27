@@ -143,7 +143,12 @@ class AddDrawer {
     () => this.questions().find((question) => ABOUT_THE_PLACE.has(question.code)) ?? null,
   );
 
-  protected readonly parts = computed(() => this.page.data()?.parts?.parts ?? []);
+  protected readonly parts = computed(() =>
+    (this.page.data()?.parts?.parts ?? []).map((part) => ({
+      id: part.id,
+      name: part.name ?? 'Part without a name',
+    })),
+  );
 
   protected readonly revisions = computed(() => this.page.data()?.revisions ?? []);
 
@@ -175,20 +180,20 @@ class AddDrawer {
       .map((file, index) => ({ file, index }))
       .filter(({ file }) => !leftOut.includes(file.id))
       .map(({ file, index }) => ({
-      id: -1 - index,
-      name: file.name,
-      size: 0,
-      state: 'done' as const,
-      loaded: 0,
-      line: file.problem_code
-        ? (REFUSED[file.problem_code] ?? 'Kept, but not read.')
-        : file.state === 'checking' || file.state === 'waiting'
-          ? 'Reading'
-          : 'Uploaded',
-      word: '',
-      isBad: !!file.problem_code,
-      action: null,
-    }));
+        id: -1 - index,
+        name: file.name,
+        size: 0,
+        state: 'done' as const,
+        loaded: 0,
+        line: file.problem_code
+          ? (REFUSED[file.problem_code] ?? 'Kept, but not read.')
+          : file.state === 'checking' || file.state === 'waiting'
+            ? 'Reading'
+            : 'Uploaded',
+        word: '',
+        isBad: !!file.problem_code,
+        action: null,
+      }));
 
     return [...arrived, ...sending];
   });

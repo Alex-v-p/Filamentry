@@ -213,7 +213,7 @@ export class ModelFiles {
   private remove(file: FileRow, origin: HTMLElement): void {
     const consequence = [
       file.project_of.length > 0 ? 'It is your project. The figures that came from it stay.' : '',
-      file.same_file.length > 0 ? `${file.same_file[0].name} keeps it.` : '',
+      file.same_file.length > 0 ? `${file.same_file[0].model_name} keeps it.` : '',
       'This can’t be undone.',
     ]
       .filter(Boolean)

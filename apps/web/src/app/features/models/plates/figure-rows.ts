@@ -53,7 +53,9 @@ export function figureRows(set: FigureSet, files: readonly FileRow[]): FigureRow
   const forFilaments = set.summary.for_filaments;
 
   if (forFilaments) {
-    const names = forFilaments.map((one) => `${one.colour ?? ''} ${one.material ?? ''}`.trim());
+    const names = forFilaments.map((one) =>
+      `${one.colour_name ?? ''} ${one.material ?? ''}`.trim(),
+    );
 
     lines.unshift(`For ${names.join(', ')}`);
   }
