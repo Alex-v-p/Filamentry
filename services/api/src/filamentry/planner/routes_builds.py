@@ -23,6 +23,8 @@ from filamentry.planner.schemas_builds import (
     FitView,
     ModelsAdded,
     ModelsToAdd,
+    NewProject,
+    OlderPiecesView,
     PieceMove,
     PiecesChanged,
     PiecesFailed,
@@ -37,6 +39,28 @@ from filamentry.planner.schemas_builds import (
 router = APIRouter(prefix="/planner", tags=["planner"])
 
 SearchText = Annotated[str, Query(max_length=200)]
+
+
+# --- Older pieces ---------------------------------------------------------------------------------
+
+
+@router.get("/models/{model_id}/printed-before")
+def get_older_pieces(
+    session: SessionDep,
+    model_id: UUID,
+    sets: Annotated[int, Query(ge=1, le=99)] = 1,
+    part: Annotated[list[UUID] | None, Query(max_length=200)] = None,
+    is_another_one: bool = False,
+) -> OlderPiecesView:
+    """What has to be answered before this model can be added. ``part``: the ticked ones."""
+    new = NewProject(
+        model_id=model_id,
+        sets=sets,
+        parts=adding.every_part(session, model_id, part),
+        is_another_one=is_another_one,
+    )
+
+    return adding.questions_for(session, new)
 
 
 # --- The draft ------------------------------------------------------------------------------------
