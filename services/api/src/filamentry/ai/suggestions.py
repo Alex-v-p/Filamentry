@@ -428,7 +428,7 @@ def never_looked_at(session: Session) -> list[UUID]:
     models = [one for one in library_port.newest_first(session) if one not in looked_at]
 
     # The sample AI only ever looks at the sample models.
-    if sample_scope.is_on(service.controls(session)):
+    if sample_scope.is_on(session, service.controls(session)):
         found = library_port.live_models(session, models)
         models = [one for one in models if one in found and found[one].is_demo]
 

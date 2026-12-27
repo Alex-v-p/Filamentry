@@ -209,11 +209,11 @@ def kind_counts(session: Session, wanted: InboxFilter) -> dict[AlertKind, int]:
     return counts
 
 
-def _counts_on_the_bell() -> ColumnElement[bool]:
+def _counts_on_the_bell(session: Session) -> ColumnElement[bool]:
     """New, and not of the demo while the owner's own printer is the source."""
     is_new = Incident.handled_at.is_(None)
 
-    if sources.printer_source() is PrinterSource.CC2:
+    if sources.printer_source(session) is PrinterSource.CC2:
         return and_(is_new, Incident.simulated.is_(False))
 
     return is_new
@@ -223,7 +223,7 @@ def new_count(session: Session) -> int:
     """The number on the bell."""
     return (
         session.scalar(
-            select(func.count(Incident.id)).where(_counts_on_the_bell(), not_muted(session))
+            select(func.count(Incident.id)).where(_counts_on_the_bell(session), not_muted(session))
         )
         or 0
     )
@@ -237,7 +237,7 @@ def failures_while_muted(session: Session) -> int:
     return (
         session.scalar(
             select(func.count(Incident.id)).where(
-                _counts_on_the_bell(),
+                _counts_on_the_bell(session),
                 Incident.category == AlertCategory.PRINTER_FAILURE,
             )
         )

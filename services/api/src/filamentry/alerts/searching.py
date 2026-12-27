@@ -107,7 +107,7 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
     if wanted.is_grouped:
         group = case(
             (Incident.id == large_id, 0),
-            (_stands_below(), 1),
+            (_stands_below(session), 1),
             (Incident.resolved_at.is_not(None), 2),
             else_=1,
         )
@@ -137,14 +137,14 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
     )
 
 
-def _stands_below() -> ColumnElement[bool]:
+def _stands_below(session: Session) -> ColumnElement[bool]:
     """A demo alert while the owner's own printer is the source: always under "Also", after the
     owner's own ones, and never the large one (D7, "Which clock"). With Off it still counts."""
-    return and_(Incident.simulated) if _is_own_printer_on() else false()
+    return and_(Incident.simulated) if _is_own_printer_on(session) else false()
 
 
-def _is_own_printer_on() -> bool:
-    return sources.printer_source() is PrinterSource.CC2
+def _is_own_printer_on(session: Session) -> bool:
+    return sources.printer_source(session) is PrinterSource.CC2
 
 
 def _own_ones_first(clocks: sources.Clocks) -> list[ColumnElement[Any]]:
@@ -156,7 +156,7 @@ def _large_one(
 ) -> UUID | None:
     return session.scalar(
         select(Incident.id)
-        .where(*conditions, inbox.needs_the_owner(), not_(_stands_below()))
+        .where(*conditions, inbox.needs_the_owner(), not_(_stands_below(session)))
         .order_by(*_own_ones_first(clocks), _IMPORTANCE, *inbox.smallest_age_first(clocks))
         .limit(1)
     )
@@ -201,7 +201,7 @@ def _records(
         session.scalars(select(PrinterLook.printer_id).where(PrinterLook.recorded_at.is_(None)))
     )
     seen_in = telling.times_seen(session, ids)
-    is_own_printer_on = _is_own_printer_on()
+    is_own_printer_on = _is_own_printer_on(session)
 
     def record(incident: Incident) -> AlertRecord:
         is_on_recording = incident.simulated and incident.printer_id not in real_clock_printers

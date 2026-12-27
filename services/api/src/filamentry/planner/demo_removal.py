@@ -1,27 +1,38 @@
-"""The sample hours and dates of the demo data: loading them, counting them, taking them away.
+"""The sample hours, dates and plans of the demo data: loading the hours and dates, counting all of
+it, and taking it away.
 
 No history entry: the demo module writes one for loading and removing as a whole.
 """
 
-from dataclasses import replace
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP
+from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
-from filamentry.planner import history_text, preferences, stored_dates
+from filamentry.imports import service as imports
+from filamentry.library.demo_removal import demo_revisions
+from filamentry.planner import history_text, plan_store, preferences, stored_dates
+from filamentry.planner.accepting import holding, plan_rows
+from filamentry.planner.accepting.applying import hold_all, move_reservations
 from filamentry.planner.contracts import (
     DateKind,
     DateValues,
     DemoHours,
     HourLine,
     HoursOwner,
+    ProjectState,
     SampleHoursLoaded,
 )
-from filamentry.planner.models import DateRow
+from filamentry.planner.models import DateRow, ProjectRow, RunRow
+from filamentry.planner.plan_contracts import PlanState, StoredPlan
+from filamentry.planner.plan_models import PlanRow, ReminderRow
+from filamentry.spools import service as spools
 
 SAMPLE_WEEKDAY_HOURS = (HourLine("07:00", "08:00"), HourLine("18:00", "23:00"))
 SAMPLE_WEEKEND_HOURS = (HourLine("09:00", "23:00"),)
@@ -101,4 +112,121 @@ def count_demo(session: Session) -> DemoHours:
 
 
 def remove_demo(session: Session) -> None:
+    """Before every other module: it frees what is reserved, and asks which models are samples."""
+    _remove_plans(session)
     remove_sample_hours(session)
+
+
+# --- Plans ----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DemoPlans:
+    # The sample plan is accepted now. It has no plates of the owner.
+    has_sample_plan: bool
+    # The owner's accepted plan. ``samples_in_it`` are the sample models that it holds: with one of
+    # them it goes away as a whole (D9, "Removing").
+    has_own_plan: bool
+    samples_in_it: tuple[UUID, ...]
+
+
+def count_plans(session: Session) -> DemoPlans:
+    plan = plan_store.accepted_plan(session)
+
+    if plan is None or plan.is_demo:
+        return DemoPlans(has_sample_plan=plan is not None, has_own_plan=False, samples_in_it=())
+
+    model_of = _sample_runs(session)
+    samples = {model_of[run.run_id] for run in plan.runs if run.run_id in model_of}
+
+    return DemoPlans(has_sample_plan=False, has_own_plan=True, samples_in_it=tuple(sorted(samples)))
+
+
+def _sample_runs(session: Session) -> dict[UUID, UUID]:
+    """The planned prints of the sample models, with their model."""
+    models = set(demo_revisions(session))
+    of_projects = session.execute(
+        select(RunRow.id, ProjectRow.model_id)
+        .join(ProjectRow, ProjectRow.id == RunRow.project_id)
+        .where(ProjectRow.model_id.in_(models))
+    ).tuples()
+    model_of = dict(of_projects)
+
+    # "Just print it": only its plate says of which model it is.
+    alone = session.execute(
+        select(RunRow.id, RunRow.plate_id).where(RunRow.project_id.is_(None))
+    ).all()
+    plates = imports.plate_requirements(session, sorted({one.plate_id for one in alone}))
+
+    for run_id, plate_id in alone:
+        plate = plates.get(plate_id)
+
+        if plate is not None and plate.model_id in models:
+            model_of[run_id] = plate.model_id
+
+    return model_of
+
+
+def _remove_plans(session: Session) -> None:
+    """A plan with a sample model in it goes, and what it reserved comes free. What a print that
+    started or isn't confirmed holds stays held until the owner confirms it (I198).
+
+    The owner's own project of a sample model is his: it is stopped and not deleted, as when a
+    model is deleted for good.
+    """
+    plan_store.lock_planner(session)
+    samples = _sample_runs(session).keys()
+    plan = plan_store.accepted_plan(session)
+
+    if plan is not None:
+        hold_all(session, plan)
+
+    held = holding.held_without_a_print(session).keys()
+
+    if plan is not None and _holds_a_sample(plan, samples):
+        # Everything that waits for a start is reserved by this plan.
+        move_reservations(session, APP, release=held, models=())
+        plan_rows.close(session, plan.plan_id, PlanState.REMOVED, utc_now())
+    elif held & samples:
+        move_reservations(session, APP, release=held & samples, models=())
+
+    proposal = plan_store.open_proposal(session)
+
+    if proposal is not None and _holds_a_sample(proposal, samples):
+        plan_rows.close(session, proposal.plan_id, PlanState.TURNED_DOWN, utc_now())
+
+    sample_plans = select(PlanRow.id).where(PlanRow.is_demo)
+    session.execute(
+        update(PlanRow)
+        .where(PlanRow.previous_plan_id.in_(sample_plans))
+        .values(previous_plan_id=None)
+    )
+    session.execute(delete(PlanRow).where(PlanRow.is_demo))
+    _remove_projects(session)
+    session.expire_all()
+
+
+def _holds_a_sample(plan: StoredPlan, sample_runs: Collection[UUID]) -> bool:
+    return plan.is_demo or any(run.run_id in sample_runs for run in plan.runs)
+
+
+def _remove_projects(session: Session) -> None:
+    is_sample_run = select(RunRow.project_id).where(RunRow.is_demo, RunRow.project_id.is_not(None))
+    is_own_run = select(RunRow.project_id).where(
+        RunRow.is_demo.is_(False), RunRow.project_id.is_not(None)
+    )
+    # With an own print in it, it is the owner's, whatever else is in it.
+    session.execute(
+        delete(ProjectRow).where(ProjectRow.id.in_(is_sample_run), ProjectRow.id.not_in(is_own_run))
+    )
+    session.execute(delete(RunRow).where(RunRow.is_demo))
+    session.execute(
+        update(ProjectRow)
+        .where(
+            ProjectRow.model_id.in_(demo_revisions(session).keys()),
+            ProjectRow.state == ProjectState.OPEN,
+        )
+        .values(state=ProjectState.STOPPED, stopped_at=utc_now())
+    )
+    sample_spools = [one.spool_id for one in spools.list_stock(session) if one.simulated]
+    session.execute(delete(ReminderRow).where(ReminderRow.spool_id.in_(sample_spools)))

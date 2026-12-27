@@ -14,22 +14,25 @@ from sqlalchemy.orm import Session
 from filamentry.alerts.contracts import PrinterSource
 from filamentry.alerts.models import Incident, PrinterLook
 from filamentry.core.clock import utc_now
+from filamentry.core.demo_port import demo_now
 from filamentry.core.settings import get_settings
 
 
-def printer_source() -> PrinterSource:
+def printer_source(session: Session) -> PrinterSource:
     """The one place that says which source is on.
 
     ASSUMPTION(printer-source): derived from the configured provider until the source is a
     setting of its own. With both configured the owner's printer counts: demo alerts must never
-    pass for real ones.
+    pass for real ones. The recording ends when the demo data is removed.
     """
     settings = get_settings()
 
     if settings.cc2_enabled:
         return PrinterSource.CC2
 
-    return PrinterSource.DEMO if settings.replay_url else PrinterSource.OFF
+    has_recording = settings.replay_url and demo_now(session).may_play_recording
+
+    return PrinterSource.DEMO if has_recording else PrinterSource.OFF
 
 
 @dataclass(frozen=True)
@@ -47,7 +50,7 @@ class Clocks:
 def clocks(session: Session) -> Clocks:
     recording = None
 
-    if printer_source() is PrinterSource.DEMO:
+    if printer_source(session) is PrinterSource.DEMO:
         # The recording stands still between two looks, so its time is not extrapolated. The demo
         # also has a printer without a recording, which says nothing about this time.
         recording = session.scalars(
