@@ -133,22 +133,23 @@ def _column_view(session: Session, column: NightColumn, answer: PlanResult) -> N
 
 
 def _is_the_accepted_one(question: PlanQuestion, plan: NewPlan) -> bool:
-    """Exactly your plan: the same plates on the same spools at the same times."""
+    """Exactly your plan: the same order, spools and grams, by the same rules for the night. The
+    times alone say nothing, because those of the accepted plan follow what really happens."""
     accepted = question.accepted
 
     if accepted is None or not is_same_plan(plan, accepted):
         return False
 
-    planned = {run.run_id: run.starts_at for run in accepted.runs}
-
-    # Times that only follow a late start are no other plan, so the order decides when it is late.
-    is_late = any(
-        run.starts_at is not None and planned.get(run.run_id) != run.starts_at
-        for run in plan.runs
-        if run.place is not None and not run.had_started
+    switches = accepted.night_switches
+    settings = accepted.made_with.settings
+    rules_then = (
+        (settings.prints_may_run_overnight, settings.avoid_night_ends)
+        if switches is None
+        else (switches.prints_may_run_overnight, switches.avoid_night_ends)
     )
+    now = question.night_switches
 
-    return not is_late or accepted.made_with.settings == plan.made_with.settings
+    return now is not None and rules_then == (now.prints_may_run_overnight, now.avoid_night_ends)
 
 
 def _nights_printing(question: PlanQuestion, plan: NewPlan) -> int | None:

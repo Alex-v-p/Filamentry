@@ -147,7 +147,7 @@ def compared_headline(before: PlanTotals, now: PlanTotals) -> str:
         else "at the same time"
     )
 
-    if end == "at the same time" and not visits:
+    if end == "at the same time" and visits == 0:
         return "Same end, other spools"
 
     return f"Off the bed {end}{'' if not visits else f', {_visits_text(visits)}'}"

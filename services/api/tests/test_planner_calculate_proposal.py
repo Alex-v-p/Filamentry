@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -13,16 +14,26 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import JobCancelled, Lane, run_next_job
+from filamentry.demo.data import at
 from filamentry.modules import build_job_registry
 from filamentry.planner import draft, plan_store
 from filamentry.planner import service as planner
 from filamentry.planner.calculating import requests, run, solver_process
+from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import DraftKind
 from filamentry.planner.plan_models import CalculationRow, PlanRow
 from filamentry.planner.schemas_calculate import CalculationRequest
 from filamentry.planner.schemas_draft import NeededChange, OvernightChange, PinChange
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
 from filamentry.spools.stock import mark_stock_changed
-from tests.planner_scene import PlannerScene, accepted_plan, label_prints, open_project
+from tests.planner_scene import (
+    PlannerScene,
+    accepted_plan,
+    label_prints,
+    open_project,
+    plate_06_failed,
+)
 from tests.test_planner_calculate_support import (
     PLANNER,
     add_fit_checks,
@@ -245,7 +256,8 @@ def test_a_pin_gives_a_plan_to_compare(
         "compare",
         "Front hood and grille pinned to place 3",
     )
-    assert page["headline"] == "Off the bed at the same time, one visit fewer"
+    # The plan of the scene doesn't know its visits, so nothing is said about them.
+    assert page["headline"] == "Off the bed at the same time"
     assert (pinned["place"], pinned["is_pinned"]) == (3, True)
     assert page["totals"]["last_print_ends_at"].startswith("2026-01-19T11:28")
     assert page["why"][0].startswith("Front hood and grille takes the Friday morning slot.")
@@ -256,11 +268,11 @@ def test_a_new_project_shows_both(
 ) -> None:
     """D5, criterion 18: the sleeve is short enough to go first, and the enclosure keeps its end."""
     model_id, plate_id = add_model(evening, "Split Ethernet sleeve", "12.7", 52)
-    client_answer = client.post(
+    evening.session.commit()
+    added = client.post(
         f"{PLANNER}/items", json={"model_id": str(model_id), "plate_ids": [str(plate_id)]}
     )
-    evening.session.commit()
-    assert client_answer.status_code == 201, client_answer.text
+    assert added.status_code == 201, added.text
     page = proposal_of(client, calculate(client, session_factory, cause="model_added"))
     [sleeve] = [row for row in page["rows"] if row["plate"]["plate_id"] == str(plate_id)]
 
@@ -269,6 +281,45 @@ def test_a_new_project_shows_both(
     assert sleeve["lines"][0]["spool"]["label"] not in ("Black A", "White")
     assert page["totals"]["last_print_ends_at"].startswith("2026-01-19T08:49")
     assert {one["name"] for one in page["projects"]} == {"NAS enclosure", "Split Ethernet sleeve"}
+
+
+def test_a_second_try_is_one_print_from_then_on(
+    client: TestClient,
+    session: Session,
+    session_factory: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D5, criterion 13: with a black spool that can hold it."""
+    scene = plate_06_failed(session, monkeypatch)
+    scene.set_clock("2026-01-19 18:00")
+    scene.finish("09")
+    spools.record_reading(
+        session,
+        OWNER,
+        scene.spools["Black D"],
+        NewReading(rough_net_g=Decimal(900), place_at=at("2026-01-19 18:00")),
+    )
+    session.commit()
+    asked = {"cause": "print_failed", "plate_id": str(scene.plates["06"])}
+    first = proposal_of(client, calculate(client, session_factory, **asked))
+    again = proposal_of(client, calculate(client, session_factory, **asked))
+    tries = [
+        [row["plate"]["run_id"] for row in page["rows"] if row["plate"]["try_number"] == 2]
+        for page in (first, again)
+    ]
+
+    assert (first["layout"], first["title"]) == (
+        "after_failure",
+        "After Front hood and grille failed",
+    )
+    assert first["totals"]["last_print_ends_at"].startswith("2026-01-20T00:22")
+    assert len(tries[0]) == 1
+    assert tries[0] == tries[1]
+    rows = session.scalars(select(RunRow).where(RunRow.try_number == 2)).all()
+    assert [(str(row.id), row.retry_of_id) for row in rows] == [(tries[0][0], scene.runs["06"])]
+    # The page of the one that was replaced leads to the newest.
+    old = client.get(f"{PLANNER}/proposals/{first['plan_id']}").json()
+    assert (old["state"], old["newest_plan_id"]) == ("replaced", again["plan_id"])
 
 
 # --- Not on an old answer -------------------------------------------------------------------------

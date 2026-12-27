@@ -38,7 +38,6 @@ from filamentry.planner.engine.types import PlanResult
 from filamentry.planner.explain.changes import no_plan_view, smallest_changes
 from filamentry.planner.explain.names import PlanNames
 from filamentry.planner.explain.plan_views import not_stored
-from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import (
     BUSY_STATES,
     CalculationKind,
@@ -48,6 +47,7 @@ from filamentry.planner.plan_contracts import (
     NewPlan,
 )
 from filamentry.planner.plan_models import CalculationRow
+from filamentry.planner.problem.added_prints import add_missing_prints
 from filamentry.planner.problem.basis import basis_now, basis_of
 from filamentry.planner.problem.build import PlanQuestion, ask, planner_now
 from filamentry.planner.schemas_calculate import CalculationRequest, NightsRequest
@@ -212,7 +212,8 @@ def _store_answer(
         _end(row, CalculationOutcome.SAME_AS_ACCEPTED, facts)
         return
 
-    _add_second_tries(session, question)
+    # So that a second try can be pinned or left out from its proposal.
+    add_missing_prints(session, [one for one in plan.runs if one.try_number > 1])
     now = planner_now(session)
     plan_id = plan_store.store_proposal(session, plan, now)
     shown = not_stored(plan, question.accepted, now)
@@ -243,32 +244,6 @@ def _save_draft(session: Session, plan: NewPlan) -> bool:
     stored_draft.store_in_projects(session, drafted)
 
     return True
-
-
-def _add_second_tries(session: Session, question: PlanQuestion) -> None:
-    """The second try of a plate gets its record with the proposal that plans it, so that it can be
-    pinned or left out. It is on the planning list because of what happened, not by a wish."""
-    for run in question.book.open_runs:
-        if run.is_stored or run.retry_of_id is None:
-            continue
-
-        # Two proposals from the same facts add the same print.
-        if session.get(RunRow, run.run_id) is not None:
-            continue
-
-        session.add(
-            RunRow(
-                id=run.run_id,
-                project_id=run.project_id,
-                plate_id=run.plate_id,
-                copy_number=run.copy_number,
-                try_number=run.try_number,
-                retry_of_id=run.retry_of_id,
-                is_demo=run.is_demo,
-            )
-        )
-
-    session.flush()
 
 
 # --- Nights ---------------------------------------------------------------------------------------

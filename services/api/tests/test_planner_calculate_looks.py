@@ -20,11 +20,15 @@ from filamentry.planner.plan_contracts import CauseCode, DraftKind
 from filamentry.planner.plan_models import CalculationRow, PlanRow
 from filamentry.planner.preferences import VALUE_FIELDS, stored_value
 from filamentry.planner.schemas_draft import FilamentChange
-from filamentry.printer import service as printer
-from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
-from tests.planner_scene import PlannerScene, label_prints, open_project
+from tests.planner_scene import (
+    PlannerScene,
+    accepted_plan,
+    label_prints,
+    open_project,
+    saturday_evening,
+)
 from tests.test_planner_calculate_support import (
     PLANNER,
     add_fit_checks,
@@ -149,14 +153,16 @@ def weigh(scene: PlannerScene, spool: str, *, net_g: str, moment: str) -> None:
 
 
 def test_a_test_that_doesnt_fit_moves_what_waits_for_it(
-    client: TestClient, evening: PlannerScene
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D5, "What then moves": the repeat holds its place with old grams, and every time after it is
-    tentative. The answer isn't saved."""
+    """D5, criterion 11 and "What then moves": the repeat holds its place with old grams, and every
+    time after it is tentative. The answer isn't saved."""
+    use_the_draft_table(monkeypatch)
+    evening = accepted_plan(session, monkeypatch)
+    add_fit_checks(evening)
     evening.set_clock("2026-01-16 07:01")
     evening.finish("01")
     evening.finish("02")
-    the_label_is_confirmed(evening)
     evening.session.commit()
     part_id = next(iter(evening_parts(evening)))
     view = preview(
@@ -168,7 +174,16 @@ def test_a_test_that_doesnt_fit_moves_what_waits_for_it(
             "new_version_at": "2026-01-16T17:00:00Z",
         },
     )
+    names = {str(spool_id): name for name, spool_id in evening.spools.items()}
+    spool_of = {
+        row["plate"]["number"]: names[row["lines"][0]["spool"]["spool_id"]]
+        for row in view["rows"]
+        if not row["has_started"]
+    }
+    # Without the grams of the label there is more than one assignment for the others.
+    assert (spool_of["01"], spool_of["05"]) == ("Black C", "Black C")
     [repeat] = [row for row in view["rows"] if row["plate"]["try_number"] == 2]
+    assert [row["left_out"] for row in view["rows"] if row["left_out"]] == []
     after = [row for row in view["rows"] if (row["place"] or 0) > repeat["place"]]
 
     assert (repeat["status"], repeat["is_placeholder"]) == ("waits_for_slice", True)
@@ -183,18 +198,6 @@ def test_a_test_that_doesnt_fit_moves_what_waits_for_it(
 
 def evening_parts(scene: PlannerScene) -> list[Any]:
     return [one.part_id for one in library.parts_of(scene.session, scene.model_id)]
-
-
-def the_label_is_confirmed(scene: PlannerScene) -> None:
-    """Its spools are free again when they are weighed after it, for what they hold now."""
-    [label] = [one for one in printer.unsettled_prints(scene.session) if one.planned_run_id is None]
-    row = scene.session.get_one(Attempt, label.attempt_id)
-    row.state = "succeeded"
-    row.ended_after = row.ended_by = at("2026-01-15 19:01")
-    scene.session.flush()
-
-    for name, net_g in (("Black A", "170.46"), ("White", "536.32")):
-        weigh(scene, name, net_g=net_g, moment="2026-01-16 07:01")
 
 
 # --- Nights ---------------------------------------------------------------------------------------
@@ -244,6 +247,23 @@ def test_back_at_ten_while_the_label_prints(client: TestClient, evening: Planner
     assert others["Short four-bay gauge"]["reason"] == "too_long"
     assert clock(others["Short four-bay gauge"]["ends_at"]) == "22:08"
     assert clock(view["back_at"]) == "22:00"
+
+
+def test_a_sleeve_on_saturday_evening_delays_the_plan(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D5, criterion 38: by 11 h, to Monday 20:49."""
+    use_the_draft_table(monkeypatch)
+    scene = saturday_evening(session, monkeypatch)
+    add_model(scene, "Split Ethernet sleeve", "12.7", 52)
+    scene.set_clock("2026-01-17 20:57")
+    session.commit()
+    view = start_now(client, "23:00")
+    [sleeve] = [one for one in view["fits"] if one["name"] == "Split Ethernet sleeve"]
+
+    assert sleeve["spools"][0]["label"] == "Black C"
+    assert (sleeve["effect"], sleeve["delays_plan_s"]) == ("delays_plan", 11 * 60 * 60)
+    assert clock(sleeve["plan_ends_now_at"]) == "20:49"
 
 
 def test_a_time_before_now_is_tomorrow(client: TestClient, evening: PlannerScene) -> None:

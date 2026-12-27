@@ -131,6 +131,10 @@ def _from_rules(question: PlanQuestion) -> list[Cause]:
     if question.accepted is None:
         return []
 
+    # Nobody saved other rules since. The sample plan was made with others than there are.
+    if question.accepted.made_with.settings_version == question.settings_version:
+        return []
+
     before = question.accepted.made_with.settings
     names = _changed_rules(before, question.settings)
 
