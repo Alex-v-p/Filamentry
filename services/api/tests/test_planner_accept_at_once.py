@@ -188,6 +188,7 @@ def test_accept_and_a_change_of_the_draft(desk: Desk, at_once: AtOnce) -> None:
 
 def test_undo_and_mark_as_started(desk: Desk, at_once: AtOnce) -> None:
     accepted = desk.accept()
+    desk.scene.set_clock("2026-01-15 20:00")
     event_id = accepted.event_id
     assert event_id is not None
 

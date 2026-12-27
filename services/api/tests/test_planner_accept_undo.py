@@ -133,6 +133,7 @@ def test_undo_is_too_late_once_a_spool_came_in_use(desk: Desk) -> None:
 
 def test_undo_is_too_late_once_a_print_of_it_started(desk: Desk) -> None:
     first = desk.accept()
+    desk.scene.set_clock("2026-01-15 20:00")
     desk.scene.start("01")
 
     assert refused_undo(desk, first) == "print_started"
@@ -145,7 +146,8 @@ def test_undo_is_too_late_after_a_weight_or_another_plan(desk: Desk) -> None:
 
     spool = desk.scene.spools["Black D"]
     spools.record_reading(desk.session, OWNER, spool, NewReading(rough_net_g=Decimal(200)))
-    assert refused_undo(desk, second) == "changed_since"
+    # The history says so itself, with the reason that weighings give everywhere.
+    assert refused_undo(desk, second) == "newer_weighing"
 
 
 def test_undoing_the_undo_accepts_it_again_under_its_own_number(desk: Desk) -> None:

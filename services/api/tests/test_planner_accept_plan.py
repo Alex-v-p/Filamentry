@@ -88,7 +88,6 @@ def test_c3_accepting_reserves_everything_at_once_and_twice_is_one_version(desk:
 
 def test_a_new_plan_takes_the_place_of_the_old_one_in_one_step(desk: Desk) -> None:
     first = desk.accept()
-    # 05 has 147 g and fits on the empty half of nobody: Black B only once 06 is gone.
     plan = desk.without("06")
     second = desk.accept(desk.propose(plan))
 

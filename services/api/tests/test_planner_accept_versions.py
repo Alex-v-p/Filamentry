@@ -126,6 +126,7 @@ def test_proposing_again_takes_only_the_choices_that_differ(
     monkeypatch.setattr(requests, "start_calculation", start)
     first = desk.accept()
     desk.accept(desk.propose(desk.without("06")))
+    desk.scene.set_clock("2026-01-15 23:00")
     desk.scene.finish("01")
 
     again = versions.read_version(desk.session, first.plan_id).propose_again
