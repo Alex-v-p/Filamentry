@@ -27,11 +27,6 @@
       }
     </div>
 
-    <button surfaceOther appButton (click)="surface.close()">Done</button>
-
-    <a surfaceMain class="btn pri" routerLink="/planner" (click)="surface.close()">
-      Open the planner
-    </a>
   } @else if (answer(); as answer) {
     <div class="col g16" [attr.aria-busy]="isWaiting()">
       @if (isStale()) {
@@ -491,8 +486,31 @@
       }
     </div>
 
-    <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+  } @else if (problem(); as problem) {
+    <p role="alert">Couldn’t work this out. {{ problem }}</p>
 
+    <button type="button" class="btn sm" (click)="ask()">Try again</button>
+  } @else {
+    <p class="s m" role="status">Working it out</p>
+  }
+
+  @if (added()) {
+    <button surfaceOther appButton (click)="surface.close()">Done</button>
+  }
+
+  @if (added()) {
+    <a surfaceMain class="btn pri" routerLink="/planner" (click)="surface.close()">
+      Open the planner
+    </a>
+  }
+
+  @if (!added()) {
+    <button surfaceOther appButton (click)="surface.requestClose()">
+      {{ answer() ? 'Cancel' : 'Close' }}
+    </button>
+  }
+
+  @if (!added() && answer()) {
     <button
       surfaceMain
       appButton
@@ -500,20 +518,10 @@
       busyText="Adding"
       [saving]="isSaving()"
       [unavailable]="!canAdd()"
-      [reasonId]="answer.still_needed.length > 0 ? 'print-needed' : null"
+      [reasonId]="answer()!.still_needed.length > 0 ? 'print-needed' : null"
       (click)="add()"
     >
       Add to plan
     </button>
-  } @else if (problem(); as problem) {
-    <p role="alert">Couldn’t work this out. {{ problem }}</p>
-
-    <button type="button" class="btn sm" (click)="ask()">Try again</button>
-
-    <button surfaceOther appButton (click)="surface.close()">Close</button>
-  } @else {
-    <p class="s m" role="status">Working it out</p>
-
-    <button surfaceOther appButton (click)="surface.close()">Cancel</button>
   }
 </app-surface-frame>

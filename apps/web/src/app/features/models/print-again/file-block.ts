@@ -56,7 +56,7 @@ interface Fact {
             <div class="row wrap g8">
               <a class="btn sm" download [href]="urlOf(file.model_file_id)">Download</a>
 
-              <button type="button" class="btn sm" (click)="copy(file.name, 'File name copied')">
+              <button type="button" class="btn sm" (click)="copy(file.name ?? '', 'File name copied')">
                 Copy file name
               </button>
 
@@ -64,7 +64,7 @@ interface Fact {
                 <button
                   type="button"
                   class="btn sm"
-                  (click)="copy(place.folder_name + '/' + place.path, 'Folder path copied')"
+                  (click)="copy(pathOf(place), 'Folder path copied')"
                 >
                   Copy folder path
                 </button>
@@ -92,7 +92,7 @@ interface Fact {
               <a class="btn sm" download [href]="urlOf(file.model_file_id)">Download</a>
             }
 
-            <button type="button" class="btn sm" (click)="copy(file.name, 'File name copied')">
+            <button type="button" class="btn sm" (click)="copy(file.name ?? '', 'File name copied')">
               Copy file name
             </button>
 
@@ -100,7 +100,7 @@ interface Fact {
               <button
                 type="button"
                 class="btn sm"
-                (click)="copy(file.place.folder_name + '/' + file.place.path, 'Folder path copied')"
+                (click)="copy(pathOf(file.place), 'Folder path copied')"
               >
                 Copy folder path
               </button>
@@ -126,6 +126,10 @@ export class PrintFilesBlock {
   private readonly toasts = inject(Toasts);
 
   private readonly viewport = inject(Viewport);
+
+  protected pathOf(place: { folder_name?: string | null; path?: string | null }): string {
+    return `${place.folder_name}/${place.path}`;
+  }
 
   protected reasonOf(note: SliceNote): string {
     return sliceReason(note);
