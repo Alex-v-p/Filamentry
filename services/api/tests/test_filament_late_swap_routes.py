@@ -59,6 +59,17 @@ class Desk:
 
         return self._read(self.client.put(f"{FILAMENT}/slots", json=body, headers=keyed()))
 
+    def forget(self, slot: int, since: str) -> None:
+        """Nobody knows what is in this slot since then."""
+        body = {
+            "printer_id": self.slots()["printer_id"],
+            "slot_kind": "feeder",
+            "channel": slot,
+            "content": "unknown",
+            "since": at(since).isoformat(),
+        }
+        self._read(self.client.put(f"{FILAMENT}/slots", json=body, headers=keyed()))
+
     def log(self, *lines: dict[str, Any], started: str | None = "10:00") -> str:
         body = {
             "name": "Demo wedge",
@@ -341,6 +352,84 @@ def test_a_slot_change_that_was_undone_meanwhile_moves_nothing(desk: Desk) -> No
 
     assert (result["moved"], result["left_out"], result["event_ids"]) == ([], [print_id], [])
     assert desk.used(print_id) == grams(Black=6)
+
+
+# --- Two spools of one print, both swapped (D4, criterion 64) -------------------------------------
+
+
+NEW_SLOT = {"White": 1, "Black": 2}
+
+
+@pytest.mark.parametrize("order", [("Black", "White"), ("White", "Black")])
+@pytest.mark.parametrize(("black", "white"), [("9", "6"), (None, "6"), ("9", None), (None, None)])
+def test_c64_each_save_asks_about_the_amount_of_its_own_slot(
+    desk: Desk, order: tuple[str, str], black: str | None, white: str | None
+) -> None:
+    """Black in slot 1 and White in slot 2 then, and no slot on the lines of the print."""
+    print_id = desk.log(desk.line("Black", black), desk.line("White", white))
+    # What came out of the slot that this spool turns out to have been in.
+    from_slot = {
+        "White": None if black is None else Decimal(black),
+        "Black": None if white is None else Decimal(white),
+    }
+    other = {"White": "Black", "Black": "White"}
+    used = [desk.used(print_id)]
+    left = [desk.left()]
+    moves = []
+
+    for name in order:
+        asked = desk.put_in(NEW_SLOT[name], name, "09:00")
+        [question] = asked["confirmed_prints"]
+        asked_g = None if question["grams"] is None else Decimal(question["grams"])
+        assert asked["grams_can_move_to"]["label"] == name
+        assert question["from_spool"]["label"] == other[name]
+        assert asked_g == from_slot[name]
+
+        preview = desk.preview(asked)
+        assert (preview["moved"], preview["left_out"]) == ([print_id], [])
+
+        result = desk.move(asked)
+        assert (result["moved"], result["left_out"]) == ([print_id], [])
+        moves.append(result)
+        used.append(desk.used(print_id))
+        left.append(desk.left())
+
+    assert used[-1] == from_slot
+
+    if black is not None and white is not None:
+        assert left[-1] == grams(Black=974, White=461)
+
+    for number in (1, 0):
+        desk.undo(*moves[number]["event_ids"])
+        assert desk.used(print_id) == used[number]
+
+        if black is not None and white is not None:
+            assert left[number] == desk.left()
+
+
+def test_c64_two_spools_in_no_slot_then_are_never_asked_about(desk: Desk) -> None:
+    desk.forget(1, "08:10")
+    desk.forget(2, "08:10")
+    print_id = desk.log(desk.line("Black", "9"), desk.line("White", "6"))
+
+    for name in ("Black", "White"):
+        assert desk.put_in(NEW_SLOT[name], name, "09:00")["confirmed_prints"] == []
+
+    assert desk.used(print_id) == grams(Black=9, White=6)
+
+
+def test_an_amount_that_can_be_of_two_slots_stays(desk: Desk) -> None:
+    """When the print was logged, Black had gone from slot 1 to slot 3 while it ran."""
+    to_slot_3 = desk.put_in(3, "Black", "10:30")
+    print_id = desk.log(desk.line("Black", "9"))
+    desk.undo(to_slot_3["event_id"])
+
+    asked = desk.put_in(1, "White", "09:00")
+    assert [one["attempt_id"] for one in asked["confirmed_prints"]] == [print_id]
+    result = desk.move(asked)
+
+    assert (result["moved"], result["left_out"], result["event_ids"]) == ([], [print_id], [])
+    assert desk.used(print_id) == grams(Black=9)
 
 
 # --- What Activity says about grams of which only a part is known ---------------------------------

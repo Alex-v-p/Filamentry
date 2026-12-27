@@ -158,9 +158,7 @@ def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]
 
 
 def _changes_by_now(session: Session, attempt: Attempt) -> list[KnownContent]:
-    if attempt.printer_id is None:
-        return []
-
+    """Slots can be filled in while no printer is connected, and a print logged then used those."""
     return spools.contents_so_far(session, attempt.printer_id)
 
 

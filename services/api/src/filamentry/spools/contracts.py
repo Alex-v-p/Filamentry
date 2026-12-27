@@ -245,14 +245,21 @@ class ShownSpool:
 
 @dataclass(frozen=True)
 class SpoolToSpool:
-    """``channel``: only the line of this slot. None: every line of the spool."""
+    """``channel``: only the line of this slot. None: every line of the spool.
+
+    ``named_in``: only the line without a slot. The spool was in this one when the owner named it.
+    """
 
     from_spool_id: UUID
     to_spool_id: UUID
     channel: int | None = None
+    named_in: int | None = None
 
     def takes(self, spool_id: UUID | None, channel: int | None) -> bool:
         """Whether it is about the line with this spool and slot."""
+        if self.named_in is not None:
+            return spool_id == self.from_spool_id and channel is None
+
         return spool_id == self.from_spool_id and self.channel in (None, channel)
 
 
