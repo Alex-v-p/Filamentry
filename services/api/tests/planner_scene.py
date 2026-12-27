@@ -29,6 +29,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.clock import utc_now
 from filamentry.core.signals import Provenance
 from filamentry.demo.data import DemoPlate, at, fixed_id
 from filamentry.demo.library_data import ENCLOSURE_PLATES
@@ -119,7 +120,7 @@ class PlannerScene:
 
     def set_clock(self, local: str) -> None:
         """Moves the recording, such as to "2026-01-15 18:16"."""
-        self.printer.clock_at = at(local)
+        _set_clock(self.printer, local)
         self.session.flush()
 
     def amounts(self, spool: str) -> tuple[Decimal | None, Decimal, Decimal | None]:
@@ -288,6 +289,12 @@ class PlannerScene:
         )
 
 
+def _set_clock(recorded: Printer, local: str) -> None:
+    """As a look of the worker leaves it."""
+    recorded.clock_at = recorded.last_observed_at = at(local)
+    recorded.clock_wall_at = utc_now()
+
+
 def _used(spool_id: UUID, grams: Decimal | None, channel: int = 1) -> UsageLine:
     return UsageLine(spool_id, channel, grams, Provenance.MANUAL)
 
@@ -321,7 +328,7 @@ def open_project(
     printer_id = printer.ensure_recorded_printer(session)
     assert printer_id is not None
     followed = session.get_one(Printer, printer_id)
-    followed.clock_at = at("2026-01-15 17:40")
+    _set_clock(followed, "2026-01-15 17:40")
     session.flush()
 
     planner.load_sample_hours(session)
