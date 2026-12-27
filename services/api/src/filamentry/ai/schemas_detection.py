@@ -78,6 +78,7 @@ class DetectionBlock(StrEnum):
     AI_OFF = "ai_off"
     NOT_SET_UP = "not_set_up"
     NO_PICTURE_MODEL = "no_picture_model"
+    TEST_FAILED = "test_failed"  # the model was there, but couldn't read the picture
     NO_CAMERA = "no_camera"
     NO_PRINTER = "no_printer"
 

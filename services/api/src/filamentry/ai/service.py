@@ -28,7 +28,14 @@ from filamentry.ai.contracts import (
 from filamentry.ai.demo_removal import count_demo, remove_demo
 from filamentry.ai.models import Controls, DetectionSample, Health, Run
 from filamentry.ai.providers import get_provider, is_node_set_up
-from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest, NotConfigured
+from filamentry.ai.providers.base import (
+    AiError,
+    AiProvider,
+    ChatRequest,
+    NotConfigured,
+    TimedOut,
+    Unreachable,
+)
 from filamentry.ai.providers.sample import SampleProvider
 from filamentry.ai.replies import ConnectionTestReply, ask_model
 from filamentry.core.clock import utc_now
@@ -77,6 +84,8 @@ NEEDED_STEP = {
     "detection": "pictures",
     "meaning": "meaning",
 }
+
+_NO_ANSWER = (TimedOut.code, Unreachable.code)
 
 
 def controls(session: Session, *, lock: bool = False) -> Controls:
@@ -233,7 +242,7 @@ def _provider(row: Controls) -> AiProvider:
 
 def failed_step(session: Session, feature: str) -> bool:
     """Whether a connection test found that this can't work, and no later one that it can (D8,
-    "State of the node"). A test is about the node."""
+    "State of the node"). A test is about the node; one that got no answer found nothing."""
     health = session.get(Health, SINGLE_ROW)
     needed = NEEDED_STEP.get(feature)
 
@@ -272,10 +281,12 @@ def store_test(session: Session, steps: list[dict[str, Any]], tested_at: datetim
     health = session.get_one(Health, SINGLE_ROW, with_for_update=True)
     failed = set((health.test_steps or {}).get("failed", ()))
 
-    # A step that wasn't run, because the node slept for example, says nothing new about it.
+    # A step that got no answer, or wasn't run, says nothing new about what the model can do: the
+    # node may sleep, or still be loading the model.
     for step in steps:
         if step["outcome"] == "failed":
-            failed.add(step["step"])
+            if step.get("reason") not in _NO_ANSWER:
+                failed.add(step["step"])
         elif step["outcome"] != "not_run":
             failed.discard(step["step"])
 

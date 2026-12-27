@@ -56,6 +56,9 @@ _BLOCKED = {
     DetectionBlock.AI_OFF: "AI is off.",
     DetectionBlock.NOT_SET_UP: "No AI is set up that can look at your own prints.",
     DetectionBlock.NO_PICTURE_MODEL: "No model that reads pictures is set up.",
+    DetectionBlock.TEST_FAILED: (
+        "The model couldn't read the picture of the last connection test. Test it again."
+    ),
     DetectionBlock.TRIAL_NEEDED: "Finish a trial with your own model first.",
 }
 
@@ -260,8 +263,11 @@ def blocked_by(session: Session, source: DetectionSource) -> DetectionBlock | No
     if status.provider_kind != ProviderKind.OPENAI_COMPATIBLE:
         return DetectionBlock.NOT_SET_UP
 
-    if status.vision_model is None or service.failed_step(session, Feature.DETECTION):
+    if status.vision_model is None:
         return DetectionBlock.NO_PICTURE_MODEL
+
+    if service.failed_step(session, Feature.DETECTION):
+        return DetectionBlock.TEST_FAILED
 
     # Once on, it goes on after its trial was deleted.
     if not switch(session, source).is_on and finished_trial(session) is None:

@@ -8767,7 +8767,7 @@ export interface components {
          * @description Why detection can't be on, or doesn't check, for a source. Codes of a refusal too.
          * @enum {string}
          */
-        DetectionBlock: "trial_needed" | "ai_off" | "not_set_up" | "no_picture_model" | "no_camera" | "no_printer";
+        DetectionBlock: "trial_needed" | "ai_off" | "not_set_up" | "no_picture_model" | "test_failed" | "no_camera" | "no_printer";
         /**
          * DetectionKind
          * @enum {string}

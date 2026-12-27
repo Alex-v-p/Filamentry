@@ -256,6 +256,45 @@ def test_a_step_that_failed_stays_so_until_a_later_test_passes(
     assert stopped_by() is None
 
 
+def test_a_picture_step_without_an_answer_leaves_detection_as_it_was(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, session_factory: sessionmaker[Session]
+) -> None:
+    """The model is still being loaded after a restart, which says nothing about its pictures."""
+    answers: list[Exception | str] = []
+
+    def node(request: httpx.Request) -> httpx.Response:
+        is_picture = b'"model":"look"' in request.content.replace(b": ", b":")
+
+        if not is_picture:
+            return _working_node(request)
+
+        answer = answers.pop(0)
+
+        if isinstance(answer, Exception):
+            raise answer
+
+        return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]})
+
+    def test_with(*wanted: Exception | str) -> tuple[str, str | None]:
+        answers[:] = wanted
+        tested = client.post("/api/v1/ai/test").json()
+
+        with session_factory() as session:
+            return _outcomes(tested)["pictures"], detection_state.model_stopped_by(session)
+
+    _set_up_node(monkeypatch, vision="look")
+    _answer_with(monkeypatch, node)
+
+    assert test_with(httpx.ReadTimeout("slow")) == ("failed", None)
+    assert _blocks(client.get(SETTINGS).json())["detection"] is None
+    assert test_with(httpx.ConnectError("refused")) == ("failed", None)
+
+    # It couldn't read the picture, also when asked once more. A later silence takes nothing back.
+    assert test_with("nonsense", "nonsense") == ("failed", "no_picture_model")
+    assert test_with(httpx.ReadTimeout("slow")) == ("failed", "no_picture_model")
+    assert test_with('{"ok": true}') == ("passed", None)
+
+
 def test_a_node_that_does_not_answer_runs_no_other_step(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

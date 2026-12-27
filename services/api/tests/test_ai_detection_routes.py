@@ -17,7 +17,7 @@ from filamentry.ai import (
     detection_schedule,
     service,
 )
-from filamentry.ai.contracts import DetectionSource, TrialRunState
+from filamentry.ai.contracts import AiState, DetectionSource, TrialRunState
 from filamentry.ai.models import DetectionSample, DetectionSwitch, Trial
 from filamentry.ai.providers.base import ChatRequest, TimedOut
 from filamentry.core.clock import utc_now
@@ -169,6 +169,14 @@ def _no_picture_model(factory: sessionmaker[Session], patch: pytest.MonkeyPatch)
     get_settings.cache_clear()
 
 
+def _unreadable_picture(factory: sessionmaker[Session], patch: pytest.MonkeyPatch) -> None:
+    step = {"step": "pictures", "outcome": "failed", "reason": "ai_invalid_reply"}
+
+    with unit_of_work(factory) as session:
+        service.store_health(session, AiState.READY, None)
+        service.store_test(session, [step], utc_now())
+
+
 def _no_camera(factory: sessionmaker[Session], patch: pytest.MonkeyPatch) -> None:
     with unit_of_work(factory) as session:
         row = session.scalars(select(Printer)).one()
@@ -186,6 +194,7 @@ def _no_printer(factory: sessionmaker[Session], patch: pytest.MonkeyPatch) -> No
         (_ai_off, "ai_off"),
         (_sample_ai, "not_set_up"),
         (_no_picture_model, "no_picture_model"),
+        (_unreadable_picture, "test_failed"),
         (_no_camera, "no_camera"),
         (_no_printer, "no_printer"),
     ],

@@ -8047,6 +8047,7 @@
           "ai_off",
           "not_set_up",
           "no_picture_model",
+          "test_failed",
           "no_camera",
           "no_printer"
         ],
