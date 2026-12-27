@@ -13,10 +13,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import jobs as ai_jobs
-from filamentry.ai import node_test
+from filamentry.ai import node_test, runs
+from filamentry.ai.contracts import Feature
 from filamentry.ai.providers.openai_compatible import OpenAiCompatibleProvider
 from filamentry.alerts.models import Incident
 from filamentry.core.database import unit_of_work
+from filamentry.core.idempotency import IdempotencyRecord
 from filamentry.core.jobs import JobRegistry, Lane
 from filamentry.core.settings import Settings, get_settings
 from tests.test_ai_fakes import FakeLibrary, run_jobs, use_fake_ai
@@ -346,3 +348,31 @@ def test_a_cancelled_run_is_put_back_over_http(
         "tags",
         "not_decided",
     )
+
+
+def test_no_save_about_a_question_stores_its_text(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stored results of saves are never deleted, and a question is kept for 30 days only."""
+    use_fake_ai(monkeypatch)
+    marker = "secret-marker-question"
+
+    with unit_of_work(session_factory) as session:
+        request = {"question": marker, "model_id": None}
+        run_id = runs.create(session, Feature.ASK, request=request).id
+
+    base = f"/api/v1/ai/runs/{run_id}"
+    saves = [
+        client.post(f"{base}/cancel"),
+        client.post("/api/v1/ai/runs/put-back", json={"run_ids": [str(run_id)]}),
+        client.post(f"{base}/cancel"),
+        client.post(f"{base}/retry"),
+    ]
+
+    assert [save.status_code for save in saves] == [200] * 4
+
+    with session_factory() as session:
+        stored = [record.result for record in session.scalars(select(IdempotencyRecord))]
+
+    assert len(stored) == 4
+    assert marker not in repr(stored)
