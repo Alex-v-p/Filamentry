@@ -16,8 +16,17 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
+from filamentry.spools.forms_shown import spools_named_first
+from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage
-from filamentry.spools.print_rows import load_prints
+from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.print_rows import (
+    PrintRows,
+    load_prints,
+    stored_uses,
+    stretch_of,
+    uses_of,
+)
 from filamentry.spools.settlements import as_usage, settle_now
 
 OPENED_FACT = "opened_lines"
@@ -207,8 +216,22 @@ class SpoolsThatLeft:
         self._session.flush()
         _, there_now = self._in_prints()
         gone = [line for line in self._joined_before - there_now if line.attempt_id not in besides]
+        booked = book_lines(self._session, None, close=gone, open_=())
 
-        return book_lines(self._session, None, close=gone, open_=()).booked_in
+        for line in booked.closed:
+            self._no_longer_name(line)
+
+        return booked.booked_in
+
+    def _no_longer_name(self, line: OpenLine) -> None:
+        """A print logged by hand names the spools of its lines. This one is no answer any more, so
+        that it counts as news when it joins again."""
+        attempt = self._session.get_one(AttemptUsage, line.attempt_id)
+        uses = uses_of(attempt)
+        kept = tuple(use for use in uses if use.chosen_spool_id != line.spool_id)
+
+        if line.spool_id is not None and _is_by_hand(uses) and kept:
+            attempt.uses = stored_uses(kept)
 
     def _in_prints(self) -> tuple[set[OpenLine], set[OpenLine]]:
         """What joined these prints, and everything that is in them."""
@@ -217,12 +240,14 @@ class SpoolsThatLeft:
         there: set[OpenLine] = set()
 
         for attempt_id, attempt in rows.attempts.items():
-            filaments = rows.filaments_of(attempt)
-            is_by_hand = any(use.known_when_named is not None for use, _ in filaments)
+            is_by_hand = _is_by_hand(uses_of(attempt))
 
             if not attempt.is_settled or (self._only_by_hand and not is_by_hand):
                 continue
 
+            filaments = (
+                _filaments_by_slots(rows, attempt) if is_by_hand else rows.filaments_of(attempt)
+            )
             # A line can have another slot, or none, and is about the same spool.
             channels = {line.channel for line in rows.lines.get(attempt_id, [])}
 
@@ -243,3 +268,31 @@ class SpoolsThatLeft:
                         joined.add(unknown)
 
         return joined, there
+
+
+def _is_by_hand(uses: Collection[PrintUse]) -> bool:
+    return any(use.known_when_named is not None for use in uses)
+
+
+def _filaments_by_slots(rows: PrintRows, attempt: AttemptUsage) -> list[Filament]:
+    """Of a print logged by hand, as if the owner had only named the spools with grams and those of
+    the first form. A later form lists a spool that joined by itself too."""
+    uses = uses_of(attempt)
+    first = spools_named_first(rows.settlements.get(attempt.attempt_id, []))
+
+    if first is None:
+        return rows.filaments_of(attempt)
+
+    joined = {
+        line.spool_id
+        for line in rows.lines.get(attempt.attempt_id, [])
+        if line.grams is None and line.after_weigh_in_g is None and line.spool_id not in first
+    }
+    named = [use for use in uses if use.chosen_spool_id not in joined - {None}]
+
+    if not named:
+        return rows.filaments_of(attempt)
+
+    return spools_of_logged(
+        named, stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
+    )

@@ -23,6 +23,7 @@ from tests.test_filament_slots_swapped import put
 
 pytestmark = pytest.mark.postgres
 
+TYPED = Provenance.MANUAL
 KINDS = ["reported", "logged"]
 
 
@@ -40,14 +41,17 @@ def print_of(scene: Scene, kind: str) -> Attempt:
 
         return print_
 
-    line = UsageLine(scene.spools["Black A"], 1, Decimal(9), Provenance.MANUAL)
+    return log(scene, (UsageLine(scene.spools["Black A"], 1, Decimal(9), TYPED),))
+
+
+def log(scene: Scene, lines: tuple[UsageLine, ...]) -> Attempt:
     new = NewAttempt(
         AttemptState.SUCCEEDED,
         name="Clip",
         printer_id=scene.printer.id,
         started_at=at("18:01"),
         ended_at=at("18:40"),
-        form=completion.Confirmation(lines=(line,)),
+        form=completion.Confirmation(lines=lines),
     )
 
     return attempts.log(scene.session, OWNER, new)
@@ -112,4 +116,19 @@ def test_c60_the_named_spool_in_another_slot_takes_the_open_line_away(scene: Sce
     assert booked(scene, print_) == {"Black A": 9}
     assert is_free(scene, print_)
     undo(scene, in_slot_3.event_id)
+    assert not is_free(scene, print_)
+
+
+def test_a_spool_that_was_named_from_the_start_keeps_its_open_line(scene: Scene) -> None:
+    """The owner logged the print with both, so the slots say nothing about Black C."""
+    lines = tuple(
+        UsageLine(scene.spools[name], None, None if grams is None else Decimal(grams), TYPED)
+        for name, grams in (("Black A", "9"), ("Black C", None))
+    )
+    print_ = log(scene, lines)
+    black_c_in = put(scene, 1, "Black C", "18:10")
+
+    undo(scene, black_c_in.event_id)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
     assert not is_free(scene, print_)

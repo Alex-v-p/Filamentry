@@ -186,6 +186,15 @@ def is_gap_answered(rows: Iterable[SettlementRow], slot: tuple[str, int | None])
     return any(_has_answer(form, slot, None) for row in rows for form in row.forms_shown)
 
 
+def spools_named_first(rows: Iterable[SettlementRow]) -> set[UUID | None] | None:
+    """Those in the first form that the owner saved. A spool that only a later form had can have
+    joined by the slots. None: nobody knows what a form showed. ``rows``: as for
+    ``is_gap_answered``."""
+    first = next((form for row in rows for form in row.forms_shown), None)
+
+    return None if first is None else {one.spool_id for one in map(_read, first)}
+
+
 def _has_answer(
     form: Sequence[dict[str, Any]], slot: tuple[str, int | None], spool_id: UUID | None
 ) -> bool:
