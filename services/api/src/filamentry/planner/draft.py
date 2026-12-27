@@ -10,7 +10,13 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor, UndoRule
+from filamentry.activity.contracts import (
+    CHANGED_SINCE,
+    ActivityEvent,
+    Actor,
+    LinkedItem,
+    UndoRule,
+)
 from filamentry.activity.sentences import change as value_change
 from filamentry.activity.sentences import counted
 from filamentry.planner import plan_store
@@ -21,6 +27,7 @@ from filamentry.planner.builds.draft_checks import DraftChecks
 from filamentry.planner.builds.draft_rows import READ, StoredChange
 from filamentry.planner.builds.draft_words import DraftWords
 from filamentry.planner.builds.links import Links
+from filamentry.planner.builds.stored import find_project, item_of
 from filamentry.planner.schemas_builds import DraftDiscarded, DraftEntryView, DraftView
 from filamentry.planner.schemas_draft import (
     AfterChange,
@@ -157,9 +164,12 @@ def discard_draft(session: Session, actor: Actor) -> DraftDiscarded:
     if not changes:
         return DraftDiscarded(version=draft_rows.version_of(session), event_id=None)
 
+    project_ids = projects_of(session, [one.change for one in changes])
+    models = [item_of(session, find_project(session, one)) for one in sorted(project_ids)]
     draft_rows.remove(session, [one.field for one in changes])
     version = draft_rows.bump(session)
     number = len(changes)
+    what = counted(number, "change")
     event_id = activity.record(
         session,
         ActivityEvent(
@@ -167,7 +177,9 @@ def discard_draft(session: Session, actor: Actor) -> DraftDiscarded:
             action="draft.discarded",
             target_type="plan",
             target_id=None,
-            sentence=f"Discarded {counted(number, 'change')} to your plan",
+            sentence=t"Discarded {what} to your plan",
+            # So that the history of each model has it too.
+            items=tuple(one for one in models if isinstance(one, LinkedItem)),
             changes={"changes": value_change(number, 0)},
             facts={"draft": _stored(changes)},
             undo=UndoRule(possible=True, depends_on=(DRAFT_VALUE,)),
