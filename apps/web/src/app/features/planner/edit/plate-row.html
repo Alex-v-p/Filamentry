@@ -1,0 +1,145 @@
+<div class="row top sp g12">
+  <div class="col g4">
+    <h3 class="b wrap-anywhere">{{ name() }}</h3>
+
+    @if (plate().part_names.length > 0) {
+      <p class="s m">{{ plate().part_names.join(', ') }}</p>
+    }
+
+    @for (line of plate().lines; track line.channel) {
+      <p class="s row g8 wrap">
+        <app-filament-dot [colour]="line.colour_hex" />
+
+        <span>
+          {{ line.colour_name ?? 'Unknown colour' }} {{ line.material ?? '' }},
+          {{ grams(line.grams) }}
+        </span>
+      </p>
+    }
+
+    <p class="s m">{{ time() }}</p>
+
+    @if (plate().waste_missing) {
+      <p class="s m">
+        Colour-change waste probably not included. Weigh both spools after the print.
+      </p>
+    }
+
+    @if (problem(); as said) {
+      <p class="s">
+        {{ said }}.
+        <a class="link" [routerLink]="modelLink()">Add an estimate or a sliced file</a>
+      </p>
+    }
+
+    @if (!plate().can_be_changed) {
+      <p class="s">{{ started() }}</p>
+    } @else {
+      @if (plate().is_left_out) {
+        <p class="s">Left out by you</p>
+      }
+
+      @if (overnightText(); as text) {
+        <p class="s m">{{ text }}</p>
+      }
+
+      @if (afterText()) {
+        <p class="s m">Prints after {{ afterText() }}</p>
+      }
+
+      @if (plate().pinned_places.length > 0) {
+        <p class="s m">Pinned to place {{ plate().pinned_places.join(', ') }}</p>
+      }
+    }
+  </div>
+
+  @if (plate().can_be_changed) {
+    <button
+      appButton
+      icon
+      [attr.aria-label]="'Options for ' + name()"
+      (click)="openOptions($any($event.currentTarget))"
+    >
+      <app-icon name="more" />
+    </button>
+  }
+</div>
+
+<div class="row g8 wrap">
+  <button appButton small [unavailable]="connection.isOffline()" (click)="open.set('copies')">
+    Copies: {{ plate().copies }}
+  </button>
+
+  @if (plate().can_be_changed) {
+    <app-segmented-field
+      [label]="'Needed or optional: ' + name()"
+      compact
+      [choices]="neededChoices"
+      [value]="neededShown()"
+      (valueChange)="setNeeded($event)"
+    />
+
+    @for (line of plate().lines; track line.channel) {
+      <button appButton small [unavailable]="connection.isOffline()" (click)="chooseFilament(line)">
+        {{ line.rule }}
+      </button>
+    }
+  }
+</div>
+
+@switch (open()) {
+  @case ('copies') {
+    <app-copies-picker
+      [value]="plate().copies"
+      [least]="plate().fewest_copies || 1"
+      (chosen)="setCopies($event)"
+      (cancelled)="close()"
+    />
+  }
+
+  @case ('filament') {
+    <app-filament-picker
+      [value]="filamentRule()"
+      [spools]="spools()"
+      (chosen)="setFilament($event)"
+      (cancelled)="close()"
+    />
+  }
+
+  @case ('fit') {
+    <app-fit-check-picker
+      [plates]="fitPlates()"
+      [waiting]="waitingForMe()"
+      (chosen)="setFitCheck($event)"
+      (cancelled)="close()"
+    />
+  }
+
+  @case ('overnight') {
+    <app-overnight-picker
+      [value]="overnight()"
+      [neverReason]="
+        plate().never_overnight_is_possible ? null : 'It prints too long to fit between two nights.'
+      "
+      (chosen)="setOvernight($event)"
+      (cancelled)="close()"
+    />
+  }
+
+  @case ('after') {
+    <div class="col g8">
+      <app-check-group-field
+        [label]="name() + ' prints after'"
+        [choices]="afterChoices()"
+        [value]="after()"
+        (valueChange)="after.set($event)"
+      />
+
+      <div class="row g8">
+        <button type="button" class="btn sm" (click)="close()">Cancel</button>
+
+        <button type="button" class="btn sm pri" (click)="saveAfter()">Done</button>
+      </div>
+    </div>
+  }
+}
