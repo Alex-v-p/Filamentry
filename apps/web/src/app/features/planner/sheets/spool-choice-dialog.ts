@@ -2,22 +2,27 @@
  * "Choose another spool" for one plate or several (boards K27.1, K27.24 and K50.4). The server says
  * which spools hold them, and why the others don't.
  */
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
-import { formatGrams } from '../../../core/format/grams';
 import { Button } from '../../../shared/ui/button/button';
 import { RadioField, type Choice } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
+import type { DraftChange } from '../messages/draft-changes';
 import { plateName, spoolName } from '../plates/plate-row';
+import { gramsDown, gramsUp } from '../plates/whole-grams';
 import { spoolInUseText } from '../text/spool-in-use';
+import { createDraftPreview } from './draft-preview';
+import { PreviewLines } from './preview-lines';
 
 type SpoolChoice = components['schemas']['SpoolChoiceView'];
 
 export interface SpoolChoiceData {
   runIds: string[];
+  /** For several plates the colour number of each one; they differ per file. */
+  channels?: ReadonlyMap<string, number>;
 }
 
 export interface ChosenSpool {
@@ -27,6 +32,17 @@ export interface ChosenSpool {
   before: string | null;
 }
 
+export function spoolChanges(data: SpoolChoiceData, chosen: readonly ChosenSpool[]): DraftChange[] {
+  return data.runIds.flatMap((runId) =>
+    chosen.map((one) => ({
+      kind: 'spool' as const,
+      run_id: runId,
+      channel: data.channels?.get(runId) ?? one.channel,
+      spool_id: one.spoolId,
+    })),
+  );
+}
+
 /** Why a spool can't be chosen; undefined when it can. */
 export function refusalOf(choice: SpoolChoice): string | undefined {
   switch (choice.verdict) {
@@ -34,7 +50,7 @@ export function refusalOf(choice: SpoolChoice): string | undefined {
       return undefined;
 
     case 'too_little':
-      return choice.short_g ? `${formatGrams(choice.short_g, 0)} short` : 'Too little filament';
+      return choice.short_g ? `${gramsUp(choice.short_g)} short` : 'Too little filament';
 
     case 'in_use':
       return spoolInUseText('in_use', choice.in_use_by);
@@ -55,7 +71,7 @@ export function spoolChoice(choice: SpoolChoice): Choice<string> {
   const facts = [
     spoolName(choice.spool),
     choice.slot === null ? null : `slot ${choice.slot}`,
-    choice.free_g === null ? 'free grams unknown' : `${formatGrams(choice.free_g, 0)} free`,
+    choice.free_g === null ? 'free grams unknown' : `${gramsDown(choice.free_g)} free`,
     choice.is_planned ? 'planned now' : null,
   ];
 
@@ -68,7 +84,7 @@ export function spoolChoice(choice: SpoolChoice): Choice<string> {
 
 @Component({
   selector: 'app-planner-spool-choice-dialog',
-  imports: [Button, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, PreviewLines, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="isChanged() ? 'You haven’t saved this choice.' : null">
       @if (spools.data(); as view) {
@@ -91,11 +107,13 @@ export function spoolChoice(choice: SpoolChoice): Choice<string> {
           <p class="s m">without {{ view.without_sample_spools }} sample spools</p>
         }
 
+        <app-planner-preview-lines [preview]="preview" notSaved="Nothing was saved." />
+
         @if (mistake()) {
           <p class="err-t" role="alert">{{ mistake() }}</p>
         }
       } @else if (spools.status() === 'failed') {
-        <p role="alert">The spools didn’t load.</p>
+        <p role="alert">{{ refused() ?? 'The spools didn’t load.' }}</p>
       } @else {
         <p class="m" role="status">Loading the spools</p>
       }
@@ -108,7 +126,7 @@ export function spoolChoice(choice: SpoolChoice): Choice<string> {
         <button appButton surfaceMain kind="primary" (click)="done()">Compare plans</button>
       }
 
-      @if (spools.status() === 'failed') {
+      @if (spools.status() === 'failed' && refused() === null) {
         <button appButton surfaceOther (click)="spools.reload()">Try again</button>
       }
     </app-surface-frame>
@@ -126,6 +144,13 @@ export class SpoolChoiceDialog {
         path: { run_id: first },
         query: also.length > 0 ? { also } : {},
       }),
+  });
+
+  /** The server's own reason for saying no, such as two colours (K30.6). */
+  protected readonly refused = computed(() => {
+    const problem = this.spools.problem();
+
+    return problem && problem.status >= 400 && problem.status < 500 ? problem.detail : null;
   });
 
   protected readonly picked = signal<Record<number, string>>({});
@@ -163,6 +188,21 @@ export class SpoolChoiceDialog {
     this.tried() && !this.isChanged() ? 'Choose another spool first.' : null,
   );
 
+  protected readonly preview = createDraftPreview(() =>
+    spoolChanges(this.surface.data, this.changed()),
+  );
+
+  private readonly isAsked = signal(false);
+
+  constructor() {
+    effect(() => {
+      if (this.isAsked() && !this.preview.isBusy()) {
+        this.isAsked.set(false);
+        this.finish();
+      }
+    });
+  }
+
   protected pick(channel: number, spoolId: string | null): void {
     if (spoolId) {
       this.picked.update((picked) => ({ ...picked, [channel]: spoolId }));
@@ -172,7 +212,19 @@ export class SpoolChoiceDialog {
   protected done(): void {
     this.tried.set(true);
 
-    if (this.isChanged()) {
+    if (!this.isChanged()) {
+      return;
+    }
+
+    if (this.preview.isBusy()) {
+      this.isAsked.set(true);
+    } else {
+      this.finish();
+    }
+  }
+
+  private finish(): void {
+    if (!this.preview.noPlan()) {
       this.surface.close(this.changed());
     }
   }

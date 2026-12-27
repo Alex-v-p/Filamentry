@@ -1,6 +1,17 @@
 import { plateMenu, type PlateDoes } from '../menus/plate-menu';
 import { placesOf } from '../sheets/pin-dialog';
-import { plateRow, reserveLines, rowAction, rowStatus, type ServerRow } from './plate-row';
+import {
+  plateRow,
+  reserveLines,
+  rowAction,
+  rowStatus,
+  statusView,
+  type ServerRow,
+} from './plate-row';
+import { gramsDown, gramsUp } from './whole-grams';
+import { draftWishes, type DraftView } from '../menus/draft-wishes';
+import { removeQuestion } from '../menus/change-plan-menu';
+import { refusalOf, spoolChanges, spoolChoice } from '../sheets/spool-choice-dialog';
 
 function serverRow(id: string, more: Partial<ServerRow> = {}): ServerRow {
   return {
@@ -130,5 +141,105 @@ describe('a plate row', () => {
     expect(places.map((place) => place.place)).toEqual([2, 3]);
     expect(places[0].taken).toBeNull();
     expect(places[1].taken).not.toBeNull();
+  });
+
+  it('cuts free grams down and rounds shortages up', () => {
+    const choice = {
+      spool: { spool_id: 's', label: 'Black C', code: null, colour_hex: null },
+      slot: null,
+      is_planned: false,
+      verdict: 'too_little',
+      free_g: '29.520',
+      short_g: '0.480',
+    } as unknown as Parameters<typeof spoolChoice>[0];
+
+    expect(spoolChoice(choice).text).toContain('29 g free');
+    expect(refusalOf(choice)).toBe('1 g short');
+    expect([gramsDown('29.520'), gramsUp('0.480'), gramsUp('30.000')]).toEqual([
+      '29 g',
+      '1 g',
+      '30 g',
+    ]);
+  });
+
+  it('never says an unknown shortage is 0', () => {
+    const left_out = {
+      spool: { spool_id: 's', label: 'White', code: null, colour_hex: null },
+      short_g: null,
+      at_least: false,
+    } as unknown as ServerRow['left_out'];
+    const row = plateRow(serverRow('1', { status: 'too_little_filament', left_out }));
+
+    expect(statusView(row).words).toBe('Too little filament on White');
+  });
+
+  it('says "None" once nothing is reserved, and "Unknown" only without grams', () => {
+    const line = (estimate: string | null) =>
+      ({
+        channel: 1,
+        reserved_g: null,
+        needed_g: null,
+        estimate_g: estimate,
+      }) as unknown as ServerRow['lines'][number];
+
+    for (const status of ['failed', 'cancelled', 'partly_good', 'planned'] as const) {
+      expect(reserveLines(plateRow(serverRow('1', { status, lines: [line('12.00')] })))).toEqual([
+        'None',
+      ]);
+    }
+
+    expect(reserveLines(plateRow(serverRow('1', { lines: [line(null)] })))).toEqual(['Unknown']);
+  });
+
+  it('follows the draft in the menu', () => {
+    const wishes = draftWishes({
+      changes: [
+        { is_used: true, change: { kind: 'pin', run_id: '1', place: null } },
+        { is_used: true, change: { kind: 'left_out', run_id: '2', is_left_out: true } },
+      ],
+    } as unknown as DraftView);
+
+    expect(menuOf(serverRow('1', { is_pinned: true }), { wishes })).toContain('Pin to a place');
+    expect(menuOf(serverRow('2'), { wishes })).toContain('Add to the plan');
+  });
+
+  it('takes the places from the draft too', () => {
+    const wishes = draftWishes({
+      changes: [{ is_used: true, change: { kind: 'pin', run_id: '1', place: 2 } }],
+    } as unknown as DraftView);
+    const rows = [serverRow('1', { place: 1 }), serverRow('2', { place: 2 })];
+
+    expect(placesOf(rows, '2', wishes)[1].taken).not.toBeNull();
+  });
+
+  it('chooses a spool on each plate’s own colour number', () => {
+    const changes = spoolChanges(
+      {
+        runIds: ['3', '5'],
+        channels: new Map([
+          ['3', 1],
+          ['5', 2],
+        ]),
+      },
+      [{ channel: 1, spoolId: 's', before: null }],
+    );
+
+    expect(changes.map((change) => change.kind === 'spool' && change.channel)).toEqual([1, 2]);
+  });
+
+  it('names the spools that stay in use when the plan is removed', () => {
+    const spool = (label: string) => ({ spool_id: label, label, code: null, colour_hex: null });
+    const sentences = removeQuestion({
+      plan_id: 'p',
+      freed_g: '0.000',
+      freed: [],
+      kept_g: '0.000',
+      kept: [],
+      kept_for: [],
+      still_in_use: [spool('Black A'), spool('White')],
+    });
+
+    expect(sentences[0]).toBe('Black A and White stay in use.');
+    expect(sentences.join(' ')).not.toContain('free');
   });
 });

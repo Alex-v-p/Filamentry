@@ -66,6 +66,8 @@ describe('MarkStartedDialog', () => {
     const request = http.expectOne(STARTED);
 
     expect(request.request.body.spools).toEqual([{ channel: 1, spool_id: 'black' }]);
+    // The time of the facts, not of this device.
+    expect(Date.parse(request.request.body.started_at)).toBe(Date.parse(FACTS.now));
     request.flush({ attempt_id: 'a', event_id: 'e' });
     await settle();
   });

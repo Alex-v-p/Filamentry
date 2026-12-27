@@ -123,6 +123,11 @@ export class PlatesPage {
       this.chosenRows().every((row) => !row.has_started && row.status !== 'left_out_by_you'),
   );
 
+  /** A plate that started prints from its spool already. */
+  protected readonly canChooseSpool = computed(
+    () => !this.chosenRows().some((row) => row.has_started),
+  );
+
   constructor() {
     keepProjectsFresh(this.plates);
   }
@@ -176,10 +181,10 @@ export class PlatesPage {
   }
 
   protected chooseSpool(event: Event): void {
-    const ids = this.chosenRows().map((row) => row.plate.run_id);
+    const rows = this.chosenRows();
 
-    if (ids.length > 0) {
-      void this.plateMenus.chooseSpool(ids, event.currentTarget as HTMLElement);
+    if (rows.length > 0) {
+      void this.plateMenus.chooseSpool(rows, event.currentTarget as HTMLElement);
     }
   }
 

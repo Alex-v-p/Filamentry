@@ -1,13 +1,10 @@
 /** "Plates in order" (boards K55, K56 and K61): a table, and cards on a phone. Saves nothing. */
 import { Component, computed, inject, input, output } from '@angular/core';
 
-import { Clock } from '../../../core/format/clock';
-import { ServerClock } from '../../../core/format/server-clock';
 import { Viewport } from '../../../core/shell/viewport';
 import { Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { PlanRow } from '../data/plan-types';
-import { rowStatusView } from '../text/row-status';
 import {
   ACTION_WORDS,
   durationText,
@@ -16,10 +13,12 @@ import {
   rowTags,
   reserveLines,
   spoolName,
+  statusView,
   timeCell,
   type PlateRow,
   type RowAction,
 } from './plate-row';
+import { injectSourceNow } from './source-now';
 
 export interface PlateMenuAsked {
   row: PlanRow;
@@ -27,6 +26,8 @@ export interface PlateMenuAsked {
   /** Set by the row's own button; without it the menu of the row is asked for. */
   action?: RowAction;
   isProposal?: boolean;
+  /** The rows of the proposal on screen: the accepted plan has others, or none. */
+  rows?: readonly PlanRow[];
 }
 
 @Component({
@@ -50,12 +51,10 @@ export class PlateTable {
 
   protected readonly viewport = inject(Viewport);
 
-  private readonly clock = inject(Clock);
-
-  private readonly serverClock = inject(ServerClock);
+  private readonly sourceNow = injectSourceNow();
 
   protected readonly view = computed(() => {
-    const now = this.clock.now() + this.serverClock.offsetMs();
+    const now = this.sourceNow();
 
     return (this.rows() as readonly PlateRow[]).map((row) => {
       const server = row.server;
@@ -84,7 +83,7 @@ export class PlateTable {
         duration: durationText(row),
         start: timeCell(row, 'start', now),
         end: timeCell(row, 'end', now),
-        status: rowStatusView(row.status),
+        status: statusView(row),
         action: rowAction(row),
       };
     });
@@ -98,6 +97,7 @@ export class PlateTable {
       origin: event.currentTarget as HTMLElement,
       action,
       isProposal: this.isProposal(),
+      rows: this.isProposal() ? this.rows() : undefined,
     });
   }
 }

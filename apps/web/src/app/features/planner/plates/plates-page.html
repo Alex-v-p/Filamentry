@@ -25,9 +25,11 @@
         <div class="row g8 wrap" role="region" aria-label="Chosen plates">
           <b class="grow" aria-live="polite">{{ chosenCount() }} chosen</b>
 
-          <button appButton [unavailable]="chosenCount() === 0" (click)="chooseSpool($event)">
-            Choose spool
-          </button>
+          @if (canChooseSpool()) {
+            <button appButton [unavailable]="chosenCount() === 0" (click)="chooseSpool($event)">
+              Choose spool
+            </button>
+          }
 
           @if (canLeaveOut()) {
             <button appButton (click)="leaveOut($event)">Leave out</button>

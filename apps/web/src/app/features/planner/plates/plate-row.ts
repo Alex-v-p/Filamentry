@@ -4,11 +4,11 @@
  */
 import type { components } from '../../../core/api/generated/api';
 import { formatDuration } from '../../../core/format/duration';
-import { formatGrams } from '../../../core/format/grams';
 import { timeText } from '../text/tentative';
 import { formatWhen } from '../../../shared/ui/numbers/times';
 import type { PlanRow } from '../data/plan-types';
-import type { RowStatus } from '../text/row-status';
+import { rowStatusView, type RowStatus, type RowStatusView } from '../text/row-status';
+import { gramsUp } from './whole-grams';
 
 export type ServerRow = components['schemas']['PlanRowView'] &
   Partial<Pick<components['schemas']['AcceptedRowView'], 'short'>>;
@@ -40,7 +40,26 @@ export function plateName(plate: components['schemas']['PlateView']): string {
 
 /** Reserved and needed grams are whole (D5, "Rounding"). */
 function wholeGrams(value: string): string {
-  return formatGrams(value, 0) ?? 'Unknown';
+  return gramsUp(value) ?? 'Unknown';
+}
+
+/** Statuses of a print that is over: what it didn't use is released. */
+const RELEASED = new Set(['finished', 'partly_good', 'failed', 'cancelled']);
+
+/** The words and colour of the status column. */
+export function statusView(row: PlateRow): RowStatusView {
+  const server = row.server;
+  const short = server?.left_out?.short_g ?? server?.short?.short_g;
+
+  if (server?.status === 'too_little_filament' && !short && row.status.code === 'short') {
+    return {
+      words: `Too little filament on ${row.status.spool}`,
+      kind: 'bad',
+      icon: 'warn',
+    };
+  }
+
+  return rowStatusView(row.status);
 }
 
 export function rowStatus(row: ServerRow): RowStatus {
@@ -85,7 +104,8 @@ export function rowStatus(row: ServerRow): RowStatus {
       return {
         code: 'short',
         spool: spoolText,
-        grams: short ? Math.ceil(Number(short)) : 0,
+        // Unknown is not a number, never 0: `statusView` words it without one.
+        grams: short ? Number(gramsUp(short)?.replace(' g', '') ?? Number.NaN) : Number.NaN,
         atLeast: out?.at_least ?? row.short?.at_least ?? false,
       };
     }
@@ -140,7 +160,10 @@ export function reserveLines(row: PlateRow): string[] {
         return `${wholeGrams(line.needed_g)} needed`;
       }
 
-      return server.status === 'finished' ? 'None' : 'Unknown';
+      // Nothing is reserved. "Unknown" only where nobody knows what the plate needs.
+      const isKnown = line.estimate_g !== null || line.needed_g !== null;
+
+      return RELEASED.has(server.status) || isKnown ? 'None' : 'Unknown';
     }
 
     const grams = wholeGrams(line.reserved_g);
@@ -157,6 +180,10 @@ export function reserveLines(row: PlateRow): string[] {
   });
 
   if (lines.length === 0) {
+    if (RELEASED.has(server.status)) {
+      return ['None'];
+    }
+
     return [
       server.left_out?.needed_g ? `${wholeGrams(server.left_out.needed_g)} needed` : 'Unknown',
     ];

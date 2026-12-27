@@ -4,10 +4,11 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { momentInstant } from '../../../shared/prints/result-form/print-times';
 import { Button } from '../../../shared/ui/button/button';
-import { DateField, TimeField, injectLocalNow } from '../../../shared/ui/forms';
+import { DateField, TimeField, localMoment } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
+import { injectSourceNow } from '../plates/source-now';
 import { createDialogSave } from './dialog-save';
 
 export interface PrintEndsData {
@@ -57,7 +58,10 @@ export class PrintEndsDialog {
 
   protected readonly save = createDialogSave();
 
-  protected readonly now = injectLocalNow();
+  private readonly sourceNow = injectSourceNow();
+
+  /** By the clock of the printer source (D5, "One clock per source"). */
+  protected readonly now = computed(() => localMoment(this.sourceNow()));
 
   protected readonly day = signal<string | null>(null);
 

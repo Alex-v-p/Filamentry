@@ -8,11 +8,18 @@ import { of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
+import { Clock } from '../../../core/format/clock';
 import { formatDateTime } from '../../../core/format/instant';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { momentInstant } from '../../../shared/prints/result-form/print-times';
 import { Button } from '../../../shared/ui/button/button';
-import { DateField, RadioField, TimeField, injectLocalNow } from '../../../shared/ui/forms';
+import {
+  DateField,
+  RadioField,
+  TimeField,
+  localMoment,
+  type LocalMoment,
+} from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
@@ -128,20 +135,40 @@ export class MarkStartedDialog {
 
   protected readonly save = createDialogSave();
 
-  protected readonly now = injectLocalNow();
-
-  // The time the dialog opened; it doesn't move under the owner's hands.
-  private readonly openedAt = this.now();
-
-  protected readonly day = signal<string | null>(this.openedAt.day);
-
-  protected readonly time = signal<string | null>(this.openedAt.time);
+  private readonly clock = inject(Clock);
 
   protected readonly facts = createResource({
     params: () => this.surface.data.runId,
     load: (runId) =>
       this.api.get('/api/v1/planner/runs/{run_id}/started', { path: { run_id: runId } }),
   });
+
+  /**
+   * "Now" as the server says it: by the recording's clock while the recorded demo is on (D5,
+   * "One clock per source"). Empty until the facts are there.
+   */
+  protected readonly now = computed<LocalMoment>(() => {
+    const view = this.facts.data();
+
+    if (!view) {
+      return { day: '', time: '' };
+    }
+
+    const passed = Math.max(0, this.clock.now() - (this.facts.updatedAt() ?? 0));
+
+    return localMoment(Date.parse(view.now) + passed);
+  });
+
+  // The time of the facts; it doesn't move under the owner's hands.
+  private readonly openedAt = linkedSignal<StartFacts | undefined, LocalMoment | null>({
+    source: () => this.facts.data(),
+    computation: (view, previous) =>
+      previous?.value ?? (view ? localMoment(Date.parse(view.now)) : null),
+  });
+
+  protected readonly day = linkedSignal<string | null>(() => this.openedAt()?.day ?? null);
+
+  protected readonly time = linkedSignal<string | null>(() => this.openedAt()?.time ?? null);
 
   protected readonly picked = linkedSignal<unknown, Record<number, string>>({
     source: () => this.facts.data()?.plate.run_id,
@@ -193,8 +220,8 @@ export class MarkStartedDialog {
 
   protected readonly isChanged = computed(
     () =>
-      this.day() !== this.openedAt.day ||
-      this.time() !== this.openedAt.time ||
+      this.day() !== (this.openedAt()?.day ?? null) ||
+      this.time() !== (this.openedAt()?.time ?? null) ||
       Object.keys(this.picked()).length > 0,
   );
 

@@ -48,7 +48,8 @@ export class OrderPicker {
     })),
   ]);
 
-  protected readonly pick = linkedSignal<number | null>(() => this.value() ?? NOT_PINNED);
+  /** 0: not pinned. A host reads it for its preview. */
+  readonly pick = linkedSignal<number | null>(() => this.value() ?? NOT_PINNED);
 
   /** For the host's closing question. */
   readonly isChanged = computed(() => this.pick() !== (this.value() ?? NOT_PINNED));

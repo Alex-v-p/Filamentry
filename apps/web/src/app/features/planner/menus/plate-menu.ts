@@ -5,6 +5,7 @@
 import type { MenuEntry, MenuItem } from '../../../shared/ui/surface';
 import type { PlanRow } from '../data/plan-types';
 import { ACTION_WORDS, rowAction, type PlateRow, type ServerRow } from '../plates/plate-row';
+import { NO_WISHES, pinOf, type DraftWishes } from './draft-wishes';
 
 export interface PlateDoes {
   rowButton(row: ServerRow): void;
@@ -32,7 +33,7 @@ const WITHOUT_FIGURES = new Set([
 export function plateMenu(
   row: PlanRow,
   does?: PlateDoes,
-  { isProposal = false, onPhone = false } = {},
+  { isProposal = false, onPhone = false, wishes = NO_WISHES as DraftWishes } = {},
 ): MenuEntry[] {
   const server = (row as PlateRow).server;
 
@@ -74,7 +75,10 @@ export function plateMenu(
     ];
   }
 
-  const isLeftOut = server.left_out !== null || status === 'left_out_by_you';
+  const wished = wishes.leftOut.get(server.plate.run_id);
+  // "Added again" in the draft takes back only what the owner left out, not the planner.
+  const isLeftOut =
+    wished === true || (status === 'left_out_by_you' ? wished !== false : server.left_out !== null);
   const marks: MenuEntry[] = [];
 
   if (!isProposal) {
@@ -100,12 +104,13 @@ export function plateMenu(
     ];
   }
 
-  const pins: MenuEntry[] = server.is_pinned
-    ? [
-        item('Remove the pin', () => does.unpin(server), { icon: 'pin' }),
-        item('Pin to another place', () => does.pin(server), { icon: 'pin' }),
-      ]
-    : [item('Pin to a place', () => does.pin(server), { icon: 'pin' })];
+  const pins: MenuEntry[] =
+    pinOf(server, wishes) !== null
+      ? [
+          item('Remove the pin', () => does.unpin(server), { icon: 'pin' }),
+          item('Pin to another place', () => does.pin(server), { icon: 'pin' }),
+        ]
+      : [item('Pin to a place', () => does.pin(server), { icon: 'pin' })];
 
   return [
     ...top,
