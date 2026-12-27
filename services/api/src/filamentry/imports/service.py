@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from filamentry.core import colours
 from filamentry.imports import (
     adding,
+    as_printed,
     estimate_state,
     figure_answers,
     figure_files,
@@ -97,6 +98,7 @@ unit_changed = figure_files.unit_changed
 
 # The last good print of a plate, as figures that count while nothing else does.
 record_last_print = figure_last_print.record_last_print
+is_as_printed = as_printed.is_as_printed
 
 # The shape of a revision, for merging parts and for the 3D view.
 shapes_of = shapes.shapes_of

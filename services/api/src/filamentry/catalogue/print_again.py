@@ -6,8 +6,9 @@ whether it is enough, when it could start and what is added by ``planner``. Noth
 print or reserves filament.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -43,6 +44,7 @@ from filamentry.imports.contracts import (
     FigureSetView,
     FilamentChoice,
     NewPlate,
+    NotPlannable,
     PlateContent,
 )
 from filamentry.imports.figure_schemas import FigureSetOut
@@ -66,6 +68,7 @@ from filamentry.planner.print_check import (
     PrintToCheck,
     PrintVerdict,
 )
+from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SpoolStock
 
@@ -148,11 +151,38 @@ class _Plate:
 
     @property
     def misses_waste(self) -> bool:
-        return (
-            self.figures is not None
-            and self.figures.colour_change_waste is not None
-            and not any(line.is_typed for line in self.lines)
+        """Typed amounts don't take the mark away: only other figures do (D2)."""
+        if not self.is_typed:
+            return _has_waste_mark(self.figures)
+
+        # Typed figures are stored with the mark of the ones they replace.
+        return len(self.used) >= 2 and (
+            _has_waste_mark(self.figures) or _has_waste_mark(self.replaces)
         )
+
+    @property
+    def replaces(self) -> FigureSetView | None:
+        """The figures in use for these filaments, also when another file was chosen."""
+        if self.found is None:
+            return None
+
+        sets = self.found.figures.for_filament(self.other_filaments)
+
+        return next((one for one in sets if one.summary.place == "in_use"), None)
+
+    @property
+    def is_beside_the_ones_in_use(self) -> bool:
+        """Its figures count, but a plan would go by others."""
+        return (
+            not self.is_typed
+            and self.figures is not None
+            and self.state is EstimateState.CURRENT
+            and self.figures.summary.place != "in_use"
+        )
+
+
+def _has_waste_mark(figures: FigureSetView | None) -> bool:
+    return figures is not None and figures.colour_change_waste is not None
 
 
 @dataclass
@@ -269,34 +299,52 @@ def _by_figures(plate: _Plate, figures: FigureSetView) -> _Plate:
     """The lines and the time. What doesn't count is unknown here; its text is in ``figures``."""
     counts = figures.verdict.state in _COUNTING
     origin = _FROM[figures.summary.origin]
-    # A filament that is listed with a known 0 g isn't used.
-    used = [
-        one for one in figures.channels if one.grams != 0 and one.channel not in figures.not_used
-    ]
+    used = _used_channels(figures.channels, figures.not_used, figures.total_grams)
+    numbers = {one.channel for one in used}
+    # Kept, because typed figures that don't name a colour leave it unknown.
+    left_out = [one for one in figures.channels if one.channel not in numbers]
 
-    if not used and figures.total_grams is not None:
-        used = [ChannelRequirement(1, None, None, None, figures.total_grams)]
-    elif len(used) == 1 and used[0].grams is None:
-        used = [replace(used[0], grams=figures.total_grams)]
+    lines = [
+        replace(
+            _line_of(one),
+            grams=one.grams if counts else None,
+            grams_from=origin if counts and one.grams is not None else None,
+        )
+        for one in used
+    ]
+    lines += [replace(_line_of(one), not_used=True) for one in left_out]
 
     return replace(
         plate,
         figures=figures,
-        lines=tuple(
-            _Line(
-                channel=one.channel,
-                filament=FilamentChoice(
-                    one.material, imports.colour_name(one.colour_name, one.colour_hex)
-                ),
-                colour_hex=one.colour_hex,
-                grams=one.grams if counts else None,
-                grams_from=origin if counts and one.grams is not None else None,
-            )
-            for one in used
-        ),
+        lines=tuple(lines),
         duration_s=figures.duration_s if counts else None,
         duration_from=origin if counts and figures.duration_s is not None else None,
     )
+
+
+def _line_of(one: ChannelRequirement) -> _Line:
+    """Without its grams."""
+    return _Line(
+        channel=one.channel,
+        filament=FilamentChoice(one.material, imports.colour_name(one.colour_name, one.colour_hex)),
+        colour_hex=one.colour_hex,
+    )
+
+
+def _used_channels(
+    channels: Sequence[ChannelRequirement], not_used: Collection[int], total_grams: Decimal | None
+) -> list[ChannelRequirement]:
+    # A filament that is listed with a known 0 g isn't used.
+    used = [one for one in channels if one.grams != 0 and one.channel not in not_used]
+
+    if not used and total_grams is not None:
+        return [ChannelRequirement(1, None, None, None, total_grams)]
+
+    if len(used) == 1 and used[0].grams is None:
+        return [replace(used[0], grams=total_grams)]
+
+    return used
 
 
 def _from_last_print(
@@ -311,7 +359,7 @@ def _from_last_print(
     needs = planner.model_needs(drawer.session, [drawer.model_id])[drawer.model_id]
     needed = next((need for need in needs.plates if need.source is GramsSource.LAST_PRINT), None)
 
-    if needed is None:
+    if needed is None or (one is not None and not _is_as_printed(drawer, one)):
         return plate
 
     drawer.is_filled_in = True
@@ -336,6 +384,37 @@ def _from_last_print(
     return _with_spools(plate, drawer.wish, stock)
 
 
+def _is_as_printed(drawer: _Drawer, one: RevisionPlate) -> bool:
+    """Its grams only count for a plate that is the same as at the start of that print."""
+    found = drawer.last_print
+
+    if found is None or found.copies is None:
+        return False
+
+    return imports.is_as_printed(
+        drawer.session,
+        one.plate.plate_id,
+        channels=[ChannelRequirement(1, found.material, found.colour_name, None, found.grams)],
+        contents=[PlateContent(drawer.revision.id, found.copies)],
+        started_at=_started_at(drawer.session, found),
+    )
+
+
+def _started_at(session: Session, found: PrintOut) -> datetime | None:
+    if found.attempt_id is not None:
+        answers = printer.print_answers(session, [found.attempt_id]).get(found.attempt_id)
+
+        if answers is not None and answers.started_at is not None:
+            return answers.started_at
+
+    if found.finished_at is None or found.duration_s is None:
+        # ASSUMPTION(print-without-start): the plate didn't change while it was being printed, so
+        # the moment it ended says the same.
+        return found.finished_at
+
+    return found.finished_at - timedelta(seconds=found.duration_s)
+
+
 def _with_spools(plate: _Plate, wish: PrintWish, stock: Mapping[UUID, SpoolStock]) -> _Plate:
     """Another colour or material than the plate has is a question, line by line."""
     wishes = {line.channel: line for line in wish.lines if line.plate_id == plate.key}
@@ -345,6 +424,12 @@ def _with_spools(plate: _Plate, wish: PrintWish, stock: Mapping[UUID, SpoolStock
 
     for line in plate.lines:
         asked = wishes.get(line.channel)
+
+        # Unless the owner types grams for it now, it has no spool and asks nothing.
+        if line.not_used and (asked is None or not asked.is_typed or asked.not_used):
+            lines.append(line)
+            continue
+
         spool = stock.get(asked.spool_id) if asked and asked.spool_id else None
         other = planner.other_filament(line.filament, spool) if spool else None
 
@@ -593,6 +678,8 @@ def _still_needed(drawer: _Drawer, verdict: PrintVerdict) -> list[Need]:
             needs.append(Need(code=NeedCode.SLICE_FOR_MATERIAL, plate_id=plate.key))
         elif plate.state in _BY_STATE:
             needs.append(Need(code=_BY_STATE[plate.state], plate_id=plate.key))
+        elif drawer.revision.is_in_use and plate.is_beside_the_ones_in_use:
+            needs.append(Need(code=NeedCode.FIGURES_NOT_IN_USE, plate_id=plate.key))
 
     needs += [need for line in verdict.lines if (need := _spool_need(line)) is not None]
     needs += [
@@ -780,6 +867,7 @@ _REFUSALS = {
     NeedCode.SLICE_FOR_MATERIAL: "Another material needs a new sliced file.",
     NeedCode.NEW_ESTIMATE: "The estimate is old. Slice it again.",
     NeedCode.CONFIRM_ESTIMATE: "You haven't confirmed the estimate yet.",
+    NeedCode.FIGURES_NOT_IN_USE: "Other figures of this plate are in use. Use these ones first.",
     NeedCode.CHOOSE_SPOOL: "Choose a spool for every colour.",
     NeedCode.SPOOL_GONE: "This spool isn't there any more.",
     NeedCode.NO_SUCH_SPOOL: "There is no spool of this filament.",
@@ -825,6 +913,7 @@ def add_to_plan(
     assert drawer.verdict is not None  # noqa: S101 - _open works it out
     plate_ids = {plate.key: _store(drawer, actor, plate) for plate in drawer.ticked}
     session.flush()
+    _check_planned_figures(drawer, plate_ids)
 
     return planner.add_item(
         session,
@@ -848,6 +937,32 @@ def add_to_plan(
             revision_id=drawer.revision.id,
         ),
     )
+
+
+def _check_planned_figures(drawer: _Drawer, plate_ids: Mapping[PlateKey, UUID]) -> None:
+    """The planner reads the figures itself: they have to be the ones that were checked here."""
+    filaments = {
+        plate_ids[plate.key]: plate.other_filaments
+        for plate in drawer.ticked
+        if plate.other_filaments is not None
+    }
+    planned = imports.figures_for_new_plan(
+        drawer.session, list(plate_ids.values()), filaments=filaments
+    )
+
+    for plate in drawer.ticked:
+        figures = planned[plate_ids[plate.key]]
+
+        # The planner refuses these with its own reason.
+        if isinstance(figures, NotPlannable):
+            continue
+
+        used = _used_channels(figures.channels, (), figures.total_grams)
+        grams = {one.channel: one.grams for one in used}
+        shown = {line.channel: line.grams for line in plate.used}
+
+        if (grams, figures.duration_s) != (shown, plate.duration_s):
+            _refuse(Need(code=NeedCode.FIGURES_NOT_IN_USE, plate_id=plate.key))
 
 
 def _is_approved(drawer: _Drawer, plate_id: PlateKey, channel: int) -> bool:

@@ -1,6 +1,7 @@
 """ "Print again" and "Plan a print": the answer, adding it to the planning list, and typed figures.
 Nothing here starts a print or reserves filament."""
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,7 +12,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.imports.parsing.types import ParsedFile
+from filamentry.core.clock import utc_now
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, PlanFigures
+from filamentry.imports.parsing.types import ParsedFilament, ParsedFile
 from filamentry.library import service as library
 from filamentry.library.contracts import ImportedPrint, PrintOutcome
 from filamentry.planner import service as planner
@@ -221,6 +225,139 @@ def test_old_figures_are_text_and_name_the_file_to_slice(drawer: Drawer) -> None
     assert answer["files"]["files"] == []
 
 
+def test_a_chosen_file_with_other_figures_than_the_ones_in_use_is_refused(drawer: Drawer) -> None:
+    """C58: a plan goes by the figures in use, so 13.1 g would be shown and 12.6 g planned."""
+    drawer.scene.add("Black A", 500)
+    drawer.story.file("sleeve-b.3mf", printable(three_mf(saved=on(10), grams="13.1")))
+    drawer.story.file("sleeve-b.gcode", gcode("12.6", sliced=on(11)))
+    drawer.story.tick("sleeve-b.gcode")
+    file_id = str(drawer.story.files["sleeve-b.3mf"].model_file_id)
+    answer = drawer.open(file_id=file_id)
+
+    assert answer["plates"][0]["lines"][0]["grams"] == "13.1"
+    assert (codes(answer), answer["can_add"]) == (["figures_not_in_use"], False)
+    refused = drawer.add(answer["basis"], file_id=file_id)
+    assert (refused.status_code, refused.json()["code"]) == (409, "figures_not_in_use")
+    assert drawer.runs() == 0
+
+    # Without the choice, or once the owner uses those figures, it can be added.
+    assert drawer.open()["can_add"]
+    estimate_id = drawer.story.set_of("sleeve-b.3mf").summary.estimate_id
+    drawer.story.do(imports.choose_figures, OWNER, estimate_id)
+    answer = drawer.open(file_id=file_id)
+    added = drawer.add(answer["basis"], file_id=file_id)
+    assert added.status_code == 201, added.text
+
+
+# --- Two colours ----------------------------------------------------------------------------------
+
+
+def two_colours(parsed: ParsedFile, black: str, white: str) -> ParsedFile:
+    [plate] = parsed.plates
+    channels = (channel(black), channel(white, colour="#FFFFFF", number=2))
+
+    return parsed.model_copy(
+        update={
+            "plates": (
+                plate.model_copy(
+                    update={
+                        "channels": channels,
+                        "total_grams": None,
+                        "colour_change_waste": "probably_missing",
+                        "sliced_filaments": tuple(
+                            ParsedFilament(
+                                channel=one.channel, material="PETG", colour_hex=one.colour_hex
+                            )
+                            for one in channels
+                        ),
+                    }
+                ),
+            )
+        }
+    )
+
+
+def black_and_white_project() -> ParsedFile:
+    parsed = three_mf(saved=on(10))
+    [plate] = parsed.plates
+    white = ParsedFilament(channel=2, material="PETG", colour_hex="#FFFFFF")
+
+    return parsed.model_copy(
+        update={
+            "plates": (plate.model_copy(update={"filaments": (*plate.filaments, white)}),),
+        }
+    )
+
+
+@pytest.mark.parametrize("typed", ["grams", "time"])
+def test_a_colour_that_is_not_used_stays_out_when_figures_are_typed_again(
+    drawer: Drawer, typed: str
+) -> None:
+    drawer.scene.add("Black A", 500)
+    drawer.story.file("sign.3mf", black_and_white_project())
+    plate_id = drawer.story.plate.plate_id
+    drawer.story.do(
+        imports.set_manual_estimate,
+        OWNER,
+        plate_id,
+        channels=[
+            ChannelRequirement(1, "PETG", "Black", None, Decimal(15)),
+            ChannelRequirement(2, "PETG", "White", None, None),
+        ],
+        total_grams=None,
+        duration_s=3600,
+        not_used=[2],
+    )
+    # Nothing was sliced or printed yet, so the owner chooses the spool.
+    line = {"plate_id": str(plate_id), "channel": 1, "spool_id": drawer.spool("Black A")}
+    time = {"plate_id": str(plate_id), "duration_s": 7200}
+    wish: dict[str, Any] = (
+        {"lines": [line | {"is_typed": True, "grams": "20"}]}
+        if typed == "grams"
+        else {"lines": [line], "times": [time]}
+    )
+    answer = drawer.open(**wish)
+
+    assert answer["still_needed"] == []
+    assert [one["channel"] for one in answer["plates"][0]["lines"]] == [1]
+    added = drawer.add(answer["basis"], **wish)
+    assert added.status_code == 201, added.text
+
+    with drawer.story.factory() as session:
+        planned = imports.figures_for_new_plan(session, [plate_id])[plate_id]
+
+    assert isinstance(planned, PlanFigures)
+    expected = (Decimal(20), 3600) if typed == "grams" else (Decimal(15), 7200)
+    assert (planned.channels[0].grams, planned.duration_s) == expected
+    assert drawer.story.sets[0].not_used == (2,)
+
+
+def test_typing_one_colour_of_a_gcode_keeps_the_waste_mark(drawer: Drawer) -> None:
+    """C39."""
+    drawer.scene.add("Black A", 500)
+    drawer.scene.add("White", 500)
+    drawer.story.file("sign.3mf", black_and_white_project())
+    drawer.story.file("sign.gcode", two_colours(gcode(sliced=on(11)), "9.80", "2.60"))
+    drawer.story.tick("sign.gcode")
+    line = {"plate_id": drawer.plate_id, "channel": 2, "is_typed": True, "grams": "2.80"}
+
+    for wish in ({}, {"lines": [line]}):
+        answer = drawer.open(**wish)
+        assert answer["still_needed"] == []
+        assert answer["plates"][0]["waste_missing"]
+        assert [one["waste_missing"] for one in answer["lines"]] == [True, True]
+
+    added = drawer.add(answer["basis"], lines=[line])
+    assert added.status_code == 201, added.text
+    stored = drawer.open()["plates"][0]
+    assert (stored["lines"][1]["grams"], stored["waste_missing"]) == ("2.8", True)
+
+    # With one colour left there is no colour change.
+    black = {"plate_id": drawer.plate_id, "channel": 1, "is_typed": True, "grams": "9.80"}
+    white = {"plate_id": drawer.plate_id, "channel": 2, "is_typed": True, "not_used": True}
+    assert not drawer.open(lines=[black, white])["plates"][0]["waste_missing"]
+
+
 # --- Typed figures and the last print -------------------------------------------------------------
 
 
@@ -260,6 +397,53 @@ def test_the_last_good_print_fills_in_its_grams_and_no_time(
     assert answer["still_needed"] == []
     added = drawer.add(answer["basis"], times=times)
     assert added.status_code == 201, added.text
+
+
+def test_the_last_good_print_is_only_text_once_the_plate_changed(drawer: Drawer) -> None:
+    """C46. Its Undo is in ``test_catalogue_print_again_undo.py``."""
+    drawer.story.file("sleeve-b.stl", stl("round"))
+    drawer.scene.add("Black A", 500)
+    _printed(drawer, finished_at=on(12).at)
+    assert drawer.open()["plates"][0]["lines"][0]["grams"] == "12.7"
+
+    drawer.story.file("sleeve-b-25.3mf", three_mf(saved=on(14), infill="25"))
+    answer = drawer.open()
+    assert [one["lines"] for one in answer["plates"]] == [[]]
+    assert (answer["last_print"]["grams"], answer["last_print"]["is_filled_in"]) == ("12.7", False)
+    assert "grams" in codes(answer)
+
+
+def test_the_last_good_print_counts_for_a_plate_that_stayed_the_same(drawer: Drawer) -> None:
+    drawer.story.file("sleeve-b.3mf", three_mf(saved=on(10)))
+    drawer.scene.add("Black A", 500)
+    _printed(drawer, finished_at=utc_now())
+    answer = drawer.open()
+    assert answer["plates"][0]["lines"][0]["grams"] == "12.7"
+    assert answer["last_print"]["is_filled_in"]
+
+    drawer.story.file("sleeve-b-25.3mf", three_mf(saved=on(14), infill="25"))
+    answer = drawer.open()
+    assert answer["plates"][0]["lines"] == []
+    assert not answer["last_print"]["is_filled_in"]
+
+
+def _printed(drawer: Drawer, *, finished_at: datetime | None) -> None:
+    session = drawer.scene.session
+    assert drawer.story.model_id is not None
+    library.record_imported_print(
+        session,
+        ImportedPrint(
+            _revision(session, drawer.story.model_id),
+            PrintOutcome.SUCCESS,
+            finished_at=finished_at,
+            material="PETG",
+            colour_name="Black",
+            grams=Decimal("12.7"),
+            copies=1,
+            copies_good=1,
+        ),
+    )
+    session.commit()
 
 
 def _revision(session: Session, model_id: UUID) -> UUID:

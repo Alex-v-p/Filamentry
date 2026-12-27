@@ -170,6 +170,8 @@ class NeedCode(StrEnum):
     SLICE_FOR_MATERIAL = "slice_for_material"
     NEW_ESTIMATE = "new_estimate"  # the figures are old or couldn't be compared
     CONFIRM_ESTIMATE = "confirm_estimate"
+    # The file under "Change" has other figures than the ones in use, and a plan goes by those.
+    FIGURES_NOT_IN_USE = "figures_not_in_use"
     CHOOSE_SPOOL = "choose_spool"
     SPOOL_GONE = "spool_gone"
     SPOOL_NEVER_WEIGHED = "spool_never_weighed"
