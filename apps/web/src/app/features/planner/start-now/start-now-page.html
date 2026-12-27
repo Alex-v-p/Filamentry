@@ -44,13 +44,20 @@
             <p class="b">Loaded now, of your plan</p>
 
             <ul class="row g24 wrap">
-              @for (spool of loaded(); track spool.spool.spool_id) {
+              @for (slot of loaded(); track slot.channel) {
                 <li>
-                  <b class="s">{{ spool.spool.label }}</b>
+                  <b class="s">
+                    {{ slot.spool?.label ?? (slot.content === 'empty' ? 'Empty' : 'Unknown') }}
+                  </b>
 
                   <span class="s m block">
-                    Slot {{ spool.slot }},
-                    {{ spool.free_g === null ? 'free unknown' : grams(spool.free_g) + ' free' }}
+                    Slot {{ slot.channel
+                    }}{{
+                      slot.spool === null
+                        ? ''
+                        : ', ' +
+                          (slot.free_g === null ? 'free unknown' : grams(slot.free_g) + ' free')
+                    }}
                   </span>
                 </li>
               }
@@ -71,6 +78,10 @@
                 <p class="t3">{{ name(row) }}</p>
 
                 <p class="s m">{{ detail(row) }}</p>
+
+                @for (mark of marks(row, true); track mark) {
+                  <p class="s">{{ mark }}</p>
+                }
               </div>
 
               <div class="min-[900px]:w-44">
@@ -112,7 +123,13 @@
               >
                 <b class="sm:w-64">{{ name(row) }}</b>
 
-                <span class="m grow">{{ reasonOf(row, when) }}</span>
+                <span class="m grow">
+                  {{ reasonOf(row, when) }}
+
+                  @for (mark of marks(row, false); track mark) {
+                    <span class="s block">{{ mark }}</span>
+                  }
+                </span>
               </li>
             }
           </ul>

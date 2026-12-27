@@ -1,12 +1,11 @@
 /** How the rules, fit, nights, versions and start-now pages write what the server says. */
-import { Clock } from '../../../core/format/clock';
-import { ServerClock } from '../../../core/format/server-clock';
 import type { components } from '../../../core/api/generated/api';
 import { formatPrintTime } from '../../../shared/ui/numbers/units';
 import { formatWhen } from '../../../shared/ui/numbers/times';
-import { computed, inject } from '@angular/core';
+import { inject } from '@angular/core';
 import type { SwapHours, TimelineBar } from '../data/plan-types';
 import { timeText } from '../text/tentative';
+import { PlannerClock } from './planner-clock';
 
 export type PlateView = components['schemas']['PlateView'];
 
@@ -31,12 +30,12 @@ export function gramsWords(grams: string | null): string {
 
 /** A moment of a plan, as of now on the planner's clock. Call in an injection context. */
 export function createWhen(): (value: string | null, isTentative?: boolean) => string {
-  const clock = inject(Clock);
-  const serverClock = inject(ServerClock);
-  const now = computed(() => clock.now() + serverClock.offsetMs());
+  const plannerClock = inject(PlannerClock);
+
+  plannerClock.ask();
 
   return (value, isTentative = false) => {
-    const written = formatWhen(value, now(), { style: 'moment', withTime: true });
+    const written = formatWhen(value, plannerClock.now(), { style: 'moment', withTime: true });
 
     return timeText(written?.text ?? null, isTentative, 'sentence');
   };

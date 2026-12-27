@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
 
 import type { components } from '../../../core/api/generated/api';
 import { FitPage } from './fit-page';
@@ -70,7 +71,7 @@ describe('FitPage', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([]),
+        provideRouter([{ path: 'planner', children: [] }]),
         { provide: FORM_SURFACES, useExisting: Surfaces },
       ],
     });
@@ -90,6 +91,22 @@ describe('FitPage', () => {
   async function settle(): Promise<void> {
     await vi.advanceTimersByTimeAsync(600);
     fixture.detectChanges();
+  }
+
+  /** Loads another check in place of the one of one test. */
+  async function show(view: FitView): Promise<void> {
+    fixture.destroy();
+    fixture = TestBed.createComponent(FitPage);
+    fixture.detectChanges();
+    http.expectOne((request) => request.url === '/api/v1/planner/fit').flush(view);
+    await settle();
+  }
+
+  async function press(words: string, nth = 0): Promise<void> {
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+      .filter((one) => one.textContent!.trim() === words)
+      [nth].click();
+    await settle();
   }
 
   const button = (words: string) =>
@@ -124,5 +141,68 @@ describe('FitPage', () => {
 
     http.expectNone('/api/v1/planner/fit');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Choose what’s wrong.');
+  });
+
+  it('shows no new plan when two tests don’t fit', async () => {
+    await show({ ...VIEW, plates: [plate('01'), plate('02')] });
+    await press('Doesn’t fit', 0);
+    await press('Doesn’t fit', 1);
+
+    // The first misfit alone was asked about, before the second was answered: never both.
+    http.match('/api/v1/planner/previews');
+    expect(button('Accept new plan')).toBeUndefined();
+    expect(button('Save the answer only')).toBeDefined();
+  });
+
+  it('waits for the test that isn’t printed yet', async () => {
+    await show({ ...VIEW, plates: [plate('01'), { ...plate('02'), can_answer: false }] });
+    await press('Doesn’t fit');
+
+    http.expectNone('/api/v1/planner/previews');
+    expect(button('Accept new plan')).toBeUndefined();
+    expect(button('Save, it fits')).toBeUndefined();
+    expect(button('Save answers')).toBeDefined();
+  });
+
+  it('names no next plate while the check is still open', async () => {
+    const success = vi.spyOn(TestBed.inject(Toasts), 'success');
+
+    await show({ ...VIEW, next_plate: plate('03').plate });
+    await press('Fits');
+    await press('Save, it fits');
+    http
+      .expectOne('/api/v1/planner/fit')
+      .flush({ event_id: 'event', all_fit: false, is_open: true, needs_new_plan: false });
+    await settle();
+
+    expect(success.mock.calls[0][0]).toBe('Fit saved');
+  });
+
+  it('asks to calculate again after the plan changed under it', async () => {
+    await press('Doesn’t fit');
+    await press('Too tight');
+    http.expectOne('/api/v1/planner/previews').flush({
+      took_too_long: false,
+      offer: 'old offer',
+      headline: null,
+      moves: [],
+      rows: [],
+    });
+    await settle();
+    await press('Accept new plan');
+    http
+      .expectOne('/api/v1/planner/plan/accept-change')
+      .flush(
+        { code: 'plan_changed', detail: 'Something changed since.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settle();
+    http.expectOne((request) => request.url === '/api/v1/planner/fit').flush(VIEW);
+    await settle();
+
+    expect(button('Accept new plan')).toBeUndefined();
+
+    await press('Calculate again');
+    http.expectOne('/api/v1/planner/previews');
   });
 });

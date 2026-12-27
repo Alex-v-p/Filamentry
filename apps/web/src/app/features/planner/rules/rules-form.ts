@@ -29,12 +29,19 @@ import { SettingRow } from '../../settings/setting-row';
 import { plannerLinks } from '../data/planner-links';
 import { CalculationOutcome, noPlanWords } from './calculation-outcome';
 import { CalculationRun } from './calculation-run';
-import { PlateView, createWhen, durationText, plateName } from './plan-words';
+import { KeptRules } from './kept-rules';
+import { ExceptionPlate, PlateExceptions } from './plate-exceptions';
+import { PlateView, createWhen, durationText } from './plan-words';
 import { RULES_FIELDS, RulesValues, rulesRequestOf, rulesValuesOf } from './rules-values';
 
 type SettingsSaved = components['schemas']['SettingsSaved'];
 
 type Preview = components['schemas']['PreviewView'];
+
+/** A plate that gets a switch: it is too long for a night, or has its exception already. */
+interface OfferedPlate extends ExceptionPlate {
+  isTooLong: boolean;
+}
 
 type PreviewState =
   { kind: 'none' } | { kind: 'busy' } | { kind: 'failed' } | { kind: 'found'; view: Preview };
@@ -72,13 +79,15 @@ export class RulesForm {
 
   private readonly run = inject(CalculationRun);
 
+  private readonly exceptions = inject(PlateExceptions);
+
+  private readonly kept = inject(KeptRules);
+
   protected readonly connection = inject(Connection);
 
   protected readonly when = createWhen();
 
   protected readonly duration = durationText;
-
-  protected readonly plateName = plateName;
 
   protected readonly noPlanWords = noPlanWords;
 
@@ -99,32 +108,67 @@ export class RulesForm {
 
   protected readonly longestSeconds = signal<number | null>(null);
 
+  protected readonly offeredPlates = computed<OfferedPlate[]>(() => {
+    const longest = this.longestSeconds();
+    const saved = this.exceptions.savedIds();
+    const offered = new Map<string, OfferedPlate>();
+
+    for (const plate of this.exceptions.plates()) {
+      if (saved.includes(plate.plate_id)) {
+        const isTooLong =
+          longest !== null && plate.duration_s !== null && plate.duration_s > longest;
+
+        offered.set(plate.plate_id, { ...plate, isTooLong });
+      }
+    }
+
+    for (const plate of this.longPlates()) {
+      offered.set(plate.plate_id, {
+        plate_id: plate.plate_id,
+        project_id: plate.project_id,
+        name: plate.name,
+        duration_s: null,
+        isTooLong: true,
+      });
+    }
+
+    return [...offered.values()];
+  });
+
   protected readonly preview = signal<PreviewState>({ kind: 'none' });
 
   protected readonly editForm = createEditForm<RulesValues, SettingsSaved>({
     id: 'planner-rules',
     fields: RULES_FIELDS,
     whatStays: 'New plans keep using the old ones.',
-    record: { values: rulesValuesOf(this.record.view()), version: this.record.view().version },
+    record: {
+      values: rulesValuesOf(this.record.view(), this.exceptions.savedIds()),
+      version: this.record.view().version,
+    },
     rules: this.rules(),
     send: ({ values, version, idempotencyKey }) => {
       const body = rulesRequestOf(values, this.record.view(), version!);
 
-      return this.api.put('/api/v1/planner/settings', { body, idempotencyKey }).pipe(
+      // The exceptions first: the key of the save is the record's, so a look-up that finds it
+      // done proves that both are stored.
+      return this.saveExceptions(values, idempotencyKey).pipe(
+        switchMap(() => this.api.put('/api/v1/planner/settings', { body, idempotencyKey })),
         tap((view) => this.record.accept(view)),
-        switchMap((view) => this.saveExceptions(values, idempotencyKey).pipe(map(() => view))),
       );
     },
     readStored: () => this.record.read().pipe(map((view) => ({ ...view, event_id: null }))),
     readCurrent: () =>
       this.record.read().pipe(
         map((view) => ({
-          values: rulesValuesOf(view),
+          values: rulesValuesOf(view, this.exceptions.savedIds()),
           version: view.version,
           changedAt: view.updated_at,
         })),
       ),
-    readSaved: (view) => ({ values: rulesValuesOf(view), version: view.version }),
+    readSaved: (view) => ({
+      values: rulesValuesOf(view, this.exceptions.savedIds()),
+      version: view.version,
+    }),
     explain: () => null,
     onSaved: (view) => this.saved(view),
     whenClosed: {
@@ -151,12 +195,14 @@ export class RulesForm {
 
       untracked(() =>
         this.editForm.refresh({
-          values: rulesValuesOf(view),
+          values: rulesValuesOf(view, this.exceptions.savedIds()),
           version: view.version,
           changedAt: view.updated_at,
         }),
       );
     });
+
+    this.set(this.kept.take());
 
     toObservable(this.editForm.values)
       .pipe(
@@ -167,6 +213,11 @@ export class RulesForm {
         takeUntilDestroyed(),
       )
       .subscribe((state) => this.preview.set(state));
+
+    // D5: the page names the plates that are too long without a calculation being asked for.
+    if (!this.editForm.values().overnight && !this.editForm.changed()) {
+      this.askPreview({ evenUnchanged: true }).pipe(takeUntilDestroyed()).subscribe();
+    }
   }
 
   protected set(change: Partial<RulesValues>): void {
@@ -175,14 +226,16 @@ export class RulesForm {
     }
   }
 
-  protected isException(plate: PlateView): boolean {
+  protected isException(plate: { plate_id: string }): boolean {
     return this.editForm.values().alwaysOvernight.includes(plate.plate_id);
   }
 
-  protected setException(plate: PlateView, isOn: boolean): void {
+  protected setException(plate: { plate_id: string }, isOn: boolean): void {
     const others = this.editForm.values().alwaysOvernight.filter((id) => id !== plate.plate_id);
 
-    this.editForm.fields.alwaysOvernight().value.set(isOn ? [...others, plate.plate_id] : others);
+    this.editForm.fields
+      .alwaysOvernight()
+      .value.set(isOn ? [...others, plate.plate_id].sort() : others);
   }
 
   protected compareNights(): void {
@@ -191,21 +244,49 @@ export class RulesForm {
     const settings = this.editForm.fields().invalid()
       ? null
       : rulesRequestOf(values, current, current.version);
+    const isUnsaved = settings !== null && this.editForm.changed();
 
-    void this.router.navigateByUrl(plannerLinks.nights, { state: { settings } });
+    this.keepChanges();
+
+    void this.router.navigateByUrl(plannerLinks.nights, { state: { settings, isUnsaved } });
+  }
+
+  /** Over the visit to the nights page, without the question about leaving. */
+  private keepChanges(): void {
+    if (!this.editForm.changed() || this.editForm.saving() || this.editForm.noAnswer()) {
+      return;
+    }
+
+    const values = this.editForm.values();
+    const saved = rulesValuesOf(this.view(), this.exceptions.savedIds());
+    const changed = (Object.keys(values) as (keyof RulesValues)[]).filter(
+      (key) => JSON.stringify(values[key]) !== JSON.stringify(saved[key]),
+    );
+
+    this.kept.keep(Object.fromEntries(changed.map((key) => [key, values[key]])));
+    this.editForm.discard();
   }
 
   private canPreview(): boolean {
     return this.editForm.changed() && !this.editForm.fields().invalid();
   }
 
-  private askPreview(): Observable<PreviewState> {
-    if (!this.canPreview()) {
+  private askPreview({ evenUnchanged = false } = {}): Observable<PreviewState> {
+    if (!evenUnchanged && !this.canPreview()) {
       return of({ kind: 'none' });
     }
 
     const values = this.editForm.values();
     const current = this.view();
+    const isSwitchedOff = this.exceptions
+      .savedIds()
+      .some((id) => !values.alwaysOvernight.includes(id));
+
+    // A preview can only add exceptions, so it would still count the one that was switched off.
+    if (isSwitchedOff) {
+      return of({ kind: 'failed' });
+    }
+
     const change = {
       kind: 'rules' as const,
       settings: rulesRequestOf(values, current, current.version),
@@ -242,27 +323,37 @@ export class RulesForm {
    * calculation that follows counts.
    */
   private saveExceptions(values: RulesValues, idempotencyKey: string): Observable<unknown> {
-    const changes = this.longPlates().flatMap((plate) =>
-      values.alwaysOvernight.includes(plate.plate_id) && plate.project_id !== null
-        ? [
-            {
-              kind: 'overnight' as const,
-              project_id: plate.project_id,
-              plate_id: plate.plate_id,
-              overnight: 'always' as const,
-            },
-          ]
-        : [],
+    const before = this.exceptions.savedIds();
+    const places = [...this.exceptions.plates(), ...this.longPlates()];
+    const changes = new Map(
+      places.flatMap((plate) => {
+        const isOn = values.alwaysOvernight.includes(plate.plate_id);
+
+        if (isOn === before.includes(plate.plate_id) || plate.project_id === null) {
+          return [];
+        }
+
+        const change = {
+          kind: 'overnight' as const,
+          project_id: plate.project_id,
+          plate_id: plate.plate_id,
+          overnight: isOn ? ('always' as const) : ('as_rules' as const),
+        };
+
+        return [[`${plate.project_id} ${plate.plate_id}`, change] as const];
+      }),
     );
 
-    if (changes.length === 0) {
+    if (changes.size === 0) {
       return of(null);
     }
 
-    return this.api.patch('/api/v1/planner/draft', {
-      body: { changes },
-      idempotencyKey: `${idempotencyKey}-draft`,
-    });
+    return this.api
+      .patch('/api/v1/planner/draft', {
+        body: { changes: [...changes.values()] },
+        idempotencyKey: `${idempotencyKey}-draft`,
+      })
+      .pipe(tap(() => this.exceptions.stored(values.alwaysOvernight)));
   }
 
   private saved(view: SettingsSaved): void {

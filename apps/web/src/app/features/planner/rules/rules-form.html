@@ -89,17 +89,19 @@
         </app-setting-row>
 
         @if (!editForm.values().overnight) {
-          @for (plate of longPlates(); track plate.plate_id) {
+          @for (plate of offeredPlates(); track plate.plate_id) {
             <div class="note warn mb-3 col g12">
-              <p>
-                <b>{{ plate.name ?? 'This plate' }} can never fit this rule.</b>
+              @if (plate.isTooLong) {
+                <p>
+                  <b>{{ plate.name ?? 'This plate' }} can never fit this rule.</b>
 
-                @if (longestSeconds(); as longest) {
-                  At most {{ duration(longest) }} fits between two nights.
-                }
+                  @if (longestSeconds(); as longest) {
+                    At most {{ duration(longest) }} fits between two nights.
+                  }
 
-                Without an exception there is no plan.
-              </p>
+                  Without an exception there is no plan.
+                </p>
+              }
 
               <app-switch-field
                 [label]="(plate.name ?? 'This plate') + ' may print at night'"

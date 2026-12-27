@@ -4,13 +4,14 @@ import { Viewport } from '../../../core/shell/viewport';
 import { LoadContent, LoadSkeleton, LoadState, SkeletonRows } from '../../../shared/ui/feedback';
 import { PlanningRecord } from '../../settings/planning/planning-record';
 import { CalculationRun } from './calculation-run';
+import { PlateExceptions } from './plate-exceptions';
 import { RulesForm } from './rules-form';
 
 /** Hours and rules (boards K4 and K5): the record of Settings, with the effect before saving. */
 @Component({
   selector: 'app-planner-rules-page',
   imports: [LoadContent, LoadSkeleton, LoadState, RulesForm, SkeletonRows],
-  providers: [PlanningRecord, CalculationRun],
+  providers: [PlanningRecord, CalculationRun, PlateExceptions],
   host: { class: 'block' },
   template: `
     <div class="col g4 mb-7">
@@ -32,13 +33,19 @@ import { RulesForm } from './rules-form';
       </ng-template>
 
       <ng-template appLoadContent>
-        <app-planner-rules-form />
+        @if (exceptions.resource.data() || exceptions.resource.problem()) {
+          <app-planner-rules-form />
+        } @else {
+          <app-skeleton-rows [count]="5" />
+        }
       </ng-template>
     </app-load-state>
   `,
 })
 export class RulesPage {
   protected readonly record = inject(PlanningRecord);
+
+  protected readonly exceptions = inject(PlateExceptions);
 
   protected readonly viewport = inject(Viewport);
 }

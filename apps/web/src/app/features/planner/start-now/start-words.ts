@@ -24,13 +24,31 @@ export function rowDetail(row: AnyRow): string {
   return [row.project_name, spools && `on ${spools}`].filter(Boolean).join(', ');
 }
 
+/** What a plate may not be called without (D5, "Sliced files"). Nothing "fits" plainly. */
+export function rowMarks(row: AnyRow, isFitting: boolean): string[] {
+  const marks: string[] = [];
+
+  if (isFitting && row.waste_missing) {
+    marks.push('Fits without colour-change waste');
+  }
+
+  if (row.shape_not_checked) {
+    marks.push('Shape not checked');
+  }
+
+  return marks;
+}
+
 /** The first words stand out. */
 export function effectWords(row: StartRow, when: When): { lead: string; rest: string } | null {
   const ends = row.plan_ends_now_at;
 
   switch (row.effect) {
     case 'next_in_plan':
-      return { lead: 'Next in your plan.', rest: `The last print still ends ${when(ends)}.` };
+      return {
+        lead: 'Next in your plan.',
+        rest: ends === null ? '' : `The last print still ends ${when(ends)}.`,
+      };
     case 'no_effect':
       return { lead: 'No effect on your plan.', rest: '' };
     case 'delays_plan':

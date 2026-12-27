@@ -17,6 +17,12 @@ describe('the words of start now', () => {
     });
   });
 
+  it('says nothing about an end that the answer leaves out', () => {
+    const row = { effect: 'next_in_plan', plan_ends_now_at: null } as StartRow;
+
+    expect(effectWords(row, when)).toEqual({ lead: 'Next in your plan.', rest: '' });
+  });
+
   it('never writes 0 for grams that nobody knows', () => {
     const row = {
       reason: 'too_little_filament',

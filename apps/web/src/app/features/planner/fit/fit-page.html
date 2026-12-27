@@ -118,6 +118,8 @@
             @if (moves(); as state) {
               @if (state.kind === 'busy') {
                 <p>Calculating</p>
+              } @else if (state.kind === 'changed') {
+                <p>Something changed since. Calculate again to see what moves now.</p>
               } @else if (state.kind === 'failed') {
                 <p>This can’t be calculated now. Your answer can still be saved.</p>
               } @else if (state.kind === 'found') {
@@ -171,6 +173,13 @@
           </section>
         }
 
+        @if (hasSeveralMisfits()) {
+          <p class="mt-6">
+            With more than one test that doesn’t fit, the new plan can’t be shown first. Save your
+            answers, then calculate again on the planner.
+          </p>
+        }
+
         <div class="row g12 wrap mt-6">
           @if (allFit()) {
             <button
@@ -183,17 +192,38 @@
               {{ openPlates().length === 1 ? 'Save, it fits' : 'Save, both fit' }}
             </button>
           } @else if (showsMoves()) {
+            @if (moves().kind === 'changed') {
+              <button
+                appButton
+                kind="primary"
+                [unavailable]="connection.isOffline()"
+                (click)="calculateAgain()"
+              >
+                Calculate again
+              </button>
+            } @else {
+              <button
+                appButton
+                kind="primary"
+                [saving]="saving()"
+                [unavailable]="connection.isOffline() || !canAccept()"
+                (click)="accept()"
+              >
+                Accept new plan
+              </button>
+            }
+
+            <button appButton [unavailable]="connection.isOffline() || saving()" (click)="save()">
+              Save the answer only
+            </button>
+          } @else if (hasSeveralMisfits()) {
             <button
               appButton
               kind="primary"
               [saving]="saving()"
-              [unavailable]="connection.isOffline() || !canAccept()"
-              (click)="accept()"
+              [unavailable]="connection.isOffline()"
+              (click)="save()"
             >
-              Accept new plan
-            </button>
-
-            <button appButton [unavailable]="connection.isOffline() || saving()" (click)="save()">
               Save the answer only
             </button>
           } @else {

@@ -43,7 +43,12 @@ interface PlateAnswer {
 }
 
 type Moves =
-  { kind: 'none' } | { kind: 'busy' } | { kind: 'failed' } | { kind: 'found'; view: Preview };
+  | { kind: 'none' }
+  | { kind: 'busy' }
+  | { kind: 'failed' }
+  // Accepting was refused: what is shown was calculated from something that has changed.
+  | { kind: 'changed' }
+  | { kind: 'found'; view: Preview };
 
 const ANSWERS: { value: Answer; words: string }[] = [
   { value: 'fits', words: 'Fits' },
@@ -128,15 +133,18 @@ export class FitPage {
 
   protected readonly openPlates = computed(() => this.plates().filter((one) => one.can_answer));
 
+  /** Every test of the check, also one that is still to be printed (D5, "Fit checks"). */
   protected readonly isAnswered = computed(
     () =>
-      this.openPlates().length > 0 &&
-      this.openPlates().every((one) =>
-        one.parts.every((part) => {
-          const answer = this.answerOf(one, part.part_id);
+      this.plates().length > 0 &&
+      this.plates().every(
+        (one) =>
+          one.can_answer &&
+          one.parts.every((part) => {
+            const answer = this.answerOf(one, part.part_id);
 
-          return answer !== null && answer !== 'not_sure';
-        }),
+            return answer !== null && answer !== 'not_sure';
+          }),
       ),
   );
 
@@ -146,7 +154,12 @@ export class FitPage {
 
   protected readonly allFit = computed(() => this.isAnswered() && this.misfits().length === 0);
 
-  protected readonly showsMoves = computed(() => this.isAnswered() && this.misfits().length > 0);
+  /** The preview takes one test, so only then can the new plan be shown and accepted. */
+  protected readonly showsMoves = computed(() => this.isAnswered() && this.misfits().length === 1);
+
+  protected readonly hasSeveralMisfits = computed(
+    () => this.isAnswered() && this.misfits().length > 1,
+  );
 
   protected readonly isTentative = computed(() => {
     const state = this.moves();
@@ -175,6 +188,14 @@ export class FitPage {
     });
   });
 
+  /** Raised to ask for the preview again with the same answers. */
+  private readonly round = signal(0);
+
+  private readonly previewQuestion = computed(() => ({
+    request: this.previewRequest(),
+    round: this.round(),
+  }));
+
   constructor() {
     protectChanges(() => (this.isDirty() ? 'You haven’t saved your answers.' : null));
 
@@ -194,11 +215,11 @@ export class FitPage {
       }
     });
 
-    toObservable(this.previewRequest)
+    toObservable(this.previewQuestion)
       .pipe(
-        tap((request) => this.moves.set({ kind: request ? 'busy' : 'none' })),
+        tap(({ request }) => this.moves.set({ kind: request ? 'busy' : 'none' })),
         debounceTime(PREVIEW_DELAY_MS),
-        switchMap((request) => this.askMoves(request)),
+        switchMap(({ request }) => this.askMoves(request)),
         takeUntilDestroyed(),
       )
       .subscribe((state) => this.moves.set(state));
@@ -247,7 +268,6 @@ export class FitPage {
       return;
     }
 
-    const allFit = this.allFit();
     const next = this.check.data()?.next_plate;
 
     this.saving.set(true);
@@ -262,7 +282,7 @@ export class FitPage {
 
         let text = 'Fit saved';
 
-        if (allFit && next) {
+        if (saved?.all_fit && next) {
           text = `Fit saved. Next is ${plateName(next)}`;
         } else if (saved?.needs_new_plan) {
           text = 'Fit saved. See the change on the planner';
@@ -302,8 +322,21 @@ export class FitPage {
           undo: accepted?.event_id ? this.undo(accepted.event_id) : undefined,
         };
       },
-      refused: () => this.saving.set(false),
+      refused: (problem) => {
+        this.saving.set(false);
+
+        if (problem.code === 'plan_changed') {
+          this.moves.set({ kind: 'changed' });
+          this.check.reload();
+        }
+      },
+      // The same offer would be refused again.
+      refusedAction: { label: 'Calculate again', run: () => this.calculateAgain() },
     });
+  }
+
+  protected calculateAgain(): void {
+    this.round.update((count) => count + 1);
   }
 
   private askMoves(request: string | null): Observable<Moves> {

@@ -11,6 +11,13 @@
   </p>
 </div>
 
+@if (isUnsaved) {
+  <p class="note warn mb-6">
+    These use rules you haven’t saved.
+    <a class="link" [routerLink]="rules">Back to your rules</a> to save them, then compare again.
+  </p>
+}
+
 <app-calculation-outcome />
 
 @if (nights(); as found) {
@@ -62,7 +69,7 @@
             <button
               appButton
               [kind]="plan.choice === 'no_ends_at_night' ? 'primary' : 'normal'"
-              [unavailable]="busy()"
+              [unavailable]="busy() || isUnsaved"
               (click)="choose(plan)"
             >
               See this plan

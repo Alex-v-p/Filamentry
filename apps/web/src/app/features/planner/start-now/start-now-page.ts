@@ -13,11 +13,22 @@ import { TimeField, localMoment } from '../../../shared/ui/forms';
 import { startNowAddress } from '../data/planner-address';
 import { plannerLinks } from '../data/planner-links';
 import { createWhen, durationText, gramsWords } from '../rules/plan-words';
-import { effectWords, reasonWords, rowDetail, rowName } from './start-words';
+import { PlannerClock } from '../rules/planner-clock';
+import { effectWords, reasonWords, rowDetail, rowMarks, rowName } from './start-words';
 
 type StartNowView = components['schemas']['StartNowView'];
 
 type PageView = components['schemas']['PageView'];
+
+type FilamentSlots = components['schemas']['FilamentSlots'];
+
+/** A place of the printer as it is now; `spool` is null when it is empty or unknown. */
+interface LoadedSlot {
+  channel: number | null;
+  content: components['schemas']['SlotContent'];
+  spool: { id: string; label: string } | null;
+  free_g: string | null;
+}
 
 const PAGE = 10;
 
@@ -46,6 +57,8 @@ export class StartNowPage {
 
   private readonly address = urlFilters(startNowAddress);
 
+  private readonly plannerClock = inject(PlannerClock);
+
   protected readonly planner = plannerLinks.plan;
 
   protected readonly modelLink = plannerLinks.model;
@@ -55,6 +68,8 @@ export class StartNowPage {
   protected readonly name = rowName;
 
   protected readonly detail = rowDetail;
+
+  protected readonly marks = rowMarks;
 
   protected readonly effectOf = effectWords;
 
@@ -73,17 +88,34 @@ export class StartNowPage {
     keepPrevious: true,
   });
 
-  /** The planner page knows in which slot the spools of the plan are. */
+  /** How much of the plan's spools is free, and the planner's clock. */
   private readonly page = createResource<string, PageView>({
     params: () => 'page',
     load: () => this.api.get('/api/v1/planner/page'),
   });
 
-  protected readonly loaded = computed(() =>
-    (this.page.data()?.spools ?? [])
-      .filter((spool) => spool.slot !== null)
-      .sort((first, second) => first.slot! - second.slot!),
-  );
+  /** What is in the printer now; the plan only says where a spool is going to be. */
+  private readonly slots = createResource<string, FilamentSlots>({
+    params: () => 'slots',
+    load: () => this.api.get('/api/v1/filament/slots'),
+  });
+
+  /** The slots that hold a spool of the plan, and the empty and unknown ones. */
+  protected readonly loaded = computed<LoadedSlot[]>(() => {
+    const planned = new Map(
+      (this.page.data()?.spools ?? []).map((one) => [one.spool.spool_id, one.free_g]),
+    );
+
+    return (this.slots.data()?.slots ?? [])
+      .filter((slot) => slot.slot_kind === 'feeder')
+      .filter((slot) => slot.spool === null || planned.has(slot.spool.id))
+      .map((slot) => ({
+        channel: slot.channel,
+        content: slot.content,
+        spool: slot.spool,
+        free_g: slot.spool === null ? null : (planned.get(slot.spool.id) ?? null),
+      }));
+  });
 
   private readonly backModel = signal<{ time: string | null }>({ time: null });
 
@@ -117,10 +149,19 @@ export class StartNowPage {
       }
     });
 
+    effect(() => {
+      const now = this.page.data()?.now;
+
+      if (now) {
+        untracked(() => this.plannerClock.observe(now));
+      }
+    });
+
     const timer = setInterval(() => {
       if (!this.start.busy()) {
         this.start.reload();
         this.page.reload();
+        this.slots.reload();
       }
     }, REFRESH_MS);
 
@@ -133,7 +174,7 @@ export class StartNowPage {
 
   /** A time before now means tomorrow, and then the page says so. */
   protected isTomorrow(view: StartNowView): boolean {
-    const today = localMoment(Date.now()).day;
+    const today = localMoment(this.plannerClock.now()).day;
 
     return localMoment(Date.parse(view.back_at)).day > today;
   }

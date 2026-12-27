@@ -57,11 +57,17 @@ export class NightsPage {
 
   protected readonly hours = swapHours;
 
+  private readonly fromRules =
+    inject(Router).currentNavigation()?.extras.state ?? history.state ?? {};
+
   /** The rules as they stood on the rules page, saved or not. */
   private readonly settings: components['schemas']['SettingsRequest'] | null =
-    inject(Router).currentNavigation()?.extras.state?.['settings'] ??
-    history.state?.settings ??
-    null;
+    this.fromRules['settings'] ?? null;
+
+  /** A plan is calculated with the saved rules, so these columns can't be chosen yet. */
+  protected readonly isUnsaved: boolean = this.fromRules['isUnsaved'] === true;
+
+  protected readonly rules = plannerLinks.rules;
 
   protected readonly nights = signal<Nights | null>(null);
 

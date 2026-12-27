@@ -21,14 +21,17 @@ export interface RulesValues extends PlanningValues {
   alwaysOvernight: readonly string[];
 }
 
-export function rulesValuesOf(view: SettingsView): RulesValues {
+export function rulesValuesOf(
+  view: SettingsView,
+  alwaysOvernight: readonly string[] = [],
+): RulesValues {
   return {
     ...valuesOf(view),
     overnight: view.prints_may_run_overnight,
     avoidNightEnds: view.avoid_night_ends,
     fewerLoads: view.fewer_loads,
     avoidLeftovers: view.avoid_leftovers,
-    alwaysOvernight: [],
+    alwaysOvernight,
   };
 }
 
