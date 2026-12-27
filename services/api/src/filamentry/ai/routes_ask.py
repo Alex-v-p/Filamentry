@@ -8,11 +8,11 @@ from filamentry.ai import ask
 from filamentry.ai.answers import Answer
 from filamentry.ai.schemas_ask import (
     AcceptChangeRequest,
+    AskedQuestion,
     AskRequest,
     ChangePanelRequest,
     FiltersRequest,
     LibraryChangeOut,
-    QuestionOut,
     QuestionRequest,
     UndoneChange,
 )
@@ -27,19 +27,19 @@ router = APIRouter()
 @router.post("/questions")
 def ask_question_about(
     body: QuestionRequest, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
-) -> QuestionOut:
+) -> AskedQuestion:
     return run_once(
         session,
         scope="ai.question",
         key=key,
         request=body,
-        result_type=QuestionOut,
+        result_type=AskedQuestion,
         operation=not_built_yet,
     )
 
 
 @router.get("/questions/{run_id}")
-def get_question(run_id: UUID, session: SessionDep) -> QuestionOut:
+def get_question(run_id: UUID, session: SessionDep) -> AskedQuestion:
     """Asked for every second while it is made; later the same answer again, without a new run."""
     not_built_yet()
 
@@ -47,13 +47,13 @@ def get_question(run_id: UUID, session: SessionDep) -> QuestionOut:
 @router.post("/questions/{run_id}/cancel")
 def cancel_question(
     run_id: UUID, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
-) -> QuestionOut:
+) -> AskedQuestion:
     return run_once(
         session,
         scope=f"ai.cancel_question:{run_id}",
         key=key,
         request={},
-        result_type=QuestionOut,
+        result_type=AskedQuestion,
         operation=not_built_yet,
     )
 

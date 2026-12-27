@@ -84,7 +84,7 @@ class SuggestedTags(Page[ModelSuggestions]):
     run: RunRow | None
 
 
-class TagDecision(StrEnum):
+class SuggestionDecision(StrEnum):
     ACCEPT = "accept"
     REJECT = "reject"
     CHANGE = "change"
@@ -94,13 +94,13 @@ class TagDecision(StrEnum):
 
 class TagDecisionRequest(BaseModel):
     suggestion_id: UUID
-    decision: TagDecision
+    decision: SuggestionDecision
     # Only with ``change``.
     tag: TagText | None = None
 
     @model_validator(mode="after")
     def a_word_only_with_change(self) -> Self:
-        if (self.decision is TagDecision.CHANGE) != (self.tag is not None):
+        if (self.decision is SuggestionDecision.CHANGE) != (self.tag is not None):
             raise ValueError("Send a tag with a change, and only then.")
 
         return self

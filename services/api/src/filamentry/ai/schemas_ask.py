@@ -221,7 +221,7 @@ class ChangePanelRequest(BaseModel):
 
 
 # ── One question ────────────────────────────────────────────────────────────────────────────────
-class QuestionOut(BaseModel):
+class AskedQuestion(BaseModel):
     run_id: UUID
     status: RunStatus
     # None after 30 days.
