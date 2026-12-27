@@ -17,14 +17,15 @@ from filamentry.core.ids import new_id
 from filamentry.planner import plan_alerts, plan_store, reminders
 from filamentry.planner.accepting.finishing import finish_if_done
 from filamentry.planner.calculating.requests import start_calculation
-from filamentry.planner.follow.facts import PlanNow, StartedRun, read_plan_now
+from filamentry.planner.follow import print_log
+from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun, read_plan_now
 from filamentry.planner.follow.filament import has_unknown_grams
 from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.panels import needs_second_try
-from filamentry.planner.follow.risk import next_run
+from filamentry.planner.follow.risk import is_noted, next_run
 from filamentry.planner.models import RunRow
 from filamentry.planner.not_built import NotBuiltYetError
-from filamentry.planner.plan_contracts import CauseCode, FitAnswer
+from filamentry.planner.plan_contracts import CauseCode, FitAnswer, SeenNote
 from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
 from filamentry.printer import service as printer
@@ -78,12 +79,25 @@ def _link_the_next_plate(session: Session) -> None:
     }
 
     for one in now.running:
-        is_known = one.print.planned_run_id is not None or one.print.plate_id is not None
+        if one.print.name is None or _plain(one.print.name) not in wanted:
+            continue
 
-        if not is_known and one.print.name is not None and _plain(one.print.name) in wanted:
+        if not _owner_answered(session, one):
             printer.link_by_itself(session, one.attempt_id, run.plate_id, run.run_id)
 
             return
+
+
+def _owner_answered(session: Session, one: OpenPrint) -> bool:
+    """It has a plate, or the owner took that away or left it out of the plan. Linking it again
+    would undo what he said, every minute."""
+    if one.print.planned_run_id is not None or one.print.plate_id is not None:
+        return True
+
+    if is_noted(session, SeenNote.PRINT_OUTSIDE, str(one.attempt_id)):
+        return True
+
+    return print_log.was_ever_linked(session, one.attempt_id)
 
 
 def _plain(name: str) -> str:

@@ -67,6 +67,12 @@ ROWS = [
     (left_out(LeftOutReason.DEADLINE), RowStatus.DEADLINE),
     (left_out(LeftOutReason.TOO_LITTLE_FILAMENT), RowStatus.TOO_LITTLE_FILAMENT),
     (left_out(LeftOutReason.WAITS_FOR_PLATE), RowStatus.WAITS_FOR_PLATE),
+    # A planned plate on a spool that fell short, which goes before its fit check.
+    (
+        RowFacts(figures=CURRENT, is_short=True, waits_for_fit=True),
+        RowStatus.TOO_LITTLE_FILAMENT,
+    ),
+    (RowFacts(figures=FiguresOfRow(EstimateState.OLD), is_short=True), RowStatus.OLD_ESTIMATE),
     (RowFacts(figures=CURRENT, waits_for_fit=True), RowStatus.WAITS_FOR_FIT),
     (RowFacts(figures=CURRENT), RowStatus.PLANNED),
 ]

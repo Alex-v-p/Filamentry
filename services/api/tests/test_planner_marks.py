@@ -28,10 +28,10 @@ from filamentry.planner.plan_contracts import PlanLine, PlanRun
 from filamentry.planner.plan_models import ReminderRow, SeenNoteRow
 from filamentry.planner.schemas_calculate import CalculationRequest
 from filamentry.planner.schemas_follow import PanelCode, StartSpool
-from filamentry.printer import attempts
+from filamentry.printer import attempts, print_acts
 from filamentry.printer import service as printer
 from filamentry.printer.attempts import NewAttempt
-from filamentry.printer.contracts import AttemptState
+from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
@@ -547,3 +547,50 @@ def test_the_next_plate_is_linked_by_the_name_of_its_file_and_no_other(
     assert before == []
     assert linked == [(label.id, scene.runs["01"])]
     assert spools.list_stock(session)
+
+
+def the_label_named_as_plate_01(session: Session) -> Attempt:
+    """The printer reported it, with the name of the next plate."""
+    label = session.get_one(Attempt, the_label(session))
+    label.origin = AttemptOrigin.OBSERVED
+    label.label = "01_Clip and sleeve tests.gcode"
+    session.commit()
+
+    return label
+
+
+def test_a_print_that_the_owner_unlinked_is_never_linked_again(
+    session: Session,
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scene = label_prints(session, monkeypatch)
+    label = the_label_named_as_plate_01(session)
+    follow_round.follow_plan(session_factory)
+    session.expire_all()
+    linked_to = label.planned_run_id
+    print_acts.unlink(session, OWNER, label.id, label.version)
+    session.commit()
+    follow_round.follow_plan(session_factory)
+    follow_round.follow_plan(session_factory)
+    session.expire_all()
+
+    assert linked_to == scene.runs["01"]
+    assert (label.planned_run_id, label.plate_id) == (None, None)
+
+
+def test_a_print_that_was_left_out_of_the_plan_is_not_linked(
+    session: Session,
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_prints(session, monkeypatch)
+    label = the_label_named_as_plate_01(session)
+    marks.leave_outside(session, OWNER, label.id)
+    session.commit()
+    follow_round.follow_plan(session_factory)
+    session.expire_all()
+
+    assert (label.planned_run_id, label.plate_id) == (None, None)

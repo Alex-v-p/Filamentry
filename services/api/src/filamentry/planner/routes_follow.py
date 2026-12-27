@@ -17,6 +17,7 @@ from filamentry.planner import marks, reminders
 from filamentry.planner.calendar_file import calendar_file
 from filamentry.planner.follow import page, plates, risk
 from filamentry.planner.schemas_follow import (
+    KeepShortSpool,
     LinkPrint,
     MarkedView,
     MarkStarted,
@@ -217,4 +218,21 @@ def keep_run_risk(session: SessionDep, key: IdempotencyKey, run_id: UUID) -> Not
         request={},
         result_type=NoteSaved,
         operation=lambda: NoteSaved(event_id=marks.keep_risk(session, OWNER, run_id)),
+    )
+
+
+@router.post("/spools/{spool_id}/keep-plan")
+def keep_plan_with_short_spool(
+    session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: KeepShortSpool
+) -> NoteSaved:
+    """ "Keep my plan" with a spool that a weighing left short. That weight doesn't ask again."""
+    return run_once(
+        session,
+        scope=f"planner.spools.keep_plan:{spool_id}",
+        key=key,
+        request=request,
+        result_type=NoteSaved,
+        operation=lambda: NoteSaved(
+            event_id=marks.keep_short_spool(session, OWNER, spool_id, request.weighed_at)
+        ),
     )

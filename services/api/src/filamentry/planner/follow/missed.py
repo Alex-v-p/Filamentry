@@ -10,6 +10,8 @@ from sqlalchemy import select
 
 from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
 from filamentry.planner.follow.facts import PlanNow
+from filamentry.planner.follow.forecast import next_print
+from filamentry.planner.follow.schedule import first_start
 from filamentry.planner.plan_contracts import Forecast, ForecastRun, MissedVisitAnswer
 from filamentry.planner.plan_models import VisitAnswerRow
 
@@ -24,12 +26,13 @@ class LateStart:
     run: ForecastRun
     # The start that was expected at that visit. It names the visit.
     planned_at: datetime
-    # No swap fits any more in the hours of that visit.
+    # It can't start any more in the hours of that visit.
     is_missed: bool
 
 
 def late_start(now: PlanNow, forecast: Forecast, calendar: Calendar) -> LateStart | None:
-    """None: the next plate isn't late, or something still prints."""
+    """None: the next plate isn't late, or something still prints. A plate that the plan makes wait,
+    such as for the morning, is only late after that."""
     run = next((one for one in forecast.runs if not one.has_started), None)
 
     if now.running or run is None or run.starts_at is None:
@@ -38,30 +41,34 @@ def late_start(now: PlanNow, forecast: Forecast, calendar: Calendar) -> LateStar
     swap_s = now.plan.made_with.settings.swap_time_s
     free_from = _free_from(now, run)
 
-    if free_from is None:
+    waiting = next_print(now, run.run_id)
+
+    if free_from is None or waiting is None:
         return None
 
-    expected = calendar.attended.fit(to_seconds(free_from), swap_s)
-
-    if expected is None:
-        return None
-
-    moment = to_seconds(now.now)
+    # The visit in which it can start now, by the same rules as every start before it here.
+    coming = calendar.window_at(to_seconds(run.starts_at))
+    expected = first_start(calendar, waiting, to_seconds(free_from), swap_s)
     missed = None
 
-    # The last one that is over counts: each next missed visit asks again.
-    while expected is not None and calendar.windows[expected.window].end < moment + swap_s:
+    # The last visit that is over counts: each next missed one asks again.
+    while expected is not None and coming is not None:
+        window = calendar.window_at(expected)
+
+        if window is None or window >= coming:
+            break
+
         missed = expected
-        expected = calendar.attended.fit(calendar.windows[expected.window].end + 1, swap_s)
+        expected = first_start(calendar, waiting, calendar.windows[window].end + 1, swap_s)
 
     if missed is not None:
         # While the next hours have begun too, that visit is late and not yet missed.
-        return LateStart(run, to_instant(missed.end), is_missed=True)
+        return LateStart(run, to_instant(missed), is_missed=True)
 
-    if expected is None or run.starts_at - to_instant(expected.end) < _JUST_LATE:
+    if expected is None or run.starts_at - to_instant(expected) < _JUST_LATE:
         return None
 
-    return LateStart(run, to_instant(expected.end), is_missed=False)
+    return LateStart(run, to_instant(expected), is_missed=False)
 
 
 def _free_from(now: PlanNow, run: ForecastRun) -> datetime | None:

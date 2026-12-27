@@ -19,7 +19,12 @@ from filamentry.planner import plan_store, preferences, stored_dates
 from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
 from filamentry.planner.first_moment import operator_hours
 from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun
-from filamentry.planner.follow.filament import PlanFilament, has_unknown_grams, in_plan
+from filamentry.planner.follow.filament import (
+    PlanFilament,
+    has_unknown_grams,
+    in_plan,
+    weighing_key,
+)
 from filamentry.planner.follow.forecast import end_when_started_at
 from filamentry.planner.follow.missed import LateStart, answer_of, late_start
 from filamentry.planner.follow.names import Names
@@ -360,8 +365,7 @@ class _Panels:
 
         for one in self._filament.shortages():
             stock = self._names.stock(one.spool_id)
-            weighed = "" if stock.measured_at is None else stock.measured_at.isoformat()
-            key = f"{one.spool_id}|{weighed}"
+            key = weighing_key(one.spool_id, stock.measured_at)
 
             if is_noted(self._session, SeenNote.SHORT_AFTER_WEIGHING, key):
                 continue
@@ -374,7 +378,14 @@ class _Panels:
                 [f"It is planned for {listed([self._names.name(run) for run in one.run_ids])}."],
                 plates=self._names.plates(one.run_ids),
                 spools=[self._names.spool(one.spool_id)],
-                facts={"short_g": f"{one.short_g:f}", "at_least": one.at_least, "note_key": key},
+                facts={
+                    "short_g": f"{one.short_g:f}",
+                    "at_least": one.at_least,
+                    # Names the weighing, for "Keep my plan".
+                    "weighed_at": (
+                        None if stock.measured_at is None else stock.measured_at.isoformat()
+                    ),
+                },
             )
 
         return None

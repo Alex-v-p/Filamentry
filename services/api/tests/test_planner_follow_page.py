@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -20,6 +21,10 @@ from filamentry.library.contracts import NewRevision
 from filamentry.planner import plan_store
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import DateKind, DateValues
+from filamentry.planner.follow import panels
+from filamentry.planner.follow.facts import read_plan_now
+from filamentry.planner.follow.forecast import calendar_of, forecast_of
+from filamentry.planner.follow.missed import late_start
 from filamentry.planner.follow.page import read_page
 from filamentry.planner.follow.plates import list_plates
 from filamentry.planner.follow.risk import read_risk
@@ -93,16 +98,20 @@ def saturday_with_named_spools(scene: PlannerScene) -> None:
     scene.start("03")
 
 
-def accept_again(scene: PlannerScene, *runs: PlanRun) -> None:
-    """The same plan with other or more plates in it, without reserving anything more."""
+def accept_again(scene: PlannerScene, *runs: PlanRun, **settings: Any) -> None:
+    """The same plan with other or more plates in it, or made with other settings, without
+    reserving anything more."""
     current = plan_store.accepted_plan(scene.session)
     assert current is not None
     changed = {run.run_id: run for run in runs}
     kept = [changed.pop(run.run_id, run) for run in current.runs]
     now = printer.source_state(scene.session).now
+    made_with = replace(current.made_with, settings=replace(current.made_with.settings, **settings))
     plan_store.lock_planner(scene.session)
     plan_id = plan_store.store_proposal(
-        scene.session, replace(current, runs=(*kept, *changed.values())), now
+        scene.session,
+        replace(current, runs=(*kept, *changed.values()), made_with=made_with),
+        now,
     )
     plan_store.mark_accepted(scene.session, plan_id, now)
     scene.plan_id = plan_id
@@ -240,12 +249,13 @@ def test_a_plate_that_was_left_out_shows_what_it_misses_now(
     assert panel_code(after) is PanelCode.ROOM_IN_PLAN
 
 
-def confirm(scene: PlannerScene, number: str) -> None:
-    """With the slicer's grams."""
+def confirm(scene: PlannerScene, number: str, *, knows_grams: bool = True) -> None:
+    """With the slicer's grams, or with "Don't know yet"."""
 
     [found] = printer.attempts_for_runs(scene.session, [scene.runs[number]])
     spool = next(spool for one, spool, *_ in PLANNED if one == number)
-    line = UsageLine(scene.spools[spool], 1, grams_of(number), Provenance.MANUAL)
+    grams = grams_of(number) if knows_grams else None
+    line = UsageLine(scene.spools[spool], 1, grams, Provenance.MANUAL)
     completion.confirm(
         scene.session,
         OWNER,
@@ -286,6 +296,62 @@ def test_a_weighing_that_leaves_too_little_asks_and_one_that_doesnt_is_silent(
     assert short.panel.code is PanelCode.CHANGE_AFTER_WEIGHING
     assert short.panel.title == "Black C is 2 g short"
     assert [plate.number for plate in short.panel.plates] == ["10"]
+
+
+@pytest.mark.parametrize("knows_grams", [True, False])
+def test_free_after_confirming_is_only_told_when_no_other_print_holds_the_spool(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, knows_grams: bool
+) -> None:
+    """Criterion 54: with "Don't know yet" for Frame, White stays held."""
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-17 19:00")
+    saturday_with_named_spools(scene)
+    confirm(scene, "04", knows_grams=knows_grams)
+    scene.set_clock("2026-01-17 21:00")
+    page = read_page(session)
+    new_plates_g = scene.amounts("White")[2]
+
+    assert page.to_confirm is not None and page.to_confirm.plate is not None
+    assert page.to_confirm.plate.number == "03"
+    assert (page.to_confirm.free_after_g is not None) == knows_grams
+    assert (new_plates_g == 0) != knows_grams
+
+
+def test_keep_my_plan_silences_one_weighing_and_the_row_says_what_is_short(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-15 17:45")
+    weigh(scene, "Black C", "160")
+    session.commit()
+    url = f"/api/v1/planner/spools/{scene.spools['Black C']}/keep-plan"
+    asked = read_page(session).panel
+    assert asked is not None and asked.code is PanelCode.CHANGE_AFTER_WEIGHING
+    body = {"weighed_at": asked.facts["weighed_at"]}
+
+    other_weighing = client.post(url, json={"weighed_at": "2026-01-15T10:00:00Z"})
+    other_spool = client.post(
+        url.replace(str(scene.spools["Black C"]), str(scene.spools["White"])), json=body
+    )
+    kept = [client.post(url, json=body).status_code for _ in range(2)]
+    session.expire_all()
+    silent = read_page(session)
+    [row] = [one for one in plates(session).items if one.plate.number == "10"]
+
+    scene.set_clock("2026-01-15 17:50")
+    weigh(scene, "Black C", "159")
+    session.commit()
+    again = read_page(session).panel
+
+    assert (other_weighing.status_code, other_weighing.json()["code"]) == (409, "another_weighing")
+    assert other_spool.status_code == 409
+    assert kept == [200, 200]
+    assert panel_code(silent) is None
+    assert row.status is RowStatus.TOO_LITTLE_FILAMENT
+    assert row.short is not None and row.left_out is None
+    assert (row.short.spool.label, row.short.short_g) == ("Black C", Decimal(2))
+    assert again is not None and again.code is PanelCode.CHANGE_AFTER_WEIGHING
+    assert again.title == "Black C is 3 g short"
 
 
 def test_a_print_outside_the_plan_without_an_end_leaves_no_clock_times(
@@ -389,6 +455,73 @@ def test_a_missed_visit_shows_the_old_and_the_new_end(
     assert client.post(url, json=body).status_code == 204
     session.expire_all()
     assert panel_code(read_page(session)) is not PanelCode.VISIT_MISSED
+
+
+def plate_02_waits_for_the_morning(scene: PlannerScene, *, duration_s: int) -> None:
+    """No printing overnight. 01 ended Thu 21:55, and the plan has 02 on Fri 07:15."""
+    current = plan_store.accepted_plan(scene.session)
+    assert current is not None
+    starts_at = at("2026-01-16 07:15")
+    waits = replace(
+        current.runs[1],
+        starts_at=starts_at,
+        ends_at=starts_at + timedelta(seconds=duration_s),
+        duration_s=duration_s,
+    )
+    accept_again(scene, waits, prints_may_run_overnight=False)
+    scene.set_clock("2026-01-15 21:56")
+    scene.finish("01")
+
+
+@pytest.mark.parametrize("is_connected", [True, False])
+def test_a_plate_that_waits_for_the_morning_is_late_only_after_that(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, is_connected: bool
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    plate_02_waits_for_the_morning(scene, duration_s=5 * 3600)
+    monkeypatch.setattr(panels, "is_connected", lambda _: is_connected)
+    on_time = []
+
+    # Just after the print before it, once the hours of that evening are over, and that morning.
+    for moment in ("2026-01-15 22:00", "2026-01-15 23:30", "2026-01-16 07:00"):
+        scene.set_clock(moment)
+        on_time.append(panel_code(read_page(session)))
+
+    scene.set_clock("2026-01-16 07:30")
+    late = read_page(session).panel
+    scene.set_clock("2026-01-16 09:00")
+    missed = read_page(session).panel
+
+    assert on_time == [None if is_connected else PanelCode.NOT_CONNECTED] * 3
+    assert late is not None and missed is not None
+
+    if is_connected:
+        assert late.title.endswith("starts 30 min late")
+
+    assert missed.code is (PanelCode.VISIT_MISSED if is_connected else PanelCode.DID_IT_START)
+    assert times_of(missed.planned_at) == "Fri 07:15"
+
+
+def test_a_visit_is_missed_when_the_print_no_longer_ends_before_the_night(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At 22:20 there is time for a swap, and not for the 30 min of the print."""
+    scene = accepted_plan(session, monkeypatch)
+    plate_02_waits_for_the_morning(scene, duration_s=30 * 60)
+    current = plan_store.accepted_plan(session)
+    assert current is not None
+    accept_again(
+        scene,
+        replace(current.runs[1], starts_at=at("2026-01-15 22:11")),
+        prints_may_run_overnight=False,
+    )
+    scene.set_clock("2026-01-15 22:20")
+    now = read_plan_now(session)
+    assert now is not None
+    late = late_start(now, forecast_of(now), calendar_of(now))
+
+    assert late is not None and late.is_missed
+    assert times_of(late.run.starts_at) == "Fri 07:15"
 
 
 def test_a_plate_whose_part_has_a_new_version_keeps_its_place_and_makes_times_tentative(

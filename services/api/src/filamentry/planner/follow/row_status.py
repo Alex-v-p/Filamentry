@@ -43,6 +43,8 @@ class RowFacts:
     # The repeat after a fit check, without its new slice.
     waits_for_slice: bool = False
     waits_for_fit: bool = False
+    # The plan needs more of one of its spools than there is.
+    is_short: bool = False
 
 
 _OF_REASON = {
@@ -75,6 +77,9 @@ def row_status(facts: RowFacts) -> RowStatus:
 
     if facts.left_out is not None and facts.left_out.reason is not None:
         return _OF_REASON[facts.left_out.reason]
+
+    if facts.is_short:
+        return RowStatus.TOO_LITTLE_FILAMENT
 
     return RowStatus.WAITS_FOR_FIT if facts.waits_for_fit else RowStatus.PLANNED
 

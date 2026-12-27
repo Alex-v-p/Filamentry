@@ -63,6 +63,22 @@ class Bed:
     is_empty: bool = True
 
 
+def first_start(calendar: Calendar, one: NextPrint, ready: int, swap_s: int) -> int | None:
+    """When this print can start on a bed that is free from ``ready``, by the rules it was planned
+    with. None: beyond the days that are looked at, or nobody knows how long it takes."""
+    if one.duration_s is None:
+        return None
+
+    return calendar.first_start(
+        calendar.attended,
+        ready=ready,
+        lead=swap_s,
+        duration=one.duration_s,
+        not_before=one.not_before,
+        awake=one.is_awake,
+    )
+
+
 def make_schedule(
     calendar: Calendar, bed: Bed, queue: Sequence[NextPrint], swap_s: int
 ) -> Schedule:
@@ -73,14 +89,7 @@ def make_schedule(
         if one.duration_s is None:
             continue
 
-        start = calendar.first_start(
-            calendar.attended,
-            ready=ready,
-            lead=swap_s,
-            duration=one.duration_s,
-            not_before=one.not_before,
-            awake=one.is_awake,
-        )
+        start = first_start(calendar, one, ready, swap_s)
         window = None if start is None else calendar.window_at(start)
 
         # Beyond the days that are looked at.

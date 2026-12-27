@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
@@ -18,7 +18,7 @@ from filamentry.printer import attempts, history, print_acts, undoing
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.history_subject import subject_of
-from filamentry.printer.models import UndoStep
+from filamentry.printer.models import Attempt, Match, UndoStep
 from filamentry.printer.saved_form import Confirmation
 from filamentry.spools.contracts import UsageLine
 
@@ -65,6 +65,28 @@ def link(session: Session, actor: Actor, attempt_id: UUID, *, plate_id: UUID, ru
 def planned_run_of(session: Session, attempt_id: UUID) -> UUID | None:
     """The plate of the planner that this print is."""
     return attempts.get_attempt(session, attempt_id).planned_run_id
+
+
+def was_ever_linked(session: Session, attempt_id: UUID) -> bool:
+    """Also when that was undone: then the owner said that it is something else."""
+    found = select(Match.id).where(Match.attempt_id == attempt_id).limit(1)
+
+    return session.scalar(found) is not None
+
+
+def running_at(session: Session, moment: datetime, *, with_demo: bool) -> list[UUID | None]:
+    """The plate of the planner of each print that ran then. None: it is none of them."""
+    wanted = select(Attempt.planned_run_id).where(
+        Attempt.started_at <= moment,
+        or_(Attempt.ended_by.is_(None), Attempt.ended_by > moment),
+        Attempt.merged_into_id.is_(None),
+        Attempt.removed_at.is_(None),
+    )
+
+    if not with_demo:
+        wanted = wanted.where(Attempt.simulated.is_(False))
+
+    return list(session.scalars(wanted))
 
 
 def called(session: Session, attempt_id: UUID) -> tuple[Wording, tuple[LinkedItem, ...]]:

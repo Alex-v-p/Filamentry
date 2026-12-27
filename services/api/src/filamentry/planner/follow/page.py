@@ -350,7 +350,7 @@ class _Page:
         if free.net_g is None or held_g is None or line.estimate_g is None:
             return None
 
-        if self._filament.used_by(spool_id) is not None:
+        if self._filament.stays_unknown_after(spool_id, one.attempt.attempt_id):
             return None
 
         left_g = free.net_g - line.estimate_g - (free.reserved_g - held_g)

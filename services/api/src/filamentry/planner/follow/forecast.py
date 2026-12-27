@@ -19,6 +19,7 @@ from filamentry.planner import stored_dates
 from filamentry.planner.contracts import PlannerDate
 from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
 from filamentry.planner.first_moment import operator_hours
+from filamentry.planner.follow import print_log
 from filamentry.planner.follow.facts import (
     OpenPrint,
     PlanNow,
@@ -32,6 +33,7 @@ from filamentry.planner.follow.schedule import (
     Schedule,
     TimedPrint,
     Visit,
+    first_start,
     latest_arrival,
     make_schedule,
 )
@@ -43,6 +45,7 @@ from filamentry.planner.plan_contracts import (
     ForecastVisit,
     PlanRun,
 )
+from filamentry.printer.contracts import SourceKind
 
 _DAY_S = 24 * 60 * 60
 # Beyond the prints themselves: days away, and the hours between two visits.
@@ -66,6 +69,11 @@ def forecast_of(now: PlanNow, *, first: Sequence[ExtraPrint] = ()) -> Forecast:
         return _without_times(now)
 
     return _Following(now, first).forecast()
+
+
+def next_print(now: PlanNow, run_id: UUID) -> NextPrint | None:
+    """A plate that is still to be printed, with the rules that decide when it can start."""
+    return next((one for one in _Following(now, ()).queue if one.key == run_id), None)
 
 
 def end_when_started_at(now: PlanNow, start_at: datetime) -> datetime | None:
@@ -185,8 +193,8 @@ class _Following:
         return overnight == "never"
 
     def _waits_until(self, run: PlanRun) -> int:
-        """The start of the plan, when the plan waited there on purpose: for a new slice, or so
-        that a print doesn't end at night. Else 0: it starts as soon as it can."""
+        """The start of the plan, when the plan waited there on purpose: for a new slice, so that
+        a print doesn't end at night, or to save a visit. Else 0: it starts as soon as it can."""
         if run.starts_at is None or run.duration_s is None:
             return 0
 
@@ -195,20 +203,57 @@ class _Following:
         if self._now.waits_for_slice(run):
             return planned
 
-        before = self._planned_before.get(run.run_id)
+        ready = self._ready_in_plan(run)
 
-        if before is None or before.ends_at is None:
+        if ready is None:
             return 0
 
-        soonest = self.calendar.first_start(
-            self.calendar.attended,
-            ready=to_seconds(before.ends_at),
-            lead=self._settings.swap_time_s,
-            duration=run.duration_s,
-            awake=self._is_awake(run),
+        soonest = first_start(
+            self.calendar,
+            NextPrint(run.run_id, run.duration_s, is_awake=self._is_awake(run)),
+            ready,
+            self._settings.swap_time_s,
         )
 
-        return planned if soonest is not None and planned > soonest else 0
+        if soonest is None or planned <= soonest:
+            return 0
+
+        # The plan waited for that other print, and doesn't say how long. Only a night that is
+        # still in the way shows that it waited for something else too.
+        if self._waited_for_another_print(run) and not (
+            self._settings.avoid_night_ends
+            and self.calendar.sleep_at(soonest + run.duration_s) is not None
+        ):
+            return 0
+
+        return planned
+
+    def _ready_in_plan(self, run: PlanRun) -> int | None:
+        """From when the bed was free for it in the plan, which never was before the plan was made.
+        None: the plan had no end for the print before it."""
+        made_at = to_seconds(self._now.plan.made_at)
+        before = self._planned_before.get(run.run_id)
+
+        if before is None:
+            return made_at
+
+        return None if before.ends_at is None else max(made_at, to_seconds(before.ends_at))
+
+    def _waited_for_another_print(self, run: PlanRun) -> bool:
+        """It was the next one, while something that isn't in the plan was printing."""
+        before = self._planned_before.get(run.run_id)
+
+        if before is not None and not before.had_started:
+            return False
+
+        planned = {one.run_id for one in self._now.plan.runs}
+        running = print_log.running_at(
+            self._now.session,
+            self._now.plan.made_at,
+            with_demo=self._now.source.kind is SourceKind.DEMO,
+        )
+
+        return any(run_id not in planned for run_id in running)
 
     @cached_property
     def _planned_before(self) -> dict[UUID, PlanRun]:

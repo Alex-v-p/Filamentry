@@ -1,5 +1,6 @@
 """The accepted plan on the clock as it is now (docs/design/D5.md, "While the plan runs")."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.demo.data import at
+from filamentry.planner import plan_store
 from filamentry.planner.follow.forecast import forecast
 from filamentry.planner.follow.spoken_ends import SaidMoment, keep_moment
 from filamentry.planner.plan_contracts import EndKnownFrom, ExtraPrint, Forecast, ForecastRun
@@ -24,6 +26,7 @@ from tests.planner_scene import (
     saturday_evening,
     times_of,
 )
+from tests.test_planner_follow_page import accept_again
 
 pytestmark = pytest.mark.postgres
 
@@ -102,6 +105,61 @@ def test_a_late_start_moves_only_the_times(scene: PlannerScene) -> None:
     ]
     assert times_of(found.runs[1].ends_at) == "Fri 01:02"
     assert times_of(found.last_print_ends_at) == "Mon 09:49"
+
+
+def first_plate_starts(scene: PlannerScene, planned: str, *, hours: int) -> None:
+    """The plan is made now, and its first plate waits, so that it doesn't end at night."""
+    current = plan_store.accepted_plan(scene.session)
+    assert current is not None
+    starts_at = at(planned)
+    accept_again(
+        scene,
+        replace(
+            current.runs[0],
+            starts_at=starts_at,
+            ends_at=starts_at + timedelta(hours=hours),
+            duration_s=hours * 3600,
+        ),
+        avoid_night_ends=True,
+    )
+
+
+def test_a_first_plate_that_the_plan_makes_wait_keeps_its_start(scene: PlannerScene) -> None:
+    scene.set_clock("2026-01-15 20:00")
+    first_plate_starts(scene, "2026-01-16 07:15", hours=8)
+    accepted = now_for(scene.session)
+    scene.set_clock("2026-01-15 21:30")
+    later = now_for(scene.session)
+
+    for found in (accepted, later):
+        assert times_of(found.runs[0].starts_at) == "Fri 07:15"
+        assert times_of(found.runs[0].ends_at) == "Fri 15:15"
+        assert times_of(found.visits[0].first_action_at) == "Fri 07:00"
+
+
+@pytest.mark.parametrize(
+    ("planned", "hours", "starts"),
+    [
+        # The plan had the end of the label at 21:00.
+        ("2026-01-15 21:15", 1, "Thu 19:00"),
+        ("2026-01-16 07:15", 8, "Fri 07:15"),
+    ],
+)
+def test_a_print_outside_the_plan_that_ends_early_only_leaves_the_wait_for_the_night(
+    session: Session,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    planned: str,
+    hours: int,
+    starts: str,
+) -> None:
+    scene = label_prints(session, monkeypatch)
+    [label] = printer.unsettled_prints(session)
+    first_plate_starts(scene, planned, hours=hours)
+    keep_moment(session, SaidMoment.ENDS, label.attempt_id, at("2026-01-15 18:40"))
+    scene.set_clock("2026-01-15 18:45")
+
+    assert times_of(now_for(session).runs[0].starts_at) == starts
 
 
 def test_on_saturday_evening_the_finished_plates_have_their_real_times(

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import ROUND_FLOOR, Decimal
 from functools import cached_property
 from uuid import UUID
@@ -16,7 +17,7 @@ from filamentry.planner.follow.facts import OpenPrint, PlanNow
 from filamentry.planner.plan_contracts import LeftOutReason, PlanLine, PlanRun
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import Reservation, ReservationState, SpoolStock
-from filamentry.spools.free_filament_types import FreeFilament
+from filamentry.spools.free_filament_types import FreeFilament, HeldAs
 
 _HELD = (ReservationState.HELD, ReservationState.AWAITING_SETTLEMENT)
 # Below this a spool that something outside the plan uses is worth weighing (D5, A17).
@@ -143,6 +144,21 @@ class PlanFilament:
 
         return None
 
+    def stays_unknown_after(self, spool_id: UUID, attempt_id: UUID) -> bool:
+        """Whether the free grams can't be told once this print is confirmed with its estimate:
+        another print holds the spool whole, or an unknown amount came off since the last
+        weighing."""
+        free = self.free[spool_id]
+
+        if free.free_unknown_until is not None or free.is_upper_bound:
+            return True
+
+        return any(
+            hold.held_as in (HeldAs.WHOLE_SPOOL, HeldAs.UNSPLIT_TOTAL)
+            and hold.print_id != attempt_id
+            for hold in free.holds
+        )
+
     # --- Another plate on a spool ---
 
     def plate(self, run: PlanRun) -> PlateRequirement | None:
@@ -204,6 +220,13 @@ class PlanFilament:
         policy = ReservePolicy(1 + settings.extra_percent / 100, settings.extra_g)
 
         return reserve_grams(grams, policy)
+
+
+def weighing_key(spool_id: UUID, weighed_at: datetime | None) -> str:
+    """Names a weighing for the note "Keep my plan"."""
+    moment = "" if weighed_at is None else weighed_at.astimezone(UTC).isoformat()
+
+    return f"{spool_id}|{moment}"
 
 
 def spools_of(one: OpenPrint) -> set[UUID]:

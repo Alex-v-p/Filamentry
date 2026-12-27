@@ -11,8 +11,12 @@ from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.rows import PlanRows
 from filamentry.planner.plan_contracts import RowStatus
-from filamentry.planner.schemas_follow import PlateFilter, PlateSort, PlatesView
-from filamentry.planner.schemas_plan import PlanRowView
+from filamentry.planner.schemas_follow import (
+    AcceptedRowView,
+    PlateFilter,
+    PlateSort,
+    PlatesView,
+)
 
 # What is behind the owner, whatever became of it.
 _PRINTED = (
@@ -22,7 +26,7 @@ _PRINTED = (
     RowStatus.FINISHED,
 )
 
-_BELONGS: dict[PlateFilter, Callable[[PlanRowView], bool]] = {
+_BELONGS: dict[PlateFilter, Callable[[AcceptedRowView], bool]] = {
     PlateFilter.ALL: lambda _: True,
     PlateFilter.TO_PRINT: lambda row: row.place is not None and not row.has_started,
     PlateFilter.LEFT_OUT: lambda row: row.place is None,
@@ -42,7 +46,7 @@ def list_plates(
 ) -> PlatesView:
     """Of the accepted plan. Without one the list is empty."""
     now = read_plan_now(session)
-    rows: list[PlanRowView] = []
+    rows: list[AcceptedRowView] = []
 
     if now is not None:
         rows = PlanRows(now, forecast_of(now), Names(now), PlanFilament(now)).all
@@ -59,7 +63,7 @@ def list_plates(
     )
 
 
-def _matches(row: PlanRowView, search: str) -> bool:
+def _matches(row: AcceptedRowView, search: str) -> bool:
     """By the number and name of the plate, and the names of its parts."""
     wanted = search.strip().casefold()
     texts = (row.plate.number, row.plate.name, *row.plate.part_names)
@@ -67,7 +71,7 @@ def _matches(row: PlanRowView, search: str) -> bool:
     return any(wanted in text.casefold() for text in texts if text is not None) or not wanted
 
 
-def _sorted(rows: Sequence[PlanRowView], sort: PlateSort) -> list[PlanRowView]:
+def _sorted(rows: Sequence[AcceptedRowView], sort: PlateSort) -> list[AcceptedRowView]:
     """What is unknown comes last. Equal ones keep the order of the plan."""
     match sort:
         case PlateSort.PLAN:
@@ -80,7 +84,7 @@ def _sorted(rows: Sequence[PlanRowView], sort: PlateSort) -> list[PlanRowView]:
             return sorted(rows, key=_most_filament_first)
 
 
-def _most_filament_first(row: PlanRowView) -> tuple[bool, Decimal]:
+def _most_filament_first(row: AcceptedRowView) -> tuple[bool, Decimal]:
     grams = [line.estimate_g for line in row.lines if line.estimate_g is not None]
 
     # Two colours without their colour-change waste are never added up.

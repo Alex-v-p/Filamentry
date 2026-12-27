@@ -6,7 +6,7 @@ from uuid import UUID
 
 from filamentry.imports.contracts import ChannelRequirement
 from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun
-from filamentry.planner.follow.filament import PlanFilament, has_unknown_grams
+from filamentry.planner.follow.filament import PlanFilament, Shortage, has_unknown_grams
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.row_status import (
     FiguresOfRow,
@@ -27,10 +27,10 @@ from filamentry.planner.plan_contracts import (
     RowStatus,
     draft_field,
 )
+from filamentry.planner.schemas_follow import AcceptedRowView, RowShortageView
 from filamentry.planner.schemas_plan import (
     LeftOutView,
     PlannedLineView,
-    PlanRowView,
     TimesView,
 )
 from filamentry.printer.contracts import AttemptState, AttemptSummary
@@ -56,7 +56,7 @@ class PlanRows:
         self.slots = SlotSteps(now, coming)
 
     @cached_property
-    def all(self) -> list[PlanRowView]:
+    def all(self) -> list[AcceptedRowView]:
         """In the order of the plan, and what is left out after it."""
         placed = [self._row(self._runs[run_id]) for run_id in self._forecast]
         left_out = [
@@ -68,10 +68,10 @@ class PlanRows:
         return [*placed, *left_out]
 
     @cached_property
-    def by_run(self) -> dict[UUID, PlanRowView]:
+    def by_run(self) -> dict[UUID, AcceptedRowView]:
         return {row.plate.run_id: row for row in self.all}
 
-    def _row(self, run: PlanRun) -> PlanRowView:
+    def _row(self, run: PlanRun) -> AcceptedRowView:
         started = self._started.get(run.run_id)
         times = self._forecast.get(run.run_id)
         plate = self.now.plates.get(run.plate_id)
@@ -79,10 +79,12 @@ class PlanRows:
         counted = None if started is None else pieces_of(started.attempt)
         open_print = None if started is None else started.open_print
 
-        return PlanRowView(
+        status = self._status(run, started)
+
+        return AcceptedRowView(
             plate=self.names.plate(run.run_id),
             place=None if times is None else times.place,
-            status=self._status(run, started),
+            status=status,
             progress_pct=(
                 open_print.progress_pct
                 if open_print is not None and not open_print.has_ended
@@ -106,6 +108,32 @@ class PlanRows:
             attempt_id=None if started is None else started.attempt.attempt_id,
             is_in_accepted_plan=run.place is not None,
             has_started=started is not None,
+            short=(
+                self._short(run)
+                if status is RowStatus.TOO_LITTLE_FILAMENT and times is not None
+                else None
+            ),
+        )
+
+    @cached_property
+    def _shortages(self) -> dict[UUID, Shortage]:
+        """By plate. With two short spools the first one is named."""
+        found: dict[UUID, Shortage] = {}
+
+        for one in self.filament.shortages():
+            for run_id in one.run_ids:
+                found.setdefault(run_id, one)
+
+        return found
+
+    def _short(self, run: PlanRun) -> RowShortageView | None:
+        one = self._shortages.get(run.run_id)
+
+        if one is None:
+            return None
+
+        return RowShortageView(
+            spool=self.names.spool(one.spool_id), short_g=one.short_g, at_least=one.at_least
         )
 
     def _is_pinned(self, run: PlanRun) -> bool:
@@ -134,6 +162,7 @@ class PlanRows:
                 ),
                 waits_for_slice=self.now.waits_for_slice(run),
                 waits_for_fit=times is not None and times.waits_for_fit_of is not None,
+                is_short=run.run_id in self._shortages,
             )
         )
 

@@ -24,7 +24,7 @@ from filamentry.imports.contracts import EstimateState
 from filamentry.planner import plan_alerts, plan_store
 from filamentry.planner.follow import print_log
 from filamentry.planner.follow.facts import PlanNow, read_plan_now
-from filamentry.planner.follow.filament import PlanFilament
+from filamentry.planner.follow.filament import PlanFilament, weighing_key
 from filamentry.planner.follow.forecast import calendar_of, forecast_of
 from filamentry.planner.follow.missed import late_start
 from filamentry.planner.follow.names import Names
@@ -403,6 +403,32 @@ def keep_risk(session: Session, actor: Actor, run_id: UUID) -> UUID | None:
     entry for it: the note itself is what the earlier versions show."""
     _planned_run(session, run_id)
     _note(session, SeenNote.RETRY_RISK, str(run_id))
+
+    return None
+
+
+def keep_short_spool(
+    session: Session, actor: Actor, spool_id: UUID, weighed_at: datetime | None
+) -> UUID | None:
+    """ "Keep my plan", although this spool is short since that weighing. As ``keep_risk``: the row
+    of the plate goes on saying it, and the next weighing asks again."""
+    now = read_plan_now(session)
+
+    if now is None:
+        raise ConflictError("There is no accepted plan.", code=PlanRefusal.NO_ACCEPTED_PLAN)
+
+    key = weighing_key(spool_id, weighed_at)
+
+    # Said already, also when the shortage was solved since.
+    if is_noted(session, SeenNote.SHORT_AFTER_WEIGHING, key):
+        return None
+
+    is_short = any(one.spool_id == spool_id for one in PlanFilament(now).shortages())
+
+    if not is_short or weighing_key(spool_id, Names(now).stock(spool_id).measured_at) != key:
+        raise ConflictError("The plan moved on since.", code="another_weighing")
+
+    _note(session, SeenNote.SHORT_AFTER_WEIGHING, key)
 
     return None
 
