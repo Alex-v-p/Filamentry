@@ -3564,6 +3564,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/models/{model_id}/plate-figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Plate Figures
+         * @description Every plate with every set of figures. What they hold is changed in ``catalogue``.
+         */
+        get: operations["imports_list_model_plate_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/models/{model_id}/plates": {
         parameters: {
             query?: never;
@@ -15402,6 +15422,15 @@ export interface components {
             shown: string | null;
             size: components["schemas"]["SizeOut"] | null;
         };
+        /**
+         * ModelPlateFiguresOut
+         * @description Every plate of the model, for a model with several parts (D10).
+         */
+        ModelPlateFiguresOut: {
+            /** Plates */
+            plates: components["schemas"]["PlateFiguresOut"][];
+            total: components["schemas"]["FiguresTotal"];
+        };
         /** ModelPlatesOut */
         ModelPlatesOut: {
             /** Plates */
@@ -18863,6 +18892,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Revision Questions */
+            revision_questions: components["schemas"]["RevisionQuestionView"][];
         };
         /** ProjectAnswerIn */
         ProjectAnswerIn: {
@@ -19852,6 +19883,31 @@ export interface components {
              */
             revision_id: string;
             total: components["schemas"]["FiguresTotal"];
+        };
+        /**
+         * RevisionQuestionView
+         * @description Good pieces of an older revision that don't count, as long as nobody answered "Keep the one
+         *     I have" or "Print it again". The answer goes to ``projects/{id}/revisions/{revision_id}``.
+         */
+        RevisionQuestionView: {
+            /** In Use Label */
+            in_use_label: string;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+            /** Part Name */
+            part_name: string | null;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+            /** Revision Label */
+            revision_label: string;
         };
         /**
          * RevisionStatus
@@ -30855,6 +30911,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileActionOut"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_model_plate_figures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPlateFiguresOut"];
                 };
             };
             /** @description Any failure */

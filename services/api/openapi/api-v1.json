@@ -23364,6 +23364,27 @@
         "title": "ModelPage",
         "type": "object"
       },
+      "ModelPlateFiguresOut": {
+        "description": "Every plate of the model, for a model with several parts (D10).",
+        "properties": {
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/PlateFiguresOut"
+            },
+            "title": "Plates",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/FiguresTotal"
+          }
+        },
+        "required": [
+          "plates",
+          "total"
+        ],
+        "title": "ModelPlateFiguresOut",
+        "type": "object"
+      },
       "ModelPlatesOut": {
         "properties": {
           "plates": {
@@ -34183,6 +34204,13 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "revision_questions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionQuestionView"
+            },
+            "title": "Revision Questions",
+            "type": "array"
           }
         },
         "required": [
@@ -34193,7 +34221,8 @@
           "plates_done",
           "plates_total",
           "is_complete",
-          "parts"
+          "parts",
+          "revision_questions"
         ],
         "title": "ProgressView",
         "type": "object"
@@ -36938,6 +36967,54 @@
           "total"
         ],
         "title": "RevisionPlatesOut",
+        "type": "object"
+      },
+      "RevisionQuestionView": {
+        "description": "Good pieces of an older revision that don't count, as long as nobody answered \"Keep the one\nI have\" or \"Print it again\". The answer goes to ``projects/{id}/revisions/{revision_id}``.",
+        "properties": {
+          "in_use_label": {
+            "title": "In Use Label",
+            "type": "string"
+          },
+          "part_id": {
+            "format": "uuid",
+            "title": "Part Id",
+            "type": "string"
+          },
+          "part_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Name"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "revision_label": {
+            "title": "Revision Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "part_id",
+          "part_name",
+          "revision_label",
+          "in_use_label",
+          "pieces"
+        ],
+        "title": "RevisionQuestionView",
         "type": "object"
       },
       "RevisionStatus": {
@@ -64500,6 +64577,50 @@
           }
         },
         "summary": "Put File Under Revision",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/models/{model_id}/plate-figures": {
+      "get": {
+        "description": "Every plate with every set of figures. What they hold is changed in ``catalogue``.",
+        "operationId": "imports_list_model_plate_figures",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPlateFiguresOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "List Model Plate Figures",
         "tags": [
           "imports"
         ]
