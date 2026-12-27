@@ -123,12 +123,13 @@ def _places(session: Session, facts: ModelFacts, context: ModelContext) -> dict[
 
 
 def _places_about_prints(context: ModelContext) -> dict[str, _Offered]:
-    prints: list[PrintFact | ImportedPrint] = [
-        one
-        for part in context.parts
-        for revision in part.revisions
-        for one in (*revision.prints, *revision.imported_prints)
-    ]
+    prints: list[PrintFact | ImportedPrint] = []
+
+    for part in context.parts:
+        for revision in part.revisions:
+            prints += revision.prints
+            prints += revision.imported_prints
+
     ended = [one.finished_at for one in prints if one.finished_at is not None]
 
     # One plate can hold several parts, so prints are only counted for a model with one part.
@@ -153,7 +154,7 @@ def _value(kind: ValueKind, value: str) -> AnswerValue:
     return AnswerValue(kind=kind, value=value)
 
 
-def _written(value: AnswerValue) -> str:
+def written(value: AnswerValue) -> str:
     """As it stands in the saved description."""
     match value.kind:
         case ValueKind.MILLIMETRES:
@@ -355,7 +356,7 @@ def _what_was_wrong(problems: frozenset[TextProblem], *, is_too_long: bool) -> s
 
 
 def _filled(checked: CheckedText, places: Mapping[str, _Offered]) -> str:
-    return checked.fill({name: _written(one.value) for name, one in places.items()})
+    return checked.fill({name: written(one.value) for name, one in places.items()})
 
 
 def _fail(job: JobContext, run_id: UUID, error: AiError) -> None:

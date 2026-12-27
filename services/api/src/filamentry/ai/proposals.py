@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import CHANGED_SINCE, Actor, ActorType
+from filamentry.activity.contracts import CHANGED_SINCE, OWNER, Actor, ActorType
 from filamentry.ai import library_port, new_proposals, proposal_history, tag_closing
 from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import (
@@ -38,6 +38,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.correlation import correlation
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.ids import new_id
+from filamentry.core.undo import UndoEffect
 from filamentry.library import service as library
 
 # As long as the library's own tags may be.
@@ -915,8 +916,24 @@ def _added(
     return [row for row in rows if row.is_automatic and not row.is_kept and row.state == state]
 
 
-def undo_entry(session: Session, actor: Actor, event_id: UUID) -> UUID:
-    """The undo in the history of a tag that AI added by itself, and putting it back."""
+# For ``core.undo.UndoRegistry``: the entries about tags that AI added by itself.
+UNDOABLE_ACTIONS = proposal_history.ABOUT_ADDED_TAGS
+
+
+def preview_undo(session: Session, event_id: UUID) -> UndoEffect:
+    """The undo itself, taken back, so it can't say something else than the undo."""
+    savepoint = session.begin_nested()
+
+    try:
+        effect = undo_entry(session, OWNER, event_id)
+    finally:
+        savepoint.rollback()
+
+    return UndoEffect(None, effect.changes)
+
+
+def undo_entry(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
+    """Takes these tags off again, or puts them back."""
     entry = activity.require_undoable(session, event_id)
     ids = proposal_history.ids_in(entry)
     lock_suggestions(session, ids)
@@ -933,7 +950,9 @@ def undo_entry(session: Session, actor: Actor, event_id: UUID) -> UUID:
     if done.changed != len(ids) or len(done.event_ids) != 1:
         raise _changed_in_history()
 
-    return done.event_ids[0]
+    (undone_id,) = done.event_ids
+
+    return UndoEffect(undone_id, activity.get_event(session, undone_id).changes)
 
 
 def _changed_in_history() -> ConflictError:
