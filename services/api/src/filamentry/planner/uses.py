@@ -14,12 +14,12 @@ from filamentry.planner.contracts import (
     ListedPlate,
     ListedPrint,
     ModelInPlan,
-    PlanFacts,
     PlanItem,
     ProjectProgress,
     ProjectsShown,
     ProjectState,
 )
+from filamentry.planner.in_plan import plan_facts
 from filamentry.planner.items import read_spool
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.projects import STILL_RESERVED, prints_of_project
@@ -28,11 +28,6 @@ from filamentry.printer.contracts import PrintEnd
 from filamentry.spools import service as spools
 
 _IS_OPEN = ProjectRow.state == "open"
-
-
-def plan_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, PlanFacts]:
-    """What the accepted plan says per model. Empty until the planner has plans."""
-    return {}
 
 
 # --- The planning list ----------------------------------------------------------------------------

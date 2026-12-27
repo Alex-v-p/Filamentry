@@ -116,7 +116,8 @@ def test_without_a_plan_the_other_modules_hear_that_there_is_none() -> None:
 
     assert plan.next_planned(session) is None
     assert plan.planned_plates(session, [uuid4()]) == {}
-    assert plan.effect_of_figures(session, uuid4()) is None
+    assert plan.effects_of_figures(session, [uuid4()]) == {}
+    assert plan.on_spools(session, [uuid4()]) == {}
 
 
 # --- Requests -------------------------------------------------------------------------------------
