@@ -82,6 +82,22 @@ def panel_of(source: PanelSource) -> PanelView | None:
     return None
 
 
+@dataclass(frozen=True)
+class AgainstRules:
+    """The first plate of the accepted plan that the present hours and rules don't allow."""
+
+    run: ForecastRun
+    # Its swap falls in days away: without those dates it would fit.
+    is_away: bool = False
+    # It prints in the sleep hours. False: its swap falls outside the hours.
+    is_at_night: bool = False
+
+
+def first_against_rules(source: PanelSource) -> AgainstRules | None:
+    """Whether or not the owner has read the panel about it."""
+    return _Panels(source).against_rules()
+
+
 def _panel(
     code: PanelCode,
     title: str,
@@ -274,15 +290,17 @@ class _Panels:
         if is_noted(self._session, SeenNote.RULE_BROKEN, key):
             return None
 
-        first_away = self._first_swap_outside(self._hours_now(with_dates=True))
+        broken = self.against_rules()
 
-        if first_away is not None:
+        if broken is None:
+            return None
+
+        if not broken.is_at_night:
+            first_away = broken.run
             moment = first_away.swap_from
             assert moment is not None  # noqa: S101 - only plates with times are looked at
-            # Without the dates it would fit: then the days away are in the way, not a rule.
-            is_away = self._first_swap_outside(self._hours_now(with_dates=False)) != first_away
 
-            if is_away:
+            if broken.is_away:
                 return _panel(
                     PanelCode.AWAY,
                     "Your plan needs you while you're away",
@@ -293,14 +311,23 @@ class _Panels:
 
             return self._rule_broken(first_away, f"It needs you {day_and_time(moment)}.")
 
+        name = self._names.name(broken.run.run_id)
+
+        return self._rule_broken(broken.run, f"{name} prints while you sleep.")
+
+    def against_rules(self) -> AgainstRules | None:
+        settings = preferences.get_preferences(self._session)
+        first_away = self._first_swap_outside(self._hours_now(with_dates=True))
+
+        if first_away is not None:
+            # Without the dates it would fit: then the days away are in the way, not a rule.
+            is_away = self._first_swap_outside(self._hours_now(with_dates=False)) != first_away
+
+            return AgainstRules(first_away, is_away=is_away)
+
         at_night = self._first_at_night(prints_overnight=settings.prints_may_run_overnight)
 
-        if at_night is None:
-            return None
-
-        name = self._names.name(at_night.run_id)
-
-        return self._rule_broken(at_night, f"{name} prints while you sleep.")
+        return None if at_night is None else AgainstRules(at_night, is_at_night=True)
 
     def _rule_broken(self, one: ForecastRun, sentence: str) -> PanelView:
         return _panel(

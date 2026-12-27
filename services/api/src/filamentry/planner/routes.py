@@ -9,7 +9,7 @@ from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.settings import get_settings as app_settings
-from filamentry.planner import service
+from filamentry.planner import service, settings_effect
 from filamentry.planner.contracts import ProjectsShown
 from filamentry.planner.schemas import (
     DatesChange,
@@ -40,6 +40,8 @@ def _settings_view(session: SessionDep) -> SettingsView:
         service.get_preferences(session),
         timezone=app_settings().timezone,
         today=service.today(session),
+        plan_effect=settings_effect.plan_effect(session),
+        never_fit=settings_effect.never_fit(session),
     )
 
 

@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Any, Self
 from uuid import UUID
 
@@ -21,10 +22,12 @@ from filamentry.planner.contracts import (
     PlannerSettings,
     PlannerUndo,
     PlannerValues,
+    PlateRef,
     ProjectState,
     StoppedProject,
     StopPreview,
 )
+from filamentry.planner.schemas_plan import PlateView
 
 # A percentage with one decimal travels as a string, like grams.
 Percent = SignedGrams
@@ -85,6 +88,23 @@ class SettingsRequest(BaseModel):
         )
 
 
+class SettingsPlanReason(StrEnum):
+    SWAP_HOURS = "swap_hours"  # a swap falls outside your hours
+    AWAY = "away"  # a swap falls in days away
+    PRINTS_AT_NIGHT = "prints_at_night"  # while prints may not run overnight
+
+
+class SettingsPlanEffect(BaseModel):
+    """The first swap or plate of the accepted plan that the settings don't allow any more."""
+
+    reason: SettingsPlanReason
+    plate: PlateView
+    swap_at: UtcInstant | None
+    starts_at: UtcInstant | None
+    ends_at: UtcInstant | None
+    is_tentative: bool  # "about"
+
+
 class SettingsView(BaseModel):
     weekday_hours: list[HourLineBody] | None
     weekend_hours: list[HourLineBody] | None
@@ -106,13 +126,31 @@ class SettingsView(BaseModel):
     timezone: str
     # On the planner's clock: the first day new dates can start.
     today: date
-    # The first swap or plate of the accepted plan that no longer fits. Always null until there
-    # are plans.
-    plan_effect: None = None
+    # Null: there is no accepted plan, or everything in it still fits.
+    plan_effect: SettingsPlanEffect | None = None
+    # Plates that no plan can have while prints may not run overnight: "No plan is possible for
+    # Frame while this is off."
+    never_fit: list[PlateRef] = []
 
     @classmethod
-    def of(cls, settings: PlannerSettings, *, timezone: str, today: date) -> Self:
-        return cls.model_validate({**asdict(settings), "timezone": timezone, "today": today})
+    def of(
+        cls,
+        settings: PlannerSettings,
+        *,
+        timezone: str,
+        today: date,
+        plan_effect: SettingsPlanEffect | None,
+        never_fit: list[PlateRef],
+    ) -> Self:
+        return cls.model_validate(
+            {
+                **asdict(settings),
+                "timezone": timezone,
+                "today": today,
+                "plan_effect": plan_effect,
+                "never_fit": never_fit,
+            }
+        )
 
 
 class SettingsSaved(SettingsView):
