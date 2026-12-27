@@ -38,7 +38,8 @@ def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> Reserv
 
     When the attempt is already settled, the run's reservation is closed in the same transaction.
     Writes no history: the note is for the caller's entry about the print. A demo print only fills
-    a sample plate, and any other print the owner's own (``other_kind_of_plate``).
+    a sample plate, and any other print the owner's own (``other_kind_of_plate``). What came free
+    when this print was unlinked from a run that was given up is held again, when it still fits.
     """
     with session.begin_nested():
         attempt = lock_attempt(session, attempt_id)
@@ -47,6 +48,12 @@ def link_run(session: Session, attempt_id: UUID, planned_run_id: UUID) -> Reserv
         is_kind_known = attempt.uses is not None or attempt.settlement_number > 0
 
         if link(session, attempt, planned_run_id, is_kind_known=is_kind_known):
+            lock_spools(session, run_outcomes.spools_of_run(session, planned_run_id))
+            held_again = run_outcomes.take_up_again(session, planned_run_id, attempt_id)
+
+            if held_again:
+                mark_stock_changed(session, held_again)
+
             return close_linked_run(session, attempt)
 
     return ReservationNote()
