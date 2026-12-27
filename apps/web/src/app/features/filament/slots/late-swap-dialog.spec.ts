@@ -3,7 +3,14 @@ import { TestBed } from '@angular/core/testing';
 
 import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
-import { answer, dialogText, setUpOrganise } from '../../library/select/organise-testing';
+import {
+  answer,
+  button,
+  dialogText,
+  press,
+  setUpOrganise,
+  toastText,
+} from '../../library/select/organise-testing';
 import { hold, spoolData } from '../spool/test-spool';
 import { amount } from '../text/test-amounts';
 import { spoolRef } from '../weigh/weigh-testing';
@@ -114,5 +121,85 @@ describe('the question about a swap that was entered late', () => {
     });
 
     expect(text).not.toContain('Your plan');
+  });
+
+  const SWAP = '/api/v1/filament/slots/late-swap';
+
+  const byHand = (id: string, name: string) => ({
+    attempt_id: id,
+    name,
+    started_at: null,
+    grams: '6',
+    settlement_number: 1,
+    from_spool: blackA,
+    channel: null,
+  });
+
+  /** Two prints that were logged by hand, so without a slot. */
+  async function openTwo(moved: string[], leftOut: string[]): Promise<void> {
+    openLateSwapDialog(TestBed.inject(Surfaces), {
+      prints: [byHand('print-1', 'Test clip'), byHand('print-2', 'Label')],
+      toSpool: blackC,
+      since: 'Black C was in slot 1 since 18:00.',
+      startsSeenAtMs: null,
+    });
+    await answer(http, PREVIEW, { moved, left_out: leftOut, event_ids: [], spools: [] });
+    await answer(http, '/api/v1/filament/spools/spool-c', spoolData({ spool: blackC }).page);
+  }
+
+  it('says that everything moved when nothing was left out', async () => {
+    await openTwo(['print-1', 'print-2'], []);
+    await press('Move it to Black C');
+    await answer(http, SWAP, {
+      moved: ['print-1', 'print-2'],
+      left_out: [],
+      event_ids: ['event-1', 'event-2'],
+      spools: [],
+    });
+
+    expect(toastText()).toContain('Test clip and Label moved to Black C');
+    expect(toastText()).toContain('Undo');
+    expect(toastText()).not.toContain('meanwhile');
+  });
+
+  it('never says that something moved when the server left it out', async () => {
+    await openTwo(['print-1', 'print-2'], []);
+    await press('Move it to Black C');
+    await answer(http, SWAP, {
+      moved: [],
+      left_out: ['print-1', 'print-2'],
+      event_ids: [],
+      spools: [],
+    });
+
+    expect(toastText()).toContain(
+      'Test clip and Label aren’t moved: the prints, the slot or Black C changed meanwhile.',
+    );
+    expect(toastText()).not.toContain('moved to');
+    expect(toastText()).not.toContain('Undo');
+  });
+
+  it('names what moved and what didn’t', async () => {
+    await openTwo(['print-1', 'print-2'], []);
+    await press('Move it to Black C');
+    await answer(http, SWAP, {
+      moved: ['print-1'],
+      left_out: ['print-2'],
+      event_ids: ['event-1'],
+      spools: [],
+    });
+
+    expect(toastText()).toContain(
+      'Test clip moved to Black C. Label isn’t moved: the print, the slot or Black C changed meanwhile.',
+    );
+    expect(toastText()).toContain('Undo');
+  });
+
+  it('doesn’t offer a move of which the preview says that nothing would move', async () => {
+    await openTwo([], ['print-1', 'print-2']);
+
+    expect(dialogText()).toContain('Test clip and Label aren’t moved');
+    expect(button('Leave it')).toBeTruthy();
+    expect(dialogText()).not.toContain('Move it to');
   });
 });
