@@ -1,13 +1,13 @@
 """Revisions of a part, and which one the owner chose. Whether they fit is in ``fits.py``."""
 
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, aliased
 
 from filamentry.activity.contracts import (
     CHANGED_SINCE,
@@ -56,12 +56,12 @@ _NUMBERED = re.compile(r"(.*?)(\d+)")
 _ONE_LETTER = re.compile(r"[a-yA-Y]")
 
 
-def next_revision_label(labels: Sequence[str]) -> str:
+def next_revision_label(labels: Sequence[str], also_taken: Collection[str] = ()) -> str:
     """The name to offer for the next revision. ``labels`` are those there are, oldest first.
 
     It follows the last one: b gives c, 7 gives 8 and r2 gives r3. Anything else gives a number.
     """
-    taken = {label.lower() for label in labels}
+    taken = {label.lower() for label in (*labels, *also_taken)}
     candidate = _after(labels[-1]) if labels else None
 
     if candidate is None:
@@ -367,8 +367,12 @@ def delete_revision(session: Session, actor: Actor, revision_id: UUID) -> None:
     if revision.archived_at is not None:
         return
 
+    # The prints of a revision that became one with it are its prints too.
     has_prints = session.scalar(
-        select(PrintRecord.id).where(PrintRecord.revision_id == revision.id).limit(1)
+        select(PrintRecord.id)
+        .join(Revision, Revision.id == PrintRecord.revision_id)
+        .where(or_(Revision.id == revision.id, Revision.merged_into_id == revision.id))
+        .limit(1)
     )
 
     if has_prints is not None:
@@ -379,6 +383,7 @@ def delete_revision(session: Session, actor: Actor, revision_id: UUID) -> None:
         .where(
             Revision.part_id == part.id,
             Revision.archived_at.is_(None),
+            Revision.merged_into_id.is_(None),
             Revision.id != revision.id,
         )
         .limit(1)
@@ -450,6 +455,9 @@ def set_preferred(
         if revision.archived_at is not None:
             raise ConflictError("Restore this revision before preferring it.")
 
+        if revision.merged_into_id is not None:
+            raise ConflictError("This revision is part of another one now.", code="revision_merged")
+
         chosen_before = clear_choice(session, part.id)
 
         # Taking over what the app kept in use replaces no other revision.
@@ -492,15 +500,23 @@ def set_preferred(
 
 
 def revision_refs(session: Session, revision_ids: Sequence[UUID]) -> dict[UUID, RevisionRef]:
-    """Names and fit for the given revisions; unknown IDs are left out."""
+    """Names and fit for the given revisions; unknown IDs are left out.
+
+    One that became one with another is called as that one, and has its fit (D10).
+    """
+    kept = aliased(Revision)
     rows = session.execute(
-        select(Revision, Part, Model)
+        select(Revision, Part, Model, kept)
         .join(Part, Part.id == Revision.part_id)
         .join(Model, Model.id == Part.model_id)
+        .outerjoin(kept, kept.id == Revision.merged_into_id)
         .where(Revision.id.in_(revision_ids))
     ).all()
 
-    return {revision.id: revision_ref(model, part, revision) for revision, part, model in rows}
+    return {
+        revision.id: replace(revision_ref(model, part, shown or revision), revision_id=revision.id)
+        for revision, part, model, shown in rows
+    }
 
 
 def check_same_model(session: Session, first_id: UUID, second_id: UUID) -> Model:

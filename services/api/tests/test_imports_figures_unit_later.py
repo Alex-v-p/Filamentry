@@ -35,12 +35,6 @@ from tests.test_imports_figures_unit_stored import (
 __all__ = ["fake_reader", "incoming"]
 pytestmark = pytest.mark.postgres
 
-NEEDS_OTHER_FILES = pytest.mark.xfail(
-    strict=True,
-    reason="stl-unit 1: load_shape of parsing/shape_compare.py reads an STL as mm only, and "
-    "known_models.py takes the shape of a revision from its objects",
-)
-
 
 @dataclass
 class SleeveInInches:
@@ -109,7 +103,6 @@ def test_the_shape_in_inches_is_noted_with_its_size_and_file(sleeve: SleeveInInc
     assert {one.file_name for one in noted} == {"sleeve.stl"}
 
 
-@NEEDS_OTHER_FILES
 @pytest.mark.parametrize(("name", "is_sliced"), [("export.3mf", False), ("export.gcode.3mf", True)])
 def test_a_later_file_of_the_size_in_inches_has_the_same_shape(
     sleeve: SleeveInInches, name: str, is_sliced: bool
@@ -129,7 +122,6 @@ def test_a_later_file_of_the_size_in_inches_has_the_same_shape(
     assert (plate["project"] is None) == is_sliced
 
 
-@NEEDS_OTHER_FILES
 def test_a_later_file_of_the_size_in_mm_has_another_shape(sleeve: SleeveInInches) -> None:
     page = sleeve.drop("export.3mf", SMALL, grams="20")
 

@@ -195,7 +195,11 @@ def contents_set(state: PlateState, event: ContentsSet, number: int) -> Applied:
     objects, merged = _as_pieces(known, event) if event.is_entered else (event.objects, {})
     changed = told(known, objects, is_other_file=False)
     in_use = {**changed.parts.in_use, **merged}
-    changed = replace(changed, parts=replace(changed.parts, in_use=in_use))
+    changed = replace(
+        changed,
+        parts=replace(changed.parts, in_use=in_use),
+        named_objects=event.named_objects,
+    )
 
     if event.is_entered:
         changed = _with_numbers_entered(changed, event)

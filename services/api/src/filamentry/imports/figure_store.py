@@ -314,6 +314,9 @@ def _store_objects(session: Session, plate_id: UUID, state: PlateState) -> None:
         if one.revision is None:
             unassigned[key] += one.copies
 
+    if state.names_all_of(copies):
+        unassigned.clear()
+
     names = _names_of_objects(session, plate, unassigned.keys())
     plate.objects = dict(copies)
     plate.unassigned_objects = sorted(

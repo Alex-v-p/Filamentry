@@ -139,7 +139,7 @@ def _good_prints(item: RevisionStanding) -> list[datetime]:
 
 def has_open_failure(part: PartStanding, item: RevisionStanding) -> bool:
     """Whether this revision failed, and no newer good print of it or a newer one followed."""
-    revisions = part.revisions[part.revisions.index(item) :]
+    revisions = part.kept_revisions[part.kept_revisions.index(item) :]
 
     return _failed_since_good_print(item, revisions)
 

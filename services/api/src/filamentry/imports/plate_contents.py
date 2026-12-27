@@ -175,7 +175,8 @@ def _what_the_unknown_are(
     session: Session, plate: Plate, before: Sequence[PlateContent], wanted: Sequence[PlateContent]
 ) -> dict[str, tuple[UUID, int]] | None:
     """The revision and copies of each unknown object, by its key, when that is all that the owner
-    filled in. None: something else changed too, or the numbers don't fit these objects."""
+    filled in; none of them when the numbers don't fit these objects. None: something else
+    changed too."""
     if not plate.unassigned_objects:
         return None
 
@@ -205,12 +206,12 @@ def _what_the_unknown_are(
             revision_id = max(added, key=lambda each: (added[each], each))
 
         if added[revision_id] < one.copies:
-            return None
+            return {}
 
         added[revision_id] -= one.copies
         links[one.key] = (revision_id, one.copies)
 
-    return None if +added else links
+    return {} if +added else links
 
 
 def _unknown_objects(session: Session, plate: Plate) -> list[_Unknown]:
@@ -269,10 +270,15 @@ def _fill_in(
         )
 
     objects = (
-        *(placed(one.revision_id, one.copies) for one in before),
+        *(placed(one.revision_id, one.copies) for one in (before if links else contents)),
         *(placed(revision_id, copies, key) for key, (revision_id, copies) in links.items()),
     )
-    event = ContentsSet(objects, figure_events.local_moment(utc_now()), is_entered=True)
+    event = ContentsSet(
+        objects,
+        figure_events.local_moment(utc_now()),
+        is_entered=True,
+        named_objects=dict(plate.objects) or None,
+    )
     plates.set_contents(session, plate.id, contents)
     figure_store.append(session, actor, plate.id, [event], task)
     figure_catch_up.catch_up(session, [plate.id])

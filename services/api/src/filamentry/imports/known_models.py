@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from filamentry.imports import gcode_names
 from filamentry.imports.contracts import ImportStatus, PlateRequirement
 from filamentry.imports.contracts_adding import ShapeMatch
+from filamentry.imports.figure_unit_queue import names_no_unit
 from filamentry.imports.models import (
     ImportRecord,
     Plate,
@@ -21,11 +22,13 @@ from filamentry.imports.models import (
     Shape,
     SlicerProject,
 )
+from filamentry.imports.parsing.types import ParsedFile
 from filamentry.imports.queries import load_requirements
 from filamentry.imports.shape_matches import Match
-from filamentry.imports.shapes import shapes_of
+from filamentry.imports.shapes import of_revisions, shapes_of
 from filamentry.library import service as library
-from filamentry.library.contracts import PartInfo, RevisionRef
+from filamentry.library.contracts import PartInfo, RevisionRef, SizeUnit
+from filamentry.library.units import unit_choices
 
 
 @dataclass(frozen=True)
@@ -166,7 +169,16 @@ def _shapes(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, dict[str,
         )
     )
     found = {(row[0], row[1]) for row in of_objects if row[0] and row[1]}
-    found |= _shapes_of_older(session, model_ids, {revision_id for _, revision_id in found})
+    equal = _equal_shapes(session)
+    sizes_before = _sizes_before(session, {revision_id for _, revision_id in found}, equal)
+    found = {
+        (fingerprint, revision_id)
+        for fingerprint, revision_id in found
+        if equal.get(fingerprint, fingerprint) not in sizes_before.get(revision_id, ())
+    }
+    # A revision in another unit has the shape of that size, beside those of its other files.
+    is_complete = {revision_id for _, revision_id in found} - sizes_before.keys()
+    found |= _shapes_of_older(session, model_ids, is_complete)
     refs = library.revision_refs(session, list({revision_id for _, revision_id in found}))
     known: defaultdict[UUID, dict[str, RevisionRef]] = defaultdict(dict)
 
@@ -179,6 +191,64 @@ def _shapes(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, dict[str,
             known[ref.model_id][fingerprint] = ref
 
     return known
+
+
+def _sizes_before(
+    session: Session, revision_ids: Collection[UUID], equal: Mapping[str, str]
+) -> dict[UUID, set[str]]:
+    """Per revision that got another unit, the shape that its STL had as mm (E23).
+
+    The object of the file keeps the shape of the first read. Only that one is left out: a 3MF
+    can place its object with a scale, and is recognised by the shape as placed.
+    """
+    in_another_unit = {
+        revision_id
+        for revision_id, unit in unit_choices(session, revision_ids).items()
+        if unit not in (SizeUnit.MM, SizeUnit.UNKNOWN)
+    }
+
+    if not in_another_unit:
+        return {}
+
+    known = of_revisions(session, in_another_unit)
+    file_ids = {
+        revision_id: UUID(shapes.current.source.file)
+        for revision_id, shapes in known.items()
+        if shapes.current is not None and shapes.current.source.file is not None
+    }
+    first_reads = {
+        record.model_file_id: ParsedFile.model_validate(record.found)
+        for record in session.scalars(
+            select(ImportRecord)
+            .where(
+                ImportRecord.model_file_id.in_(file_ids.values()), ImportRecord.found.is_not(None)
+            )
+            .order_by(ImportRecord.id)
+        )
+    }
+    before: dict[UUID, set[str]] = {}
+
+    for revision_id, file_id in file_ids.items():
+        parsed = first_reads.get(file_id)
+
+        if parsed is None or not names_no_unit(parsed):
+            continue
+
+        roots = {
+            equal.get(one.fingerprint, one.fingerprint) for one in parsed.objects if one.fingerprint
+        }
+        current = known[revision_id].current
+        now = {
+            equal.get(one.shape, one.shape)
+            for one in (current.shapes if current else ())
+            if one.shape
+        }
+
+        # Until it was read in that unit, the size in mm is still the one that counts.
+        if now.isdisjoint(roots):
+            before[revision_id] = roots
+
+    return before
 
 
 def _shapes_of_older(

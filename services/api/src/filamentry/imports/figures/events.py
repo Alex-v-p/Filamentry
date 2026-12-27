@@ -58,6 +58,9 @@ class ContentsSet:
     is_change: bool = False
     # The owner entered them here: these copies count, and the shapes were known all along.
     is_entered: bool = False
+    # The objects of its file, with their copies, when the owner named all there is on the plate.
+    # Whatever is no part then is nothing, for as long as the plate has these same objects.
+    named_objects: Mapping[str, int] | None = None
     # What was on the plate, when nobody knew it before this event.
     filled_in: PlateFacts | None = None
 

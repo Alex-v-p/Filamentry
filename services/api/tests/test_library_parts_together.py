@@ -130,9 +130,6 @@ def test_only_another_shape_gets_the_next_number(rails: Rails) -> None:
     assert (moved.label, moved.merged_into_id) == ("3", None)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Issue 3: standings.py doesn't follow Revision.merged_into_id yet"
-)
 def test_the_good_pieces_of_both_parts_count(rails: Rails) -> None:
     for part_id, good in ((rails.left, 3), (rails.right, 5)):
         attempt_id = uuid4()

@@ -61,11 +61,11 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
     for standing in load_standings(session, [model.id]).get(model.id, []):
         revisions = []
 
-        for item in standing.revisions:
+        for item in standing.kept_revisions:
             if item.revision.archived_at is not None:
                 continue
 
-            own = [ref for ref in references if ref.revision_id == item.revision.id]
+            own = [ref for ref in references if ref.revision_id in item.ids]
             measured = [
                 geometry
                 for ref in own
@@ -88,6 +88,7 @@ def model_context(session: Session, model_id: UUID) -> ModelContext:
                         for record in item.prints
                         if record.attempt_id is None
                     ),
+                    merged=tuple(revision_ref(model, standing.part, one) for one in item.merged),
                 )
             )
 

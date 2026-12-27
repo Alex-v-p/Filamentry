@@ -345,27 +345,7 @@ def test_figures_that_come_later_keep_what_was_said(partly: Parts) -> None:
     assert _print(partly, "good", is_known=True)["contents_known"]
 
 
-_FORGOTTEN = "Issue 2: the state of a plate can't say that all of it was named (plate_state.py)"
-
-
-@pytest.mark.parametrize(
-    ("partly", "rest"),
-    [
-        ("project", {"Frame": 1, "Clip": 1}),
-        pytest.param(
-            "project", {"Frame": 1}, marks=pytest.mark.xfail(strict=True, reason=_FORGOTTEN)
-        ),
-        pytest.param(
-            "sliced",
-            {"Frame": 1, "Clip": 1},
-            marks=pytest.mark.xfail(strict=True, reason=_FORGOTTEN),
-        ),
-        pytest.param(
-            "sliced", {"Frame": 1}, marks=pytest.mark.xfail(strict=True, reason=_FORGOTTEN)
-        ),
-    ],
-    indirect=["partly"],
-)
+@pytest.mark.parametrize("rest", [{"Frame": 1, "Clip": 1}, {"Frame": 1}])
 def test_another_slice_keeps_what_was_said(partly: Parts, rest: dict[str, int]) -> None:
     partly.say("2", **rest)
     plates = [a_plate("1", "frame", "clip", grams="22"), a_plate("2", "frame", "what", grams="22")]
@@ -398,9 +378,6 @@ def test_saying_that_the_unknown_piece_is_nothing_can_be_undone(partly: Parts) -
     assert partly.unknown_on("2") == ["what"]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Issue 2: the state of a plate can't say it (figure_store.py)"
-)
 def test_a_piece_that_is_nothing_stays_that(parts: Parts) -> None:
     plates = [a_plate("1", "frame"), a_plate("2", "frame", "what")]
     parts.add(a_project(plates, {"frame": "frame", "what": "odd"}), {"Frame": ["frame"]})
@@ -410,9 +387,6 @@ def test_a_piece_that_is_nothing_stays_that(parts: Parts) -> None:
     assert parts.unknown_on("2") == []
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Issue 2: the state of a plate can't say it (plate_state.py)"
-)
 def test_one_unknown_object_can_be_two_pieces(parts: Parts) -> None:
     plates = [a_plate("1", "frame", "clip"), a_plate("2", "frame", "what")]
     shapes = {"frame": "frame", "clip": "clip", "what": "odd"}

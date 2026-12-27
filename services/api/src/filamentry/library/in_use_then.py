@@ -127,7 +127,11 @@ def _in_use_at(session: Session, standing: PartStanding, moment: datetime) -> UU
     in_use = chosen.revision if chosen else _by_rule(session, standing, there, moment)
 
     # A deleted revision has no prints, so this print can't be given to it.
-    return None if in_use is None or in_use.archived_at is not None else in_use.id
+    if in_use is None or in_use.archived_at is not None:
+        return None
+
+    # It became one with another since, when parts were merged.
+    return in_use.merged_into_id or in_use.id
 
 
 def _rows_then(session: Session, standing: PartStanding, moment: datetime) -> list[_Then] | None:

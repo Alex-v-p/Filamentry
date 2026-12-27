@@ -1,5 +1,6 @@
 """What the events of a plate add up to, and the plate as it is now."""
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -218,6 +219,8 @@ class PlateState:
     rejected: frozenset[str] = frozenset()
     # What the last whole project replaced of the changes made here (B34.22).
     replaced: tuple[Difference, ...] = ()
+    # The objects of its file, with their copies, when the owner named all of them.
+    named_objects: Mapping[str, int] | None = None
 
     # --- The plate now ----------------------------------------------------------------------------
 
@@ -245,8 +248,25 @@ class PlateState:
         contents = parts.contents(self.told)
         here = self.project_of(contents)
 
+        # The project can't say what the owner made of an object that is no part.
+        if here is not None and self._names_unknown_of(here):
+            return contents
+
         # The project of these revisions says how many there are, with the changes made here on top.
         return (here and parts.contents(here.file.facts.objects or ())) or contents
+
+    def _names_unknown_of(self, here: ProjectHere) -> bool:
+        objects = here.file.facts.objects or ()
+        copies: Counter[str] = Counter()
+
+        for one in objects:
+            copies[one.name or ""] += one.copies
+
+        return self.names_all_of(copies) and any(one.revision is None for one in objects)
+
+    def names_all_of(self, objects: Mapping[str, int]) -> bool:
+        """Whether the owner said what is on the plate, with exactly these objects on it."""
+        return self.named_objects is not None and dict(self.named_objects) == dict(objects)
 
     @property
     def part_of(self) -> Mapping[str, str]:

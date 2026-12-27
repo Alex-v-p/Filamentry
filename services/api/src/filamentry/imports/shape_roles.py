@@ -264,10 +264,12 @@ def _labels(session: Session, model_id: UUID, part_id: UUID) -> list[str]:
     context = library.model_context(session, model_id)
 
     return [
-        revision.ref.revision_label
+        ref.revision_label
         for part in context.parts
         if part.part_id == part_id
         for revision in part.revisions
+        # Last the one that stays, because the next name follows it.
+        for ref in reversed(revision.refs)
     ]
 
 

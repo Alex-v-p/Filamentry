@@ -460,6 +460,14 @@ class RevisionContext:
     prints: tuple[PrintFact, ...]
     # History from before the app, which has no attempt.
     imported_prints: tuple[ImportedPrint, ...] = ()
+    # Those that became one with it when parts were merged, under their own names. Their files and
+    # prints are among the ones above.
+    merged: tuple[RevisionRef, ...] = ()
+
+    @property
+    def refs(self) -> tuple[RevisionRef, ...]:
+        """For who looks for every revision that plates, prints and files can name."""
+        return (self.ref, *self.merged)
 
 
 @dataclass(frozen=True)

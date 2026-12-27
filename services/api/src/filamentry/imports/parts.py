@@ -70,10 +70,11 @@ def add_next_revision(
     """
     context = library.model_context(session, model_id)
     labels = {
-        revision.ref.revision_label.lower()
+        ref.revision_label.lower()
         for part in context.parts
         if part.part_id == part_id
         for revision in part.revisions
+        for ref in revision.refs
     }
     number = len(labels) + 1
 

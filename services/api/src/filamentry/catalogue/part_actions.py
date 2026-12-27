@@ -54,9 +54,10 @@ def save_parts(
 def _shapes_of(session: Session, model_id: UUID) -> Mapping[UUID, tuple[str, ...]]:
     """Of every revision: those with the same shape become one when their parts are merged."""
     revision_ids = [
-        revision.ref.revision_id
+        ref.revision_id
         for part in library.model_context(session, model_id).parts
         for revision in part.revisions
+        for ref in revision.refs
     ]
 
     return imports.shape_keys(session, revision_ids)
@@ -135,10 +136,11 @@ def split(session: Session, actor: Actor, part_id: UUID) -> PartsChange:
 
 def _revisions_of(session: Session, model_id: UUID, part_id: UUID) -> list[UUID]:
     return [
-        revision.ref.revision_id
+        ref.revision_id
         for part in library.model_context(session, model_id).parts
         if part.part_id == part_id
         for revision in part.revisions
+        for ref in revision.refs
     ]
 
 

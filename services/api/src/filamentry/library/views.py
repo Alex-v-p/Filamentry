@@ -62,30 +62,28 @@ def last_good_prints(session: Session, revision_ids: Collection[UUID]) -> dict[U
     """Per revision its newest print with the result Good; one without a date is the oldest.
 
     A revision that never came out Good is left out. Partly good isn't Good, and a simulated print
-    only counts for a sample model.
+    only counts for a sample model. A print of a revision that became one with it counts too.
     """
-    records = session.scalars(
-        select(PrintRecord)
+    counts_for = func.coalesce(Revision.merged_into_id, Revision.id)
+    rows = session.execute(
+        select(counts_for, PrintRecord)
+        .join(Revision, Revision.id == PrintRecord.revision_id)
         .join(Model, Model.id == PrintRecord.model_id)
         .where(
-            PrintRecord.revision_id.in_(revision_ids),
+            counts_for.in_(revision_ids),
             PrintRecord.outcome == PrintOutcome.SUCCESS,
             func.coalesce(PrintRecord.copies_failed, 0) == 0,
             Model.is_demo | ~PrintRecord.simulated,
         )
-        .ext(distinct_on(PrintRecord.revision_id))
+        .ext(distinct_on(counts_for))
         .order_by(
-            PrintRecord.revision_id,
+            counts_for,
             PrintRecord.finished_at.desc().nulls_last(),
             PrintRecord.id.desc(),
         )
     )
 
-    return {
-        record.revision_id: print_out(record)
-        for record in records
-        if record.revision_id is not None
-    }
+    return {revision_id: print_out(record) for revision_id, record in rows}
 
 
 def _size(facts: FileFacts | None, unit: str | None) -> Size | None:
@@ -104,8 +102,8 @@ def _revision_of(file: ModelFile, parts: Sequence[PartStanding]) -> Revision | N
         (
             one.revision
             for part in parts
-            for one in part.revisions
-            if one.revision.id == file.revision_id
+            for one in part.kept_revisions
+            if file.revision_id in one.ids
         ),
         None,
     )
@@ -177,7 +175,7 @@ def _revision_out(item: RevisionStanding, part: PartStanding, files: list[FileOu
         fit_records=[
             FitOut.model_validate(record, from_attributes=True) for record in item.fit_records
         ],
-        files=[file for file in files if file.revision_id == revision.id],
+        files=[file for file in files if file.revision_id in item.ids],
         prints=[print_out(record) for record in item.prints],
         copies=Copies.model_validate(item.copies, from_attributes=True),
     )
@@ -275,7 +273,7 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
                 version=part.part.version,
                 is_proven=part.is_proven,
                 best_revision_id=part.best.revision.id if part.best else None,
-                revisions=[_revision_out(item, part, files) for item in part.revisions],
+                revisions=[_revision_out(item, part, files) for item in part.kept_revisions],
             )
             for part in parts
         ],
