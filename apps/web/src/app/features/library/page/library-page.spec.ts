@@ -485,14 +485,20 @@ describe('LibraryPage', () => {
     );
   });
 
-  it('leads to no page that isn’t built', async () => {
+  it('leads an empty library to the pages for adding', async () => {
     const { page, list, contents } = await open('/');
 
     await list([]);
     await contents(0, 0);
     await vi.waitFor(() => expect(page().querySelector('app-first-use')).not.toBeNull());
 
-    expect(page().querySelector('app-first-use ul, app-first-use button')).toBeNull();
+    const ways = [...page().querySelectorAll('app-first-use li a')];
+
+    expect(ways.map((way) => way.getAttribute('href'))).toEqual([
+      '/add',
+      '/add/link',
+      '/folders/new',
+    ]);
   });
 
   /** The address after a step, once the page asks for its list. */

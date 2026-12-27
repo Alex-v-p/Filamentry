@@ -1,13 +1,12 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
-import { formatTime } from '../../../core/format/instant';
 import { LoadContent, LoadState, Status } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { checkedWords, folderStatus } from '../../folders/data/folder-words';
 import { SectionTitle } from '../section-title';
-import { Folder, isWatched } from './summaries';
 
 @Component({
   selector: 'app-folders-section',
@@ -26,28 +25,32 @@ import { Folder, isWatched } from './summaries';
 
     <app-load-state
       variant="part"
-      [resource]="folder"
+      [resource]="folders"
       failedTitle="Your folders didn’t load"
       safeText="Your files are safe."
       what="Loading your folders"
     >
-      <ng-template appLoadContent let-watched>
-        @if (isWatched(watched)) {
-          <div class="panel row g12 px-5 py-3">
-            <app-icon name="folder" />
+      <ng-template appLoadContent>
+        @if (rows().length > 0) {
+          <ul class="panel">
+            @for (row of rows(); track row.id) {
+              <li class="row g12 border-line px-5 py-3 not-first:border-t">
+                <app-icon name="folder" />
 
-            <div class="grow">
-              <p class="b">{{ watched.name }}</p>
+                <div class="grow [overflow-wrap:anywhere]">
+                  <p class="b">{{ row.name }}</p>
 
-              <p class="s m">{{ detailOf(watched) }}</p>
-            </div>
+                  <p class="s m">{{ row.detail }}</p>
+                </div>
 
-            @if (watched.state === 'available') {
-              <app-status kind="ok" icon="check" words="Watching" />
-            } @else if (watched.state === 'unavailable') {
-              <app-status kind="warn" icon="nolink" words="Offline" />
+                <app-status
+                  [kind]="row.status.kind"
+                  [icon]="row.status.icon"
+                  [words]="row.status.word"
+                />
+              </li>
             }
-          </div>
+          </ul>
 
           <a class="btn mt-3 self-start" routerLink="/folders">Manage folders</a>
         } @else {
@@ -55,7 +58,7 @@ import { Folder, isWatched } from './summaries';
 
           <p class="s m">Filamentry can pick up new files from a folder by itself.</p>
 
-          <a class="btn sm mt-2.5 self-start" routerLink="/folders">Watch a folder</a>
+          <a class="btn sm mt-2.5 self-start" routerLink="/folders/new">Watch a folder</a>
         }
       </ng-template>
     </app-load-state>
@@ -64,22 +67,17 @@ import { Folder, isWatched } from './summaries';
 export class FoldersSection {
   private readonly api = inject(ApiClient);
 
-  protected readonly isWatched = isWatched;
-
-  protected readonly folder = createResource({
-    params: () => 'settings-folder',
-    load: () => this.api.get('/api/v1/imports/watched'),
+  protected readonly folders = createResource({
+    params: () => 'settings-folders',
+    load: () => this.api.get('/api/v1/imports/folders'),
   });
 
-  protected detailOf(folder: Folder): string {
-    if (folder.state === 'unavailable') {
-      const since = formatTime(folder.state_since);
-
-      return since ? `Offline since ${since}. Nothing was removed.` : 'Nothing was removed.';
-    }
-
-    const checked = formatTime(folder.last_successful_scan_at);
-
-    return checked ? `Checked at ${checked}` : 'Not checked yet';
-  }
+  protected readonly rows = computed(() =>
+    (this.folders.data() ?? []).map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      detail: checkedWords(folder),
+      status: folderStatus(folder.state),
+    })),
+  );
 }

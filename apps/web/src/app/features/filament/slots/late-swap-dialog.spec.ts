@@ -2,7 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { Surfaces } from '../../../shared/ui/surface';
-import { cleanUpPage } from '../../../shared/ui/surface/surface-testing';
+import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, dialogText, setUpOrganise } from '../../library/select/organise-testing';
 import { hold, spoolData } from '../spool/test-spool';
 import { amount } from '../text/test-amounts';
@@ -31,6 +31,7 @@ describe('the question about a swap that was entered late', () => {
           grams: '6',
           settlement_number: 1,
           from_spool: blackA,
+          channel: 1,
         },
       ],
       toSpool: blackC,
@@ -38,7 +39,10 @@ describe('the question about a swap that was entered late', () => {
       startsSeenAtMs: null,
     });
 
-    await answer(http, PREVIEW, {
+    await settle();
+    const [asked] = http.match((request) => request.url === PREVIEW);
+    expect(asked.request.params.getAll('channel')).toEqual(['1']);
+    asked.flush({
       moved: ['print-1'],
       left_out: [],
       event_ids: [],

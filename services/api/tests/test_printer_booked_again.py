@@ -13,11 +13,12 @@ from uuid import UUID
 
 import pytest
 
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.filament import service as filament
-from filamentry.filament.schemas_slots import LateSwapMove, LateSwapRequest
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, WeighedWhen
+from filamentry.spools.print_contracts import UsageMove
 from tests.filament_scene import at
 from tests.test_printer_results_support import Workshop, workshop
 
@@ -123,24 +124,15 @@ def move_undone(case: Case) -> None:
     """To another spool, as after a late swap, and back."""
     print_id = UUID(case.print_id)
 
+    number = case.workshop.get(print_id)["settlement_number"]
+    from_id, to_id = case.workshop.spools["Black E"], case.workshop.spools["Black C"]
+
     with case.workshop.factory.begin() as session:
-        moved = filament.move_late_swap(
-            session,
-            OWNER,
-            LateSwapRequest(
-                to_spool_id=case.workshop.spools["Black C"],
-                moves=[
-                    LateSwapMove(
-                        attempt_id=print_id,
-                        settlement_number=case.workshop.get(print_id)["settlement_number"],
-                        from_spool_id=case.workshop.spools["Black E"],
-                    )
-                ],
-            ),
-            "move",
-        )
-        assert moved.moved == [print_id]
-        filament.undo(session, OWNER, moved.event_ids)
+        # In the ledger itself: the question of a late swap only stands as long as the slots say so.
+        spools.move_usage(session, OWNER, [UsageMove(print_id, number, from_id, to_id)], "move")
+        wanted = ActivityFilter(item_ids=(print_id,), actions=("ledger.corrected",))
+        [entry], _ = activity.list_events(session, wanted, limit=1)
+        filament.undo(session, OWNER, [entry.id])
 
 
 def booked_once(case: Case) -> None:

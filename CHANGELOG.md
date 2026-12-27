@@ -14,7 +14,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection.
-- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so, among them adding a file, the planner, alerts and AI.
+- **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so, among them the planner, alerts and AI.
 - **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
 - **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why.
@@ -30,6 +30,10 @@ First version in progress. The library, filament, the live printer page, activit
 - **Other names in the list:** every model in a list answer carries its other names, so that the copy kept on a device holds them.
 - **Demo data:** the strip says which printer is shown, sample prints and alerts can be told apart from your own, and with your own printer the alert count leaves demo alerts out.
 - **Storage and backup:** what takes room, whether everything works, and how the last backup went. `./scripts/backup` and `./scripts/restore` run on the server. A backup that fails always says why, in the terminal, in the history and on the page, and the page tells when a restore was stopped halfway or a backup holds other data.
+- **Adding a model:** drop or choose files, see what adding them will do, answer the questions about where they belong and what is on a new plate, enter your own grams and time, save a link for later, and look through all imports, also several at once.
+- **Watched folders:** choose one or more folders, look through what is in them first, and add only what you tick. What you leave out stays on a list, from which you can bring it back. Settings, storage and the model page say when one of them is offline.
+- **What a print cost:** in total and per filament on the page of a print, in the print history of a model and on the page of a spool. A confirmed print keeps its note about colour-change waste. Before you remove a print, the question says what goes back on which spool.
+- **Two swapped spools in one print:** moving grams afterwards moves only those of the slot you corrected, a second correction asks again, and a spool stays held when a merge is undone after a slot change was undone.
 - **Search title:** what a search found now stands above the filters.
 - **Filters without a connection:** the choices can still be opened and used.
 - **Saved searches:** a changed one offers "Save changes" and "Go back to saved", and one whose tag or collection was deleted says so.

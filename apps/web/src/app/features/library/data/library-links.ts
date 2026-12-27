@@ -32,12 +32,11 @@ export const libraryLinks = {
 
   archive: '/archive',
 
-  // "Add a model" ('/add'), its form for a link ('/add') and the folder picker ('/folders').
-  addModel: null as string | null,
+  addModel: '/add' as string | null,
 
-  saveLink: null as string | null,
+  saveLink: '/add/link' as string | null,
 
-  watchFolder: null as string | null,
+  watchFolder: '/folders/new' as string | null,
 };
 
 /**

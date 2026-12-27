@@ -1,0 +1,173 @@
+<p class="s m">
+  Copy the figures from OrcaSlicer. Leave a field empty if you don’t know it: it stays unknown.
+  Choose “Not used” when a plate doesn’t have that colour.
+</p>
+
+@for (plate of typing(); track plate.key) {
+  <section class="col g8 border-line border-b pb-5">
+    <h2 class="t3">{{ titleOf(plate.key) }}</h2>
+
+    @for (line of plate.lines; track line.colour.channel) {
+      <div class="row wrap g12">
+        <span class="min-w-32 grow [overflow-wrap:anywhere]">{{ words(line.colour) }}</span>
+
+        @if (line.isUsed) {
+          <span class="row g4">
+            <input
+              class="input w-28"
+              inputmode="decimal"
+              placeholder="Unknown"
+              [attr.aria-label]="'Grams of ' + words(line.colour) + ', ' + titleOf(plate.key)"
+              [attr.aria-invalid]="!!mistakeOf(line) || null"
+              [value]="line.grams"
+              (input)="setGrams(plate, line, $event)"
+            />
+
+            <span class="s m">g</span>
+          </span>
+
+          @if (canLeaveOut(plate, line)) {
+            <button type="button" class="btn sm quiet" (click)="setUsed(plate, line, false)">
+              Not used
+            </button>
+          }
+        } @else {
+          <span class="s m">Not used here</span>
+
+          <button type="button" class="btn sm quiet" (click)="setUsed(plate, line, true)">
+            Use it
+          </button>
+        }
+      </div>
+
+      @if (mistakeOf(line); as mistake) {
+        <app-error-text role="alert">{{ mistake }}</app-error-text>
+      }
+    }
+
+    @if (addingTo() === plate.key) {
+      <div class="panel col g8 p-4">
+        <label class="field">
+          <span class="lab">Colour name</span>
+
+          <input
+            class="input"
+            maxlength="120"
+            [value]="newName()"
+            (input)="newName.set($any($event.target).value)"
+          />
+        </label>
+
+        <label class="field">
+          <span class="lab">Material</span>
+
+          <select class="input" (change)="newMaterial.set($any($event.target).value)">
+            <option value="">Unknown</option>
+
+            @for (material of materials; track material) {
+              <option [value]="material">{{ material }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="row g8">
+          <button type="button" class="btn sm" (click)="addColour(plate)">Add colour</button>
+
+          <button type="button" class="btn sm quiet" (click)="addingTo.set(null)">Cancel</button>
+        </div>
+      </div>
+    } @else if (canAddColour(plate)) {
+      <button type="button" class="btn sm self-start" (click)="openColour(plate)">
+        Add a colour
+      </button>
+    }
+
+    <div class="row wrap g8">
+      <span class="grow">Print time</span>
+
+      <span class="row g4">
+        <input
+          class="input w-20"
+          inputmode="numeric"
+          [attr.aria-label]="'Hours, ' + titleOf(plate.key)"
+          [attr.aria-invalid]="!!timeMistakeOf(plate) || null"
+          [value]="plate.hours"
+          (input)="setTime(plate, 'hours', $event)"
+          (blur)="leaveTime(plate)"
+        />
+
+        <span class="s m">h</span>
+      </span>
+
+      <span class="row g4">
+        <input
+          class="input w-20"
+          inputmode="numeric"
+          [attr.aria-label]="'Minutes, ' + titleOf(plate.key)"
+          [attr.aria-invalid]="!!timeMistakeOf(plate) || null"
+          [value]="plate.minutes"
+          (input)="setTime(plate, 'minutes', $event)"
+          (blur)="leaveTime(plate)"
+        />
+
+        <span class="s m">min</span>
+      </span>
+    </div>
+
+    @if (timeMistakeOf(plate); as mistake) {
+      <app-error-text role="alert">{{ mistake }}</app-error-text>
+    }
+
+    @if (plateMistakeOf(plate); as mistake) {
+      <app-error-text role="alert">{{ mistake }}</app-error-text>
+    }
+
+    <p class="s m">{{ totalOf(plate) }}</p>
+  </section>
+}
+
+@if (asksWaste()) {
+  <fieldset class="col g8">
+    <legend class="lab">Do the grams include filament flushed between colours?</legend>
+
+    <div class="row g12">
+      <label class="radio">
+        <input
+          type="radio"
+          name="waste"
+          [checked]="includesWaste() === true"
+          (change)="includesWaste.set(true)"
+        />
+
+        <span>Yes</span>
+      </label>
+
+      <label class="radio">
+        <input
+          type="radio"
+          name="waste"
+          [checked]="includesWaste() === false"
+          (change)="includesWaste.set(false)"
+        />
+
+        <span>No</span>
+      </label>
+
+      <label class="radio">
+        <input
+          type="radio"
+          name="waste"
+          [checked]="includesWaste() === null"
+          (change)="includesWaste.set(null)"
+        />
+
+        <span>Don’t know</span>
+      </label>
+    </div>
+  </fieldset>
+}
+
+<p class="s m">
+  These are marked “Entered by you”. When a .gcode or .gcode.3mf comes later, you choose which
+  figures to use.
+</p>

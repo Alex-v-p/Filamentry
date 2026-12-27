@@ -1,4 +1,14 @@
 import { Routes } from '@angular/router';
 
-/** The pages of this destination. Empty until its slice builds them. */
-export const importsRoutes: Routes = [];
+export const importsRoutes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    loadComponent: () => import('./list/all-imports-page').then((module) => module.AllImportsPage),
+  },
+  {
+    path: 'review',
+    loadComponent: () =>
+      import('./several/review-several-page').then((module) => module.ReviewSeveralPage),
+  },
+];

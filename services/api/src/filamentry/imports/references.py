@@ -119,7 +119,11 @@ def _remember_watched(session: Session, record: ImportRecord) -> None:
     if record.displaced_file_id is not None:
         is_its_file = WatchedFile.id == record.displaced_file_id
     elif record.watched_path is not None:
-        is_its_file = and_(WatchedFile.path == record.watched_path, ~WatchedFile.is_displaced)
+        is_its_file = and_(
+            WatchedFile.folder_id.is_not_distinct_from(record.folder_id),
+            WatchedFile.path == record.watched_path,
+            ~WatchedFile.is_displaced,
+        )
     else:
         return
 

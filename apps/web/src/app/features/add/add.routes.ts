@@ -1,4 +1,28 @@
-import { Routes } from '@angular/router';
+import { CanDeactivateFn, Routes } from '@angular/router';
 
-/** The pages of this destination. Empty until its slice builds them. */
-export const addRoutes: Routes = [];
+import type { AddPage } from './page/add-page';
+
+const askWhileUploading: CanDeactivateFn<AddPage> = (page) => page.mayLeave();
+
+export const addRoutes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    canDeactivate: [askWhileUploading],
+    loadComponent: () => import('./page/add-page').then((module) => module.AddPage),
+  },
+  // Before the ID of an import, which would take it for one.
+  {
+    path: 'link',
+    loadComponent: () => import('./link/link-page').then((module) => module.LinkPage),
+  },
+  {
+    path: ':importId',
+    loadComponent: () => import('./questions/import-page').then((module) => module.ImportPage),
+  },
+  {
+    path: ':importId/estimates',
+    loadComponent: () =>
+      import('./estimates/estimates-page').then((module) => module.EstimatesPage),
+  },
+];

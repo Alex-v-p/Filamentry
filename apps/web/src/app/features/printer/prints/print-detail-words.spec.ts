@@ -1,24 +1,31 @@
-import { filamentRows, removeText } from './print-detail-words';
+import { costText, filamentRows, removeText } from './print-detail-words';
 import type { PrintPageData } from './timeline';
 
 const SPOOL = { spool_id: 'black', label: 'Black A', code: 'B-04', colour_hex: '#000000' };
 
 const FACTS = {
   lines: [
-    { spool: SPOOL, channel: 0, before_g: '192.000', suggested_g: '9.000', origin: 'slicer' },
+    { spool: SPOOL, channel: 1, before_g: '192.000', suggested_g: '9.000', origin: 'slicer' },
   ],
   proposal: null,
 } as unknown as Parameters<typeof filamentRows>[1];
 
-function page(confirmedAt: string | null, grams: string | null): PrintPageData {
+function page(
+  confirmedAt: string | null,
+  grams: string | null,
+  changes: Partial<PrintPageData> = {},
+): PrintPageData {
   return {
     attempt: {
       confirmed_at: confirmedAt,
       waiting_because: null,
       planned_run_id: null,
-      usage_lines: [{ spool_id: 'black', channel: 0, grams, provenance: 'manual' }],
+      usage_lines: [{ spool_id: 'black', channel: 1, grams, provenance: 'manual' }],
     },
     slots_at_start: [],
+    cost_lines: [],
+    removal: null,
+    ...changes,
   } as unknown as PrintPageData;
 }
 
@@ -33,15 +40,63 @@ describe('the filament of one print', () => {
     const rows = filamentRows(page('2026-01-15T18:00:00Z', null), FACTS);
 
     expect(rows[0]).toEqual(expect.objectContaining({ used: 'Unknown', how: 'Needs you' }));
-    expect(removeText(page('2026-01-15T18:00:00Z', null), rows)).not.toContain('goes back');
+  });
+
+  it('names the slot by the number the API gives, before and after confirming', () => {
+    const [first] = FACTS!.lines;
+    const facts = { ...FACTS!, lines: [first, { ...first, spool: null, channel: 2 }] };
+    const confirmed = page('2026-01-15T18:00:00Z', '9.000');
+
+    expect(filamentRows(page(null, null), facts).map((row) => row.slot)).toEqual(['1', '2']);
+    expect(filamentRows(confirmed, facts)[0].slot).toBe('1');
   });
 
   it('says what goes back when a print is removed', () => {
-    const confirmed = page('2026-01-15T18:00:00Z', '9.000');
+    const removal = {
+      returned: [{ spool: SPOOL, grams: '9.000' }],
+      unchanged: [
+        { spool: { ...SPOOL, label: 'Sage 1' }, net_g: null },
+        { spool: { ...SPOOL, label: 'White' }, net_g: '180.000' },
+      ],
+      opens_plate: true,
+      plate_name: 'Plate 03',
+    } as unknown as PrintPageData['removal'];
+    const text = removeText(page('2026-01-15T18:00:00Z', '9.000', { removal }));
 
-    expect(removeText(confirmed, filamentRows(confirmed, FACTS))).toContain(
-      '9 g goes back on Black A, unless it was weighed since.',
+    expect(text).toContain('9 g goes back on Black A.');
+    expect(text).toContain('Sage 1 stays Unknown.');
+    expect(text).toContain('Nothing goes back on White.');
+    expect(text).toContain('Plate 03 is open in your plan again.');
+  });
+
+  it('promises nothing back when the server names nothing', () => {
+    expect(removeText(page('2026-01-15T18:00:00Z', null))).not.toContain('goes back');
+  });
+
+  const costLine = (spool: typeof SPOOL | null, channel: number, cost: string | null) =>
+    ({ spool, channel, grams: null, cost, is_minimum: false }) as never;
+
+  it('shows the cost of each filament, and an unknown one never as 0', () => {
+    const confirmed = page('2026-01-15T18:00:00Z', '9.000', {
+      cost_lines: [costLine(SPOOL, 1, '0.279273'), costLine(null, 2, null)],
+      cost_exact: '0.279273',
+      cost_is_minimum: true,
+    });
+
+    expect(filamentRows(confirmed, FACTS)[0].cost).toBe('Cost about € 0.28');
+    expect(costText(confirmed)).toBe('Filament cost: at least € 0.28.');
+  });
+
+  it('says when the cost is unknown or comes from the estimate', () => {
+    const cost_lines = [costLine(SPOOL, 1, null)];
+
+    expect(costText(page(null, null))).toBeNull();
+    expect(costText(page(null, null, { cost_lines, cost_exact: null }))).toBe(
+      'Filament cost: Unknown.',
     );
+    expect(
+      costText(page(null, null, { cost_lines, cost_exact: '0.468', cost_is_estimate: true })),
+    ).toBe('Filament cost: about € 0.47, from the estimate.');
   });
 
   it('keeps where proposed grams come from, per spool and slot', () => {
@@ -59,8 +114,8 @@ describe('the filament of one print', () => {
       provenance,
     });
     const facts = {
-      lines: [unknown(0), unknown(1)],
-      proposal: { lines: [proposed(1, '7.000', 'manual'), proposed(0, '3.000', 'slicer')] },
+      lines: [unknown(1), unknown(2)],
+      proposal: { lines: [proposed(2, '7.000', 'manual'), proposed(1, '3.000', 'slicer')] },
     } as unknown as Parameters<typeof filamentRows>[1];
 
     expect(filamentRows(page(null, null), facts).map((row) => [row.used, row.how])).toEqual([

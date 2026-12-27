@@ -1346,7 +1346,8 @@ export interface paths {
         };
         /**
          * Preview Late Swap
-         * @description Both spools before and after the move. The three lists name one print at each place.
+         * @description Both spools before and after the move. The lists name one print at each place. ``channel``: 0
+         *     for a print whose line has no slot; without the list, everything on the spools moves.
          */
         get: operations["filament_preview_late_swap"];
         put?: never;
@@ -1956,6 +1957,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forget Folder File */
+        post: operations["imports_forget_folder_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/folders/{folder_id}/files/{file_id}/place": {
         parameters: {
             query?: never;
@@ -1967,6 +1985,26 @@ export interface paths {
         put?: never;
         /** Set Folder File Place */
         post: operations["imports_set_folder_file_place"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/files/{file_id}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Places For Folder File
+         * @description "Find it": files of the same kind, those with the same content first.
+         */
+        get: operations["imports_list_places_for_folder_file"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2057,6 +2095,23 @@ export interface paths {
         put?: never;
         /** Bring Back Folder File */
         post: operations["imports_bring_back_folder_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/folders/{folder_id}/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Missing Folder Files */
+        get: operations["imports_list_missing_folder_files"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5948,6 +6003,8 @@ export interface components {
             match: components["schemas"]["MatchView"] | null;
             /** Merge Candidates */
             merge_candidates: string[];
+            /** Model Id */
+            model_id?: string | null;
             /** Notes */
             notes: string | null;
             origin: components["schemas"]["AttemptOrigin"];
@@ -6685,6 +6742,9 @@ export interface components {
         /**
          * ConfirmedPrint
          * @description A confirmed print whose grams came off a spool that wasn't in the slot after all.
+         *
+         *     ``channel``: the slot of the line with these grams, to give back with the move. Null: the line
+         *     has none.
          */
         ConfirmedPrint: {
             /**
@@ -6692,6 +6752,8 @@ export interface components {
              * Format: uuid
              */
             attempt_id: string;
+            /** Channel */
+            channel: number | null;
             from_spool: components["schemas"]["SpoolRefOut"];
             /** Grams */
             grams: string | null;
@@ -6941,6 +7003,21 @@ export interface components {
             typed: string;
             /** Used */
             used: string;
+        };
+        /**
+         * CostLine
+         * @description What one filament of the print cost. ``spool`` None: "Unknown spool".
+         */
+        CostLine: {
+            /** Channel */
+            channel: number | null;
+            /** Cost */
+            cost: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Is Minimum */
+            is_minimum: boolean;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"] | null;
         };
         /** CoverageOut */
         CoverageOut: {
@@ -7946,7 +8023,7 @@ export interface components {
          * FolderState
          * @enum {string}
          */
-        filamentry__imports__watched_disk__FolderState: "not_scanned" | "available" | "unavailable" | "other_disk" | "checking";
+        filamentry__imports__watched_disk__FolderState: "not_scanned" | "available" | "unavailable" | "empty" | "other_disk" | "checking" | "rests";
         /**
          * Choice
          * @description One choice of a filter. ``value`` is what the query takes: a name, an ID or a code.
@@ -8353,6 +8430,19 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * FirstLookAnswerOut
+         * @description What the owner said about a file in "What are these files?".
+         */
+        FirstLookAnswerOut: {
+            /** Group */
+            group: string;
+            /** Part Name */
+            part_name: string | null;
+            /** Revision Number */
+            revision_number: number | null;
+            role: components["schemas"]["FileInGroupRole"];
+        };
         /** FirstLookChoicesIn */
         FirstLookChoicesIn: {
             /** Collection */
@@ -8383,6 +8473,8 @@ export interface components {
         FirstLookOut: {
             /** Collection */
             collection: string | null;
+            /** Files Left Out */
+            files_left_out: number;
             /** Files Read */
             files_read: number;
             /** Files Total */
@@ -8393,11 +8485,21 @@ export interface components {
              */
             folder_id: string;
             groups: components["schemas"]["Page_FirstLookGroupOut_"];
+            /** Models Added */
+            models_added: number;
+            /** Models To Add */
+            models_to_add: number;
+            /** Models Waiting */
+            models_waiting: number;
             /** Other Files */
             other_files: number;
             /** Ready To Add */
             ready_to_add: number;
             state: components["schemas"]["FirstLookState"];
+            /** Unreadable */
+            unreadable: string[];
+            /** Unreadable Count */
+            unreadable_count: number;
             /** Version */
             version: number;
         };
@@ -8539,6 +8641,7 @@ export interface components {
         FolderFileOut: {
             /** File Name */
             file_name: string;
+            first_look?: components["schemas"]["FirstLookAnswerOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -8555,6 +8658,18 @@ export interface components {
              * Format: date-time
              */
             seen_at: string;
+        };
+        /**
+         * FolderFilePlaceOut
+         * @description A row of "Find it": a file of the same kind that no other file needs.
+         */
+        FolderFilePlaceOut: {
+            /** File Name */
+            file_name: string;
+            /** Has Same Content */
+            has_same_content: boolean;
+            /** Path */
+            path: string;
         };
         /** FolderOut */
         FolderOut: {
@@ -8598,6 +8713,10 @@ export interface components {
             /** Skipped Links */
             skipped_links: string[];
             state: components["schemas"]["filamentry__imports__folders__schemas__FolderState"];
+            /** Unreadable */
+            unreadable: string[];
+            /** Unreadable Count */
+            unreadable_count: number;
             /** Version */
             version: number;
         };
@@ -9377,6 +9496,8 @@ export interface components {
             attempt_id: string;
             /** Cost */
             cost: string | null;
+            /** Cost Exact */
+            cost_exact: string | null;
             /**
              * Grams
              * Format: decimal
@@ -9435,13 +9556,18 @@ export interface components {
             /** Tare Is Guess */
             tare_is_guess: boolean;
         };
-        /** LateSwapMove */
+        /**
+         * LateSwapMove
+         * @description ``channel``: that of the ``ConfirmedPrint``. Null: everything on that spool.
+         */
         LateSwapMove: {
             /**
              * Attempt Id
              * Format: uuid
              */
             attempt_id: string;
+            /** Channel */
+            channel?: number | null;
             /**
              * From Spool Id
              * Format: uuid
@@ -9467,8 +9593,8 @@ export interface components {
          * LateSwapResult
          * @description ``event_ids``: one entry per print, to undo together; empty when that isn't possible.
          *
-         *     ``left_out``: prints that were corrected or moved in the meantime, so this no longer applies to
-         *     them.
+         *     ``left_out``: prints to which this no longer applies, because they were corrected or moved in
+         *     the meantime, the slot change was undone or corrected, or the spool is used up by now.
          */
         LateSwapResult: {
             /** Event Ids */
@@ -10029,6 +10155,27 @@ export interface components {
             /** Places */
             places: components["schemas"]["WatchedPlaceOut"][];
         };
+        /** MissingFolderFileOut */
+        MissingFolderFileOut: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Missing Since
+             * Format: date-time
+             */
+            missing_since: string;
+            /** Model Id */
+            model_id: string | null;
+            /** Path */
+            path: string;
+            /** Places */
+            places: string[];
+        };
         /**
          * ModelCandidate
          * @description A plate that this print may be of, always with the same four facts.
@@ -10046,6 +10193,8 @@ export interface components {
             /** Model Name */
             model_name: string;
             name: components["schemas"]["CandidateFact"];
+            /** Picture File Id */
+            picture_file_id: string | null;
             /** Plate Count */
             plate_count: number;
             /**
@@ -11032,6 +11181,17 @@ export interface components {
         Page_MissingFileOut_: {
             /** Items */
             items: components["schemas"]["MissingFileOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[MissingFolderFileOut] */
+        Page_MissingFolderFileOut_: {
+            /** Items */
+            items: components["schemas"]["MissingFolderFileOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -12076,15 +12236,21 @@ export interface components {
             attempt: components["schemas"]["AttemptView"];
             /** Cost */
             cost: string | null;
+            /** Cost Exact */
+            cost_exact: string | null;
             /** Cost Is Estimate */
             cost_is_estimate: boolean;
             /** Cost Is Minimum */
             cost_is_minimum: boolean;
+            /** Cost Lines */
+            cost_lines: components["schemas"]["CostLine"][];
             /** Duration Is Minimum */
             duration_is_minimum: boolean;
             /** Duration S */
             duration_s: number | null;
             end: components["schemas"]["EndView"];
+            /** Finish At */
+            finish_at: string | null;
             /** Last Seen At */
             last_seen_at: string | null;
             /** Model Id */
@@ -12094,6 +12260,9 @@ export interface components {
             picture: components["schemas"]["PictureOfPrint"];
             /** Progress Pct */
             progress_pct: number | null;
+            /** Remaining S */
+            remaining_s: number | null;
+            removal: components["schemas"]["RemovalPreview"] | null;
             /** Slots At Start */
             slots_at_start: components["schemas"]["SlotAtStart"][];
             start_is: components["schemas"]["StartKnown"] | null;
@@ -12126,6 +12295,10 @@ export interface components {
             attempt_id: string;
             /** Copies */
             copies: number | null;
+            /** Cost */
+            cost: string | null;
+            /** Cost Is Minimum */
+            cost_is_minimum: boolean;
             /** Does Not Fit */
             does_not_fit: boolean;
             /** Duration Is Minimum */
@@ -12153,6 +12326,8 @@ export interface components {
             needs_you: boolean;
             /** Part Names */
             part_names: string[];
+            /** Picture File Id */
+            picture_file_id: string | null;
             /** Plate Id */
             plate_id: string | null;
             reported: components["schemas"]["AttemptState"];
@@ -12523,6 +12698,20 @@ export interface components {
             model_name: string;
         };
         /**
+         * RemovalPreview
+         * @description What "Remove from history" would do, to say in its question.
+         */
+        RemovalPreview: {
+            /** Opens Plate */
+            opens_plate: boolean;
+            /** Plate Name */
+            plate_name: string | null;
+            /** Returned */
+            returned: components["schemas"]["ReturnedGrams"][];
+            /** Unchanged */
+            unchanged: components["schemas"]["UnchangedSpool"][];
+        };
+        /**
          * ReservationState
          * @description ``held -> awaiting_settlement -> consumed | released``, or ``held -> released``.
          *
@@ -12633,6 +12822,16 @@ export interface components {
          * @enum {string}
          */
         ResultLayout: "one" | "several" | "some_words" | "none";
+        /** ReturnedGrams */
+        ReturnedGrams: {
+            /**
+             * Grams
+             * Format: decimal
+             * @example 12.5
+             */
+            grams: string;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
+        };
         /**
          * ReviewOut
          * @description Everything a review page shows about where the file goes and what that does.
@@ -14791,7 +14990,7 @@ export interface components {
             /** Path */
             path: string;
             /** Readable Files */
-            readable_files: number;
+            readable_files: number | null;
         };
         /** TrialCreate */
         TrialCreate: {
@@ -14894,6 +15093,15 @@ export interface components {
             not_used: number[];
             /** Plate */
             plate: string;
+        };
+        /**
+         * UnchangedSpool
+         * @description A spool of the print that gets nothing back. ``net_g`` None: it stays unknown.
+         */
+        UnchangedSpool: {
+            /** Net G */
+            net_g: string | null;
+            spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
         };
         /**
          * UndoAvailability
@@ -18014,6 +18222,7 @@ export interface operations {
         parameters: {
             query: {
                 attempt_id: string[];
+                channel?: number[] | null;
                 from_spool_id: string[];
                 settlement_number: number[];
                 to_spool_id: string;
@@ -19239,6 +19448,38 @@ export interface operations {
             };
         };
     };
+    imports_forget_folder_file: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                file_id: string;
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     imports_set_folder_file_place: {
         parameters: {
             query?: never;
@@ -19263,6 +19504,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_places_for_folder_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderFilePlaceOut"][];
+                };
             };
             /** @description Any failure */
             default: {
@@ -19500,6 +19773,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    imports_list_missing_folder_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MissingFolderFileOut_"];
+                };
             };
             /** @description Any failure */
             default: {

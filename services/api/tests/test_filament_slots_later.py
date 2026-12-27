@@ -158,6 +158,7 @@ def move_grams(scene: Scene, changed: SlotChanged) -> Sequence[UUID]:
             attempt_id=one.attempt_id,
             settlement_number=one.settlement_number,
             from_spool_id=one.from_spool.id,
+            channel=one.channel,
         )
         for one in changed.confirmed_prints
     ]

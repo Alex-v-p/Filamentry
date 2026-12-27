@@ -2,8 +2,8 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -87,6 +87,7 @@ class PrintRows:
     ``settlements`` are those since everything was last taken back, with the forms of the owner.
     ``ended_before`` has the spool and colour of every line whose grams were known before a
     correction made them unknown: the reservation that ended then doesn't come back.
+    ``not_before`` is for unconfirmed prints with an unknown start (``PrintStretch``).
     """
 
     attempts: dict[UUID, AttemptUsage]
@@ -94,6 +95,7 @@ class PrintRows:
     entries: dict[UUID, list[LedgerEntry]]
     ended_before: set[tuple[UUID, UUID | None, int | None]]
     settlements: dict[UUID, list[SettlementRow]]
+    not_before: dict[UUID, datetime]
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
@@ -104,6 +106,8 @@ class PrintRows:
 
         if any(use.known_when_named is not None for use in uses):
             return spools_of_logged(uses, stretch, slots, stock)
+
+        stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
 
         return [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
 
@@ -184,9 +188,46 @@ def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
         entries=_entries(session, found_lines),
         ended_before=_ended_before(session, found_lines),
         settlements=_settlements(session, attempts),
+        not_before=_not_before(session, attempts.values()),
         slots=_slots(session, attempts.values()),
         stock=session.scalars(select(Spool).order_by(Spool.code)).all() if attempts else [],
     )
+
+
+def _not_before(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID, datetime]:
+    """A printer makes one print at a time, so a print whose start nobody knows began after the end
+    of the one before it. Without such a print it can have begun at any time.
+
+    Nobody saw the end of a print during which contact was lost: this one can have begun at any time
+    since the other was last seen printing."""
+    found: dict[UUID, datetime] = {}
+
+    for attempt in attempts:
+        looked_from = stretch_of(attempt).looked_from
+
+        if (
+            attempt.is_settled
+            or attempt.reported_started_at is not None
+            or attempt.printer_id is None
+            or looked_from is None
+        ):
+            continue
+
+        ended_by = func.coalesce(AttemptUsage.reported_ended_by, AttemptUsage.effective_at)
+        ended_after = func.coalesce(
+            AttemptUsage.reported_ended_after, AttemptUsage.ended_after, ended_by
+        )
+        last_end = session.scalar(
+            select(func.max(ended_after)).where(
+                AttemptUsage.printer_id == attempt.printer_id,
+                AttemptUsage.attempt_id != attempt.attempt_id,
+                AttemptUsage.is_removed.is_(False),
+                ended_by <= looked_from,
+            )
+        )
+        found[attempt.attempt_id] = last_end or datetime.min.replace(tzinfo=UTC)
+
+    return found
 
 
 def _current_lines(

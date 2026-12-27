@@ -25,7 +25,11 @@ type AttemptView = components['schemas']['AttemptView'];
       <h2 class="t2">Model</h2>
 
       @if (linked(); as linked) {
-        <p class="b">{{ linked }}</p>
+        @if (print().model_id; as modelId) {
+          <a class="link b self-start" [routerLink]="links.model(modelId)">{{ linked }}</a>
+        } @else {
+          <p class="b">{{ linked }}</p>
+        }
 
         <div class="row g8 wrap">
           <a class="btn sm" [routerLink]="links.printModel(print().id)">Change</a>
@@ -42,6 +46,14 @@ type AttemptView = components['schemas']['AttemptView'];
           }
         </div>
       } @else if (candidate(); as candidate) {
+        @if (candidate.picture_file_id; as pictureId) {
+          <img
+            class="h-24 w-32 rounded-lg object-cover"
+            alt=""
+            [src]="'/api/v1/library/files/' + pictureId + '/thumbnail'"
+          />
+        }
+
         <p class="b">{{ candidate.model_name }}</p>
         <p class="s m">{{ sentence() }}</p>
 

@@ -243,8 +243,15 @@ class ShownSpool:
 
 @dataclass(frozen=True)
 class SpoolToSpool:
+    """``channel``: only the line of this slot. None: every line of the spool."""
+
     from_spool_id: UUID
     to_spool_id: UUID
+    channel: int | None = None
+
+    def takes(self, spool_id: UUID | None, channel: int | None) -> bool:
+        """Whether it is about the line with this spool and slot."""
+        return spool_id == self.from_spool_id and self.channel in (None, channel)
 
 
 @dataclass(frozen=True)
@@ -431,6 +438,8 @@ class AttemptToReview:
     charged_spool_id: UUID
     grams: Decimal | None
     ended_by: datetime
+    # The slot of the line with these grams. None: the line has none.
+    channel: int | None
 
 
 @dataclass(frozen=True)

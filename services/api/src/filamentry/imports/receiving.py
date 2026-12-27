@@ -236,7 +236,7 @@ def replace_file(session: Session, import_id: UUID, stream: BinaryIO, found: Loo
         "file_name": record.file_name,
         "at": utc_now().isoformat(),
     }
-    _take_file(session, record, stored, found.name, role)
+    take_file(session, record, stored, found.name, role)
 
     # Replaced twice in a row: only the last one can come back.
     if earlier is not None:
@@ -259,12 +259,12 @@ def undo_replacing(session: Session, import_id: UUID) -> None:
     info = StoredFileInfo(UUID(earlier["stored_file_id"]), stored.name, stored.stat().st_size)
     replacement = record.stored_file_id
     record.replaced_file = None
-    _take_file(session, record, info, earlier["file_name"], FileRole.MODEL)
+    take_file(session, record, info, earlier["file_name"], FileRole.MODEL)
     library.release_file(session, REPLACED_HOLDER, record.id)
     stored_bytes.remove_unused(session, [replacement])
 
 
-def _take_file(
+def take_file(
     session: Session, record: ImportRecord, stored: StoredFileInfo, name: str, role: FileRole
 ) -> None:
     library.hold_file(session, stored.id, HOLDER, record.id)

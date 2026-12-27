@@ -11,6 +11,7 @@ const CLIP: ConfirmedPrint = {
   started_at: '2026-01-15T09:00:00Z',
   settlement_number: 1,
   from_spool: blackA,
+  channel: 1,
   grams: '9',
 };
 

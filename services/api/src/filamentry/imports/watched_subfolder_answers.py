@@ -1,4 +1,4 @@
-"""The owner's answer to the question about one share inside the watched folder."""
+"""The owner's answer to the question about one share inside a watched folder."""
 
 from enum import StrEnum
 from uuid import UUID
@@ -8,11 +8,19 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError
-from filamentry.imports import history, history_text, watched, watched_preview
+from filamentry.imports import history, history_text
 from filamentry.imports.models import WatchedSubfolder
 from filamentry.imports.watched_alerts import keep_alert
-from filamentry.imports.watched_subfolders import SubfolderState
+from filamentry.imports.watched_disk_answer import closed_question
+from filamentry.imports.watched_scope import (
+    AnyFolder,
+    id_of,
+    lock,
+    name_of,
+    place_inside,
+    request_check,
+)
+from filamentry.imports.watched_subfolders import SubfolderState, shares_of
 
 
 class SubfolderAnswer(StrEnum):
@@ -29,22 +37,25 @@ _ANSWERS_TO = {
 
 
 def answer_subfolder_question(
-    session: Session, actor: Actor, question_id: UUID, answer: SubfolderAnswer
+    session: Session,
+    actor: Actor,
+    question_id: UUID,
+    answer: SubfolderAnswer,
+    folder_id: UUID | None = None,
 ) -> None:
     """Answers one question, and no other. No file is touched here.
 
     The check that follows treats files that aren't there like any others.
     """
-    watched.lock_folder(session)
+    folder = lock(session, folder_id)
     record = session.scalar(
-        select(WatchedSubfolder).where(WatchedSubfolder.question_id == question_id)
+        select(WatchedSubfolder).where(
+            shares_of(folder_id), WatchedSubfolder.question_id == question_id
+        )
     )
 
     if record is None or _ANSWERS_TO.get(SubfolderState(record.state)) != answer:
-        raise ConflictError(
-            "The folder has changed since you were asked. Look at it again first.",
-            code="disk_question_closed",
-        )
+        raise closed_question()
 
     is_other_disk = record.disk != record.other_disk
 
@@ -57,23 +68,30 @@ def answer_subfolder_question(
     record.state = SubfolderState.CHECKING
     record.other_disk = None
     record.question_id = None
-    keep_alert(session, record, watched.folder_name(), None, utc_now())
-    watched_preview.request_scan(session)
-    _record_answer(session, actor, record.path.rstrip("/"), answer, is_other_disk)
+    keep_alert(session, record, folder, None, utc_now())
+    request_check(session, id_of(folder), utc_now())
+    _record_answer(session, actor, folder, record.path, answer, is_other_disk)
 
 
 def _confirm_gone(session: Session, record: WatchedSubfolder) -> None:
     """Also the shares that were inside it: they went with it."""
     inside = WatchedSubfolder.path.startswith(record.path, autoescape=True)
+    shares = select(WatchedSubfolder).where(shares_of(record.folder_id), inside)
 
-    for one in session.scalars(select(WatchedSubfolder).where(inside)):
+    for one in session.scalars(shares):
         one.is_gone_confirmed = True
 
 
 def _record_answer(
-    session: Session, actor: Actor, subfolder: str, answer: SubfolderAnswer, is_other_disk: bool
+    session: Session,
+    actor: Actor,
+    folder: AnyFolder,
+    path: str,
+    answer: SubfolderAnswer,
+    is_other_disk: bool,
 ) -> None:
-    folder_name = watched.folder_name()
+    folder_name = name_of(folder)
+    subfolder = place_inside(folder, path)
 
     if answer is SubfolderAnswer.GONE:
         action = "folder.part_gone"

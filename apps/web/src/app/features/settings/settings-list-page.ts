@@ -15,7 +15,7 @@ import {
   printerLine,
 } from '../../core/status/short-lines';
 import { Icon } from '../../shared/ui/icon/icon';
-import { alertsLine, folderLine } from './general/summaries';
+import { alertsLine, foldersLine } from './general/summaries';
 import { SETTINGS_SECTIONS } from './settings-sections';
 
 /** The list of sections on a phone (F28). A line that isn't known yet stays out. */
@@ -80,9 +80,9 @@ export class SettingsListPage {
     load: () => this.api.get('/api/v1/printer/status'),
   });
 
-  private readonly folder = createResource({
-    params: () => 'list-folder',
-    load: () => this.api.get('/api/v1/imports/watched'),
+  private readonly folders = createResource({
+    params: () => 'list-folders',
+    load: () => this.api.get('/api/v1/imports/folders'),
   });
 
   private readonly kinds = createResource({
@@ -98,7 +98,7 @@ export class SettingsListPage {
   protected readonly lines = computed<Record<string, string>>(() => {
     const settings = this.settings.data();
     const demo = this.demo.data();
-    const folder = this.folder.data();
+    const folders = this.folders.data();
     const kinds = this.kinds.data();
     const ai = this.ai.data();
     const session = this.session.session();
@@ -108,7 +108,7 @@ export class SettingsListPage {
       hours: settings ? hoursLine(settings) : '',
       filament: settings ? filamentLine(settings) : '',
       printer: demo ? printerLine(demo.printer_source, pausedUntil) : '',
-      folders: folder ? folderLine(folder) : '',
+      folders: folders ? foldersLine(folders) : '',
       alerts: kinds ? alertsLine(kinds.items) : '',
       ai: ai ? (ai.enabled ? 'On' : 'Off') : '',
       appearance: THEME_LINES[this.theme.choice()],

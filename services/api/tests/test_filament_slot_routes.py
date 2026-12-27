@@ -113,6 +113,7 @@ def swap_query(to_spool: str, prints: list[ConfirmedPrint]) -> dict[str, str | l
         "attempt_id": [str(one.attempt_id) for one in prints],
         "settlement_number": [str(one.settlement_number) for one in prints],
         "from_spool_id": [str(one.from_spool.id) for one in prints],
+        "channel": [str(one.channel or 0) for one in prints],
     }
 
 
@@ -137,7 +138,9 @@ def test_the_preview_of_a_late_swap_reads_each_print_with_its_own_number(
     }
 
 
-@pytest.mark.parametrize("short_list", ["attempt_id", "settlement_number", "from_spool_id"])
+@pytest.mark.parametrize(
+    "short_list", ["attempt_id", "settlement_number", "from_spool_id", "channel"]
+)
 def test_a_late_swap_with_unequal_lists_is_refused(
     client: TestClient, late_swap: tuple[str, list[ConfirmedPrint]], short_list: str
 ) -> None:

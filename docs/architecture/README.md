@@ -24,7 +24,7 @@ infra/                         reverse proxy and database helpers
 | `auth` | Single-password sign-in, sessions, rate limiting, CSRF |
 | `activity` | Append-only action history with correlation and actor |
 | `library` | Models, revisions, sources, tags, collections, stored files, search |
-| `imports` | Bounded STL/3MF parsing, plates, slices, previews, watched folders |
+| `imports` | Bounded STL/3MF parsing, plates, slices, previews, watched folders (`imports/folders/`) |
 | `spools` | Physical spools, weigh-ins, slot assignments, reservations, the ledger |
 | `planner` | Projects, constraints, feasibility, schedule revisions, replanning |
 | `printer` | Observer plugin interface, providers, observations, attempts, camera |
@@ -74,7 +74,7 @@ Every API module has the same files. `modules.py` already registers all of them,
 Calls go one way, so there are no import cycles (`core` and `activity` are available to all):
 
 ```
-imports → library          printer → library, imports, spools, alerts
+imports → library, alerts  printer → library, imports, spools, alerts
 planner → imports, spools, library, printer, alerts
 catalogue → library, imports, spools, planner, printer
 filament → spools, printer
@@ -206,15 +206,16 @@ The rule is "When figures count as current" in `docs/design/D3.md`; this is how 
 - **Totals and searches** treat figures that don't count as unknown. The amounts of a `.gcode` with several filaments leave out the colour-change waste (`colour_change_waste`), so they are used per colour and never added up.
 - **Not checked with a real OrcaSlicer file:** `ASSUMPTION(orca-setting-names)` in `parsing/orca_names.py`, `ASSUMPTION(orca-save-date)` in `parsing/moments.py`, `ASSUMPTION(paint-slots)` in `parsing/model3mf.py` and `ASSUMPTION(orca-sliced-content)` in `parsing/container.py`. Each stands in one place.
 
-## Watched folder
+## Watched folders
 
 What the owner sees is in `docs/design/D3.md`; this is what the code goes by.
 
-- **States** (`imports/watched_disk.py`): `not_scanned`, `available`, `unavailable` (out of reach, or empty while files had been added), `other_disk` (waits for the owner to confirm the folder) and `checking` (confirmed, first check not done). Unless a check finds the folder available, no file is read, marked missing or changed.
+- **Several folders in one location** (`imports/folders/`). `FILAMENTRY_WATCHED_PATH` is the location; the owner chooses folders in it, and every path is stored relative to the location. A new folder starts with a first look: nothing becomes an import before the owner adds it, and what he leaves out is kept on a list (`left_out.py`). Before a folder is chosen nothing is read. The routes `/imports/watched*` still treat the whole location as one folder, from before there could be several; that one rests (`rests`) as soon as a folder is chosen.
+- **States** (`imports/watched_disk.py`): `not_scanned`, `available`, `unavailable` (out of reach), `empty` (while files had been added), `other_disk` (waits for the owner to confirm the folder) and `checking` (confirmed, first check not done). Unless a check finds the folder available, no file is read, marked missing or changed.
 - **Which disk:** the device number, the top folder's number and the file system's ID. Another identity asks nothing when the list is complete and every file that was added or is a known copy is in place with the same size and time, because Btrfs and network shares can get a new device number at each mount. Limit: XFS, FAT, exFAT and some network shares have no ID of their own, so a disk swapped there for one with the same numbers isn't noticed.
 - **Following a moved file:** only when the whole folder could be read, the new path has no import of its own that waits, exactly one other record has the same bytes and it is an imported file that is gone, and no file that wasn't read or was left out has those bytes too. Otherwise the file becomes a known copy and the owner chooses the new place.
 - **Missing** after two checks in a row. "Use new place" only works while the folder is available; "Forget" always does, and clears the missing mark in the library.
-- **One check at a time** (a PostgreSQL advisory lock); a second one does nothing.
+- **One check at a time per folder** (a PostgreSQL advisory lock); a second one does nothing.
 
 ## Demo data
 

@@ -25,6 +25,7 @@ from filamentry.spools.free_filament_types import (
 )
 from filamentry.spools.history import usage as usage_value
 from filamentry.spools.inputs import less_empty_spool
+from filamentry.spools.late_swaps import moves_that_apply
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
 from filamentry.spools.preferences import get_preferences, update_preferences
 from filamentry.spools.previews import free_filament
@@ -46,11 +47,24 @@ from filamentry.spools.slot_reading import (
     slots_at,
     slots_during,
 )
-from filamentry.spools.slots import assign_slot, charged_to_slot, clear_slot
+from filamentry.spools.slots import (
+    assign_slot,
+    charged_to_slot,
+    clear_slot,
+    prints_of_slot_change,
+)
 from filamentry.spools.spool_history import spool_history
 from filamentry.spools.tares import correct_tare, preview_tare_correction
-from filamentry.spools.undoing import preview_undo, undo
-from filamentry.spools.usage_report import attempt_costs, attempt_usage, last_print_cost
+from filamentry.spools.undoing import preview_undo, prints_of_slot_undo, undo
+from filamentry.spools.usage_report import (
+    ExactCost,
+    attempt_costs,
+    attempt_usage,
+    filament_cost,
+    in_cents,
+    last_print_cost,
+    line_use,
+)
 from filamentry.spools.used_up import (
     can_be_deleted,
     delete_spool,
@@ -66,6 +80,7 @@ from filamentry.spools.weighing import record_reading
 __all__ = [
     "Anchor",
     "AnchorKind",
+    "ExactCost",
     "FreeFilament",
     "LinkedEstimate",
     "PrintOnSpool",
@@ -85,14 +100,17 @@ __all__ = [
     "delete_spool",
     "end_slots",
     "explain_balance",
+    "filament_cost",
     "find_by_code",
     "find_spools",
     "free_filament",
     "get_preferences",
     "get_spool",
+    "in_cents",
     "keep_slot_spool",
     "last_print_cost",
     "less_empty_spool",
+    "line_use",
     "link_run",
     "list_stock",
     "lock_for_settlements",
@@ -100,8 +118,11 @@ __all__ = [
     "mark_labels_printed",
     "measured_by_weighing",
     "move_usage",
+    "moves_that_apply",
     "preview_tare_correction",
     "preview_undo",
+    "prints_of_slot_change",
+    "prints_of_slot_undo",
     "prints_with_open_lines",
     "record_reading",
     "replace_reservations",

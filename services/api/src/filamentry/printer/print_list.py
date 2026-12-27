@@ -20,6 +20,7 @@ from filamentry.core.text import visible_text
 from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import FitResult, RevisionRef
+from filamentry.library.schemas_browse import ModelSummary, PreviewState
 from filamentry.printer import same_print
 from filamentry.printer.completion import to_confirm
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
@@ -31,6 +32,7 @@ from filamentry.printer.result_contracts import SpoolRef
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
+from filamentry.spools.contracts import AttemptCost
 
 
 @dataclass(frozen=True)
@@ -281,6 +283,8 @@ class _Around:
     revisions: Mapping[UUID, RevisionRef]
     models_of_plates: Mapping[UUID, tuple[UUID, str]]
     spools: Mapping[UUID, SpoolRef]
+    costs: Mapping[UUID, AttemptCost]
+    pictures: Mapping[UUID, UUID | None]
     waiting: Collection[UUID]
 
 
@@ -306,10 +310,22 @@ def _around(session: Session, rows: Sequence[Attempt]) -> _Around:
         if line.spool_id is not None
     }
 
+    revisions = library.revision_refs(session, sorted(revision_ids))
+    models_of_plates = model_names_of(session, sorted(plate_ids))
+    model_ids = {ref.model_id for ref in revisions.values()}
+    model_ids |= {model_id for model_id, _ in models_of_plates.values()}
+
     return _Around(
         contents=contents,
-        revisions=library.revision_refs(session, sorted(revision_ids)),
-        models_of_plates=model_names_of(session, sorted(plate_ids)),
+        revisions=revisions,
+        models_of_plates=models_of_plates,
+        costs=spools.attempt_costs(
+            session, [row.id for row in rows if row.usage_confirmed], exact=True
+        ),
+        pictures={
+            model.id: picture_of_model(model)
+            for model in library.model_summaries(session, sorted(model_ids))
+        },
         spools={
             stock.spool_id: spool_ref(stock)
             for stock in (spools.list_stock(session, sorted(spool_ids)) if spool_ids else ())
@@ -334,6 +350,7 @@ def _as_row(session: Session, attempt: Attempt, around: _Around) -> PrintRow:
     used_g, used_is_minimum = used_by(attempt)
     good = [one.good for one in contents if one.good is not None]
     spool_ids = [line.spool_id for line in as_usage(attempt.usage_lines) if line.spool_id]
+    cost = around.costs.get(attempt.id)
 
     return PrintRow(
         attempt_id=attempt.id,
@@ -357,6 +374,9 @@ def _as_row(session: Session, attempt: Attempt, around: _Around) -> PrintRow:
         and bool(same_print.open_questions(session, attempt)),
         used_g=used_g,
         used_is_minimum=used_is_minimum,
+        cost=None if cost is None else cost.known_cost,
+        cost_is_minimum=cost is not None and cost.is_minimum,
+        picture_file_id=None if model_id is None else around.pictures.get(model_id),
         spools=[around.spools[one] for one in dict.fromkeys(spool_ids) if one in around.spools],
         is_demo=attempt.simulated,
         is_by_hand=is_by_hand(attempt),
@@ -381,6 +401,11 @@ def _model_of(
         return None, None
 
     return around.models_of_plates.get(attempt.plate_id, (None, None))
+
+
+def picture_of_model(model: ModelSummary) -> UUID | None:
+    """For ``/files/{id}/thumbnail``. None while there is no picture to show."""
+    return model.preview_file_id if model.preview_state is PreviewState.READY else None
 
 
 def length_of(attempt: Attempt) -> tuple[int | None, bool]:

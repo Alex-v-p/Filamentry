@@ -66,6 +66,7 @@ const CHANGED = {
       grams: '6',
       settlement_number: 1,
       from_spool: spoolRef({ id: 'spool-a', label: 'Black A' }),
+      channel: 1,
     },
   ],
   event_id: 'event-1',

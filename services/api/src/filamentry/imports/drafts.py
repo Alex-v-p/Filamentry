@@ -1,6 +1,7 @@
 """What the owner typed and chose for a file so far, saved after every change."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -8,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
-from filamentry.imports import pairing, receiving, review
+from filamentry.imports import belonging, pairing, receiving, review
 from filamentry.imports.applied import Subject
 from filamentry.imports.models import ImportRecord
-from filamentry.imports.schemas_adding import DraftChangeIn, ImportDraft
+from filamentry.imports.schemas_adding import DraftChangeIn, ImportDraft, QuestionOut
 
 # Kept beside the draft: what the plates looked like when the owner ticked them.
 TICK_BASIS = "tick_basis"
@@ -63,6 +64,16 @@ def subject_of(session: Session, record: ImportRecord) -> Subject:
     return Subject(record, draft_in(record.draft), pairing.goes_with(session, record))
 
 
+def at_suggested_place(subject: Subject, place: QuestionOut | None) -> Subject:
+    """What the page shows while the question about the place is open: the proposed answer."""
+    if place is None or place.suggested is None:
+        return subject
+
+    draft = subject.draft.model_copy(update={"belongs_to": place.suggested})
+
+    return replace(subject, draft=draft)
+
+
 def change_draft(session: Session, import_id: UUID, change: DraftChangeIn) -> None:
     record = receiving.load_waiting(session, import_id)
     record.check_version(change.version)
@@ -71,6 +82,11 @@ def change_draft(session: Session, import_id: UUID, change: DraftChangeIn) -> No
     record.updated_at = utc_now()
 
     if "ticks" in change.changes.model_fields_set and record.status in receiving.WAITING:
-        # The tick is about the plate as it is now.
-        _, basis = review.look_ahead(session, subject_of(session, record))
+        subject = subject_of(session, record)
+
+        if subject.draft.belongs_to is None:
+            subject = at_suggested_place(subject, belonging.question_about_place(session, record))
+
+        # The tick is about the plate as it is now, of the place that the page showed.
+        _, basis = review.look_ahead(session, subject)
         record.draft = {**data, TICK_BASIS: basis}

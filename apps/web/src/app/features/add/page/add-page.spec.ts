@@ -1,0 +1,61 @@
+import { HttpTestingController } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+
+import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
+import { answer, setUpOrganise } from '../../library/select/organise-testing';
+import { AddPage } from './add-page';
+
+const FILES = '/api/v1/imports/files';
+
+const row = (id: string, name: string, status: string) => ({
+  id,
+  version: 1,
+  status,
+  question: null,
+  file_name: name,
+  goes_with: [],
+  size_bytes: 1,
+  found: null,
+  model_id: null,
+  reason_code: null,
+  created_at: '2026-01-15T10:00:00Z',
+});
+
+describe('AddPage', () => {
+  let http: HttpTestingController;
+  let fixture: ComponentFixture<AddPage>;
+
+  beforeEach(async () => {
+    sessionStorage.clear();
+    http = await setUpOrganise();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    fixture = TestBed.createComponent(AddPage);
+    document.querySelector('main')!.append(fixture.nativeElement);
+  });
+
+  afterEach(cleanUpPage);
+
+  it('says which file a joined upload goes with, and never discards it', async () => {
+    const list = { items: [], total: 0, waiting: 0, checker_seen_at: null };
+    const main = {
+      ...row('main', 'knob.stl', 'ready'),
+      goes_with: [{ id: 'gcode', file_name: 'knob.gcode', size_bytes: 1, status: 'ready' }],
+    };
+
+    await answer(http, FILES, list);
+    fixture.componentInstance.queue.add([new File(['G1'], 'knob.gcode')]);
+    await answer(http, '/api/v1/imports/uploads/files', row('gcode', 'knob.gcode', 'checking'));
+
+    void fixture.componentInstance['followUploads']();
+    await answer(http, FILES, list);
+    await answer(http, `${FILES}/gcode`, main);
+
+    expect(fixture.nativeElement.textContent).toContain('Goes with knob.stl');
+
+    fixture.componentInstance['remove'](fixture.componentInstance.queue.items()[0].id);
+    await settle();
+
+    http.expectNone(`${FILES}/discard`);
+  });
+});

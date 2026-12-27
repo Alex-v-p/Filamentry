@@ -102,6 +102,8 @@ export class LateSwapDialog {
           attempt_id: prints.map((print) => print.attempt_id),
           settlement_number: prints.map((print) => print.settlement_number),
           from_spool_id: prints.map((print) => print.from_spool.id),
+          // 0: the line of that print has no slot.
+          channel: prints.map((print) => print.channel ?? 0),
         },
       }),
   });
@@ -147,6 +149,7 @@ export class LateSwapDialog {
         attempt_id: print.attempt_id,
         settlement_number: print.settlement_number,
         from_spool_id: print.from_spool.id,
+        channel: print.channel,
       })),
     };
     const api = this.api;

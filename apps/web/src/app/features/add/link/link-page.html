@@ -1,0 +1,142 @@
+<div class="col g4">
+  <h1 class="t1" data-page-title>Save a link</h1>
+
+  <p class="s m">
+    Keep a model you found on a website. Filamentry only remembers the address and never opens it.
+  </p>
+</div>
+
+<!-- Not a form: the tag picker has its own, and a form inside a form would save the link. -->
+<fieldset class="col g12 min-w-0" [disabled]="waiting() !== null">
+  <label class="field">
+    <span class="lab">Web address</span>
+
+    <span class="input" [class.err]="mistake()">
+      <input
+        type="text"
+        inputmode="url"
+        autocomplete="off"
+        placeholder="https://"
+        [value]="values().link"
+        (input)="type('link', $event)"
+        (blur)="leaveLink()"
+      />
+    </span>
+
+    @if (mistake()) {
+      <span class="err-t" role="alert">{{ mistake() }}</span>
+    }
+  </label>
+
+  @if (known(); as match) {
+    <app-note kind="warn" [heading]="match.model_name + ' has this link already'">
+      <a noteAction class="btn sm pri" [routerLink]="['/models', match.model_id]">
+        Open {{ match.model_name }}
+      </a>
+    </app-note>
+  }
+
+  <label class="field">
+    <span class="lab">Name</span>
+
+    <span class="input">
+      <input type="text" maxlength="120" [value]="values().name" (input)="type('name', $event)" />
+    </span>
+  </label>
+
+  <label class="field">
+    <span class="lab">Maker</span>
+
+    <span class="input">
+      <input
+        type="text"
+        maxlength="120"
+        [value]="values().creator"
+        (input)="type('creator', $event)"
+      />
+    </span>
+  </label>
+
+  <label class="field">
+    <span class="lab">Licence</span>
+
+    <span class="input">
+      <select (change)="type('licence', $event)">
+        <option value="" [selected]="!values().licence">Not known</option>
+
+        @for (licence of licences; track licence) {
+          <option [value]="licence" [selected]="values().licence === licence">{{ licence }}</option>
+        }
+
+        <option [value]="other" [selected]="values().licence === other">Something else</option>
+      </select>
+    </span>
+  </label>
+
+  @if (values().licence === other) {
+    <label class="field">
+      <span class="lab">Which licence?</span>
+
+      <span class="input">
+        <input
+          type="text"
+          maxlength="120"
+          [value]="values().otherLicence"
+          (input)="type('otherLicence', $event)"
+        />
+      </span>
+    </label>
+  }
+
+  <label class="field">
+    <span class="lab">Collection</span>
+
+    <span class="input">
+      <input
+        type="text"
+        maxlength="60"
+        [value]="values().collection"
+        (input)="type('collection', $event)"
+      />
+    </span>
+  </label>
+
+  <app-tag-picker [tags]="tags()" [suggested]="[]" (changed)="tags.set($event)" />
+
+  <label class="field">
+    <span class="lab">Note</span>
+
+    <span class="input">
+      <textarea
+        rows="3"
+        maxlength="4000"
+        [value]="values().notes"
+        (input)="type('notes', $event)"
+      ></textarea>
+    </span>
+  </label>
+
+  @if (problem()) {
+    <app-note [kind]="waiting() ? 'warn' : 'bad'" [heading]="problem()" />
+  }
+</fieldset>
+
+<div class="row wrap g8">
+  <a class="btn quiet" routerLink="/add">Cancel</a>
+
+  @if (waiting()) {
+    <button type="button" class="btn pri" (click)="checkAgain()">Check again</button>
+  } @else if (known()) {
+    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(false)">
+      Save it again anyway
+    </button>
+  } @else {
+    <button type="button" class="btn" [disabled]="isSaving()" (click)="save(true)">
+      Save and add another
+    </button>
+
+    <button type="button" class="btn pri" [disabled]="isSaving()" (click)="save(false)">
+      Save link
+    </button>
+  }
+</div>

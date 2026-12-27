@@ -255,7 +255,7 @@ def _in_use_again(session: Session, step: UndoStep) -> TakenOut | None:
 
 def _slot_change(session: Session, step: UndoStep) -> None:
     _slot_rows(session, step, only_if_free=False)
-    take_back_reopening(session, step.facts, is_undo=step.is_undo)
+    take_back_reopening(session, step.original.id, step.facts, is_undo=step.is_undo)
 
 
 def _slot_rows(session: Session, step: UndoStep, *, only_if_free: bool) -> None:

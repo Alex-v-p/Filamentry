@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
 from filamentry.filament import service as filament
+from filamentry.filament.schemas_slots import SlotChangeRequest
 from filamentry.filament.schemas_weighing import WeighRequest
 from filamentry.printer import attempts, filament_use
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
+from filamentry.spools.contracts import SlotContent, SlotKind
 from tests.filament_scene import Scene, at, enclosure_scene, follow
 
 pytestmark = pytest.mark.postgres
@@ -53,8 +55,50 @@ def _weigh_with_a_confirmed_print(scene: Scene) -> tuple[UUID, _Step]:
     )
 
 
+def _change_a_slot(scene: Scene) -> tuple[UUID, UUID]:
+    """Black C is in slot 1 since before a print that is confirmed on it. Returns both."""
+    request = _black_c_since(scene, "17:00")
+    changed = filament.change_slot(scene.session, OWNER, request)
+    clip = scene.end(scene.start_print("Clip", 1))
+    scene.confirm(clip, {"Black C": "9"})
+    assert changed.event_id is not None
+
+    return clip.id, changed.event_id
+
+
+def _black_c_since(scene: Scene, since: str) -> SlotChangeRequest:
+    return SlotChangeRequest(
+        printer_id=scene.printer.id,
+        slot_kind=SlotKind.FEEDER,
+        channel=1,
+        content=SlotContent.SPOOL,
+        spool_id=scene.spools["Black C"],
+        since=at(since),
+    )
+
+
+def _undo_a_slot_change(scene: Scene) -> tuple[UUID, _Step]:
+    print_id, event_id = _change_a_slot(scene)
+
+    return print_id, lambda session: filament.undo(session, OWNER, [event_id])
+
+
+def _correct_since_when(scene: Scene) -> tuple[UUID, _Step]:
+    print_id, _ = _change_a_slot(scene)
+    during_the_print = _black_c_since(scene, "18:20")
+
+    return print_id, lambda session: filament.change_slot(session, OWNER, during_the_print)
+
+
 @pytest.mark.parametrize(
-    "prepare", [_log_the_same_print, _report_what_is_open, _weigh_with_a_confirmed_print]
+    "prepare",
+    [
+        _log_the_same_print,
+        _report_what_is_open,
+        _weigh_with_a_confirmed_print,
+        _undo_a_slot_change,
+        _correct_since_when,
+    ],
 )
 def test_whoever_waits_for_a_print_holds_no_spool_yet(
     session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, prepare: _Prepare
@@ -75,8 +119,9 @@ def test_whoever_waits_for_a_print_holds_no_spool_yet(
             waiting = pool.submit(run)
             _wait_until_blocked(tracker)
 
-            # A spool that the other one holds would be refused here at once.
+            # A spool, or a print of the ledger, that the other one holds is refused here at once.
             tracker.execute(text("SELECT id FROM spools_spools FOR UPDATE NOWAIT"))
+            tracker.execute(text("SELECT attempt_id FROM spools_attempts FOR UPDATE NOWAIT"))
 
         waiting.result(timeout=30)
 

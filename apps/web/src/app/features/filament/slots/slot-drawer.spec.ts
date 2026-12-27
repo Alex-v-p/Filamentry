@@ -87,6 +87,7 @@ const TEST_CLIP: ConfirmedPrint = {
   grams: '7',
   settlement_number: 2,
   from_spool: blackA,
+  channel: 1,
 };
 
 function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
@@ -322,7 +323,9 @@ describe('the slot drawer', () => {
 
     expect(request.body).toEqual({
       to_spool_id: 'spool-c',
-      moves: [{ attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a' }],
+      moves: [
+        { attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a', channel: 1 },
+      ],
     });
   });
 
@@ -344,7 +347,9 @@ describe('the slot drawer', () => {
 
     expect(http.expectOne(`${SLOTS_URL}/late-swap`).request.body).toEqual({
       to_spool_id: 'spool-c',
-      moves: [{ attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a' }],
+      moves: [
+        { attempt_id: 'print-1', settlement_number: 2, from_spool_id: 'spool-a', channel: 1 },
+      ],
     });
   });
 

@@ -173,15 +173,24 @@ def preview_late_swap(
     attempt_id: Annotated[list[UUID], Query(min_length=1, max_length=100)],
     settlement_number: Annotated[list[int], Query(min_length=1, max_length=100)],
     from_spool_id: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+    channel: Annotated[list[int] | None, Query(max_length=100)] = None,
 ) -> LateSwapResult:
-    """Both spools before and after the move. The three lists name one print at each place."""
-    if not len(attempt_id) == len(settlement_number) == len(from_spool_id):
+    """Both spools before and after the move. The lists name one print at each place. ``channel``: 0
+    for a print whose line has no slot; without the list, everything on the spools moves."""
+    channels = channel or [0] * len(attempt_id)
+
+    if not len(attempt_id) == len(settlement_number) == len(from_spool_id) == len(channels):
         raise InvalidInputError("Name each print with its number and its spool.")
 
     moves = [
-        LateSwapMove(attempt_id=print_id, settlement_number=number, from_spool_id=spool_id)
-        for print_id, number, spool_id in zip(
-            attempt_id, settlement_number, from_spool_id, strict=True
+        LateSwapMove(
+            attempt_id=print_id,
+            settlement_number=number,
+            from_spool_id=spool_id,
+            channel=slot or None,
+        )
+        for print_id, number, spool_id, slot in zip(
+            attempt_id, settlement_number, from_spool_id, channels, strict=True
         )
     ]
 

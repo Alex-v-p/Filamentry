@@ -17,6 +17,7 @@ class FileState(StrEnum):
     IMPORTED = "imported"
     DUPLICATE = "duplicate"  # same content as a file the app already has
     SKIPPED = "skipped"
+    LEFT_OUT = "left_out"  # its content isn't offered again, see ``folders/left_out.py``
     FORGOTTEN = "forgotten"  # it was missing, and the owner said to stop looking
 
 

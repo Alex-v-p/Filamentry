@@ -24,6 +24,7 @@ from filamentry.printer.contents import used_channels
 from filamentry.printer.contracts import AttemptState, StartKnown
 from filamentry.printer.fact_schemas import CandidateFact, ModelCandidate, ModelCandidates
 from filamentry.printer.models import Attempt, Job
+from filamentry.printer.print_list import picture_of_model
 from filamentry.printer.results import outcome_of
 from filamentry.spools import service as spools
 
@@ -98,6 +99,7 @@ def candidates_for(
     found.sort(key=lambda one: one.plate.name)
     found.sort(key=lambda one: (one.matches, printed_at[one.plate.model_id]), reverse=True)
     names = {model.id: model.name for model in models}
+    pictures = {model.id: picture_of_model(model) for model in models}
     chosen = found[:_AT_MOST]
     printed = _printed_plates(session, attempt, [one.plate.plate_id for one in chosen])
 
@@ -108,6 +110,7 @@ def candidates_for(
                 plate_name=one.plate.name,
                 model_id=one.plate.model_id,
                 model_name=names[one.plate.model_id],
+                picture_file_id=pictures[one.plate.model_id],
                 plate_count=sum(plate.model_id == one.plate.model_id for plate in plates),
                 name=one.name,
                 colours=one.colours,

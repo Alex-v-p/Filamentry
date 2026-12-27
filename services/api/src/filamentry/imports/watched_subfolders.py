@@ -12,8 +12,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from filamentry.core.ids import new_id
@@ -21,6 +22,7 @@ from filamentry.imports.folder_reading import Listing
 from filamentry.imports.models import WatchedFile, WatchedSubfolder
 from filamentry.imports.watched_alerts import LostReason, keep_alert
 from filamentry.imports.watched_disk import are_unchanged, files_in_place, is_known
+from filamentry.imports.watched_scope import AnyFolder, id_of, is_in
 
 
 class SubfolderState(StrEnum):
@@ -46,25 +48,31 @@ LOST_STATES = frozenset(
 _ASKING_STATES = LOST_STATES - {SubfolderState.UNREACHABLE}
 
 
-def lost_subfolders(session: Session) -> Sequence[str]:
+def shares_of(folder_id: UUID | None) -> ColumnElement[bool]:
+    """For a query on ``WatchedSubfolder``."""
+    return WatchedSubfolder.folder_id.is_not_distinct_from(folder_id)
+
+
+def lost_subfolders(session: Session, folder_id: UUID | None) -> Sequence[str]:
     """Their paths, each with a "/" at the end."""
     return session.scalars(
         select(WatchedSubfolder.path)
-        .where(WatchedSubfolder.state.in_(LOST_STATES))
+        .where(shares_of(folder_id), WatchedSubfolder.state.in_(LOST_STATES))
         .order_by(WatchedSubfolder.path)
     ).all()
 
 
 def check_subfolders(
-    session: Session, listing: Listing, folder_name: str, now: datetime
+    session: Session, listing: Listing, folder: AnyFolder, now: datetime
 ) -> set[str]:
     """Settles every share against this list, and returns those of which nothing may be looked at.
 
     Call before the list changes anything about files.
     """
-    records = {record.path: record for record in session.scalars(select(WatchedSubfolder))}
+    of_folder = select(WatchedSubfolder).where(shares_of(id_of(folder)))
+    records = {record.path: record for record in session.scalars(of_folder)}
     paths = records.keys() | listing.mounts.keys()
-    files = files_in_place(session)
+    files = files_in_place(session, id_of(folder))
     lost: set[str] = set()
 
     # Outer ones first: what is inside a share that waits, waits with it.
@@ -73,7 +81,7 @@ def check_subfolders(
             continue
 
         record = records.get(path) or WatchedSubfolder(
-            path=path, state=SubfolderState.AVAILABLE, disk=None
+            folder_id=id_of(folder), path=path, state=SubfolderState.AVAILABLE, disk=None
         )
 
         if record.is_gone_confirmed and _is_there(listing, path):
@@ -88,7 +96,7 @@ def check_subfolders(
 
         if state is None:
             # An ordinary folder, or nothing at all: the normal rules.
-            keep_alert(session, record, folder_name, None, now)
+            keep_alert(session, record, folder, None, now)
 
             if path in records:
                 session.delete(record)
@@ -104,13 +112,13 @@ def check_subfolders(
             lost.add(path)
             is_other_disk = state is SubfolderState.OTHER_DISK
             reason = LostReason.OTHER_DISK if is_other_disk else LostReason.UNREACHABLE
-            keep_alert(session, record, folder_name, reason, now)
+            keep_alert(session, record, folder, reason, now)
         else:
             # What can't be read, or isn't there, says nothing about its disk.
             if path in listing.folders and not listing.is_unreadable(path):
                 record.disk = listing.mounts.get(path)
 
-            keep_alert(session, record, folder_name, None, now)
+            keep_alert(session, record, folder, None, now)
 
     return lost
 
@@ -182,7 +190,7 @@ def _state_of(
         return SubfolderState.EMPTY if is_waiting else SubfolderState.AVAILABLE
 
     # A new share: there is nothing that another disk could stand in for.
-    if not _was_ever_known(session, path):
+    if not _was_ever_known(session, listing.folder_id, path):
         return SubfolderState.AVAILABLE
 
     if contents.files and not has_files:
@@ -214,8 +222,10 @@ def _state_without_folder(record: WatchedSubfolder, contents: _Contents) -> Subf
     return SubfolderState.GONE
 
 
-def _was_ever_known(session: Session, path: str) -> bool:
-    in_it = select(WatchedFile.id).where(WatchedFile.path.startswith(path, autoescape=True))
+def _was_ever_known(session: Session, folder_id: UUID | None, path: str) -> bool:
+    in_it = select(WatchedFile.id).where(
+        is_in(folder_id), WatchedFile.path.startswith(path, autoescape=True)
+    )
 
     return session.scalar(in_it.limit(1)) is not None
 

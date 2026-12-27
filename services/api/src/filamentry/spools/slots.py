@@ -23,11 +23,12 @@ from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.left_slots import just_left, leave_at, leave_empty, left_by
 from filamentry.spools.models import SlotInterval, Spool
+from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft
 from filamentry.spools.reopened_prints import (
-    NOTHING_REOPENED,
     PrintsAtStart,
     lines_opened_by,
     lock_prints_during,
+    prints_during,
 )
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -48,6 +49,7 @@ from filamentry.spools.slot_review import (
     ContradictedPrints,
     WrongContent,
     both_contradicted,
+    charged_beside_no_content,
     charged_during,
     contradicted_by_content,
     contradicted_by_later_start,
@@ -70,6 +72,7 @@ __all__ = [
     "charged_to_slot",
     "clear_slot",
     "lock_slots",
+    "prints_of_slot_change",
     "unload_spool",
 ]
 
@@ -80,6 +83,12 @@ _SLOTS_LOCK = 7_302_051
 def lock_slots(session: Session) -> None:
     """Take this before any spool lock."""
     session.execute(select(func.pg_advisory_xact_lock(_SLOTS_LOCK)))
+
+
+def prints_of_slot_change(session: Session, change: SlotChange) -> list[UUID]:
+    """The confirmed prints that ``assign_slot`` can open or close. For whoever holds the prints
+    themselves, which comes before everything that it locks."""
+    return prints_during(session, change, stated_moment(change))
 
 
 def assign_slot(
@@ -105,7 +114,7 @@ def assign_slot(
         raise InvalidInputError("An unknown slot cannot be empty. Choose the spool that is in it.")
 
     since = stated_moment(change)
-    lock_prints_during(session, change, since)
+    prints = lock_prints_during(session, change, since)
     lock_slots(session)
     named = [] if change.spool_id is None else [change.spool_id]
     # Any spool can turn out to be the one that a print uses.
@@ -152,6 +161,7 @@ def assign_slot(
     # Read this before the intervals are ended.
     wrong_here = [WrongContent.of(row) for row in later_here if row.spool_id != change.spool_id]
     left_places = [WrongContent.of(row) for row in elsewhere]
+    without_content = charged_beside_no_content(session, change, since)
 
     open_elsewhere = [row for row in elsewhere if row.loaded_until is None]
     left_slots = [(SlotKind(row.slot_kind), row.channel) for row in open_elsewhere]
@@ -179,6 +189,7 @@ def assign_slot(
         if is_new_start and current is not None and current.spool_id is not None
         else None
     )
+    left_prints = SpoolsThatLeft(session, prints, only_by_hand=True)
     replaced = ReplacedIntervals()
     watch = StockWatch(session)
 
@@ -221,7 +232,7 @@ def assign_slot(
 
     if too_early is None:
         contradicted = contradicted_by_content(
-            session, wrong_here, left_places, since, change.spool_id
+            session, wrong_here, left_places, since, change.spool_id, without_content
         )
     else:
         contradicted = ContradictedPrints((), None, ())
@@ -237,6 +248,8 @@ def assign_slot(
             ),
         )
 
+    asked = {one.attempt_id for one in (*contradicted.to_ask, *contradicted.staying)}
+    closed_in = left_prints.close_lines(besides=asked)
     recorded = [*later_here, *elsewhere, interval]
     called = spools_in(session, recorded if before_it is None else [*recorded, before_it])
     before = content_of(current, called)
@@ -278,7 +291,7 @@ def assign_slot(
         left=[*otherwise_elsewhere, *([] if left is None else [left.row])],
         facts=facts,
         also_needs=also_needs,
-        changed_prints=sorted(reopened.booked_in),
+        changed_prints=sorted(reopened.booked_in | closed_in),
         demo_at=demo_at,
     )
 

@@ -16,6 +16,7 @@ from filamentry.filament.schemas_spool import (
 )
 from filamentry.filament.why_not_free import prints_in_the_way, why_not_free
 from filamentry.spools import service as spools
+from filamentry.spools.administration import LastPrintCost
 from filamentry.spools.schemas import AmountOut
 
 _EVER = datetime.min.replace(tzinfo=UTC)
@@ -37,10 +38,21 @@ def spool_page(session: Session, spool_id: UUID) -> SpoolPage:
         prints_in_the_way=prints_in_the_way(session, now),
         slot=now.place_of(spool_id),
         slots=_stays(session, now.places.printer_id, spool_id),
-        last_print=None if last_print is None else LastPrintOut.model_validate(last_print),
+        last_print=None if last_print is None else _last_print_out(last_print),
         cannot_be_used_up=obstacle_out(obstacles[0], free) if obstacles else None,
         can_be_deleted=spools.can_be_deleted(session, spool_id),
         retired_at=now.details[spool_id].retired_at,
+    )
+
+
+def _last_print_out(found: LastPrintCost) -> LastPrintOut:
+    return LastPrintOut(
+        attempt_id=found.attempt_id,
+        label=found.label,
+        grams=found.grams,
+        cost=None if found.cost is None else spools.in_cents(found.cost),
+        cost_exact=found.cost,
+        is_minimum=found.is_minimum,
     )
 
 
