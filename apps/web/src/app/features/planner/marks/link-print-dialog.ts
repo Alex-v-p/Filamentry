@@ -35,9 +35,17 @@ const ALL_ROWS = 200;
         @if (mistake()) {
           <p class="err-t" role="alert">{{ mistake() }}</p>
         }
+      } @else if (plates.status() === 'failed') {
+        <p role="alert">The plates didn’t load.</p>
+      } @else {
+        <p class="m" role="status">Loading the plates</p>
+      }
 
+      @if (plates.data()) {
         <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
+      }
 
+      @if (plates.data()) {
         <span surfaceMain class="contents">
           @if (save.unanswered()) {
             <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
@@ -47,12 +55,10 @@ const ALL_ROWS = 200;
             </button>
           }
         </span>
-      } @else if (plates.status() === 'failed') {
-        <p role="alert">The plates didn’t load.</p>
+      }
 
+      @if (plates.status() === 'failed') {
         <button appButton surfaceOther (click)="plates.reload()">Try again</button>
-      } @else {
-        <p class="m" role="status">Loading the plates</p>
       }
     </app-surface-frame>
   `,

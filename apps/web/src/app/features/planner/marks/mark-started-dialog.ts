@@ -85,13 +85,21 @@ export function cannotStartText(facts: StartFacts): string | null {
             <p class="err-t" role="alert">{{ mistake() }}</p>
           }
         }
+      } @else if (facts.status() === 'failed') {
+        <p role="alert">This didn’t load.</p>
+      } @else {
+        <p class="m" role="status">Loading</p>
+      }
 
+      @if (facts.data()) {
         <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
+      }
 
+      @if (facts.data()) {
         <span surfaceMain class="contents">
           @if (save.unanswered()) {
             <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
-          } @else if (view.busy_with) {
+          } @else if (facts.data()?.busy_with) {
             <button appButton kind="primary" (click)="markBusy()">Mark it as printed</button>
           } @else if (!blocked()) {
             <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
@@ -99,12 +107,10 @@ export function cannotStartText(facts: StartFacts): string | null {
             </button>
           }
         </span>
-      } @else if (facts.status() === 'failed') {
-        <p role="alert">This didn’t load.</p>
+      }
 
+      @if (facts.status() === 'failed') {
         <button appButton surfaceOther (click)="facts.reload()">Try again</button>
-      } @else {
-        <p class="m" role="status">Loading</p>
       }
     </app-surface-frame>
   `,

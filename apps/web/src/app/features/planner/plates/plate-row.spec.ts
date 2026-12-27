@@ -63,7 +63,7 @@ const DOES: PlateDoes = {
 
 function menuOf(row: ServerRow, options = {}): string[] {
   return plateMenu(plateRow(row), DOES, options).flatMap((entry) =>
-    'text' in entry ? [entry.text] : [],
+    typeof entry === 'object' && 'text' in entry ? [entry.text] : [],
   );
 }
 
@@ -110,7 +110,11 @@ describe('a plate row', () => {
   it('doesn’t pin or move the spool of a printing plate', () => {
     const entries = plateMenu(plateRow(serverRow('1', { status: 'printing' })), DOES);
 
-    expect(entries.every((entry) => 'unavailable' in entry && entry.unavailable)).toBe(true);
+    expect(
+      entries.every(
+        (entry) => typeof entry === 'object' && 'unavailable' in entry && entry.unavailable,
+      ),
+    ).toBe(true);
   });
 
   it('lists only places after the last started plate, and who holds a pinned one', () => {

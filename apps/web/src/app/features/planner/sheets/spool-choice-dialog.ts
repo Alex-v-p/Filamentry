@@ -94,18 +94,22 @@ export function spoolChoice(choice: SpoolChoice): Choice<string> {
         @if (mistake()) {
           <p class="err-t" role="alert">{{ mistake() }}</p>
         }
-
-        <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
-
-        @if (!view.none_holds_all) {
-          <button appButton surfaceMain kind="primary" (click)="done()">Compare plans</button>
-        }
       } @else if (spools.status() === 'failed') {
         <p role="alert">The spools didn’t load.</p>
-
-        <button appButton surfaceOther (click)="spools.reload()">Try again</button>
       } @else {
         <p class="m" role="status">Loading the spools</p>
+      }
+
+      @if (spools.data()) {
+        <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
+      }
+
+      @if (spools.data()?.none_holds_all === false) {
+        <button appButton surfaceMain kind="primary" (click)="done()">Compare plans</button>
+      }
+
+      @if (spools.status() === 'failed') {
+        <button appButton surfaceOther (click)="spools.reload()">Try again</button>
       }
     </app-surface-frame>
   `,

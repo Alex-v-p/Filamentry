@@ -52,10 +52,12 @@ export function placesOf(rows: readonly ServerRow[], runId: string): Place[] {
         />
       } @else if (rows.status() === 'failed') {
         <p role="alert">The places didn’t load.</p>
-
-        <button appButton surfaceOther (click)="rows.reload()">Try again</button>
       } @else {
         <p class="m" role="status">Loading the places</p>
+      }
+
+      @if (rows.status() === 'failed') {
+        <button appButton surfaceOther (click)="rows.reload()">Try again</button>
       }
     </app-surface-frame>
   `,
