@@ -25,6 +25,7 @@ from filamentry.planner.follow.plates import list_plates
 from filamentry.planner.follow.risk import read_risk
 from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import (
+    DraftKind,
     LeftOut,
     LeftOutBy,
     LeftOutReason,
@@ -32,6 +33,8 @@ from filamentry.planner.plan_contracts import (
     PlanRun,
     RowStatus,
 )
+from filamentry.planner.plan_models import PlanRow
+from filamentry.planner.schemas_draft import PinChange, field_of
 from filamentry.planner.schemas_follow import (
     HeadlineCode,
     PageState,
@@ -553,3 +556,19 @@ def test_a_sample_plan_beside_another_source_asks_nothing(
     assert utc_now() - page.now < timedelta(minutes=1)
     assert page.totals is not None
     assert times_of(page.totals.last_print_ends_at) == "Mon 09:49"
+
+
+def test_a_pin_shows_until_the_plan_has_it_without_a_place(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    pins = [
+        PinChange(kind=DraftKind.PIN, run_id=scene.runs["10"], place=3),
+        PinChange(kind=DraftKind.PIN, run_id=scene.runs["04"], place=None),
+    ]
+    session.get_one(PlanRow, scene.plan_id).draft = {
+        field_of(pin): pin.model_dump(mode="json") for pin in pins
+    }
+    session.flush()
+
+    assert [row.plate.number for row in plates(session).items if row.is_pinned] == ["10"]

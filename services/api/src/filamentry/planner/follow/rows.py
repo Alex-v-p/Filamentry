@@ -97,7 +97,7 @@ class PlanRows:
             waste_missing=any(line.waste_missing for line in run.lines),
             shape_not_checked=plate is not None and plate.shape_not_checked,
             is_placeholder=run.is_placeholder,
-            is_pinned=draft_field(DraftKind.PIN, run.run_id) in self.now.plan.draft,
+            is_pinned=self._is_pinned(run),
             is_optional=settings is not None and settings.is_optional,
             overnight="as_rules" if settings is None else settings.overnight,
             waits_for_fit_of=(
@@ -107,6 +107,12 @@ class PlanRows:
             is_in_accepted_plan=run.place is not None,
             has_started=started is not None,
         )
+
+    def _is_pinned(self, run: PlanRun) -> bool:
+        pin = self.now.plan.draft.get(draft_field(DraftKind.PIN, run.run_id))
+
+        # A pin without a place was taken away.
+        return pin is not None and pin["place"] is not None
 
     # --- Status ---
 
