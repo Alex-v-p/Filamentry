@@ -413,12 +413,6 @@
         </section>
       }
 
-      @if (answer.is_in_plan) {
-        <app-note heading="This model is in your planning list already">
-          <a noteAction class="btn sm" routerLink="/planner">Show it</a>
-        </app-note>
-      }
-
       @if (answer.last_print; as last) {
         @if (!last.is_filled_in && last.grams) {
           <p class="s m">

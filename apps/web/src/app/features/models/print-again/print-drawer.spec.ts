@@ -259,13 +259,6 @@ describe('the drawer of Print again', () => {
     await vi.waitFor(() => expect(closed).toHaveBeenCalled());
   });
 
-  it('says that the model is in the planning list, and can still add it', async () => {
-    await open(answerOf({ is_in_plan: true }));
-
-    expect(document.body.textContent).toContain('in your planning list already');
-    expect(button('Add to plan').getAttribute('aria-disabled')).not.toBe('true');
-  });
-
   it('names the plates of the start times, counted over the ticked ones', async () => {
     const [plate] = answerOf().plates;
     const plates = [1, 2, 3].map((number) => ({

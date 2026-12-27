@@ -63,7 +63,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Builds:** a model with several parts shows how far each build is and what is left. Print more of a part, build another one, or mark a piece that doesn't work. After a new revision it asks whether the pieces you have still count.
 - **Alerts page:** all alerts with their pictures, search and filters, answers with Undo, and which kinds you get.
 - **Loading and removing demo data:** at the first setup, in Settings or from the empty library, beside your own things. Removing it shows first what goes along and leaves everything of yours. It comes with an accepted plan, unless you have one of your own.
-- **Your plan elsewhere:** the library, the pages of spools and prints, and the forms for a result or a weighing know what the accepted plan says.
+- **Your plan elsewhere, on the server:** the answers for the library, spools, prints, results and weighings say what the accepted plan means for them.
 - **Settings in the API:** hours, dates and planning values can be set there.
 - **New models from another device** wait behind "Show them", also on a filtered page or in a collection.
 - **Print results, on the server:** two records of the same print never take filament off twice. A merge no longer confirms a print, removing and putting back a print takes its grams along, and accepting all estimates can be undone.
