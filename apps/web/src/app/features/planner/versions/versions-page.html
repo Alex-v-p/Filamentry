@@ -1,0 +1,168 @@
+<p class="mb-4">
+  <a class="link" [routerLink]="planner">Back to the plan</a>
+</p>
+
+<div class="col g4 mb-7">
+  <h1 class="t1" [class.sr]="viewport.isPhone()" data-page-title>Earlier versions of the plan</h1>
+
+  <p class="m">A version is saved each time you accept or turn down a plan.</p>
+</div>
+
+<app-load-state
+  [resource]="list"
+  failedTitle="The versions didn’t load"
+  safeText="Your plan is safe."
+  what="Loading earlier versions"
+>
+  <ng-template appLoadSkeleton>
+    <app-skeleton-rows [count]="3" />
+  </ng-template>
+
+  <ng-template appLoadEmpty>
+    <p>There is no version yet. One is saved when you accept or turn down a plan.</p>
+  </ng-template>
+
+  <ng-template appLoadContent let-page>
+    <div class="col g32 min-[900px]:grid min-[900px]:grid-cols-[320px_minmax(0,1fr)] min-[900px]:items-start">
+      <div class="col g8">
+        <ol class="col g4">
+          @for (one of page.items; track one.plan_id) {
+            <li>
+              <button
+                type="button"
+                class="col g4 w-full rounded-lg p-4 text-left"
+                [class.bg-selected]="one.plan_id === selectedId()"
+                [attr.aria-current]="one.plan_id === selectedId() ? 'true' : null"
+                (click)="select(one.plan_id)"
+              >
+                <span class="row sp g8 wrap">
+                  <b>{{ versionName(one) }}</b>
+
+                  <app-status
+                    [kind]="stateWords(one.state).kind"
+                    [icon]="one.state === 'accepted' ? 'check' : 'minus'"
+                    [words]="stateWords(one.state).words"
+                  />
+                </span>
+
+                <span class="s m">{{ when(one.accepted_at ?? one.closed_at ?? one.made_at) }}</span>
+
+                @if (one.number !== null) {
+                  <span>{{ one.title }}</span>
+                }
+
+                <span class="s m">
+                  @if (one.number === null) {
+                    Not accepted, nothing was reserved
+                  } @else {
+                    Ends {{ when(one.totals.last_print_ends_at) }},
+                    {{ one.totals.plates_planned }} plates
+                  }
+                </span>
+              </button>
+            </li>
+          }
+        </ol>
+
+        @if (page.items.length < page.total) {
+          <button appButton (click)="showMore()">Show 24 more</button>
+        }
+      </div>
+
+      <div class="col g32 min-w-0">
+        <app-calculation-outcome />
+
+        <app-load-state
+          [resource]="detail"
+          failedTitle="This version didn’t load"
+          safeText="Your plan is safe."
+          what="Loading this version"
+        >
+          <ng-template appLoadSkeleton>
+            <app-skeleton-rows [count]="4" />
+          </ng-template>
+
+          <ng-template appLoadContent let-shown>
+            <section class="col g16">
+              <div>
+                <h2 class="t2">What changed in {{ versionName(shown.summary).toLowerCase() }}</h2>
+
+                <p>{{ shown.is_first ? 'This is the first version' : shown.summary.title }}</p>
+
+                @if (shown.kept_risk_at) {
+                  <p class="s m">You kept the plan on a risky plate.</p>
+                }
+              </div>
+
+              @if (!shown.is_first) {
+                <ul class="col g8">
+                  @for (move of shown.moves; track move.plate.run_id) {
+                    <li class="panel p-3">
+                      <b>{{ plateName(move.plate) }}</b>
+
+                      <span class="block">
+                        {{ when(move.starts_now_at) }}, was {{ when(move.starts_before_at) }}
+                      </span>
+
+                      <span class="s m block">
+                        {{ difference(move.starts_before_at, move.starts_now_at) }}
+                      </span>
+                    </li>
+                  }
+
+                  <li class="panel p-3">
+                    <b>Last print ends</b>
+
+                    <span class="block">
+                      {{ when(shown.summary.totals.last_print_ends_at) }}, was
+                      {{ when(shown.before?.last_print_ends_at ?? null) }}
+                    </span>
+                  </li>
+
+                  <li class="panel p-3">
+                    <b>Filament reserved</b>
+
+                    <span class="block">
+                      {{ grams(shown.summary.totals.reserved_g) }}, was
+                      {{ grams(shown.before?.reserved_g ?? null) }}
+                    </span>
+                  </li>
+                </ul>
+              }
+
+              <app-day-timeline
+                [bars]="bars(shown.rows)"
+                [hours]="hours(shown.days)"
+                [description]="words(shown)"
+              />
+
+              <div class="row g8 wrap">
+                @if (shown.summary.state === 'turned_down') {
+                  <button
+                    appButton
+                    [unavailable]="connection.isOffline() || busy()"
+                    (click)="calculateAgain()"
+                  >
+                    Calculate again
+                  </button>
+                } @else if (shown.propose_again?.can_propose) {
+                  <button
+                    appButton
+                    [unavailable]="connection.isOffline() || busy()"
+                    (click)="proposeAgain(shown)"
+                  >
+                    Propose this order again
+                  </button>
+                }
+              </div>
+            </section>
+          </ng-template>
+        </app-load-state>
+
+        @if (hasAccepted()) {
+          <app-planner-calendar-file />
+        }
+      </div>
+    </div>
+  </ng-template>
+</app-load-state>

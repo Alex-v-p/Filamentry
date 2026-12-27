@@ -1,0 +1,281 @@
+<form
+  class="col g32 min-[1100px]:grid min-[1100px]:grid-cols-[minmax(0,1fr)_380px] min-[1100px]:items-start min-[1100px]:gap-12"
+  [appEditForm]="editForm"
+  [saveUnavailable]="!canSave()"
+>
+  <div class="col g48 min-w-0">
+    @if (hasNoHours()) {
+      <app-note
+        kind="warn"
+        heading="When can you swap plates?"
+        body="Without hours nothing can be planned, because every print needs you to take off the one before."
+      />
+    }
+
+    <app-changed-elsewhere-note [form]="editForm" />
+
+    <section class="col g24" aria-labelledby="rules-must">
+      <h2 class="t2" id="rules-must">Must: a plan never breaks these</h2>
+
+      <div class="col g8">
+        <h3 class="t3">When you can swap plates</h3>
+
+        <div class="col g8">
+          <p class="b">Monday to Friday</p>
+
+          <app-hours-field
+            label="Monday to Friday"
+            hideLabel
+            [days]="weekdays"
+            [others]="[{ days: weekend, rows: editForm.values().weekend }]"
+            [unavailable]="fieldsOff()"
+            [formField]="editForm.fields.weekday"
+          />
+        </div>
+
+        <div class="col g8">
+          <p class="b">Saturday and Sunday</p>
+
+          <app-hours-field
+            label="Saturday and Sunday"
+            hideLabel
+            [days]="weekend"
+            [others]="[{ days: weekdays, rows: editForm.values().weekday }]"
+            [unavailable]="fieldsOff()"
+            [formField]="editForm.fields.weekend"
+          />
+        </div>
+
+        <div class="col g8">
+          <p class="b">Asleep, every night</p>
+
+          <div class="flex items-start gap-2">
+            <app-time-field
+              class="w-28"
+              label="Asleep, from"
+              hideLabel
+              [unavailable]="fieldsOff()"
+              [formField]="editForm.fields.sleep.from"
+            />
+
+            <span class="m pt-2.5">to</span>
+
+            <app-time-field
+              class="w-28"
+              label="Asleep, until"
+              hideLabel
+              isEnd
+              [unavailable]="fieldsOff()"
+              [formField]="editForm.fields.sleep.to"
+            />
+          </div>
+        </div>
+      </div>
+
+      <app-dates-section />
+
+      <div class="panel px-5">
+        <app-setting-row
+          title="Prints may run overnight"
+          text="A finished print waits on the bed until you’re up. When this is off, you can still allow it for a single plate."
+        >
+          <app-switch-field
+            label="Prints may run overnight"
+            hideLabel
+            [checked]="editForm.values().overnight"
+            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+            (checkedChange)="set({ overnight: $event })"
+          />
+        </app-setting-row>
+
+        @if (!editForm.values().overnight) {
+          @for (plate of longPlates(); track plate.plate_id) {
+            <div class="note warn mb-3 col g12">
+              <p>
+                <b>{{ plate.name ?? 'This plate' }} can never fit this rule.</b>
+
+                @if (longestSeconds(); as longest) {
+                  At most {{ duration(longest) }} fits between two nights.
+                }
+
+                Without an exception there is no plan.
+              </p>
+
+              <app-switch-field
+                [label]="(plate.name ?? 'This plate') + ' may print at night'"
+                [checked]="isException(plate)"
+                (checkedChange)="setException(plate, $event)"
+              />
+            </div>
+          }
+        }
+
+        <app-setting-row
+          title="No swaps while you sleep"
+          text="You never get up to change a plate."
+        >
+          <span class="m">Always on</span>
+        </app-setting-row>
+
+        <app-setting-row
+          title="One spool per plate"
+          text="A plate never continues on a second spool."
+        >
+          <span class="m">Always on</span>
+        </app-setting-row>
+
+        <app-setting-row
+          title="Time for a swap"
+          text="Cooling, taking the print off, cleaning and loading."
+        >
+          <app-number-field
+            label="Minutes per swap"
+            unit="min"
+            unitName="minutes"
+            [least]="0"
+            [most]="120"
+            [unavailable]="fieldsOff()"
+            [formField]="editForm.fields.swapMin"
+          />
+        </app-setting-row>
+      </div>
+    </section>
+
+    <section class="col g12" aria-labelledby="rules-prefer">
+      <div>
+        <h2 class="t2" id="rules-prefer">Prefer: used to choose between plans that work</h2>
+
+        <p class="m">From most to least important.</p>
+      </div>
+
+      <div class="panel px-5">
+        <app-setting-row
+          title="Avoid prints that end at night"
+          text="The whole plan may then take longer."
+        >
+          <app-switch-field
+            label="Avoid prints that end at night"
+            hideLabel
+            [checked]="editForm.values().avoidNightEnds"
+            (checkedChange)="set({ avoidNightEnds: $event })"
+          />
+        </app-setting-row>
+
+        <app-setting-row title="Finish early" text="The last print ends as early as possible.">
+          <span class="m">Always on</span>
+        </app-setting-row>
+
+        <app-setting-row
+          title="Save a visit"
+          text="A visit is one stretch at home with something to do. The plan may end this much later to save one."
+        >
+          <app-number-field
+            label="Minutes later allowed to save a visit"
+            unit="min"
+            unitName="minutes"
+            [least]="0"
+            [most]="240"
+            [unavailable]="fieldsOff()"
+            [formField]="editForm.fields.finishLaterMin"
+          />
+        </app-setting-row>
+
+        <app-setting-row
+          title="Change spools less often"
+          text="Fewer spools to load during the plan."
+        >
+          <app-switch-field
+            label="Change spools less often"
+            hideLabel
+            [checked]="editForm.values().fewerLoads"
+            (checkedChange)="set({ fewerLoads: $event })"
+          />
+        </app-setting-row>
+
+        <app-setting-row
+          title="Avoid small leftovers"
+          text="Use up a spool rather than leave a little on several."
+        >
+          <app-switch-field
+            label="Avoid small leftovers"
+            hideLabel
+            [checked]="editForm.values().avoidLeftovers"
+            (checkedChange)="set({ avoidLeftovers: $event })"
+          />
+        </app-setting-row>
+      </div>
+    </section>
+  </div>
+
+  <aside class="col g16 min-w-0">
+    <app-calculation-outcome />
+
+    @if (preview().kind !== 'none') {
+      <section class="panel col g12 p-6" aria-labelledby="rules-effect" aria-live="polite">
+        <div>
+          <h2 class="t2" id="rules-effect">With these changes</h2>
+
+          <p class="m">Nothing is saved yet.</p>
+        </div>
+
+        @if (preview(); as state) {
+          @if (state.kind === 'busy') {
+            <p>Calculating</p>
+          } @else if (state.kind === 'failed') {
+            <p>This can’t be calculated now. You can still save.</p>
+          } @else if (state.kind === 'found') {
+            @if (state.view.took_too_long) {
+              <p>This takes longer. Go on to see the new plan.</p>
+            } @else if (state.view.no_plan; as noPlan) {
+              <p class="b">{{ noPlanWords(noPlan.broken).title }}</p>
+
+              <p>{{ noPlanWords(noPlan.broken).text }}</p>
+            } @else {
+              @if (state.view.headline; as headline) {
+                <p class="b">{{ headline }}</p>
+              }
+
+              @if (state.view.totals; as totals) {
+                <dl class="kv">
+                  <dt>Last print ends</dt>
+                  <dd>{{ when(totals.last_print_ends_at) }}</dd>
+
+                  @if (state.view.totals_before; as before) {
+                    <dt>Before</dt>
+                    <dd>{{ when(before.last_print_ends_at) }}</dd>
+                  }
+
+                  <dt>Off the bed</dt>
+                  <dd>{{ when(totals.off_bed_at) }}</dd>
+
+                  <dt>Visits</dt>
+                  <dd>{{ totals.visits ?? 'Unknown' }}</dd>
+                </dl>
+              }
+            }
+          }
+        }
+      </section>
+    }
+
+    <app-save-problem what="Your change" [form]="editForm" />
+
+    <div class="col g8">
+      <button
+        appButton
+        kind="primary"
+        type="submit"
+        [saving]="editForm.saving()"
+        [unavailable]="!canSave()"
+      >
+        Save and see the new plan
+      </button>
+
+      @if (editForm.changed()) {
+        <button appButton kind="quiet" (click)="editForm.discard()">Discard changes</button>
+      }
+
+      <button appButton (click)="compareNights()">Compare night rules</button>
+    </div>
+  </aside>
+</form>
