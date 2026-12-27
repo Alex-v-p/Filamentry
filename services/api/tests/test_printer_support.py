@@ -108,6 +108,14 @@ def replay_requests(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     return requests
 
 
+def follow_the_demo(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Makes the scripted printer the recorded demo, and the demo the source the app follows."""
+    monkeypatch.setenv("FILAMENTRY_REPLAY_URL", "http://replay.internal.test:8793")
+    demo_counts_as_loaded(monkeypatch)
+    get_settings.cache_clear()
+    bench.printer.simulated = True
+
+
 def reading(value: Any, at: datetime, state: SignalState = SignalState.FRESH) -> Reading[Any]:
     return Reading(state=state, value=value, observed_at=at, provenance=Provenance.OBSERVED)
 

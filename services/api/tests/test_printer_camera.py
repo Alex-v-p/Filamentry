@@ -17,6 +17,7 @@ from tests.test_printer_support import (
     Bench,
     Others,
     bench,
+    follow_the_demo,
     look,
     others,
     picture,
@@ -72,13 +73,13 @@ def test_the_frame_is_served_uncached_with_its_receipt_time(
 
 
 def test_an_svg_is_served_only_from_a_simulated_printer_and_sandboxed(
-    client: TestClient, bench: Bench, others: Others
+    client: TestClient, bench: Bench, others: Others, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bench.see(look(0), _svg(0))
     assert client.get(_frame_url(client)).json()["code"] == "camera_unavailable"
     assert _kept(bench.factory) == []
 
-    bench.printer.simulated = True
+    follow_the_demo(bench, monkeypatch)
     bench.see(look(10), _svg(10))
     response = client.get(_frame_url(client))
 

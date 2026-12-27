@@ -19,6 +19,7 @@ from tests.test_printer_support import (
     Bench,
     Others,
     bench,
+    follow_the_demo,
     incidents_of,
     look,
     others,
@@ -50,7 +51,7 @@ def recording(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> Bench:
         return simulated
 
     monkeypatch.setattr(bench.printer, "describe", describe)
-    bench.printer.simulated = True
+    follow_the_demo(bench, monkeypatch)
 
     return bench
 

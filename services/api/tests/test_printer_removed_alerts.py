@@ -16,6 +16,7 @@ from tests.test_printer_support import (
     Bench,
     Others,
     bench,
+    follow_the_demo,
     incidents_of,
     look,
     others,
@@ -120,7 +121,7 @@ def test_a_visit_that_left_its_window_closes_when_the_printer_leaves(
 def test_alerts_of_a_demo_printer_do_not_say_no_longer_watched(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bench.printer.simulated = True
+    follow_the_demo(bench, monkeypatch)
     bench.see(look(0))
     bench.see(look(10, PrinterStatus.PAUSED))
 

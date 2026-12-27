@@ -27,7 +27,14 @@ from tests.test_printer_history_support import (
     reads,
     sample_comb,
 )
-from tests.test_printer_support import Bench, attempts_of, bench, look, printer_settings
+from tests.test_printer_support import (
+    Bench,
+    attempts_of,
+    bench,
+    follow_the_demo,
+    look,
+    printer_settings,
+)
 
 pytestmark = pytest.mark.postgres
 __all__ = ["bench", "black_b", "comb", "plates", "printer_settings", "sample_comb"]
@@ -129,8 +136,10 @@ def test_an_end_nobody_saw_stands_at_the_first_report_after_it(
     assert (entry.occurred_at, entry.outcome) == (look(1200).observed_at, ActivityOutcome.SEEN)
 
 
-def test_the_start_of_a_print_that_already_ran_says_so(bench: Bench, sample_comb: Comb) -> None:
-    bench.printer.simulated = True
+def test_the_start_of_a_print_that_already_ran_says_so(
+    bench: Bench, sample_comb: Comb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    follow_the_demo(bench, monkeypatch)
     bench.see(look(0, progress=40, label=None))
     bench.see(look(60, PrinterStatus.FINISHED, progress=100, label=None))
     [attempt] = attempts_of(bench.factory)
@@ -146,9 +155,12 @@ def test_the_start_of_a_print_that_already_ran_says_so(bench: Bench, sample_comb
 
 
 def test_what_the_owner_says_about_a_recorded_print_is_no_sample(
-    bench: Bench, client: TestClient, sample_comb: Comb
+    bench: Bench,
+    client: TestClient,
+    sample_comb: Comb,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    bench.printer.simulated = True
+    follow_the_demo(bench, monkeypatch)
     bench.see(look(0, progress=0.5))
     bench.see(look(60, PrinterStatus.FINISHED, progress=100))
     [seen] = client.get(ATTEMPTS).json()["items"]
