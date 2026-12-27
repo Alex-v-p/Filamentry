@@ -18,10 +18,8 @@
           <app-parts-choice
             [modelId]="store.modelId()!"
             actionText="Make a plan"
-            [busy]="request.busy()"
-            [problem]="
-              request.problem() ? { heading: 'Nothing is planned', body: request.problem() } : null
-            "
+            [busy]="planRequest().busy()"
+            [problem]="planRequest().problem()"
             (confirmed)="plan($event)"
             (cancelled)="closePanel()"
           />
@@ -34,7 +32,7 @@
             <button
               type="button"
               class="btn pri self-start"
-              (click)="openPanel({ kind: 'plan' }, $event.currentTarget)"
+              (click)="openPanel('plan', $event.currentTarget)"
             >
               Plan a print
             </button>
@@ -130,38 +128,38 @@
             </details>
           }
 
-          @switch (panel()?.kind) {
-            @case ('another') {
-              <app-another-build
-                class="panel p-4"
-                [modelId]="store.modelId()!"
-                [parts]="store.data()?.parts?.parts ?? []"
-                (closed)="closePanel()"
-                (changed)="reload()"
-              />
-            }
+          @for (asked of openPanels(); track asked.kind + asked.partId) {
+            @switch (asked.kind) {
+              @case ('another') {
+                <app-another-build
+                  class="panel p-4"
+                  [modelId]="store.modelId()!"
+                  [parts]="store.data()?.parts?.parts ?? []"
+                  [request]="asked.request!"
+                  (closed)="closePanel()"
+                  (changed)="reload()"
+                />
+              }
 
-            @case ('more') {
-              @let asked = $any(panel());
+              @case ('more') {
+                <app-print-more
+                  class="panel p-4"
+                  [projectId]="asked.projectId"
+                  [partName]="asked.name"
+                  [request]="asked.request!"
+                  (closed)="closePanel()"
+                />
+              }
 
-              <app-print-more
-                class="panel p-4"
-                [projectId]="one.project_id"
-                [partName]="asked.name"
-                (closed)="closePanel()"
-              />
-            }
-
-            @case ('failed') {
-              @let asked = $any(panel());
-
-              <app-failed-piece
-                class="panel p-4"
-                [partName]="asked.name"
-                [prints]="printsOf(asked.partId)"
-                (closed)="closePanel()"
-                (changed)="reload()"
-              />
+              @case ('failed') {
+                <app-failed-piece
+                  class="panel p-4"
+                  [partName]="asked.name"
+                  [prints]="printsOf(asked.partId)"
+                  [request]="asked.request!"
+                  (closed)="closePanel()"
+                />
+              }
             }
           }
 
@@ -172,7 +170,7 @@
               <button
                 type="button"
                 class="btn"
-                (click)="openPanel({ kind: 'another' }, $event.currentTarget)"
+                (click)="openPanel('another', $event.currentTarget)"
               >
                 Build another one
               </button>
@@ -186,31 +184,13 @@
 
 <ng-template #actions let-part="part" let-open="open">
   @if (open) {
-    <button
-      type="button"
-      class="btn"
-      (click)="
-        openPanel(
-          { kind: 'more', partId: part.part_id, name: partName(part) },
-          $event.currentTarget
-        )
-      "
-    >
+    <button type="button" class="btn" (click)="openPanel('more', $event.currentTarget, part)">
       Print more of this part
     </button>
   }
 
   @if (printsOf(part.part_id).length > 0) {
-    <button
-      type="button"
-      class="btn"
-      (click)="
-        openPanel(
-          { kind: 'failed', partId: part.part_id, name: partName(part) },
-          $event.currentTarget
-        )
-      "
-    >
+    <button type="button" class="btn" (click)="openPanel('failed', $event.currentTarget, part)">
       This one doesn’t work
     </button>
   }

@@ -14,9 +14,11 @@ import { Note } from '../../../shared/ui/feedback';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
 import { answersFor, askedPieces, openQuestions } from '../../planner/add-models/older-pieces';
 import { plannerLinks } from '../../planner/data/planner-links';
-import { BuildRequest } from './build-requests';
+import { type BuildRequest, whenEnded } from './build-requests';
 
 type PartRow = components['schemas']['PartRow'];
+
+type ModelsAdded = components['schemas']['ModelsAdded'];
 
 @Component({
   selector: 'app-another-build',
@@ -51,14 +53,16 @@ type PartRow = components['schemas']['PartRow'];
         <app-error-text>Choose an answer.</app-error-text>
       }
 
-      @if (request.problem()) {
-        <app-note kind="bad" heading="Nothing is planned" [body]="request.problem()" role="alert" />
+      @if (request().problem(); as problem) {
+        <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
       }
 
       <div class="row g8 wrap">
         <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
 
-        <button appButton kind="primary" [saving]="request.busy()" (click)="add()">Plan it</button>
+        <button appButton kind="primary" [saving]="request().busy()" (click)="add()">
+          Plan it
+        </button>
       </div>
     }
   `,
@@ -72,6 +76,8 @@ export class AnotherBuild {
 
   readonly parts = input.required<readonly PartRow[]>();
 
+  readonly request = input.required<BuildRequest<unknown, ModelsAdded>>();
+
   readonly closed = output<void>();
 
   readonly changed = output<void>();
@@ -83,8 +89,6 @@ export class AnotherBuild {
   protected readonly tried = signal(false);
 
   protected readonly isAdded = signal(false);
-
-  protected readonly request = new BuildRequest();
 
   /** Optional parts are left out, as when a plan is first made; a part without a file can't print. */
   private readonly printable = computed(() => this.parts().filter((part) => part.in_use !== null));
@@ -115,6 +119,28 @@ export class AnotherBuild {
 
   protected readonly open = computed(() => openQuestions(this.asked(), this.chosen()));
 
+  constructor() {
+    whenEnded(
+      () => this.request(),
+      (end) => {
+        if (end.kind === 'refused') {
+          // Pieces may have gone to another build meanwhile: ask with the numbers of now.
+          this.chosen.set({});
+          this.pieces.reload();
+          return;
+        }
+
+        this.changed.emit();
+
+        if (end.saved?.has_accepted_plan) {
+          void this.router.navigateByUrl(plannerLinks.plan);
+        } else {
+          this.isAdded.set(true);
+        }
+      },
+    );
+  }
+
   protected answer(key: string, value: boolean | null): void {
     if (value !== null) {
       this.chosen.update((chosen) => ({ ...chosen, [key]: value }));
@@ -123,6 +149,11 @@ export class AnotherBuild {
 
   protected async add(): Promise<void> {
     const sets = this.sets();
+
+    if (this.request().isUnanswered) {
+      await this.request().checkAgain();
+      return;
+    }
 
     if (sets === null || sets < 1 || sets > 99 || this.pieces.busy()) {
       return;
@@ -147,23 +178,8 @@ export class AnotherBuild {
         },
       ],
     };
-    const added = await this.request.send(body, (idempotencyKey) =>
+    await this.request().send(body, (idempotencyKey) =>
       this.api.post('/api/v1/planner/projects', { body, idempotencyKey }),
     );
-
-    if (!added) {
-      // Pieces may have gone to another build meanwhile: ask with the numbers of now.
-      this.chosen.set({});
-      this.pieces.reload();
-      return;
-    }
-
-    this.changed.emit();
-
-    if (added.has_accepted_plan) {
-      void this.router.navigateByUrl(plannerLinks.plan);
-    } else {
-      this.isAdded.set(true);
-    }
   }
 }

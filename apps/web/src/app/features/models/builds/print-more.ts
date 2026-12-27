@@ -3,16 +3,18 @@
  * Nothing changes until that plan is accepted.
  */
 import { Component, computed, inject, input, output, signal } from '@angular/core';
-import { map, of, switchMap } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
 import { RadioField, StepperField } from '../../../shared/ui/forms';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
 import { againKey, draftWishes } from '../../planner/menus/draft-wishes';
-import { BuildRequest } from './build-requests';
+import { type BuildRequest, whenEnded } from './build-requests';
 import { plateText, platesWith } from './build-words';
 
 @Component({
@@ -58,15 +60,20 @@ import { plateText, platesWith } from './build-words';
         </ng-template>
       </app-load-state>
 
-      @if (request.problem()) {
-        <app-note kind="bad" heading="Nothing was added" [body]="request.problem()" role="alert" />
+      @if (request().problem(); as problem) {
+        <app-note kind="bad" [heading]="problem.heading" [body]="problem.body" role="alert" />
       }
 
       <div class="row g8 wrap">
         <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
 
         @if (choices().length > 0) {
-          <button appButton kind="primary" [saving]="request.busy()" (click)="add()">
+          <button
+            appButton
+            kind="primary"
+            [saving]="request().busy() || isReading()"
+            (click)="add()"
+          >
             Add to the next plan
           </button>
         }
@@ -81,6 +88,8 @@ export class PrintMore {
 
   readonly partName = input.required<string>();
 
+  readonly request = input.required<BuildRequest>();
+
   readonly closed = output<void>();
 
   protected readonly times = signal<number | null>(1);
@@ -89,9 +98,7 @@ export class PrintMore {
 
   protected readonly isAdded = signal(false);
 
-  protected readonly request = new BuildRequest();
-
-  private total: { asked: string; value: number } | null = null;
+  protected readonly isReading = signal(false);
 
   protected readonly edit = createResource({
     params: () => this.projectId(),
@@ -113,60 +120,75 @@ export class PrintMore {
     })),
   );
 
-  protected readonly chosen = computed(() => this.picked() ?? this.choices()[0]?.value ?? null);
+  /** Only a plate that is offered for this part is ever sent. */
+  protected readonly chosen = computed(() => {
+    const picked = this.choices().find((choice) => choice.value === this.picked());
+
+    return (picked ?? this.choices()[0])?.value ?? null;
+  });
+
+  constructor() {
+    whenEnded(
+      () => this.request(),
+      (end) => {
+        if (end.kind === 'done') {
+          this.isAdded.set(true);
+        }
+      },
+    );
+  }
 
   protected async add(): Promise<void> {
+    const request = this.request();
     const plateId = this.chosen();
     const times = this.times();
     const projectId = this.projectId();
 
-    if (!plateId || times === null || times < 1 || times > 99) {
+    if (request.isUnanswered) {
+      await request.checkAgain();
       return;
     }
 
-    const saved = await this.request.send({ projectId, plateId, times }, (idempotencyKey) =>
-      this.withWhatIsThere(projectId, plateId, times, idempotencyKey),
-    );
-
-    if (saved) {
-      this.isAdded.set(true);
+    if (!plateId || times === null || times < 1 || times > 99 || this.isReading()) {
+      return;
     }
+
+    const total = await this.newTotal(projectId, plateId, times);
+
+    if (total === null) {
+      return;
+    }
+
+    const body = {
+      changes: [
+        { kind: 'print_again' as const, project_id: projectId, plate_id: plateId, times: total },
+      ],
+    };
+
+    await request.send(body, (idempotencyKey) =>
+      this.api.patch('/api/v1/planner/draft', { body, idempotencyKey }),
+    );
   }
 
   /** The draft holds one total per plate, so what is in it already is added to. */
-  private withWhatIsThere(
+  private async newTotal(
     projectId: string,
     plateId: string,
     times: number,
-    idempotencyKey: string,
-  ) {
-    const asked = `${projectId}/${plateId}/${times}`;
-    // A retry after a lost answer sends the same total, so nothing is added twice.
-    const total$ =
-      this.total?.asked === asked
-        ? of(this.total.value)
-        : this.api.get('/api/v1/planner/draft').pipe(
-            map((draft) => {
-              const before = draftWishes(draft).again.get(againKey(projectId, plateId)) ?? 0;
-              const value = Math.min(before + times, 99);
+  ): Promise<number | null> {
+    this.isReading.set(true);
 
-              this.total = { asked, value };
+    try {
+      const draft = await firstValueFrom(withAnswerLimit(this.api.get('/api/v1/planner/draft')));
+      const before = draftWishes(draft).again.get(againKey(projectId, plateId)) ?? 0;
 
-              return value;
-            }),
-          );
+      return Math.min(before + times, 99);
+    } catch (error: unknown) {
+      this.request().refuse(ApiProblem.from(error).detail);
 
-    return total$.pipe(
-      switchMap((total) =>
-        this.api.patch('/api/v1/planner/draft', {
-          body: {
-            changes: [
-              { kind: 'print_again', project_id: projectId, plate_id: plateId, times: total },
-            ],
-          },
-          idempotencyKey,
-        }),
-      ),
-    );
+      return null;
+    } finally {
+      this.isReading.set(false);
+    }
   }
 }

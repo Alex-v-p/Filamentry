@@ -4,11 +4,20 @@
  * build (Q21), another one (Q15), more of one part (Q12) or to take a bad piece out (Q22).
  */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { formatDate } from '../../../core/format/instant';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
@@ -18,7 +27,7 @@ import { plannerLinks } from '../../planner/data/planner-links';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
 import { AnotherBuild } from './another-build';
-import { BuildRequest } from './build-requests';
+import { type BuildRequest, BuildRequests, whenEnded } from './build-requests';
 import {
   type Build,
   type PartProgress,
@@ -32,11 +41,22 @@ import {
 import { FailedPiece, type GoodPrint } from './failed-piece';
 import { PrintMore } from './print-more';
 
-type Panel =
-  | { kind: 'plan' }
-  | { kind: 'another' }
-  | { kind: 'more'; partId: string; name: string }
-  | { kind: 'failed'; partId: string; name: string };
+type PanelKind = 'plan' | 'another' | 'more' | 'failed';
+
+/** The open panel. It keeps what it was opened for, also when the builds are read again. */
+interface Panel {
+  kind: PanelKind;
+
+  projectId: string;
+
+  partId: string;
+
+  name: string;
+
+  request: BuildRequest<any, any> | null;
+}
+
+type ModelsAdded = components['schemas']['ModelsAdded'];
 
 /** ASSUMPTION(builds-list): a model has at most this many builds among the newest of each list. */
 const MOST_LISTED = 200;
@@ -67,6 +87,10 @@ export class ModelBuilds {
 
   protected readonly store = inject(ModelStore);
 
+  private readonly requests = inject(BuildRequests);
+
+  private readonly injector = inject(Injector);
+
   protected readonly planLink = plannerLinks.plan;
 
   protected readonly printsLink = modelLinks.prints;
@@ -91,14 +115,23 @@ export class ModelBuilds {
 
   protected readonly isFirstAdded = signal(false);
 
-  protected readonly request = new BuildRequest();
+  protected readonly planRequest = computed(() =>
+    this.requests.of<unknown, ModelsAdded>(`plan:${this.store.modelId()}`, 'Nothing is planned'),
+  );
 
-  /** Read again whenever the page reads the model again. */
+  /** Each one by itself, so that switching the part makes a new component. */
+  protected readonly openPanels = computed(() => {
+    const panel = this.panel();
+
+    return panel && panel.kind !== 'plan' ? [panel] : [];
+  });
+
+  /** Read again with each read of the model page, also when the model itself is unchanged. */
   protected readonly builds = createResource({
     params: () => {
       const data = this.store.data();
 
-      return data ? { id: data.model.id, readAt: data } : undefined;
+      return data ? { id: data.model.id, readAt: this.store.page.updatedAt() } : undefined;
     },
     load: ({ id }) =>
       forkJoin([this.list('open'), this.list('finished')]).pipe(
@@ -164,11 +197,60 @@ export class ModelBuilds {
     this.panel.set(null);
   }
 
-  protected openPanel(panel: Panel, origin: EventTarget | null): void {
+  constructor() {
+    whenEnded(
+      () => this.planRequest(),
+      (end) => {
+        if (end.kind === 'refused') {
+          return;
+        }
+
+        this.reload();
+
+        if (end.saved?.has_accepted_plan) {
+          void this.router.navigateByUrl(plannerLinks.plan);
+        } else {
+          this.isFirstAdded.set(true);
+        }
+      },
+    );
+  }
+
+  protected openPanel(kind: PanelKind, origin: EventTarget | null, part?: PartProgress): void {
     this.origin = origin as HTMLElement | null;
-    this.request.problem.set('');
-    this.panel.set(panel);
-    setTimeout(() => this.element.nativeElement.querySelector<HTMLElement>('h3')?.focus());
+
+    const projectId = this.build()?.project_id ?? '';
+    const partId = part?.part_id ?? '';
+    const request = this.requestFor(kind, projectId, partId);
+
+    request?.dismiss();
+    this.panel.set({
+      kind,
+      projectId,
+      partId,
+      name: part ? this.partName(part) : '',
+      request,
+    });
+    // Focusing the heading also scrolls the panel into view.
+    afterNextRender(
+      () => this.element.nativeElement.querySelector<HTMLElement>('h3[tabindex="-1"]')?.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  private requestFor(kind: PanelKind, projectId: string, partId: string) {
+    const modelId = this.store.modelId();
+
+    switch (kind) {
+      case 'another':
+        return this.requests.of(`another:${modelId}`, 'Nothing is planned');
+      case 'more':
+        return this.requests.of(`more:${projectId}:${partId}`, 'Nothing was added');
+      case 'failed':
+        return this.requests.of(`failed:${modelId}:${partId}`, 'Nothing was changed');
+      default:
+        return null;
+    }
   }
 
   /** Back to the button that opened it. */
@@ -200,19 +282,10 @@ export class ModelBuilds {
         },
       ],
     };
-    const added = await this.request.send(body, (idempotencyKey) =>
+
+    await this.planRequest().send(body, (idempotencyKey) =>
       this.api.post('/api/v1/planner/projects', { body, idempotencyKey }),
     );
-
-    if (!added) {
-      return;
-    }
-
-    if (added.has_accepted_plan) {
-      void this.router.navigateByUrl(plannerLinks.plan);
-    } else {
-      this.isFirstAdded.set(true);
-    }
   }
 
   private list(show: 'open' | 'finished') {

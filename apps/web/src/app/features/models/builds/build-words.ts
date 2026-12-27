@@ -44,21 +44,32 @@ export function isOpen(build: Build): boolean {
   return build.status !== 'finished' && build.status !== 'stopped';
 }
 
-/** "2 to confirm, 3 still to do, 1 spare". */
+/**
+ * "3 to go: 2 to confirm, 1 planned, 1 spare". What is still to do includes the pieces that wait,
+ * print or are planned, so it is one total and never a group beside them.
+ */
 export function partText(part: PartProgress): string {
   const words = [`${part.ready} of ${part.needed} ready`];
-  const counts: [number, string][] = [
-    [part.to_confirm, 'to confirm'],
-    [part.printing, 'printing now'],
-    [part.planned, 'planned'],
-    [part.still_to_do, 'still to do'],
-    [part.spare, part.spare === 1 ? 'spare' : 'spares'],
-  ];
+  const underWay = (
+    [
+      [part.to_confirm, 'to confirm'],
+      [part.printing, 'printing now'],
+      [part.planned, 'planned'],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, text]) => `${count} ${text}`);
 
-  for (const [count, text] of counts) {
-    if (count > 0) {
-      words.push(`${count} ${text}`);
-    }
+  if (underWay.length > 0 && part.still_to_do > 0) {
+    words.push(`${part.still_to_do} to go: ${underWay.join(', ')}`);
+  } else if (underWay.length > 0) {
+    words.push(...underWay);
+  } else if (part.still_to_do > 0) {
+    words.push(`${part.still_to_do} still to do`);
+  }
+
+  if (part.spare > 0) {
+    words.push(`${part.spare} ${part.spare === 1 ? 'spare' : 'spares'}`);
   }
 
   return words.join(', ');
