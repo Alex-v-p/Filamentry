@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import Actor
+from filamentry.activity.contracts import Actor, LinkedItem
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.planner import plan_alerts, plan_store
@@ -111,7 +111,8 @@ def _named_print(
 
 def follow_reminders(session: Session, at: datetime) -> None:
     """Raises those whose print has ended, and closes those whose spool was weighed after it or
-    whose print is confirmed with its grams."""
+    whose print is confirmed with its grams. Those of sample spools rest beside another source, as
+    the sample plan does."""
     rows = session.scalars(
         select(ReminderRow)
         .where(ReminderRow.done_at.is_(None))
@@ -129,10 +130,14 @@ def follow_reminders(session: Session, at: datetime) -> None:
     }
     waiting = {one.attempt_id for one in printer.unsettled_prints(session)}
     ended = _ended_prints(session)
+    follows_demo = printer.source_state(session).kind is SourceKind.DEMO
 
     for row in rows:
         attempt_id = prints.get(row.id)
         spool = stock.get(row.spool_id)
+
+        if spool is not None and spool.simulated and not follows_demo:
+            continue
 
         if attempt_id is None:
             # The plate is still to print, or its start or link was taken back.
@@ -158,7 +163,8 @@ def follow_reminders(session: Session, at: datetime) -> None:
             row.done_how = done
         elif row.raised_at is None:
             row.raised_at = at
-            plan_alerts.remind(session, row.id, spool, attempt_id, at)
+            name = None if answer is None else answer.name
+            plan_alerts.remind(session, row.id, spool, LinkedItem("attempt", attempt_id, name), at)
 
     session.flush()
 

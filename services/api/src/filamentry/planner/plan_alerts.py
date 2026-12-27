@@ -1,131 +1,23 @@
-"""What the accepted plan tells ``alerts``: a visit that moved, a short spool, room in the plan.
+"""What the accepted plan tells ``alerts``: a visit that moved, a short spool, room in the plan."""
 
-``alerts.service`` has ``report_visit`` already. The others are being built (d7-d8-plan, 1.9), so
-until they are merged ``_alerts`` says nothing. Connecting them is this file alone: import
-``SpoolSubject`` from ``alerts.contracts`` and let ``_alerts`` be ``alerts.service``, which still
-needs ``reminder_withdrawn`` for that.
-"""
-
-from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
-from typing import Literal, Protocol
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import LinkedItem
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import VisitForecast
+from filamentry.alerts.contracts import ReminderEnd, SpoolSubject, VisitForecast
 from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
-from filamentry.planner.follow.facts import PlanNow, read_plan_now
+from filamentry.planner.follow.facts import OpenPrint, PlanNow, read_plan_now
 from filamentry.planner.follow.filament import PlanFilament
 from filamentry.planner.follow.forecast import calendar_of
 from filamentry.planner.follow.names import Names
 from filamentry.planner.follow.panels import runs_with_room
-from filamentry.planner.plan_contracts import Forecast, ForecastVisit, PlanLeftOutReason
+from filamentry.planner.plan_contracts import Forecast, ForecastVisit, PlanLeftOutReason, PlanRun
 from filamentry.spools.contracts import SpoolStock
 
 _NEEDED_STEP_S = 5 * 60
-
-
-# --- The calls that alerts doesn't have yet -------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class SpoolSubject:
-    """As in ``alerts.contracts`` once that is merged."""
-
-    spool_id: UUID
-    name: str
-    code: str
-    print: LinkedItem | None = None
-    simulated: bool = False
-
-
-type ReminderEnd = Literal["weighed", "confirmed"]
-type RoomEnd = Literal["planned", "kept_out", "no_longer_fits"]
-
-
-class AlertsOfPlan(Protocol):
-    def report_short_spool(
-        self,
-        session: Session,
-        about: SpoolSubject,
-        short_g: Decimal,
-        plates: Sequence[LinkedItem],
-        observed_at: datetime,
-    ) -> None: ...
-
-    def spool_fits_again(self, session: Session, spool_id: UUID, at: datetime) -> None: ...
-
-    def report_reminder(
-        self,
-        session: Session,
-        reminder_id: UUID,
-        about: SpoolSubject,
-        attempt_id: UUID,
-        observed_at: datetime,
-    ) -> None: ...
-
-    def reminder_done(
-        self, session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime
-    ) -> None: ...
-
-    # The owner took the reminder away, or its print hasn't ended after all. ``report_reminder``
-    # with the same reminder may follow, and is news again.
-    def reminder_withdrawn(self, session: Session, reminder_id: UUID, at: datetime) -> None: ...
-
-    def report_room(
-        self, session: Session, plate_id: UUID, plate: LinkedItem, observed_at: datetime
-    ) -> None: ...
-
-    def room_gone(self, session: Session, plate_id: UUID, how: RoomEnd, at: datetime) -> None: ...
-
-
-class _NotConnected:
-    def report_short_spool(
-        self,
-        session: Session,
-        about: SpoolSubject,
-        short_g: Decimal,
-        plates: Sequence[LinkedItem],
-        observed_at: datetime,
-    ) -> None:
-        return None
-
-    def spool_fits_again(self, session: Session, spool_id: UUID, at: datetime) -> None:
-        return None
-
-    def report_reminder(
-        self,
-        session: Session,
-        reminder_id: UUID,
-        about: SpoolSubject,
-        attempt_id: UUID,
-        observed_at: datetime,
-    ) -> None:
-        return None
-
-    def reminder_done(
-        self, session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime
-    ) -> None:
-        return None
-
-    def reminder_withdrawn(self, session: Session, reminder_id: UUID, at: datetime) -> None:
-        return None
-
-    def report_room(
-        self, session: Session, plate_id: UUID, plate: LinkedItem, observed_at: datetime
-    ) -> None:
-        return None
-
-    def room_gone(self, session: Session, plate_id: UUID, how: RoomEnd, at: datetime) -> None:
-        return None
-
-
-_alerts: AlertsOfPlan = _NotConnected()
 
 
 # --- What the plan tells --------------------------------------------------------------------------
@@ -145,21 +37,35 @@ def report_plan(session: Session, forecast: Forecast) -> None:
 
 
 def _report_visit(now: PlanNow, forecast: Forecast) -> None:
-    if not forecast.visits:
+    """While something prints, the next visit is about the end of that print."""
+    _close_finishes_that_are_over(now)
+
+    # Nobody knows when the running print ends, so nothing is known about the visits either.
+    if not forecast.has_clock_times:
         return
 
-    visit = forecast.visits[0]
+    visit = forecast.visits[0] if forecast.visits else None
+    running = now.running[-1] if now.running else None
+    visit_key = None if visit is None or running is not None else _visit_key(now, visit)
+    alerts.close_other_visits(now.session, now.source.printer_id, visit_key, now.now)
+
+    if visit is None:
+        return
+
     planned = _planned_window(now, visit, calendar_of(now))
 
     if planned is None:
         return
 
+    if running is not None:
+        _report_finish(now, running, planned)
+        return
+
     starts_at, ends_at = planned
-    first = visit.starts[0] if visit.starts else "last"
     alerts.report_visit(
         now.session,
         VisitForecast(
-            visit_key=f"{now.plan.plan_id}:{first}",
+            visit_key=_visit_key(now, visit),
             window_start_at=starts_at,
             window_end_at=ends_at,
             needed_at=_rounded(visit),
@@ -168,6 +74,56 @@ def _report_visit(now: PlanNow, forecast: Forecast) -> None:
             simulated=now.plan.is_demo,
         ),
     )
+
+
+def _visit_key(now: PlanNow, visit: ForecastVisit) -> str:
+    first = visit.starts[0] if visit.starts else "last"
+
+    return f"{now.plan.plan_id}:{first}"
+
+
+def _report_finish(now: PlanNow, running: OpenPrint, planned: tuple[datetime, datetime]) -> None:
+    """It fits as long as the plates can still be swapped in the planned hours. A print that ends
+    earlier just waits on the bed, so that is never outside them."""
+    if running.ends_at is None:
+        return
+
+    starts_at, ends_at = planned
+    swap_time = timedelta(seconds=now.plan.made_with.settings.swap_time_s)
+    earliest = starts_at if running.started_at is None else min(starts_at, running.started_at)
+    latest = max(earliest, ends_at - swap_time)
+    finish_at = _to_step(running.ends_at)
+
+    # Rounding never decides whether it fits.
+    if (finish_at > latest) != (running.ends_at > latest):
+        finish_at = running.ends_at
+
+    alerts.report_visit(
+        now.session,
+        VisitForecast(
+            visit_key=str(running.attempt_id),
+            window_start_at=earliest,
+            window_end_at=latest,
+            needed_at=max(finish_at, earliest),
+            observed_at=now.now,
+            printer_id=now.source.printer_id,
+            attempt_id=running.attempt_id,
+            simulated=running.print.is_demo,
+            about=(LinkedItem("attempt", running.attempt_id, running.print.name),),
+        ),
+    )
+
+
+def _close_finishes_that_are_over(now: PlanNow) -> None:
+    """A print that was written down by hand is over by its estimate, which no printer reports."""
+    for one in now.open_prints:
+        if one.has_ended:
+            alerts.resolve(
+                now.session,
+                alerts.finish_key(one.attempt_id),
+                now.now,
+                facts={"print_ended": True},
+            )
 
 
 def _planned_window(
@@ -192,10 +148,15 @@ def _planned_window(
 
 def _rounded(visit: ForecastVisit) -> datetime:
     """Never outside the hours that it really is in."""
-    seconds = round(visit.first_action_at.timestamp() / _NEEDED_STEP_S) * _NEEDED_STEP_S
-    rounded = visit.first_action_at + timedelta(seconds=seconds - visit.first_action_at.timestamp())
+    rounded = _to_step(visit.first_action_at)
 
     return min(max(rounded, visit.window_start_at), visit.window_end_at)
+
+
+def _to_step(moment: datetime) -> datetime:
+    seconds = round(moment.timestamp() / _NEEDED_STEP_S) * _NEEDED_STEP_S
+
+    return moment + timedelta(seconds=seconds - moment.timestamp())
 
 
 def _report_spools(now: PlanNow) -> None:
@@ -203,20 +164,34 @@ def _report_spools(now: PlanNow) -> None:
     names = Names(now)
     short = {one.spool_id: one for one in filament.shortages()}
 
-    for spool_id in filament.spool_ids:
+    # Also the spools that an earlier plan used: what was short for that one is over.
+    for spool_id in dict.fromkeys((*filament.spool_ids, *filament.stock)):
         one = short.get(spool_id)
+        waste_unknown = any(
+            _misses_waste(now, run)
+            for run in now.to_print
+            if any(line.spool_id == spool_id for line in run.lines)
+        )
 
         if one is None:
-            _alerts.spool_fits_again(now.session, spool_id, now.now)
+            alerts.spool_fits_again(now.session, spool_id, now.now, waste_unknown=waste_unknown)
             continue
 
-        _alerts.report_short_spool(
+        alerts.report_short_spool(
             now.session,
             subject_of(names.stock(spool_id)),
             one.short_g,
             [LinkedItem("planned_run", run_id, names.name(run_id)) for run_id in one.run_ids],
             now.now,
+            waste_unknown=waste_unknown,
         )
+
+
+def _misses_waste(now: PlanNow, run: PlanRun) -> bool:
+    """Its grams come from a file that may leave out the filament of a colour change."""
+    plate = now.plates.get(run.plate_id)
+
+    return plate is not None and plate.colour_change_waste is not None
 
 
 def _report_room(now: PlanNow) -> None:
@@ -230,40 +205,49 @@ def _report_room(now: PlanNow) -> None:
 
         if run.run_id in with_room:
             plate = LinkedItem("plate", run.plate_id, names.name(run.run_id))
-            _alerts.report_room(now.session, run.plate_id, plate, now.now)
+            alerts.report_room(
+                now.session,
+                run.plate_id,
+                plate,
+                now.now,
+                simulated=now.plan.is_demo,
+                waste_unknown=_misses_waste(now, run),
+            )
         elif filament.shortage_of_left_out(run) != 0:
-            _alerts.room_gone(now.session, run.plate_id, "no_longer_fits", now.now)
+            alerts.room_gone(now.session, run.plate_id, "no_longer_fits", now.now)
 
     for run in now.to_print:
-        _alerts.room_gone(now.session, run.plate_id, "planned", now.now)
+        alerts.room_gone(now.session, run.plate_id, "planned", now.now)
 
 
 def room_is_kept_out(session: Session, plate_id: UUID, at: datetime) -> None:
     """ "Keep it left out" closes the alert, and it never comes back for that plate."""
-    _alerts.room_gone(session, plate_id, "kept_out", at)
+    alerts.room_gone(session, plate_id, "kept_out", at)
 
 
 # --- Reminders ------------------------------------------------------------------------------------
 
 
 def remind(
-    session: Session, reminder_id: UUID, spool: SpoolStock, attempt_id: UUID, at: datetime
+    session: Session, reminder_id: UUID, spool: SpoolStock, ended: LinkedItem, at: datetime
 ) -> None:
-    _alerts.report_reminder(session, reminder_id, subject_of(spool), attempt_id, at)
+    """``ended`` is the print that the reminder waited for."""
+    alerts.report_reminder(session, reminder_id, subject_of(spool, ended), ended.id, at)
 
 
 def reminder_is_done(session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime) -> None:
-    _alerts.reminder_done(session, reminder_id, how, at)
+    alerts.reminder_done(session, reminder_id, how, at)
 
 
 def reminder_is_withdrawn(session: Session, reminder_id: UUID, at: datetime) -> None:
-    _alerts.reminder_withdrawn(session, reminder_id, at)
+    alerts.reminder_withdrawn(session, reminder_id, at)
 
 
-def subject_of(spool: SpoolStock) -> SpoolSubject:
+def subject_of(spool: SpoolStock, of_print: LinkedItem | None = None) -> SpoolSubject:
     return SpoolSubject(
         spool_id=spool.spool_id,
         name=spool.label,
         code=spool.code or spool.label,
+        print=of_print,
         simulated=spool.simulated,
     )

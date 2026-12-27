@@ -238,7 +238,8 @@ class OpenAlert:
 class VisitForecast:
     """The next time the owner is needed at the printer, against the window it was planned in.
 
-    ``visit_key`` names the planned visit and stays the same while its forecast moves.
+    ``visit_key`` names the planned visit and stays the same while its forecast moves. With
+    ``attempt_id`` the visit is the end of that print; ``about`` then names it.
     """
 
     visit_key: str
@@ -249,6 +250,7 @@ class VisitForecast:
     printer_id: UUID | None = None
     attempt_id: UUID | None = None
     simulated: bool = False
+    about: tuple[LinkedItem, ...] = ()
 
 
 @dataclass(frozen=True)

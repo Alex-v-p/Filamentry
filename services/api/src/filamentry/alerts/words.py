@@ -472,6 +472,7 @@ def _spool_short(facts: AlertFacts, names: AlertNames) -> Told:
 _REMINDER_ENDS = {
     "weighed": "You weighed it.",
     "confirmed": "You confirmed the print with its grams.",
+    "withdrawn": "This reminder was taken back.",
 }
 
 

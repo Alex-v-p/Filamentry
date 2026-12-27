@@ -49,6 +49,7 @@ lock_all_incidents = reporting.lock_all_incidents
 
 # --- About the hours and the plan; ``planner`` decides when ---------------------------------------
 report_visit = plan_alerts.report_visit
+close_other_visits = plan_alerts.close_other_visits
 stop_watching_visits = plan_alerts.stop_watching_visits
 finish_key = plan_alerts.finish_key
 finish_reference = plan_alerts.finish_reference
@@ -59,6 +60,7 @@ report_short_spool = plan_alerts.report_short_spool
 spool_fits_again = plan_alerts.spool_fits_again
 report_reminder = plan_alerts.report_reminder
 reminder_done = plan_alerts.reminder_done
+reminder_withdrawn = plan_alerts.reminder_withdrawn
 report_room = plan_alerts.report_room
 room_gone = plan_alerts.room_gone
 

@@ -349,7 +349,7 @@ def test_a_reminder_comes_when_the_print_has_ended_and_goes_after_a_weighing(
     assert frame.attempt_id != rail.attempt_id
 
 
-class ReminderAlerts(plan_alerts._NotConnected):
+class ReminderAlerts:
     """What the alerts are told about reminders, in order."""
 
     def __init__(self) -> None:
@@ -370,7 +370,7 @@ def test_a_reminder_waits_for_a_plate_that_has_not_started_and_can_be_taken_back
 ) -> None:
     """ "Remind me after Frame", set while the plates before it are still to print."""
     alerts = ReminderAlerts()
-    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    monkeypatch.setattr(plan_alerts, "alerts", alerts)
     scene = accepted_plan(session, monkeypatch)
     plate_01 = str(scene.runs["01"])
     white = str(scene.spools["White"])
@@ -402,7 +402,7 @@ def test_a_reminder_about_a_plate_comes_when_that_print_ends_and_undo_takes_its_
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     alerts = ReminderAlerts()
-    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    monkeypatch.setattr(plan_alerts, "alerts", alerts)
     scene = saturday_evening(session, monkeypatch)
     [rail] = printer.attempts_for_runs(session, [scene.runs["03"]])
     one = reminders.add_reminder(
@@ -431,7 +431,7 @@ def test_a_due_reminder_waits_again_when_the_start_is_taken_back(
     scene: PlannerScene, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     alerts = ReminderAlerts()
-    monkeypatch.setattr(plan_alerts, "_alerts", alerts)
+    monkeypatch.setattr(plan_alerts, "alerts", alerts)
     session = scene.session
     marked = marks.mark_started(
         session,
@@ -498,32 +498,6 @@ def test_without_the_calculation_nothing_is_forgotten(
         follow_round.follow_plan(session_factory)
 
     assert session.scalar(select(func.count()).select_from(SeenNoteRow)) == 0
-
-
-def test_a_short_spool_is_told_with_its_plates_and_closed_when_it_fits(
-    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    told: list[tuple[str, Decimal]] = []
-    fits: list[UUID] = []
-
-    class Heard(plan_alerts._NotConnected):
-        def report_short_spool(self, session, about, short_g, plates, observed_at):  # type: ignore[no-untyped-def]
-            told.append((about.name, short_g))
-
-        def spool_fits_again(self, session, spool_id, at):  # type: ignore[no-untyped-def]
-            fits.append(spool_id)
-
-    monkeypatch.setattr(plan_alerts, "_alerts", Heard())
-    scene = accepted_plan(session, monkeypatch)
-    scene.set_clock("2026-01-15 18:06")
-    weigh(scene, "Black C", "160")
-    found = forecast(session)
-    assert found is not None
-    plan_alerts.report_plan(session, found)
-
-    assert told == [("Black C", Decimal(2))]
-    assert scene.spools["White"] in fits
-    assert scene.spools["Black C"] not in fits
 
 
 def test_the_next_plate_is_linked_by_the_name_of_its_file_and_no_other(

@@ -169,6 +169,8 @@ def report_visit(session: Session, forecast: VisitForecast) -> None:
             attempt_id=forecast.attempt_id,
             simulated=forecast.simulated,
             evidence=evidence,
+            # An alert that the printer opened already names the models of the print too.
+            about=forecast.about if latest is None else (),
             code=AlertCode.FINISH_MOVED if of_print else AlertCode.VISIT_MOVED,
         ),
     )
@@ -210,6 +212,26 @@ def finish_moved(
             simulated=incident.simulated,
         ),
     )
+
+
+def close_other_visits(
+    session: Session, printer_id: UUID | None, visit_key: str | None, at: datetime
+) -> None:
+    """Another visit is the next one now, so nobody follows the earlier ones any more. None: the end
+    of a print is next, or nothing is."""
+    incident_keys = session.scalars(
+        select(Incident.incident_key)
+        .where(
+            Incident.printer_id == printer_id,
+            Incident.category == AlertCategory.VISIT_MOVED,
+            Incident.incident_key != f"visit:{visit_key}",
+            Incident.resolved_at.is_(None),
+        )
+        .order_by(Incident.incident_key)
+    ).all()
+
+    for incident_key in incident_keys:
+        reporting.resolve(session, incident_key, at)
 
 
 def stop_watching_visits(session: Session, printer_id: UUID, at: datetime) -> None:
@@ -311,6 +333,10 @@ def spool_fits_again(
     reporting.resolve(session, _short_key(spool_id), at, facts={"waste_unknown": waste_unknown})
 
 
+# How the alert of a reminder ended when it can still come again.
+_WITHDRAWN = "withdrawn"
+
+
 def _reminder_key(reminder_id: UUID) -> str:
     return f"weigh_spool:{reminder_id}"
 
@@ -324,14 +350,21 @@ def report_reminder(
 ) -> None:
     """ "Weigh White W-02 now": the print that the owner's reminder waited for has ended.
 
-    One alert per reminder, however often this is called.
+    One alert per reminder, however often this is called. Only after ``reminder_withdrawn`` it is
+    news again.
     """
     incident_key = _reminder_key(reminder_id)
+    reporting.lock_incident_key(session, incident_key)
+    latest = grouping.latest_incident(session, incident_key)
+
+    if latest is not None and latest.evidence.get("ended") != _WITHDRAWN:
+        return
+
     of_print = () if about.print is None else (about.print,)
     reporting.report(
         session,
         AlertSignal(
-            finding_key=incident_key,
+            finding_key=f"{incident_key}:{observed_at.isoformat()}",
             incident_key=incident_key,
             category=AlertCategory.LOW_STOCK,
             severity=Severity.INFO,
@@ -350,6 +383,11 @@ def report_reminder(
 
 def reminder_done(session: Session, reminder_id: UUID, how: ReminderEnd, at: datetime) -> None:
     reporting.resolve(session, _reminder_key(reminder_id), at, facts={"ended": how})
+
+
+def reminder_withdrawn(session: Session, reminder_id: UUID, at: datetime) -> None:
+    """The owner took the reminder away, or its print hasn't ended after all."""
+    reporting.resolve(session, _reminder_key(reminder_id), at, facts={"ended": _WITHDRAWN})
 
 
 def _room_key(plate_id: UUID) -> str:
