@@ -130,7 +130,7 @@ class _Project:
             sets=project.sets,
             is_demo=is_demo_project(self._session, project.id),
             deadline_at=project.deadline_at,
-            when_late=project.when_late,  # type: ignore[arg-type]
+            when_late=project.when_late,
             colours=self._colours(),
             needed=self._totals(needed),
             with_optional=None if len(needed) == len(self._plates) else self._totals(self._plates),
@@ -205,7 +205,7 @@ class _Project:
             copies=row.copies,
             fewest_copies=len(started),
             is_optional=row.is_optional,
-            overnight=row.overnight,  # type: ignore[arg-type]
+            overnight=row.overnight,
             never_overnight_is_possible=self._checks.never_overnight_is_possible(duration_s),
             after_plate_ids=sorted(self._links.after(row.plate_id)),
             can_go_after=[one.plate_id for one in self._plates if one.plate_id not in followers],

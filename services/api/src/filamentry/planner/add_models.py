@@ -56,9 +56,7 @@ def has_estimate(needs: ModelNeeds) -> bool:
     )
 
 
-def _verdicts(
-    session: Session, needs: Sequence[ModelNeeds]
-) -> dict[UUID, list[MaterialVerdict]]:
+def _verdicts(session: Session, needs: Sequence[ModelNeeds]) -> dict[UUID, list[MaterialVerdict]]:
     """Per plate, each looked at alone (D5, "K31 list")."""
     asked = [(one, plate) for one in needs for plate in one.plates]
     answers = planner.check_needs(
@@ -193,9 +191,7 @@ def _estimate_state(plates: Sequence[PlateNeed]) -> EstimateState | None:
     if not states or None in states:
         return None
 
-    return next(
-        (one for one in states if one is not EstimateState.CURRENT), EstimateState.CURRENT
-    )
+    return next((one for one in states if one is not EstimateState.CURRENT), EstimateState.CURRENT)
 
 
 def _spool_of(session: Session, verdicts: Sequence[MaterialVerdict]) -> SpoolView | None:

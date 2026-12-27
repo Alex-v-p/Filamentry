@@ -191,9 +191,7 @@ def _view(session: Session, checks: ProjectChecks, tests: set[UUID]) -> FitView:
 
     for plate_id in tests:
         runs = [run for run in checks.runs if run.plate_id == plate_id]
-        run = checks.run_to_check(plate_id) or next(
-            (one for one in runs if checks.fits(one)), None
-        )
+        run = checks.run_to_check(plate_id) or next((one for one in runs if checks.fits(one)), None)
 
         if run is not None:
             shown.append(_plate_view(checks, run, times.get(run.id)))
@@ -249,7 +247,7 @@ def _plate_view(checks: ProjectChecks, run: RunRow, times: ForecastRun | None) -
             )
             for ref in checks.parts_on(run)
         ],
-        reason=None if said is None else said.reason,  # type: ignore[arg-type]
+        reason=None if said is None else said.reason,
         note=None if any_answer is None else any_answer.note,
         photo_id=None if any_answer is None else any_answer.photo_id,
         new_version_at=None if said is None else said.new_version_at,
@@ -442,9 +440,7 @@ def _record(
         str(plate.run_id): {str(one.part_id): one.answer for one in plate.parts}
         for plate in answers.plates
     }
-    fitting = sum(
-        one.answer is FitAnswer.FITS for plate in answers.plates for one in plate.parts
-    )
+    fitting = sum(one.answer is FitAnswer.FITS for plate in answers.plates for one in plate.parts)
     total = sum(len(plate.parts) for plate in answers.plates)
 
     return activity.record(
