@@ -6,7 +6,6 @@ The number of queries never grows with the number of models.
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -31,20 +30,17 @@ from filamentry.imports.models import (
     ImportRecord,
     Plate,
     WatchedFile,
-    WatchedFolder,
 )
 from filamentry.imports.values import shown_figures
-from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_states import FileState
 
 _BEING_READ = (ImportStatus.QUEUED, ImportStatus.PARSING)
-_OUT_OF_REACH = (FolderState.UNAVAILABLE, FolderState.OTHER_DISK)
 
 
 def model_facts(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, ModelFileFacts]:
     """An answer for every ID, also for a model without files."""
     plates = _plates(session, model_ids)
-    offline = _offline_since(session, model_ids)
+    offline = folders.offline_since(session, model_ids)
     being_added = _being_added(session, model_ids)
 
     return {
@@ -143,31 +139,6 @@ def _named(channel: ChannelRequirement) -> ChannelRequirement:
 
 
 # --- Watched folders and files that are read now --------------------------------------------------
-
-
-def _offline_since(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, datetime]:
-    """The models with a file in a watched folder, while that folder is out of reach."""
-    chosen = folders.offline_since(session, model_ids)
-    # The whole location as one folder: it rests once a folder in it is chosen.
-    since = session.scalar(
-        select(WatchedFolder.state_since).where(WatchedFolder.state.in_(_OUT_OF_REACH))
-    )
-
-    if since is None:
-        return chosen
-
-    from_folder = session.scalars(
-        select(WatchedFile.model_id)
-        .where(
-            WatchedFile.folder_id.is_(None),
-            WatchedFile.model_id.in_(model_ids),
-            WatchedFile.model_file_id.is_not(None),
-            WatchedFile.state != FileState.FORGOTTEN,
-        )
-        .distinct()
-    )
-
-    return {**{model_id: since for model_id in from_folder if model_id is not None}, **chosen}
 
 
 def _being_added(session: Session, model_ids: Sequence[UUID]) -> set[UUID]:

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import Actor
@@ -42,7 +42,7 @@ from filamentry.imports.folders.schemas import (
     MissingFolderFileOut,
     NewFolderIn,
 )
-from filamentry.imports.models import WatchedFile, WatchedSubfolder
+from filamentry.imports.models import WatchedFile, WatchedFolder, WatchedSubfolder
 from filamentry.imports.watched_disk import FolderState
 from filamentry.imports.watched_disk_answer import answer_disk_question, closed_question
 from filamentry.imports.watched_scope import place_inside
@@ -251,12 +251,23 @@ def offline_folders(session: Session) -> list[tuple[str, datetime | None]]:
 
 
 def offline_since(session: Session, model_ids: Sequence[UUID]) -> Mapping[UUID, datetime]:
-    """The models with a file in a folder that is out of reach, and since when."""
+    """The models with a file in a folder that is out of reach, and since when.
+
+    The whole location counts as a folder too, for the files from before folders were chosen in it.
+    """
+    is_lost_location = and_(
+        WatchedFile.folder_id.is_(None),
+        WatchedFolder.state.in_([FolderState.UNAVAILABLE, FolderState.OTHER_DISK]),
+    )
     rows = session.execute(
-        select(WatchedFile.model_id, Folder.state_since)
-        .join(Folder, Folder.id == WatchedFile.folder_id)
+        select(WatchedFile.model_id, func.coalesce(Folder.state_since, WatchedFolder.state_since))
+        .outerjoin(Folder, Folder.id == WatchedFile.folder_id)
+        .outerjoin(WatchedFolder, is_lost_location)
         .where(
-            Folder.state.in_([FolderState.UNAVAILABLE, FolderState.EMPTY]),
+            or_(
+                Folder.state.in_([FolderState.UNAVAILABLE, FolderState.EMPTY]),
+                WatchedFolder.id.is_not(None),
+            ),
             WatchedFile.model_id.in_(model_ids),
             WatchedFile.model_file_id.is_not(None),
             WatchedFile.state != FileState.FORGOTTEN,

@@ -245,7 +245,7 @@ def test_a_tick_under_the_proposed_place_counts(incoming: Incoming) -> None:
     """The page shows the plate that is proposed, so that is the plate the tick is about."""
     model_id = incoming.new_model("sleeve.3mf", one_part())
     plate_id = incoming.plates(model_id)["1"]["plate_id"]
-    page = incoming.one("sleeve.gcode", gcode(channel("4.5")))
+    page = incoming.one("sleeve plate 1.gcode", gcode(channel("4.5")))
     proposed = page["next_question"]["suggested"]
     assert proposed["plate_id"] == plate_id
 
