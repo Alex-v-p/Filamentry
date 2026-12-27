@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
+from filamentry.ai.models import Run
+from filamentry.ai.tag_models import Proposal, Suggestion
 from filamentry.core.database import unit_of_work
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
@@ -204,6 +206,67 @@ def test_c14_a_model_goes_with_its_plates_and_its_print_keeps_the_names(
     assert session.scalar(select(func.count()).select_from(Plate)) == 0
     [row] = contents_of(session, attempt.id)
     assert (row.model_name, row.revision_label) == ("Hook", "1")
+
+
+def suggest(session: Session, model: MadeModel) -> None:
+    """A tag by a rule, and an older proposal by AI."""
+    run = Run(
+        feature="tags",
+        status="succeeded",
+        provider_kind="fake",
+        sample=False,
+        request={},
+        inputs={},
+        correlation_id="test",
+    )
+    session.add(run)
+    session.flush()
+    session.add_all(
+        [
+            Suggestion(
+                model_id=model.model_id,
+                maker="rule",
+                state="open",
+                tag="small",
+                normalised="small",
+                reason={},
+                fingerprint={},
+                sample=False,
+                is_automatic=False,
+                is_kept=False,
+            ),
+            Proposal(
+                run_id=run.id,
+                kind="tag",
+                model_id=model.model_id,
+                value={},
+                normalised="small",
+                based_on={},
+                evidence={},
+                provider_kind="fake",
+                sample=False,
+                status="pending",
+                automatic=False,
+                correlation_id="test",
+            ),
+        ]
+    )
+
+
+def test_what_ai_suggested_for_a_model_goes_with_it(
+    made_library: MadeLibrary, client: TestClient, session: Session
+) -> None:
+    """The library may not call ``ai``: it announces the deletion (``modules.py``)."""
+    hook, box = (made_library.add(name, BLACK) for name in ("Hook", "Box"))
+    suggest(session, hook)
+    suggest(session, box)
+    library.set_archived(session, OWNER, hook.model_id, True)
+    session.commit()
+
+    assert client.delete(f"{URL}/models/{hook.model_id}").status_code == 200
+
+    for table in (Suggestion, Proposal):
+        assert session.scalars(select(table.model_id)).all() == [box.model_id]
 
 
 def test_a_printing_model_is_not_deleted_and_says_why(
