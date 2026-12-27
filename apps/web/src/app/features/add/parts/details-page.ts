@@ -132,9 +132,7 @@ export class DetailsPage {
 
   protected readonly canAdd = computed(
     () =>
-      !!this.store()?.detail()?.review?.can_save &&
-      !this.store()?.hasUnsaved() &&
-      !this.isAdding(),
+      !!this.store()?.detail()?.review?.can_save && !this.store()?.hasUnsaved() && !this.isAdding(),
   );
 
   protected readonly waiting = computed(() => {

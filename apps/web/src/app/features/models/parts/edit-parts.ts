@@ -75,8 +75,7 @@ class EditParts {
   protected readonly problem = signal<string | null>(null);
 
   protected readonly isChanged = computed(
-    () =>
-      JSON.stringify(this.edits()) !== JSON.stringify(this.parts.map((part) => editOf(part))),
+    () => JSON.stringify(this.edits()) !== JSON.stringify(this.parts.map((part) => editOf(part))),
   );
 
   protected readonly rows = computed<PartTableRow[]>(() =>

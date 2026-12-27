@@ -66,7 +66,9 @@ interface PartData {
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
-      <button surfaceMain appButton kind="primary" (click)="save()">{{ surface.data.button }}</button>
+      <button surfaceMain appButton kind="primary" (click)="save()">
+        {{ surface.data.button }}
+      </button>
     </app-surface-frame>
   `,
 })

@@ -47,7 +47,9 @@ export interface PartRowChange {
                 maxlength="120"
                 [value]="row.name"
                 [attr.aria-invalid]="!row.name.trim() || null"
-                (input)="changed.emit({ key: row.key, change: { name: $any($event.target).value } })"
+                (input)="
+                  changed.emit({ key: row.key, change: { name: $any($event.target).value } })
+                "
               />
             </span>
           </label>

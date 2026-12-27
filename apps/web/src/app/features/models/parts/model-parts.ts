@@ -13,14 +13,7 @@ import { ModelStore } from '../data/model-store';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
 import { askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
-import {
-  PURPOSE_TEXT,
-  Part,
-  Plate,
-  countWords,
-  partStatus,
-  splitRefusal,
-} from './part-words';
+import { PURPOSE_TEXT, Part, Plate, countWords, partStatus, splitRefusal } from './part-words';
 
 type PartsBlock = components['schemas']['PartsBlock'];
 
@@ -141,7 +134,8 @@ export class ModelParts {
 
   protected readonly plates = createResource({
     params: () => this.modelId(),
-    load: (id) => this.api.get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: id } }),
+    load: (id) =>
+      this.api.get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: id } }),
     keepPrevious: true,
   });
 
@@ -432,9 +426,7 @@ export class ModelParts {
   private platesOf(partId: string): string[] {
     return (this.plates.data()?.plates ?? [])
       .filter((plate) =>
-        plate.contents.some(
-          (content) => this.partOfRevision().get(content.revision_id) === partId,
-        ),
+        plate.contents.some((content) => this.partOfRevision().get(content.revision_id) === partId),
       )
       .map((plate) => plate.slicer_plate_id);
   }
