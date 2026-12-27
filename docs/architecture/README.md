@@ -197,6 +197,7 @@ What a plan must do is in `docs/design/D5.md`; this is how the code is divided. 
 
 - **A proposal reserves nothing.** Only accepting does, for every line of the plan or for none. At most one plan is accepted and one proposal is open; the database guards both. A stored plan never changes, except for its state.
 - **A planned print keeps its ID** from plan to plan, because reservations, prints and "already had" hang on it. A version has its own copy of what it planned, so it can still be read when the print has left the planning list.
+- **A pin belongs to a plan**, not to a project. It stands in the plan's own `draft`, and each new plan takes over the pins of the accepted one (`NewPlan.draft`).
 - **Made with.** Each plan keeps the settings it was calculated with and their version. `preferences.leftovers_go_first` compares that version of the accepted plan: "Avoid small leftovers" goes before the nearest order when the owner switched it on after that plan was made, and accepting a plan made since ends that. Nothing else has to be cleared.
 - **What a plan rests on** (`PlanBasis`) covers the draft, the settings, the projects, slots, figures and prints, and the stock number of every spool that was looked at, also those it doesn't use. It is worked out again under the planner's lock before anything is saved.
 - **Lock order.** The planner's lock (`plan_store.lock_planner`), project rows, prints, planned prints, slots, spools, each in ID order. Code that holds a print or a spool never asks for the planner's lock.

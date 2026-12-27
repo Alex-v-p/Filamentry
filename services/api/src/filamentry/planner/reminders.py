@@ -10,8 +10,21 @@ from filamentry.planner.not_built import not_built
 from filamentry.planner.schemas_follow import ReminderView
 
 
-def add_reminder(session: Session, actor: Actor, attempt_id: UUID, spool_id: UUID) -> ReminderView:
-    """The same one twice is one reminder."""
+def add_reminder(
+    session: Session,
+    actor: Actor,
+    attempt_id: UUID | None,
+    spool_id: UUID,
+    *,
+    run_id: UUID | None = None,
+) -> ReminderView:
+    """About a planned print or an attempt, never both. The same one twice is one reminder, also
+    when a planned print has started and is named by its attempt."""
+    not_built()
+
+
+def remove_reminder(session: Session, reminder_id: UUID) -> None:
+    """Undo of setting one. Its alert goes too, if it has one. One that is gone stays gone."""
     not_built()
 
 

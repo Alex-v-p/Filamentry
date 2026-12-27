@@ -217,7 +217,10 @@ class NewPlan:
     is_proven: bool
     is_demo: bool
     draft_version: int
-    # The changes it was calculated with, by field (``draft_field``).
+    # The changes it was calculated with, by field (``draft_field``), and the pins of the accepted
+    # plan that still hold. A pin belongs to a plan and to no project, so this is its only place:
+    # each new plan takes it over, unless the draft has another value for that field (no place: the
+    # pin is gone) or the print has started.
     draft: dict[str, Any] = field(default_factory=dict)
     # What the proposal is about, such as an added project or a failed plate.
     about_project_id: UUID | None = None
