@@ -399,9 +399,7 @@ export class ReviewPage {
     }
 
     try {
-      store.set(
-        await firstValueFrom(this.api.addSliced(this.importId(), file, randomId())),
-      );
+      store.set(await firstValueFrom(this.api.addSliced(this.importId(), file, randomId())));
     } catch (error) {
       store.say(`${file.name} wasn’t added. ${ApiProblem.from(error).detail}`);
     }
