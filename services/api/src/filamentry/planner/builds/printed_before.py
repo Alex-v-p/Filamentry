@@ -28,7 +28,8 @@ from filamentry.printer import service as printer
 
 @dataclass(frozen=True)
 class PiecesBefore:
-    """Free pieces of one revision, at most as many as the project still needs of that part."""
+    """Free pieces of one revision, at most as many as the project still needs of that part. Those
+    of a revision that became one with it are among them, under their own ID."""
 
     part: ProjectPartRow
     revision_id: UUID
@@ -64,7 +65,7 @@ def questions(session: Session, project_ids: Collection[UUID]) -> list[PrintedBe
                 revision_id=one.revision_id,
                 part_name=refs[one.revision_id].part_name,
                 revision_label=refs[one.revision_id].revision_label,
-                is_in_use=one.part.revision_id == one.revision_id,
+                is_in_use=standing.kept(one.part.revision_id) == one.revision_id,
                 pieces=len(one.pieces),
             )
             for one in offered
@@ -123,7 +124,7 @@ def pieces_before(session: Session, standing: ProjectStanding) -> list[PiecesBef
 
         # When nobody knows when it was printed, nobody can say that it was before.
         if started_at is not None and started_at < begin:
-            by_revision[key.revision_id].append(key)
+            by_revision[standing.kept(key.revision_id)].append(key)
 
     found = []
 
@@ -141,7 +142,7 @@ def pieces_before(session: Session, standing: ProjectStanding) -> list[PiecesBef
 
     found.sort(
         key=lambda one: (
-            one.part.revision_id != one.revision_id,
+            standing.kept(one.part.revision_id) != one.revision_id,
             str(one.part.part_id),
             str(one.revision_id),
         )
@@ -175,7 +176,7 @@ def _starts(session: Session, standing: ProjectStanding) -> dict[UUID, datetime]
 def is_given_elsewhere(standing: ProjectStanding, revision_id: UUID) -> bool:
     """Older pieces of this revision count for another project."""
     return any(
-        key.revision_id == revision_id
+        standing.kept(key.revision_id) == standing.kept(revision_id)
         and key.attempt_id in standing.counted.loose
         and standing.counted.project_of(key) not in (None, standing.project.id)
         for key in standing.counted.pieces()

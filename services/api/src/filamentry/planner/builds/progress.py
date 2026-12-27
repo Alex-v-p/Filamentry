@@ -87,6 +87,10 @@ class ProjectStanding:
         )
         self._planned = runs_in_accepted_plan(session)
         self._part_of = self._find_parts(session)
+        self._kept = {
+            revision_id: name.shown_id
+            for revision_id, name in library.every_revision_of(session, project.model_id).items()
+        }
         self.names: dict[UUID, str | None] = {
             part.part_id: part.name
             for part in library.parts_of_models(session, [project.model_id]).get(
@@ -119,20 +123,28 @@ class ProjectStanding:
 
         return next((part for part in self.parts if part.part_id == part_id), None)
 
+    def kept(self, revision_id: UUID) -> UUID:
+        """The revision that this one became one with when parts were merged, else itself."""
+        return self._kept.get(revision_id, revision_id)
+
     def counts(self, revision_id: UUID) -> bool:
         """Whether good pieces of this revision count in this project.
 
         Without an answer only those of the revision that it is made with do. Nothing is said about
-        the others: whether they are printed again is the owner's choice.
+        the others: whether they are printed again is the owner's choice. After a merge the answer
+        of the revision that stays goes first, then its own (D10).
         """
-        answer = self.answers.get(revision_id)
+        kept = self.kept(revision_id)
 
-        if answer is not None and answer.counts is not None:
-            return answer.counts
+        for one in (kept, revision_id):
+            answer = self.answers.get(one)
+
+            if answer is not None and answer.counts is not None:
+                return answer.counts
 
         part = self.part_of(revision_id)
 
-        return part is not None and part.revision_id == revision_id
+        return part is not None and self.kept(part.revision_id) == kept
 
     def needed(self, part: ProjectPartRow) -> int:
         """A test print is needed once, however many models are made."""

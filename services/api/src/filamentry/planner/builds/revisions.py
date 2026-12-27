@@ -154,8 +154,11 @@ def _how_to_read(
 
 def _is_printed_here(standing: ProjectStanding, revision_id: UUID) -> bool:
     """The project has pieces of it, or a print that may give some."""
-    return revision_id in standing.counted.per_revision(standing.project.id) or any(
-        content.revision_id == revision_id
+    return any(
+        standing.kept(one) == revision_id
+        for one in standing.counted.per_revision(standing.project.id)
+    ) or any(
+        standing.kept(content.revision_id) == revision_id
         for attempt in standing.attempts.values()
         for content in attempt.contents
     )
