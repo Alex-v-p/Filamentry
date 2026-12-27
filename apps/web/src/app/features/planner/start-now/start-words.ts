@@ -47,7 +47,7 @@ export function effectWords(row: StartRow, when: When): { lead: string; rest: st
 }
 
 export function reasonWords(row: CannotRow, when: When): string {
-  const spool = row.spool?.label ?? 'The spool';
+  const spool = row.spool?.label ?? 'the spool';
 
   switch (row.reason) {
     case 'spool_not_loaded':
@@ -65,7 +65,9 @@ export function reasonWords(row: CannotRow, when: When): string {
         ? 'Waits for a fit check.'
         : `Would end ${when(row.ends_at)}, but waits for a fit check.`;
     case 'too_little_filament':
-      return `${gramsWords(row.short_g)} short on ${spool}.`;
+      return row.short_g === null
+        ? `Too little filament on ${spool}.`
+        : `${gramsWords(row.short_g)} short on ${spool}.`;
     case 'too_long':
       return `Ends ${when(row.ends_at)}, too late. It may wait on the bed.`;
   }
