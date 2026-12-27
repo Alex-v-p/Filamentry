@@ -25,10 +25,14 @@ def budget_for(limit_s: int) -> Budget:
     )
 
 
-def nights_budget() -> Budget:
+def nights_budget(limit_s: int) -> Budget:
     """A third of the time for each of the three plans."""
-    return Budget(max_steps=_STEPS // 3, time_limit_s=LIMIT_S / 3, most_proposals=0)
+    whole = budget_for(limit_s)
+
+    return Budget(max_steps=whole.max_steps // 3, time_limit_s=limit_s / 3, most_proposals=0)
 
 
 def preview_budget() -> Budget:
-    return Budget(max_steps=_STEPS_PREVIEW, time_limit_s=float(PREVIEW_LIMIT_S), most_proposals=0)
+    return Budget(
+        max_steps=_STEPS_PREVIEW, time_limit_s=float(PREVIEW_LIMIT_S - 1), most_proposals=0
+    )

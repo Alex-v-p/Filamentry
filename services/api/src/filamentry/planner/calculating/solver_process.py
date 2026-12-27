@@ -25,7 +25,7 @@ from filamentry.planner.engine.types import PlanningProblem, PlanResult
 
 _LOOK_EVERY_S = 0.25
 # The solver watches the clock itself. This is for one that doesn't come back.
-_GRACE_S = 5.0
+GRACE_S = 5.0
 
 
 class SolverFailedError(RuntimeError):
@@ -36,6 +36,7 @@ def solve(
     problems: Sequence[PlanningProblem],
     *,
     limit_s: float,
+    grace_s: float = GRACE_S,
     while_waiting: Callable[[], None] = lambda: None,
 ) -> list[PlanResult] | None:
     """The answers in the same order. None: the time was up without them.
@@ -54,7 +55,7 @@ def solve(
 
         try:
             has_ended = _send_and_wait(
-                process, pickle.dumps(list(problems)), limit_s, while_waiting
+                process, pickle.dumps(list(problems)), limit_s + grace_s, while_waiting
             )
         finally:
             _kill(process)
@@ -96,7 +97,7 @@ def _send_and_wait(
             process.stdin.close()
 
     descriptor = os.pidfd_open(process.pid)
-    stop_at = time.monotonic() + limit_s + _GRACE_S
+    stop_at = time.monotonic() + limit_s
 
     try:
         while time.monotonic() < stop_at:

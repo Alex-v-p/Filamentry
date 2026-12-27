@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from filamentry.imports.contracts import EstimateState
 from filamentry.planner import plan_store, preferences
 from filamentry.planner.contracts import PlannerDate, PlannerValues
+from filamentry.planner.engine.calendar import Calendar, to_instant, to_seconds
 from filamentry.planner.engine.reserve import channel_need, reserve_grams
 from filamentry.planner.engine.types import (
     AcceptedPlace,
@@ -75,6 +76,8 @@ _USUAL_SLOTS = 4
 # No spool has this, so a rule about a value that nobody knows never matches.
 _NO_SPOOL = "no-such-spool"
 _HUNDRED = Decimal(100)
+# The owner can be away for a while when a print ends.
+_DAYS_TO_TAKE_OFF = 60
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,17 @@ class PlanQuestion:
             return CalculationOutcome.END_UNKNOWN
 
         return None if self.book.open_runs else CalculationOutcome.NOTHING_TO_PLAN
+
+    def off_bed_after(self, ends_at: datetime | None) -> datetime | None:
+        """The first moment that a print which ends then can be taken off."""
+        if ends_at is None:
+            return None
+
+        first_day = ends_at.date() - timedelta(days=1)
+        calendar = Calendar(self.problem.hours, first_day, _DAYS_TO_TAKE_OFF)
+        swap = calendar.attended.fit(to_seconds(ends_at), self.settings.swap_time_s)
+
+        return None if swap is None else to_instant(swap.begin)
 
 
 def build_problem(

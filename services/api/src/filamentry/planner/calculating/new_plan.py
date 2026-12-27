@@ -276,7 +276,7 @@ class _Runs:
                 reserved_g=None,
                 waste_missing=figures is not None and figures.waste_missing,
             )
-            for one in ((figures.channels if figures else ()))
+            for one in (figures.channels if figures else ())
         )
 
     def _why(self, run: RunInBook, unplaced: Unplaced | None) -> LeftOut:
@@ -359,9 +359,7 @@ class _Runs:
 
     def _about_spool(self, run: RunInBook, reason: LeftOutReason, spool_id: UUID | None) -> LeftOut:
         """Names the colour that belongs to the spool, with what it needs."""
-        problem_run = next(
-            one for one in self._question.problem.runs if one.id == str(run.run_id)
-        )
+        problem_run = next(one for one in self._question.problem.runs if one.id == str(run.run_id))
         needs = [need for need in problem_run.channels if need.reserve_g]
         need = needs[0] if needs else None
 
@@ -411,9 +409,7 @@ def _totals(question: PlanQuestion, result: PlanResult, runs: tuple[PlanRun, ...
         run for run in runs if run.left_out is not None and run.left_out.by is LeftOutBy.PLANNER
     ]
     # A print that failed isn't one of the plates to make: its second try is.
-    failed = {
-        run.run_id for run in question.book.started_runs if run.stage is Stage.NOT_GOOD
-    }
+    failed = {run.run_id for run in question.book.started_runs if run.stage is Stage.NOT_GOOD}
     counted = [run for run in placed if run.run_id not in failed]
     reserved_g = sum(
         (line.reserved_g for run in placed for line in run.lines if line.reserved_g is not None),
@@ -484,6 +480,12 @@ def is_same_plan(new: NewPlan, accepted: StoredPlan | None) -> bool:
     """The same prints in the same order, on the same spools, for the same grams. Times alone are
     no difference: those follow what really happens."""
     if accepted is None:
+        return False
+
+    # Something was added since. When it can't be planned, the owner has to hear why.
+    known = {run.run_id for run in accepted.runs}
+
+    if any(run.run_id not in known for run in new.runs if not run.had_started):
         return False
 
     started = {run.run_id for run in new.runs if run.had_started}
