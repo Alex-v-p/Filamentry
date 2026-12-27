@@ -1,10 +1,8 @@
 """One spool: its page, its history and what adding one starts with."""
 
-from decimal import Decimal
-from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, PlainSerializer, WithJsonSchema
+from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
 from filamentry.filament.schemas_amounts import (
@@ -19,12 +17,7 @@ from filamentry.spools.administration import UsedUpObstacle
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import HistoryKind, NotCountedReason
 from filamentry.spools.schemas import AmountOut
-
-Cost = Annotated[
-    Decimal,
-    PlainSerializer(lambda value: format(value, ".2f"), return_type=str, when_used="json"),
-    WithJsonSchema({"type": "string", "format": "decimal", "examples": ["0.28"]}),
-]
+from filamentry.spools.usage_report import ExactCost
 
 
 class LastPrintOut(FromService):
@@ -33,7 +26,7 @@ class LastPrintOut(FromService):
     attempt_id: UUID
     label: str | None
     grams: Grams
-    cost: Cost | None
+    cost: ExactCost | None
     is_minimum: bool
 
 

@@ -272,7 +272,7 @@ def test_one_print_says_what_was_in_the_slots_and_what_it_costs(workshop: Worksh
     assert waiting["slots_at_start"][0]["spool"]["label"] == "Black A"
     assert waiting["slots_at_start"][0]["net_g"] == "183"
     # About, from the estimate: nothing came off yet.
-    assert (waiting["cost"], waiting["cost_is_estimate"]) == ("0.43", True)
+    assert (waiting["cost"], waiting["cost_is_estimate"]) == ("0.4308", True)
     assert waiting["picture"] == "model"
 
     lines = [workshop.line("Black A", "10"), workshop.line("White", "5", channel=2)]

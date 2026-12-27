@@ -22,6 +22,9 @@ from filamentry.printer.result_contracts import EndView, SpoolRef
 from filamentry.printer.schemas import AttemptView, PrinterView
 from filamentry.spools.contracts import SlotContent
 
+# STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
+from filamentry.spools.usage_report import ExactCost
+
 # --- The Printer page -----------------------------------------------------------------------------
 
 
@@ -125,6 +128,11 @@ class PrintRow(BaseModel):
     is_possibly_the_same: bool
     used_g: Grams | None
     used_is_minimum: bool
+    # Of the booked grams. None: not confirmed, or no price or grams is known.
+    cost: ExactCost | None
+    cost_is_minimum: bool
+    # For ``/files/{id}/thumbnail``: the picture of the model. None: show a question mark.
+    picture_file_id: UUID | None
     spools: list[SpoolRef]
     is_demo: bool
     is_by_hand: bool
@@ -169,6 +177,38 @@ class SlotAtStart(BaseModel):
     set_at: UtcInstant | None = None
 
 
+class CostLine(BaseModel):
+    """What one filament of the print cost. ``spool`` None: "Unknown spool"."""
+
+    spool: SpoolRef | None
+    channel: int | None
+    grams: Grams | None
+    # None: no price or no grams.
+    cost: ExactCost | None
+
+
+class ReturnedGrams(BaseModel):
+    spool: SpoolRef
+    grams: Grams
+
+
+class UnchangedSpool(BaseModel):
+    """A spool of the print that gets nothing back. ``net_g`` None: it stays unknown."""
+
+    spool: SpoolRef
+    net_g: SignedGrams | None
+
+
+class RemovalPreview(BaseModel):
+    """What "Remove from history" would do, to say in its question."""
+
+    returned: list[ReturnedGrams]
+    unchanged: list[UnchangedSpool]
+    # A plate of the plan is open again; its name where the plan has one.
+    opens_plate: bool
+    plate_name: str | None
+
+
 class PrintPage(BaseModel):
     """One print. ``cost`` is in the currency of the settings."""
 
@@ -184,11 +224,18 @@ class PrintPage(BaseModel):
     end: EndView
     duration_s: Seconds | None
     duration_is_minimum: bool
+    # Only while it prints and the printer says it now: the time left, and "done about".
+    remaining_s: Seconds | None
+    finish_at: UtcInstant | None
     slots_at_start: list[SlotAtStart]
-    cost: str | None
+    # Empty while it runs, or while nothing says which grams it takes.
+    cost_lines: list[CostLine]
+    cost: ExactCost | None
     cost_is_minimum: bool
     cost_is_estimate: bool
     picture: PictureOfPrint
+    # None: it can't be removed, only a print that was logged by hand can.
+    removal: RemovalPreview | None
 
 
 # --- The connection -------------------------------------------------------------------------------
@@ -245,6 +292,7 @@ class ModelCandidate(BaseModel):
     plate_name: str
     model_id: UUID
     model_name: str
+    picture_file_id: UUID | None
     # With more than one the owner chooses the plate too.
     plate_count: int
     name: CandidateFact

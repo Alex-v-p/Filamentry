@@ -224,6 +224,8 @@ class AttemptView(BaseModel):
     # A sample print: it gets the mark "Demo" while the marks show.
     is_demo: bool
     plate_id: UUID | None
+    # The model that was printed. None: not linked, or the model is gone.
+    model_id: UUID | None = None
     planned_run_id: UUID | None
     started_at: UtcInstant | None
     # Last seen printing, only for an end that nobody saw: it lies between these two moments.

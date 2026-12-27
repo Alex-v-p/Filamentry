@@ -1,26 +1,39 @@
 """One print: how its start and end are known, what was in the slots then, and what it cost."""
 
 from collections.abc import Mapping, Sequence
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.signals import SignalState
 from filamentry.library import service as library
-from filamentry.printer import attempts, views
+from filamentry.printer import attempts, history, removing, views
 from filamentry.printer.contents import contents_of
-from filamentry.printer.contracts import AttemptState, StartKnown
-from filamentry.printer.fact_schemas import PictureOfPrint, PrintPage, SlotAtStart
+from filamentry.printer.contracts import AttemptState, PrinterStatus, StartKnown
+from filamentry.printer.fact_schemas import (
+    CostLine,
+    PictureOfPrint,
+    PrintPage,
+    RemovalPreview,
+    ReturnedGrams,
+    SlotAtStart,
+    UnchangedSpool,
+)
 from filamentry.printer.form_facts import end_view
 from filamentry.printer.form_lines import as_form_lines, draft_lines, spool_ref
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.print_list import length_of, model_names_of
-from filamentry.printer.result_contracts import FormLine, GramsOrigin
+from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
+from filamentry.printer.results import is_by_hand
+from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
 
-_CENT = Decimal("0.01")
+# STOPGAP(cost-export): ``spools.service`` doesn't hand out the cost rules yet.
+from filamentry.spools.usage_report import filament_cost
 
 # Far more than one spool ever has.
 _ALL = 10_000
@@ -29,11 +42,15 @@ _ALL = 10_000
 def print_page(session: Session, attempt_id: UUID) -> PrintPage:
     """A merged print leads to the one it is part of now, and a removed one can still be opened."""
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
+    # First: it tries the removal and takes it back, which makes the session read everything again.
+    removal = _removal(session, attempt)
     [view] = views.attempt_views(session, [attempt])
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     lines = as_form_lines(session, attempt, draft_lines(session, attempt))
     length_s, is_minimum = _length_so_far(attempt, job)
-    cost, cost_is_minimum, cost_is_estimate = _cost(session, attempt, lines)
+    cost_lines = _cost_lines(session, attempt, lines)
+    cost, cost_is_minimum, cost_is_estimate = _cost(session, attempt, lines, cost_lines)
+    remaining_s, finish_at = _finish(session, attempt)
     model_id, model_name = _model_of(session, attempt)
 
     return PrintPage(
@@ -47,12 +64,35 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
         end=end_view(attempt),
         duration_s=length_s,
         duration_is_minimum=is_minimum,
+        remaining_s=remaining_s,
+        finish_at=finish_at,
         slots_at_start=_slots_at_start(session, attempt, lines),
-        cost=None if cost is None else str(cost),
+        cost_lines=cost_lines,
+        cost=cost,
         cost_is_minimum=cost_is_minimum,
         cost_is_estimate=cost_is_estimate,
         picture=_picture(attempt, has_model=model_id is not None),
+        removal=removal,
     )
+
+
+def _finish(session: Session, attempt: Attempt) -> tuple[int | None, datetime | None]:
+    """The time left and "done about", only as long as the printer says both now."""
+    if attempt.state != AttemptState.RUNNING or attempt.printer_id is None:
+        return None, None
+
+    printer = views.printer_view(session, session.get_one(Printer, attempt.printer_id))
+    is_printing = (
+        printer.active_attempt_id == attempt.id
+        and printer.status.state is SignalState.FRESH
+        and printer.status.value is PrinterStatus.PRINTING
+        and printer.remaining_s.state is SignalState.FRESH
+    )
+
+    if not is_printing:
+        return None, None
+
+    return printer.remaining_s.value, printer.printer_eta_at
 
 
 def _length_so_far(attempt: Attempt, job: Job | None) -> tuple[int | None, bool]:
@@ -92,44 +132,121 @@ def _picture(attempt: Attempt, *, has_model: bool) -> PictureOfPrint:
 # --- Cost -----------------------------------------------------------------------------------------
 
 
+def _cost_lines(session: Session, attempt: Attempt, lines: Sequence[FormLine]) -> list[CostLine]:
+    """Per filament: what is booked, else what the form would fill in."""
+    if attempt.usage_confirmed:
+        booked = spools.attempt_usage(session, attempt.id).lines
+        named = [line.spool_id for line in booked if line.spool_id is not None]
+        refs = _spool_refs(session, named)
+        found = []
+
+        for line in booked:
+            # Of a spool that was weighed during the print sometimes only the part after it is
+            # known, and 0 g after it says nothing about the whole print.
+            grams = line.grams if line.grams is not None else line.after_weigh_in_g or None
+            # 0 g on an unknown spool: there was no other spool, so it cost nothing.
+            cost = (
+                Decimal(0)
+                if line.spool_id is None and grams == 0
+                else _cost_of(session, line.spool_id, grams)
+            )
+            found.append(
+                CostLine(
+                    spool=None if line.spool_id is None else refs.get(line.spool_id),
+                    channel=line.channel,
+                    grams=grams,
+                    cost=cost,
+                )
+            )
+
+        return found
+
+    if attempt.state == AttemptState.RUNNING or attempt.waiting_because is not None:
+        return []
+
+    return [
+        CostLine(
+            spool=line.spool,
+            channel=line.channel,
+            grams=line.suggested_g,
+            cost=_cost_of(
+                session, None if line.spool is None else line.spool.spool_id, line.suggested_g
+            ),
+        )
+        for line in lines
+    ]
+
+
+def _cost_of(session: Session, spool_id: UUID | None, grams: Decimal | None) -> Decimal | None:
+    if spool_id is None:
+        return None
+
+    bought = spools.get_spool(session, spool_id).description
+
+    return filament_cost(bought.price, bought.bought_net_g, grams)
+
+
 def _cost(
-    session: Session, attempt: Attempt, lines: Sequence[FormLine]
+    session: Session, attempt: Attempt, lines: Sequence[FormLine], cost_lines: Sequence[CostLine]
 ) -> tuple[Decimal | None, bool, bool]:
     """The cost, whether that is "at least", and whether it comes from the estimate."""
     if attempt.usage_confirmed:
-        booked = spools.attempt_costs(session, [attempt.id]).get(attempt.id)
+        booked = spools.attempt_costs(session, [attempt.id], exact=True).get(attempt.id)
 
         if booked is None:
             return None, False, False
 
         return booked.known_cost, booked.is_minimum, False
 
-    if attempt.state == AttemptState.RUNNING or attempt.waiting_because is not None:
-        return None, False, False
-
-    estimated = [_cost_of(session, line) for line in lines]
-    known = [cost for cost in estimated if cost is not None]
+    known = [line.cost for line in cost_lines if line.cost is not None]
 
     # An estimate that misses a colour or a price is no estimate of the whole print.
-    if not known or len(known) != len(estimated):
+    if not known or len(known) != len(cost_lines):
         return None, False, False
 
     is_estimate = any(line.origin is not GramsOrigin.MEASURED for line in lines)
 
-    return sum(known, Decimal(0)).quantize(_CENT, ROUND_HALF_UP), False, is_estimate
+    return sum(known, Decimal(0)), False, is_estimate
 
 
-def _cost_of(session: Session, line: FormLine) -> Decimal | None:
-    """STOPGAP(cost-of-estimate): ``spools`` only prices what is booked."""
-    if line.spool is None or line.suggested_g is None:
+def _spool_refs(session: Session, spool_ids: Sequence[UUID]) -> dict[UUID, SpoolRef]:
+    if not spool_ids:
+        return {}
+
+    return {one.spool_id: spool_ref(one) for one in spools.list_stock(session, list(spool_ids))}
+
+
+# --- Removing -------------------------------------------------------------------------------------
+
+
+def _removal(session: Session, attempt: Attempt) -> RemovalPreview | None:
+    if not is_by_hand(attempt) or attempt.removed_at is not None:
         return None
 
-    bought = spools.get_spool(session, line.spool.spool_id).description
+    went_back = {item.id: grams for grams, item in removing.went_back_on(session, attempt)}
+    named = []
 
-    if bought.price is None or not bought.bought_net_g:
-        return None
+    if attempt.usage_confirmed:
+        lines = as_usage(attempt.usage_lines)
+        named = list(dict.fromkeys(line.spool_id for line in lines if line.spool_id is not None))
 
-    return bought.price * line.suggested_g / bought.bought_net_g
+    stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
+    plates = history.run_items(session, attempt.planned_run_id)
+
+    return RemovalPreview(
+        returned=[
+            ReturnedGrams(spool=spool_ref(stock[spool_id]), grams=went_back[spool_id])
+            for spool_id in named
+            if spool_id in went_back
+        ],
+        unchanged=[
+            UnchangedSpool(spool=spool_ref(stock[spool_id]), net_g=stock[spool_id].net_g)
+            for spool_id in named
+            if spool_id not in went_back
+        ],
+        opens_plate=attempt.planned_run_id is not None,
+        plate_name=next((plate.name for plate in plates), None),
+    )
 
 
 # --- The slots when it started --------------------------------------------------------------------
