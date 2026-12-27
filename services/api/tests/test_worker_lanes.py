@@ -10,8 +10,9 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry import heartbeat, worker
-from filamentry.core.database import unit_of_work
+from filamentry.core.database import get_engine, unit_of_work
 from filamentry.core.jobs import JobContext, JobHandler, JobRegistry, Lane, LoopTask, enqueue
+from filamentry.modules import build_job_registry
 
 pytestmark = pytest.mark.postgres
 
@@ -80,6 +81,36 @@ def test_a_long_job_that_reports_progress_is_alive_and_the_printer_is_still_watc
 
     assert silent == []
     assert len(printer_rounds) > 5
+
+
+def test_the_locks_of_all_loops_leave_the_connections_to_the_work(
+    session_factory: sessionmaker[Session], stopping: threading.Event
+) -> None:
+    """Every loop holds its lock for as long as the worker runs, and there are many of them."""
+    tasks = build_job_registry().loops
+    rounds = [threading.Event() for _ in tasks]
+
+    def one_round(ran: threading.Event) -> Callable[[sessionmaker[Session]], None]:
+        return lambda _: ran.set()
+
+    loops = [
+        _start(
+            worker._run_loop,
+            session_factory,
+            LoopTask(task.name, 0.05, one_round(ran), max_run_s=MAX_SILENCE_S),
+            stopping,
+        )
+        for task, ran in zip(tasks, rounds, strict=True)
+    ]
+
+    assert all(ran.wait(PATIENCE_S) for ran in rounds)
+    held = get_engine().pool.checkedout()  # type: ignore[attr-defined]
+    stopping.set()
+
+    for loop in loops:
+        loop.join(PATIENCE_S)
+
+    assert held == 0
 
 
 def test_a_job_without_any_progress_is_noticed(

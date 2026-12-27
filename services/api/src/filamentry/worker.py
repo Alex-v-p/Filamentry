@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry import heartbeat
 from filamentry.ai import frames
 from filamentry.core.correlation import correlation
-from filamentry.core.database import get_engine, get_session_factory
+from filamentry.core.database import get_lock_engine, get_session_factory
 from filamentry.core.jobs import JobRegistry, Lane, LoopTask, run_next_job
 from filamentry.core.logs import configure_logging
 from filamentry.modules import build_job_registry
@@ -66,7 +66,9 @@ def _run_loop(factory: sessionmaker[Session], task: LoopTask, stopping: threadin
     while not stopping.is_set():
         try:
             with (
-                get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as connection
+                get_lock_engine()
+                .connect()
+                .execution_options(isolation_level="AUTOCOMMIT") as connection
             ):
                 key = {"key": _advisory_key(f"loop:{task.name}")}
 

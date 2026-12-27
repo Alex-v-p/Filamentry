@@ -26,6 +26,7 @@ HANDOVER_FIXTURES = API_ROOT.parents[1] / "docs" / "handover" / "fixtures"
 def _forget_cached_settings() -> None:
     get_settings.cache_clear()
     database.get_engine.cache_clear()
+    database.get_lock_engine.cache_clear()
     database.get_session_factory.cache_clear()
 
 

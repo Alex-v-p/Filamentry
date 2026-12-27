@@ -20,6 +20,7 @@ from sqlalchemy.orm import (
     mapped_column,
     sessionmaker,
 )
+from sqlalchemy.pool import NullPool
 from sqlalchemy.types import TypeDecorator
 
 from filamentry.core.clock import utc_now
@@ -111,6 +112,21 @@ def get_engine() -> Engine:
         pool_size=10,
         max_overflow=10,
         pool_timeout=POOL_TIMEOUT_S,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
+    )
+
+
+@lru_cache
+def get_lock_engine() -> Engine:
+    """For a connection that is held as long as the process runs, such as the lock of a worker loop.
+
+    Without a pool: there are more loops than connections in the pool of ``get_engine``, and those
+    are for the work itself.
+    """
+    return create_engine(
+        get_settings().database_url.get_secret_value(),
+        hide_parameters=True,
+        poolclass=NullPool,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
     )
 
