@@ -147,7 +147,6 @@ describe('the Alerts pages', () => {
     expect(page().textContent).toContain('Camera is back');
 
     button('Mark all as seen')!.click();
-    await answer(INBOX, inbox([open_, row()]));
 
     const sent = await answer('/api/v1/alerts/marks', {
       changed: 2,
