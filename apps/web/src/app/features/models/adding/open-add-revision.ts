@@ -1,9 +1,8 @@
-/**
- * Entry of Add a revision (slice S5a), which another slice builds. Until then the page shows no control that leads here.
- */
+/** Entry of "Add a revision", from the address of the page. */
 import type { SurfaceRef, Surfaces } from '../../../shared/ui/surface';
+import { openAddDrawer } from './add-drawer';
 
-export const ADD_REVISION_IS_BUILT = false;
+export const ADD_REVISION_IS_BUILT = true;
 
 export interface AddRevisionData {
   modelId: string;
@@ -13,8 +12,12 @@ export interface AddRevisionData {
 }
 
 export function openAddRevision(
-  _surfaces: Surfaces,
-  _data: AddRevisionData,
+  surfaces: Surfaces,
+  data: AddRevisionData,
 ): SurfaceRef<void> | null {
-  return null;
+  // The server knows the part from the model and the shapes, so it isn't sent.
+  return openAddDrawer(surfaces, {
+    purpose: 'revision',
+    modelId: data.modelId,
+  });
 }
