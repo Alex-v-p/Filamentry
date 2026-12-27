@@ -287,7 +287,7 @@ def test_c15_the_last_print_of_a_spool_and_what_it_cost(session: Session) -> Non
     last = spools.last_print_cost(session, sleeve)
 
     assert last is not None
-    assert (last.attempt_id, last.cost, last.is_minimum) == (print_id, Decimal("0.28"), False)
+    assert (last.attempt_id, last.cost, last.is_minimum) == (print_id, Decimal("0.279273"), False)
 
 
 # --- Limits ---------------------------------------------------------------------------------------

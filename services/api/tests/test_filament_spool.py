@@ -82,12 +82,14 @@ def test_c15_t17_what_the_last_print_cost(scene: Scene) -> None:
     cost = page(scene, "Black E").last_print
     assert cost is not None
     assert (cost.grams, cost.cost, cost.is_minimum) == (Decimal("12.7"), Decimal("0.28"), False)
+    assert cost.cost_exact == Decimal("0.279273")
 
     # T17.2: corrected, and T17.3: without a price it is unknown.
     scene.confirm(sleeve, {"Black E": "50"}, corrects=sleeve.settlement_number)
     cost = page(scene, "Black E").last_print
     assert cost is not None and cost.cost == Decimal("1.10")
-    assert cost.model_dump(mode="json")["cost"] == "1.10"
+    dumped = cost.model_dump(mode="json")
+    assert (dumped["cost"], dumped["cost_exact"]) == ("1.10", "1.0995")
 
     scene.confirm(scene.end(scene.start_print("Hook", 1)), {"Black A": "5"})
     cost = page(scene, "Black A").last_print

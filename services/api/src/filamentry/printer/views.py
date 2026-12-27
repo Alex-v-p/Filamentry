@@ -1,5 +1,6 @@
 """Builds the responses from stored state. The API never talks to a printer."""
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -8,11 +9,13 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Reading, SignalState
 from filamentry.library import service as library
+from filamentry.library.contracts import RevisionRef
 from filamentry.printer import (
     form_facts,
     form_lines,
     matching,
     pieces,
+    print_list,
     results,
     same_print,
     service,
@@ -28,7 +31,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     PrinterStatus,
 )
-from filamentry.printer.models import Attempt, Printer
+from filamentry.printer.models import Attempt, AttemptContentRow, Printer
 from filamentry.printer.schemas import (
     AttemptView,
     CameraView,
@@ -181,10 +184,29 @@ def printer_view(session: Session, printer: Printer) -> PrinterView:
     )
 
 
+def _model_id(
+    contents: Sequence[AttemptContentRow],
+    revisions: Mapping[UUID, RevisionRef],
+    attempt: Attempt,
+    models_of_plates: Mapping[UUID, tuple[UUID, str]],
+) -> UUID | None:
+    """By what was on the plate; without any part that is known, by the plate."""
+    for row in contents:
+        if ref := revisions.get(row.revision_id):
+            return ref.model_id
+
+    if contents or attempt.plate_id is None:
+        return None
+
+    return models_of_plates.get(attempt.plate_id, (None, None))[0]
+
+
 def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
     contents = {attempt.id: contents_of(session, attempt.id) for attempt in rows}
     revision_ids: list[UUID] = [row.revision_id for items in contents.values() for row in items]
     revisions = library.revision_refs(session, revision_ids) if revision_ids else {}
+    plate_ids = [row.plate_id for row in rows if row.plate_id is not None and not contents[row.id]]
+    models_of_plates = print_list.model_names_of(session, plate_ids)
     views = []
 
     for attempt in rows:
@@ -230,6 +252,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 simulated=attempt.simulated,
                 is_demo=attempt.simulated,
                 plate_id=attempt.plate_id,
+                model_id=_model_id(contents[attempt.id], revisions, attempt, models_of_plates),
                 planned_run_id=attempt.planned_run_id,
                 started_at=attempt.started_at,
                 ended_after=None if end_seen else attempt.ended_after,

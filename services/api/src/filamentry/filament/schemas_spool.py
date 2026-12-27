@@ -19,6 +19,7 @@ from filamentry.spools.administration import UsedUpObstacle
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history_contracts import HistoryKind, NotCountedReason
 from filamentry.spools.schemas import AmountOut
+from filamentry.spools.usage_report import ExactCost
 
 Cost = Annotated[
     Decimal,
@@ -33,7 +34,9 @@ class LastPrintOut(FromService):
     attempt_id: UUID
     label: str | None
     grams: Grams
+    # In whole cents, for a page that shows it as it comes; ``cost_exact`` is not rounded.
     cost: Cost | None
+    cost_exact: ExactCost | None
     is_minimum: bool
 
 

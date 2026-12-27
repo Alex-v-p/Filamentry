@@ -51,6 +51,8 @@ class DraftLine:
     provenance: Provenance | None = None
     estimate: StartEstimate | None = None
     empty_because: EmptyBecause | None = None
+    # A saved line whose estimate left out the colour-change waste.
+    waste_missing: bool = False
     # It has a line that the owner saved, counted or not.
     saved: UsageLine | None = None
 
@@ -100,9 +102,14 @@ def _open_form(
     stock = {one.spool_id: one for one in spools.list_stock(session, known)} if known else {}
     measured = spools.measured_by_weighing(session, attempt.id)
     per_slot = Counter((one.slot_kind, one.channel) for one in in_slots)
+    without_waste = _booked_without_waste(session, attempt)
     lines = [
         _saved_line(
-            line, stock, _place_of(line, in_slots), measured.get(line.spool_id or UUID(int=0))
+            line,
+            stock,
+            _place_of(line, in_slots),
+            measured.get(line.spool_id or UUID(int=0)),
+            waste_missing=line.waste_missing or (line.spool_id, line.channel) in without_waste,
         )
         for line in saved
     ]
@@ -138,6 +145,19 @@ def _open_form(
     return lines or [DraftLine(None, None, empty_because=EmptyBecause.NONE)], places
 
 
+def _booked_without_waste(
+    session: Session, attempt: Attempt
+) -> set[tuple[UUID | None, int | None]]:
+    """The booked lines that keep "colour-change waste left out". The lines that the print itself
+    keeps don't say it."""
+    if not attempt.usage_confirmed:
+        return set()
+
+    booked = spools.attempt_usage(session, attempt.id).lines
+
+    return {(line.spool_id, line.channel) for line in booked if line.waste_missing}
+
+
 def _as_place(line: DraftLine) -> PrintSpool:
     """A spool that is guessed from the plate comes from a slot too, so leaving it out is no answer
     about it."""
@@ -158,6 +178,8 @@ def _saved_line(
     stock: Mapping[UUID, SpoolStock],
     place: PrintSpool | None,
     measured: Measured | NotMeasured | None,
+    *,
+    waste_missing: bool,
 ) -> DraftLine:
     """With the saved grams as they are. An open one gets what a weighing says since."""
     grams, provenance = line.grams, line.provenance
@@ -173,6 +195,8 @@ def _saved_line(
         grams=grams,
         provenance=None if grams is None else provenance,
         empty_because=EmptyBecause.NONE if grams is None else None,
+        # A figure that was typed or weighed since is no longer the slicer's (D6).
+        waste_missing=waste_missing and provenance is Provenance.SLICER,
         saved=line,
     )
 
@@ -321,7 +345,8 @@ def as_form_lines(session: Session, attempt: Attempt, lines: Sequence[DraftLine]
             origin=_origin_of(line),
             shape_not_checked=line.estimate is not None
             and line.estimate.state is EstimateState.NOT_CONFIRMED,
-            waste_missing=line.estimate is not None and line.estimate.waste_missing,
+            waste_missing=line.waste_missing
+            or (line.estimate is not None and line.estimate.waste_missing),
             empty_because=line.empty_because,
             together_estimate_g=_together(attempt, line, lines),
             question=None if line.stock is None else questions.get(line.stock.spool_id),
