@@ -288,6 +288,15 @@ def test_the_same_shape_again_keeps_the_unit_that_the_owner_gave_before(incoming
 def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
     """E23, from the form of the revision, and from its undo."""
     model_id = incoming.new_model("knob.stl", _stl())
+    [known] = incoming.plates(model_id).values()
+    typed = incoming.client.post(
+        f"{API}/plates/{known['plate_id']}/estimates",
+        json={"channels": [{"channel": 1, "grams": "3"}], "duration_s": 60},
+        headers=incoming.key(),
+    )
+    assert typed.status_code == 201, typed.text
+    [before] = incoming.plates(model_id).values()
+    assert before["state"] is not None
 
     with incoming.factory() as session, session.begin():
         [revision] = session.scalars(select(Revision)).all()
@@ -317,7 +326,9 @@ def test_the_figures_hear_that_a_unit_changed(incoming: Incoming) -> None:
     )
     assert undone.status_code == 200, undone.text
     assert shape_now() == ("shape-sleeve",)
-    assert incoming.plates(model_id)["1"]["state"] is not None
+    [after] = incoming.plates(model_id).values()
+    # Typed figures keep their state (D3, chain 103).
+    assert (after["state"], after["total_grams"]) == (before["state"], before["total_grams"])
 
 
 # --- A model that goes while a page offers it -----------------------------------------------------

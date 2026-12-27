@@ -206,7 +206,7 @@ def test_the_same_name_with_another_shape_asks_about_a_new_revision(incoming: In
     assert (added["model_id"], len(added["revision_ids"])) == (model_id, 1)
 
 
-def _with_a_deleted_revision(incoming: Incoming) -> tuple[str, str]:
+def _with_two_revisions(incoming: Incoming) -> tuple[str, str]:
     """A model that had "another-shape" for a while. Returns it and the revision."""
     model_id = incoming.new_model("sleeve.3mf", one_part())
     page = incoming.one("sleeve-v2.3mf", one_part("another-shape"))
@@ -224,7 +224,7 @@ def _delete_revision(incoming: Incoming, revision_id: str) -> None:
 
 
 def test_a_deleted_revision_is_never_suggested(incoming: Incoming) -> None:
-    _, revision_id = _with_a_deleted_revision(incoming)
+    _, revision_id = _with_two_revisions(incoming)
     _delete_revision(incoming, revision_id)
 
     assert incoming.one("export.3mf", one_part("another-shape"))["next_question"] is None
@@ -237,8 +237,17 @@ def test_a_deleted_revision_is_never_suggested(incoming: Incoming) -> None:
     assert added_id != revision_id
 
 
+def test_the_shape_of_an_older_revision_is_still_known(incoming: Incoming) -> None:
+    model_id, newer_id = _with_two_revisions(incoming)
+    question = _question(incoming.one("export.3mf", one_part()))
+
+    assert question["code"] == "same_shape"
+    assert question["suggested"]["model_id"] == model_id
+    assert question["suggested"]["revision_id"] not in (None, newer_id)
+
+
 def test_a_revision_that_was_deleted_meanwhile_is_refused(incoming: Incoming) -> None:
-    _, revision_id = _with_a_deleted_revision(incoming)
+    _, revision_id = _with_two_revisions(incoming)
     page = incoming.one("export.3mf", one_part("another-shape"))
     suggested = _question(page)["suggested"]
     assert (suggested["kind"], suggested["revision_id"]) == ("revision", revision_id)

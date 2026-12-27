@@ -1,7 +1,7 @@
 """What the library has already, as far as a new file is compared with it."""
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
@@ -13,9 +13,17 @@ from sqlalchemy.orm import Session
 from filamentry.imports import gcode_names
 from filamentry.imports.contracts import ImportStatus, PlateRequirement
 from filamentry.imports.contracts_adding import ShapeMatch
-from filamentry.imports.models import ImportRecord, Plate, ProjectObject, Shape, SlicerProject
+from filamentry.imports.models import (
+    ImportRecord,
+    Plate,
+    ProjectObject,
+    RevisionShapeRow,
+    Shape,
+    SlicerProject,
+)
 from filamentry.imports.queries import load_requirements
 from filamentry.imports.shape_matches import Match
+from filamentry.imports.shapes import shapes_of
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, RevisionRef
 
@@ -148,28 +156,48 @@ def _names_on_plates(
 
 
 def _shapes(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, dict[str, RevisionRef]]:
-    rows = session.execute(
-        select(SlicerProject.model_id, ProjectObject.fingerprint, ProjectObject.revision_id)
+    of_objects = session.execute(
+        select(ProjectObject.fingerprint, ProjectObject.revision_id)
         .join(SlicerProject, SlicerProject.id == ProjectObject.project_id)
         .where(
             SlicerProject.model_id.in_(model_ids),
             ProjectObject.fingerprint.is_not(None),
             ProjectObject.revision_id.is_not(None),
         )
-        # The newest revision with a shape stands for it.
-        .order_by(ProjectObject.revision_id)
-    ).all()
-    refs = library.revision_refs(session, [row[2] for row in rows if row[2]])
+    )
+    found = {(row[0], row[1]) for row in of_objects if row[0] and row[1]}
+    found |= _shapes_of_older(session, model_ids, {revision_id for _, revision_id in found})
+    refs = library.revision_refs(session, list({revision_id for _, revision_id in found}))
     known: defaultdict[UUID, dict[str, RevisionRef]] = defaultdict(dict)
 
-    for model_id, fingerprint, revision_id in rows:
-        ref = refs.get(revision_id) if revision_id else None
+    # The newest revision with a shape stands for it.
+    for fingerprint, revision_id in sorted(found, key=lambda one: (one[1], one[0])):
+        ref = refs.get(revision_id)
 
         # A deleted revision is no answer, and an older one with this shape can still be.
-        if fingerprint and ref is not None and not ref.is_deleted:
-            known[model_id][fingerprint] = ref
+        if ref is not None and not ref.is_deleted:
+            known[ref.model_id][fingerprint] = ref
 
     return known
+
+
+def _shapes_of_older(
+    session: Session, model_ids: Sequence[UUID], known: Collection[UUID]
+) -> set[tuple[str, UUID]]:
+    """The objects of a project move on to the newest revision. What the ones before look like is
+    only known from their files."""
+    revision_ids = session.scalars(
+        select(RevisionShapeRow.revision_id)
+        .join(ImportRecord, ImportRecord.model_file_id == RevisionShapeRow.model_file_id)
+        .where(ImportRecord.model_id.in_(model_ids), RevisionShapeRow.revision_id.not_in(known))
+        .distinct()
+    ).all()
+
+    return {
+        (fingerprint, revision_id)
+        for revision_id, ref in shapes_of(session, revision_ids).items()
+        for fingerprint in ref.fingerprints
+    }
 
 
 # --- Comparing shapes -----------------------------------------------------------------------------
