@@ -21,7 +21,7 @@ from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import ImportedPrint, PrintOutcome
 from filamentry.printer import candidates
-from filamentry.printer.contracts import AttemptOrigin, OwnerResult
+from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.fact_schemas import CandidateFact, ModelCandidate, PrintRow
 from filamentry.printer.models import Attempt, AttemptContentRow
 from filamentry.printer.print_list import (
@@ -31,6 +31,7 @@ from filamentry.printer.print_list import (
     _as_rows,
     is_shown,
 )
+from filamentry.printer.results import RESULT_OF_STATE, counts_for_library
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import AttemptCost
 
@@ -198,17 +199,14 @@ def model_history(
 def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
     """Of any revision, and those of which only the plate is known.
 
-    A revision with prints is never deleted, so none is missed.
+    Also of parts that were removed: "All prints" lists those under this model as well.
     """
-    context = library.model_context(session, model_id)
-    labels = {
-        revision.ref.revision_id: revision.ref.revision_label
-        for part in context.parts
-        for revision in part.revisions
-    }
+    # Refuses a model that isn't there.
+    library.model_context(session, model_id)
+    names = library.every_revision_of(session, model_id)
     plate_ids = [one.plate_id for one in imports.plates_for_model(session, model_id)]
     of_revisions = select(AttemptContentRow.attempt_id).where(
-        AttemptContentRow.revision_id.in_(labels)
+        AttemptContentRow.revision_id.in_(names)
     )
     rows = session.scalars(
         select(Attempt)
@@ -224,15 +222,13 @@ def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
     ).all()
 
     from_before = [
-        _from_before_the_app(one, labels)
-        for part in context.parts
-        for revision in part.revisions
-        for one in revision.imported_prints
+        _from_before_the_app(one, names[one.revision_id])
+        for one in library.imported_prints_of(session, names.keys())
     ]
 
     # Prints without a date are the oldest.
     return sorted(
-        [*_with_details(session, rows, labels), *from_before],
+        [*_with_details(session, rows, names), *from_before],
         key=lambda one: one.placed_at or _LONG_AGO,
         reverse=True,
     )
@@ -246,7 +242,7 @@ _RESULTS = {
 }
 
 
-def _from_before_the_app(one: ImportedPrint, labels: Mapping[UUID, str]) -> _Print:
+def _from_before_the_app(one: ImportedPrint, revision: library.RevisionName) -> _Print:
     """Its cost is unknown: nobody knows which spool it was."""
     is_partly_good = (
         one.outcome in (PrintOutcome.SUCCESS, PrintOutcome.FAILED)
@@ -262,8 +258,8 @@ def _from_before_the_app(one: ImportedPrint, labels: Mapping[UUID, str]) -> _Pri
             result=OwnerResult.PARTLY_GOOD if is_partly_good else _RESULTS[one.outcome],
             good=one.copies_good,
             copies=one.copies,
-            revision_ids=[one.revision_id],
-            revision_labels=[labels[one.revision_id]],
+            revision_ids=[revision.shown_id],
+            revision_labels=[revision.label],
             plate_id=None,
             filaments=(
                 [HistoryFilament(material=one.material, colour_name=one.colour_name)]
@@ -273,7 +269,8 @@ def _from_before_the_app(one: ImportedPrint, labels: Mapping[UUID, str]) -> _Pri
             used_g=one.grams,
             used_is_minimum=False,
             note=one.notes,
-            is_confirmed=one.outcome is not PrintOutcome.UNKNOWN,
+            # Nobody can confirm it any more, so it counts as it is told, as in the library.
+            is_confirmed=True,
             cost=None,
             cost_is_minimum=False,
         )
@@ -281,24 +278,26 @@ def _from_before_the_app(one: ImportedPrint, labels: Mapping[UUID, str]) -> _Pri
 
 
 def _with_details(
-    session: Session, attempts: Sequence[Attempt], labels: Mapping[UUID, str]
+    session: Session, attempts: Sequence[Attempt], names: Mapping[UUID, library.RevisionName]
 ) -> list[_Print]:
     ids = [one.id for one in attempts]
     costs = spools.attempt_costs(session, ids) if ids else {}
-    revisions: dict[UUID, list[UUID]] = {}
+    # The names by the ID of the revision that they are shown as.
+    revisions: dict[UUID, dict[UUID, str]] = {}
 
     for attempt_id, revision_id in session.execute(
         select(AttemptContentRow.attempt_id, AttemptContentRow.revision_id)
         .where(AttemptContentRow.attempt_id.in_(ids))
         .order_by(AttemptContentRow.revision_id)
     ):
-        if revision_id in labels:
-            revisions.setdefault(attempt_id, []).append(revision_id)
+        if revision_id in names:
+            name = names[revision_id]
+            revisions.setdefault(attempt_id, {})[name.shown_id] = name.label
 
     found = []
 
     for attempt, row in zip(attempts, _as_rows(session, attempts), strict=True):
-        of_print = revisions.get(attempt.id, [])
+        of_print = revisions.get(attempt.id, {})
         cost = costs.get(attempt.id)
         known = cost.known_cost if cost else None
         found.append(
@@ -307,11 +306,11 @@ def _with_details(
                 row=ModelPrintRow(
                     print=row,
                     ended_at=row.end.ended_by,
-                    result=row.result,
+                    result=_result_that_counts(attempt),
                     good=row.good,
                     copies=row.copies,
-                    revision_ids=of_print,
-                    revision_labels=[labels[one] for one in of_print],
+                    revision_ids=list(of_print),
+                    revision_labels=list(of_print.values()),
                     plate_id=row.plate_id,
                     filaments=[
                         HistoryFilament(material=spool.material, colour_name=spool.colour_name)
@@ -320,7 +319,7 @@ def _with_details(
                     used_g=row.used_g,
                     used_is_minimum=row.used_is_minimum,
                     note=attempt.notes,
-                    is_confirmed=attempt.owner_result not in (None, OwnerResult.UNKNOWN),
+                    is_confirmed=counts_for_library(attempt),
                     cost=None if known is None else str(known),
                     cost_is_minimum=cost is not None and cost.is_minimum,
                 ),
@@ -328,6 +327,14 @@ def _with_details(
         )
 
     return found
+
+
+def _result_that_counts(attempt: Attempt) -> OwnerResult | None:
+    """Imported history never gets an answer of the owner: what was reported is its result."""
+    if attempt.origin == AttemptOrigin.IMPORTED:
+        return RESULT_OF_STATE.get(AttemptState(attempt.state))
+
+    return None if attempt.owner_result is None else OwnerResult(attempt.owner_result)
 
 
 # --- Filters --------------------------------------------------------------------------------------

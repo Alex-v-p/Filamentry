@@ -92,6 +92,7 @@ from filamentry.library.parts import (
 )
 from filamentry.library.parts_together import PartEdit, save_parts
 from filamentry.library.prints import (
+    imported_prints_of,
     lock_models_of_prints,
     record_imported_print,
     record_prints,
@@ -107,10 +108,12 @@ from filamentry.library.recent_searches import (
 from filamentry.library.records import recorded_as_demo
 from filamentry.library.related import answer_related, answered_pairs
 from filamentry.library.revisions import (
+    RevisionName,
     add_older_revision,
     add_revision,
     add_revision_with_entry,
     delete_revision,
+    every_revision_of,
     next_revision_label,
     revision_refs,
     save_revision,
@@ -176,6 +179,7 @@ __all__ = [
     "ModelMatch",
     "PartEdit",
     "PartOfPlate",
+    "RevisionName",
     "RowBefore",
     "Rows",
     "RowsWanted",
@@ -218,11 +222,13 @@ __all__ = [
     "deletion_preview",
     "derived_file",
     "description_value",
+    "every_revision_of",
     "files_of_page",
     "filter_choices",
     "find_source",
     "get_derivative",
     "hold_file",
+    "imported_prints_of",
     "is_as_accepted",
     "is_chosen",
     "is_empty",

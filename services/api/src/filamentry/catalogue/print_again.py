@@ -992,8 +992,15 @@ def save_figures(
         _refuse(Need(code=NeedCode.USE_REVISION))
 
     for plate in drawer.ticked:
-        if plate.needs_slice and _has_typed(wish, plate.key):
+        if not _has_typed(wish, plate.key):
+            continue
+
+        if plate.needs_slice:
             _refuse(Need(code=NeedCode.SLICE_FOR_MATERIAL, plate_id=plate.key))
+
+        # What was typed is for one of the two filaments, and only the answer says for which.
+        if plate.waits_for_answer:
+            _refuse(Need(code=NeedCode.APPROVE_FILAMENT, plate_id=plate.key))
 
     typed = [plate for plate in drawer.ticked if plate.is_typed]
 

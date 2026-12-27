@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from filamentry.activity.contracts import (
@@ -517,6 +517,30 @@ def revision_refs(session: Session, revision_ids: Sequence[UUID]) -> dict[UUID, 
         revision.id: replace(revision_ref(model, part, shown or revision), revision_id=revision.id)
         for revision, part, model, shown in rows
     }
+
+
+@dataclass(frozen=True)
+class RevisionName:
+    # The one that stays when it became one with another, else its own (D10).
+    shown_id: UUID
+    label: str
+
+
+def every_revision_of(session: Session, model_id: UUID) -> dict[UUID, RevisionName]:
+    """By ID, also those of removed parts: their prints stay in the history of the model."""
+    kept = aliased(Revision)
+    rows = session.execute(
+        select(
+            Revision.id,
+            func.coalesce(kept.id, Revision.id),
+            func.coalesce(kept.label, Revision.label),
+        )
+        .join(Part, Part.id == Revision.part_id)
+        .outerjoin(kept, kept.id == Revision.merged_into_id)
+        .where(Part.model_id == model_id)
+    )
+
+    return {revision_id: RevisionName(shown_id, label) for revision_id, shown_id, label in rows}
 
 
 def check_same_model(session: Session, first_id: UUID, second_id: UUID) -> Model:
