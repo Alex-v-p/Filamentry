@@ -51,6 +51,11 @@ def running_print(session: Session) -> UUID:
     return attempt.id
 
 
+def temperatures(incident: Incident) -> dict[str, float]:
+    """What a temperature alert compared, without the times and names beside it."""
+    return {name: incident.evidence[name] for name in ("nozzle_c", "before_c")}
+
+
 def close_by_owner(session: Session, incident_id: UUID) -> None:
     """An alert the owner is done with, as "Looks fine" leaves a possible problem.
 

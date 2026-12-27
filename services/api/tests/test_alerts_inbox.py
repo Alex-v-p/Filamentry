@@ -260,3 +260,24 @@ def test_a_muting_in_the_past_or_on_an_old_version_is_refused(client: TestClient
     # The same request again changes nothing; a different one needs the current version.
     assert _mute(client, "camera", muted=True, version=0) == 200
     assert _mute(client, "camera", muted=True, version=0, until=ahead) == 409
+
+
+def test_muting_twice_with_one_key_is_one_change_that_can_be_looked_up(
+    client: TestClient,
+) -> None:
+    url = "/api/v1/alerts/kinds/printer_failure"
+    key = {"Idempotency-Key": "mute-failures-1"}
+    body = {"muted": True, "version": 0}
+
+    first = client.put(url, json=body, headers=key)
+    second = client.put(url, json=body, headers=key)
+    assert (first.status_code, second.status_code) == (200, 200), second.text
+    assert first.json() == second.json()
+
+    # A late repeat gives no second change, also after the owner turned the kind on again.
+    assert client.put(url, json={"muted": False, "version": 1}).status_code == 200
+    late = client.put(url, json=body, headers=key).json()["items"]
+    assert not next(one for one in late if one["kind"] == "printer_failure")["muted"]
+
+    outcome = client.post("/api/v1/system/saves/mute-failures-1/outcome").json()
+    assert outcome["state"] == "done"

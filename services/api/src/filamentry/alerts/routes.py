@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from filamentry.alerts import grouping, inbox, mutes, routes_pictures, views
-from filamentry.alerts.contracts import AlertKind, not_built_yet
+from filamentry.alerts.contracts import AlertKind
 from filamentry.alerts.schemas import (
     AlertDetail,
     AlertList,
@@ -28,7 +28,7 @@ from filamentry.alerts.schemas import (
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.clock import utc_now
 from filamentry.core.database import SessionDep
-from filamentry.core.idempotency import IdempotencyKey, run_once
+from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 from filamentry.core.quantities import UtcInstant
 
@@ -99,16 +99,26 @@ def list_alert_kinds(session: SessionDep) -> Page[KindChoiceView]:
 
 @router.put("/kinds/{kind}", response_model=Page[KindChoiceView])
 def set_alert_kind(
-    session: SessionDep, actor: OwnerDep, kind: AlertKind, request: KindChoiceRequest
+    session: SessionDep,
+    actor: OwnerDep,
+    kind: AlertKind,
+    request: KindChoiceRequest,
+    key: IdempotencyKey,
 ) -> Page[KindChoiceView]:
-    mutes.set_choice(
+    change_once(
         session,
-        actor,
-        kind,
-        muted=request.muted,
-        until=request.until,
-        attempt_id=request.attempt_id,
-        version=request.version,
+        scope=f"alerts.kind:{kind}",
+        key=key,
+        request=request,
+        operation=lambda: mutes.set_choice(
+            session,
+            actor,
+            kind,
+            muted=request.muted,
+            until=request.until,
+            attempt_id=request.attempt_id,
+            version=request.version,
+        ),
     )
 
     return _choice_page(session)
@@ -135,13 +145,22 @@ def mark_alerts(
     session: SessionDep, actor: OwnerDep, request: MarksRequest, key: IdempotencyKey
 ) -> MarksResult:
     """Seen or new, for one, a selection or all. Takes the place of the two ``seen`` routes."""
+
+    def operation() -> MarksResult:
+        shown = {item.id: item.periods for item in request.items}
+        marked = inbox.mark(session, actor, shown, seen=request.seen)
+
+        return MarksResult(
+            changed=marked.changed, left_alone=marked.left_alone, event_id=marked.event_id
+        )
+
     return run_once(
         session,
         scope="alerts.marks",
         key=key,
         request=request,
         result_type=MarksResult,
-        operation=not_built_yet,
+        operation=operation,
     )
 
 

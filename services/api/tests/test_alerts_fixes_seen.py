@@ -39,6 +39,63 @@ def use_source(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> UseSource
     return use
 
 
+def _inbox(client: TestClient) -> list[tuple[str, str]]:
+    rows = client.get("/api/v1/inbox").json()["items"]
+
+    return [(row["title"], row["group"]) for row in rows]
+
+
+def test_a_demo_alert_stands_under_also_after_the_own_ones(
+    session_factory: sessionmaker[Session], client: TestClient, use_source: UseSource
+) -> None:
+    now = utc_now()
+    use_source("own")
+    _report(
+        session_factory,
+        signal(AlertCategory.PRINTER_FAILURE, 0, attempt_id=uuid4(), title="Demo failure"),
+        signal(CAMERA, 1, title="Demo outage"),
+        _own(AlertCategory.VISUAL_FAILURE, now - timedelta(minutes=5), "Own problem"),
+        _own(FINISHED, now - timedelta(minutes=3), "Own finish"),
+    )
+
+    with session_factory.begin() as session:
+        alerts.resolve(session, f"{CAMERA}:printer", at(9))
+
+    # The outage ended, but a demo alert never leaves "Also" while another source is on.
+    assert _inbox(client) == [
+        ("Own problem", "large"),
+        ("Own finish", "also"),
+        ("Demo failure", "also"),
+        ("Demo outage", "also"),
+    ]
+
+
+def test_with_only_demo_alerts_beside_an_own_printer_none_is_large(
+    session_factory: sessionmaker[Session], client: TestClient, use_source: UseSource
+) -> None:
+    failure = signal(AlertCategory.PRINTER_FAILURE, 0, attempt_id=uuid4(), title="Demo failure")
+    _report(session_factory, failure)
+
+    use_source("own")
+    assert _inbox(client) == [("Demo failure", "also")]
+    # With Off they count like the others (D9).
+    use_source("off")
+    assert _inbox(client) == [("Demo failure", "large")]
+
+
+def test_with_the_source_off_an_own_problem_goes_before_a_demo_failure(
+    session_factory: sessionmaker[Session], client: TestClient, use_source: UseSource
+) -> None:
+    use_source("off")
+    _report(
+        session_factory,
+        signal(AlertCategory.PRINTER_FAILURE, 0, attempt_id=uuid4(), title="Demo failure"),
+        _own(AlertCategory.VISUAL_FAILURE, utc_now(), "Own problem"),
+    )
+
+    assert _inbox(client) == [("Own problem", "large"), ("Demo failure", "also")]
+
+
 def _own(category: AlertCategory, observed_at: datetime, title: str) -> AlertSignal:
     attempt_id = uuid4()
 

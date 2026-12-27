@@ -67,6 +67,14 @@ def muted_value(kind: str) -> str:
     return f"alert_kind.muted:{kind}"
 
 
+PICTURE_KEEPING_VALUE = "alerts.picture_keeping"
+
+# Kept on an entry that can't be undone because it deleted pictures.
+PICTURES_DELETED = "pictures_deleted"
+# Of an undo that is refused: the shorter time that comes back would delete pictures at once.
+PICTURES_WOULD_GO = "pictures_would_go"
+
+
 # --- What an entry links to ---------------------------------------------------------------------
 
 
@@ -264,9 +272,10 @@ def _record_done(
     undo: UndoRule = NO_UNDO,
     changed_values: Sequence[str] = (),
     undoes_event_id: UUID | None = None,
-) -> None:
+) -> UUID:
     items = [_with_own_words("You", item, words) for item in about(incident)]
-    activity.record(
+
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -288,15 +297,16 @@ def _record_done(
 
 def seen_changed(
     session: Session, actor: Actor, incident: Incident, before: OwnerState, *, seen: bool
-) -> None:
+) -> UUID:
     alert = alert_item(incident)
     value = seen_value(incident.id)
-    _record_done(
+
+    return _record_done(
         session,
         actor,
         incident,
         "alert.seen" if seen else "alert.marked_new",
-        history_text.marked_as_seen([alert]) if seen else history_text.marked_as_new(alert),
+        history_text.marked_as_seen([alert]) if seen else history_text.marked_as_new([alert]),
         before=before,
         changes={"seen": {"from": not seen, "to": seen}},
         undo=UndoRule(possible=True, depends_on=(value,)),
@@ -309,22 +319,44 @@ def all_seen(
     actor: Actor,
     incidents: Sequence[Incident],
     before: Mapping[UUID, OwnerState],
-) -> None:
+) -> UUID:
     """One entry for all of them, found from each alert and from what each is about."""
+    return _record_marks(session, actor, incidents, before, "alerts.all_seen", seen=True)
+
+
+def all_new(
+    session: Session,
+    actor: Actor,
+    incidents: Sequence[Incident],
+    before: Mapping[UUID, OwnerState],
+) -> UUID:
+    return _record_marks(session, actor, incidents, before, "alerts.marked_new", seen=False)
+
+
+def _record_marks(
+    session: Session,
+    actor: Actor,
+    incidents: Sequence[Incident],
+    before: Mapping[UUID, OwnerState],
+    action: str,
+    *,
+    seen: bool,
+) -> UUID:
     alerts = [alert_item(incident) for incident in incidents]
-    words = history_text.marked_as_seen(alerts)
+    words = history_text.marked_as_seen(alerts) if seen else history_text.marked_as_new(alerts)
     values = [seen_value(incident.id) for incident in incidents]
-    activity.record(
+
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
-            action="alerts.all_seen",
+            action=action,
             target_type="alert",
             target_id=None,
             sentence=words.sentence,
             detail=words.detail,
-            items=(*alerts, *_subjects_with_own_words(incidents)),
-            changes={"seen": {"from": False, "to": True}},
+            items=(*alerts, *_subjects_with_own_words(incidents, seen=seen)),
+            changes={"seen": {"from": not seen, "to": seen}},
             facts=_undo_facts(incidents, before),
             undo=UndoRule(possible=True, depends_on=tuple(values)),
             ends_undo=dict.fromkeys(values, CHANGED_SINCE),
@@ -344,7 +376,7 @@ def _subjects(incidents: Sequence[Incident]) -> list[LinkedItem]:
     return list(subjects.values())
 
 
-def _subjects_with_own_words(incidents: Sequence[Incident]) -> list[LinkedItem]:
+def _subjects_with_own_words(incidents: Sequence[Incident], *, seen: bool) -> list[LinkedItem]:
     """Each one names only the alerts that are about it."""
     alerts_about: dict[UUID, list[LinkedItem]] = {}
 
@@ -352,10 +384,12 @@ def _subjects_with_own_words(incidents: Sequence[Incident]) -> list[LinkedItem]:
         for item in about(incident):
             alerts_about.setdefault(item.id, []).append(alert_item(incident))
 
-    return [
-        _with_own_words("You", item, history_text.marked_as_seen(alerts_about[item.id]))
-        for item in _subjects(incidents)
-    ]
+    def words_about(item: LinkedItem) -> Words:
+        named = alerts_about[item.id]
+
+        return history_text.marked_as_seen(named) if seen else history_text.marked_as_new(named)
+
+    return [_with_own_words("You", item, words_about(item)) for item in _subjects(incidents)]
 
 
 def answer_changed(session: Session, actor: Actor, incident: Incident, before: OwnerState) -> None:
@@ -410,6 +444,68 @@ def _entry_of_first_answer(session: Session, incident: Incident) -> ActivityEntr
         return None
 
     return given if given.undo.availability is UndoAvailability.POSSIBLE else None
+
+
+def pictures_deleted(session: Session, actor: Actor, incident: Incident, *, count: int) -> None:
+    words = history_text.pictures_deleted(
+        alert_item(incident), count, is_answered=incident.answer is not None
+    )
+    _record_done(
+        session,
+        actor,
+        incident,
+        "alert.pictures_deleted",
+        words,
+        before=state_of(incident),
+        changes={},
+        undo=UndoRule(possible=False, reason=PICTURES_DELETED),
+    )
+
+
+def picture_keeping_changed(
+    session: Session, actor: Actor, *, before: int | None, after: int | None, deleted: int
+) -> None:
+    words = history_text.picture_keeping_changed(before, after)
+    can_come_back = UndoRule(possible=True, depends_on=(PICTURE_KEEPING_VALUE,))
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="alerts.picture_keeping_changed",
+            target_type="alert_settings",
+            target_id=None,
+            sentence=words.sentence,
+            detail=words.detail,
+            changes={"keep_pictures_s": {"from": before, "to": after}},
+            facts={"pictures_deleted": deleted},
+            undo=can_come_back
+            if deleted == 0
+            else UndoRule(possible=False, reason=PICTURES_DELETED),
+            ends_undo={PICTURE_KEEPING_VALUE: CHANGED_SINCE},
+        ),
+    )
+
+
+def picture_keeping_undone(session: Session, actor: Actor, entry: ActivityEntry) -> UUID:
+    changes = taken_back(entry)
+    change = history_text.keeping_line(
+        changes["keep_pictures_s"]["from"], changes["keep_pictures_s"]["to"]
+    )
+    text = activity.undo_text(session, entry.id, change=change)
+
+    return activity.record(
+        session,
+        ActivityEvent(
+            actor=actor,
+            action="alerts.picture_keeping_undone",
+            target_type="alert_settings",
+            target_id=None,
+            sentence=text.sentence,
+            detail=text.detail,
+            changes=changes,
+            undoes_event_id=entry.id,
+        ),
+    )
 
 
 # --- Undoing it from the history ----------------------------------------------------------------

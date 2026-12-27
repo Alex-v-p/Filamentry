@@ -13,6 +13,7 @@ from filamentry.printer.contracts import (
     PrinterStatus,
     ProviderDescription,
 )
+from tests.test_alerts_support import temperatures
 from tests.test_printer_support import (
     START,
     Bench,
@@ -54,8 +55,8 @@ def recording(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> Bench:
     return bench
 
 
-def _drops(bench: Bench) -> list[dict[str, object]]:
-    return [incident.evidence for incident in incidents_of(bench.factory, TEMPERATURE)]
+def _drops(bench: Bench) -> list[dict[str, float]]:
+    return [temperatures(incident) for incident in incidents_of(bench.factory, TEMPERATURE)]
 
 
 # ── The nozzle ──────────────────────────────────────────────────────────────────────────────────
