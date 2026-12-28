@@ -137,15 +137,17 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
         or (visible_text(plate.name) if plate else None)
         or (None if revision is None else revision.part_name or revision.model_name)
     )
+    # Asked before the print is stored, or the plan would count it already.
+    planned_run_id = new.planned_run_id or matching.planned_run_for(session, attempt, new.plate_id)
     session.add(attempt)
     session.flush()
     note_logged(session, attempt)
     same_ids = filament_use.hold_same_prints(session, attempt)
 
-    if plate is not None or new.planned_run_id is not None or new.form is not None:
+    if plate is not None or planned_run_id is not None or new.form is not None:
         # Before the first report, which can lock some spools: planned runs go before those, and
         # linking the plate locks every spool.
-        filament_use.lock_spools(session, new.planned_run_id)
+        filament_use.lock_spools(session, planned_run_id)
 
     filament_use.report(session, attempt)
 
@@ -161,8 +163,8 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     elif revision is not None:
         replace_contents(session, attempt, {revision.revision_id: new.copies}, known=True)
 
-    if new.planned_run_id is not None:
-        matching.link_run(session, attempt, new.planned_run_id)
+    if planned_run_id is not None:
+        matching.link_run(session, attempt, planned_run_id)
 
     _save_form(session, actor, attempt, new, request_key)
     filament_use.report_same_prints(session, same_ids)

@@ -112,7 +112,11 @@ export function logRequest(
   return request;
 }
 
-/** The planned print that was asked about, as long as its plate is still the chosen one. */
+/**
+ * The planned print that was asked about ("Mark as printed" in the planner), as long as its plate
+ * is still the chosen one. Of a plate that is only chosen here the server says which planned print
+ * it is: a print from before the plan is none.
+ */
 function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined): string | null {
   if (input.use !== 'log') {
     return null;
@@ -120,11 +124,7 @@ function plannedRunOf(input: ResultFormInput, printed: PrintedThing | undefined)
 
   const about = input.about;
 
-  if (about?.plannedRunId && printed?.plateId === about.plateId) {
-    return about.plannedRunId;
-  }
-
-  return printed?.plannedRunId ?? null;
+  return about?.plannedRunId && printed?.plateId === about.plateId ? about.plannedRunId : null;
 }
 
 function linesOf(state: FormState): UsageLineRequest[] {

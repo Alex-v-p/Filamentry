@@ -28,7 +28,6 @@ export function printedOptions(model: ModelDetail, plates: readonly Plate[]): Pr
         name: model.name,
         detail: plate.name,
         plateId: plate.plate_id,
-        plannedRunId: plate.plan?.plate.planned_run_id,
       },
     }));
   }

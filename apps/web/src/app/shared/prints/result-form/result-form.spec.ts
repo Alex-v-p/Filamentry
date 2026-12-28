@@ -162,9 +162,15 @@ async function savedStillPrinting(): Promise<unknown> {
   return http.expectOne('/api/v1/printer/attempts').request.body;
 }
 
-it('logs the planned print of the plate that is chosen', async () => {
+it('names only the plate that is chosen: the server says which planned print it is', async () => {
   await openLogOfModel({ modelId: 'model-1' });
   await press('Plate 06, in your plan');
+
+  expect(await savedStillPrinting()).toMatchObject({ plate_id: 'plate-6', planned_run_id: null });
+});
+
+it('names the planned print it was opened from', async () => {
+  await openLogOfModel({ modelId: 'model-1', plateId: 'plate-6', plannedRunId: 'run-6' });
 
   expect(await savedStillPrinting()).toMatchObject({
     plate_id: 'plate-6',

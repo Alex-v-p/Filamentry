@@ -288,7 +288,8 @@ def test_a_print_that_is_one_of_the_plates_is_linked(scene: PlannerScene) -> Non
         OWNER,
         NewAttempt(
             AttemptState.RUNNING,
-            plate_id=scene.plates["10"],
+            # With its plate it would be the planned print already.
+            name="Front hood",
             started_at=at("2026-01-16 07:15"),
         ),
         str(uuid4()),
