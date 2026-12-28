@@ -37,6 +37,9 @@ from tests.test_planner_settings_support import history, saved, undo
 
 pytestmark = pytest.mark.postgres
 ADDRESS = "/api/v1/planner/estimate-reality"
+BLACK = "Test bench black"
+WHITE = "Test bench white"
+SPARE_BLACK = "Test bench spare black"
 
 
 def _clock(index: int, minute: int = 0) -> str:
@@ -70,7 +73,7 @@ class Bench:
     def line(
         self, grams: int | None, provenance: Provenance = Provenance.MANUAL, *, slot: int = 1
     ) -> UsageLine:
-        spool = {1: "Black A", 2: "White", 3: "Black C"}[slot]
+        spool = {1: BLACK, 2: WHITE, 3: SPARE_BLACK}[slot]
         return UsageLine(self.scene.spools[spool], slot, _grams(grams), provenance)
 
     def print(
@@ -114,11 +117,11 @@ def _grams(amount: int | None) -> Decimal | None:
 @pytest.fixture
 def bench(session: Session) -> Bench:
     scene = empty_scene(session)
-    scene.add("Black A", 5000)
-    scene.add("White", 5000)
-    scene.add("Black C", 5000)
-    scene.load(1, "Black A")
-    scene.load(2, "White")
+    scene.add(BLACK, 5000, colour="Black")
+    scene.add(WHITE, 5000, colour="White")
+    scene.add(SPARE_BLACK, 5000, colour="Black")
+    scene.load(1, BLACK)
+    scene.load(2, WHITE)
     model = library.create_model(session, OWNER, NewModel("Test clips"))
     revision = library.add_revision(session, OWNER, NewRevision(model.part_id, "a"))
     plate = _plate(session, model.model_id, revision, 100)
@@ -198,7 +201,7 @@ def test_suggests_from_saved_settings_and_keeps_stored_records(
     initial = _get(client)
     assert initial == read_comparison(session)
     assert initial.has_accepted_plan
-    assert (initial.extra_percent, initial.fixed_g) == (8, 3)
+    assert (initial.extra_percent, initial.fixed_g) == (Decimal(8), Decimal(3))
     assert (initial.difference_percent, initial.enough_count) == (10, 9)
     assert (initial.offered_percent, initial.offered_enough_count) == (11, 11)
     assert len(initial.prints) == 12
@@ -249,7 +252,7 @@ def test_slicer_grams_never_count_and_fifth_weighed_print_enables_comparison(ben
         spools.record_reading(
             session,
             OWNER,
-            bench.scene.spools["Black A"],
+            bench.scene.spools[BLACK],
             NewReading(gross_g=gross_g, measured_at=at(_clock(index, 3))),
         )
         weighed.append(printed)
@@ -311,12 +314,13 @@ def test_wrong_results_demo_unconfirmed_and_incomplete_usage_are_excluded(bench:
         NewAttempt(
             AttemptState.SUCCEEDED,
             plate_id=bench.plate_id,
+            started_at=at(_clock(10)),
             form=Confirmation(result=OwnerResult.GOOD, lines=(bench.line(110),)),
         ),
     )
     assert unknown_end.usage_confirmed
     assert unknown_end.ended_after is None
-    bench.start(10)
+    bench.start(11)
 
     found = read_comparison(session)
     assert _ids(found) == [partly_good.id, eligible.id]
@@ -327,7 +331,7 @@ def test_wrong_results_demo_unconfirmed_and_incomplete_usage_are_excluded(bench:
 def test_usage_bounds_are_not_actual_amounts(bench: Bench, part_after_unknown: bool) -> None:
     printed = bench.start(0)
     bench.scene.end(printed, _clock(0, 2))
-    spool = bench.scene.spools["Black A"]
+    spool = bench.scene.spools[BLACK]
     spools.record_reading(
         bench.session,
         OWNER,
@@ -346,7 +350,7 @@ def test_usage_bounds_are_not_actual_amounts(bench: Bench, part_after_unknown: b
 
     usage = spools.attempt_usage(bench.session, printed.id)
     assert usage.total_is_minimum == (not part_after_unknown)
-    assert bench.scene.free("Black A").is_upper_bound is part_after_unknown
+    assert bench.scene.free(BLACK).is_upper_bound is part_after_unknown
     found = read_comparison(bench.session)
     assert found.prints == []
     assert found.difference_percent is None
@@ -376,10 +380,10 @@ def test_only_current_slicer_estimates_for_all_colours_count(bench: Bench) -> No
     _confirm(session, waste_missing, bench.line(110), bench.line(24, slot=2))
 
     swapped = bench.start(4)
-    bench.scene.load(1, "Black C", _clock(4, 1))
+    bench.scene.load(1, SPARE_BLACK, _clock(4, 1))
     bench.scene.end(swapped, _clock(4, 2))
     _confirm(session, swapped, bench.line(60), replace(bench.line(45, slot=3), channel=1))
-    bench.scene.load(1, "Black A", _clock(4, 3))
+    bench.scene.load(1, BLACK, _clock(4, 3))
 
     good = bench.start(5, 1, 2, plate=two_colours)
     bench.scene.end(good, _clock(5, 2))
@@ -389,7 +393,7 @@ def test_only_current_slicer_estimates_for_all_colours_count(bench: Bench) -> No
     _confirm(session, good, bench.line(101), bench.line(34, slot=2))
     [row] = read_comparison(session).prints
     assert row.attempt_id == good.id
-    assert (row.estimate_g, row.used_g, row.short_g) == (125, 135, 4)
+    assert (row.estimate_g, row.used_g, row.short_g) == (Decimal(125), Decimal(135), Decimal(4))
 
 
 def test_latest_twenty_are_ordered_by_end_and_allow_two_outliers(bench: Bench) -> None:
@@ -446,7 +450,7 @@ def test_new_estimate_does_not_replace_start_figures_and_removal_can_be_undone(
     attempt_id = printed.id
     session.commit()
     [at_start] = _get(client).prints
-    assert (at_start.estimate_g, at_start.used_g) == (100, 110)
+    assert (at_start.estimate_g, at_start.used_g) == (Decimal(100), Decimal(110))
 
     imports.set_manual_estimate(
         session,
