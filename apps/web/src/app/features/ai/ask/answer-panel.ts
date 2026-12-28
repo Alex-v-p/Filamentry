@@ -122,23 +122,22 @@ export class AnswerPanel {
   protected readonly links = aiLinks;
   protected readonly result = signal<Question | null>(null);
   protected readonly reopened = computed(() => this.runId() !== this.freshRun);
-  protected readonly open = computed(
-    () => this.runId() !== null || !!this.starting() || !!this.startFailure(),
-  );
-  protected readonly loading = computed(
-    () => !!this.starting() || (this.runId() !== null && !this.result() && !this.readFailure()),
-  );
+  protected readonly open = computed(() => {
+    return this.runId() !== null || !!this.starting() || !!this.startFailure();
+  });
+
+  protected readonly loading = computed(() => {
+    const reading = this.runId() !== null && !this.result() && !this.readFailure();
+    return !!this.starting() || reading;
+  });
   protected readonly active = computed(() => {
     const run = this.result();
     return !!this.starting() || (!!run && pendingRun(run));
   });
-  protected readonly words = computed(
-    () =>
-      this.starting()?.question ??
-      this.result()?.question ??
-      this.startFailure()?.question ??
-      this.search.text(),
-  );
+  protected readonly words = computed(() => {
+    const question = this.starting()?.question ?? this.result()?.question;
+    return question ?? this.startFailure()?.question ?? this.search.text();
+  });
 
   protected readonly answer = computed(() => {
     const written = this.result()?.answer;
@@ -179,9 +178,9 @@ export class AnswerPanel {
     return 'Making an answer';
   });
 
-  protected readonly expired = computed(
-    () => this.result()?.outcome === 'no_longer_kept' || this.readFailure() === 'gone',
-  );
+  protected readonly expired = computed(() => {
+    return this.result()?.outcome === 'no_longer_kept' || this.readFailure() === 'gone';
+  });
 
   protected readonly date = computed(() => {
     const date = this.result()?.finished_at;
@@ -223,11 +222,11 @@ export class AnswerPanel {
         return 'Not decided yet';
     }
   });
-  protected readonly canChoose = computed(
-    () =>
-      this.ai.answers() &&
-      (this.result()?.outcome === 'which_one' || this.result()?.subject_from === 'last_opened'),
-  );
+  protected readonly canChoose = computed(() => {
+    const result = this.result();
+    const anotherModel = result?.outcome === 'which_one' || result?.subject_from === 'last_opened';
+    return this.ai.answers() && anotherModel;
+  });
   protected readonly answerActions = computed(() => {
     const written = this.answer();
     const check = this.result()?.print_check;
@@ -236,9 +235,11 @@ export class AnswerPanel {
       return [written.main_link, written.other_link].flatMap((item) => {
         const link = item && answerLink(item.kind, item.id, this.result()?.subject);
 
-        return item && link
-          ? [{ link: this.router.parseUrl(link), label: answerActionLabel(item) }]
-          : [];
+        if (!item || !link) {
+          return [];
+        }
+
+        return [{ link: this.router.parseUrl(link), label: answerActionLabel(item) }];
       });
     }
 
@@ -257,18 +258,24 @@ export class AnswerPanel {
     return actions;
   });
 
-  protected readonly needsBottomActions = computed(
-    () =>
+  protected readonly needsBottomActions = computed(() => {
+    const result = this.result();
+    const needsChoice = result?.outcome === 'which_one' && this.canChoose();
+    const canTryAgain = this.showAgain() && !this.answer() && !result?.print_check;
+
+    return (
       this.active() ||
       this.expired() ||
       this.answerActions().length > 0 ||
-      (this.result()?.outcome === 'which_one' && this.canChoose()) ||
+      needsChoice ||
       this.retryReading() ||
-      (this.showAgain() && !this.answer() && !this.result()?.print_check),
-  );
-  protected readonly retryReading = computed(
-    () => (!!this.startFailure() && this.ai.answers()) || this.readFailure() === 'missed',
-  );
+      canTryAgain
+    );
+  });
+
+  protected readonly retryReading = computed(() => {
+    return (!!this.startFailure() && this.ai.answers()) || this.readFailure() === 'missed';
+  });
   protected readonly formatDateTime = formatDateTime;
 
   protected updateChange(change: NonNullable<Question['change']>): void {
@@ -666,11 +673,9 @@ export class AnswerPanel {
       this.ai.refresh();
     }
 
-    if (
-      (this.starting() || (wasPending && pendingRun(wasPending))) &&
-      !pendingRun(run) &&
-      run.outcome !== 'cancelled'
-    ) {
+    const beganHere = this.starting() || (wasPending && pendingRun(wasPending));
+
+    if (beganHere && !pendingRun(run) && run.outcome !== 'cancelled') {
       void this.live.announce('Answer ready');
     }
 
@@ -685,13 +690,16 @@ export class AnswerPanel {
     this.watchingChange?.unsubscribe();
     this.watchingChange = timer(30_000, 30_000)
       .pipe(
-        exhaustMap(() =>
-          this.document.hidden || this.offline()
-            ? of(null)
-            : withAnswerLimit(
-                this.api.get('/api/v1/ai/changes/{change_id}', { path: { change_id: id } }),
-              ).pipe(catchError(() => of(null))),
-        ),
+        exhaustMap(() => {
+          if (this.document.hidden || this.offline()) {
+            return of(null);
+          }
+
+          const request = this.api.get('/api/v1/ai/changes/{change_id}', {
+            path: { change_id: id },
+          });
+          return withAnswerLimit(request).pipe(catchError(() => of(null)));
+        }),
       )
       .subscribe((change) => {
         const form = this.changeForm();
@@ -777,10 +785,10 @@ export class AnswerPanel {
     };
 
     const headerControls = header?.querySelectorAll('a, button') ?? [];
-    const blocked = [page, skip, tabs, phoneHeader, ...headerControls].filter(
-      (element) =>
-        element && !element.closest('app-shell-search-field') && !element.hasAttribute('inert'),
-    );
+    const blocked = [page, skip, tabs, phoneHeader, ...headerControls].filter((element) => {
+      const inSearch = element?.closest('app-shell-search-field');
+      return element && !inSearch && !element.hasAttribute('inert');
+    });
 
     blocked.forEach((element) => element?.setAttribute('inert', ''));
     update();

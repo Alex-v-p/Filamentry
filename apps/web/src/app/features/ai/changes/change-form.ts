@@ -88,27 +88,27 @@ export class ChangeForm {
   /** Called on a deliberate close. Destroying the view or tab doesn't report a close. */
   end(): void {
     if (!this.saving() && !this.noAnswer()) {
-      void this.closePanel?.();
-      this.closePanel = undefined;
+      this.reportPanelClose();
     }
   }
 
   protected readonly form = this.editor.asReadonly();
   protected readonly decisionPending = this.waitingForDecision.asReadonly();
-  protected readonly creating = computed(
-    () => this.change().sort === 'new_collection' && !this.editor()?.values().collectionId,
-  );
+  protected readonly creating = computed(() => {
+    return this.change().sort === 'new_collection' && !this.editor()?.values().collectionId;
+  });
   protected readonly takingOut = computed(() => {
     const { items } = this.change();
     return items.some((item) => item.is_removed);
   });
   protected readonly chosen = computed(() => new Set(this.editor()?.values().modelIds ?? []));
-  protected readonly models = computed(() =>
-    this.expanded() ? this.change().items : this.change().items.slice(0, 20),
-  );
-  protected readonly name = computed(
-    () => this.editor()?.values().name || this.change().collection?.name || 'The change',
-  );
+  protected readonly models = computed(() => {
+    const { items } = this.change();
+    return this.expanded() ? items : items.slice(0, 20);
+  });
+  protected readonly name = computed(() => {
+    return this.editor()?.values().name || this.change().collection?.name || 'The change';
+  });
   protected readonly decision = computed(() => {
     switch (this.change().state) {
       case 'ended':
@@ -157,12 +157,11 @@ export class ChangeForm {
   }
 
   protected async turnDown(): Promise<void> {
-    if (
-      this.saving() ||
-      this.noAnswer() ||
-      this.decision() ||
-      !(await this.unsaved.confirmLeaving())
-    ) {
+    if (this.saving() || this.noAnswer() || this.decision()) {
+      return;
+    }
+
+    if (!(await this.unsaved.confirmLeaving())) {
       return;
     }
 
@@ -173,7 +172,7 @@ export class ChangeForm {
       () => {
         this.turningDown.set(false);
         this.waitingForDecision.set(false);
-        void this.closePanel?.();
+        this.reportPanelClose();
         this.actions.dismiss();
       },
       () => {
@@ -203,14 +202,11 @@ export class ChangeForm {
         return;
       }
 
-      const creates =
-        this.creatingRequest ||
-        (initial.sort === 'new_collection' &&
-          !this.attemptedName() &&
-          !this.editor()?.values().collectionId);
+      const restored = !this.attemptedName() && !this.editor()?.values().collectionId;
+      const creates = this.creatingRequest || (initial.sort === 'new_collection' && restored);
 
       if (stillOpen) {
-        this.acceptedPanel();
+        this.reportPanelClose();
       }
 
       this.actions.accepted(change, creates, stillOpen);
@@ -246,9 +242,9 @@ export class ChangeForm {
           nameRule(path.name, 'Type a name.', 100);
         }
 
-        validate(path.modelIds, ({ value }) =>
-          value().length ? null : { kind: 'empty', message: 'Select at least one model.' },
-        );
+        validate(path.modelIds, ({ value }) => {
+          return value().length ? null : { kind: 'empty', message: 'Select at least one model.' };
+        });
       },
       send: ({ values, idempotencyKey }) => {
         this.attemptedName.set(values.name);
@@ -280,7 +276,7 @@ export class ChangeForm {
 
   private creatingRequest = false;
 
-  private acceptedPanel(): void {
+  private reportPanelClose(): void {
     void this.closePanel?.();
     this.closePanel = undefined;
   }

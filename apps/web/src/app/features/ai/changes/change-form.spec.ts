@@ -54,7 +54,7 @@ async function setup() {
     accepted: vi.fn(),
     dismiss: vi.fn(),
     read: vi.fn(() => of(SAVED)),
-    turnDown: vi.fn(),
+    turnDown: vi.fn<ChangeActions['turnDown']>(),
   };
 
   TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
@@ -101,11 +101,31 @@ function rename(name: string): void {
 describe('a proposed library change', () => {
   afterEach(() => cleanUpPage());
 
-  it('reports a deliberate close and turns down only on the explicit button (D8.26)', async () => {
+  it('reports a deliberate close without turning down the change (D8.26)', async () => {
     const page = await setup();
 
     expect(page.actions.open).toHaveBeenCalledWith(INITIAL.id);
     expect(page.closePanel).not.toHaveBeenCalled();
+
+    page.fixture.componentInstance.end();
+
+    expect(page.closePanel).toHaveBeenCalledOnce();
+    expect(page.actions.turnDown).not.toHaveBeenCalled();
+  });
+
+  it('asks before turning down a renamed change and closes after success (D8.26)', async () => {
+    const page = await setup();
+    let finish!: () => void;
+
+    page.actions.turnDown.mockImplementationOnce(
+      (_change, done) =>
+        new Promise((resolve) => {
+          finish = () => {
+            done();
+            resolve('done');
+          };
+        }),
+    );
 
     const decline = [...document.querySelectorAll('button')].find((button) =>
       button.textContent?.includes('Don’t change anything'),
@@ -126,6 +146,14 @@ describe('a proposed library change', () => {
 
     expect(page.actions.turnDown).toHaveBeenCalledOnce();
     expect(page.closePanel).not.toHaveBeenCalled();
+    page.fixture.componentInstance.end();
+    expect(page.closePanel).not.toHaveBeenCalled();
+
+    finish();
+    await settle();
+
+    expect(page.actions.dismiss).toHaveBeenCalledOnce();
+    expect(page.closePanel).toHaveBeenCalledOnce();
     page.fixture.componentInstance.end();
     expect(page.closePanel).toHaveBeenCalledOnce();
   });
