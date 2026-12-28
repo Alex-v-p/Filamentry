@@ -474,9 +474,7 @@ def _cancel_switched_off(session: Session, actor: Actor, turned_off: set[str]) -
     return cancelled
 
 
-def put_back(
-    session: Session, run_ids: Sequence[UUID], *, restoring_settings: bool = False
-) -> int:
+def put_back(session: Session, run_ids: Sequence[UUID], *, restoring_settings: bool = False) -> int:
     """Undo of cancelling: the same runs, in their old place, and their 24 hours go on.
 
     One that did several models goes on with those that are left. A run that isn't cancelled any
@@ -608,9 +606,7 @@ def _models_left(session: Session, run: Run) -> list[UUID]:
     return [item.model_id for item in items_of(session, run.id) if item.state != RunItemState.DONE]
 
 
-def question_replacement(
-    session: Session, earlier_id: UUID, request: dict[str, Any]
-) -> Run | None:
+def question_replacement(session: Session, earlier_id: UUID, request: dict[str, Any]) -> Run | None:
     """Find a duplicate request under the controls lock, even with a new idempotency key."""
     candidates = session.scalars(
         select(Run).where(

@@ -53,9 +53,7 @@ export class AiSettingsActions {
 
         return {
           text: success,
-          undo: saved?.event_id
-            ? this.undoSettings(saved.event_id)
-            : undefined,
+          undo: saved?.event_id ? this.undoSettings(saved.event_id) : undefined,
         };
       },
       refused: () => this.changed(),
