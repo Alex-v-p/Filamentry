@@ -1,0 +1,94 @@
+@for (line of answer().sentences; track $index) {
+  <p><app-answer-line [line]="line" /></p>
+}
+
+@if (answer().amounts.length) {
+  <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Figures from the planner">
+    <table class="w-full text-left">
+      <thead>
+        <tr class="s">
+          <th scope="col" class="p-2">Spool</th>
+          <th scope="col" class="p-2">On spool</th>
+          <th scope="col" class="p-2">Reserved</th>
+          <th scope="col" class="p-2">Needed</th>
+          <th scope="col" class="p-2">Together</th>
+          <th scope="col" class="p-2">Short</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        @for (row of answer().amounts; track row.spool.id) {
+          <tr class="border-t border-line">
+            <th scope="row" class="p-2">
+              <app-answer-line [line]="[row.spool]" />
+
+              @if (row.weighed_at) {
+                <p class="s m">Weighed at {{ formatTime(row.weighed_at) }}</p>
+              }
+
+              @for (plate of row.plates; track plate.id) {
+                <p class="s m"><app-answer-line [line]="[plate]" /></p>
+              }
+            </th>
+            <td class="whitespace-nowrap p-2">{{ amount(row.on_spool) }}</td>
+            <td class="whitespace-nowrap p-2">{{ amount(row.reserved) }}</td>
+            <td class="whitespace-nowrap p-2">{{ amount(row.needed) }}</td>
+            <td class="whitespace-nowrap p-2">{{ amount(row.together) }}</td>
+            <td class="p-2">
+              @if (row.short && row.is_at_least) {
+                At least
+              }
+              {{ amount(row.short) }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@for (warning of answer().warnings; track $index) {
+  <p class="note warn"><app-answer-line [line]="warning.line" /></p>
+}
+
+<ng-content select="[answerSubject]" />
+
+<section class="col g8">
+  <h3 class="t3">Where this comes from</h3>
+
+  <ul class="col g8">
+    @for (source of sources(); track $index) {
+      <li class="tile p-3">
+        @if (source.link; as link) {
+          <a class="row g8 sp link min-h-11" [routerLink]="link">
+            <app-icon name="file" />
+            <app-answer-line class="grow" [line]="source.line" />
+            <app-icon name="right" />
+          </a>
+        } @else {
+          <app-answer-line [line]="source.line" />
+        }
+      </li>
+    }
+  </ul>
+
+  @if (sources().length < answer().sources.length) {
+    <button appButton class="self-start" (click)="expanded.set(true)">
+      Show all {{ answer().sources.length }}
+    </button>
+  }
+</section>
+
+@if (answer().not_known.length) {
+  <section class="col g8">
+    <h3 class="t3">Not known</h3>
+
+    <ul class="col g4">
+      @for (line of answer().not_known; track $index) {
+        <li><app-answer-line [line]="line" /></li>
+      }
+    </ul>
+  </section>
+}
+
+<ng-content select="[answerCredit]" />
