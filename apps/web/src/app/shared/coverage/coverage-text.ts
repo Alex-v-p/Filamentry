@@ -59,6 +59,17 @@ export function coverageWords(coverage: PrintCoverage): CoverageWords {
   };
 }
 
+/** For a short row: "Checked 97 % while it printed, paused 2 h", or "Not checked". */
+export function shortCoverageWords(coverage: PrintCoverage | null): string {
+  if (!coverage || coverage.percent === null) {
+    return 'Not checked';
+  }
+
+  const paused = coverage.pauses > 0 ? `, paused ${durationWords(coverage.paused_s)}` : '';
+
+  return `${headline(coverage)}${paused}`;
+}
+
 /** "45 s", "10 min", "2 h 5 min". */
 export function durationWords(seconds: number): string {
   if (seconds < 60) {

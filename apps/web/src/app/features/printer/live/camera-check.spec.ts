@@ -1,76 +1,86 @@
-import { CameraCheck, Coverage, cameraCheckText } from './camera-check';
+import { PrintCoverage } from '../../../shared/coverage/coverage-text';
+import { CameraCheck, cameraCheckText } from './camera-check';
 
-const COVERAGE: Coverage = {
+type Stretch = PrintCoverage['stretches'][number];
+
+/** Brussels is one hour ahead of UTC in January. */
+const at = (time: string) => `2026-01-15T${time}:00Z`;
+
+const stretch = (
+  kind: Stretch['kind'],
+  from: string,
+  to: string,
+  reason: Stretch['reason'] = null,
+): Stretch => ({ kind, began_at: at(from), ended_at: at(to), reason, looks: 0 });
+
+const coverage = (changes: Partial<PrintCoverage> = {}): PrintCoverage => ({
+  attempt_id: 'print',
+  stretches: [stretch('checked', '17:00', '17:30')],
+  checked: 59,
+  expected: 61,
   percent: 97,
-  gaps: [],
-  gapMinutes: 0,
-  pause: null,
-  stoppedSince: null,
-};
+  missed: [],
+  claim: 'of_print',
+  paused_s: 0,
+  pauses: 0,
+  counted_until: at('17:31'),
+  start_known: true,
+  end_known: false,
+  last_checked_at: at('17:30'),
+  nothing_seen: true,
+  reached_without_alert: 0,
+  is_demo: false,
+  ...changes,
+});
 
 const CHECK: CameraCheck = {
   unavailable: null,
   possible: null,
-  coverage: COVERAGE,
+  coverage: coverage(),
   isStatusFresh: true,
 };
 
-// Brussels is one hour ahead of UTC in January.
-const POSSIBLE = { what: 'Possible loose strands', at: '2026-01-15T17:31:00Z' };
-const GAP = { from: '2026-01-15T17:16:00Z', to: '2026-01-15T17:26:00Z' };
+const POSSIBLE = { what: 'Possible loose strands', at: at('17:31') };
+
+const GAP = stretch('not_checked', '17:16', '17:26', 'no_frame');
 
 const CASES: [string, Partial<CameraCheck>, string | null][] = [
   ['nothing seen', {}, 'Checked 97 % of this print, nothing seen.'],
   [
-    'after a pause',
-    {
-      coverage: {
-        ...COVERAGE,
-        percent: 98,
-        pause: { from: '2026-01-15T17:24:00Z', to: '2026-01-15T19:24:00Z' },
-      },
-    },
-    'Checked 98 % while it printed, nothing seen. Paused, not checked from 18:24 to 20:24.',
-  ],
-  [
     'paused now',
     {
-      coverage: {
-        ...COVERAGE,
-        percent: 96,
-        pause: { from: '2026-01-15T17:24:00Z', to: null },
-      },
+      coverage: coverage({
+        stretches: [stretch('paused', '17:24', '17:31')],
+        claim: 'while_it_printed',
+        pauses: 1,
+        paused_s: 420,
+      }),
     },
-    'Checked 96 % while it printed. Paused, not checked since 18:24.',
+    'Checked 97 % while it printed. Paused, not checked since 18:24.',
   ],
   [
     'a gap and an alert',
-    { coverage: { ...COVERAGE, percent: 69, gaps: [GAP] }, possible: POSSIBLE },
+    { coverage: coverage({ percent: 69, stretches: [GAP] }), possible: POSSIBLE },
     'Checked 69 % of this print. Not checked from 18:16 to 18:26, there was no picture. Possible loose strands at 18:31.',
   ],
   [
     'more than two gaps',
-    { coverage: { ...COVERAGE, percent: 50, gaps: [GAP, GAP, GAP, GAP], gapMinutes: 38 } },
-    'Checked 50 % of this print. Not checked 4 times, 38 min together.',
+    { coverage: coverage({ percent: 50, stretches: [GAP, GAP, GAP] }) },
+    'Checked 50 % of this print. Not checked 3 times, 30 min together.',
   ],
   [
     'without a fresh status',
-    {
-      coverage: { ...COVERAGE, percent: 62, gaps: [GAP] },
-      possible: POSSIBLE,
-      isStatusFresh: false,
-    },
-    'Checked 62 % so far. Not checked from 18:16 to 18:26, there was no picture. The print may have ended. Possible loose strands at 18:31.',
+    { coverage: coverage({ percent: 66, claim: 'so_far' }), isStatusFresh: false },
+    'Checked 66 % so far, nothing seen. The print may have ended.',
   ],
   [
-    'stopped for a reason',
+    'turned off',
     {
-      coverage: {
-        ...COVERAGE,
-        stoppedSince: { at: '2026-01-15T17:24:00Z', reason: 'There is no camera picture.' },
-      },
+      coverage: coverage({
+        stretches: [stretch('not_checked', '17:32', '17:33', 'detection_off')],
+      }),
     },
-    'Not checked since 18:24. There is no camera picture.',
+    'Not checked since 18:32. Detection was turned off.',
   ],
   ['detection off', { unavailable: 'detection_off' }, 'Not checked, detection is off.'],
   ['AI off', { unavailable: 'ai_off' }, 'Not checked, AI is off.'],
