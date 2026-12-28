@@ -70,6 +70,8 @@ class UndoHandler:
     undo: Callable[[Session, Actor, UUID], UndoEffect]
     # The ``newer_changes`` of a refusal in words, with their names. None: the page has them.
     newer_detail: Callable[[Mapping[str, Any]], str] | None = None
+    # Older entries of this action may lack the facts needed to undo them.
+    supports_entry: Callable[[ActivityEntry], bool] | None = None
 
 
 class Waiting(StrEnum):

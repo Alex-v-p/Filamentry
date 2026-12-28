@@ -1,7 +1,8 @@
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { TypedApi } from '../../../core/api/api-client';
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { LocalDatePipe } from '../../../core/format/pipes';
 import { Connection, OFFLINE_REASON_ID } from '../../../core/shell/connection';
@@ -15,38 +16,6 @@ import {
 } from '../../../shared/ui/feedback';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { CERTAINTY_WORDS } from '../../../shared/ui/numbers/certainty';
-
-interface ComparedPrint {
-  attempt_id: string;
-  name: string;
-  ended_at: string | null;
-  estimate_g: string;
-  used_g: string;
-  sources: ('measured' | 'manual')[];
-  short_g: string;
-}
-
-interface EstimateRealityView {
-  prints: ComparedPrint[];
-  extra_percent: string;
-  fixed_g: string;
-  has_accepted_plan: boolean;
-  difference_percent: number | null;
-  enough_count: number | null;
-  offered_percent: number | null;
-  offered_enough_count: number | null;
-  exceeds_limit: boolean;
-}
-
-// Use the generated ApiClient once the new read route is registered and generated.
-type ComparisonApi = {
-  '/api/v1/planner/estimate-reality': {
-    get: {
-      parameters: { query?: never; header?: never; path?: never };
-      responses: { 200: { content: { 'application/json': EstimateRealityView } } };
-    };
-  };
-};
 
 /** D5 S15: the last eligible prints, compared with the saved spare filament settings. */
 @Component({
@@ -99,11 +68,11 @@ type ComparisonApi = {
                   <p class="b">Your prints used {{ words }}.</p>
                 }
 
-                @if (view.enough_count !== null) {
+                @if (view.enough_count != null) {
                   <p>{{ coverage(view) }}</p>
                 }
 
-                @if (view.offered_percent !== null) {
+                @if (view.offered_percent != null) {
                   @if (view.offered_percent < +view.extra_percent) {
                     <p>More filament then stays free for new plans.</p>
                   }
@@ -127,10 +96,12 @@ type ComparisonApi = {
                       Your accepted plan keeps what it reserved.
                     }
                   </p>
-                } @else if (count() < 10 && view.enough_count === count() - 1) {
-                  <p>One print was short. That alone is no reason to change this.</p>
-                } @else {
-                  <p>You don’t need to change anything.</p>
+                } @else if (view.offered_percent === null && view.enough_count != null) {
+                  @if (count() < 10 && view.enough_count === count() - 1) {
+                    <p>One print was short. That alone is no reason to change this.</p>
+                  } @else {
+                    <p>You don’t need to change anything.</p>
+                  }
                 }
               }
 
@@ -198,7 +169,7 @@ export class EstimateReality {
 
   readonly extraChosen = output<number>();
 
-  private readonly api = new TypedApi<ComparisonApi>();
+  private readonly api = inject(ApiClient);
 
   private readonly connection = inject(Connection);
 
@@ -244,18 +215,18 @@ export class EstimateReality {
 
   protected readonly amount = formatGramsAmount;
 
-  protected coverage(view: EstimateRealityView): string {
+  protected coverage(view: components['schemas']['EstimateRealityView']): string {
     const settings = `${view.extra_percent} % and ${view.fixed_g} g`;
     const coverage = `${view.enough_count} of these ${view.prints.length} prints`;
     const offer =
-      view.offered_percent === null
+      view.offered_percent == null || view.offered_enough_count == null
         ? ''
         : `, with ${view.offered_percent} % for ${view.offered_enough_count}`;
 
     return `With ${settings} you’d have had enough for ${coverage}${offer}.`;
   }
 
-  protected sources(print: ComparedPrint): string {
+  protected sources(print: components['schemas']['ComparedPrint']): string {
     return print.sources
       .map((source) => CERTAINTY_WORDS[source === 'manual' ? 'entered' : 'measured'])
       .join(' and ');

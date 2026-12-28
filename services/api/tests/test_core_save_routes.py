@@ -39,6 +39,17 @@ WITHOUT_A_KEY = {
     "system_look_up_save_outcome": "is the look-up itself",
 }
 
+READ_ONLY = {
+    "/api/v1/planner/estimate-reality": "compares saved settings with confirmed print results",
+}
+
+
+def test_listed_read_only_routes_only_accept_get() -> None:
+    paths = create_app().openapi()["paths"]
+
+    for path, reason in READ_ONLY.items():
+        assert path in paths and set(paths[path]) == {"get"}, (path, reason)
+
 
 def _unsafe_operations() -> Iterator[dict[str, Any]]:
     for operations in create_app().openapi()["paths"].values():

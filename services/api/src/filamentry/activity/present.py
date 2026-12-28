@@ -65,7 +65,10 @@ def as_things_are_now(
     for entry, first_action in zip(entries, first_actions, strict=True):
         lost = _things_lost(entry, gone)
         waiting = Waiting.OVER if lost else questions.get(entry.id)
-        has_undo = registry.handler_for(first_action) is not None
+        handler = registry.handler_for(first_action)
+        has_undo = handler is not None and (
+            handler.supports_entry is None or handler.supports_entry(entry)
+        )
 
         now.append(
             replace(

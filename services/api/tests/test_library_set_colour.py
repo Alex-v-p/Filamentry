@@ -9,10 +9,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import OWNER, ActivityEntry, ActivityFilter, TextPart
+from filamentry.activity.contracts import (
+    NOT_OFFERED,
+    OWNER,
+    ActivityEntry,
+    ActivityFilter,
+    TextPart,
+    UndoAvailability,
+)
+from filamentry.activity.models import ActivityRecord
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
-from filamentry.imports import filament_names, views
+from filamentry.imports import filament_names, undo_values, views
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -23,6 +31,7 @@ from filamentry.imports.contracts import (
 from filamentry.imports.models import Estimate
 from filamentry.library import service as library
 from filamentry.library.contracts import NewRevision
+from filamentry.modules import build_undo_registry
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import CannotJudgeCode, GramsSource, MaterialState
 from tests.test_catalogue_support import MadeLibrary, made_library
@@ -158,6 +167,28 @@ def test_the_history_names_both_values_that_were_unknown(
 
     assert entry.summary.startswith("Entered the material and colour of")
     assert detail_text(entry) == "Unknown to PETG, unknown to black."
+    assert entry.undo.availability is UndoAvailability.IMPOSSIBLE
+    assert entry.undo.reason == NOT_OFFERED
+
+
+def test_activity_does_not_offer_undo_for_a_previously_entered_colour(
+    box: tuple[UUID, UUID], session: Session
+) -> None:
+    _, plate_id = box
+    filament_names.set_filament_names(session, OWNER, plate_id, [black()])
+    [entry], _ = activity.list_events(session, ActivityFilter(), limit=1)
+    stored = session.get(ActivityRecord, entry.id)
+    assert stored is not None
+    # Older entries claimed undo was possible but recorded no figures task to take back.
+    stored.undo_possible = True
+    stored.undo_reason = None
+    stored.undo_depends_on = [undo_values.plate_estimate(plate_id)]
+    session.flush()
+
+    shown = activity.get_event(session, entry.id, registry=build_undo_registry())
+
+    assert shown.undo.availability is UndoAvailability.IMPOSSIBLE
+    assert shown.undo.reason == NOT_OFFERED
 
 
 def test_the_known_shade_stays_until_the_colour_becomes_another_one(

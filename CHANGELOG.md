@@ -4,6 +4,12 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
+- **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.
+- **Camera detection:** Alerts and Settings agree on which printer is watched and why detection is blocked. Sample trials explain what happened in the pictures and link to AI settings when needed. A full disk message leads to Storage.
+- **Print results:** Your saved fit appears while the page reloads. Spool effects wait until a print logged by hand has a name or is linked to a model. Slot names and filament follow the print’s own printer and update together when it ends.
+- **Removing sample data:** Queued preview jobs stop and previews still being made are discarded.
+
 - **Sign-in:** one password behind a one-time setup code, sessions with sign-out everywhere, delayed retries, password reset with `python -m filamentry.auth.reset`.
 - **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
 - **Activity:** a searchable history of what changed, when and by whom.

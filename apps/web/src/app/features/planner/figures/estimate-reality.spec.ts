@@ -3,11 +3,15 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { EstimateReality } from './estimate-reality';
 
 const ADDRESS = '/api/v1/planner/estimate-reality';
 
-const PRINT = {
+type Comparison = components['schemas']['EstimateRealityView'];
+
+const PRINT: components['schemas']['ComparedPrint'] = {
   attempt_id: 'clip-01',
   name: 'Corner clip',
   ended_at: '2026-01-18T23:30:00Z',
@@ -17,7 +21,7 @@ const PRINT = {
   short_g: '3',
 };
 
-function comparison(count: number, overrides = {}) {
+function comparison(count: number, overrides: Partial<Comparison> = {}): Comparison {
   const compared = count >= 5;
 
   return {
@@ -59,6 +63,32 @@ function button(fixture: ComponentFixture<EstimateReality>, label: string): HTML
 
 describe('Slicer and real use', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('uses the generated API client for the comparison', async () => {
+    const get = vi.spyOn(ApiClient.prototype, 'get');
+
+    try {
+      const { http } = await openBlock();
+      http.expectOne({ method: 'GET', url: ADDRESS }).flush(comparison(0));
+      expect(get).toHaveBeenCalledWith(ADDRESS);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it('leaves omitted coverage and advice unknown after enough prints qualify', async () => {
+    const { fixture, http } = await openBlock();
+    const response = comparison(5);
+    delete response.enough_count;
+    delete response.offered_percent;
+    http.expectOne(ADDRESS).flush(response);
+    await fixture.whenStable();
+
+    const block: HTMLElement = fixture.nativeElement;
+    expect(block.textContent).toContain('about 10 % more than the slicer said');
+    expect(block.textContent).not.toMatch(/enough for|You don’t need to change anything/);
+    expect(block.querySelector('button[aria-label*="as extra"]')).toBeNull();
+  });
 
   for (const count of [0, 4]) {
     it(`shows ${count} qualifying prints without a percentage or offer`, async () => {

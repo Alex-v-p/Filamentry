@@ -30,7 +30,11 @@ def register(registry: UndoRegistry) -> None:
     registry.add(plate_contents.UNDOABLE_ACTIONS, plate_contents.UNDO_HANDLER)
     registry.add(
         ("estimate.set", "estimate.confirmed", "plate.project_chosen", "plate.project_replaced"),
-        UndoHandler(preview=_preview_figures, undo=_undo_figures),
+        UndoHandler(
+            preview=_preview_figures,
+            undo=_undo_figures,
+            supports_entry=lambda entry: figure_history.TASK in entry.facts,
+        ),
     )
 
 

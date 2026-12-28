@@ -240,5 +240,4 @@ def _record(
         changes={"estimate": {"from": str(estimate.id), "to": str(estimate.id)}},
         facts={"source": estimate.source},
         changed_values=[undo_values.plate_estimate(plate.id)],
-        can_undo=True,
     )
