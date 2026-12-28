@@ -31,12 +31,12 @@ from filamentry.spools.models import (
 from filamentry.spools.open_lines import SpoolsThatLeft
 from filamentry.spools.print_contracts import SpoolChange
 from filamentry.spools.reopened_prints import (
+    UncertainSlotLines,
     joined_with,
     lock_reopened,
     open_after_undo,
     prints_reopened,
     slots_before,
-    spools_since_unknown,
     starts_that_count,
 )
 from filamentry.spools.reservation_rows import lock_runs
@@ -132,6 +132,7 @@ def _take_back(
     said_before = slots_before(session, step.facts) if step.is_undo and changes_slots else None
     joined_lines = joined_with(session, step.original.id, step.facts) if changes_slots else []
     left = SpoolsThatLeft(session, prints)
+    uncertain = UncertainSlotLines(session, prints)
 
     try:
         with StockWatch(session):
@@ -139,8 +140,10 @@ def _take_back(
             session.flush()
 
             if changes_slots:
-                left.close_lines(staying=spools_since_unknown(session, step.facts))
-                reopened = open_after_undo(session, step.facts, said_before, joined_lines)
+                left.close_lines()
+                reopened = open_after_undo(
+                    session, step.facts, said_before, joined_lines, uncertain
+                )
     except NoResultFound as missing:
         # The history normally says so itself; this is for what it can't know.
         raise ConflictError(

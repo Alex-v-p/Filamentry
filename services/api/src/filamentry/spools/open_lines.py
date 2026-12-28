@@ -211,34 +211,17 @@ class SpoolsThatLeft:
         self._only_by_hand = only_by_hand
         self._joined_before, _ = self._in_prints()
 
-    def close_lines(
-        self, *, besides: Collection[UUID] = (), staying: Collection[UUID] = ()
-    ) -> frozenset[UUID]:
-        """``besides``: prints that stay as they are. ``staying``: spools that keep their lines.
-        Returns the prints that lost a line."""
+    def close_lines(self, *, besides: Collection[UUID] = ()) -> frozenset[UUID]:
+        """Returns the prints that lost a line, excluding ``besides``."""
         self._session.flush()
         _, there_now = self._in_prints()
-        gone = [
-            line
-            for line in self._joined_before - there_now
-            if line.attempt_id not in besides and line.spool_id not in staying
-        ]
+        gone = [line for line in self._joined_before - there_now if line.attempt_id not in besides]
         booked = book_lines(self._session, None, close=gone, open_=())
 
         for line in booked.closed:
-            self._no_longer_name(line)
+            forget_open_spool(self._session, line)
 
         return booked.booked_in
-
-    def _no_longer_name(self, line: OpenLine) -> None:
-        """A print logged by hand names the spools of its lines. This one is no answer any more, so
-        that it counts as news when it joins again."""
-        attempt = self._session.get_one(AttemptUsage, line.attempt_id)
-        uses = uses_of(attempt)
-        kept = tuple(use for use in uses if use.chosen_spool_id != line.spool_id)
-
-        if line.spool_id is not None and _is_by_hand(uses) and kept:
-            attempt.uses = stored_uses(kept)
 
     def _in_prints(self) -> tuple[set[OpenLine], set[OpenLine]]:
         """What joined these prints, and everything that is in them."""
@@ -275,6 +258,19 @@ class SpoolsThatLeft:
                         joined.add(unknown)
 
         return joined, there
+
+
+def forget_open_spool(session: Session, line: OpenLine) -> None:
+    """Stop reporting a spool that a hand-logged print only named on a provisional line."""
+    if line.spool_id is None:
+        return
+
+    attempt = session.get_one(AttemptUsage, line.attempt_id)
+    uses = uses_of(attempt)
+    kept = tuple(use for use in uses if use.chosen_spool_id != line.spool_id)
+
+    if _is_by_hand(uses) and kept:
+        attempt.uses = stored_uses(kept)
 
 
 def _is_by_hand(uses: Collection[PrintUse]) -> bool:

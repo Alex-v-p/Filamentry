@@ -6,7 +6,6 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.spools.attempts import active_lines
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
@@ -18,7 +17,7 @@ from filamentry.spools.print_contracts import (
     NotMeasuredReason,
     PrintSpool,
 )
-from filamentry.spools.print_facts import last_seen_running
+from filamentry.spools.print_facts import last_seen_running, spool_for_line, start_of_line
 from filamentry.spools.print_rows import (
     later_parts,
     load_prints,
@@ -120,9 +119,10 @@ def _on_each_spool(session: Session, attempt_id: UUID) -> dict[UUID, PrintOnSpoo
         return {}
 
     stretch = stretch_of(attempt)
+    filaments = rows.filaments_of(attempt)
     began = {
-        line.spool_id: line.began_at
-        for line in active_lines(session, attempt_id)
+        line.spool_id: start_of_line(line, spool_for_line(line, filaments))
+        for line in rows.lines.get(attempt_id, [])
         if line.spool_id is not None
     }
     began |= {

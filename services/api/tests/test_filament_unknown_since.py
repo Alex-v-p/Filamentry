@@ -1,0 +1,314 @@
+"""The six unknown swap-time regressions and equivalent orders of owner answers."""
+
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+
+from filamentry.activity import service as activity
+from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.core.errors import ConflictError
+from filamentry.core.signals import Provenance
+from filamentry.filament import service as filament
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel, NewRevision
+from filamentry.printer import completion
+from filamentry.printer import service as printer
+from filamentry.printer.models import Attempt
+from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading
+from filamentry.spools.contracts import UsageLine
+from filamentry.spools.free_filament_types import HeldAs
+from tests.filament_scene import Scene, at, follow
+from tests.test_filament_slots_later import (
+    booked,
+    clip,
+    confirm,
+    correct,
+    fill_slot,
+    new_scene,
+    request,
+    undo,
+)
+from tests.test_filament_slots_later_orders import PrintSteps, came_off
+
+pytestmark = pytest.mark.postgres
+
+
+@pytest.fixture
+def scene(session: Session, monkeypatch: pytest.MonkeyPatch) -> Scene:
+    follow(monkeypatch)
+    return new_scene(session)
+
+
+def weigh(scene: Scene, spool: str, net: int, when: str) -> None:
+    spools.record_reading(
+        scene.session,
+        OWNER,
+        scene.spools[spool],
+        NewReading(gross_g=Decimal(net + 200), measured_at=at(when)),
+    )
+
+
+def check(
+    scene: Scene,
+    printed: Attempt,
+    lines: dict[str, int | None],
+    *,
+    taken: tuple[int, int],
+    available: tuple[int, int],
+) -> None:
+    """Check both copies of the saved lines, the net ledger entries and planner availability."""
+    printer.read_open_usage(scene.session, [printed.id])
+    assert booked(scene, printed) == lines
+    names = ("Black A", "Black C")
+    assert [came_off(scene, printed, spool) for spool in names] == [Decimal(g) for g in taken]
+    assert [scene.free(spool).new_plates_g for spool in names] == [Decimal(g) for g in available]
+
+
+@pytest.mark.parametrize("confirm_first", [False, True])
+def test_withdrawn_swap_time_does_not_make_a_mid_print_weighing_earlier(
+    scene: Scene, *, confirm_first: bool
+) -> None:
+    # Case 1. The scale may already have seen some of Black A's use.
+    scene.load(1, "Black C")
+    printed = scene.start_print("Clip", 1, started="10:00", seen="10:15")
+    weigh(scene, "Black A", 188, "10:15")
+    scene.load(1, "Black A", "10:30")
+    scene.end(printed, "11:00")
+    if confirm_first:
+        confirm(scene, printed, ("Black A", "9"), ("Black C", "0"))
+        assert scene.free("Black A").net_g == 179
+
+    correct(scene, None)
+
+    if confirm_first:
+        assert scene.free("Black A").net_g == 188
+        check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(179, 176))
+        [last], _ = spools.spool_ledger(scene.session, scene.spools["Black A"], limit=1, offset=0)
+        assert last.balance_g == 188
+    else:
+        with (
+            pytest.raises(ConflictError, match="weighed while this print"),
+            scene.session.begin_nested(),
+        ):
+            confirm(scene, printed, ("Black A", "9"), ("Black C", "0"))
+
+    completion.confirm(
+        scene.session,
+        OWNER,
+        printed,
+        completion.Confirmation(
+            lines=(
+                UsageLine(
+                    scene.spools["Black A"],
+                    1,
+                    Decimal(9),
+                    Provenance.MANUAL,
+                    after_weigh_in_g=Decimal(5),
+                ),
+                UsageLine(scene.spools["Black C"], 1, Decimal(0), Provenance.MANUAL),
+            ),
+            corrects=printed.settlement_number if confirm_first else None,
+        ),
+        str(uuid4()),
+    )
+    assert scene.free("Black A").net_g == 183
+    check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(183, 176))
+
+
+def test_a_planned_swap_has_no_linked_reservation_on_the_second_spool(scene: Scene) -> None:
+    # Case 2. Plate 01 has a current 21.54 g estimate and a 27 g reservation on Black A.
+    model = library.create_model(scene.session, OWNER, NewModel("Clip"))
+    revision = library.add_revision(scene.session, OWNER, NewRevision(model.part_id, "a"))
+    plate = imports.create_plate(
+        scene.session,
+        OWNER,
+        NewPlate(
+            model_id=model.model_id,
+            name="Plate 01",
+            contents=(PlateContent(revision, 1),),
+            channels=(ChannelRequirement(1, "PETG", "Black", None, Decimal("21.54")),),
+            duration_s=3600,
+            provenance=Provenance.MANUAL,
+        ),
+    )
+    scene.reserve("Black A", "Plate 01", "27", "21.54")
+    scene.load(1, "Black A")
+    printed = scene.start_print(
+        "Plate 01", 1, started="10:00", seen="10:15", run="Plate 01", plate_id=plate
+    )
+    assert scene.free("Black A").reserved_g == 27
+    [suggested] = spools.spools_of_print(scene.session, printed.id)
+    assert suggested.estimate_g == Decimal("21.54")
+    scene.load(1, "Black C", "10:30")
+    scene.end(printed, "11:00")
+    confirm(scene, printed, ("Black A", "9"), ("Black C", None))
+
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+    assert scene.free("Black C").reserved_g == 0
+    assert all(hold.held_as is not HeldAs.LINKED_ESTIMATE for hold in scene.free("Black C").holds)
+
+    confirm(scene, printed, ("Black A", "9"), ("Black C", "0"))
+    check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(183, 176))
+
+
+def test_another_print_running_does_not_free_the_earlier_prints_spool(scene: Scene) -> None:
+    # Case 3. Zero on the second print says nothing about the first one.
+    scene.load(1, "Black A")
+    first = clip(scene)
+    confirm(scene, first, ("Black A", "9"))
+    second = scene.start_print("Second clip", 1, started="12:00", seen="12:10")
+    filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    assert scene.free("Black C").new_plates_g == 0
+
+    scene.end(second, "13:00")
+    confirm(scene, second, ("Black A", "4"), ("Black C", "0"))
+    check(scene, first, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(179, 0))
+    assert came_off(scene, second, "Black A") == 4
+    assert came_off(scene, second, "Black C") == 0
+    confirm(scene, first, ("Black A", "9"), ("Black C", "0"))
+    check(scene, first, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(179, 176))
+
+
+def test_withdrawing_nine_oclock_opens_the_previous_spools_line(scene: Scene) -> None:
+    # Case 4. Black C was there until Black A, previously known to be 09:00.
+    fill_slot(scene)
+    printed = clip(scene)
+    confirm(scene, printed, ("Black A", "9"))
+    change = correct(scene, None)
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+
+    put_back = undo(scene, change.event_id)
+    check(scene, printed, {"Black A": 9}, taken=(9, 0), available=(183, 176))
+    undo(scene, *put_back)
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+
+    weigh(scene, "Black C", 174, "11:30")
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 174))
+    assert printed.settlement_complete
+
+    [reading], _ = activity.list_events(
+        scene.session,
+        ActivityFilter(item_ids=(scene.spools["Black C"],), actions=("spool.weighed",)),
+        limit=1,
+    )
+    put_back_weight = undo(scene, reading.id)
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+    assert not printed.settlement_complete
+    undo(scene, *put_back_weight)
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 174))
+
+
+def test_undo_merge_restores_grams_and_uses_the_now_unknown_start(scene: Scene) -> None:
+    # Case 5. Black C was selected in place of the suggested Black A.
+    fill_slot(scene)
+    printed = clip(scene)
+    confirm(scene, printed, ("Black C", "9"))
+    owner = PrintSteps(scene, printed)
+    owner.do("merge")
+    owner.do("unknown")
+    assert came_off(scene, printed, "Black C") == 0
+
+    owner.do("undo merge")
+    owner.settle_other()
+    check(scene, printed, {"Black C": 9, "Black A": None}, taken=(0, 9), available=(0, 167))
+    owner.do("09:30")
+    owner.do("answer")
+    check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(183, 176))
+
+
+def test_a_definite_time_closes_the_omitted_line_and_undo_restores_it(scene: Scene) -> None:
+    # Case 6. The line came from submitting the form, while the swap time was unknown.
+    fill_slot(scene)
+    printed = clip(scene)
+    correct(scene, None)
+    confirm(scene, printed, ("Black A", "9"))
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+
+    change = correct(scene, "09:30")
+    assert change.confirmed_prints == []
+    check(scene, printed, {"Black A": 9}, taken=(9, 0), available=(183, 176))
+    put_back = undo(scene, change.event_id)
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+    undo(scene, *put_back)
+    check(scene, printed, {"Black A": 9}, taken=(9, 0), available=(183, 176))
+
+
+@pytest.mark.parametrize(
+    ("steps", "extra", "free_c"),
+    [
+        ("unknown, confirm", None, 0),
+        ("confirm, unknown", None, 0),
+        ("new unknown, confirm", None, 0),
+        ("confirm, new unknown", None, 0),
+        ("confirm, run second, unknown, finish second", None, 0),
+        ("unknown, confirm, run second, finish second", None, 0),
+        ("confirm, unknown, undo slot, put back slot", None, 0),
+        ("unknown, confirm, merge, undo merge", None, 0),
+        ("confirm, merge, unknown, undo merge", None, 0),
+        ("before, unknown, confirm", None, 0),
+        ("unknown, before, confirm", None, 0),
+        ("during, unknown, confirm", None, 0),
+        ("unknown, confirm, during", None, 0),
+        ("after, unknown, confirm", None, 174),
+        ("unknown, confirm, after", None, 174),
+        ("confirm, unknown, after", None, 174),
+        ("unknown, answer", 0, 176),
+        ("answer, unknown", 0, 176),
+    ],
+)
+def test_equivalent_owner_answers_have_the_same_ledger(
+    scene: Scene, steps: str, extra: int | None, free_c: int
+) -> None:
+    if "new unknown" in steps:
+        scene.load(1, "Black A", "09:00")
+    else:
+        fill_slot(scene)
+
+    printed = clip(scene)
+    owner = PrintSteps(scene, printed)
+    second: Attempt | None = None
+    weighing_at = {"before": "09:40", "during": "10:15", "after": "11:30"}
+
+    for step in steps.split(", "):
+        if step in weighing_at:
+            weigh(scene, "Black C", 174, weighing_at[step])
+        elif step == "new unknown":
+            filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+        elif step == "run second":
+            second = scene.start_print("Second clip", 1, started="12:00", seen="12:10")
+        elif step == "finish second":
+            assert second is not None
+            scene.end(second, "13:00")
+            confirm(scene, second, ("Black A", "4"), ("Black C", "0"))
+        else:
+            owner.do(step)
+
+    owner.settle_other()
+    check(
+        scene,
+        printed,
+        {"Black A": 9, "Black C": extra},
+        taken=(9, 0),
+        available=(183 if second is None else 179, free_c),
+    )
+
+    if second is not None:
+        assert booked(scene, second) == {"Black A": 4, "Black C": 0}
+        assert came_off(scene, second, "Black A") == 4
+        assert came_off(scene, second, "Black C") == 0
+
+    if free_c == 0:
+        confirm(scene, printed, ("Black A", "9"), ("Black C", "0"))
+        weighed = "before" in steps or "during" in steps
+        check(
+            scene,
+            printed,
+            {"Black A": 9, "Black C": 0},
+            taken=(9, 0),
+            available=(183 if second is None else 179, 174 if weighed else 176),
+        )

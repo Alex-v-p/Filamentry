@@ -10,7 +10,12 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.spools.forms_shown import since_taken_back
+from filamentry.spools.contracts import SlotStart, UsageLine
+from filamentry.spools.forms_shown import (
+    answered_beside_another,
+    since_taken_back,
+    uncertain_line_ids,
+)
 from filamentry.spools.logged_uses import Filament, Place, known_places, spools_of_logged
 from filamentry.spools.models import (
     AttemptUsage,
@@ -24,7 +29,7 @@ from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_spools import (
     PrintStretch,
     certain_spools,
-    with_named_since_unknown,
+    with_uncertain_swaps,
 )
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
@@ -116,24 +121,57 @@ class PrintRows:
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
-    def filaments_of(self, attempt: AttemptUsage) -> list[Filament]:
-        """What the print uses, and the spools that this means by what is known of the slots now."""
+    def filaments_of(
+        self,
+        attempt: AttemptUsage,
+        *,
+        slots: Sequence[SlotInterval] | None = None,
+        answers: Sequence[UsageLine] | None = None,
+    ) -> list[Filament]:
+        """The candidate spools and which still need an answer, by the given slot history."""
         uses, stretch = uses_of(attempt), stretch_of(attempt)
-        slots, stock = self.slots_of(attempt), self.stock_for(attempt)
+        slots = self.slots_of(attempt) if slots is None else slots
+        stock = self.stock_for(attempt)
+        lines: Sequence[UsageLine | SettlementLine] = (
+            self.lines.get(attempt.attempt_id, []) if answers is None else answers
+        )
+        settlements = self.settlements.get(attempt.attempt_id, [])
+        with_grams = {line.spool_id for line in lines if line.grams is not None}
+        open_spools = {line.spool_id for line in lines if line.grams is None}
+
+        def answered(use: PrintUse) -> set[UUID]:
+            earlier = answered_beside_another(settlements, (use.slot_kind, use.channel))
+
+            # A correction can explicitly change known grams back to "Don't know yet".
+            return {spool for spool in with_grams | (earlier - open_spools) if spool is not None}
 
         if any(use.known_when_named is not None for use in uses):
-            found = spools_of_logged(uses, stretch, slots, stock)
-        else:
-            stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
-            found = [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
+            # A generated line can be in the printer's saved uses of a hand-logged print.
+            # Only the owner's own choices should provide independent evidence of a spool.
+            tagged = uncertain_line_ids(settlements)
+            suggested = {
+                line.spool_id
+                for line in self.lines.get(attempt.attempt_id, [])
+                if line.id in tagged and line.spool_id is not None
+            }
+            named = tuple(use for use in uses if use.chosen_spool_id not in suggested) or uses
+            stock_ids = {spool.id for spool in stock}
 
-        # A confirmed print has a line for such a spool (``reopened_prints``).
-        if attempt.is_settled:
-            return found
+            return [
+                (
+                    use,
+                    with_uncertain_swaps(
+                        use, of_use, stretch, slots, stock_ids, answered=answered(use)
+                    ),
+                )
+                for use, of_use in spools_of_logged(named, stretch, slots, stock)
+            ]
+
+        stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
 
         return [
-            (use, with_named_since_unknown(use, of_use, stretch, slots, stock))
-            for use, of_use in found
+            (use, certain_spools(use, stretch, slots, stock, answered=answered(use)))
+            for use in uses
         ]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
@@ -181,6 +219,13 @@ def open_or_unclear() -> ColumnElement[bool]:
             SlotInterval.loaded_until > certainly_there_from(),
         ),
     )
+    uncertain_swap = exists().where(
+        SlotInterval.printer_id == AttemptUsage.printer_id,
+        SlotInterval.voided_at.is_(None),
+        SlotInterval.start_given == SlotStart.UNKNOWN,
+        SlotInterval.spool_id.is_not(None),
+        SlotInterval.loaded_from > certainly_there_from(),
+    )
     is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
 
     return and_(
@@ -188,7 +233,11 @@ def open_or_unclear() -> ColumnElement[bool]:
         or_(
             and_(~is_settled, AttemptUsage.uses.is_not(None)),
             and_(is_settled, has_open_line),
-            and_(is_settled, AttemptUsage.uses.is_not(None), or_(was_swapped, came_back)),
+            and_(
+                is_settled,
+                AttemptUsage.uses.is_not(None),
+                or_(was_swapped, came_back, uncertain_swap),
+            ),
         ),
     )
 

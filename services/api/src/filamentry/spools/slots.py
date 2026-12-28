@@ -13,6 +13,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.spools import history, history_slot_text
 from filamentry.spools.contracts import (
+    PRINTS_WITH_OTHER_LINES_FACT,
     AttemptToReview,
     SlotChange,
     SlotChangeResult,
@@ -23,15 +24,19 @@ from filamentry.spools.history_format import slot_name
 from filamentry.spools.history_slot_text import SlotContent, SlotMove
 from filamentry.spools.left_slots import just_left, leave_at, leave_empty, left_by
 from filamentry.spools.models import SlotInterval, Spool
-from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft, joined_prints
+from filamentry.spools.open_lines import (
+    NOTHING_REOPENED,
+    OPENED_FACT,
+    SpoolsThatLeft,
+    joined_prints,
+)
 from filamentry.spools.reopened_prints import (
     PrintsAtStart,
+    UncertainSlotLines,
+    joined_without_line,
     lines_opened_by,
     lock_prints_during,
-    maybe_swapped_lines,
-    open_maybe_swapped,
     prints_during,
-    prints_maybe_swapped,
 )
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -190,8 +195,8 @@ def assign_slot(
         if is_new_start and current is not None and current.spool_id is not None
         else None
     )
-    # A spool since nobody knows when: the swap may lie in every print on the one before it.
-    maybe_swapped = prints_maybe_swapped(session, change)
+    uncertain = UncertainSlotLines(session, prints)
+    already_joined = joined_without_line(session, prints) if change.since_unknown else set()
     left_prints = SpoolsThatLeft(session, prints, only_by_hand=True)
     replaced = ReplacedIntervals()
     watch = StockWatch(session)
@@ -230,20 +235,21 @@ def assign_slot(
 
         if at_start is not None and current is not None:
             reopened = at_start.follow(
-                lines_opened_by(session, current),
+                [line for line in lines_opened_by(session, current) if not uncertain.has(line)],
                 since_unknown=change.since_unknown,
-                maybe_swapped=(
-                    maybe_swapped_lines(session, maybe_swapped, change, current.spool_id)
-                    if current.spool_id is not None
-                    else ()
-                ),
             )
-        elif spool is not None and maybe_swapped:
-            reopened = open_maybe_swapped(session, maybe_swapped, change, spool.id)
+
+        swap_lines = uncertain.follow()
 
     if too_early is None:
         contradicted = contradicted_by_content(
-            session, wrong_here, left_places, since, change.spool_id, without_content
+            session,
+            wrong_here,
+            left_places,
+            since,
+            change.spool_id,
+            without_content,
+            closed=swap_lines.closed,
         )
     else:
         contradicted = ContradictedPrints((), None, ())
@@ -281,6 +287,15 @@ def assign_slot(
         held_already = joined_prints(reopened.opened, spool.id)
 
     facts = reopened.as_facts()
+    # Undo can return a line to the form without a saved line when it joined by a definite swap.
+    facts[OPENED_FACT] += [
+        line.as_fact()
+        for line in swap_lines.opened
+        if line.spool_id == change.spool_id and line in already_joined
+    ]
+    facts[PRINTS_WITH_OTHER_LINES_FACT] = [
+        str(attempt_id) for attempt_id in sorted(set(reopened.attempt_ids) | swap_lines.booked_in)
+    ]
     also_needs = []
     others: tuple[LinkedItem, ...] = ()
 
@@ -317,7 +332,9 @@ def assign_slot(
         changed=True,
         assignment=to_assignment(interval),
         attempts_to_review=contradicted.to_ask,
-        prints_with_open_lines=tuple(sorted({*watch.opened, *reopened.opened_in})),
+        prints_with_open_lines=tuple(
+            sorted({*watch.opened, *reopened.opened_in, *swap_lines.opened_in})
+        ),
         review_to_spool_id=contradicted.move_to_spool_id,
         attempts_that_stay=contradicted.staying,
     )
@@ -345,9 +362,10 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
         raise InvalidInputError("Choose the spool that you took out.")
 
     _refuse_moved_print(change)
+    since = stated_moment(change)
+    prints = lock_prints_during(session, change, since)
     lock_slots(session)
     lock_spools_in_use(session)
-    since = stated_moment(change)
     rows = intervals_from(session, change, since)
 
     if not rows:
@@ -370,8 +388,11 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
 
     replaced = ReplacedIntervals()
 
+    uncertain = UncertainSlotLines(session, prints)
+
     with StockWatch(session):
         replaced.end(rows, since, utc_now())
+        swap_lines = uncertain.follow()
 
     words = history_slot_text.slot_changed(actor, move)
     record_change(
@@ -385,6 +406,7 @@ def clear_slot(session: Session, actor: Actor, change: SlotChange) -> bool:
         items=(*with_others(words.items, called), *running_print(change)),
         moved=[before.spool] if before.spool is not None and was_in_it else [],
         replaced=replaced,
+        facts={PRINTS_WITH_OTHER_LINES_FACT: [str(one) for one in sorted(swap_lines.booked_in)]},
     )
 
     return True

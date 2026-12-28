@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from filamentry.spools.contracts import AttemptToReview, SlotChange, SlotKind
 from filamentry.spools.logged_uses import Place
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
+from filamentry.spools.open_lines import OpenLine
 from filamentry.spools.print_rows import (
     certainly_there_from,
     is_logged,
@@ -53,6 +54,8 @@ def contradicted_by_content(
     since: datetime,
     spool_id: UUID | None,
     without_content: Sequence[AttemptToReview] = (),
+    *,
+    closed: Collection[OpenLine] = (),
 ) -> ContradictedPrints:
     """Something else was in the slot since then. ``spool_id`` None: it was empty.
 
@@ -70,8 +73,14 @@ def contradicted_by_content(
     if spool_id is None:
         return ContradictedPrints((), None, charged)
 
+    # The pre-change scan can have seen an open line that the definite time just ruled out.
+    still_charged = {
+        one
+        for one in without_content
+        if OpenLine(one.attempt_id, one.charged_spool_id, one.channel) not in closed
+    }
     to_ask = tuple(
-        sorted({*charged, *without_content}, key=lambda one: (one.ended_by, str(one.attempt_id)))
+        sorted({*charged, *still_charged}, key=lambda one: (one.ended_by, str(one.attempt_id)))
     )
 
     return ContradictedPrints(to_ask, spool_id if to_ask else None, from_left_places)

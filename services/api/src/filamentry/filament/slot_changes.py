@@ -122,6 +122,9 @@ class _Change:
             simulated=self._is_demo,
         )
 
+        # Prints before slots and spools, as for whoever corrects one of them now.
+        printer.hold_prints(self._session, spools.prints_of_slot_change(self._session, change))
+
         if request.content is SlotContent.UNKNOWN:
             staying = spools.charged_to_slot(self._session, change)
             open_before = spools.prints_with_open_lines(self._session)
@@ -130,8 +133,6 @@ class _Change:
 
             return _Applied(changed=changed, staying=staying, reopened=tuple(sorted(opened)))
 
-        # Prints before slots and spools, as for whoever corrects one of them now.
-        printer.hold_prints(self._session, spools.prints_of_slot_change(self._session, change))
         result = spools.assign_slot(self._session, actor, change)
 
         return _Applied(

@@ -21,6 +21,7 @@ from filamentry.spools.models import SettlementLine, SettlementRow
 # In a line that was opened because of a slot change, or its undo, while the print was taken back:
 # the entry of that change.
 CHANGE_FACT = "change_id"
+UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
 
@@ -43,13 +44,62 @@ def note_booked_again(
 ) -> None:
     """The app books what was taken back before, such as after an undone merge. The owner said it
     in the forms of that time, so those count and not the slots of today."""
-    _, found = _last_taken_back(session, attempt_id, number, lines)
+    taken_back, found = _last_taken_back(session, attempt_id, number, lines)
 
-    if found:
+    if taken_back is not None and found:
         again = _row(session, attempt_id, number)
         again.forms_shown = [form for row in found for form in row.forms_shown]
-        again.opened_lines = [line for row in found for line in row.opened_lines]
+        again.opened_lines = [
+            line for row in found for line in row.opened_lines if UNCERTAIN_LINE_FACT not in line
+        ]
+        prior_ids = uncertain_line_ids(found)
+
+        if prior_ids:
+            tracked = session.execute(
+                select(SettlementLine.spool_id, SettlementLine.channel).where(
+                    SettlementLine.superseded_by_id == taken_back.id,
+                    SettlementLine.id.in_(prior_ids),
+                )
+            ).all()
+            active = session.scalars(
+                select(SettlementLine).where(
+                    SettlementLine.attempt_id == attempt_id,
+                    SettlementLine.superseded_by_id.is_(None),
+                )
+            )
+            note_uncertain_lines(
+                session, [line for line in active if (line.spool_id, line.channel) in tracked]
+            )
+
         session.flush()
+
+
+def uncertain_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
+    """The actual lines opened by uncertainty, including those from an omitted form field."""
+    return {
+        UUID(line[UNCERTAIN_LINE_FACT])
+        for row in rows
+        for line in row.opened_lines
+        if UNCERTAIN_LINE_FACT in line
+    }
+
+
+def note_uncertain_lines(session: Session, lines: Iterable[SettlementLine]) -> None:
+    """Follow an unanswered line even after a later time makes its slot definite.
+
+    Identifying the actual line lets a newer explicit use of the same spool stand on its own.
+    """
+    for line in lines:
+        if line.grams is not None or line.after_weigh_in_g is not None:
+            continue
+
+        row = session.get_one(SettlementRow, line.settlement_id)
+        fact = {UNCERTAIN_LINE_FACT: str(line.id)}
+
+        if fact not in row.opened_lines:
+            row.opened_lines = [*row.opened_lines, fact]
+
+    session.flush()
 
 
 def taken_back_at(
@@ -142,7 +192,7 @@ def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[s
         for row in rows
         if row in since_taken_back(_rows(session, row.attempt_id))
         for line in row.opened_lines
-        if line["interval_id"] == str(interval_id)
+        if line.get("interval_id") == str(interval_id)
     ]
 
 
@@ -177,6 +227,29 @@ def was_answered(
         return any(one.spool_id != spool_id and _is_of_slot(one, slot) for one in shown)
 
     return any(_has_answer(form, slot, spool_id) and has_other(form) for form in forms)
+
+
+def answered_beside_another(
+    rows: Iterable[SettlementRow], slot: tuple[str | None, int | None]
+) -> set[UUID]:
+    """The spools for which a saved form gave grams beside another spool of this slot."""
+    answered: set[UUID] = set()
+
+    for row in rows:
+        for form in row.forms_shown:
+            shown = [_read(one) for one in form]
+            in_slot = {
+                one.spool_id
+                for one in shown
+                if one.channel == slot[1] and one.slot_kind in (None, slot[0])
+            }
+            answered.update(
+                one.spool_id
+                for one in shown
+                if one.spool_id is not None and one.is_answered and in_slot - {one.spool_id}
+            )
+
+    return answered
 
 
 def answers_about(session: Session, attempt_id: UUID, spool_id: UUID) -> set[bool]:

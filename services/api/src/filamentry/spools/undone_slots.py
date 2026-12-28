@@ -31,7 +31,6 @@ from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage, SlotInterval
 from filamentry.spools.print_rows import (
     PrintRows,
-    is_logged,
     load_prints,
     stretch_of,
     uses_of,
@@ -48,10 +47,11 @@ class _Said:
     spool_id: UUID | None
     since: datetime
     until: datetime | None
+    start_given: str | None
 
     @classmethod
     def by(cls, row: SlotInterval) -> _Said:
-        return cls(slot_of(row), row.spool_id, row.loaded_from, row.loaded_until)
+        return cls(slot_of(row), row.spool_id, row.loaded_from, row.loaded_until, row.start_given)
 
 
 class SlotsBefore:
@@ -64,6 +64,22 @@ class SlotsBefore:
     def of_rows(cls, rows: Sequence[SlotInterval]) -> SlotsBefore:
         """``rows``: those of a change, as they are before its undo."""
         return cls(_Said.by(row) for row in rows if row.voided_at is None)
+
+    def rows_of(self, printer_id: UUID | None) -> list[SlotInterval]:
+        """The old slot facts, as input for the same rule used on the current rows."""
+        return [
+            SlotInterval(
+                printer_id=said.slot[0],
+                slot_kind=said.slot[1],
+                channel=said.slot[2],
+                spool_id=said.spool_id,
+                loaded_from=said.since,
+                loaded_until=said.until,
+                start_given=said.start_given,
+            )
+            for said in self._said
+            if said.slot[0] == printer_id
+        ]
 
     def is_longer_now(self, row: SlotInterval, start: datetime, end: datetime | None) -> bool:
         """Whether this spool was in the slot at a moment of the print at which it wasn't then."""
@@ -217,14 +233,3 @@ def _filaments_by_lines(
         rows.slots_of(attempt),
         rows.stock_for(attempt),
     )
-
-
-def slots_used_by(rows: PrintRows, attempt: AttemptUsage) -> set[tuple[SlotKind, int | None]]:
-    """The known slots of a confirmed print, also right after it is booked again."""
-    if is_logged(attempt):
-        filaments = _filaments_by_lines(rows, attempt, _named_by_lines(rows, attempt))
-        uses = [use for use, _ in filaments]
-    else:
-        uses = list(rows.uses_of(attempt))
-
-    return {(use.slot_kind, use.channel) for use in uses if use.slot_kind is not None}

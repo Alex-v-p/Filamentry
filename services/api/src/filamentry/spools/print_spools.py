@@ -65,16 +65,26 @@ class UseOfSpools:
     ``gap_began_at`` is when the first such part began: with the print, whose start can be unknown
     (None), or later. A spool that may be the one can't have joined before it. ``has_gap_since``: a
     slot became unknown after the print had begun.
+
+    ``uncertain_swaps`` names the spools on both sides of any plausible swap with a withdrawn or
+    unspecified time. ``unanswered_swaps`` leaves out spools for which the owner gave grams.
     """
 
     spools: tuple[SpoolInPrint, ...]
     has_gap: bool
     gap_began_at: datetime | None = None
     has_gap_since: bool = False
+    uncertain_swaps: tuple[UUID, ...] = ()
+    unanswered_swaps: tuple[UUID, ...] = ()
 
 
 def certain_spools(
-    use: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval], stock: Collection[Spool]
+    use: PrintUse,
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+    stock: Collection[Spool],
+    *,
+    answered: Collection[UUID] = (),
 ) -> UseOfSpools:
     """The spools that surely gave this filament. ``stock``: every spool of the print's kind."""
     by_id = {spool.id: spool for spool in stock}
@@ -95,7 +105,10 @@ def certain_spools(
     if use.slot_kind is None or stretch.looked_from is None:
         return UseOfSpools((), has_gap=True, gap_began_at=stretch.began_at)
 
-    return _in_slot(use, stretch, stretch.looked_from, slots, by_id)
+    here = sorted((row for row in slots if _is_slot(row, use)), key=lambda row: row.loaded_from)
+    recorded = _in_slot(use, stretch, stretch.looked_from, here, by_id, slots)
+
+    return with_uncertain_swaps(use, recorded, stretch, slots, by_id, answered=answered)
 
 
 def _in_slot(
@@ -104,6 +117,7 @@ def _in_slot(
     looked_from: datetime,
     slots: Sequence[SlotInterval],
     stock: dict[UUID, Spool],
+    all_slots: Sequence[SlotInterval],
 ) -> UseOfSpools:
     found: dict[UUID, SpoolInPrint] = {}
     known_until: datetime | None = looked_from
@@ -137,7 +151,7 @@ def _in_slot(
 
             if unknown_from is not None and not row.has_entered_start:
                 unknown_since = stretch.began_at if unknown_from <= looked_from else unknown_from
-                left_at = left_another_slot(row, use, slots)
+                left_at = left_another_slot(row, use, all_slots)
                 # Naming the spool doesn't say when it went in: it can have been there since nobody
                 # knew. So a weighing in between isn't surely from before it joined.
                 was_elsewhere = left_at is not None and left_at > unknown_from
@@ -290,94 +304,100 @@ def overlaps(row: SlotInterval, start: datetime, end: datetime | None) -> bool:
     return starts_in_time and (row.loaded_until is None or row.loaded_until > start)
 
 
-def named_since_unknown_after(
-    slot: tuple[str | None, int | None], ended_by: datetime | None, slots: Sequence[SlotInterval]
-) -> list[SlotInterval]:
-    """The spools that the owner named in this slot after the print, with "I don't know" since when.
-
-    Each can have gone in before the end of the print, because its row only says when it was named.
-    That goes on until a content with a known start, or a time in which the slot was unknown.
-    """
-    if ended_by is None:
-        return []
-
-    last = next(
-        (
-            row
-            for row in slots
-            if (row.slot_kind, row.channel) == slot
-            and row.loaded_from < ended_by
-            and (row.loaded_until is None or row.loaded_until >= ended_by)
-        ),
-        None,
-    )
-
-    if last is None or last.spool_id is None:
-        return []
-
-    found: list[SlotInterval] = []
-    known_until = last.loaded_until
-
-    for row in slots:
-        if (row.slot_kind, row.channel) != slot or row.loaded_from < ended_by:
-            continue
-
-        if row.loaded_from != known_until or not row.since_unknown:
-            break
-
-        found.append(row)
-        known_until = row.loaded_until
-
-    return [row for row in found if row.spool_id is not None]
-
-
-def with_named_since_unknown(
+def with_uncertain_swaps(
     use: PrintUse,
-    of_use: UseOfSpools,
+    recorded: UseOfSpools,
     stretch: PrintStretch,
     slots: Sequence[SlotInterval],
-    stock: Collection[Spool],
+    stock_ids: Collection[UUID],
+    *,
+    answered: Collection[UUID],
 ) -> UseOfSpools:
-    """For a print that isn't confirmed yet: also the spools that may have joined it, because the
-    owner doesn't know when they went in (D4, "I don't know" at Since when).
+    """Resolve the two sides of a swap whose time the owner hasn't given.
 
-    It makes no difference whether another spool was named, or only the start of the one in the slot
-    was corrected: a time that the owner takes back says nothing any more.
-
-    ASSUMPTION(unknown-swap-waiting): every waiting print since the last known content asks, not
-    only the last one. Which of them is confirmed first then makes no difference to what is held.
+    The saved time places the row in slot history. For a print, the swap could have taken place
+    any time since the last definite content, bounded by when the new spool left another slot.
+    When the print meets that window, both sides can have given filament. A weighing can
+    therefore be during use even when it predates the saved time. The owner answers per spool.
     """
-    if use.slot_kind is None or use.chosen_spool_id is not None or not of_use.spools:
-        return of_use
+    if use.slot_kind in (None, SlotKind.UNKNOWN) or use.chosen_spool_id is not None:
+        return recorded
 
-    there = {spool.spool_id for spool in of_use.spools}
-    stock_ids = {spool.id for spool in stock}
-    # What the owner knew when naming the spool of a print that is logged by hand.
-    known = {
+    start = stretch.began_at or stretch.not_before or stretch.looked_from
+    if start is None:
+        return recorded
+
+    here = sorted((row for row in slots if _is_slot(row, use)), key=lambda row: row.loaded_from)
+    end = stretch.ended_by
+    known_to_owner = {
         (one.slot_kind, one.channel, one.spool_id, one.since) for one in use.known_when_named or ()
     }
-    joining = [
-        row.spool_id
-        for row in named_since_unknown_after((use.slot_kind, use.channel), stretch.ended_by, slots)
-        if row.spool_id is not None
-        and row.spool_id in stock_ids
-        and row.spool_id not in there
-        and (row.slot_kind, row.channel, row.spool_id, row.loaded_from) not in known
-    ]
+    found = {spool.spool_id: spool for spool in recorded.spools}
+    uncertain: dict[UUID, None] = {}
+    previous: SlotInterval | None = None
+    earliest_swap: datetime | None = None
 
-    if not joining:
-        return of_use
+    for row in here:
+        connected = previous is not None and previous.loaded_until == row.loaded_from
+        beside = previous.spool_id if connected and previous is not None else None
+        if not connected:
+            earliest_swap = None if previous is None else previous.loaded_until
+
+        if not row.since_unknown or (connected and beside is None):
+            # A definitely empty slot is evidence too.
+            earliest_swap = row.loaded_from
+        elif row.spool_id is not None and row.spool_id in stock_ids:
+            left = left_another_slot(row, use, slots)
+            limits = [moment for moment in (earliest_swap, left) if moment is not None]
+            earliest_swap = max(limits, default=None)
+            began_at = None
+            if stretch.began_at is not None or (
+                earliest_swap is not None and earliest_swap > start
+            ):
+                began_at = max(start, earliest_swap) if earliest_swap is not None else start
+
+            reaches_print = (
+                start < row.loaded_from
+                and (end is None or earliest_swap is None or earliest_swap < end)
+                and (earliest_swap is None or earliest_swap < row.loaded_from)
+                and (row.loaded_until is None or row.loaded_until > start)
+            )
+            was_named = (
+                row.slot_kind,
+                row.channel,
+                row.spool_id,
+                row.loaded_from,
+            ) in known_to_owner
+
+            if reaches_print and not was_named:
+                if beside is not None and beside in found:
+                    uncertain[beside] = None
+
+                spool = found.get(row.spool_id)
+                if spool is None:
+                    found[row.spool_id] = SpoolInPrint(
+                        row.spool_id, use, is_certain=True, began_at=began_at
+                    )
+                else:
+                    earlier = (
+                        None
+                        if began_at is None or spool.began_at is None
+                        else min(began_at, spool.began_at)
+                    )
+                    found[row.spool_id] = replace(spool, began_at=earlier)
+
+                uncertain[row.spool_id] = None
+
+        previous = row
+
+    if not uncertain:
+        return recorded
 
     return replace(
-        of_use,
-        spools=(
-            # An estimate is for the whole print, so it says nothing once the spool was changed.
-            *(replace(spool, estimate_g=None) for spool in of_use.spools),
-            *(
-                SpoolInPrint(spool_id, use, is_certain=True, began_at=stretch.began_at)
-                for spool_id in dict.fromkeys(joining)
-            ),
-        ),
+        recorded,
+        spools=tuple(replace(spool, estimate_g=None) for spool in found.values()),
+        uncertain_swaps=tuple(uncertain),
+        unanswered_swaps=tuple(spool_id for spool_id in uncertain if spool_id not in answered),
     )
 
 

@@ -80,7 +80,8 @@ def _joined_later(
         for use, of_use in rows.filaments_of(attempt)
         if use.slot_kind is not None and use.chosen_spool_id is None
         for spool in of_use.spools
-        if spool.joined_during and spool.spool_id not in named
+        if (spool.joined_during or spool.spool_id in of_use.unanswered_swaps)
+        and spool.spool_id not in named
     ]
 
 
