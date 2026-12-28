@@ -57,13 +57,13 @@ The folder for backups must exist first. Then choose one of the two commands:
 ./scripts/make-backups-folder
 
 # Reachable from this server only (also right when your https proxy runs on this server):
-docker compose -f compose.yaml -f compose.dev.yaml --env-file .env up -d --build
+docker compose -f compose.yaml -f compose.dev.yaml --env-file .env up -d --build --wait
 
 # Reachable on your home network, for an https proxy on another device:
-docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
+docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build --wait
 ```
 
-`compose.yaml` alone opens no port, so always add one of the other two files. The app is on port 4600 (`WEB_PORT`). `compose.dev.yaml` also opens the API on port 8600 (`API_PORT`), on the server only. Never open Filamentry to the internet.
+The command ends when everything runs. `compose.yaml` alone opens no port, so always add one of the other two files. The app is on port 4600 (`WEB_PORT`). `compose.dev.yaml` also opens the API on port 8600 (`API_PORT`), on the server only. Never open Filamentry to the internet.
 
 ### Setup code and password
 
@@ -116,11 +116,11 @@ Back up first, then get the new version and start again with your own start comm
 ```bash
 ./scripts/backup
 git pull
-docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
+docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build --wait
 ```
 
 The database is upgraded by itself. Compare `.env.example` for new settings. To stop Filamentry and keep your data, run `docker compose --profile demo down`. Never add `--volumes` unless you want to delete everything.
 
 ### Not in this version
 
-Asking questions to the AI, search by meaning and the AI settings have no page yet. Their links lead to a page that says so.
+Asking questions to the AI, search by meaning and the AI settings have no page yet, so nothing in the app leads to them.

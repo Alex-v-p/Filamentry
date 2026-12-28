@@ -8,7 +8,7 @@ are lines in the file `.env` in that folder; `.env.example` lists them all. Afte
 Filamentry again:
 
 ```
-docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
+docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build --wait
 ```
 
 `compose.lan.yaml` makes the app reachable on your home network, on port 4600 unless you set
