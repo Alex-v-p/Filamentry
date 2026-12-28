@@ -154,15 +154,19 @@ def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]
 
 def note_named(session: Session, attempt: Attempt, named: Collection[UUID]) -> None:
     """A later form names these for the first time. What the slots say about them by now says from
-    which slot their grams came (D4, criterion 64)."""
-    _note_changes_of(session, attempt, named)
+    which slot their grams came (D4, criterion 64). That takes the place of what was known about
+    them before: a slot that was corrected in the meantime isn't theirs any more."""
+    _note_changes_of(session, attempt, named, instead=True)
 
 
-def _note_changes_of(session: Session, attempt: Attempt, spool_ids: Collection[UUID]) -> None:
+def _note_changes_of(
+    session: Session, attempt: Attempt, spool_ids: Collection[UUID], *, instead: bool = False
+) -> None:
+    """``instead``: what was known about these spools until now no longer counts."""
     if not spool_ids or not is_by_hand(attempt):
         return
 
-    known = set(_known_to(attempt))
+    known = {one for one in _known_to(attempt) if not (instead and one.spool_id in spool_ids)}
     known |= {one for one in _changes_by_now(session, attempt) if one.spool_id in spool_ids}
     attempt.known_when_named = _KNOWN.dump_python(sorted(known, key=str), mode="json")
     session.flush()
