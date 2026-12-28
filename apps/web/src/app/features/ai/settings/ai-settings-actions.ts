@@ -1,10 +1,12 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { of, tap } from 'rxjs';
+import { EMPTY, catchError, ignoreElements, merge, of, switchMap, tap } from 'rxjs';
 
 import { AiState } from '../../../core/ai/ai-state';
+import { pendingRun } from '../../../core/ai/run-follow';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SessionCache } from '../../../core/data/session-cache';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { SaveActions, type SaveAction } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { SettingsUpdate } from './settings-words';
@@ -22,7 +24,7 @@ export class AiSettingsActions {
   private readonly connection = inject(Connection);
 
   private readonly pending = signal<{ subject: string; checking: boolean } | null>(null);
-  private readonly retriesToRefresh = signal<ReadonlySet<string>>(new Set());
+  private readonly activeRetries = signal<ReadonlyMap<string, string | null>>(new Map());
   private readonly revisionNumber = signal(0);
 
   readonly revision = this.revisionNumber.asReadonly();
@@ -36,7 +38,7 @@ export class AiSettingsActions {
   constructor() {
     inject(SessionCache).register(() => {
       this.pending.set(null);
-      this.retriesToRefresh.set(new Set());
+      this.activeRetries.set(new Map());
     });
   }
 
@@ -121,29 +123,61 @@ export class AiSettingsActions {
     return this.pending()?.subject === subject;
   }
 
-  isRefreshingRun(id: string): boolean {
-    return this.retriesToRefresh().has(id);
+  hasActiveRetry(id: string): boolean {
+    return this.activeRetries().has(id);
   }
 
   latestRuns(allWaiting: boolean) {
     // A read already in flight when the retry succeeded can't confirm the updated queue.
-    const sentAfter = this.retriesToRefresh();
+    const retries = this.activeRetries();
 
     return this.api.get('/api/v1/ai/latest-runs', { query: { all_waiting: allWaiting } }).pipe(
-      tap(() => {
-        if (sentAfter.size) {
-          this.retriesToRefresh.update(
-            (ids) => new Set([...ids].filter((id) => !sentAfter.has(id))),
-          );
-        }
+      switchMap((queue) => {
+        const shown = [...queue.running, ...queue.waiting, ...queue.stopped_by_ai_off, ...queue.recent];
+        const reads = [...retries].flatMap(([original, retry]) => {
+          if (!retry) {
+            return [];
+          }
+
+          const row = shown.find(({ id }) => id === retry);
+
+          if (row) {
+            this.unlockFinishedRetry(original, retry, row);
+            return [];
+          }
+
+          // A run can be beyond the waiting limit or already out of the recent list.
+          return [
+            withAnswerLimit(this.api.get('/api/v1/ai/runs/{run_id}', { path: { run_id: retry } })).pipe(
+              tap((run) => this.unlockFinishedRetry(original, retry, run)),
+              catchError(() => EMPTY),
+              ignoreElements(),
+            ),
+          ];
+        });
+
+        return merge(of(queue), ...reads);
       }),
     );
+  }
+
+  private unlockFinishedRetry(original: string, retry: string, run: Pick<Run, 'status'>): void {
+    if (pendingRun(run) || this.activeRetries().get(original) !== retry) {
+      return;
+    }
+
+    this.activeRetries.update((retries) => {
+      const active = new Map(retries);
+
+      active.delete(original);
+      return active;
+    });
   }
 
   actOnRun(run: Run): void {
     const id = run.id;
 
-    if (!id || run.button_off || run.button === 'details' || this.isRefreshingRun(id)) {
+    if (!id || run.button_off || run.button === 'details' || this.hasActiveRetry(id)) {
       return;
     }
 
@@ -169,15 +203,16 @@ export class AiSettingsActions {
 
     const continuing = run.button === 'continue';
 
-    this.run<unknown>(id, {
+    this.run<{ id: string | null }>(id, {
       doing: continuing ? 'continuing the AI run' : 'trying the AI run again',
       notDone: continuing ? 'The AI run didn’t continue.' : 'The AI run wasn’t tried again.',
       send: (idempotencyKey) =>
         continuing
           ? this.api.post('/api/v1/ai/runs/{run_id}/continue', { path, idempotencyKey })
           : this.api.post('/api/v1/ai/runs/{run_id}/retry', { path, idempotencyKey }),
-      done: () => {
-        this.retriesToRefresh.update((ids) => new Set([...ids, id]));
+      readStored: (result) => of(typeof result?.['id'] === 'string' ? { id: result['id'] } : null),
+      done: (replacement) => {
+        this.activeRetries.update((retries) => new Map(retries).set(id, replacement?.id ?? null));
         this.changed();
 
         return { text: continuing ? 'Continuation queued' : 'Another try queued' };

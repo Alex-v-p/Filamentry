@@ -12,6 +12,7 @@ import { SessionStore } from '../../../core/auth/session-store';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { button, press } from '../../settings/testing';
+import { AiSettingsActions } from './ai-settings-actions';
 import { AiSettingsPage } from './ai-settings-page';
 import { RunRow } from './run-words';
 
@@ -284,7 +285,7 @@ describe('AI settings and runs', () => {
     });
   });
 
-  it('locks a written-answer retry until the refreshed queue arrives', async () => {
+  it.each(['reply', 'look-up'])('locks a retry until its replacement finishes (%s)', async (answer) => {
     const failed: RunRow = { ...RUNNING, sort: 'question', status: 'failed', button: 'try_again' };
     const { answerPage, harness, http } = await openPage(READY, RECORDED, [failed]);
     const retry = button('Try again for Written answer')!;
@@ -293,7 +294,7 @@ describe('AI settings and runs', () => {
 
     await press(retry);
 
-    http.expectOne({ method: 'POST', url: path }).flush({
+    const queued: components['schemas']['RunOut'] = {
       id: nextId,
       correlation_id: nextId,
       created_at: failed.asked_at,
@@ -309,7 +310,19 @@ describe('AI settings and runs', () => {
       sample: false,
       started_at: null,
       status: 'queued',
-    } satisfies components['schemas']['RunOut']);
+    };
+    const request = http.expectOne({ method: 'POST', url: path });
+
+    if (answer === 'reply') {
+      request.flush(queued);
+    } else {
+      const key = request.request.headers.get('Idempotency-Key');
+      request.error(new ProgressEvent('error'));
+      const outcome = await vi.waitFor(() =>
+        http.expectOne({ method: 'POST', url: `/api/v1/system/saves/${key}/outcome` }),
+      );
+      outcome.flush({ state: 'done', result: { id: nextId } });
+    }
 
     await vi.waitFor(() => expect(document.body.textContent).toContain('Another try queued'));
     harness.detectChanges();
@@ -326,6 +339,32 @@ describe('AI settings and runs', () => {
       recent: [failed],
     });
 
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    await press(retry);
+    http.expectNone({ method: 'POST', url: path });
+
+    const refreshWithoutReplacement = () => {
+      TestBed.inject(AiSettingsActions).changed();
+      harness.detectChanges();
+      answerPage(READY, {
+        running: [RUNNING],
+        waiting: [WAITING],
+        waiting_total: 21,
+        stopped_by_ai_off: [],
+        recent: [failed],
+      });
+
+      return http.expectOne({ method: 'GET', url: `/api/v1/ai/runs/${nextId}` });
+    };
+
+    refreshWithoutReplacement().flush({ ...queued, status: 'running' });
+    harness.detectChanges();
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    await press(retry);
+    http.expectNone({ method: 'POST', url: path });
+
+    refreshWithoutReplacement().flush({ ...queued, status: 'succeeded' });
+    harness.detectChanges();
     expect(retry.getAttribute('aria-disabled')).toBeNull();
   });
 
