@@ -111,6 +111,12 @@
 
             @if (trial.run_blocked_by; as block) {
               <p class="s m" id="sample-run-block">{{ blocks[block] }}</p>
+
+              @if (block === 'ai_off') {
+                <a class="link self-start" routerLink="/settings/general" fragment="ai">
+                  AI in Settings
+                </a>
+              }
             }
           }
         }

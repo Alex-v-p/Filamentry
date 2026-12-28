@@ -36,13 +36,15 @@ export function hasProblems(problems: Problems): boolean {
   );
 }
 
+export function hasPrintSubject(printed: Answers['printed']): boolean {
+  return Boolean(printed?.name.trim() || printed?.plateId || printed?.revisionId);
+}
+
 export function problemsOf(context: FormContext, state: FormState, answers: Answers): Problems {
   const problems: Problems = { weighing: {}, lines: {} };
   const { use } = context.input;
 
-  const printed = answers.printed;
-
-  if (use === 'log' && !printed?.name.trim() && !printed?.plateId && !printed?.revisionId) {
+  if (use === 'log' && !hasPrintSubject(answers.printed)) {
     problems.name = 'Give the print a name.';
   }
 

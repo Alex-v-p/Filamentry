@@ -2,11 +2,16 @@ import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 
-import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
+import {
+  type DetectionPageView,
+  settingsBlock,
+  watchWords,
+} from '../../alerts/detection/detection-words';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
 import { Kind, alertsText } from './summaries';
@@ -30,16 +35,7 @@ import { Kind, alertsText } from './summaries';
           <a class="btn" routerLink="/alerts/settings">Choose</a>
         </app-setting-row>
 
-        <app-setting-row
-          title="Camera detection"
-          [text]="
-            data.ai.enabled && data.ai.detection_enabled
-              ? 'On. Checks one picture every 30 s while something is printing.'
-              : pages.cameraDetection
-                ? 'Off.'
-                : 'Off. Setting it up isn’t part of this version.'
-          "
-        >
+        <app-setting-row title="Camera detection" [text]="cameraText(data.detection)">
           @if (pages.cameraDetection) {
             <a class="btn" routerLink="/alerts/detection">Open</a>
           }
@@ -60,11 +56,23 @@ export class AlertsSection {
     load: () =>
       forkJoin({
         kinds: this.api.get('/api/v1/alerts/kinds'),
-        ai: this.api.get('/api/v1/ai/controls'),
+        detection: this.api.get('/api/v1/ai/detection/page'),
       }),
   });
 
   protected textOf(kinds: readonly Kind[]): string {
     return alertsText(kinds, this.clock.now());
+  }
+
+  protected cameraText(detection: DetectionPageView): string {
+    const current = detection.switches.find((one) => one.source === detection.source);
+
+    if (!current) {
+      return detection.source === null ? 'No printer is watched.' : 'Detection state is unknown.';
+    }
+
+    const block = settingsBlock(current.blocked_by);
+
+    return block?.text ?? watchWords(current.is_on, current.changed_at, current.source);
   }
 }

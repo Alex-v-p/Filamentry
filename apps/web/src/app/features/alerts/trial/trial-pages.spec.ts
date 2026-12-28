@@ -210,14 +210,29 @@ describe('the camera detection trial', () => {
     await answer(STATUS, { sample: false });
     await follow('What it got wrong', TRIAL + '/wrong?sensitivity=normal');
     await answer(API + '/example/mistakes', {
-      items: [],
-      total: 0,
+      items: [
+        {
+          sort: 'missed',
+          kind: 'lifted_corner',
+          labels: ['lifted_corner'],
+          pictures: [picture('corner', 0)],
+          not_checked: 0,
+          not_checked_reason: null,
+          explanation: 'corner_rose_slowly',
+          said: 'nothing_wrong',
+          said_kind: null,
+          said_in: null,
+        },
+      ],
+      total: 1,
       limit: 24,
       offset: 0,
-      missed: 0,
+      missed: 1,
       false_alarms: 0,
       sensitivity: 'normal',
     });
+    await vi.waitFor(() => expect(content()).toContain('The corner lifted slowly.'));
+    expect(content()).not.toContain('corner_rose_slowly');
     await follow('Back to trial', TRIAL + '?sensitivity=normal');
     await answer(DETECTION, CAMERA);
     await answer(STATUS, { sample: false });
@@ -472,6 +487,29 @@ describe('the camera detection trial', () => {
     expect(content()).toContain('Synthetic picture model');
     expect(content()).not.toContain('Example trial');
     expect(button('Turn on with Medium')?.hasAttribute('aria-disabled')).toBe(false);
+    http.verify();
+  });
+
+  it('shows how to enable AI when a sample trial is blocked', async () => {
+    const { answer, button, content, http, root } = await open(TRIAL);
+
+    await answer(API, {
+      ...examplePage,
+      with_result: null,
+      new: {
+        ...example,
+        is_example: false,
+        state: 'preparing',
+        result: null,
+        run_blocked_by: 'ai_off',
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(button('Run trial')?.getAttribute('aria-disabled')).toBe('true');
+      expect(content()).toContain('Turn on “Use AI” in Settings.');
+      expect(root().querySelector('a[href="/settings/general#ai"]')).not.toBeNull();
+    });
     http.verify();
   });
 

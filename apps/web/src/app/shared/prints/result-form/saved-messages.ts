@@ -4,6 +4,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Toasts } from '../../ui/toast';
+import type { AttemptView } from './api-types';
 import { SavedMessageInput, savedMessage } from './words';
 
 @Injectable({ providedIn: 'root' })
@@ -17,7 +18,12 @@ export class SavedMessages {
   /** Rises when an Undo or a merge changed prints: an open page reads them again. */
   readonly revision = signal(0);
 
+  private readonly savedPrint = signal<AttemptView | null>(null);
+
+  readonly lastSaved = this.savedPrint.asReadonly();
+
   saved(input: SavedMessageInput): void {
+    this.savedPrint.set(input.view);
     this.withUndo(savedMessage(input), input.name, input.view.undo_id ?? null);
   }
 

@@ -220,6 +220,14 @@ def test_without_a_printer_nothing_is_watched(
     assert watched["detection"] == {"is_on": False, "blocked_by": "no_printer", "attempt_id": None}
 
 
+def test_detection_agrees_before_the_first_recorded_status(client: TestClient) -> None:
+    page = client.get("/api/v1/ai/detection/page").json()
+    watched = client.get("/api/v1/inbox/watched").json()
+
+    assert page["source"] is None
+    assert watched["detection"] == {"is_on": False, "blocked_by": "no_printer", "attempt_id": None}
+
+
 def test_a_demo_alert_is_never_of_today_beside_another_source(
     session_factory: Factory, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

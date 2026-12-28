@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from threading import BoundedSemaphore
 
@@ -64,18 +64,16 @@ def read_file(
     ``while_waiting`` is called all the time; when it raises, the reader is ended.
     """
     limits = limits or ParseLimits()
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     # The reader writes aside, so a failed or repeated read never damages files already in use.
-    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+    with working_folder(output_dir) as working_dir:
         job = {
             "path": str(path.resolve()),
             "original_name": original_name,
-            "output_dir": str(Path(working_dir).resolve()),
+            "output_dir": str(working_dir.resolve()),
             "limits": limits.model_dump(),
         }
         parsed = _parsed(_run_child(job, limits.timeout_s, while_waiting))
-        published = _publish(Path(working_dir), output_dir)
+        published = publish(working_dir, output_dir)
 
     # The answer comes from the reader of an untrusted file, so it cannot name other files.
     return parsed.model_copy(
@@ -102,13 +100,11 @@ def draw_photo(
         heic = is_heic(source.read(HEIC_HEADER_BYTES))
 
     name = JPEG_THUMBNAIL_NAME if heic else THUMBNAIL_NAME
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+    with working_folder(output_dir) as working_dir:
         job = {
             "kind": "picture",
             "path": str(path.resolve()),
-            "target": str(Path(working_dir).resolve() / name),
+            "target": str(working_dir.resolve() / name),
             "limits": limits.model_dump(),
             "longest_side": longest_side,
             "max_pixels": max_pixels,
@@ -116,7 +112,7 @@ def draw_photo(
         if _run_child(job, limits.timeout_s, while_waiting) is not True:
             return None
 
-        return name if name in _publish(Path(working_dir), output_dir, (name,)) else None
+        return name if name in publish(working_dir, output_dir, (name,)) else None
 
 
 def photo_preview(
@@ -185,7 +181,15 @@ def compare_shapes(
     return [ShapeMatch(one) if one in known else ShapeMatch.NOT_COMPARED for one in answer]
 
 
-def _publish(
+@contextlib.contextmanager
+def working_folder(output_dir: Path) -> Iterator[Path]:
+    """Keep unfinished output beside its destination so publishing can use a rename."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
+        yield Path(working_dir)
+
+
+def publish(
     working_dir: Path,
     output_dir: Path,
     names: Sequence[str] = (PREVIEW_NAME, THUMBNAIL_NAME),

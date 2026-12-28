@@ -30,6 +30,29 @@ const PAGE: DetectionPageView = {
 describe('the page Camera detection', () => {
   afterEach(() => forgetKeptSaves());
 
+  it('says that the demo supplies its findings when detection is on', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(DetectionPage);
+    const http = TestBed.inject(HttpTestingController);
+    const element: HTMLElement = fixture.nativeElement;
+
+    fixture.detectChanges();
+
+    const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+    request.flush({
+      ...PAGE,
+      source: 'demo',
+      switches: [{ source: 'demo', is_on: true, changed_at: null, blocked_by: null, version: 1 }],
+    } satisfies DetectionPageView);
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Its findings come with the recording.');
+    expect(element.textContent).not.toContain('Checks one picture every 30 s');
+  });
+
   it('says that a trial with sample pictures was not tried on the camera', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

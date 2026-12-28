@@ -27,7 +27,7 @@ import { createPhotoUpload } from './photo-upload';
 import { confirmRequest, draftRequest, logRequest } from './request';
 import { SavedMessages } from './saved-messages';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
-import { Problems, hasProblems, problemsOf } from './validation';
+import { Problems, hasPrintSubject, hasProblems, problemsOf } from './validation';
 import {
   askAboutWeighings,
   questionInRefusal,
@@ -193,9 +193,12 @@ export function createResultController({
   const preview = createEffectPreview({
     body: computed(() => {
       const isChanged = input.use !== 'change' || form.changed();
+      const hasSubject = input.use !== 'log' || hasPrintSubject(answers().printed);
 
       // Not emptied while saving: the fields are locked, so the last answer stays true.
-      return state().result !== null && isChanged && areFactsCurrent() ? request() : null;
+      return state().result !== null && isChanged && hasSubject && areFactsCurrent()
+        ? request()
+        : null;
     }),
     send: () =>
       input.use === 'log'

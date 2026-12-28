@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 
+import type { AttemptView } from '../../../shared/prints/result-form/api-types';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import { cleanUpPage, setUpSurfaces, settle } from '../../../shared/ui/surface/surface-testing';
 import { PrintPage } from './print-page';
 
@@ -54,26 +56,114 @@ const line = (spool: typeof BLACK, channel: number) => ({
   origin: 'slicer',
 });
 
+async function openPrint() {
+  const params = convertToParamMap({ id: 'print-1' });
+
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+  await setUpSurfaces({
+    providers: [
+      {
+        provide: ActivatedRoute,
+        useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
+      },
+    ],
+  });
+
+  return {
+    fixture: TestBed.createComponent(PrintPage),
+    http: TestBed.inject(HttpTestingController),
+  };
+}
+
 describe('the page of one print', () => {
   afterEach(() => cleanUpPage());
 
+  it('shows the saved fit before the print page reload answers', async () => {
+    const { fixture, http } = await openPrint();
+    const attempt = {
+      ...PRINT.attempt,
+      owner_result: 'good',
+      confirmed_at: '2026-01-15T18:31:00Z',
+      contents: [{ model_name: 'Clip', copies: 1, good: 1, fit: 'fit_confirmed' }],
+    };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt });
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    await settle();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('1 of 1 good, Fits');
+
+    const saved = {
+      ...attempt,
+      version: 3,
+      contents: [{ ...attempt.contents[0], fit: 'poor_fit' }],
+    } as unknown as AttemptView;
+    TestBed.inject(SavedMessages).saved({
+      use: 'change',
+      name: 'Clip',
+      view: saved,
+      effect: null,
+      isPhone: false,
+    });
+    await settle();
+
+    expect(element.textContent).toContain('1 of 1 good, Doesn’t fit');
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt: saved });
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    fixture.destroy();
+  });
+
+  it('updates the slot heading and its contents together when a logged print ends', async () => {
+    const { fixture, http } = await openPrint();
+    const element = fixture.nativeElement as HTMLElement;
+    const running = {
+      ...PRINT,
+      attempt: { ...PRINT.attempt, state: 'running', ended_by: null },
+      end: { ended_by: null },
+      slots_at_start: [{ channel: 1, content: 'spool', spool: WHITE, net_g: null }],
+    };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush(running);
+    await settle();
+
+    const slotSection = (heading: string) =>
+      [...element.querySelectorAll('h2')]
+        .find((one) => one.textContent.trim() === heading)
+        ?.closest('section')?.textContent;
+
+    expect(slotSection('Your spools now')).toContain('White');
+
+    const saved = { ...PRINT.attempt, version: 3 } as unknown as AttemptView;
+    TestBed.inject(SavedMessages).saved({
+      use: 'change',
+      name: 'Clip',
+      view: saved,
+      effect: null,
+      isPhone: false,
+    });
+    await settle();
+
+    expect(slotSection('Your spools now')).toContain('White');
+    expect(slotSection('Your spools at that time')).toBeUndefined();
+
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt: saved });
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    await settle();
+
+    expect(slotSection('Your spools now')).toBeUndefined();
+    expect(slotSection('Your spools at that time')).toContain('Black A');
+    fixture.destroy();
+  });
+
   it('calls every slot by the number that the filament pages use', async () => {
-    const params = convertToParamMap({ id: 'print-1' });
-
-    TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
-    });
-    await setUpSurfaces({
-      providers: [
-        {
-          provide: ActivatedRoute,
-          useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
-        },
-      ],
-    });
-
-    const fixture = TestBed.createComponent(PrintPage);
-    const http = TestBed.inject(HttpTestingController);
+    const { fixture, http } = await openPrint();
 
     await settle();
     http.expectOne('/api/v1/printer/prints/print-1').flush(PRINT);

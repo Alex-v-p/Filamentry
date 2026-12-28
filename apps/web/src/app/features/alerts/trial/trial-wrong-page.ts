@@ -27,6 +27,7 @@ import {
   detectionSaid,
   pictureUrl,
   pictures,
+  sampleExplanation,
   selectedLevel,
   these,
   trialWords,
@@ -78,6 +79,8 @@ export class TrialWrongPage {
   protected readonly pictures = pictures;
 
   protected readonly said = detectionSaid;
+
+  protected readonly sampleExplanation = sampleExplanation;
 
   protected readonly url = pictureUrl;
 

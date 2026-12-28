@@ -11,7 +11,7 @@ from filamentry.core.plan_port import plan
 from filamentry.core.plan_schemas import PlannedPrintOut, PlansOfPrintOut
 from filamentry.core.signals import SignalState
 from filamentry.library import service as library
-from filamentry.printer import attempts, history, removing, views
+from filamentry.printer import attempts, history, print_times, removing, views
 from filamentry.printer.contents import contents_of
 from filamentry.printer.contracts import AttemptState, PrinterStatus, StartKnown
 from filamentry.printer.fact_schemas import (
@@ -32,7 +32,7 @@ from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotContent, SlotKind
+from filamentry.spools.contracts import AmountState, SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
 
 # Far more than one spool ever has.
@@ -66,7 +66,7 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
         duration_is_minimum=is_minimum,
         remaining_s=remaining_s,
         finish_at=finish_at,
-        slots_at_start=_slots_at_start(session, attempt, lines),
+        slots_at_start=_print_slots(session, attempt, lines),
         cost_lines=cost_lines,
         cost=None if cost is None else str(spools.in_cents(cost)),
         cost_exact=cost,
@@ -265,21 +265,28 @@ def _removal(session: Session, attempt: Attempt) -> RemovalPreview | None:
     )
 
 
-# --- The slots when it started --------------------------------------------------------------------
+# --- The slots of this print ---------------------------------------------------------------------
 
 
-def _slots_at_start(
+def _print_slots(
     session: Session, attempt: Attempt, lines: Sequence[FormLine]
 ) -> list[SlotAtStart]:
-    """What the owner said was in every slot then. Empty and unknown are not the same."""
-    if attempt.started_at is None:
+    """Slots on the print's own printer, now while it runs and at the start otherwise."""
+    printer = None if attempt.printer_id is None else session.get(Printer, attempt.printer_id)
+    running = attempt.state == AttemptState.RUNNING and attempt.removed_at is None
+    at = (
+        print_times.present_for(session, is_demo=attempt.simulated, printer=printer)
+        if running
+        else attempt.started_at
+    )
+
+    if at is None:
         return []
 
-    printer = None if attempt.printer_id is None else session.get(Printer, attempt.printer_id)
     slots_there = slots_id(attempt.printer_id, simulated=attempt.simulated)
     loaded = {
         one.channel: one
-        for one in spools.slots_at(session, slots_there, attempt.started_at)
+        for one in spools.slots_at(session, slots_there, at)
         if one.slot_kind is SlotKind.FEEDER and one.channel is not None
     }
     signals = {} if printer is None else printer.signals
@@ -303,12 +310,19 @@ def _slots_at_start(
                 SlotAtStart(channel=channel, content=SlotContent.EMPTY, set_at=slot.loaded_from)
             )
         else:
+            spool = stock[slot.spool_id]
+            if running:
+                # The slot response has no field for the certainty of a current amount.
+                net_g = spool.net_g if spool.amount_state == AmountState.MEASURED else None
+            else:
+                net_g = _grams_then(session, attempt, spool.spool_id, before)
+
             slots.append(
                 SlotAtStart(
                     channel=channel,
                     content=SlotContent.SPOOL,
-                    spool=spool_ref(stock[slot.spool_id]),
-                    net_g=_grams_then(session, attempt, slot.spool_id, before),
+                    spool=spool_ref(spool),
+                    net_g=net_g,
                     set_at=slot.loaded_from,
                 )
             )

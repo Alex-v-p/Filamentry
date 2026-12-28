@@ -11,6 +11,7 @@ import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedbac
 import { AlertActions } from '../data/alert-actions';
 import { alertLinks } from '../data/alert-links';
 import type { Watched } from '../data/alert-types';
+import { settingsBlock } from '../detection/detection-words';
 import { KIND_WORDS, mutedUntilWords } from '../text/alert-text';
 
 interface Told {
@@ -41,6 +42,15 @@ export function detectionWords(watched: Watched): Told | null {
     };
   }
 
+  const block = settingsBlock(detection.blocked_by);
+
+  if (block) {
+    return {
+      title: detection.blocked_by === 'not_set_up' ? 'Needs AI' : block.heading,
+      text: block.text,
+    };
+  }
+
   if (!detection.is_on) {
     return detection.attempt_id
       ? null
@@ -60,7 +70,10 @@ export function detectionWords(watched: Watched): Told | null {
   }
 
   if (printer.state === 'status_unknown') {
-    return { title: 'Not known', text: 'There is no printer status, so nothing is checked.' };
+    return {
+      title: 'Detection is on',
+      text: 'There is no current printer status, so whether a print is running is unknown.',
+    };
   }
 
   return printer.state === 'idle'

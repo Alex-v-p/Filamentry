@@ -23,7 +23,7 @@ export interface Block {
 }
 
 /** What stands in the place of the settings (C23.9, C23.11, C23.16). Null: they show. */
-export function settingsBlock(blockedBy: Schemas['DetectionBlock'] | null): Block | null {
+export function settingsBlock(blockedBy: string | null): Block | null {
   switch (blockedBy) {
     case 'ai_off':
       return needsAi('AI is off, so prints are not checked.');
@@ -57,7 +57,15 @@ function needsAi(why: string): Block {
   };
 }
 
-export function watchWords(isOn: boolean, changedAt: string | null): string {
+export function watchWords(
+  isOn: boolean,
+  changedAt: string | null,
+  source: DetectionPageView['source'],
+): string {
+  if (isOn && source === 'demo') {
+    return 'On for the demo recording. Its findings come with the recording.';
+  }
+
   if (isOn) {
     return 'Checks one picture every 30 s while something is printing.';
   }
