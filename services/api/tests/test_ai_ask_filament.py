@@ -8,16 +8,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import OWNER
 from filamentry.ai import tools
 from filamentry.ai.schemas_ask import WrittenAnswer
 from filamentry.core.clock import utc_now
 from filamentry.library import service as library
-from filamentry.library.contracts import LibraryQuery
+from filamentry.library.contracts import LibraryQuery, PartKind
 from filamentry.planner import service as planner
 from filamentry.printer.models import Printer
 from filamentry.spools import service as spools
+from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from tests.test_ai_ask_support import Demo, Factory, Node, load, text_of
 from tests.test_catalogue_demo import printer_id
+from tests.test_catalogue_support import OPENED_AT, MadeLibrary
 
 pytestmark = pytest.mark.postgres
 __all__ = ["printer_id"]
@@ -68,6 +71,45 @@ def test_c3_why_a_job_does_not_fit_has_the_figures_of_the_planner(
     assert amount.is_at_least and amount.spool.code == "W-02"
     assert len(amount.plates) == 6
     assert "White W-02 is at least 16 g short" in _text(answer)
+
+
+def test_the_total_counts_the_other_plates_that_take_from_the_same_spool(
+    session: Session,
+) -> None:
+    _add_two_plates_of_teal(session)
+    answer = _answer(session, "Teal box", is_new=True)
+    assert answer.amounts, _text(answer)
+    [amount] = answer.amounts
+    on_spool, reserved, needed, together, short = (
+        Decimal(one.value) if one is not None else None
+        for one in (amount.on_spool, amount.reserved, amount.needed, amount.together, amount.short)
+    )
+
+    assert (on_spool, reserved) == (Decimal(100), Decimal(0))
+    assert (
+        on_spool is not None and needed is not None and together is not None and short is not None
+    )
+    assert together == 2 * needed == on_spool + short
+    assert not amount.is_at_least
+    assert "Other plates of Teal box use the same spool." in _text(answer)
+
+
+def _add_two_plates_of_teal(session: Session) -> None:
+    """Each fits on the only spool of that filament, and both together don't."""
+    made = MadeLibrary(session)
+    teal = ("PLA", "Teal")
+    box = made.add("Teal box", teal, parts={"Box": PartKind.NEEDED, "Lid": PartKind.NEEDED})
+    made.plate(box, "01", {teal: "60"}, "Box")
+    made.plate(box, "02", {teal: "60"}, "Lid")
+
+    spools.add_spool(
+        session,
+        OWNER,
+        NewSpool(
+            SpoolDescription("Teal", "PLA", colour_name="Teal"),
+            NewReading(gross_g=Decimal(300), tare_g=Decimal(200), measured_at=OPENED_AT),
+        ),
+    )
 
 
 def test_c32_that_11_plates_fit_never_stands_without_the_print_that_uses_the_spools(

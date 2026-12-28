@@ -441,16 +441,45 @@ class _FilamentAnswer:
                 line("How much a print still takes from ", spool, " is unknown, so it can be more.")
             )
 
+        if self._shares_with_other_plates(shortfall, shortfall.spool):
+            sentences.append(
+                line("Other plates of ", model_link(self._model), " use the same spool.")
+            )
+
         return _Words(title, sentences, link, [self._amount(shortfall, shortfall.spool)])
+
+    def _shares_with_other_plates(self, shortfall: Shortfall, ref: SpoolRef) -> bool:
+        """Whether plates without a reservation are in the total too: then the reserved and the
+        needed grams alone don't add up to it."""
+        stock = self._stock.get(ref.spool_id)
+
+        if stock is None or stock.net_g is None or shortfall.short_g is None:
+            return False
+
+        prints_of_filament = sum(
+            plate.times
+            for plate in self._needs.plates
+            if any(
+                (one.material, one.colour_name) == (shortfall.material, shortfall.colour_name)
+                for one in plate.filaments
+            )
+        )
+        total_g = stock.net_g + shortfall.short_g
+
+        return prints_of_filament > 1 and total_g > stock.reserved_g + shortfall.needed_g
 
     def _amount(self, shortfall: Shortfall, ref: SpoolRef) -> SpoolAmount:
         stock = self._stock.get(ref.spool_id)
         reserved = None if stock is None else stock.reserved_g
-        together = None if reserved is None else reserved + shortfall.needed_g
+        on_spool = None if stock is None else stock.net_g
+        # By the planner's shortage, which also counts the other plates of this model there.
+        together = (
+            None if on_spool is None or shortfall.short_g is None else on_spool + shortfall.short_g
+        )
 
         return SpoolAmount(
             spool=self._spool(ref),
-            on_spool=(None if stock is None or stock.net_g is None else grams_value(stock.net_g)),
+            on_spool=None if on_spool is None else grams_value(on_spool),
             weighed_at=None if stock is None else stock.measured_at,
             reserved=None if reserved is None else grams_value(reserved),
             needed=grams_value(shortfall.needed_g),
