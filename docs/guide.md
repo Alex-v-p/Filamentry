@@ -28,12 +28,17 @@ Filamentry signs you in only over https, except when you open it on the server i
 `localhost`. Filamentry doesn't make certificates. Put your own https proxy in front of it, for
 example the one of your router, NAS or VPN, and let it forward to port 4600 of the server.
 
+If the proxy runs on the server itself, start with `compose.dev.yaml` in place of `compose.lan.yaml`.
+
 1. The proxy must pass the original `Host` header on.
-2. Set `FILAMENTRY_TRUSTED_PROXY` to the address of the proxy, so that waiting times after wrong
-   passwords count per device.
+2. Set `FILAMENTRY_TRUSTED_PROXY` to the address of the proxy as Filamentry sees it, so that waiting
+   times after wrong passwords count per device. For a proxy on the server itself that is the address
+   of the Docker network, which this prints:
+   `docker network inspect filamentry_default --format '{{(index .IPAM.Config 0).Gateway}}'`
 3. Set `FILAMENTRY_HTTPS_ADDRESS` to your https address, such as `https://filamentry.example`.
    Whoever opens the app over http then gets a button to it.
-4. Keep `FILAMENTRY_SESSION_COOKIE_SECURE=true`.
+4. Set `FILAMENTRY_SESSION_COOKIE_SECURE=true`. A file copied from `.env.example` says `false`,
+   which is for the demo only.
 
 On a network that you trust completely you can set `FILAMENTRY_SESSION_COOKIE_SECURE=false` and use
 http. Others on that network could then read what you send, and the app keeps saying so.
@@ -162,18 +167,26 @@ For this you need a backup on another disk and your copy of the installation set
 ## Folders and rights
 
 Filamentry keeps its data in Docker volumes, which need nothing from you. When you point it at your
-own folders instead, give them to user and group 10001, which Filamentry runs as:
+own folders instead, make them before you start. Filamentry runs as user and group 10001.
 
 - `FILAMENTRY_ORIGINALS_PATH`, `FILAMENTRY_DERIVED_PATH`, `FILAMENTRY_CACHE_PATH` and
-  `FILAMENTRY_PICTURES_PATH`: Filamentry reads and writes them.
+  `FILAMENTRY_PICTURES_PATH`: Filamentry reads and writes them, so give them to 10001:
+
+```
+sudo chown -R 10001:10001 /path/to/filamentry-data
+```
+
 - `FILAMENTRY_WATCHED_PATH`: the folder with your model files. Filamentry only reads it, and never
-  changes anything in it. Which folders in it are watched you choose in the app, at `/folders`.
+  changes anything in it, so it stays yours. User 10001 must be able to read it:
+
+```
+chmod -R o+rX /path/to/models
+```
+
+In the app, at `/folders`, you choose which folders inside it are watched. Files that lie directly in
+it are not picked up.
 
 The folder for backups is yours: whoever runs `./scripts/backup` must be able to write in it.
-
-```
-sudo chown -R 10001:10001 /path/to/your/folder
-```
 
 A disk or share that is connected inside a watched folder is looked after on its own. When it can't
 be reached, is empty, is on another disk or is gone, Filamentry asks about that subfolder and checks
@@ -188,7 +201,8 @@ that is swapped for another one with the same numbers isn't noticed.
 Filamentry only watches a printer. It never starts, pauses, stops, moves or heats it, and sends it no
 files and no settings.
 
-The demo printer plays a recording. Its address is `FILAMENTRY_REPLAY_URL`. It goes away when you
+The demo printer plays a recording. It only runs when you add `--profile demo` to the start command,
+before `up`. Its address is `FILAMENTRY_REPLAY_URL`. It goes away when you
 remove the demo data in the settings, and comes back when you load that again. With your own printer
 turned on as below, that one is watched, and the demo data doesn't change it.
 

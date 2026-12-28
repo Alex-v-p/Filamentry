@@ -1,6 +1,6 @@
 # Container-first development
 
-From the root, `./scripts/up-dev` starts the hot-reloading development stack; `./scripts/make-backups-folder && docker compose --env-file .env up --build` starts the production-style stack. In a worktree use `npm run wt:up -- <name>`. Add `--profile demo` to the production-style stack for the synthetic printer.
+From the root, `./scripts/up-dev` starts the hot-reloading development stack; `./scripts/make-backups-folder && docker compose -f compose.yaml -f compose.dev.yaml --env-file .env up --build` starts the production-style stack on local ports (`compose.yaml` alone publishes none; installing for real use is in the [README](../../README.md)). In a worktree use `npm run wt:up -- <name>`. Add `--profile demo` to the production-style stack for the synthetic printer.
 
 | Activity | Where |
 | --- | --- |
