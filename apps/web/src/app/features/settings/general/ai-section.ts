@@ -112,7 +112,11 @@ export class AiSection {
 
     const settings = this.ai.settings.data();
 
-    return settings ? (settings.node.state === 'not_configured' ? 'Not set up' : null) : 'Checking AI settings';
+    return settings
+      ? settings.node.state === 'not_configured'
+        ? 'Not set up'
+        : null
+      : 'Checking AI settings';
   });
 
   private readonly surfaces = inject(Surfaces);
@@ -140,7 +144,10 @@ export class AiSection {
         auto_accept_tags: state.autoAccept,
       };
 
-      return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store), tap(() => this.ai.refresh()));
+      return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(
+        tap(store),
+        tap(() => this.ai.refresh()),
+      );
     },
     readNewest: () => {
       const store = this.controls.setter();
@@ -157,7 +164,9 @@ export class AiSection {
     const effective = this.ai.settings.data()?.ai_on;
     const enabled = this.switches.state().enabled;
 
-    return !this.useUnavailable() && (this.switches.status() === 'idle' ? effective === true : enabled);
+    return (
+      !this.useUnavailable() && (this.switches.status() === 'idle' ? effective === true : enabled)
+    );
   });
 
   protected readonly showsAutoAccept = linkedSignal(() => this.switches.state().autoAccept);

@@ -295,9 +295,7 @@ def execute_edits(job: JobContext, payload: dict[str, Any]) -> None:
     execute(job, payload, edited_first=True)
 
 
-def execute(
-    job: JobContext, payload: dict[str, Any], *, edited_first: bool = False
-) -> None:
+def execute(job: JobContext, payload: dict[str, Any], *, edited_first: bool = False) -> None:
     run_id = UUID(payload["run_id"])
 
     with unit_of_work(job.session_factory) as session:

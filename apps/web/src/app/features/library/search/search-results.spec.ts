@@ -131,7 +131,12 @@ describe('the results of a search', () => {
   });
 
   it('offers to retry a known outage and rechecks the node before asking for meaning', async () => {
-    const { answer, http, page, list, button } = await open('/?q=wires', signal(false), false, true);
+    const { answer, http, page, list, button } = await open(
+      '/?q=wires',
+      signal(false),
+      false,
+      true,
+    );
 
     await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
 

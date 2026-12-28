@@ -251,7 +251,9 @@ def filters_of(session: Session, question: str, args: Arguments) -> QuestionFilt
     )
 
 
-_GRAM_AMOUNT = re.compile(r"(?<![\w.,+-])(?P<number>\d+(?:[.,]\d+)?)\s*(?:grams?|grammen|g)\b", re.I)
+_GRAM_AMOUNT = re.compile(
+    r"(?<![\w.,+-])(?P<number>\d+(?:[.,]\d+)?)\s*(?:grams?|grammen|g)\b", re.I
+)
 _BELOW = re.compile(r"\b(?:under|less than|below|onder|minder dan)\s+$", re.I)
 _DECIMAL_GRAMS = re.compile(r"(\d+)([.,]\d{1,2})?")
 
@@ -262,7 +264,7 @@ def _gram_limit(question: str) -> tuple[Decimal, str] | None:
         return None
 
     (amount,) = amounts
-    if not _BELOW.search(question[:amount.start()]):
+    if not _BELOW.search(question[: amount.start()]):
         return None
 
     written = amount["number"]

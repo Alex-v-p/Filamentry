@@ -16,7 +16,13 @@ import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
-import { PrintCheck, ownerPrintReport, printHasEnded, printerReport, problemWords } from './print-check-words';
+import {
+  PrintCheck,
+  ownerPrintReport,
+  printHasEnded,
+  printerReport,
+  problemWords,
+} from './print-check-words';
 
 type Sample = components['schemas']['SampleOut'];
 
