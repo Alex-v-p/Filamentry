@@ -51,6 +51,34 @@ for (const { form, isPhone, back } of [
   });
 }
 
+/**
+ * The body scrolls and the buttons stay in view only when the frame is as high as the window. One
+ * box in between without a height makes it as high as its content.
+ */
+for (const isPhone of [false, true]) {
+  it(`passes the height of the window on to its frame, on a phone: ${isPhone}`, async () => {
+    await openInDrawer({ use: 'change', printId: 'print' }, isPhone);
+
+    const frame = element.querySelector('app-surface-frame')!;
+    const between: Element[] = [];
+
+    for (let box = frame.parentElement!; box !== element; box = box.parentElement!) {
+      between.push(box);
+    }
+
+    const withoutHeight = between.filter(
+      ({ localName, classList }) =>
+        localName !== 'app-result-form-drawer' &&
+        !classList.contains('contents') &&
+        !classList.contains('h-full'),
+    );
+
+    expect(frame.classList).toContain('h-full');
+    expect(between.map(({ localName }) => localName)).toContain('app-print-result-form');
+    expect(withoutHeight.map(({ localName }) => localName)).toEqual([]);
+  });
+}
+
 it('asks about a merge in place of the drawer’s buttons', async () => {
   const shown = facts({
     same_print: {

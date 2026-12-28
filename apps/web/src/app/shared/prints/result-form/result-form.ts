@@ -72,7 +72,9 @@ interface Loaded {
       }
     </ng-template>
   `,
-  host: { class: 'block' },
+  // The frame of a drawer is as high as what is around it: without a height here the drawer grows
+  // with the form, and nothing in it scrolls.
+  host: { class: 'block', '[class.h-full]': "host() === 'drawer'" },
 })
 export class PrintResultForm {
   readonly input = input.required<ResultFormInput>();
