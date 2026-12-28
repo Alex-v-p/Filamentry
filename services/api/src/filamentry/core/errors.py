@@ -262,8 +262,17 @@ def _handle_validation_error(request: Request, error: Exception) -> JSONResponse
     return _refuse(request, problem)
 
 
-async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
+async def _handle_http_exception(request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, HTTPException)  # noqa: S101 - registered for this type only
+
+    # An upload is written to a temporary file while the request is read, and FastAPI turns
+    # every failure there into "There was an error parsing the body".
+    cause = error.__cause__
+
+    if isinstance(cause, OSError) and cause.errno in NO_ROOM:
+        logger.error("No room for the temporary file of an upload")
+
+        return _handle_domain_error(request, DiskFullError())
 
     # Raised by the router only. ``not_found`` is for a record that is gone: a page may then say
     # that it was deleted, which an address that this version doesn't know never means.
