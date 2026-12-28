@@ -18,7 +18,7 @@
       <p>{{ caution }}</p>
 
       @if (links.detection; as detection) {
-        <a class="link self-start" [routerLink]="detection" fragment="save-pictures">
+        <a class="link self-start" [routerLink]="detection" [fragment]="saveRow">
           Save pictures of my next print for a trial
         </a>
       }

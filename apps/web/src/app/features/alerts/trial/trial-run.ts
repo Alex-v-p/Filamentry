@@ -35,8 +35,8 @@ import { BLOCKS, Trial, reason } from './trial-words';
         @if (duration(run.left_s); as left) {
           <p class="s m">About {{ left }} left</p>
         }
-      } @else if (reason(run.stop_reason); as why) {
-        <p>{{ why }}.</p>
+      } @else if (stopReason(run.stop_reason); as why) {
+        <p>{{ why }}</p>
       }
 
       <div class="row wrap g8">
@@ -77,7 +77,15 @@ export class TrialRun {
 
   protected readonly duration = formatDuration;
 
-  protected readonly reason = reason;
+  protected stopReason(value: NonNullable<Trial['current_run']>['stop_reason']): string | null {
+    const words = reason(value);
+
+    if (!words) {
+      return null;
+    }
+
+    return words[0].toUpperCase() + words.slice(1) + '.';
+  }
 
   protected readonly headline = computed(() => {
     const trial = this.trial();

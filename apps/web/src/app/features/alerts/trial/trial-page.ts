@@ -9,6 +9,7 @@ import { LoadContent, LoadState } from '../../../shared/ui/feedback';
 import { RadioField, SegmentedField } from '../../../shared/ui/forms';
 import { UnsavedChanges } from '../../../shared/ui/surface';
 import { alertLinks } from '../data/alert-links';
+import { detectionLinks } from '../detection/detection-links';
 import { TrialData } from './trial-data';
 import { TrialResult } from './trial-result';
 import { TrialRun } from './trial-run';
@@ -48,6 +49,8 @@ export class TrialPage {
   protected readonly upload = inject(TrialUpload);
 
   protected readonly links = alertLinks;
+
+  protected readonly saveRow = detectionLinks.saveRow;
 
   protected readonly trialLink = TRIAL;
 

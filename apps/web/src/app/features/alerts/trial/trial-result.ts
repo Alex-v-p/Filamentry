@@ -8,6 +8,7 @@ import { Button } from '../../../shared/ui/button/button';
 import { SegmentedField } from '../../../shared/ui/forms';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { alertLinks } from '../data/alert-links';
+import { detectionLinks } from '../detection/detection-links';
 import { TrialCounts } from './trial-counts';
 import { TrialData } from './trial-data';
 import { TrialRun } from './trial-run';
@@ -40,6 +41,8 @@ export class TrialResult {
   protected readonly data = inject(TrialData);
 
   protected readonly links = alertLinks;
+
+  protected readonly saveRow = detectionLinks.saveRow;
 
   protected readonly wrongLink = TRIAL + '/wrong';
 

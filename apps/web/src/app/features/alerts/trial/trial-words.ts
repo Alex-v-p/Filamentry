@@ -1,6 +1,7 @@
 import { fillPath } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { durationWords } from '../../../shared/coverage/coverage-text';
+import { alertLinks } from '../data/alert-links';
 
 type Schema = components['schemas'];
 
@@ -13,7 +14,7 @@ export type Figures = Schema['SensitivityFigures'];
 export type Sensitivity = Schema['Sensitivity'];
 export type Block = Schema['TrialBlock'];
 
-export const TRIAL = '/alerts/detection/trial';
+export const TRIAL = alertLinks.trial;
 
 export const LEVELS: Record<Sensitivity, string> = {
   low: 'Low',
@@ -44,7 +45,7 @@ export const BLOCKS: Record<Block, string> = {
   trial_runs: 'Wait until the trial is ready, or cancel it.',
   example_only: 'This is an example. Run a trial with your model first.',
   in_use: 'You use this now.',
-  no_printer: 'Needs a printer.',
+  no_printer: 'Detection needs a printer with a camera.',
   no_camera: 'This printer has no camera.',
 };
 

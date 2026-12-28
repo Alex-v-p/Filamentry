@@ -1,3 +1,5 @@
+<a class="link self-start" [routerLink]="links.detection">Camera detection</a>
+
 <app-load-state
   [resource]="data.page"
   failedTitle="The trial didn’t load"
@@ -286,7 +288,7 @@
       </section>
 
       @if (links.detection; as detection) {
-        <a class="link self-start" [routerLink]="detection" fragment="save-pictures">
+        <a class="link self-start" [routerLink]="detection" [fragment]="saveRow">
           Save pictures of my next print for a trial
         </a>
       }

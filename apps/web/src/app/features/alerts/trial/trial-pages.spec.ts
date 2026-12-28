@@ -6,8 +6,12 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { ShortcutsSetting } from '../../../core/shell/shortcuts-setting';
 import { alertsRoutes } from '../alerts.routes';
+import { alertLinks } from '../data/alert-links';
+import { detectionLinks } from '../detection/detection-links';
+import type { DetectionPageView } from '../detection/detection-words';
 import { TrialData } from './trial-data';
 import { draft, example, examplePage, ownPage, picture } from './trial-spec-data';
 import { Mistake, TRIAL, TrialPageData } from './trial-words';
@@ -16,6 +20,27 @@ const API = '/api/v1/ai/trial';
 const DETECTION = '/api/v1/ai/detection/page';
 const STATUS = '/api/v1/ai/status';
 const UPLOAD = '/api/v1/ai/uploads/trials/own-draft/pictures';
+const SAVED_PRINTS = '/api/v1/ai/saved-prints';
+
+const CAMERA: DetectionPageView = {
+  source: 'own',
+  settings: { sensitivity: 'normal', persistence_s: 30, keep_recent_s: 1800, version: 1 },
+  switches: [
+    { source: 'own', is_on: false, changed_at: null, blocked_by: 'trial_needed', version: 0 },
+  ],
+  this_print: null,
+  earlier_prints: [],
+  model: {
+    name: null,
+    node_name: 'AI computer',
+    state: 'not_configured',
+    not_checking_since: null,
+    changed_since_trial: false,
+  },
+  trial: null,
+  recent_pictures: { count: 0, size_bytes: null },
+  expected_sizes: {},
+};
 
 describe('the camera detection trial', () => {
   afterEach(() => forgetKeptSaves());
@@ -50,7 +75,13 @@ describe('the camera detection trial', () => {
       method = 'GET',
     ): Promise<HttpRequest<unknown>> {
       const match = await vi.waitFor(() => {
-        const [request] = http.match({ url: path, method }).filter((one) => !one.cancelled);
+        const [request] = http
+          .match(
+            (sent) =>
+              sent.method === method &&
+              (path.includes('?') ? sent.urlWithParams : sent.url) === path,
+          )
+          .filter((one) => !one.cancelled);
 
         expect(request).toBeDefined();
 
@@ -76,6 +107,153 @@ describe('the camera detection trial', () => {
 
       return match!;
     });
+
+  it('links Alerts, detection, the trial, labelling and mistakes in both directions', async () => {
+    const { answer, content, http, root, router } = await open(alertLinks.inbox);
+    const inbox = {
+      items: [],
+      total: 0,
+      limit: 24,
+      offset: 0,
+      has_groups: true,
+      kind_counts: [],
+      to_look_at_count: 0,
+      all_count: 0,
+      new_count: 0,
+      failures_while_muted: 0,
+      period_total: 0,
+      has_any: false,
+      as_of: '2026-01-15T17:31:00Z',
+    };
+    const watched = {
+      printer: { state: 'idle', since: null, paused_until: null },
+      camera: { has_camera: true, is_fresh: true, last_picture_at: null },
+      detection: { is_on: false, blocked_by: null, attempt_id: null },
+      kinds: 9,
+      muted: [],
+    };
+
+    const follow = async (label: string, url: string) => {
+      const link = await vi.waitFor(() => {
+        content();
+        const match = [...root().querySelectorAll('a')].find(
+          (one) => one.textContent?.trim() === label,
+        );
+
+        expect(match).toBeDefined();
+
+        return match!;
+      });
+
+      expect(link.getAttribute('href')).toBe(url);
+      link.click();
+
+      await vi.waitFor(() => expect(router.url).toBe(url));
+    };
+
+    const detectionPage = async () => {
+      await answer(DETECTION, CAMERA);
+      await answer('/api/v1/alerts/picture-keeping', { version: 1, keep_pictures_s: 604800 });
+      await answer(SAVED_PRINTS, { blocked_by: null, items: [] });
+    };
+
+    expect(BUILT_PAGES.cameraDetection).toBe(true);
+    await answer('/api/v1/inbox', inbox);
+    await answer('/api/v1/inbox/watched', watched);
+    await follow('Detection settings', alertLinks.detection);
+    await detectionPage();
+
+    await follow('Open trial', TRIAL);
+    await answer(API, ownPage);
+
+    const saveAnchor = alertLinks.detection + '#' + detectionLinks.saveRow;
+    await follow('Save pictures of my next print for a trial', saveAnchor);
+    await detectionPage();
+
+    const saveSwitch = await vi.waitFor(() => {
+      content();
+      const control = root().querySelector<HTMLButtonElement>(
+        '#save-pictures [aria-labelledby="save-label"]',
+      );
+
+      expect(control).toBeDefined();
+      expect(control).not.toBeNull();
+
+      return control!;
+    });
+    saveSwitch.click();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Save pictures of your next print?'),
+    );
+    (await inSurface('Cancel', '[role="dialog"] button')).click();
+    await vi.waitFor(() => expect(document.querySelector('app-save-pictures-dialog')).toBeNull());
+
+    await follow('Open trial', TRIAL);
+    await answer(API, ownPage);
+    await follow('Label 2 pictures', TRIAL + '/label');
+    await answer(API + '/own-draft/pictures?show=all&offset=0&limit=200', {
+      items: [picture('first', 0), picture('second', 1)],
+      offset: 0,
+      limit: 200,
+      total: 2,
+    });
+    await vi.waitFor(() => expect(content()).toContain('Picture 1 of 2'));
+    await follow('Stop for now', TRIAL);
+
+    // The finished result becomes available while the trial page is open.
+    TestBed.inject(TrialData).page.reload();
+    await answer(API, examplePage);
+    await answer(DETECTION, CAMERA);
+    await answer(STATUS, { sample: false });
+    await follow('What it got wrong', TRIAL + '/wrong?sensitivity=normal');
+    await answer(API + '/example/mistakes', {
+      items: [],
+      total: 0,
+      limit: 24,
+      offset: 0,
+      missed: 0,
+      false_alarms: 0,
+      sensitivity: 'normal',
+    });
+    await follow('Back to trial', TRIAL + '?sensitivity=normal');
+    await answer(DETECTION, CAMERA);
+    await answer(STATUS, { sample: false });
+    await follow('Keep alerts off', alertLinks.detection);
+    await detectionPage();
+    await follow('Alerts', alertLinks.inbox);
+    await answer('/api/v1/inbox', inbox);
+    await answer('/api/v1/inbox/watched', watched);
+    http.verify();
+  });
+
+  it.each([
+    [
+      'no_printer',
+      'invalid_reply',
+      'Detection needs a printer with a camera.',
+      'The answer couldn’t be used.',
+    ],
+    ['no_camera', 'no_frame', 'This printer has no camera.', 'No camera picture.'],
+  ])('shows the %s block and the %s stop reason', async (block, stop, blockText, stopText) => {
+    const { answer, button, content, http } = await open(TRIAL);
+
+    await answer(API, {
+      ...ownPage,
+      new: {
+        ...draft,
+        state: 'stopped',
+        run_blocked_by: block,
+        current_run: { ...example.result!.run, state: 'stopped', done: 2, stop_reason: stop },
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(content()).toContain(blockText);
+      expect(content()).toContain(stopText);
+      expect(button('Continue from 2')?.getAttribute('aria-disabled')).toBe('true');
+    });
+    http.verify();
+  });
 
   it.each(['all', 'skipped'])(
     'waits for a new selection when the pictured ID is missing from %s',
@@ -408,6 +586,7 @@ describe('the camera detection trial', () => {
     const batch = (first.request.body as FormData).get('upload_id');
     const key = first.request.headers.get('Idempotency-Key');
     expect(key).toBeTruthy();
+    expect(batch).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
     http.expectNone(UPLOAD);
     first.flush({ outcome: 'added', picture_id: 'accepted', reason: null });
 
@@ -424,6 +603,49 @@ describe('the camera detection trial', () => {
     await vi.waitFor(() =>
       expect(content()).toContain('1 is a demo picture, not from your printer (demo.jpg)'),
     );
+    http.verify();
+  });
+
+  it('keeps the upload UUID when the remaining files are resumed', async () => {
+    const { answer, button, content, http, root } = await open(TRIAL);
+
+    await answer(API, ownPage);
+    await vi.waitFor(() => expect(content()).toContain('Choose files'));
+
+    const input = root().querySelector('input[type="file"]')!;
+    const choose = (files: File[]) => {
+      Object.defineProperty(input, 'files', { value: files, configurable: true });
+      input.dispatchEvent(new Event('change'));
+    };
+    const file = (name: string) => new File(['fixture'], name);
+
+    choose([file('one.jpg'), file('two.jpg')]);
+    const first = await vi.waitFor(() => http.expectOne({ method: 'POST', url: UPLOAD }));
+    const uploadId = (first.request.body as FormData).get('upload_id');
+    await vi.waitFor(() => expect(content()).toContain('Cancel adding'));
+    button('Cancel adding')!.click();
+    first.flush({ outcome: 'added', picture_id: 'accepted', reason: null });
+    await answer(API, ownPage);
+    http.expectNone(UPLOAD);
+
+    await vi.waitFor(() => expect(button('Add the other 1')).toBeDefined());
+    button('Add the other 1')!.click();
+    const second = await answer(
+      UPLOAD,
+      { outcome: 'added', picture_id: 'second', reason: null },
+      'POST',
+    );
+    expect((second.body as FormData).get('upload_id')).toBe(uploadId);
+    await answer(API, ownPage);
+
+    choose([file('three.jpg')]);
+    const third = await answer(
+      UPLOAD,
+      { outcome: 'added', picture_id: 'third', reason: null },
+      'POST',
+    );
+    expect((third.body as FormData).get('upload_id')).not.toBe(uploadId);
+    await answer(API, ownPage);
     http.verify();
   });
 
