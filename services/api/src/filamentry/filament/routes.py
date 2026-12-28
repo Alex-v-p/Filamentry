@@ -127,7 +127,8 @@ def mark_labels_printed(
 
 @filament_router.get("/slots")
 def get_slots(session: SessionDep) -> FilamentSlots:
-    """What is in the printer that is followed. Without one there is only the spool holder."""
+    """What is in the slots and on the spool holder of the source that is followed. "Off" and the
+    own printer share the owner's own slots, which are always there."""
     return service.filament_slots(session)
 
 
