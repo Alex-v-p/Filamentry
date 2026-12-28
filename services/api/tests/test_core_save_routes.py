@@ -20,7 +20,6 @@ WITHOUT_A_KEY = {
     "auth_sign_out": "a state set; the session tells",
     "auth_sign_out_everywhere": "a state set; the session tells",
     # These only calculate or read; the body is too large or too structured for an address.
-    "ai_apply_filters": "changes nothing",
     "catalogue_work_out_print_again": "changes nothing",
     "filament_preview_slot_change": "changes nothing",
     "filament_preview_undo": "changes nothing",
@@ -30,6 +29,7 @@ WITHOUT_A_KEY = {
     "printer_preview_confirm": "changes nothing",
     "printer_preview_log": "changes nothing",
     "spools_preview_tare": "changes nothing",
+    "ai_search_by_meaning": "calculates results with AI health and queue bookkeeping only",
     # Refreshed by the app itself as well; nobody retries them.
     "ai_check_status": "stores only the latest state of the AI service",
     "library_mark_opened": "stores only when a model was last opened",
