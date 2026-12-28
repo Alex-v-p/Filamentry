@@ -11171,6 +11171,22 @@ export interface components {
          */
         EmptyBecause: "estimate_old" | "not_confirmed" | "changed_during_print" | "other_result" | "none";
         /**
+         * EndedPrint
+         * @description How the print of the answer ended: what was reported, beside what the owner says.
+         */
+        EndedPrint: {
+            /** End Seen */
+            end_seen: boolean;
+            /** First After At */
+            first_after_at: string | null;
+            /** Last Printing At */
+            last_printing_at: string | null;
+            /** Name */
+            name: string | null;
+            owner_result: components["schemas"]["OwnerResult"] | null;
+            result: components["schemas"]["HeaderResult"];
+        };
+        /**
          * EndKnownFrom
          * @description Where the end of the running print comes from, the best source first.
          * @enum {string}
@@ -18229,6 +18245,7 @@ export interface components {
             coverage: components["schemas"]["PrintCoverageOut"] | null;
             /** Earlier Problems */
             earlier_problems: components["schemas"]["CheckedProblem"][];
+            ended: components["schemas"]["EndedPrint"] | null;
             /** Has Picture */
             has_picture: boolean;
             /** May Say Nothing Unusual */

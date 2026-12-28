@@ -11518,6 +11518,73 @@
         "title": "EndView",
         "type": "object"
       },
+      "EndedPrint": {
+        "description": "How the print of the answer ended: what was reported, beside what the owner says.",
+        "properties": {
+          "end_seen": {
+            "title": "End Seen",
+            "type": "boolean"
+          },
+          "first_after_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First After At"
+          },
+          "last_printing_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Printing At"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "owner_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/HeaderResult"
+          }
+        },
+        "required": [
+          "name",
+          "result",
+          "owner_result",
+          "end_seen",
+          "last_printing_at",
+          "first_after_at"
+        ],
+        "title": "EndedPrint",
+        "type": "object"
+      },
       "EntryKind": {
         "enum": [
           "usage",
@@ -32426,6 +32493,16 @@
             "title": "Earlier Problems",
             "type": "array"
           },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndedPrint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "has_picture": {
             "title": "Has Picture",
             "type": "boolean"
@@ -32490,6 +32567,7 @@
           "picture_taken_at",
           "has_picture",
           "printer",
+          "ended",
           "coverage",
           "open_problems",
           "earlier_problems",
