@@ -164,17 +164,21 @@
               }
 
               @case ('failed') {
-                @if (printsOf(asked.partId).length > 0) {
+                @let prints = printsOf(asked.projectId, asked.partId);
+
+                @if (prints.length > 0) {
                   <app-failed-piece
                     class="panel p-4"
                     [partName]="asked.name"
-                    [prints]="printsOf(asked.partId)"
+                    [prints]="prints"
                     [request]="asked.request!"
                     (closed)="closePanel()"
                   />
                 } @else {
                   <div class="panel col g12 p-4">
-                    <p class="s m" role="status">No good piece of {{ asked.name }} is left.</p>
+                    <p class="s m" role="status">
+                      This build has no good piece of {{ asked.name }}.
+                    </p>
 
                     <button type="button" class="btn self-start" (click)="closePanel()">
                       Close
@@ -211,7 +215,7 @@
     </button>
   }
 
-  @if (printsOf(part.part_id).length > 0) {
+  @if (hasGoodPrint(part.part_id)) {
     <button type="button" class="btn" (click)="openPanel('failed', $event.currentTarget, part)">
       This one doesn’t work
     </button>

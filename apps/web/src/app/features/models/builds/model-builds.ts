@@ -176,8 +176,22 @@ export class ModelBuilds {
     return byPart;
   });
 
-  protected printsOf(partId: string): readonly GoodPrint[] {
-    return this.goodPrints().get(partId) ?? [];
+  protected hasGoodPrint(partId: string): boolean {
+    return (this.goodPrints().get(partId) ?? []).length > 0;
+  }
+
+  /** Only the prints of this build, with as many pieces as belong to it. */
+  protected printsOf(projectId: string, partId: string): readonly GoodPrint[] {
+    const build = this.builds.data()?.find((one) => one.project_id === projectId);
+    const ofBuild = build?.progress.good_prints ?? [];
+
+    return (this.goodPrints().get(partId) ?? []).flatMap((print) => {
+      const mine = ofBuild.find(
+        (one) => one.attempt_id === print.attemptId && one.revision_id === print.revisionId,
+      );
+
+      return mine ? [{ ...print, good: mine.pieces }] : [];
+    });
   }
 
   protected choose(projectId: string): void {
