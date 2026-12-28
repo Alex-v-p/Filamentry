@@ -18,6 +18,7 @@ from filamentry.imports.parsing.types import ParseRefused
 from filamentry.library import jobs as library_jobs
 from filamentry.library import storage
 from filamentry.library.models import StoredFile
+from tests.test_imports_drafts_routes import a_project, a_sliced_3mf
 from tests.test_imports_drafts_rules import gcode, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
 from tests.test_imports_support import channel
@@ -170,6 +171,38 @@ def test_a_pair_is_one_row_with_one_address(incoming: Incoming) -> None:
     page = incoming.say(page, ticks=[page["review"]["plates"][0]["key"]])
     [only] = incoming.plates(incoming.added(page)["model_id"]).values()
     assert (only["total_grams"], only["state"]["state"]) == ("4", "current")
+
+
+def test_the_list_counts_figures_from_the_matched_sliced_plates(incoming: Incoming) -> None:
+    incoming.drop(
+        {
+            "rail.3mf": a_project("15", plates=2),
+            "rail.gcode.3mf": a_sliced_3mf("15", grams="12.70"),
+        }
+    )
+
+    [row] = _list(incoming)["items"]
+    assert row["found"]["plates"] == 2
+    assert row["found"]["plates_without_grams"] == 1
+    assert row["found"]["known_grams"] == "12.7"
+
+
+def test_a_duration_only_slice_keeps_the_projects_known_estimate(incoming: Incoming) -> None:
+    sliced = a_sliced_3mf("15")
+    duration_only = sliced.plates[0].model_copy(
+        update={"channels": (), "total_grams": None, "duration_s": 7200}
+    )
+    incoming.drop(
+        {
+            "rail.3mf": a_project("15", grams="20"),
+            "rail.gcode.3mf": sliced.model_copy(update={"plates": (duration_only,)}),
+        }
+    )
+
+    [row] = _list(incoming)["items"]
+    assert row["found"]["plates_without_grams"] == 0
+    assert row["found"]["known_grams"] == "20"
+    assert row["found"]["known_duration_s"] == 3600
 
 
 def test_kept_apart_files_are_two_imports(incoming: Incoming) -> None:

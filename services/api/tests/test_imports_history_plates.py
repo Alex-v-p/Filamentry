@@ -220,7 +220,7 @@ def test_the_same_estimate_again_changes_nothing_but_confirms_an_outdated_one(
 
     assert enter(session, plate_id) == enter(session, plate_id)
     entered = the_entry(session, "estimate.set")
-    assert written_out(entered.detail) == "Unknown to 15.00 g black, 1 h."
+    assert written_out(entered.detail) == "Previous estimate unknown. Now 15.00 g black, 1 h."
 
     set_contents(session, plate_id, PlateContent(kit.rail_1, 1))
     enter(session, plate_id)

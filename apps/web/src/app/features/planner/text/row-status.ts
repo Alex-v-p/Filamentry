@@ -10,7 +10,7 @@ export type RowStatus =
   | { code: 'partly_good'; good: number; of: number }
   | { code: 'cancelled' }
   | { code: 'to_confirm' }
-  | { code: 'printing'; percent: number | null }
+  | { code: 'printing'; percent: number | null; name?: string | null }
   | { code: 'finished' }
   | { code: 'left_out_by_you' }
   | { code: 'no_estimate' }
@@ -49,8 +49,11 @@ const TABLE: Table = {
   cancelled: () => view('Cancelled', 'none', 'x'),
   to_confirm: () => view('Confirm this print', 'warn', 'scale'),
   // Without a percentage there is none: never 0 %.
-  printing: ({ percent }) =>
-    view(percent === null ? 'Printing' : `Printing, ${percent} %`, 'none', 'printer'),
+  printing: ({ percent, name }) => {
+    const state = percent === null ? 'Printing' : `Printing, ${percent} %`;
+
+    return view(name ? `${state}: ${name}` : state, 'none', 'printer');
+  },
   finished: () => view('Finished', 'ok', 'check'),
   left_out_by_you: () => view('Left out by you', 'none', 'minus'),
   no_estimate: () => view('No estimate', 'warn', 'warn'),

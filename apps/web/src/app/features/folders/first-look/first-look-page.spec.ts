@@ -113,6 +113,30 @@ describe('FirstLookPage', () => {
   const box = (name: string): HTMLInputElement =>
     document.querySelector(`[aria-label="Add ${name}"]`)!;
 
+  it('uses the singular for one file read and one file in a ready group', async () => {
+    const knob = group('knob', 'Knob');
+
+    look = {
+      ...look,
+      files_read: 1,
+      files_total: 1,
+      groups: {
+        items: [{ ...knob, files: knob.files.slice(0, 1) }],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      },
+    };
+    fixture.componentRef.setInput('folderId', 'one');
+    await answer(http, '/api/v1/imports/folders/one/first-look', look);
+
+    const words = (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+    expect(words).toContain('1 file read');
+    expect(words).toContain('Ready, 1 file');
+    expect(words).not.toContain('1 files');
+  });
+
   it('saves two quick ticks one after the other, each with the newest version', async () => {
     box('Knob').click();
     box('Clip').click();

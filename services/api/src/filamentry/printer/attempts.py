@@ -67,6 +67,8 @@ class NewAttempt:
     # History from before the app: kept for the record, never deducted from a spool.
     imported: bool = False
     history_grams: Decimal | None = None
+    # Internal callers recording a running print may be on a slightly different clock.
+    allow_running_start_skew: bool = True
 
 
 # --- Finding one ----------------------------------------------------------------------------------
@@ -222,7 +224,9 @@ def _new_record(session: Session, new: NewAttempt, model_id: UUID | None) -> Att
     now = print_times.present_for(session, is_demo=is_demo, printer=printer)
     is_running = new.state is AttemptState.RUNNING
     times = PrintTimes(new.started_at, new.ended_at)
-    print_times.check(times, now, is_running=is_running)
+    print_times.check(
+        times, now, is_running=is_running, allow_running_start_skew=new.allow_running_start_skew
+    )
 
     return Attempt(
         printer_id=None if printer is None else printer.id,

@@ -15,9 +15,9 @@ describe('factsLine', () => {
   it.each([
     ['the size, halves rounded up', {}, 'Black, 25 × 27 × 12 mm'],
     [
-      'the number of parts, never a size',
+      'the number of needed parts',
       { filaments: [colour('White'), colour('Black')], standing: standing({ needed_parts: 7 }) },
-      'White and black, 7 parts',
+      'White and black, 7 needed parts',
     ],
     ['the set', { set_quantity: 3 }, 'Black, set of 3'],
     ['revisions without a size', { size_mm: null, revisions_with_file: 3 }, 'Black, 3 revisions'],

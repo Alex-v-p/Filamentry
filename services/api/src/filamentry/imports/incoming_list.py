@@ -1,5 +1,7 @@
 """All imports: one row per import, a turned-down file included, with counts per status."""
 
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -13,9 +15,16 @@ from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import NotFoundError
 from filamentry.imports import belonging, checker, drafts, pairing, receiving, review, views
 from filamentry.imports.contracts import ImportStatus
-from filamentry.imports.contracts_adding import Device, QuestionCode, ShownStatus, StatusFilter
+from filamentry.imports.contracts_adding import (
+    Device,
+    FileRoleHere,
+    QuestionCode,
+    ShownStatus,
+    StatusFilter,
+)
 from filamentry.imports.known_models import KnownLibrary
-from filamentry.imports.models import ImportRecord, TurnedDownFile
+from filamentry.imports.models import Estimate, ImportRecord, Plate, TurnedDownFile
+from filamentry.imports.parsing.types import FileContainer, ParsedFile, ParsedPlate
 from filamentry.imports.schemas_adding import (
     FileOnItsWayOut,
     ImportDraft,
@@ -25,6 +34,7 @@ from filamentry.imports.schemas_adding import (
     ReviewOut,
     StatusCounts,
 )
+from filamentry.imports.values import plate_key, total_in_file
 from filamentry.library.contracts import FileRole
 
 
@@ -215,6 +225,10 @@ def record_row(
     session: Session, record: ImportRecord, question: QuestionCode | None
 ) -> ImportRowOut:
     parsed = pairing.parsed_of(record)
+    partners = pairing.goes_with(session, record)
+
+    if parsed is not None and parsed.plates and partners:
+        parsed = _with_matched_figures(session, record, parsed, partners)
 
     return ImportRowOut(
         id=record.id,
@@ -230,7 +244,7 @@ def record_row(
                 role=one.role,
                 status=shown_status(one, None),
             )
-            for one in pairing.goes_with(session, record)
+            for one in partners
         ],
         size_bytes=record.size_bytes,
         found=None if parsed is None else views.found_out(parsed),
@@ -244,6 +258,91 @@ def record_row(
         created_at=record.created_at,
         finished_at=record.finished_at,
     )
+
+
+def _with_matched_figures(
+    session: Session, record: ImportRecord, project: ParsedFile, partners: Sequence[ImportRecord]
+) -> ParsedFile:
+    """Summarise the files in the import, one set of figures per project plate."""
+    draft = drafts.draft_in(record.draft)
+    answers = {(one.import_id, one.sliced_plate): one for one in draft.files}
+    by_plate: dict[str, list[ParsedPlate]] = defaultdict(list)
+    saved_gcode = _saved_gcode_matches(session, record, partners)
+
+    for partner in partners:
+        if partner.role != FileRole.MODEL or partner.id in draft.left_out_files:
+            continue
+
+        sliced = pairing.parsed_of(partner)
+
+        if sliced is None or sliced.container not in (
+            FileContainer.GCODE,
+            FileContainer.SLICED_3MF,
+        ):
+            continue
+
+        is_gcode = sliced.container is FileContainer.GCODE
+        matched = {} if is_gcode else pairing.matching_plates(project, sliced)
+
+        for plate in sliced.plates:
+            number = plate.slicer_plate_id
+            answer = answers.get((partner.id, None if is_gcode else number))
+
+            if answer is not None:
+                target = answer.plate if answer.role is FileRoleHere.PLATE else None
+            elif is_gcode and partner.model_file_id is not None:
+                target = saved_gcode.get(partner.model_file_id)
+            elif is_gcode and len(project.plates) == 1:
+                target = project.plates[0].slicer_plate_id
+            else:
+                target = matched.get(number)
+
+            if target:
+                by_plate[plate_key(target)].append(plate)
+
+    plates = []
+
+    for plate in project.plates:
+        candidates = by_plate[plate_key(plate.slicer_plate_id)]
+        chosen = plate
+
+        if len(candidates) == 1:
+            [sliced_plate] = candidates
+
+            if total_in_file(sliced_plate) is not None or total_in_file(plate) is None:
+                chosen = sliced_plate
+
+        plates.append(chosen)
+
+    return project.model_copy(update={"plates": tuple(plates)})
+
+
+def _saved_gcode_matches(
+    session: Session, record: ImportRecord, partners: Sequence[ImportRecord]
+) -> dict[UUID, str]:
+    """Reuse the plate assignments saved by the review for plain G-code."""
+    file_ids = [
+        one.model_file_id
+        for one in partners
+        if one.model_file_id is not None and one.file_name.lower().endswith(".gcode")
+    ]
+
+    if record.project_id is None or not file_ids:
+        return {}
+
+    rows = session.execute(
+        select(Estimate.model_file_id, Plate.slicer_plate_id)
+        .join(Plate, Plate.id == Estimate.plate_id)
+        .where(Plate.project_id == record.project_id, Estimate.model_file_id.in_(file_ids))
+        .distinct()
+    )
+    by_file: dict[UUID, list[str]] = defaultdict(list)
+
+    for file_id, number in rows:
+        if file_id is not None:
+            by_file[file_id].append(number)
+
+    return {file_id: numbers[0] for file_id, numbers in by_file.items() if len(numbers) == 1}
 
 
 def _turned_down_row(row: TurnedDownFile) -> ImportRowOut:

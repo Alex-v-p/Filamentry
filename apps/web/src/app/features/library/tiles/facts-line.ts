@@ -83,7 +83,7 @@ function fact(model: ModelSummary, facts: FactsState, options: FactsOptions): st
       return `${build.pieces_ready} of ${build.pieces_needed} pieces`;
     }
 
-    return `${needed} ${needed === 1 ? 'part' : 'parts'}`;
+    return `${needed} needed ${needed === 1 ? 'part' : 'parts'}`;
   }
 
   if ((model.set_quantity ?? 0) >= 2) {

@@ -165,6 +165,24 @@ describe('the page of one print', () => {
   it('calls every slot by the number that the filament pages use', async () => {
     const { fixture, http } = await openPrint();
 
+  it('shows the saved start and calls each slot by its filament number', async () => {
+    const params = convertToParamMap({ id: 'print-1' });
+
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    await setUpSurfaces({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(PrintPage);
+    const http = TestBed.inject(HttpTestingController);
+
     await settle();
     http.expectOne('/api/v1/printer/prints/print-1').flush(PRINT);
     await settle();
@@ -180,6 +198,7 @@ describe('the page of one print', () => {
       [...one.children].map(textOf),
     );
 
+    expect(textOf(element)).toContain('Started 15 Jan 2026, 19:00');
     expect(used[0]).toMatch(/^Black A B-04.*Slot 1Before/);
     expect(used[1]).toMatch(/^White W-01.*Slot 2Before/);
     expect(loaded).toEqual([

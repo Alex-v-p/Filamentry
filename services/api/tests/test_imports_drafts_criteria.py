@@ -83,7 +83,12 @@ def test_5_the_enclosure_with_its_sliced_file_is_one_import(incoming: Incoming) 
     plates = page["review"]["plates"]
     figures = [one["after"] for one in plates]
 
-    assert incoming.client.get(f"{API}/files").json()["total"] == 1
+    imports = incoming.client.get(f"{API}/files").json()
+    assert imports["total"] == 1
+    [row] = imports["items"]
+    assert row["found"]["plates"] == 12
+    assert row["found"]["plates_without_grams"] == 0
+    assert row["found"]["known_grams"] == "1110.57"
     assert page["review"]["waiting_for"] == ["parts"]
     assert len(page["review"]["parts"]) == 11
     assert [one["number"] for one in plates] == [f"{number:02}" for number in range(1, 13)]
@@ -159,6 +164,11 @@ def test_36_the_plates_without_a_file_stay_unknown(incoming: Incoming) -> None:
     plates = incoming.plates(incoming.added(page)["model_id"])
     known = {n: one["total_grams"] for n, one in plates.items() if one["total_grams"] is not None}
     assert (len(plates), known) == (12, {"03": "1", "05": "2"})
+
+    [row] = incoming.client.get(f"{API}/files", params={"status": "added"}).json()["items"]
+    assert row["found"]["plates"] == 12
+    assert row["found"]["plates_without_grams"] == 10
+    assert row["found"]["known_grams"] == "3"
 
 
 def test_47_a_file_that_is_too_detailed_loses_only_its_shape(incoming: Incoming) -> None:
