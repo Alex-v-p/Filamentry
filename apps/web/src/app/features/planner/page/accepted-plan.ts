@@ -92,6 +92,14 @@ export class AcceptedPlan {
     return headline ? headlineWords(headline, this.outsidePrint()) : null;
   });
 
+  /**
+   * Made with another printer source, so on another clock. The server leaves the headline out only
+   * then, and for a sample plan beside another source, which asks nothing.
+   */
+  protected readonly needsNewPlan = computed(
+    () => this.page().headline === null && !this.page().is_demo,
+  );
+
   protected readonly awaitsSlice = computed(() => waitsForNewSlice(this.rows()));
 
   private readonly endIsTentative = computed(

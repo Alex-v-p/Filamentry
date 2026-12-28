@@ -41,6 +41,9 @@ export class PlanTotals {
 
   readonly before = input<TotalsView | null>(null);
 
+  /** The two plans are on two clocks, so their dates have the year. */
+  readonly withYear = input(false);
+
   protected readonly lines = computed(() => {
     const now = this.totals();
     const before = this.before();
@@ -51,7 +54,7 @@ export class PlanTotals {
     });
 
     return [
-      line('Off the bed', (totals) => whenText(totals.off_bed_at)),
+      line('Off the bed', (totals) => whenText(totals.off_bed_at, this.withYear())),
       line('Visits', (totals) => countText(totals.visits)),
       line('Prints that end at night', (totals) => countText(totals.night_ends)),
       line('Spools to load', (totals) => countText(totals.spool_loads)),

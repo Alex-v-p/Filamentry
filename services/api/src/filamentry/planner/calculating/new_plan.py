@@ -22,6 +22,7 @@ from filamentry.planner.engine.types import (
     Unplaced,
     UnplacedReason,
 )
+from filamentry.planner.follow.plan_clock import is_on_other_clock, with_clock
 from filamentry.planner.plan_contracts import (
     Cause,
     LeftOut,
@@ -86,7 +87,7 @@ def make_plan(
     runs = _Runs(session, question, result).all()
 
     return NewPlan(
-        causes=about.causes,
+        causes=with_clock(about.causes, question.source.kind),
         basis=basis_of(question),
         made_with=PlanMadeWith(question.settings_version, question.settings),
         totals=_totals(question, result, runs),
@@ -482,7 +483,8 @@ def is_same_plan(question: PlanQuestion, new: NewPlan) -> bool:
     no difference: those follow what really happens."""
     accepted = question.accepted
 
-    if accepted is None:
+    # The times of a plan from another source are of another clock, so the owner needs the new one.
+    if accepted is None or is_on_other_clock(accepted, question.source.kind):
         return False
 
     # Something was added since. When it can't be planned, the owner has to hear why.

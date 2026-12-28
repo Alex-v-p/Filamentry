@@ -32,6 +32,28 @@
       <app-plan-panel [panel]="panel" [offline]="offline()" (asked)="commanded.emit($event)" />
     }
 
+    @if (needsNewPlan()) {
+      <section class="panel col g8 p-5" aria-labelledby="needs-new-plan">
+        <h2 class="t3" id="needs-new-plan">You need a new plan</h2>
+
+        <p>
+          This plan was made with another printer source, so its times are on another clock. It
+          stays accepted and keeps its filament reserved until you accept a new one.
+        </p>
+
+        <button
+          appButton
+          class="self-start"
+          kind="primary"
+          [unavailable]="offline()"
+          [reasonId]="offline() ? offlineReason : null"
+          (click)="!offline() && commanded.emit({ kind: 'calculate', cause: 'calculated_again' })"
+        >
+          Calculate again
+        </button>
+      </section>
+    }
+
     @if (headline(); as words) {
       <div class="col g8">
         <h2 class="display">{{ words.title }}</h2>
@@ -118,7 +140,7 @@
   </div>
 
   <div class="side col g32">
-    @if (visits().length) {
+    @if (visits().length && !needsNewPlan()) {
       <section class="col g8">
         <h2 class="t2">When you’re needed</h2>
 

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from filamentry.planner.follow.facts import PlanNow
 from filamentry.planner.plan_contracts import PlanRun
+from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent, SlotKind
 
@@ -39,8 +40,10 @@ class SlotSteps:
 
     def __init__(self, now: PlanNow, order: Sequence[PlanRun]) -> None:
         self._slots = _slots_now(now)
+        self._takes = _spools_it_takes(now)
         self._steps: dict[tuple[UUID, int], SlotStep] = {}
-        self.loads = 0
+        # None: a spool belongs to another printer than these slots, so nobody can count them.
+        self.loads: int | None = 0
 
         for run in order:
             for line in run.lines:
@@ -55,6 +58,11 @@ class SlotSteps:
         return next((slot for slot, held in self._slots.items() if held.spool_id == spool_id), None)
 
     def _load(self, spool_id: UUID, planned: int | None) -> SlotStep:
+        if spool_id not in self._takes:
+            self.loads = None
+
+            return SlotStep(None)
+
         loaded_in = self.slot_of(spool_id)
 
         if loaded_in is not None:
@@ -65,9 +73,22 @@ class SlotSteps:
 
         before = self._slots.get(planned, _NEVER_SAID)
         self._slots[planned] = _Slot(spool_id, is_unknown=False)
-        self.loads += 1
+        self.loads = None if self.loads is None else self.loads + 1
 
         return SlotStep(planned, is_unknown=before.is_unknown, takes_out=before.spool_id)
+
+
+def _spools_it_takes(now: PlanNow) -> frozenset[UUID]:
+    """The slots of the recorded demo take sample spools only, and those of the owner his own
+    (D0, "What is demo")."""
+    is_demo = now.source.kind is SourceKind.DEMO
+
+    planned = {
+        line.spool_id for run in now.plan.runs for line in run.lines if line.spool_id is not None
+    }
+    stock = spools.list_stock(now.session, sorted(planned))
+
+    return frozenset(one.spool_id for one in stock if one.simulated == is_demo)
 
 
 def _slots_now(now: PlanNow) -> dict[int, _Slot]:

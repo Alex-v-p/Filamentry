@@ -19,6 +19,7 @@ from filamentry.library import service as library
 from filamentry.planner import plan_store
 from filamentry.planner.builds.stored import STOPPED
 from filamentry.planner.fit_rule import open_test, print_fits
+from filamentry.planner.follow.plan_clock import is_on_other_clock
 from filamentry.planner.follow.spoken_ends import SaidMoment, moments_said
 from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.plan_contracts import (
@@ -97,6 +98,9 @@ class PlanNow:
         self.now = self.source.now
         # Another source than it was made for: the sample plan keeps its dates and asks nothing.
         self.is_followed = not plan.is_demo or self.source.kind is SourceKind.DEMO
+        # The owner's own plan, made while the times were those of another source. It stays accepted
+        # with what it reserves, shows the times it was made with, and needs a new plan.
+        self.needs_new_plan = self.is_followed and is_on_other_clock(plan, self.source.kind)
 
     # --- Prints ---
 
