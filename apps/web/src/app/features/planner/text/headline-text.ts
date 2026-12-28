@@ -2,6 +2,7 @@
 import { formatDuration } from '../../../core/format/duration';
 import { formatTime, localDay } from '../../../core/format/instant';
 import type { HeadlineView } from '../data/page-types';
+import { plateLabel } from '../data/timeline-data';
 import { shortDay } from './when-text';
 import { timeText } from './tentative';
 
@@ -14,8 +15,12 @@ export interface HeadlineWords {
 
 /** `onBed`: the print to take off, also when it isn't a plate of the plan. */
 export function headlineWords(headline: HeadlineView, onBed: string | null): HeadlineWords {
-  const starts = headline.starts?.name ?? 'the next plate';
-  const takesOff = headline.takes_off?.name ?? onBed;
+  const starts = headline.starts
+    ? (headline.starts.name ?? plateLabel(headline.starts))
+    : 'the next plate';
+  const takesOff = headline.takes_off
+    ? (headline.takes_off.name ?? plateLabel(headline.takes_off))
+    : onBed;
   const action = takesOff ? `Take off ${takesOff} and start` : 'Start';
   const next = headline.starts ? [`${action} ${starts} from OrcaSlicer.`] : [];
   const late = lateText(headline);
@@ -29,8 +34,12 @@ export function headlineWords(headline: HeadlineView, onBed: string | null): Hea
         title: 'Check that the bed is empty',
         sentences: headline.starts ? [`Then start ${starts} from OrcaSlicer.`] : [],
       };
-    case 'take_it_off':
-      return { title: 'You can take it off now', sentences: needed };
+    case 'take_it_off': {
+      const takeOff = `Take off ${takesOff ?? 'the print on the bed'}`;
+      const title = headline.starts ? `${takeOff}, then start ${starts} from OrcaSlicer` : takeOff;
+
+      return { title, sentences: late ? [late] : [] };
+    }
     case 'be_back_today':
     case 'be_back_later':
       return { title: beBack(headline), sentences: needed };

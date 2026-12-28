@@ -1,6 +1,6 @@
 /**
  * The camera picture with its age, and the line of the camera check under it. A picture that isn't
- * live is grey, dimmed and named "not live"; without any picture the area is black and says why.
+ * live is grey, dimmed and named "not live"; without a picture a short placeholder says why.
  */
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 
@@ -22,15 +22,14 @@ const LONG_WITHOUT_PICTURE_S = 60;
   imports: [Icon],
   host: { class: 'col g8' },
   template: `
-    <figure
-      class="tile relative overflow-hidden text-white max-lg:-mx-4 max-lg:rounded-none"
-      style="background: #101211"
-      [class]="isShort() ? 'h-[210px] lg:h-[520px]' : 'h-[230px] lg:h-[560px]'"
-    >
-      @if (url(); as url) {
+    @if (url(); as url) {
+      <figure
+        class="tile relative overflow-hidden text-white max-lg:-mx-4 max-lg:rounded-none"
+        [class]="isShort() ? 'h-[210px] lg:h-[520px]' : 'h-[230px] lg:h-[560px]'"
+      >
         <button type="button" class="block size-full" aria-label="Full screen" (click)="open()">
           <img
-            class="size-full object-cover"
+            class="size-full object-contain"
             alt="Camera view of the print bed"
             [class.brightness-50]="!isLive()"
             [class.grayscale]="!isLive()"
@@ -44,13 +43,14 @@ const LONG_WITHOUT_PICTURE_S = 60;
           <app-icon [name]="isLive() ? 'cam' : 'clock'" />
           {{ caption() }}
         </figcaption>
-      } @else {
-        <div class="col g8 absolute inset-0 items-center justify-center p-6 text-center">
-          <app-icon name="camoff" />
-          <p>{{ emptyText() }}</p>
-        </div>
-      }
-    </figure>
+      </figure>
+    } @else {
+      <div class="tile col g8 items-center p-4 text-center">
+        <app-icon name="camoff" />
+        <p>{{ emptyText() }}</p>
+        <p class="s m">Last picture {{ lastPictureTime() }}</p>
+      </div>
+    }
 
     @if (lostText(); as text) {
       <p class="s m">{{ text }}</p>
@@ -94,6 +94,8 @@ export class CameraPanel {
   private readonly receivedAt = computed(
     () => this.camera.receivedAt() ?? this.printer().camera.received_at,
   );
+
+  protected readonly lastPictureTime = computed(() => clockTime(this.receivedAt()));
 
   protected readonly caption = computed(() => {
     if (this.isLive()) {

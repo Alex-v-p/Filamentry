@@ -19,7 +19,7 @@ import { exactGrams } from '../text/amount-text';
         <div class="row g12">
           <h2 id="reserved-title" class="t2 grow">Reserved for your plan</h2>
 
-          <a class="btn sm" [routerLink]="planLink">Open the plan</a>
+          <a class="btn sm" [routerLink]="planLink">Open plan</a>
         </div>
 
         @if (viewport.isPhone()) {

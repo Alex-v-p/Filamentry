@@ -48,7 +48,7 @@ describe('the page of one spool', () => {
     fixture.detectChanges();
   }
 
-  async function open(changes: Parameters<typeof spoolData>[0]): Promise<void> {
+  async function open(changes: Parameters<typeof spoolData>[0], items = [change]): Promise<void> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -60,7 +60,7 @@ describe('the page of one spool', () => {
 
     await answer(PAGE, spoolData(changes).page);
     await answer(SPOOL, { id: 'black-a', label: 'Black A' });
-    await answer(`${PAGE}/history`, { items: [change], total: 1 });
+    await answer(`${PAGE}/history`, { items, total: items.length });
   }
 
   const buttonTexts = () =>
@@ -77,6 +77,42 @@ describe('the page of one spool', () => {
     expect(buttonTexts()).toContain('Enter the empty weight');
     expect(buttonTexts()).not.toContain('Enter a rough amount');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('640 g with the spool');
+  });
+
+  it('shows one Weigh action and omits amounts equal to On the spool', async () => {
+    await open({ amount: amount() });
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(
+      [...page.querySelectorAll('a, button')].filter((one) => one.textContent.trim() === 'Weigh'),
+    ).toHaveLength(1);
+    expect(page.textContent).not.toContain('Free to use');
+    expect(page.textContent).not.toContain('Expected left');
+  });
+
+  it('keeps the distinct free and expected amounts', async () => {
+    await open({ amount: amount({ free_g: '162', expected_left_g: '170', reserved_g: '30' }) });
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('app-spool-figures')?.textContent).toContain('Free to use');
+    expect(page.querySelector('app-spool-figures')?.textContent).toContain('Expected left');
+  });
+
+  it('has a single hatch for an unknown amount and no empty history table', async () => {
+    await open(
+      {
+        amount: amount({ certainty: 'unknown', net_g: null, free_g: null, expected_left_g: null }),
+      },
+      [],
+    );
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('app-spool-figures app-figure app-hatch')).toBeNull();
+    expect(page.querySelector('app-share-bar app-hatch')).not.toBeNull();
+    expect(page.querySelector('app-spool-history table')).toBeNull();
+    expect(page.querySelector('app-spool-history')?.textContent).toContain(
+      'No changes recorded yet.',
+    );
   });
 
   it('takes back the change of the empty weight with "Undo the change"', async () => {

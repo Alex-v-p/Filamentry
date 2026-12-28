@@ -11,8 +11,9 @@ import type { HistoryLine } from './history-words';
 import { NoteAction, noteOfSpool } from './note-of-spool';
 import type { SpoolData } from './spool-words';
 
-const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
-  weigh: 'Weigh',
+type OtherAction = Exclude<NoteAction, { kind: 'weigh' }>;
+
+const BUTTON_TEXT: Record<OtherAction['kind'], string> = {
   empty_weight: 'Confirm or change',
   confirm: 'Confirm the print',
   new_plan: 'Make a new plan',
@@ -25,9 +26,9 @@ const BUTTON_TEXT: Record<NoteAction['kind'], string> = {
   template: `
     @if (note(); as note) {
       <app-note [kind]="note.kind" [heading]="note.title" [body]="note.text">
-        @if (note.action; as action) {
-          <button noteAction type="button" class="btn sm" (click)="run(action, $event)">
-            {{ buttonText[action.kind] }}
+        @if (note.action && note.action.kind !== 'weigh') {
+          <button noteAction type="button" class="btn sm" (click)="run(note.action, $event)">
+            {{ buttonText[note.action.kind] }}
           </button>
         }
       </app-note>
@@ -68,7 +69,7 @@ export class SpoolNote {
     );
   });
 
-  protected run(action: NoteAction, event: Event): void {
+  protected run(action: OtherAction, event: Event): void {
     const spoolId = this.data().spool.id;
 
     if (action.kind === 'empty_weight') {
@@ -77,12 +78,8 @@ export class SpoolNote {
       openEmptyWeightDialog(this.surfaces, { spoolId, origin });
     } else if (action.kind === 'new_plan') {
       void this.router.navigateByUrl(filamentLinks.newPlan);
-    } else if (action.kind === 'confirm') {
-      void this.router.navigateByUrl(filamentLinks.confirmPrint(action.attemptId));
     } else {
-      const link = filamentLinks.weigh(spoolId);
-
-      void this.router.navigate([link.path], { queryParams: link.query });
+      void this.router.navigateByUrl(filamentLinks.confirmPrint(action.attemptId));
     }
   }
 }

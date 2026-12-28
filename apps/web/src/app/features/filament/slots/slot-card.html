@@ -89,26 +89,29 @@
   <p class="s m">{{ sinceAlone() }}</p>
 }
 
-<app-slot-colour-note
-  class="max-md:hidden"
-  [class.order-last]="isHolder()"
-  [class.basis-full]="isHolder()"
-  [place]="place()"
-  [printerId]="printerId()"
-  [isOffline]="offlineSince() !== null"
-  (changeRequested)="changeRequested.emit()"
-  (answered)="changed.emit()"
-/>
-
-<!-- On a phone the whole card is the button; this one stays for the keyboard and screen readers. -->
-<button
-  appButton
-  small
-  [class.w-full]="!isHolder() && !phone.isPhone()"
-  [class.sr-only]="phone.isPhone()"
-  [class.focus-visible:not-sr-only]="phone.isPhone()"
-  [unavailable]="offlineSince() !== null"
-  (click)="changeRequested.emit()"
->
-  {{ buttonWords() }}
-</button>
+@if (place().colour_note && place().spool) {
+  @if (!phone.isPhone()) {
+    <app-slot-colour-note
+      [class.order-last]="isHolder()"
+      [class.basis-full]="isHolder()"
+      [place]="place()"
+      [printerId]="printerId()"
+      [isOffline]="offlineSince() !== null"
+      (changeRequested)="changeRequested.emit()"
+      (answered)="changed.emit()"
+    />
+  }
+} @else {
+  <!-- On a phone the whole card is the button; this one stays for the keyboard and screen readers. -->
+  <button
+    appButton
+    small
+    [class.w-full]="!isHolder() && !phone.isPhone()"
+    [class.sr-only]="phone.isPhone()"
+    [class.focus-visible:not-sr-only]="phone.isPhone()"
+    [unavailable]="offlineSince() !== null"
+    (click)="changeRequested.emit()"
+  >
+    {{ buttonWords() }}
+  </button>
+}

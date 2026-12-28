@@ -125,7 +125,11 @@ describe('the Printer page', () => {
 
     const slots = element.querySelector('app-slots-block')?.textContent;
 
-    expect(slots?.includes('Your own slots are kept')).toBe(source === 'demo');
+    expect(
+      slots?.includes(
+        'These are the slots of the sample printer. Your own slots come back when you leave the sample printer.',
+      ),
+    ).toBe(source === 'demo');
   });
 
   it('shows the first use without a printer', async () => {

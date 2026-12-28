@@ -1,5 +1,16 @@
 /** "Correct the amount" (H18.6, H18.16 to H18.18, H18.20) and "Enter a rough amount" (H18.13). */
-import { Component, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { FormField, applyWhen, disabled, validate } from '@angular/forms/signals';
 import { Router } from '@angular/router';
 import { Observable, map, of } from 'rxjs';
@@ -71,7 +82,7 @@ const LONGEST_NOTE = 200;
   template: `
     <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
       @if (page.data(); as spool) {
-        <form class="col g16" #editor="appEditForm" [appEditForm]="form">
+        <form class="col g16" #fields #editor="appEditForm" [appEditForm]="form">
           @if (!isRough) {
             <app-radio-field
               label="What happened?"
@@ -146,6 +157,10 @@ const LONGEST_NOTE = 200;
   `,
 })
 export class CorrectAmountDialog {
+  private readonly document = inject(DOCUMENT);
+
+  private readonly fields = viewChild<ElementRef<HTMLFormElement>>('fields');
+
   private readonly api = inject(ApiClient);
 
   private readonly changes = inject(SpoolChanges);
@@ -354,6 +369,15 @@ export class CorrectAmountDialog {
   protected readonly answers = whenChoices;
 
   constructor() {
+    afterRenderEffect(() => {
+      const fields = this.fields()?.nativeElement;
+      const title = fields?.closest('app-surface-frame')?.querySelector('[data-surface-title]');
+
+      if (title && this.document.activeElement === title) {
+        fields?.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"])')?.focus();
+      }
+    });
+
     effect(() => {
       const preview = this.preview.data();
 

@@ -37,12 +37,13 @@ describe('the words of a slot', () => {
       'It’s 18:16 now. Enter an earlier time.',
     );
     expect(earlierProblem('2026-01-12', '18:00', NOW, '2026-01-12T18:10:00Z')).toBe(
-      'Choose a time after 12 Jan, 19:10. That’s when this slot last changed.',
+      'Choose 12 Jan, 19:10 or a later time. That’s when this slot last changed.',
     );
     expect(earlierProblem('2026-01-15', '18:00', NOW, '2026-01-15T17:10:00Z')).toContain(
-      'after 15 Jan, 18:10.',
+      'Choose 15 Jan, 18:10 or a later time.',
     );
     expect(earlierProblem('2026-01-15', '18:00', NOW, null)).toBeNull();
+    expect(earlierProblem('2026-01-15', '18:10', NOW, '2026-01-15T17:10:00Z')).toBeNull();
   });
 
   it('tells that a print after the swap moves to the new spool', () => {

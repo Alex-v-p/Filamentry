@@ -50,9 +50,20 @@ export class ProjectSection {
 
   protected readonly colours = computed(() =>
     this.project()
-      .colours.map((colour) => `${colour.colour_name ?? 'Unknown colour'} ${colour.plates}`)
+      .colours.map(
+        (colour) =>
+          `${colour.colour_name ?? 'Unknown colour'} · ${colour.plates} ${colour.plates === 1 ? 'plate' : 'plates'}`,
+      )
       .join(', '),
   );
+
+  protected readonly plateCount = computed(() => {
+    const { plates } = this.project();
+    const optional = plates.filter((plate) => plate.is_optional).length;
+    const total = `${plates.length} ${plates.length === 1 ? 'plate' : 'plates'}`;
+
+    return optional ? `${total}, ${optional} optional` : total;
+  });
 
   protected readonly needed = computed(() => totalsText(this.project().needed));
 

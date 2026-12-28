@@ -49,7 +49,7 @@ export function earlierProblem(
     // With the day also for today, where the short form would repeat the time.
     const changed = `${dayMonth(lastChange, Date.parse(now))}, ${formatTime(lastChange)}`;
 
-    return `Choose a time after ${changed}. That’s when this slot last changed.`;
+    return `Choose ${changed} or a later time. That’s when this slot last changed.`;
   }
 
   return null;

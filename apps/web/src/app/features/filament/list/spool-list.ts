@@ -29,7 +29,7 @@ import { UsedUp } from '../forms/used-up';
 import { SelectedBar } from '../select/selected-bar';
 import { NoMatch, NoneInUse } from '../states/list-states';
 import { UsedUpToggle } from '../used-up/used-up-toggle';
-import { totalSentences, underListSentences } from './list-sentences';
+import { totalSentences } from './list-sentences';
 import { rowView } from './row-view';
 import { SpoolPhoneRows } from './spool-phone-rows';
 import { SpoolTable } from './spool-table';
@@ -134,10 +134,6 @@ interface HeldSource {
         [isShown]="view().usedup"
         (toggled)="viewChanged.emit({ ...view(), usedup: !view().usedup })"
       />
-    }
-
-    @for (sentence of sentences(); track $index) {
-      <p class="s m">{{ sentence }}</p>
     }
 
     @if (withoutSamples(); as line) {
@@ -255,10 +251,6 @@ export class SpoolList {
   });
 
   protected readonly totals = computed(() => totalSentences(this.list()));
-
-  protected readonly sentences = computed(() =>
-    underListSentences(this.list().in_the_way, this.offlineSince()),
-  );
 
   protected readonly withoutSamples = computed(() => {
     const { counts_own_only, sample_spools } = this.list();

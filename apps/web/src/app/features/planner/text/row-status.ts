@@ -77,7 +77,12 @@ const TABLE: Table = {
     );
   },
   plate_not_planned: ({ plate }) => view(`${plate} isn’t planned`, 'warn', 'warn'),
-  waits_for_fit: ({ plates }) => view(`Fit of ${plates.join(' and ')}`, 'none', 'ruler'),
+  waits_for_fit: ({ plates }) =>
+    view(
+      `Waits for the fit check of ${plates.length === 1 ? 'plate' : 'plates'} ${plates.join(' and ')}`,
+      'none',
+      'ruler',
+    ),
   planned: () => view('Planned', 'none', 'clock'),
 };
 

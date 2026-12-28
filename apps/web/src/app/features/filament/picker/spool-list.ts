@@ -210,8 +210,7 @@ class SpoolList {
       return;
     }
 
-    // Home, End and letters belong to the text that is being typed.
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.shiftKey) {
       return;
     }
 

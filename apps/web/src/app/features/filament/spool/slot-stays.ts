@@ -36,7 +36,9 @@ function placeName(stay: SlotStay): string {
 
 function stayText(stay: SlotStay, nowMs: number): string {
   if (stay.loaded_until === null) {
-    return stay.since_unknown ? 'Since unknown' : `Since ${lineMoment(stay.loaded_from, nowMs)}`;
+    return stay.since_unknown
+      ? 'Since unknown'
+      : `Since ${lineMoment(stay.loaded_from, nowMs, true)}`;
   }
 
   // `loaded_from` is then only the moment of saving.

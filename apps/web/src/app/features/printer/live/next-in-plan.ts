@@ -32,7 +32,7 @@ import { whenText } from '../../planner/text/when-text';
     <p class="s">Planned start: {{ startsAt() }}</p>
     <p class="s">{{ advice() }}</p>
 
-    <a class="link s self-start" [routerLink]="planLink">Open the plan</a>
+    <a class="link s self-start" [routerLink]="planLink">Open plan</a>
   `,
 })
 export class NextInPlan {

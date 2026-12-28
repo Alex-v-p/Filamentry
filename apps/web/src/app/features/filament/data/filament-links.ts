@@ -49,7 +49,7 @@ export const filamentLinks = {
 
   systemHealth: '/storage',
 
-  /** "Make a new plan" and "Open the plan" (D5): the planner offers both on its own page. */
+  /** "Make a new plan" and "Open plan" (D5): the planner offers both on its own page. */
   newPlan: plannerLinks.plan,
 
   openPlan: plannerLinks.plan,

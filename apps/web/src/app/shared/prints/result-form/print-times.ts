@@ -1,5 +1,5 @@
 /** Started and Ended of a print logged by hand (D6, "Result form", field 5). */
-import { parseInstant } from '../../../core/format/instant';
+import { localDay, parseInstant } from '../../../core/format/instant';
 import { localMoment, resolveLocalTime } from '../../ui/forms';
 import { missingTimeProblem } from '../../ui/forms/values/local-time';
 import type { Answers, MomentAnswer } from './answers';
@@ -83,7 +83,10 @@ export function isSameMoment(first: MomentAnswer, second: MomentAnswer): boolean
 }
 
 /** Both empty is fine: the times are optional. */
-export function momentProblem({ day, time, isUnreadable }: MomentAnswer): MomentProblem | null {
+export function momentProblem(
+  { day, time, isUnreadable }: MomentAnswer,
+  latestMs: number | null = null,
+): MomentProblem | null {
   if (isUnreadable) {
     return {};
   }
@@ -96,11 +99,26 @@ export function momentProblem({ day, time, isUnreadable }: MomentAnswer): Moment
     return { day: 'Enter the day.' };
   }
 
+  const future = 'A print cannot be logged in the future.';
+  const latestDay = latestMs === null ? null : localDay(new Date(latestMs).toISOString());
+
+  if (latestDay && day > latestDay) {
+    return { day: future };
+  }
+
   if (!time) {
     return { time: 'Enter the time.' };
   }
 
   const missing = missingTimeProblem(day, time);
 
-  return missing ? { time: missing } : null;
+  if (missing) {
+    return { time: missing };
+  }
+
+  const instant = momentInstant({ day, time });
+
+  return latestMs !== null && instant !== null && Date.parse(instant) > latestMs
+    ? { time: future }
+    : null;
 }

@@ -6,7 +6,7 @@ import { FilamentDot } from '../../../shared/ui/filament';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { FilamentStore } from '../../filament/data/filament-store';
 import { onSpoolText } from '../../filament/text/amount-text';
-import { DEMO_SLOTS_NOTE } from '../../filament/text/slot-text';
+import { SAMPLE_SLOTS_NOTE } from '../../filament/text/slot-text';
 import { printerLinks } from '../printer-links';
 import type { LastReadings } from './last-status';
 import type { PrinterData as Printer, PrinterPageData, SlotData } from './page-types';
@@ -139,7 +139,7 @@ export class SlotsBlock {
 
   protected readonly slots = this.store.slots;
 
-  protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
+  protected readonly demoSlotsNote = SAMPLE_SLOTS_NOTE;
 
   private readonly printer = computed<Printer | null>(() => this.page().printer);
 

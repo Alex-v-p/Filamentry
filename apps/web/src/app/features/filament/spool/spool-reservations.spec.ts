@@ -82,6 +82,13 @@ async function startsShown(changes: Partial<Setup>): Promise<string> {
   });
   await fixture.whenStable();
 
+  const element = fixture.nativeElement as HTMLElement;
+  const planLink = [...element.querySelectorAll('a')].find(
+    (link) => link.textContent.trim() === 'Open plan',
+  );
+
+  expect(planLink?.getAttribute('href')).toBe('/planner');
+
   const text = (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
 
   // Desktop shows a table and a phone a list; both hold the start right after the grams or name.

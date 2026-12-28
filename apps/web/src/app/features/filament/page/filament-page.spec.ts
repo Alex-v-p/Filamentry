@@ -100,6 +100,42 @@ describe('the Filament page', () => {
 
   const withMaterials = { ...list().choices, materials: [{ value: 'PETG', count: 2 }] };
 
+  it.each([true, false])(
+    'puts the held-spool warning and actions before the list (phone %s)',
+    async (phone) => {
+      await open(
+        phone,
+        list({
+          in_the_way: [
+            {
+              attempt_id: 'clip',
+              name: 'Test clip',
+              phase: 'ended',
+              spools: [row('1', 'Black A').spool],
+              may_use: [],
+              has_unknown_spool: false,
+              unknown_slot: null,
+            },
+          ],
+        }),
+      );
+
+      const note = page().querySelector('.note.warn')!;
+      expect(note.textContent).toContain('Some spools can’t be used for new plates yet');
+      expect(note.textContent).toContain('Black A');
+      expect(note.compareDocumentPosition(page().querySelector('app-spool-list')!)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const [weigh, confirm] = note.querySelectorAll('a');
+      expect(weigh.textContent.trim()).toBe('Weigh');
+      expect(confirm.textContent.trim()).toBe('Confirm print');
+      expect(confirm.getAttribute('href')).toBe('/printer/confirm/clip');
+
+      loseConnection();
+      expect(note.querySelector('a')).toBeNull();
+    },
+  );
+
   it('gives only the number of spools once the server can’t be reached', async () => {
     await open(false, list());
     query.set({ material: 'PETG', colour: 'Black' });

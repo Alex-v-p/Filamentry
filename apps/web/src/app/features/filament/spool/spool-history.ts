@@ -29,7 +29,9 @@ import type { HistoryAnswer } from './spool-data';
     </div>
 
     @if (history().data(); as answer) {
-      @if (viewport.isPhone()) {
+      @if (answer.items.length === 0) {
+        <p class="s m">No changes recorded yet.</p>
+      } @else if (viewport.isPhone()) {
         <ul class="panel px-4">
           @for (row of rows(); track row.line.id) {
             <li

@@ -33,7 +33,9 @@ from filamentry.planner.schemas_plan import (
     PlannedLineView,
     TimesView,
 )
-from filamentry.printer.contracts import AttemptState, AttemptSummary
+from filamentry.printer.contracts import AttemptOrigin, AttemptState, AttemptSummary, SourceKind
+from filamentry.spools import service as spools
+from filamentry.spools.contracts import OWN_SLOTS, SlotKind
 
 _NO_TIMES = TimesView(
     starts_at=None, ends_at=None, off_bed_at=None, start_is_tentative=False, end_is_tentative=False
@@ -178,13 +180,18 @@ class PlanRows:
         started = self._started.get(run.run_id)
         held_g = self.filament.held_g(run.run_id, line)
 
+        slot = line.slot if step is None else step.slot
+
+        if started is not None and started.attempt.origin is AttemptOrigin.MANUAL:
+            slot = self._slot_when_started(started, line.spool_id) if len(run.lines) == 1 else None
+
         return PlannedLineView(
             channel=line.channel,
             material=None if channel is None else channel.material,
             colour_name=None if channel is None else channel.colour_name,
             colour_hex=None if channel is None else channel.colour_hex,
             spool=None if line.spool_id is None else self.names.spool(line.spool_id),
-            slot=line.slot if step is None else step.slot,
+            slot=slot,
             takes_out=(
                 None if step is None or step.takes_out is None else self.names.spool(step.takes_out)
             ),
@@ -204,6 +211,34 @@ class PlanRows:
                 and started.open_print is not None
                 and has_unknown_grams(started.open_print)
             ),
+        )
+
+    def _slot_when_started(self, started: StartedRun, spool_id: UUID | None) -> int | None:
+        """A planned slot is not evidence of where a hand-logged print used a spool."""
+        at = started.attempt.started_at
+        if at is None or spool_id is None or started.open_print is None:
+            return None
+
+        print_used_spool = any(
+            spool.is_certain and spool.spool_id == spool_id
+            for filament in started.open_print.print.filaments
+            for spool in filament.spools
+        )
+        if not print_used_spool:
+            return None
+
+        slots = self.now.source
+        if started.attempt.simulated and slots.kind is not SourceKind.DEMO:
+            return None
+
+        slots_id = slots.slots_id if started.attempt.simulated else OWN_SLOTS
+        return next(
+            (
+                one.channel
+                for one in spools.slots_at(self.now.session, slots_id, at)
+                if one.slot_kind is SlotKind.FEEDER and one.spool_id == spool_id
+            ),
+            None,
         )
 
     def _channel(self, run: PlanRun, number: int | None) -> ChannelRequirement | None:

@@ -6,6 +6,7 @@ import { OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { FilamentDot } from '../../../shared/ui/filament';
+import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { printerLinks } from '../../printer/printer-links';
 import { plannerLinks } from '../data/planner-links';
@@ -39,7 +40,17 @@ import { VisitList } from '../visits/visit-list';
 
 @Component({
   selector: 'app-accepted-plan',
-  imports: [Button, DayTimeline, FilamentDot, Icon, PlanPanel, PlateTable, RouterLink, VisitList],
+  imports: [
+    Button,
+    DayTimeline,
+    DemoMark,
+    FilamentDot,
+    Icon,
+    PlanPanel,
+    PlateTable,
+    RouterLink,
+    VisitList,
+  ],
   templateUrl: './accepted-plan.html',
   styleUrl: './accepted-plan.css',
   host: { class: 'col g32' },

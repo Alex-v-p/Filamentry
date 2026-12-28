@@ -192,25 +192,26 @@ const FITS: Record<string, string> = {
                     <h2 class="t2">{{ isLive() ? 'What was seen so far' : 'What was seen' }}</h2>
 
                     @if (lanes(); as lanes) {
-                      <div class="col g8" aria-hidden="true">
-                        @for (lane of lanes; track lane.label) {
+                      <div class="col g8">
+                        <p class="s m">
+                          {{ lanes.from }} to {{ lanes.to }} · Hatched areas were not observed
+                        </p>
+                        @for (lane of lanes.tracks; track lane.label) {
                           <div class="row g8">
                             <span class="s b w-16">{{ lane.label }}</span>
 
-                            <span class="flex h-9 grow">
+                            <span
+                              class="flex h-7 min-w-0 grow gap-0.5 overflow-hidden"
+                              aria-hidden="true"
+                            >
                               @for (piece of lane.pieces; track $index) {
                                 <span
-                                  class="border-line-strong overflow-hidden rounded-s border px-1 whitespace-nowrap"
-                                  [class.hatch]="piece.isGap"
-                                  [style.width.%]="piece.widthPct"
-                                  [style.min-width.px]="4"
-                                >
-                                  @if (piece.widthPct > 20) {
-                                    <span class="s">{{
-                                      piece.isGap ? 'Not observed' : lane.seen
-                                    }}</span>
-                                  }
-                                </span>
+                                  class="min-w-1 basis-0 rounded-s"
+                                  [class]="
+                                    piece.isGap ? 'hatch border border-line-strong' : 'bg-ink'
+                                  "
+                                  [style.flex-grow]="piece.widthPct"
+                                ></span>
                               }
                             </span>
                           </div>
@@ -676,12 +677,18 @@ export class PrintPage {
       return null;
     }
 
-    const lanes = [
-      { label: 'Status', seen: 'Printing', pieces: lanePieces(data, list.items, 'status') },
-      { label: 'Camera', seen: 'Pictures', pieces: lanePieces(data, list.items, 'camera') },
+    const tracks = [
+      { label: 'Status', pieces: lanePieces(data, list.items, 'status') },
+      { label: 'Camera', pieces: lanePieces(data, list.items, 'camera') },
     ];
 
-    return lanes[0].pieces.length ? lanes : null;
+    return tracks[0].pieces.length
+      ? {
+          from: formatTime(data.attempt.started_at),
+          to: formatTime(data.attempt.ended_by ?? data.last_seen_at),
+          tracks,
+        }
+      : null;
   });
 
   protected readonly plannedName = plannedName;

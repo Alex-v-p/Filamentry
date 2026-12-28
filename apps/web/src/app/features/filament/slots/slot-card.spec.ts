@@ -78,6 +78,20 @@ describe('the picture of a slot', () => {
 
   afterEach(() => cleanUpPage());
 
+  it('offers one Change spool button when a sample slot has a colour note', async () => {
+    const element = await card({
+      ...LOADED,
+      spool: { ...LOADED.spool!, is_demo: true },
+      colour_note: 'White',
+    });
+    const buttons = [...element.querySelectorAll('button')].map((button) =>
+      button.textContent.trim(),
+    );
+
+    expect(buttons.filter((label) => label === 'Change spool')).toHaveLength(1);
+    expect(element.textContent).toContain('The printer says slot 4 holds White');
+  });
+
   it('draws the spool large in a slot and small in the row of the holder', async () => {
     expect(drawingWidth(await card(LOADED))).toBe('96');
     expect(drawingWidth(await card({ ...LOADED, slot_kind: 'external', channel: null }))).toBe(
@@ -110,6 +124,20 @@ describe('the row of the spool holder on a phone', () => {
 
   it('leaves out "since" when the holder was never set', async () => {
     expect(await cardText(HOLDER)).toContain('Unknown. Outside the feeder.');
+  });
+
+  it('leaves the Change spool action to the separate colour note on a phone', async () => {
+    const element = await card({
+      ...LOADED,
+      slot_kind: 'external',
+      channel: null,
+      colour_note: 'White',
+    });
+
+    expect(element.querySelector('app-slot-colour-note')).toBeNull();
+    expect(
+      [...element.querySelectorAll('button')].map((button) => button.textContent.trim()),
+    ).not.toContain('Change spool');
   });
 
   it('says since when inside the sentence', async () => {

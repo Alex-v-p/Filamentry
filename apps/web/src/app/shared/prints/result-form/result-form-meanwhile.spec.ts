@@ -237,6 +237,26 @@ function samePrint(other: string): ResultFormFacts['same_print'] {
   };
 }
 
+it('labels both records and compares known grams with unknown grams', async () => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  http.expectOne('/api/v1/printer/attempts/first').flush({
+    ...attempt,
+    id: 'first',
+    usage_lines: [{ grams: '7.25' }, { grams: null }],
+  });
+  await settle();
+
+  const table = element.querySelector('app-same-print-question table')!;
+  expect(
+    [...table.querySelectorAll('th[scope="col"]')].map((cell) => cell.textContent.trim()),
+  ).toEqual(['Detail', 'This record', 'Other record']);
+  const grams = [...table.querySelectorAll('tbody tr')].find(
+    (row) => row.querySelector('th')?.textContent === 'Filament used',
+  );
+  expect(grams?.textContent).toContain('Unknown');
+  expect(grams?.textContent).toContain('7.25 g known, total unknown');
+});
+
 it('asks about the next print after "They’re two prints"', async () => {
   await open(confirm, facts({ same_print: samePrint('first') }));
   await press('They’re two prints');

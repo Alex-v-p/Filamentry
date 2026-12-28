@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import type { PlanPageData } from '../data/plan-page-store';
 import { AcceptedPlan } from './accepted-plan';
 
@@ -59,6 +60,36 @@ const data = {
 } as unknown as PlanPageData;
 
 describe('AcceptedPlan', () => {
+  it('marks a demo plan once and keeps the row mark in a mixed plan', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: DemoState, useValue: { showsMarks: () => true } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AcceptedPlan);
+    const rows = [
+      {
+        plate: { ...plate, is_demo: true },
+        status: 'planned',
+        lines: [],
+        times: { starts_at: null, ends_at: null },
+      },
+    ];
+    const show = (is_demo: boolean) => {
+      fixture.componentRef.setInput('data', { ...data, page: { ...data.page, is_demo }, rows });
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    };
+
+    const sample = show(true);
+    expect(sample.querySelector('app-demo-mark')?.textContent).toContain('Demo');
+    expect(sample.querySelector('app-plate-table')?.textContent).not.toContain('Demo');
+    expect(show(false).querySelector('app-plate-table')?.textContent).toContain('Demo');
+  });
+
   it('names the running print alongside its plate status without inventing progress', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

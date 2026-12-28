@@ -22,6 +22,7 @@ import {
   SkeletonRows,
   SkeletonText,
 } from '../../../shared/ui/feedback';
+import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { PlanCalculation } from '../calculating/calculation';
 import { CalculationStatus } from '../calculating/calculation-status';
 import { plannerLinks } from '../data/planner-links';
@@ -68,6 +69,7 @@ const NO_SPOOL_WORDS: Record<NonNullable<ProposalView['no_usable_spool']>, strin
 @Component({
   selector: 'app-planner-proposal-page',
   imports: [
+    DemoMark,
     CalculationStatus,
     DayTimeline,
     LoadContent,

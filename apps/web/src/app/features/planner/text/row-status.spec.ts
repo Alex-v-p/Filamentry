@@ -22,7 +22,11 @@ describe('rowStatusView', () => {
     [{ code: 'short', spool: 'White', grams: 16, atLeast: false }, 'White is 16 g short'],
     [{ code: 'short', spool: 'White', grams: 16, atLeast: true }, 'At least 16 g short on White'],
     [{ code: 'plate_not_planned', plate: '02' }, '02 isn’t planned'],
-    [{ code: 'waits_for_fit', plates: ['01', '02'] }, 'Fit of 01 and 02'],
+    [{ code: 'waits_for_fit', plates: ['01'] }, 'Waits for the fit check of plate 01'],
+    [
+      { code: 'waits_for_fit', plates: ['01', '02'] },
+      'Waits for the fit check of plates 01 and 02',
+    ],
     [{ code: 'planned' }, 'Planned'],
   ];
 

@@ -80,6 +80,41 @@ async function openPrint() {
 describe('the page of one print', () => {
   afterEach(() => cleanUpPage());
 
+  it('draws filled observation lanes with times and names the gaps in the table', async () => {
+    const { fixture, http } = await openPrint();
+    const attempt = { ...PRINT.attempt, origin: 'observed' };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt });
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    http
+      .expectOne((request) => request.url === '/api/v1/printer/attempts/print-1/timeline')
+      .flush({
+        items: [
+          {
+            kind: 'status_gap',
+            began_at: '2026-01-15T18:10:00Z',
+            ended_at: '2026-01-15T18:20:00Z',
+            values: {},
+          },
+        ],
+        total: 1,
+      });
+    await settle();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const timeline = [...page.querySelectorAll('section')].find(
+      (section) => section.querySelector('h2')?.textContent.trim() === 'What was seen',
+    )!;
+    const tracks = timeline.querySelector('table')?.previousElementSibling;
+    expect(tracks?.textContent).toContain('19:00 to 19:30');
+    expect(tracks?.querySelectorAll('span.bg-ink')).toHaveLength(3);
+    expect(tracks?.querySelectorAll('span.hatch')).toHaveLength(1);
+    expect(timeline.querySelector('tbody')?.textContent).toContain('19:10 to 19:20');
+    expect(timeline.querySelector('tbody')?.textContent).toContain('Status not observed');
+  });
+
   it('shows the saved fit before the print page reload answers', async () => {
     const { fixture, http } = await openPrint();
     const attempt = {

@@ -74,6 +74,7 @@ describe('EditPage', () => {
   it('says what is missing, and has nothing to discard or calculate yet', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
+    expect(text).toContain('1 plate');
     expect(text).toContain('No estimate');
     expect(text).toContain('Nothing changed yet');
     expect(button('Discard changes').getAttribute('aria-disabled')).toBe('true');

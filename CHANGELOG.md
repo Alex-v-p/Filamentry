@@ -8,7 +8,12 @@ First version in progress. The library, filament, the live printer page, activit
 - The Printer page explains how to start the simulated printer after 30 seconds without a first status or picture.
 - Search only offers questions while written answers are available. AI settings says “Not set up” when there is no connection configured.
 - Alerts and Settings agree on how many alert kinds are on, and say why camera alerts are unavailable.
-- Demo slots explain when your own slots come back.
+- Printer shows a short camera placeholder with the last picture time and fits the full picture when available.
+- Filament puts spool holds and their actions at the top, explains the sample slots, and shows one Weigh action per spool page.
+- Spool and slot pages keep unknown amounts plain, focus loaded correction fields, and make slot choices and times clearer.
+- The planner names what to take off and what to start in OrcaSlicer, spells out fit waits and optional plate counts, and drops repeated demo marks.
+- Started plates use recorded slot information, and links to the current plan say Open plan.
+- Print details show filled observation bars. Same print compares grams, and future times on your own logged prints are flagged beside the fields.
 
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.
