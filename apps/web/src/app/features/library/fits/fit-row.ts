@@ -67,14 +67,13 @@ interface FitLink {
 
       @if (canAddEstimate()) {
         <button
-          #origin
           rowEnd
           appButton
           small
           class="relative"
           [busy]="isLoadingEstimate()"
           busyText="Loading"
-          (click)="addEstimate(origin)"
+          (click)="addEstimate($event.currentTarget)"
         >
           Add estimate
         </button>
@@ -260,10 +259,16 @@ export class FitRowView {
     return null;
   }
 
-  protected addEstimate(origin: HTMLElement): void {
+  protected addEstimate(origin: EventTarget | null): void {
     const plate = this.row().verdict.reason?.plate;
 
-    if (this.destroyRef.destroyed || !plate || !this.canAddEstimate() || this.isLoadingEstimate()) {
+    if (
+      !(origin instanceof HTMLElement) ||
+      this.destroyRef.destroyed ||
+      !plate ||
+      !this.canAddEstimate() ||
+      this.isLoadingEstimate()
+    ) {
       return;
     }
 

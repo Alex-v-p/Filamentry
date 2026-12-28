@@ -261,16 +261,44 @@ describe('a save of Print again without an answer', () => {
     async (action, label, message) => {
       const url = `/api/v1/imports/figures/e1/${action}`;
       const base = answerOf();
-      const figures = {
-        summary: { estimate_id: 'e1', origin: 'sliced_3mf' },
-        verdict: { differences: [], not_checked: [], not_compared: [], missing_in_both: [] },
+      const state = action === 'confirm' ? 'not_confirmed' : 'current';
+      const figures: FigureSet = {
+        asks_shape: false,
+        channels: base.plates[0].lines,
+        colour_change_waste: null,
+        conflicts: [],
+        duration_s: 3120,
+        grams_include_waste: null,
+        is_confirmed: false,
+        more_file_ids: [],
+        not_used: [],
         outcome_key: 'plate-basis',
-      } as FigureSet;
+        shape_not_checked: true,
+        summary: {
+          estimate_id: 'e1',
+          for_filaments: null,
+          model_file_id: 'f1',
+          origin: 'gcode',
+          place: action === 'confirm' ? 'in_use' : 'beside',
+          state,
+          waits_for_revision_id: null,
+        },
+        total_grams: '12.50',
+        verdict: {
+          by_date: null,
+          differences: [],
+          has_project: false,
+          missing_in_both: [],
+          not_checked: [],
+          not_compared: [],
+          reason: null,
+          shape_reading: 'read',
+          state,
+        },
+      };
       const answer: PrintAgain = {
         ...base,
-        plates: [
-          { ...base.plates[0], figures, state: action === 'confirm' ? 'not_confirmed' : 'current' },
-        ],
+        plates: [{ ...base.plates[0], figures, state }],
         still_needed: action === 'use' ? [{ code: 'figures_not_in_use', plate_id: 'p1' }] : [],
         can_add: false,
       };

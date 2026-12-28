@@ -103,12 +103,11 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
         @if (figures.set.summary.state === 'current') {
           <button
-            #useFigures
             appButton
             small
             class="self-start"
             [busy]="isBusy()"
-            (click)="use(figures, useFigures)"
+            (click)="use(figures, $event.currentTarget)"
           >
             Use these figures
           </button>
@@ -116,12 +115,11 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
         @if (figures.set.summary.state === 'not_confirmed') {
           <button
-            #confirmFigures
             appButton
             small
             class="self-start"
             [busy]="isBusy()"
-            (click)="confirm(figures, confirmFigures)"
+            (click)="confirm(figures, $event.currentTarget)"
           >
             I sliced it as it is now
           </button>
@@ -140,12 +138,11 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
     @if (currentNotConfirmed(); as figures) {
       <button
-        #confirmFigures
         appButton
         small
         class="self-start"
         [busy]="isBusy()"
-        (click)="confirm(figures, confirmFigures)"
+        (click)="confirm(figures, $event.currentTarget)"
       >
         I sliced it as it is now
       </button>
@@ -298,7 +295,7 @@ export class PlateFigureList {
     });
   }
 
-  protected confirm(figures: FigureRows, control: HTMLElement): void {
+  protected confirm(figures: FigureRows, control: EventTarget | null): void {
     this.saveDecision(
       {
         action: 'confirm',
@@ -309,12 +306,12 @@ export class PlateFigureList {
     );
   }
 
-  protected use(figures: FigureRows, control: HTMLElement): void {
+  protected use(figures: FigureRows, control: EventTarget | null): void {
     this.saveDecision({ action: 'use', estimateId: figures.id }, control);
   }
 
-  private saveDecision(request: FigureDecision, control: HTMLElement): void {
-    if (this.isBusy() || this.connection.isOffline()) {
+  private saveDecision(request: FigureDecision, control: EventTarget | null): void {
+    if (!(control instanceof HTMLElement) || this.isBusy() || this.connection.isOffline()) {
       return;
     }
 
