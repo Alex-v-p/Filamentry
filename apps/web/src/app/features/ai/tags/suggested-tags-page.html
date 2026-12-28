@@ -81,6 +81,15 @@
   }
 
   @if (showBoxes()) {
+    <button
+      type="button"
+      class="btn sm self-start"
+      [attr.aria-disabled]="selectingAll() || blocked() || null"
+      (click)="selectAll()"
+    >
+      Select all
+    </button>
+
     <app-selection-bar
       label="Selected tags"
       [form]="narrow() ? 'phone' : 'desktop'"
@@ -89,16 +98,6 @@
       [selection]="selection"
       (actions)="phoneActions($event)"
     >
-      <button
-        selectionStart
-        type="button"
-        class="btn sm"
-        [attr.aria-disabled]="selectingAll() || blocked() || null"
-        (click)="selectAll()"
-      >
-        Select all
-      </button>
-
       @if (review()) {
         <button
           appButton
