@@ -247,18 +247,20 @@ export class AiSettingsPage {
 
       untracked(() => {
         // Consume the recovery link once, so closing the dialog returns to the ordinary page.
-        void router.navigate([], {
-          relativeTo: this.route,
-          queryParams: { limits: null },
-          queryParamsHandling: 'merge',
-          replaceUrl: true,
-        }).then((navigated) => {
-          const settings = this.settings.data();
+        void router
+          .navigate([], {
+            relativeTo: this.route,
+            queryParams: { limits: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          })
+          .then((navigated) => {
+            const settings = this.settings.data();
 
-          if (navigated && settings && !destroyRef.destroyed) {
-            openLimitsDialog(this.surfaces, settings);
-          }
-        });
+            if (navigated && settings && !destroyRef.destroyed) {
+              openLimitsDialog(this.surfaces, settings);
+            }
+          });
       });
     });
   }
