@@ -18,8 +18,8 @@ from filamentry.imports.parsing.types import ParseRefused
 from filamentry.library import jobs as library_jobs
 from filamentry.library import storage
 from filamentry.library.models import StoredFile
-from tests.test_imports_drafts_rules import gcode, one_part
 from tests.test_imports_drafts_routes import a_project, a_sliced_3mf
+from tests.test_imports_drafts_rules import gcode, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
 from tests.test_imports_support import channel
 
