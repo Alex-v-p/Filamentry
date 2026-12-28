@@ -555,13 +555,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Search By Meaning
          * @description At most 6 models, without those that the word search finds.
          */
-        get: operations["ai_search_by_meaning"];
-        put?: never;
-        post?: never;
+        post: operations["ai_search_by_meaning"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11313,7 +11313,7 @@ export interface components {
          * Feature
          * @enum {string}
          */
-        Feature: "ask" | "tags" | "summaries" | "detection";
+        Feature: "ask" | "tags" | "summaries" | "detection" | "meaning";
         /** FieldProblem */
         FieldProblem: {
             /** Field */
@@ -14795,6 +14795,11 @@ export interface components {
          * @enum {string}
          */
         MeaningField: "name" | "other_name" | "tag" | "note" | "part_name";
+        /** MeaningQuestion */
+        MeaningQuestion: {
+            /** Question */
+            question: string;
+        };
         /**
          * MeaningReason
          * @description The best pair of words. Without one a model isn't in the answer.
@@ -25061,14 +25066,16 @@ export interface operations {
     };
     ai_search_by_meaning: {
         parameters: {
-            query: {
-                q: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeaningQuestion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

@@ -11931,7 +11931,8 @@
           "ask",
           "tags",
           "summaries",
-          "detection"
+          "detection",
+          "meaning"
         ],
         "title": "Feature",
         "type": "string"
@@ -21908,6 +21909,21 @@
         ],
         "title": "MeaningField",
         "type": "string"
+      },
+      "MeaningQuestion": {
+        "properties": {
+          "question": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "MeaningQuestion",
+        "type": "object"
       },
       "MeaningReason": {
         "description": "The best pair of words. Without one a model isn't in the answer.",
@@ -53691,22 +53707,19 @@
       }
     },
     "/api/v1/ai/meaning": {
-      "get": {
+      "post": {
         "description": "At most 6 models, without those that the word search finds.",
         "operationId": "ai_search_by_meaning",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "q",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 1,
-              "title": "Q",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeaningQuestion"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
