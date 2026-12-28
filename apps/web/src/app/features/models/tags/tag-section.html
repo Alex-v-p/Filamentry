@@ -4,23 +4,50 @@
 
     <ul class="row g8 wrap">
       @for (tag of shown(); track tag.tag) {
-        <li class="tag">
+        <li class="tag max-w-full wrap [overflow-wrap:anywhere]">
           <button type="button" (click)="openTagMenu(tag, $event.currentTarget)">
             {{ tag.tag }}
 
-            @if (isAddedByAi(tag)) {
-              <span class="s m">added by AI</span>
+            @if (isAutomatic(tag)) {
+              <span class="s m">Added by AI</span>
+            } @else if (tag.origin === 'rule') {
+              <span class="s m">Rule</span>
+            } @else if (tag.origin === 'ai' || tag.origin === 'sample_ai') {
+              <span class="s m">AI</span>
             }
           </button>
 
-          <button
-            type="button"
-            [attr.aria-label]="'Remove the tag ' + tag.tag"
-            [disabled]="connection.isOffline()"
-            (click)="remove(tag, $event.currentTarget)"
-          >
-            <app-icon name="x" [size]="14" />
-          </button>
+          @if (isAutomatic(tag)) {
+            @if (automaticSample(tag)) {
+              <app-sample-mark />
+            }
+
+            <button
+              appButton
+              small
+              [unavailable]="connection.isOffline()"
+              (click)="automatic('undo', tag, $event.currentTarget)"
+            >
+              Undo
+            </button>
+            <button
+              appButton
+              small
+              [unavailable]="connection.isOffline()"
+              (click)="automatic('keep', tag, $event.currentTarget)"
+            >
+              Keep as mine
+            </button>
+          } @else {
+            <button
+              type="button"
+              [attr.aria-label]="'Remove the tag ' + tag.tag"
+              [disabled]="connection.isOffline()"
+              (click)="remove(tag, $event.currentTarget)"
+            >
+              <app-icon name="x" [size]="14" />
+            </button>
+          }
         </li>
       } @empty {
         <li class="m">No tags.</li>
@@ -31,7 +58,7 @@
       <button type="button" class="link" (click)="showMore()">
         Show {{ hidden() > moreStep ? moreStep : hidden() }} more
       </button>
-    } @else if (kept().length > 12) {
+    } @else if (kept().length > shownInitially) {
       <button type="button" class="link" (click)="showFewer()">Show fewer</button>
     }
 
@@ -57,35 +84,87 @@
       </button>
     }
 
-    <!-- Suggestions are hidden without a connection. -->
-    @if (!connection.isOffline() && suggested().length) {
-      <ul class="col g8 mt-3" aria-label="Suggested tags">
-        @for (tag of suggested(); track tag.tag) {
-          <li class="row g8 wrap">
-            <span class="tag sug">{{ tag.tag }}</span>
-            <span class="s m">Suggested by AI</span>
+    @if (activeTagRun(); as run) {
+      <div class="row g8 wrap mt-2">
+        <p role="status">
+          {{ run.status === 'queued' ? 'Waiting for its turn' : 'Suggesting tags' }}
+        </p>
+        @if (run.sample) {
+          <app-sample-mark />
+        }
+        <button
+          appButton
+          small
+          [saving]="runs.working()"
+          [unavailable]="connection.isOffline()"
+          (click)="cancelRun($event)"
+        >
+          Cancel
+        </button>
+      </div>
+    } @else if (canSuggest()) {
+      <button
+        appButton
+        small
+        class="mt-2"
+        [unavailable]="connection.isOffline()"
+        (click)="suggest($event)"
+      >
+        Suggest tags
+      </button>
+    }
 
-            <button appButton small (click)="decide(tag, true, $event.currentTarget)">
-              Accept
-            </button>
+    @if (suggestions.problem()) {
+      <p role="status" class="s m">
+        Suggested tags didn’t load.
+        <button
+          appButton
+          small
+          [unavailable]="connection.isOffline()"
+          (click)="suggestions.reload()"
+        >
+          Try again
+        </button>
+      </p>
+    }
 
-            <button appButton small kind="quiet" (click)="decide(tag, false, $event.currentTarget)">
-              Reject
-            </button>
+    @if (suggested().length && !data.model.own_tags_only) {
+      <ul class="col g8 mt-3 list-none" aria-label="Suggested tags">
+        @for (tag of suggested(); track tag.id) {
+          <li class="min-w-0">
+            <app-suggestion-row
+              [tag]="tag"
+              [onModel]="true"
+              [error]="suggestionError(tag.id)"
+              [canLookAgain]="!activeTagRun() && (canSuggest() || tag.maker === 'rule')"
+              (decided)="decide($event)"
+              (lookAgain)="lookAgain($event)"
+            />
           </li>
         }
       </ul>
+    }
 
-      <button type="button" class="link mt-1" (click)="allowSuggestions(false)">
+    @if (data.model.own_tags_only) {
+      <p class="s m mt-2">Only your own tags.</p>
+      <button
+        appButton
+        small
+        [unavailable]="connection.isOffline()"
+        (click)="allowSuggestions(true)"
+      >
+        Allow suggestions
+      </button>
+    } @else if (suggested().length || canSuggest()) {
+      <button
+        appButton
+        small
+        class="mt-2"
+        [unavailable]="connection.isOffline()"
+        (click)="allowSuggestions(false)"
+      >
         Keep my own tags
       </button>
-    } @else if (data.model.own_tags_only) {
-      <p class="s m mt-2">
-        Only your own tags.
-        <button type="button" class="link" (click)="allowSuggestions(true)">
-          Allow suggestions
-        </button>
-      </p>
     }
   </section>
 }

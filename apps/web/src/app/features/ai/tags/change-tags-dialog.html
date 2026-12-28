@@ -1,0 +1,40 @@
+<app-surface-frame [unsaved]="unsaved()">
+  <form id="change-tags-form" class="col g12" (submit)="save($event)">
+    <label class="row g8">
+      <input type="checkbox" [checked]="same()" (change)="same.set(!same())" />
+      One word for all
+    </label>
+
+    @if (same()) {
+      <label class="col g8">
+        Tag
+        <input #word class="field w-full" [value]="oneWord()" (input)="oneWord.set(word.value)" />
+      </label>
+
+      @if (submitted() && tagError(oneWord()); as error) {
+        <p role="alert">{{ error }}</p>
+      }
+    } @else {
+      @for (target of targets; track target.tag.id; let index = $index) {
+        <label class="col g8">
+          <span class="[overflow-wrap:anywhere]">{{ target.model.model_name }} · {{ target.tag.tag }}</span>
+          <input
+            #word
+            class="field w-full"
+            [value]="words()[index]"
+            (input)="change(index, word.value)"
+          />
+        </label>
+
+        @if (submitted() && tagError(words()[index]); as error) {
+          <p role="alert">{{ error }}</p>
+        }
+      }
+    }
+  </form>
+
+  <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+  <button surfaceMain appButton kind="primary" type="submit" form="change-tags-form">
+    Save tags
+  </button>
+</app-surface-frame>

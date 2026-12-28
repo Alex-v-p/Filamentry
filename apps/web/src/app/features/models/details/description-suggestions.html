@@ -1,0 +1,200 @@
+@if (store.data()?.model; as model) {
+  @if (!model.is_archived || model.description_origin) {
+    <section class="col g8" aria-labelledby="model-description-title">
+      <h2 class="t3" id="model-description-title">Description</h2>
+
+      @if (model.description_origin; as origin) {
+        <div class="row g8 wrap">
+          <p class="s m">
+            From AI, accepted by you
+            @if (date(origin.accepted_at); as day) {
+              on {{ day }}
+            }
+          </p>
+          @if (kept.data()?.sample) {
+            <app-sample-mark />
+          }
+          @if (origin.is_out_of_date) {
+            <span class="s m">Out of date</span>
+          }
+        </div>
+      } @else if (model.description) {
+        <p class="s m">Edited by you</p>
+      }
+
+      @if (suggestions.problem()) {
+        <div class="row g8 wrap">
+          <p class="s m" role="status">The suggested description didn’t load.</p>
+          <button appButton small [unavailable]="offline()" (click)="suggestions.reload()">
+            Try again
+          </button>
+        </div>
+      }
+
+      @if (editing()) {
+        <form class="col g8" (submit)="saveEdit($event)" (keydown.escape)="cancelEdit($event)">
+          <label class="col g8">
+            <span class="sr">Description</span>
+            <textarea
+              #editor
+              class="field w-full"
+              rows="5"
+              aria-describedby="description-length"
+              [attr.aria-invalid]="error() ? 'true' : null"
+              [value]="edited()"
+              [readOnly]="saving()"
+              (input)="edited.set(editor.value)"
+            ></textarea>
+          </label>
+          <p id="description-length" class="s m">{{ length() }} of {{ maximum }} characters</p>
+
+          @if (error(); as text) {
+            <p role="alert">{{ text }}</p>
+          }
+
+          <div class="row g8 wrap">
+            <button appButton small type="submit" [saving]="saving()" [unavailable]="offline()">
+              Save description
+            </button>
+            <button
+              appButton
+              small
+              [unavailable]="saving()"
+              (click)="cancelEdit($event)"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      } @else {
+        @if (suggestion(); as proposed) {
+          <div class="col g8 rounded-m border border-dashed border-line p-3">
+            <div class="row g8 wrap">
+              <b>Suggested by AI</b>
+              @if (proposed.sample) {
+                <app-sample-mark />
+              }
+            </div>
+
+            <app-folded-text name="suggested description" [text]="suggestedText()" />
+
+            @if (proposed.changed_since) {
+              <p class="s m" id="description-stale">Out of date</p>
+            }
+
+            <div class="row g8 wrap">
+              <button
+                appButton
+                small
+                [saving]="saving()"
+                [unavailable]="offline() || !!proposed.changed_since"
+                [reasonId]="proposed.changed_since ? 'description-stale' : null"
+                (click)="decide(proposed, 'accept', $event)"
+              >
+                Use this
+              </button>
+
+              @if (proposed.changed_since) {
+                @if (canSuggest() && !running()) {
+                  <button
+                    appButton
+                    small
+                    [unavailable]="saving()"
+                    (click)="start($event)"
+                  >
+                    Look again
+                  </button>
+                }
+                <button
+                  appButton
+                  small
+                  [unavailable]="offline() || saving()"
+                  (click)="decide(proposed, 'drop', $event)"
+                >
+                  Drop it
+                </button>
+              } @else {
+                <button
+                  appButton
+                  small
+                  [unavailable]="offline() || saving()"
+                  (click)="write(suggestedText())"
+                >
+                  Edit
+                </button>
+                <button
+                  appButton
+                  small
+                  [unavailable]="offline() || saving()"
+                  (click)="decide(proposed, 'reject', $event)"
+                >
+                  Reject
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (running()) {
+          <div class="row g8 wrap">
+            <p role="status">
+              {{ run()?.status === 'queued' ? 'Waiting for its turn' : 'Suggesting a description' }}
+            </p>
+            @if (run()?.sample) {
+              <app-sample-mark />
+            }
+            <button
+              appButton
+              small
+              [saving]="saving()"
+              [unavailable]="offline()"
+              (click)="cancelRun($event)"
+            >
+              Cancel
+            </button>
+          </div>
+        } @else if (noSuggestion()) {
+          <div role="status">
+            @if (run()?.stop_reason === 'ai_text_refused') {
+              <b>That suggestion isn’t shown</b>
+              <p class="s m">It had a number that isn’t on this model.</p>
+            } @else {
+              <b>No suggestion</b>
+              <p class="s m">The AI didn’t answer.</p>
+            }
+          </div>
+
+          <div class="row g8 wrap">
+            @if (canSuggest()) {
+              <button appButton small [saving]="saving()" (click)="start($event)">Try again</button>
+            }
+            <button
+              appButton
+              small
+              [unavailable]="offline() || saving()"
+              (click)="write(model.description ?? '')"
+            >
+              Write it myself
+            </button>
+          </div>
+        } @else if (!model.is_archived) {
+          <div class="row g8 wrap">
+            @if (!model.description && !suggestion()) {
+              <button appButton small [unavailable]="offline() || saving()" (click)="write('')">
+                Write one
+              </button>
+            }
+
+            @if (canSuggest() && !suggestion()?.changed_since) {
+              <button appButton small [saving]="saving()" (click)="start($event)">
+                {{ model.description_origin?.is_out_of_date ? 'Look again' : 'Suggest one' }}
+              </button>
+            } @else if (awaitingNode()) {
+              <p class="s m">The AI node doesn’t answer.</p>
+            }
+          </div>
+        }
+      }
+    </section>
+  }
+}

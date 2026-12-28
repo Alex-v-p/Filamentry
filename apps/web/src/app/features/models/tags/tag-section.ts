@@ -1,14 +1,32 @@
 /** Tags and the suggestions for them (M10, M11). A tag is saved at once. */
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Router } from '@angular/router';
 
+import { AiState } from '../../../core/ai/ai-state';
+import { RunFollow, pendingRun } from '../../../core/ai/run-follow';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Connection } from '../../../core/shell/connection';
-import { TagInput } from '../../library/tags/tag-input';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { SampleMark } from '../../../shared/ui/numbers';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { openSuggestTagsDialog } from '../../ai/tags/suggest-tags-dialog';
+import { SuggestionRow } from '../../ai/tags/suggestion-row';
+import { TagActions } from '../../ai/tags/tag-actions';
+import { TagRuns } from '../../ai/tags/tag-runs';
+import { TagDecision, alreadyDecided, decisionError } from '../../ai/tags/tag-words';
+import { libraryLinks } from '../../library/data/library-links';
+import { TagInput } from '../../library/tags/tag-input';
 import { ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
 import type { TagView } from '../data/model-types';
@@ -24,7 +42,7 @@ import {
 
 @Component({
   selector: 'app-tag-section',
-  imports: [Button, Icon, TagInput],
+  imports: [Button, Icon, SampleMark, SuggestionRow, TagInput],
   templateUrl: './tag-section.html',
 })
 export class TagSection {
@@ -33,6 +51,14 @@ export class TagSection {
   protected readonly connection = inject(Connection);
 
   private readonly api = inject(ApiClient);
+
+  private readonly follower = inject(RunFollow);
+
+  private readonly ai = inject(AiState);
+
+  protected readonly aiTags = inject(TagActions);
+
+  protected readonly runs = inject(TagRuns);
 
   private readonly saves = inject(ModelSaves);
 
@@ -55,7 +81,158 @@ export class TagSection {
 
   protected readonly kept = computed(() => this.groups().kept);
 
-  protected readonly suggested = computed(() => this.groups().suggested);
+  protected readonly suggestions = createResource({
+    params: () => {
+      const model = this.store.data()?.model;
+
+      if (!model || model.is_archived) {
+        return undefined;
+      }
+
+      return {
+        id: model.id,
+        readAt: this.store.page.updatedAt(),
+        restored: this.connection.restored(),
+      };
+    },
+    load: ({ id }) =>
+      withAnswerLimit(
+        this.api.get('/api/v1/ai/models/{model_id}/suggestions', { path: { model_id: id } }),
+      ),
+  });
+
+  private readonly decisions = linkedSignal<string | undefined, ReadonlyMap<string, string>>({
+    source: () => this.store.modelId(),
+    computation: () => new Map(),
+  });
+
+  private readonly closed = linkedSignal<string | undefined, ReadonlySet<string>>({
+    source: () => this.store.modelId(),
+    computation: () => new Set(),
+  });
+
+  protected readonly suggested = computed(() =>
+    (this.suggestions.data()?.tags ?? []).filter(
+      (tag) => tag.state === 'open' && !this.closed().has(tag.id),
+    ),
+  );
+
+  protected readonly canSuggest = computed(() => {
+    const model = this.store.data()?.model;
+
+    return (
+      !!model &&
+      !model.is_archived &&
+      !model.own_tags_only &&
+      this.ai.tags() &&
+      (!this.ai.sample() || model.is_demo)
+    );
+  });
+
+  protected readonly activeTagRun = computed(() => {
+    const work = this.runs.lastModelRun();
+
+    return work && work.modelId === this.store.modelId() && pendingRun(work.run) ? work.run : null;
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const id = this.activeTagRun()?.id;
+
+      if (!id) {
+        return;
+      }
+
+      const subscription = this.follower.details(id).subscribe((run) => {
+        if (run && !pendingRun(run)) {
+          this.runs.lastModelRun.update((current) => (current?.run.id === id ? null : current));
+          this.suggestions.reload();
+        }
+      });
+
+      onCleanup(() => subscription.unsubscribe());
+    });
+
+    let lastChange = this.aiTags.changed();
+    effect(() => {
+      const changed = this.aiTags.changed();
+
+      if (lastChange !== changed) {
+        lastChange = changed;
+        untracked(() => this.store.reload());
+      }
+    });
+
+    effect(() => {
+      const opened = this.aiTags.reopened();
+
+      if (opened.length) {
+        untracked(() =>
+          this.closed.update((ids) => new Set([...ids].filter((id) => !opened.includes(id)))),
+        );
+      }
+    });
+  }
+
+  protected suggestionError(id: string): string | null {
+    return this.decisions().get(id) ?? null;
+  }
+
+  protected automaticId(tag: TagView): string | undefined {
+    return this.suggestions.data()?.tags.find((one) => one.is_automatic && one.tag === tag.tag)?.id;
+  }
+
+  protected isAutomatic(tag: TagView): boolean {
+    return isAddedByAi(tag) || !!this.automaticId(tag);
+  }
+
+  protected automaticSample(tag: TagView): boolean {
+    const suggestion = this.suggestions.data()?.tags.find(
+      (one) => one.is_automatic && one.tag === tag.tag,
+    );
+
+    return suggestion?.sample ?? tag.origin === 'sample_ai';
+  }
+
+  protected suggest(event: Event): void {
+    const model = this.store.data()?.model;
+    if (model && !this.activeTagRun()) {
+      openSuggestTagsDialog(
+        this.surfaces,
+        { modelIds: [model.id], label: model.name },
+        event.currentTarget as HTMLElement,
+      );
+    }
+  }
+
+  protected lookAgain(origin: HTMLElement): void {
+    const id = this.store.modelId();
+
+    if (id && !this.activeTagRun()) {
+      this.runs.start({ model_ids: [id], with_rules: true, with_ai: this.canSuggest() }, origin);
+    }
+  }
+
+  protected cancelRun(event: Event): void {
+    const id = this.activeTagRun()?.id;
+
+    if (id) {
+      this.runs.command('cancel', id, event.currentTarget as HTMLElement);
+    }
+  }
+
+  protected automatic(action: 'undo' | 'keep', tag: TagView, target: EventTarget | null): void {
+    const origin = target as HTMLElement;
+    const id = this.automaticId(tag);
+
+    if (id) {
+      this.aiTags.automatic(action, [id], origin);
+    } else if (action === 'keep') {
+      this.keep(tag, origin);
+    } else {
+      this.remove(tag, origin);
+    }
+  }
 
   protected readonly shown = computed(() => this.kept().slice(0, this.shownCount()));
 
@@ -64,8 +241,7 @@ export class TagSection {
   protected readonly names = computed(() => this.kept().map((tag) => tag.tag));
 
   protected readonly moreStep = MORE_PER_STEP;
-
-  protected readonly isAddedByAi = isAddedByAi;
+  protected readonly shownInitially = FIRST_SHOWN;
 
   private readonly reload = () => this.store.reload();
 
@@ -139,24 +315,27 @@ export class TagSection {
     );
   }
 
-  protected decide(tag: TagView, accept: boolean, origin: EventTarget | null): void {
-    void this.saves.run(
-      {
-        doing: `the suggestion ${tag.tag}`,
-        notDone: accept ? 'Couldn’t add the tag.' : 'Couldn’t reject the tag.',
-        about: origin as HTMLElement,
-        show: () =>
-          this.showTags((tags) => (accept ? withTag(tags, tag.tag) : withoutTag(tags, tag.tag))),
-        done: accept ? `Added “${tag.tag}”` : `Won’t suggest “${tag.tag}” here again`,
-        send: (idempotencyKey) =>
-          this.api.post('/api/v1/library/tag-proposals/{proposal_id}/decision', {
-            path: { proposal_id: tag.proposal_id! },
-            body: { accept },
-            idempotencyKey,
-          }),
-      },
-      this.reload,
-    );
+  protected decide(decision: TagDecision): void {
+    const modelId = this.store.modelId();
+
+    this.aiTags.decide([decision], undefined, ([result]) => {
+      if (!result || this.store.modelId() !== modelId) {
+        return;
+      }
+
+      if (result.error_code) {
+        this.decisions.update((errors) =>
+          new Map(errors).set(result.suggestion_id, decisionError(result.error_code)),
+        );
+
+        if (alreadyDecided(result.error_code)) {
+          this.closed.update((ids) => new Set([...ids, result.suggestion_id]));
+        }
+      } else {
+        this.closed.update((ids) => new Set([...ids, result.suggestion_id]));
+      }
+
+    });
   }
 
   protected allowSuggestions(isAllowed: boolean): void {
@@ -190,7 +369,9 @@ export class TagSection {
     this.api.get('/api/v1/library/tags').subscribe((list) => {
       const found = list.tags.find((one) => one.name === tag.tag);
 
-      void this.router.navigate(['/'], { queryParams: found ? { tag: found.id } : {} });
+      void this.router.navigate([libraryLinks.allModels], {
+        queryParams: found ? { tag: found.id } : {},
+      });
     });
   }
 
@@ -214,11 +395,11 @@ export class TagSection {
       },
     ];
 
-    if (isAddedByAi(tag)) {
+    if (this.isAutomatic(tag)) {
       entries.push({
         text: 'Keep as mine',
         unavailable: offline,
-        run: () => this.keep(tag, origin),
+        run: () => this.automatic('keep', tag, origin),
       });
     }
 
