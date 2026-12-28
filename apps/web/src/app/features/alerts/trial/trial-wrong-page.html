@@ -1,0 +1,156 @@
+<div class="col g8">
+  <a class="link self-start" [routerLink]="trialLink" [queryParams]="{ sensitivity: level() }">
+    Back to trial
+  </a>
+
+  <h1 class="t1" tabindex="-1">What it got wrong</h1>
+</div>
+
+<app-load-state
+  [resource]="data.page"
+  failedTitle="The trial didn’t load"
+  safeText="Your trial result stays on the server."
+>
+  <ng-template appLoadContent>
+    @if (trial(); as trial) {
+      <div class="col g16">
+        <div class="row wrap g8">
+          <p>{{ words(trial).where }}</p>
+
+          @if (words(trial).example) {
+            <app-sample-mark />
+          } @else if (words(trial).model; as model) {
+            <p class="s m wrap-anywhere">{{ model }}</p>
+          }
+        </div>
+
+        @if (words(trial).caution; as caution) {
+          <p class="note warn">{{ caution }}</p>
+        }
+
+        <div class="row wrap g12">
+          <app-segmented-field
+            compact
+            label="Sensitivity"
+            [choices]="levels"
+            [value]="level()"
+            (valueChange)="chooseLevel($event)"
+          />
+
+          <app-segmented-field
+            compact
+            label="Mistakes"
+            [choices]="filters"
+            [value]="filter()"
+            (valueChange)="chooseFilter($event)"
+          />
+        </div>
+
+        <app-load-state
+          [resource]="mistakes"
+          variant="part"
+          failedTitle="The mistakes didn’t load"
+          safeText="Your trial result stays on the server."
+        >
+          <ng-template appLoadContent>
+            @if (mistakes.data(); as list) {
+              @if (list.items.length) {
+                <ul class="col g12" aria-label="Mistakes">
+                  @for (row of list.items; track row.sort + row.kind + row.pictures[0]?.id) {
+                    <li class="panel grid gap-3 p-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
+                      @if (row.pictures[0]; as first) {
+                        <button
+                          type="button"
+                          class="tile relative block aspect-video w-full overflow-hidden sm:self-start"
+                          [attr.aria-label]="'Show pictures for ' + title(row)"
+                          (click)="view(trial, row, $event)"
+                        >
+                          @if (gone().has(first.id)) {
+                            <span class="grid h-full place-items-center p-2 text-sm">
+                              This picture is no longer kept.
+                            </span>
+                          } @else {
+                            <img
+                              class="h-full w-full object-contain"
+                              [src]="url(trial, first)"
+                              alt=""
+                              (error)="missing(first.id)"
+                            />
+                          }
+                        </button>
+                      }
+
+                      <div class="col g4 min-w-0">
+                        <p class="s m">{{ row.sort === 'missed' ? 'Missed' : 'False alarm' }}</p>
+                        <h2 class="t3">{{ title(row) }}</h2>
+
+                        @if (row.sort === 'false_alarm' && row.labels.length > 1) {
+                          <p>{{ labels(row) }}</p>
+                        }
+
+                        @if (when(row.pictures[0]?.taken_at); as time) {
+                          <p class="s m">{{ time }}</p>
+                        }
+
+                        <p class="s m">
+                          {{ pictures(row.pictures.length) }}
+                          @if (row.not_checked) {
+                            <span>({{ row.not_checked }} not checked)</span>
+                          }
+                        </p>
+
+                        @if (said(row); as words) {
+                          <p>{{ words }}</p>
+                        }
+
+                        @if (trial.kind === 'sample' && row.explanation) {
+                          <p class="s m">{{ row.explanation }}</p>
+                        }
+                      </div>
+
+                      <div class="row g8 self-start">
+                        <button
+                          appButton
+                          icon
+                          aria-label="Show pictures large"
+                          (click)="view(trial, row, $event)"
+                        >
+                          <app-icon name="full" />
+                        </button>
+
+                        @if (trial.kind === 'own') {
+                          <button
+                            appButton
+                            icon
+                            aria-label="More for these pictures"
+                            aria-haspopup="menu"
+                            [unavailable]="data.saving()"
+                            (click)="menu(trial, row, $event)"
+                          >
+                            <app-icon name="more" />
+                          </button>
+                        }
+                      </div>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="panel p-4" role="status">
+                  @if (list.total > 0) {
+                    No mistakes on this page.
+                  } @else {
+                    None in this view.
+                  }
+                </p>
+              }
+
+              <app-pager [page]="pageNumber()" [total]="list.total" noun="mistakes" />
+            }
+          </ng-template>
+        </app-load-state>
+      </div>
+    } @else {
+      <p class="m">There isn’t a trial result yet.</p>
+    }
+  </ng-template>
+</app-load-state>

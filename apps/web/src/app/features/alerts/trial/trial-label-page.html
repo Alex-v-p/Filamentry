@@ -1,0 +1,211 @@
+<div class="col g4">
+  <h1 class="t1" tabindex="-1">Label your pictures</h1>
+
+  <a class="link self-start" [routerLink]="trialLink" [queryParams]="backQuery()">Stop for now</a>
+</div>
+
+<app-load-state
+  [resource]="data.page"
+  failedTitle="The trial didn’t load"
+  safeText="Your pictures and labels stay in the trial."
+>
+  <ng-template appLoadContent>
+    @if (trial(); as trial) {
+      <div class="col g16">
+        <app-load-state
+          [resource]="rows"
+          variant="part"
+          failedTitle="The pictures didn’t load"
+          safeText="Your labels stay in the trial."
+        >
+          <ng-template appLoadContent>
+            @if (current(); as picture) {
+              <div class="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <figure class="col g8 min-w-0">
+                  @if (gone() === picture.id) {
+                    <p class="tile grid min-h-48 place-items-center p-4">
+                      This picture is no longer kept.
+                    </p>
+                  } @else {
+                    <button
+                      type="button"
+                      class="tile block aspect-video w-full overflow-hidden"
+                      aria-label="Show picture large"
+                      (click)="openPicture(picture, $event)"
+                    >
+                      <img
+                        class="h-full w-full object-contain"
+                        [src]="url(trial, picture)"
+                        alt=""
+                        (error)="gone.set(picture.id)"
+                      />
+                    </button>
+                  }
+
+                  <figcaption class="col g4 s m wrap-anywhere" role="status">
+                    <span>Picture {{ picture.position + 1 }} of {{ trial.counts.pictures }}</span>
+
+                    @if (picture.file_name; as name) {
+                      <span>{{ name }}</span>
+                    }
+
+                    @if (picture.left_out) {
+                      <span>Left out</span>
+                    } @else if (picture.skipped) {
+                      <span>Skipped</span>
+                    }
+
+                    @if (picture.label; as label) {
+                      <span>
+                        {{ trial.kind === 'own' ? 'Your label' : 'Label' }}: {{ labels[label] }}
+                      </span>
+                    }
+                  </figcaption>
+                </figure>
+
+                @if (trial.kind === 'own') {
+                  <section class="panel col g12 p-4" aria-label="Choose a label">
+                    <h2 class="t3">What do you see?</h2>
+
+                    <div class="grid grid-cols-2 gap-2">
+                      @for (choice of labelChoices; track choice.value) {
+                        <button
+                          appButton
+                          class="min-w-0 whitespace-normal px-2"
+                          [attr.aria-pressed]="picture.label === choice.value"
+                          [unavailable]="data.saving()"
+                          (click)="label(choice.value)"
+                        >
+                          {{ choice.text }}
+                        </button>
+                      }
+                    </div>
+
+                    @if (shortcuts.enabled()) {
+                      <p class="s m">
+                        Use 1 to 4 to label, S to skip or Backspace for the previous picture.
+                      </p>
+                    }
+
+                    <div class="row wrap g8">
+                      <button
+                        appButton
+                        [unavailable]="data.saving() || !previous()"
+                        (click)="go(previous())"
+                      >
+                        Previous
+                      </button>
+
+                      <button appButton [unavailable]="data.saving()" (click)="label(null)">
+                        Skip
+                      </button>
+
+                      @if (next()) {
+                        <button appButton [unavailable]="data.saving()" (click)="go(next())">
+                          Next
+                        </button>
+                      }
+                    </div>
+
+                    <button
+                      appButton
+                      class="self-start"
+                      [unavailable]="!!trial.change_blocked_by || data.saving()"
+                      reasonId="label-change-block"
+                      (click)="delete(picture)"
+                    >
+                      Delete picture
+                    </button>
+
+                    @if (trial.change_blocked_by; as block) {
+                      <p class="s m" id="label-change-block">{{ blocks[block] }}</p>
+                    }
+                  </section>
+                } @else {
+                  <div class="row wrap g8 self-start">
+                    <button appButton [unavailable]="!previous()" (click)="go(previous())">
+                      Previous
+                    </button>
+                    <button appButton [unavailable]="!next()" (click)="go(next())">Next</button>
+                  </div>
+                }
+              </div>
+            } @else {
+              <div class="panel col g12 p-4">
+                @if (view() === 'all' && trial.counts.pictures) {
+                  <h2 class="t3" role="status">
+                    @if (trial.counts.labelled === trial.counts.pictures) {
+                      All {{ trial.counts.pictures }} pictures are labelled
+                    } @else {
+                      {{ trial.counts.labelled }} labelled, {{ trial.counts.skipped }} skipped
+                    }
+                  </h2>
+                } @else {
+                  <h2 class="t3" role="status">No pictures in this list</h2>
+                }
+
+                <div class="row wrap g8">
+                  @if (previous()) {
+                    <button appButton [unavailable]="data.saving()" (click)="go(previous())">
+                      Previous
+                    </button>
+                  }
+
+                  @if (trial.counts.skipped && view() !== 'skipped') {
+                    <a
+                      class="btn"
+                      [routerLink]="[]"
+                      queryParamsHandling="merge"
+                      [queryParams]="{ show: 'skipped', picture: null }"
+                    >
+                      Show the skipped ones
+                    </a>
+                  }
+
+                  @if (view() !== 'all') {
+                    <a
+                      class="btn"
+                      [routerLink]="[]"
+                      queryParamsHandling="merge"
+                      [queryParams]="{ show: null, picture: null }"
+                    >
+                      Show all pictures
+                    </a>
+                  }
+                </div>
+              </div>
+            }
+          </ng-template>
+        </app-load-state>
+
+        @if (words(trial).estimate; as estimate) {
+          <p class="s m">{{ estimate }}</p>
+        }
+
+        @if (trial.kind === 'own') {
+          <div class="col g8">
+            <button
+              appButton
+              kind="primary"
+              class="self-start"
+              [saving]="data.saving()"
+              [unavailable]="!!trial.run_blocked_by || !!trial.current_run"
+              reasonId="label-run-block"
+              (click)="data.run(trial)"
+            >
+              {{ trial.result ? 'Run again' : 'Run trial' }}
+            </button>
+
+            @if (trial.run_blocked_by; as block) {
+              <p class="s m" id="label-run-block">{{ blocks[block] }}</p>
+            } @else if (trial.current_run) {
+              <p class="s m" id="label-run-block">Go back to continue the trial.</p>
+            }
+          </div>
+        }
+      </div>
+    } @else {
+      <p class="m">Choose pictures for a trial first.</p>
+    }
+  </ng-template>
+</app-load-state>

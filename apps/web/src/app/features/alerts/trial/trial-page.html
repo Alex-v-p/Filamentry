@@ -1,0 +1,296 @@
+<app-load-state
+  [resource]="data.page"
+  failedTitle="The trial didn’t load"
+  safeText="Your pictures and labels stay in the trial."
+  what="Loading the trial"
+>
+  <ng-template appLoadContent>
+    <div class="col g24" (keydown.escape)="escape($event)">
+      @if (showResult()) {
+        @if (result(); as trial) {
+          @if (data.page.data()?.new; as pending) {
+            <div class="note row wrap g12">
+              <p class="grow">{{ pendingLine(pending) }}</p>
+
+              @if (pending.state === 'preparing' && pending.kind === 'own' && pending.counts.pictures) {
+                <a class="btn" [routerLink]="labelLink">Go on</a>
+              } @else {
+                <a
+                  class="btn"
+                  [routerLink]="trialLink"
+                  [queryParams]="{ new: 1, sensitivity: sensitivity() }"
+                >
+                  Go on
+                </a>
+              }
+            </div>
+          }
+
+          <app-trial-result [trial]="trial" [sensitivity]="sensitivity()" />
+        }
+      } @else if (preparing(); as trial) {
+        @if (trial.current_run) {
+          <h1 class="t1" tabindex="-1">The detection trial</h1>
+
+          <app-trial-run
+            [trial]="trial"
+            [saving]="data.saving()"
+            (action)="data.run(trial, $event)"
+            (leave)="leave()"
+          />
+        } @else {
+          <ng-container [ngTemplateOutlet]="prepare" />
+        }
+      } @else {
+        <ng-container [ngTemplateOutlet]="prepare" />
+      }
+    </div>
+  </ng-template>
+</app-load-state>
+
+<ng-template #prepare>
+  <div class="col g8">
+    <h1 class="t1" tabindex="-1">{{ adding() ? 'Add pictures' : 'Try detection first' }}</h1>
+
+    <p class="m">See what camera detection picks up in a set of labelled pictures.</p>
+  </div>
+
+  @if (!adding()) {
+    <app-segmented-field
+      compact
+      label="Pictures for the trial"
+      class="max-sm:hidden"
+      [choices]="sourceChoices()"
+      [value]="source()"
+      [disabled]="locked() || !!changeBlock()"
+      (valueChange)="select($event)"
+    />
+
+    <app-radio-field
+      label="Pictures for the trial"
+      class="sm:hidden"
+      [choices]="sourceChoices()"
+      [value]="source()"
+      [disabled]="locked() || !!changeBlock()"
+      (valueChange)="select($event)"
+    />
+  }
+
+  @if (changeBlock(); as block) {
+    <p id="trial-change-block" class="s m">{{ blocks[block] }}</p>
+  }
+
+  @switch (source()) {
+    @case ('sample') {
+      <section class="panel col g12 p-4">
+        <h2 class="t3">{{ data.page.data()?.sample_pictures }} sample pictures</h2>
+
+        <p>Drawn sample pictures show how the trial works. Not on your printer.</p>
+
+        @if (preparing(); as trial) {
+          @if (trial.kind === 'sample') {
+            @if (words(trial).estimate; as estimate) {
+              <p class="m">{{ estimate }}</p>
+            }
+
+            <button
+              appButton
+              kind="primary"
+              class="self-start"
+              [saving]="data.saving()"
+              [unavailable]="!!trial.run_blocked_by"
+              reasonId="sample-run-block"
+              (click)="data.run(trial)"
+            >
+              Run trial
+            </button>
+
+            @if (trial.run_blocked_by; as block) {
+              <p class="s m" id="sample-run-block">{{ blocks[block] }}</p>
+            }
+          }
+        }
+      </section>
+    }
+
+    @case ('saved') {
+      <app-load-state
+        [resource]="savedPrints"
+        variant="part"
+        failedTitle="The saved pictures didn’t load"
+        safeText="They stay on the server until their saved date."
+      >
+        <ng-template appLoadContent>
+          @if (readyPrints().length) {
+            <ul class="panel divide-y divide-line">
+              @for (savedPrint of readyPrints(); track savedPrint.id) {
+                <li class="row wrap g12 p-4">
+                  <div class="col grow min-w-0">
+                    <p class="b break-words">{{ savedPrint.name ?? 'Print name unknown' }}</p>
+                    <p class="s m">{{ pictures(savedPrint.pictures) }}</p>
+                  </div>
+
+                  <button
+                    appButton
+                    [saving]="data.saving()"
+                    [unavailable]="!!changeBlock()"
+                    reasonId="trial-change-block"
+                    (click)="addSaved(savedPrint.id)"
+                  >
+                    Use in a trial
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="m">No saved pictures to add yet.</p>
+          }
+        </ng-template>
+      </app-load-state>
+    }
+
+    @case ('own') {
+      <section
+        class="panel col g16 p-4 md:p-6"
+        aria-label="Add pictures"
+        (dragover)="$event.preventDefault()"
+        (drop)="drop($event)"
+      >
+        <div class="col g4">
+          <h2 class="t3">Pictures from your printer</h2>
+
+          <p>JPG or PNG, up to 10 MB each and 5,000 pictures. One every 30 s works best.</p>
+
+          <p class="s m">Pictures stay on the server. Your own AI node reads them in a trial.</p>
+        </div>
+
+        <input
+          #files
+          type="file"
+          hidden
+          multiple
+          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+          (change)="chooseFiles(files)"
+        />
+
+        @if (upload.progress(); as progress) {
+          <div class="col g8">
+            <p role="status">
+              Adding pictures. {{ progress.done }} of {{ progress.total }} files read.
+            </p>
+            <progress
+              class="w-full accent-ink"
+              aria-label="Files read"
+              [value]="progress.done"
+              [max]="progress.total"
+            ></progress>
+
+            <button appButton class="self-start" (click)="upload.stop()">Cancel adding</button>
+          </div>
+        } @else {
+          <div class="row wrap g8">
+            <button
+              appButton
+              class="self-start"
+              [kind]="preparing()?.counts?.pictures ? 'normal' : 'primary'"
+              [saving]="data.saving()"
+              [unavailable]="!!changeBlock() || upload.sending() || !!upload.waiting()"
+              [reasonId]="upload.waiting() ? 'trial-upload-problem' : 'trial-change-block'"
+              (click)="files.click()"
+            >
+              Choose files
+            </button>
+
+            <span class="s m">or drop them here</span>
+          </div>
+        }
+
+        @if (!upload.progress() && upload.remaining(); as remaining) {
+          @if (remaining.trialId === preparing()?.id) {
+            <button
+              appButton
+              class="self-start"
+              [unavailable]="locked() || !!changeBlock()"
+              (click)="upload.resume()"
+            >
+              Add the other {{ remaining.files.length - remaining.next }}
+            </button>
+          }
+        }
+
+        @if (upload.problem(); as problem) {
+          <div class="note warn col g8" id="trial-upload-problem" role="status">
+            <p>{{ problem }}</p>
+
+            @if (upload.waiting(); as check) {
+              <button appButton class="self-start" (click)="check()">Check again</button>
+            }
+          </div>
+        }
+
+        @if (skippedCount()) {
+          <div class="col g4" role="status">
+            <p class="b">{{ skippedCount() }} skipped</p>
+            <ul>
+              @for (group of upload.skipped(); track group.reason) {
+                <li class="wrap-anywhere">{{ skippedWords(group) }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (upload.alreadyThere()) {
+          <p class="s m" role="status">{{ pictures(upload.alreadyThere()) }} already there</p>
+        }
+
+        @if (preparing(); as trial) {
+          @if (trial.kind === 'own' && trial.counts.pictures) {
+            <div class="col g4" role="status">
+              <p class="b">{{ pictures(trial.counts.pictures) }} in this trial</p>
+              <p class="s m">{{ trial.counts.labelled }} of {{ trial.counts.pictures }} labelled</p>
+
+              @if (trial.counts.without_time) {
+                <p class="s m">
+                  {{ pictures(trial.counts.without_time) }} without a time, in name order at the end.
+                </p>
+              }
+            </div>
+
+            <div class="row wrap g8">
+              @if (!locked()) {
+                <a
+                  class="btn pri"
+                  [routerLink]="labelLink"
+                  [queryParams]="{ result: adding() ? 1 : null, sensitivity: sensitivity() }"
+                >
+                  Label {{ pictures(trial.counts.pictures) }}
+                </a>
+              }
+
+              @if (!adding() || trial.counts.added_since_result) {
+                <button
+                  appButton
+                  [unavailable]="locked() || !!changeBlock()"
+                  [reasonId]="changeBlock() ? 'trial-change-block' : null"
+                  (click)="data.leaveOut(trial)"
+                >
+                  Remove all
+                </button>
+              }
+            </div>
+          }
+        }
+      </section>
+
+      @if (links.detection; as detection) {
+        <a class="link self-start" [routerLink]="detection" fragment="save-pictures">
+          Save pictures of my next print for a trial
+        </a>
+      }
+    }
+  }
+
+  <button appButton class="self-start" (click)="leave()">
+    {{ adding() ? 'Back to result' : 'Cancel' }}
+  </button>
+</ng-template>
