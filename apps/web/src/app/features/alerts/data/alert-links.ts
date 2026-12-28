@@ -14,10 +14,9 @@ export const alertLinks = {
 
   settings: '/alerts/settings',
 
-  /** Camera detection and the trial pages are built by later slices. */
-  detection: null as string | null,
+  detection: '/alerts/detection',
 
-  trial: null as string | null,
+  trial: '/alerts/detection/trial',
 
   aiSettings: null as string | null,
 
