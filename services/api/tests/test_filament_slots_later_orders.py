@@ -6,9 +6,11 @@ same slots with the same charged spool end with the same lines and the same free
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -21,6 +23,7 @@ from filamentry.printer.models import Attempt
 from filamentry.printer.print_acts import Done
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotContent
+from filamentry.spools.models import LedgerEntry, SettlementLine
 from tests.filament_scene import Scene, empty_scene, follow
 from tests.test_filament_slots_later import (
     booked,
@@ -425,6 +428,35 @@ def test_only_a_form_with_grams_for_both_spools_counts_as_the_answer(
     if lines != ONLY_C:
         is_open = lines.get("Black C", 0) is None
         assert scene.free("Black C").new_plates_g == (0 if is_open else 176)
+
+
+def test_grams_that_join_an_open_line_are_kept_and_come_back(scene: Scene) -> None:
+    """Black C gave at least the 9 g that moved to it. Undo of the move gives them to Black A."""
+    print_, owner = with_black_a_since(scene, "10:30")
+
+    for step in ("unknown", "confirm", "undo slot", "12:00", "move"):
+        owner.do(step)
+
+    assert booked(scene, print_) == {"Black C": None}
+    assert came_off(scene, print_, "Black C") == 9
+    assert came_off(scene, print_, "Black A") == 0
+
+    owner.do("undo move")
+
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert came_off(scene, print_, "Black C") == 0
+    assert came_off(scene, print_, "Black A") == 9
+
+
+def came_off(scene: Scene, print_: Attempt, spool: str) -> Decimal:
+    """What the ledger took off this spool for this print, gives back included."""
+    booked_g = scene.session.scalar(
+        select(func.sum(LedgerEntry.grams))
+        .join(SettlementLine, SettlementLine.id == LedgerEntry.settlement_line_id)
+        .where(LedgerEntry.spool_id == scene.spools[spool], SettlementLine.attempt_id == print_.id)
+    )
+
+    return -(booked_g or Decimal(0))
 
 
 def test_c58_a_confirmed_print_is_asked_about_a_spool_once(scene: Scene) -> None:
