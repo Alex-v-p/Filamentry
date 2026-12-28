@@ -23,9 +23,8 @@ from filamentry.ai import history
 from filamentry.ai.contracts import ChangeSort, Feature
 from filamentry.ai.models import LibraryChange, Run
 
+# For the undo. Below, every action is written out: a test reads them from the source.
 ACCEPTED = "ai.change_accepted"
-TURNED_DOWN = "ai.change_turned_down"
-UNDONE = "ai.change_undone"
 
 
 def title_of(change: LibraryChange, *, collection_name: str | None, count: int) -> str:
@@ -68,7 +67,7 @@ def accepted(
         session,
         actor,
         change,
-        ACCEPTED,
+        "ai.change_accepted",
         t"Accepted the proposal {title}",
         f"{', '.join(names)}.",
         collection,
@@ -88,7 +87,7 @@ def turned_down(
         session,
         actor,
         change,
-        TURNED_DOWN,
+        "ai.change_turned_down",
         t"Turned down the proposal {title}",
         None,
         collection,
@@ -105,7 +104,7 @@ def undone(
         session,
         actor,
         change,
-        UNDONE,
+        "ai.change_undone",
         words.sentence,
         words.detail,
         None,
