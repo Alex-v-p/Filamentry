@@ -3,6 +3,8 @@ import { formatDuration } from '../../../core/format/duration';
 
 export type PlanSummary = components['schemas']['PlanSummaryView'];
 
+type MoveView = components['schemas']['MoveView'];
+
 type State = PlanSummary['state'];
 
 const STATES: Record<State, { words: string; kind: 'ok' | 'none' }> = {
@@ -17,6 +19,22 @@ const STATES: Record<State, { words: string; kind: 'ok' | 'none' }> = {
 
 export function stateWords(state: State): { words: string; kind: 'ok' | 'none' } {
   return STATES[state];
+}
+
+/**
+ * Every start differs between two clocks, which says nothing: then only another place or spool
+ * counts as a move.
+ */
+export function movesShown(moves: readonly MoveView[], hasTwoClocks: boolean): readonly MoveView[] {
+  const spools = (used: MoveView['spools_now']) => used.map((spool) => spool.spool_id).join();
+
+  return hasTwoClocks
+    ? moves.filter(
+        (move) =>
+          move.place_before !== move.place_now ||
+          spools(move.spools_before) !== spools(move.spools_now),
+      )
+    : moves;
 }
 
 /** A turned down plan has no number: its cause is its name. */

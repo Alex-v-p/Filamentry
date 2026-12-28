@@ -41,6 +41,7 @@ import {
   PlateView,
   ProposalView,
   changedText,
+  comparesTwoClocks,
   gramsText,
   plateName,
   plateNames,
@@ -167,6 +168,10 @@ export class ProposalPage {
 
   protected isAboutOnePlate(view: ProposalView): boolean {
     return ABOUT_ONE_PLATE.includes(view.layout);
+  }
+
+  protected hasTwoClocks(view: ProposalView): boolean {
+    return comparesTwoClocks(view.causes);
   }
 
   protected isOpen(view: ProposalView): boolean {

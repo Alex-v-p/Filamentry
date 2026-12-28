@@ -1,6 +1,10 @@
 /** Days and times on the owner's clock, as the planner says them. */
 import { formatTime, localDay } from '../../../core/format/instant';
 import { daysBetween, weekday } from '../../../shared/ui/forms/values/local-time';
+import { formatWhen } from '../../../shared/ui/numbers/times';
+
+/** From here on a day could be meant of another year, as between the demo's clock and yours. */
+const DAYS_WITHOUT_YEAR = 90;
 
 const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -19,6 +23,13 @@ export function dayMonth(day: string): string {
   return `${date} ${MONTHS[month - 1]}`;
 }
 
+/** `"Thu 15 Jan 2026, 19:16"`; null for a day near enough to do without the year. */
+function farAway(at: string, today: string, day: string): string | null {
+  return Math.abs(daysBetween(today, day)) < DAYS_WITHOUT_YEAR
+    ? null
+    : (formatWhen(at, Date.parse(at), { fullDate: true })?.full ?? null);
+}
+
 /** `"19:01"` today, `"Fri 07:00"` later, `"Thu 07:15, 22 Jan"` from the eighth day. */
 export function whenText(at: string | null, now: string): string {
   const day = localDay(at);
@@ -31,6 +42,12 @@ export function whenText(at: string | null, now: string): string {
 
   if (day === today) {
     return time;
+  }
+
+  const full = farAway(at!, today, day);
+
+  if (full !== null) {
+    return full;
   }
 
   const short = `${shortDay(day)} ${time}`;
@@ -50,6 +67,12 @@ export function longWhen(at: string | null, now: string): string {
 
   if (day === today) {
     return `today at ${time}`;
+  }
+
+  const full = farAway(at!, today, day);
+
+  if (full !== null) {
+    return full;
   }
 
   const days = daysBetween(today, day);

@@ -14,6 +14,8 @@ export type SmallestChange = components['schemas']['SmallestChangeView'];
 
 export type Shortage = components['schemas']['PlateShortageView'];
 
+type CauseView = components['schemas']['CauseView'];
+
 export type TotalsView = components['schemas']['TotalsView'];
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -23,13 +25,26 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 
+const DAY_WITH_YEAR = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DISPLAY_TIME_ZONE,
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+/** The plan it is compared with was made on another clock (D9, "Which clock"). */
+export function comparesTwoClocks(causes: readonly CauseView[]): boolean {
+  return causes.some((cause) => cause.facts['compares_two_clocks'] === true);
+}
+
 /** `"Mon 19 Jan, 09:49"`, or "Unknown". */
-export function whenText(value: string | null | undefined): string {
+export function whenText(value: string | null | undefined, withYear = false): string {
   const instant = parseInstant(value);
 
   return instant === null
     ? 'Unknown'
-    : `${DAY.format(instant).replace(',', '')}, ${formatTime(value)}`;
+    : `${(withYear ? DAY_WITH_YEAR : DAY).format(instant).replace(',', '')}, ${formatTime(value)}`;
 }
 
 export function gramsText(value: string | null | undefined): string {
