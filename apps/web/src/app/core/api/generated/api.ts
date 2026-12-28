@@ -1542,7 +1542,8 @@ export interface paths {
         put?: never;
         /**
          * Upload Trial Picture
-         * @description One file. A picture that isn't used is an answer too, with its reason.
+         * @description One file. A picture that isn't used is an answer too, with its reason. Files that were chosen
+         *     together have the same ``upload_id``: the history has one line for them.
          */
         post: operations["ai_upload_trial_picture"];
         delete?: never;
@@ -9114,6 +9115,8 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /** Body_imports_replace_import_file */
         Body_imports_replace_import_file: {
@@ -23261,7 +23264,7 @@ export interface components {
          * @description Why a button of the trial is off. Codes of a refusal too.
          * @enum {string}
          */
-        TrialBlock: "ai_off" | "not_set_up" | "no_answer" | "no_picture_model" | "sample_ai" | "too_few_labels" | "too_few_failures" | "trial_runs" | "example_only" | "in_use";
+        TrialBlock: "ai_off" | "not_set_up" | "no_answer" | "no_picture_model" | "sample_ai" | "too_few_labels" | "too_few_failures" | "trial_runs" | "example_only" | "in_use" | "no_printer" | "no_camera";
         /**
          * TrialCounts
          * @description Every group apart; none is ever added to the good ones.
