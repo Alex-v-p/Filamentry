@@ -14,8 +14,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
-from filamentry.core.clock import local_timezone, utc_now
+from filamentry.core.clock import local_timezone
 from filamentry.core.settings import get_settings
+from filamentry.core.signals import SignalState
 from filamentry.planner import service as planner
 from filamentry.planner import stored_dates
 from filamentry.planner.contracts import (
@@ -27,9 +28,10 @@ from filamentry.planner.contracts import (
     TimesLimit,
 )
 from filamentry.planner.first_moment import times_from
+from filamentry.printer import signals
 from filamentry.printer.contracts import PrinterStatus
 from filamentry.printer.models import Job
-from tests.filament_scene import Scene, empty_scene, follow
+from tests.filament_scene import Scene, empty_scene, follow, signal
 
 HOURS = PlannerValues(
     weekday_hours=(HourLine("07:00", "08:00"), HourLine("18:00", "23:00")),
@@ -265,7 +267,12 @@ def running(session: Session, monkeypatch: pytest.MonkeyPatch, ends: datetime | 
     follow(monkeypatch)
     attempt = scene.start_print("Two-tone label", 1)
     session.get_one(Job, attempt.observed_job_id).expected_finish_at = ends
-    scene.report_status(PrinterStatus.PRINTING)
+    seen = local("2026-01-15T18:16")
+    monkeypatch.setattr(signals, "utc_now", lambda: seen)
+    if ends is not None:
+        scene.printer.signals = {"remaining": signal(int((ends - seen).total_seconds()), seen)}
+
+    scene.report_status(PrinterStatus.PRINTING, seen=seen)
 
     return scene
 
@@ -313,18 +320,24 @@ def test_a_print_that_runs_past_its_expected_end_gives_no_times(
 
 
 @pytest.mark.postgres
-@pytest.mark.parametrize("why", ["no_end", "paused", "old_status"])
+@pytest.mark.parametrize("why", ["no_end", "missing_remaining", "paused", "old_status"])
 def test_a_print_without_a_known_end_gives_no_times(
     session: Session, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
     set_hours(session)
-    ends = None if why == "no_end" else utc_now() + timedelta(hours=1)
+    monkeypatch.setattr(stored_dates, "local_now", lambda _: local("2026-01-15T18:16"))
+    ends = None if why == "no_end" else local("2026-01-15T19:01")
     scene = running(session, monkeypatch, ends=ends)
 
-    if why == "paused":
-        scene.report_status(PrinterStatus.PAUSED)
+    if why == "missing_remaining":
+        # The stored job still has its earlier ETA, and the printer still reports printing.
+        missing = {**signal(None, signals.utc_now()), "reported": SignalState.UNKNOWN}
+        scene.printer.signals = {**scene.printer.signals, "remaining": missing}
+        session.flush()
+    elif why == "paused":
+        scene.report_status(PrinterStatus.PAUSED, seen=signals.utc_now())
     elif why == "old_status":
-        scene.report_status(PrinterStatus.PRINTING, seen=utc_now() - timedelta(hours=1))
+        scene.report_status(PrinterStatus.PRINTING, seen=signals.utc_now() - timedelta(hours=1))
 
     assert planner.first_moment(session, [3600], copies=1) == PlanTimes(
         limited=TimesLimit.END_UNKNOWN

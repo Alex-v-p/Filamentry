@@ -94,6 +94,8 @@ def test_a_newer_project_takes_over_and_can_be_undone(story: Story) -> None:
     registry = build_undo_registry()
     preview = story.do(undo_requests.preview_undo, registry, entry.id)
     assert preview.event_id is None
+    assert preview.changes[f"project:{story.plate.plate_id}"]["from"].endswith("b.3mf")
+    assert preview.changes[f"project:{story.plate.plate_id}"]["to"] == "a.3mf"
     assert story.in_use == "b.3mf"
 
     effect = story.do(undo_requests.undo_entry, registry, OWNER, entry.id)
@@ -144,17 +146,26 @@ def test_a_newer_project_can_not_be_undone_after_a_still_newer_one(story: Story)
     assert refused.value.context["reason"] == CHANGED_SINCE
 
 
-def test_activity_undo_reopens_the_project_choice(story: Story) -> None:
+@pytest.mark.parametrize("choose_new", [True, False])
+def test_activity_undo_reopens_the_project_choice(story: Story, choose_new: bool) -> None:
     story.file("a.3mf", three_mf(grams="20"))
     new = story.file("b.3mf", three_mf(grams="30", infill="25"))
     plate_id = story.plate.plate_id
     assert len(story.plate.project_questions) == 1
 
-    story.do(service.answer_project, OWNER, plate_id, new.model_file_id, is_new_file=True)
-    assert story.in_use == "b.3mf"
+    story.do(service.answer_project, OWNER, plate_id, new.model_file_id, is_new_file=choose_new)
+    chosen = "b.3mf" if choose_new else "a.3mf"
+    assert story.in_use == chosen
 
     entry_id = story.last_entry("plate.project_chosen")
-    story.do(undo_requests.undo_entry, build_undo_registry(), OWNER, entry_id)
+    registry = build_undo_registry()
+    preview = story.do(undo_requests.preview_undo, registry, entry_id)
+    values = preview.changes[f"project:{plate_id}"]
+    assert values["from"].endswith(chosen)
+    assert values["to"] == "a.3mf (choose your project)"
+    assert not story.plate.project_questions
+
+    story.do(undo_requests.undo_entry, registry, OWNER, entry_id)
     assert story.in_use == "a.3mf"
     assert len(story.plate.project_questions) == 1
 
@@ -232,6 +243,14 @@ def test_several_estimates_are_undone_together(
         registry = build_undo_registry()
         shown = activity.get_event(session, entry.id, registry=registry)
         assert shown.undo.availability is UndoAvailability.POSSIBLE
+
+        preview = undo_requests.preview_undo(session, registry, entry.id)
+        assert set(preview.changes) == {f"estimate:{plate_id}" for plate_id in plate_ids}
+        for number, plate_id in enumerate(plate_ids, start=1):
+            values = preview.changes[f"estimate:{plate_id}"]
+            assert values["from"].startswith(f"Plate {number}: Estimated")
+            assert values["to"].startswith("Not confirmed yet")
+        assert list(service.estimate_states(session, plate_ids).values()) == [CURRENT, CURRENT]
 
         undo_requests.undo_entry(session, registry, OWNER, entry.id)
         states = service.estimate_states(session, plate_ids)

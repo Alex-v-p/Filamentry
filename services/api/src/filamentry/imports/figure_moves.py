@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.imports import figure_history, figure_store, figure_takeovers, shapes
-from filamentry.imports.figure_catch_up import catch_up, plates_with
+from filamentry.imports.figure_catch_up import catch_up, plates_with, present_states
 from filamentry.imports.figure_events import join_plate
 from filamentry.imports.figure_facts import JoiningFile, PartLink
 from filamentry.imports.figure_files import joining_again, plates_that_know, record_of
@@ -57,10 +57,19 @@ def file_deleted(session: Session, actor: Actor, model_file_id: UUID) -> None:
     deletes it.
     """
     record = record_of(session, model_file_id)
+    plate_ids = plates_that_know(session, model_file_id)
+    figure_store.lock_plates(session, plate_ids)
+    projects_removed = [
+        plate_id
+        for plate_id, state in present_states(session, plate_ids).items()
+        if (project := state.project) is not None and project.file.file == str(model_file_id)
+    ]
     _leave(session, actor, model_file_id, Gone.DELETED)
 
     if record is not None and record.model_id is not None:
-        figure_history.record_file_deleted(session, actor, record.model_id, model_file_id)
+        figure_history.record_file_deleted(
+            session, actor, record.model_id, model_file_id, projects_removed=projects_removed
+        )
 
 
 def file_replaced(session: Session, actor: Actor, model_file_id: UUID) -> None:

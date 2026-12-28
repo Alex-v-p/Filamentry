@@ -149,3 +149,14 @@ def read_signal(
         observed_at=observed_at,
         provenance=provenance,
     )
+
+
+def fresh_finish_at(remaining: Reading[int]) -> datetime | None:
+    if (
+        remaining.state is not SignalState.FRESH
+        or remaining.value is None
+        or remaining.observed_at is None
+    ):
+        return None
+
+    return remaining.observed_at + timedelta(seconds=remaining.value)

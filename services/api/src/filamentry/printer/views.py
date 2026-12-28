@@ -144,14 +144,6 @@ def printer_view(session: Session, printer: Printer) -> PrinterView:
     status = readings["status"]
     remaining = readings["remaining"]
     job = (printer.signals.get("job") or {}).get("value")
-    eta_at = None
-
-    if (
-        remaining.state is SignalState.FRESH
-        and remaining.value is not None
-        and remaining.observed_at is not None
-    ):
-        eta_at = remaining.observed_at + timedelta(seconds=remaining.value)
 
     attempt = tracking.open_attempt(session, printer.id)
 
@@ -170,7 +162,7 @@ def printer_view(session: Session, printer: Printer) -> PrinterView:
         job_label=job["label"] if job and status.value is not None else None,
         progress_pct=readings["progress"].model_dump(),
         remaining_s=remaining.model_dump(),
-        printer_eta_at=eta_at,
+        printer_eta_at=signals.fresh_finish_at(remaining),
         nozzle_c=readings["nozzle"].model_dump(),
         bed_c=readings["bed"].model_dump(),
         channels=readings["channels"].model_dump(),

@@ -111,6 +111,34 @@ def test_removing_the_project_keeps_the_figures(client: TestClient, story: Story
     assert client.delete(url(story, "sleeve-b.3mf")).status_code == 404
 
 
+def test_deleting_the_current_project_blocks_undo_of_its_takeover(
+    client: TestClient, story: Story
+) -> None:
+    story.file("a.3mf", three_mf(saved=on(10), grams="20", infill="15"))
+    story.file("b.3mf", three_mf(saved=on(15), grams="30", infill="25"))
+    takeover = story.last_entry("plate.project_replaced")
+
+    removed = client.delete(url(story, "b.3mf"))
+    assert removed.status_code == 200, removed.text
+    project = story.plate.project
+    assert project is not None
+    assert project.gone == "deleted"
+    assert story.state_of("a.3mf") is EstimateState.OLD
+
+    undo_url = f"/api/v1/activity/{takeover}/undo"
+    refusals = [
+        client.get(undo_url),
+        client.post(undo_url, headers={"Idempotency-Key": str(uuid4())}),
+    ]
+
+    for refused in refusals:
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["context"]["reason"] == "changed_since"
+        assert refused.json()["context"]["by_event_id"] == str(story.last_entry("file.deleted"))
+
+    assert story.plate.project == project
+
+
 def _watch(story: Story, name: str) -> None:
     """As if it came from the watched folder."""
     file_id = story.files[name].model_file_id

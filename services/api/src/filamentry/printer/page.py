@@ -262,7 +262,9 @@ def _last_readings(printer: Printer) -> LastReadings | None:
         return None
 
     def value(name: str) -> Any:
-        return (printer.signals.get(name) or {}).get("value")
+        entry = printer.signals.get(name) or {}
+
+        return None if entry.get("reported") == SignalState.UNKNOWN else entry.get("value")
 
     remaining_s = value("remaining")
     finish_from = signals.last_received_at(printer, "remaining")

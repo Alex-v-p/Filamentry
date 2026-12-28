@@ -175,6 +175,28 @@ def test_a_lost_status_says_so_and_names_a_full_printer(
     assert _page(client)["state"] == "no_free_connection"
 
 
+def test_last_known_ignores_values_that_were_already_unknown(
+    client: TestClient, own_printer: Bench
+) -> None:
+    own_printer.see(look(0, remaining=3600, progress=24))
+
+    with own_printer.factory.begin() as session:
+        printer = session.scalars(select(Printer)).one()
+        printer.signals = {
+            **printer.signals,
+            "remaining": {**printer.signals["remaining"], "reported": "unknown"},
+            "nozzle": {**printer.signals["nozzle"], "reported": "unknown"},
+        }
+
+    own_printer.clock_ahead += timedelta(seconds=31)
+    page = _page(client)
+
+    assert page["state"] == "status_lost"
+    assert page["last_known"]["progress_pct"] == 24
+    assert page["last_known"]["finish_at"] is None
+    assert page["last_known"]["nozzle_c"] is None
+
+
 def test_an_error_code_shows_until_the_printer_stops_sending_it(
     client: TestClient, own_printer: Bench
 ) -> None:

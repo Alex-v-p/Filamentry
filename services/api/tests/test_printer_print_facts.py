@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from filamentry.activity.contracts import OWNER
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import SignalState
+from filamentry.printer import service as printer_service
 from filamentry.spools import service as spools
 from filamentry.spools.usage_report import cost_text, filament_cost
 from tests.test_printer_results_support import Workshop, workshop
@@ -186,3 +187,26 @@ def test_a_reading_that_is_no_longer_reported_stays_unknown(
         assert (printer[field]["state"], printer[field]["value"]) == ("unknown", None)
 
     assert printer["printer_eta_at"] is None
+
+
+@pytest.mark.postgres
+def test_the_planner_only_gets_an_eta_from_fresh_remaining_time(
+    bench: Bench, others: Others
+) -> None:
+    first = look(0, remaining=3600)
+    bench.see(first)
+
+    with bench.factory() as session:
+        [running] = printer_service.active_attempts(session)
+        assert running.expected_finish_at == first.observed_at + timedelta(hours=1)
+
+    bench.clock_ahead += timedelta(seconds=31)
+
+    with bench.factory() as session:
+        [running] = printer_service.active_attempts(session)
+        assert running.expected_finish_at is None
+
+    bench.see(look(35))
+    with bench.factory() as session:
+        [running] = printer_service.active_attempts(session)
+        assert running.expected_finish_at is None

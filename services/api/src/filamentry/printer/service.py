@@ -136,47 +136,50 @@ def _contents(session: Session, attempt_id: UUID) -> tuple[AttemptContent, ...]:
 def active_attempts(session: Session) -> list[ActiveAttempt]:
     """Attempts that were last seen running, on any printer."""
     rows = session.execute(
-        select(Attempt, Job)
-        .outerjoin(Job, Job.id == Attempt.observed_job_id)
+        select(Attempt, Printer)
+        .join(Printer, Printer.id == Attempt.printer_id)
         .where(
             Attempt.state == AttemptState.RUNNING,
-            Attempt.printer_id.is_not(None),
             Attempt.merged_into_id.is_(None),
             Attempt.removed_at.is_(None),
         )
         .order_by(Attempt.started_at, Attempt.id)
     ).all()
 
-    return [
-        ActiveAttempt(
-            attempt_id=attempt.id,
-            printer_id=attempt.printer_id,
-            label=attempt.label,
-            plate_id=attempt.plate_id,
-            contents=_contents(session, attempt.id),
-            planned_run_id=attempt.planned_run_id,
-            simulated=attempt.simulated,
-            started_at=attempt.started_at,
-            expected_finish_at=job.expected_finish_at if job else None,
-            contents_known=attempt.contents_known,
-            progress_pct=_progress(session, attempt.printer_id),
-        )
-        for attempt, job in rows
-        if attempt.printer_id is not None
-    ]
+    return [_active_attempt(session, attempt, printer) for attempt, printer in rows]
 
 
-def _progress(session: Session, printer_id: UUID) -> Reading[float]:
-    printer = get_printer(session, printer_id)
-    reading = signals.read_signal(
+def _active_attempt(session: Session, attempt: Attempt, printer: Printer) -> ActiveAttempt:
+    now = signals.printer_now(printer)
+    settings = get_printer_settings()
+    remaining = signals.read_signal(
+        printer,
+        "remaining",
+        now,
+        settings,
+        supported=printer.capabilities.get(Capability.ETA) != CapabilitySupport.UNSUPPORTED,
+    )
+    progress = signals.read_signal(
         printer,
         "progress",
-        signals.printer_now(printer),
-        get_printer_settings(),
+        now,
+        settings,
         supported=printer.capabilities.get(Capability.PROGRESS) != CapabilitySupport.UNSUPPORTED,
     )
 
-    return Reading[float].model_validate(reading.model_dump())
+    return ActiveAttempt(
+        attempt_id=attempt.id,
+        printer_id=printer.id,
+        label=attempt.label,
+        plate_id=attempt.plate_id,
+        contents=_contents(session, attempt.id),
+        planned_run_id=attempt.planned_run_id,
+        simulated=attempt.simulated,
+        started_at=attempt.started_at,
+        expected_finish_at=signals.fresh_finish_at(remaining) if attempt.observed_job_id else None,
+        contents_known=attempt.contents_known,
+        progress_pct=Reading[float].model_validate(progress.model_dump()),
+    )
 
 
 def attempts_for_runs(session: Session, planned_run_ids: Sequence[UUID]) -> list[AttemptSummary]:
