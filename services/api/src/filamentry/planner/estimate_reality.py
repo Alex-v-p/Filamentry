@@ -144,7 +144,7 @@ def _sample(session: Session, row: PrintRow) -> _Print | None:
             return None
 
         usage = spools.attempt_usage(session, row.attempt_id)
-    except (ConflictError, NotFoundError):
+    except ConflictError, NotFoundError:
         # The print or its confirmation may have gone away after the page was read.
         return None
 

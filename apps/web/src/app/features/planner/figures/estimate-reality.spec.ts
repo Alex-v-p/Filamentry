@@ -53,9 +53,8 @@ async function openBlock() {
 
 function button(fixture: ComponentFixture<EstimateReality>, label: string): HTMLButtonElement {
   const block: HTMLElement = fixture.nativeElement;
-  return Array.from(block.querySelectorAll('button')).find(
-    (element) => element.textContent?.trim().replace(/\s+/g, ' ') === label,
-  )!;
+  const buttons = [...block.querySelectorAll('button')];
+  return buttons.find((item) => item.textContent?.trim().replace(/\s+/g, ' ') === label)!;
 }
 
 describe('Slicer and real use', () => {
@@ -72,7 +71,7 @@ describe('Slicer and real use', () => {
     });
   }
 
-  it('shows the comparison, opens print links, and fills the setting without saving', async () => {
+  it('shows the comparison, opens print links, and fills the unsaved setting', async () => {
     const { fixture, http } = await openBlock();
     const chosen = vi.spyOn(fixture.componentInstance.extraChosen, 'emit');
     const block: HTMLElement = fixture.nativeElement;
@@ -146,9 +145,11 @@ describe('Slicer and real use', () => {
     );
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.textContent).toContain('5 prints first.');
-    expect(fixture.nativeElement.textContent).toContain('No extra up to 50 %');
-    expect(fixture.nativeElement.textContent).not.toContain('more than the slicer said.');
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('5 prints first.');
+    expect(text).toContain('No extra up to 50 %');
+    expect(text).toContain('Some prints used far more than the slicer said.');
+    expect(text).not.toMatch(/Your prints used|\d+\s*%\s*(more|less)/);
     expect(button(fixture, 'Use 11 %')).toBeUndefined();
   });
 
