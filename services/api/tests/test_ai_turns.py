@@ -76,6 +76,7 @@ def test_a_question_waits_for_the_call_that_is_busy_and_then_goes_first(
         [
             ("comparison", Queue.COMPARISON),
             ("model 2", Queue.BACKGROUND),
+            ("edited model", Queue.EDIT_COMPARISON),
             ("picture", Queue.CAMERA),
             ("question 1", Queue.QUESTIONS),
             ("question 2", Queue.QUESTIONS),
@@ -89,7 +90,7 @@ def test_a_question_waits_for_the_call_that_is_busy_and_then_goes_first(
     node_answers.set()
     callers.finish()
 
-    expected = ["model 1", "question 1", "question 2", "picture", "model 2", "comparison"]
+    expected = ["model 1", "question 1", "question 2", "picture", "edited model", "model 2", "comparison"]
     assert callers.log == [f"{name} {part}" for name in expected for part in ("begins", "ends")]
     assert _waiting(session_factory) == []
 

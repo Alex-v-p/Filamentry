@@ -20,7 +20,17 @@ const routes: Routes = [...libraryRoutes, { path: 'models/:id', component: Model
 describe('the results of a search', () => {
   afterEach(() => localStorage.clear());
 
-  async function open(url: string, meaning = signal(false), tags = false) {
+  async function open(url: string, meaning = signal(false), tags = false, unreachable = false) {
+    const settings = signal(
+      unreachable
+        ? {
+            ai_on: true,
+            meaning_on: true,
+            node: { state: 'unreachable' },
+            parts: [{ part: 'meaning', is_on: true, blocked_by: 'no_answer' }],
+          }
+        : undefined,
+    );
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -33,7 +43,11 @@ describe('the results of a search', () => {
             sample: signal(false),
             meaning,
             tags: signal(tags),
-            settings: { data: signal(undefined) },
+            settings: { data: settings },
+            refresh: () => {
+              settings.set(undefined);
+              meaning.set(true);
+            },
           },
         },
         { provide: DEVICE_STORAGE, useValue: memoryStorage(null).storage },
@@ -114,6 +128,30 @@ describe('the results of a search', () => {
     expect(closeResults.textContent).toContain('Cable comb');
     expect(closeResults.textContent).toContain('Sample');
     expect(closeResults.textContent).toContain('“wires” is close to “cable”');
+  });
+
+  it('offers to retry a known outage and rechecks the node before asking for meaning', async () => {
+    const { answer, http, page, list, button } = await open('/?q=wires', signal(false), false, true);
+
+    await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
+
+    expect(page().textContent).toContain('Search by meaning didn’t answer');
+    http.expectNone(meaningUrl);
+    expect(names(page())).toContain('Word match');
+
+    button('Try again')!.click();
+    const check = http.expectOne({ method: 'POST', url: '/api/v1/ai/status/check' });
+    expect(check.request.body).toBeNull();
+    check.flush({ state: 'ready' });
+
+    await answer(meaningUrl, {
+      state: 'ready',
+      items: [close('comb', 'Cable comb')],
+      is_first_clearly_closest: true,
+      models_ready: 2,
+      models_total: 2,
+    });
+    expect(page().textContent).toContain('Cable comb');
   });
 
   it('keeps word results when meaning is unavailable', async () => {

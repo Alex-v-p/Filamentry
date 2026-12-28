@@ -38,6 +38,7 @@ class Queue(StrEnum):
 
     QUESTIONS = "questions"  # also search by meaning and "Suggest one"
     CAMERA = "camera"
+    EDIT_COMPARISON = "edit_comparison"
     BACKGROUND = "background"
     COMPARISON = "comparison"
 

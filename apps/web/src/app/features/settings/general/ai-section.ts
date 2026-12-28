@@ -1,7 +1,8 @@
-import { Component, inject, linkedSignal } from '@angular/core';
+import { Component, computed, inject, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom, map, tap } from 'rxjs';
 
+import { AiState } from '../../../core/ai/ai-state';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
@@ -68,7 +69,7 @@ function missingText(): string {
             [(checked)]="showsEnabled"
             [saveStatus]="switches.status()"
             [saveProblem]="switches.problem()"
-            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+            [unavailable]="useUnavailable()"
             (checkedChange)="setEnabled($event)"
           />
         </app-setting-row>
@@ -84,7 +85,7 @@ function missingText(): string {
               [(checked)]="showsAutoAccept"
               [saveStatus]="switches.status()"
               [saveProblem]="switches.problem()"
-              [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+              [unavailable]="useUnavailable()"
               (checkedChange)="setAutoAccept($event)"
             />
           </app-setting-row>
@@ -101,6 +102,18 @@ export class AiSection {
     .join(' ');
 
   private readonly api = inject(ApiClient);
+
+  private readonly ai = inject(AiState);
+
+  protected readonly useUnavailable = computed(() => {
+    if (this.connection.isOffline()) {
+      return 'Needs a connection';
+    }
+
+    const settings = this.ai.settings.data();
+
+    return settings ? (settings.node.state === 'not_configured' ? 'Not set up' : null) : 'Checking AI settings';
+  });
 
   private readonly surfaces = inject(Surfaces);
 
@@ -127,7 +140,7 @@ export class AiSection {
         auto_accept_tags: state.autoAccept,
       };
 
-      return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store));
+      return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store), tap(() => this.ai.refresh()));
     },
     readNewest: () => {
       const store = this.controls.setter();
@@ -140,12 +153,21 @@ export class AiSection {
   });
 
   /** What the switches show. They flip before the question, so "no" has to put them back. */
-  protected readonly showsEnabled = linkedSignal(() => this.switches.state().enabled);
+  protected readonly showsEnabled = linkedSignal(() => {
+    const effective = this.ai.settings.data()?.ai_on;
+    const enabled = this.switches.state().enabled;
+
+    return !this.useUnavailable() && (this.switches.status() === 'idle' ? effective === true : enabled);
+  });
 
   protected readonly showsAutoAccept = linkedSignal(() => this.switches.state().autoAccept);
 
   /** Turning AI off asks first, because running work stops (F23.11). */
   protected async setEnabled(enabled: boolean): Promise<void> {
+    if (this.useUnavailable()) {
+      return;
+    }
+
     if (!enabled && !(await this.askToTurnOff())) {
       this.showsEnabled.set(this.switches.state().enabled);
       return;

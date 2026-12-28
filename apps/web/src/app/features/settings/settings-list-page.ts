@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
+import { AiState } from '../../core/ai/ai-state';
 import { ApiClient } from '../../core/api/api-client';
 import { SessionStore } from '../../core/auth/session-store';
 import { createResource } from '../../core/data/resource';
@@ -90,10 +91,7 @@ export class SettingsListPage {
     load: () => this.api.get('/api/v1/alerts/kinds'),
   });
 
-  private readonly ai = createResource({
-    params: () => 'list-ai',
-    load: () => this.api.get('/api/v1/ai/controls'),
-  });
+  private readonly ai = inject(AiState).settings;
 
   protected readonly lines = computed<Record<string, string>>(() => {
     const settings = this.settings.data();
@@ -110,7 +108,7 @@ export class SettingsListPage {
       printer: demo ? printerLine(demo.printer_source, pausedUntil) : '',
       folders: folders ? foldersLine(folders) : '',
       alerts: kinds ? alertsLine(kinds.items) : '',
-      ai: ai ? (ai.enabled ? 'On' : 'Off') : '',
+      ai: ai ? (ai.node.state === 'not_configured' ? 'Not set up' : ai.node.state === 'unreachable' ? 'AI doesn’t answer' : ai.ai_on ? 'On' : 'Off') : '',
       appearance: THEME_LINES[this.theme.choice()],
       demo: demo ? (demo.demo_data_loaded ? 'In use' : 'Not loaded') : '',
       password: passwordLine(session?.auth_enabled, session?.other_sessions),

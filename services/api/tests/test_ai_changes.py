@@ -168,6 +168,23 @@ def test_a_tag_and_models_out_of_a_collection_are_proposed_and_undone(
     assert _collections(demo)["Workshop"] == before
 
 
+def test_undo_keeps_a_tag_the_owner_removed_and_added_back(demo: Demo, node: Node) -> None:
+    node.chooses("change_library", change="tag_models", name="tidy", models_text="cable")
+    tagged = demo.ask("Tag the cable parts with tidy")["change"]
+    assert _post(demo, tagged, "accept", _all_of(tagged)).json()["state"] == "accepted"
+
+    model_id = demo.model("Cable comb, 7 slots")
+    with unit_of_work(demo.factory) as session:
+        library.remove_tag(session, OWNER, model_id, "tidy")
+        library.add_tag(session, OWNER, model_id, "tidy")
+
+    refused = _post(demo, tagged, "undo")
+    assert (refused.status_code, refused.json()["code"]) == (409, "cannot_be_undone")
+    assert _state(demo, tagged) == "accepted"
+    with demo.factory() as session:
+        assert "tidy" in library.model_context(session, model_id).tags
+
+
 def test_a_change_of_one_named_model_leaves_the_related_ones_out(demo: Demo, node: Node) -> None:
     # The sleeve has the word cable too, so it is shown as related.
     node.chooses("change_library", change="tag_models", name="tidy", models_text="cable comb")

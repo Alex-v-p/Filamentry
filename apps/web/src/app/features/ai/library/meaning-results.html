@@ -8,6 +8,8 @@
       type="button"
       class="btn sm"
       appMovesFocusOn="[data-page-title]"
+      [attr.aria-busy]="meaning.checking() || null"
+      [attr.aria-disabled]="meaning.checking() || null"
       (click)="meaning.retry()"
     >
       Try again

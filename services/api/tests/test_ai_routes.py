@@ -226,6 +226,25 @@ def test_two_tabs_retry_the_same_question_once(
     assert client.get("/api/v1/ai/latest-runs").json()["waiting_total"] == 1
 
 
+def test_retry_again_after_the_first_replacement_finishes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake_ai(monkeypatch)
+    first = client.post("/api/v1/ai/questions", json={"question": "Which version fit?"}).json()
+    base = f"/api/v1/ai/runs/{first['run_id']}"
+    assert client.post(f"{base}/cancel").status_code == 200
+
+    headers = {"Idempotency-Key": "first-try"}
+    replacement = client.post(f"{base}/retry", headers=headers).json()["id"]
+    assert client.post(f"/api/v1/ai/runs/{replacement}/cancel").status_code == 200
+
+    replay = client.post(f"{base}/retry", headers=headers)
+    retry = client.post(f"{base}/retry")
+    assert (replay.status_code, replay.json()["id"]) == (200, replacement)
+    assert retry.status_code == 200 and retry.json()["id"] != replacement
+    assert retry.json()["status"] == "queued"
+
+
 def _answer_with(
     patch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
 ) -> list[str]:

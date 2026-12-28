@@ -607,10 +607,11 @@ def _models_left(session: Session, run: Run) -> list[UUID]:
 
 
 def question_replacement(session: Session, earlier_id: UUID, request: dict[str, Any]) -> Run | None:
-    """Find a duplicate request under the controls lock, even with a new idempotency key."""
+    """Share an in-flight replacement. The save key handles replays after it finishes."""
     candidates = session.scalars(
         select(Run).where(
             Run.feature == Feature.ASK,
+            Run.status.in_(OPEN),
             Run.request["replaces_run_id"].as_string() == str(earlier_id),
         )
     )

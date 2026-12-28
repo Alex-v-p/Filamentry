@@ -16,7 +16,7 @@ import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
-import { PrintCheck, printHasEnded, printerReport, problemWords } from './print-check-words';
+import { PrintCheck, ownerPrintReport, printHasEnded, printerReport, problemWords } from './print-check-words';
 
 type Sample = components['schemas']['SampleOut'];
 
@@ -42,6 +42,7 @@ export class PrintCheckView {
   private readonly surfaces = inject(Surfaces);
 
   protected readonly links = aiLinks;
+  protected readonly ownerReport = computed(() => ownerPrintReport(this.check()));
   protected readonly report = computed(() => printerReport(this.check()));
   protected readonly statusUnknown = computed(
     () => !printHasEnded(this.check()) && !this.check().printer.is_fresh,

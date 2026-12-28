@@ -73,14 +73,35 @@ export function printHasEnded(check: PrintCheck): boolean {
   );
 }
 
+export function ownerPrintReport(check: PrintCheck): string | null {
+  const { ended, printer } = check;
+  if (!ended || printer.says !== 'unknown' || printer.last_status_at !== null) {
+    return null;
+  }
+
+  const result = ended.owner_result
+    ? {
+        good: 'Good',
+        partly_good: 'Partly good',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+        unknown: 'Result unknown',
+      }[ended.owner_result]
+    : { finished: 'Finished', failed: 'Failed', cancelled: 'Cancelled', unknown: null }[
+        ended.result
+      ];
+  if (!result) {
+    return null;
+  }
+
+  const time = formatTime(ended.first_after_at);
+
+  return time && ended.end_seen ? `${result} at ${time}.` : `${result}.`;
+}
+
 export function printerReport(check: PrintCheck): string | null {
   if (check.ended) {
-    if (
-      check.printer.says === 'unknown' &&
-      check.printer.last_status_at === null &&
-      check.ended.first_after_at === null &&
-      check.ended.result !== 'unknown'
-    ) {
+    if (ownerPrintReport(check)) {
       return null;
     }
 

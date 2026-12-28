@@ -155,6 +155,26 @@ def test_a_question_becomes_filters_in_its_own_order(demo: Demo, node: Node) -> 
     assert [row["model"]["name"] for row in rows["no_estimate"]] == ["Filament shelf label"]
 
 
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Find PETG parts under 50 g", ["50"]),
+        ("Find PETG parts under 12,25 g", ["12.25"]),
+        ("Find PETG parts under 50 g or 80 g", []),
+        ("Find PETG parts under 12.255 g", []),
+        ("Find PETG parts", []),
+    ],
+)
+def test_a_model_cannot_set_the_gram_limit(
+    demo: Demo, node: Node, question: str, expected: list[str]
+) -> None:
+    node.chooses("find_plates", max_grams="500", material="PETG")
+    found = demo.ask(question)["filters"]["filters"]
+
+    assert [value for row in found if row["name"] == "maxg" for value in row["values"]] == expected
+    assert any(row["name"] == "material" for row in found)
+
+
 def test_a_word_that_is_no_choice_is_named_and_never_guessed(demo: Demo, node: Node) -> None:
     node.chooses("find_plates", max_grams="50", material="unobtainium")
     found = demo.ask("parts under 50 g of unobtainium")["filters"]

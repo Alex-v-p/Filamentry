@@ -22,7 +22,7 @@ from filamentry.ai.models import Controls, Run
 from filamentry.ai.providers.sample import SampleProvider
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.jobs import JobRegistry, run_next_job
+from filamentry.core.jobs import JobRegistry, Lane, enqueue, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.demo.library_data import MODELS
 from filamentry.library import service as library
@@ -319,6 +319,31 @@ def test_an_edit_after_the_comparison_was_queued_goes_before_new_models(
 
     assert node.batches[0] == ["Tray"]
     assert {text for batch in node.batches for text in batch} == {"Box", "Hook", "Tray"}
+
+
+def test_edit_comparisons_get_a_turn_before_tags_but_new_models_wait(
+    session_factory: Factory, node: _Node
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    _compare(session_factory)
+    _add(session_factory, "Box")
+    meaning.compare(session_factory)
+    _rename(session_factory, model_id, "Tray")
+    meaning.compare(session_factory)
+    node.batches.clear()
+
+    registry = JobRegistry()
+    jobs_meaning.register(registry)
+    registry.handler("test.tags", lambda *_: node.batches.append(["tags"]), Lane.BACKGROUND)
+    with unit_of_work(session_factory) as session:
+        enqueue(session, "test.tags", {})
+
+    assert run_next_job(session_factory, registry, lane=Lane.BACKGROUND)
+    assert node.batches == [["Tray"]]
+    assert run_next_job(session_factory, registry, lane=Lane.BACKGROUND)
+    assert node.batches == [["Tray"], ["tags"]]
+    assert run_next_job(session_factory, registry, lane=Lane.BACKGROUND)
+    assert node.batches == [["Tray"], ["tags"], ["Box"]]
 
 
 def test_the_sample_ai_only_compares_the_sample_models(

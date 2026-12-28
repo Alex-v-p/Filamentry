@@ -282,6 +282,19 @@ def enqueue(
     )
 
 
+def change_job_kind(
+    session: Session, job_id: UUID, kind: str, *, lease_token: UUID | None = None
+) -> None:
+    """Change which registered handler will next claim a queued or locally owned job."""
+    job = update(Job).where(Job.id == job_id)
+    if lease_token is None:
+        job = job.where(Job.status == JobStatus.QUEUED)
+    else:
+        job = job.where(Job.lease_token == lease_token, Job.status == JobStatus.RUNNING)
+
+    session.execute(job.values(kind=kind))
+
+
 def request_cancel(session: Session, job_id: UUID) -> bool:
     """Cancels a waiting job at once and asks a running one to stop. False when it is over."""
     now = utc_now()
@@ -541,13 +554,14 @@ def run_next_job(
     if claimed is None:
         return False
 
-    priority = registry.priorities[claimed.kind]
-    higher = [kind for kind in kinds if registry.priorities[kind] < priority]
-
     def has_priority_work() -> bool:
         with factory() as session:
+            kind = session.scalar(select(Job.kind).where(Job.id == claimed.id))
+            priority = registry.priorities.get(kind if kind is not None else claimed.kind, 0)
+            higher = [kind for kind in kinds if registry.priorities[kind] < priority]
             return bool(
-                session.scalar(
+                higher
+                and session.scalar(
                     select(
                         exists().where(
                             Job.kind.in_(higher),
@@ -567,7 +581,7 @@ def run_next_job(
             is_stopping,
             on_progress,
             taken_over.is_set,
-            has_priority_work if higher else lambda: False,
+            has_priority_work,
         )
 
         try:

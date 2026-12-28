@@ -223,9 +223,10 @@ def filters_of(session: Session, question: str, args: Arguments) -> QuestionFilt
     if tag_ids:
         found.append(_Found(ChosenFilter(name="tag", values=tag_ids), args.tags[0]))
 
-    if args.max_grams is not None:
-        grams = format_decimal(args.max_grams)
-        found.append(_Found(ChosenFilter(name="maxg", values=[grams]), grams))
+    limit = _gram_limit(question)
+    if limit is not None:
+        amount, written = limit
+        found.append(_Found(ChosenFilter(name="maxg", values=[format_decimal(amount)]), written))
 
     if args.fit is not None:
         found.append(_Found(ChosenFilter(name="fit", values=[args.fit]), "fit"))
@@ -248,6 +249,29 @@ def filters_of(session: Session, question: str, args: Arguments) -> QuestionFilt
         taken_for=_taken_for(question, args, filters),
         unused_words=list(dict.fromkeys(unused)),
     )
+
+
+_GRAM_AMOUNT = re.compile(r"(?<![\w.,+-])(?P<number>\d+(?:[.,]\d+)?)\s*(?:grams?|grammen|g)\b", re.I)
+_BELOW = re.compile(r"\b(?:under|less than|below|onder|minder dan)\s+$", re.I)
+_DECIMAL_GRAMS = re.compile(r"(\d+)([.,]\d{1,2})?")
+
+
+def _gram_limit(question: str) -> tuple[Decimal, str] | None:
+    amounts = list(_GRAM_AMOUNT.finditer(question))
+    if len(amounts) != 1:
+        return None
+
+    (amount,) = amounts
+    if not _BELOW.search(question[:amount.start()]):
+        return None
+
+    written = amount["number"]
+    if _DECIMAL_GRAMS.fullmatch(written) is None:
+        return None
+
+    grams = Decimal(written.replace(",", "."))
+
+    return (grams, written) if 0 < grams <= _MOST_GRAMS else None
 
 
 def _choice(word: str, among: Iterable[Choice]) -> Choice | None:

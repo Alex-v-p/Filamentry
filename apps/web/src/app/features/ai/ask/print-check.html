@@ -60,6 +60,13 @@
     }
   </div>
 
+  @if (ownerReport(); as recorded) {
+    <div class="tile col g8 p-3">
+      <h4 class="b">Recorded by you</h4>
+      <p>{{ recorded }}</p>
+    </div>
+  }
+
   @if (report(); as reading) {
     <div class="tile col g8 p-3">
       <h4 class="b">Printer</h4>

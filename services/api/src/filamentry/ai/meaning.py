@@ -45,7 +45,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ServiceUnavailableError
 from filamentry.core.ids import new_id
-from filamentry.core.jobs import JobCancelled, JobContext, JobGivesWay
+from filamentry.core.jobs import JobCancelled, JobContext, JobGivesWay, change_job_kind
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
 
@@ -58,6 +58,8 @@ from filamentry.library.meaning_texts import (
 )
 
 logger = logging.getLogger(__name__)
+
+EDIT_JOB = "ai.meaning.edited"
 
 MAX_RESULTS = 6
 SEARCH_LIMIT_S = 5.0
@@ -131,8 +133,7 @@ def compare(factory: sessionmaker[Session]) -> None:
     with unit_of_work(factory) as session:
         service.controls(session, lock=True)
 
-        if runs.open_comparison(session) is not None:
-            return
+        active = runs.open_comparison(session)
 
         backoff = exists().where(
             Run.feature == Feature.MEANING,
@@ -158,14 +159,17 @@ def compare(factory: sessionmaker[Session]) -> None:
 
         waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
 
-        if waiting:
-            runs.create(
+        if waiting and active is None:
+            active = runs.create(
                 session,
                 Feature.MEANING,
                 request={},
                 model_ids=list(waiting),
                 started_by=RunStarter.APP,
             )
+
+        if active is not None and active.job_id is not None and waiting.keys() & compared_before:
+            change_job_kind(session, active.job_id, EDIT_JOB)
 
 
 def _current_sources(session: Session) -> tuple[list[MeaningSource], set[UUID]]:
@@ -287,7 +291,13 @@ def _pending_items(
     ]
 
 
-def execute(job: JobContext, payload: dict[str, Any]) -> None:
+def execute_edits(job: JobContext, payload: dict[str, Any]) -> None:
+    execute(job, payload, edited_first=True)
+
+
+def execute(
+    job: JobContext, payload: dict[str, Any], *, edited_first: bool = False
+) -> None:
     run_id = UUID(payload["run_id"])
 
     with unit_of_work(job.session_factory) as session:
@@ -311,6 +321,10 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         texts, compared_before = _current_sources(session)
         waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
         items = _pending_items(session, run, waiting, compared_before)
+        edits = waiting.keys() & compared_before
+        if edited_first:
+            items.sort(key=lambda item: item[1] not in edits)
+
         without_work = [model_id for _, model_id in items if model_id not in waiting]
         already_compared = set()
         if without_work:
@@ -324,10 +338,20 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
     round_ends = time.monotonic() + _WORK_SLICE_S
     comparison = _Comparison(job, run_id, provider, embedding_model, timeout_s, expires_at)
+    if edited_first:
+        comparison.queue = turns.Queue.EDIT_COMPARISON
     failure: AiError | None = None
 
     for item_id, model_id in items:
-        if failure is None and job.has_priority_work():
+        if edited_first and model_id not in edits:
+            with unit_of_work(job.session_factory) as session:
+                change_job_kind(
+                    session, job.job_id, runs.JOB_KIND[Feature.MEANING], lease_token=job.lease_token
+                )
+            edited_first = False
+            comparison.queue = turns.Queue.COMPARISON
+
+        if failure is None and not edited_first and job.has_priority_work():
             raise JobGivesWay
 
         if expires_at is not None and utc_now() >= expires_at:
@@ -391,6 +415,7 @@ class _Comparison:
     timeout_s: int
     expires_at: datetime | None
     rejections: int = 0
+    queue: turns.Queue = turns.Queue.COMPARISON
 
     def compare_model(self, texts: list[MeaningSource]) -> None:
         deadline = utc_now() + timedelta(seconds=self.timeout_s)
@@ -424,7 +449,7 @@ class _Comparison:
 
         remaining()
         with turns.turn(
-            turns.Queue.COMPARISON,
+            self.queue,
             until=min(deadline, utc_now() + timedelta(seconds=_TURN_WAIT_S)),
             run_id=self.run_id,
             checkpoint=self.job.checkpoint,

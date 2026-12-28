@@ -1,8 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { AiState } from '../../../core/ai/ai-state';
 import type { components } from '../../../core/api/generated/api';
 import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
@@ -25,9 +27,25 @@ const CONTROLS: components['schemas']['ControlsOut'] = {
   version: 3,
 };
 
-async function openSection() {
+async function openSection(configured = true) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      {
+        provide: AiState,
+        useValue: {
+          settings: {
+            data: signal({
+              ai_on: configured,
+              node: { state: configured ? 'ready' : 'not_configured' },
+            }),
+          },
+          refresh: () => undefined,
+        },
+      },
+    ],
   });
 
   const http = TestBed.inject(HttpTestingController);
@@ -92,6 +110,17 @@ describe('the AI switches in the settings', () => {
     expect(switches()).toHaveLength(2);
     expect(element.querySelector('a[href="/settings/ai"]')).not.toBeNull();
     expect(element.textContent).not.toContain('Not part of this version');
+  });
+
+  it('shows off and disables both switches when the node has not been set up', async () => {
+    const { element, http, states, switches } = await openSection(false);
+
+    expect(states()).toEqual(['false', 'false']);
+    expect(switches().map((one) => one.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(element.textContent).toContain('Not set up');
+
+    await press(switches()[0]);
+    http.expectNone((request) => request.method !== 'GET');
   });
 
   it('go back when the owner decides against it', async () => {

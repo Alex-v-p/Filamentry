@@ -1,5 +1,6 @@
 import {
   PrintCheck,
+  ownerPrintReport,
   printCheckTitle,
   printHasEnded,
   printerReport,
@@ -87,6 +88,23 @@ describe('a saved print check', () => {
     expect(printerReport({ ...check, ended: { ...ended, result: 'unknown' } })).toBe(
       'Its end wasn’t seen, result unknown.',
     );
+  });
+
+  it.each(['failed', null] as const)('attributes a hand-logged failure to the owner (%s)', (recorded) => {
+    const check: PrintCheck = {
+      ...UNKNOWN,
+      ended: {
+        name: 'Clip',
+        result: 'failed',
+        owner_result: recorded,
+        end_seen: true,
+        last_printing_at: null,
+        first_after_at: '2026-01-15T17:20:00Z',
+      },
+    };
+
+    expect(ownerPrintReport(check)).toBe('Failed at 18:20.');
+    expect(printerReport(check)).toBeNull();
   });
 
   it('names a handled finding as earlier and keeps its time', () => {

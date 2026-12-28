@@ -537,6 +537,10 @@ def take_back(session: Session, actor: Actor, change_id: UUID) -> TakenBack:
     detail = None
 
     if not _undone_as_a_whole(session, actor, event_ids):
+        # A tag name does not identify the assignment the proposal made.
+        if change.sort == ChangeSort.TAG_MODELS:
+            raise _nothing_left()
+
         detail = _take_back_the_rest(session, actor, change)
 
     change.state = ChangeState.UNDONE
@@ -566,16 +570,6 @@ def _take_back_the_rest(session: Session, actor: Actor, change: LibraryChange) -
     changed = {UUID(one) for one in (change.outcome or {})["model_ids"]}
     models = [one for one in _models_of(session, change).values() if one.id in changed]
     is_removed = any(item["is_removed"] for item in change.items)
-
-    if change.sort == ChangeSort.TAG_MODELS:
-        tagged = [one.id for one in models if _has_tag(one, change.name)]
-
-        if not tagged or change.name is None:
-            raise _nothing_left()
-
-        library.bulk_tags(session, actor, tagged, add=[], remove=[change.name])
-
-        return f'"{change.name}" removed from {counted(len(tagged), "model")}.'
 
     collection = _collection(session, change.collection_id)
 
