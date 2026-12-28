@@ -7,7 +7,7 @@ import { provideRouter } from '@angular/router';
 import { Toasts } from '../../../shared/ui/toast';
 import { amount, weighing } from '../text/test-amounts';
 import { SpoolPage } from './spool-page';
-import { spoolData } from './test-spool';
+import { hold, spoolData } from './test-spool';
 
 const SPOOL = '/api/v1/spools/black-a';
 
@@ -88,6 +88,12 @@ describe('the page of one spool', () => {
     ).toHaveLength(1);
     expect(page.textContent).not.toContain('Free to use');
     expect(page.textContent).not.toContain('Expected left');
+  });
+
+  it('offers the same confirmation action as the held-spool list', async () => {
+    await open({ holds: [hold({ phase: 'ended', print_id: 'desk-hook' })] });
+
+    expect(buttonTexts()).toContain('Confirm print');
   });
 
   it('keeps the distinct free and expected amounts', async () => {

@@ -52,7 +52,7 @@ function plateText({ planned, label }: Hold): string {
   return fromPlan || (label ?? 'A print');
 }
 
-/** "Today 19:16", "Fri 07:00", "about 19:16, tentative", "Thu 15 Jan 2026, 19:16", "Unknown". */
+/** "Today, 19:16", "Fri 07:00", "about 19:16, tentative", "Thu 15 Jan 2026, 19:16", "Unknown". */
 function startsText({ planned }: Hold, now: string, usesFullDates: boolean): string {
   // Place 0 is a print outside the plan, which has no planned start.
   if (!planned || planned.place === 0 || planned.has_started) {
@@ -74,8 +74,8 @@ function startsText({ planned }: Hold, now: string, usesFullDates: boolean): str
 
   const text = timeText(when, planned.is_tentative, 'end');
 
-  // "Today" leads, so that a tentative time reads "Today about 19:16, tentative".
-  return isToday ? `Today ${text}` : text;
+  // "Today" leads, so that a tentative time reads "Today, about 19:16, tentative".
+  return isToday ? `Today, ${text}` : text;
 }
 
 function nowText(hold: Hold): string {

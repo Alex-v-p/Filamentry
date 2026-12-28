@@ -150,7 +150,7 @@ const ACTION_WORDS: Record<Exclude<InboxAction, 'weigh_spool'>, string> = {
   note_result: 'Note the result',
   say_how_it_went: 'Say how it went',
   enter_filament: 'Enter filament used',
-  confirm_print: 'Confirm the print',
+  confirm_print: 'Confirm print',
   show_print: 'Show the print',
   open_printer: 'Open printer',
   connection_details: 'Connection details',

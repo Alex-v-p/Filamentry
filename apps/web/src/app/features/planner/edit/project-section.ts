@@ -12,13 +12,14 @@ import {
 import { RouterLink } from '@angular/router';
 
 import type { components } from '../../../core/api/generated/api';
-import { formatDateTime } from '../../../core/format/instant';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { SegmentedField } from '../../../shared/ui/forms';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { formatWhen } from '../../../shared/ui/numbers/times';
 import { plannerLinks } from '../data/planner-links';
 import { type Deadline, DeadlinePicker } from '../pickers/deadline-picker';
+import { PlannerClock } from '../rules/planner-clock';
 import { DraftActions } from './draft-actions';
 import { PlateRow } from './plate-row';
 import { totalsText } from './plate-words';
@@ -33,6 +34,8 @@ type EditProject = components['schemas']['EditProjectView'];
 })
 export class ProjectSection {
   private readonly draft = inject(DraftActions);
+
+  private readonly clock = inject(PlannerClock);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -82,9 +85,15 @@ export class ProjectSection {
   });
 
   protected readonly deadlineText = computed(() => {
-    const at = formatDateTime(this.project().deadline_at);
+    const { deadline_at } = this.project();
 
-    return at ? `by ${at}` : 'no deadline';
+    if (deadline_at === null) {
+      return 'no deadline';
+    }
+
+    const when = formatWhen(deadline_at, this.clock.now(), { style: 'moment', withTime: true });
+
+    return when?.text ?? 'Unknown';
   });
 
   protected readonly lateChoices = [

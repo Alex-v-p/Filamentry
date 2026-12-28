@@ -48,12 +48,12 @@ describe('the plate and start of a planned row', () => {
     expect(firstRow({})).toMatchObject({
       plate: '01 Clip and sleeve tests',
       parts: 'Clip test, Sleeve test',
-      starts: 'Today 19:16',
+      starts: 'Today, 19:16',
     });
   });
 
   it('says when a start may still move or is unknown', () => {
-    expect(firstRow({ is_tentative: true }).starts).toBe('Today about 19:16, tentative');
+    expect(firstRow({ is_tentative: true }).starts).toBe('Today, about 19:16, tentative');
     expect(firstRow({ starts_at: null }).starts).toBe('Unknown');
   });
 

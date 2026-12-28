@@ -303,7 +303,7 @@ function obstacleText(
 
 function openOf(entry: Entry): Refusal['open'] {
   if (isAboutAPlan(entry)) {
-    return { words: 'Open the plan', page: plannerLinks.plan };
+    return { words: 'Open plan', page: plannerLinks.plan };
   }
 
   if (entry.topic === 'settings') {

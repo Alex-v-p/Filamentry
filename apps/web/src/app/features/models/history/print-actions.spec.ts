@@ -140,6 +140,26 @@ describe('the drawer of one print', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('offers Confirm print on an unconfirmed print and in its menu', async () => {
+    const { answer, close, element, store, surfaces } = await openStore(
+      pageOf(),
+      detailOf([{ ...PRINT, outcome: 'unknown' }]),
+    );
+    const [row] = historyRows(store.detail.data()!);
+
+    openOnePrint(surfaces, { store, printId: 'one' });
+    await settle();
+    expect(button(element(), 'Confirm print')).toBeDefined();
+    close();
+    await settle();
+
+    void TestBed.inject(PrintActions).openMenu(store, row, document.body);
+    await answer(ATTEMPT_URL, { id: 'one', version: 1, origin: 'observed' });
+
+    const actions = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(actions.map((action) => action.textContent?.trim())).toContain('Confirm print');
+  });
+
   it('offers to remove a print that was logged by hand, and shows its photo', async () => {
     const { answer, element, store, surfaces } = await openStore(pageOf(), detailOf([PRINT]));
 

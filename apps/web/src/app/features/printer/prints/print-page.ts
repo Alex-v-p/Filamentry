@@ -22,7 +22,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
-import { formatDate, formatDateTime, formatTime } from '../../../core/format/instant';
+import { formatDate, formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
@@ -35,6 +35,7 @@ import { FilamentDot } from '../../../shared/ui/filament/filament-dot';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelLinkCard } from '../link/model-link-card';
 import { finishText } from '../live/print-headline';
@@ -85,6 +86,7 @@ const FITS: Record<string, string> = {
     RouterLink,
     SamePrintQuestion,
     Status,
+    TimeText,
   ],
   host: { class: 'col g24' },
   template: `
@@ -356,8 +358,16 @@ const FITS: Record<string, string> = {
                   <h2 class="t2">Print time</h2>
                   <p class="t2">{{ length() }}</p>
 
-                  @if (startedOn(); as started) {
-                    <p class="s m">Started {{ started }}</p>
+                  @if (data.attempt.origin === 'manual' && data.attempt.started_at) {
+                    <p class="s m">
+                      Started
+                      <app-time
+                        [value]="data.attempt.started_at"
+                        [demo]="data.attempt.is_demo"
+                        timeStyle="moment"
+                        withTime
+                      />
+                    </p>
                   }
 
                   @if (note(); as note) {
@@ -639,12 +649,6 @@ export class PrintPage {
     const { end, attempt } = this.page.data()!;
 
     return dayText(end.ended_by ?? attempt.started_at);
-  });
-
-  protected readonly startedOn = computed(() => {
-    const attempt = this.page.data()?.attempt;
-
-    return attempt?.origin === 'manual' ? formatDateTime(attempt.started_at) : null;
   });
 
   protected readonly removedOn = computed(() =>

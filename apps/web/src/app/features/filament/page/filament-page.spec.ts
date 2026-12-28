@@ -156,6 +156,9 @@ describe('the Filament page', () => {
       const action = (label: string) =>
         [...note.querySelectorAll('a')].find((link) => link.textContent.trim() === label);
 
+      expect([...note.querySelectorAll('a')].map((link) => link.textContent.trim())).toEqual(
+        hasEnded ? ['Weigh', 'Confirm print', 'Enter grams'] : ['Weigh', 'Enter grams'],
+      );
       expect(action('Enter grams')?.getAttribute('href')).toBe('/printer/confirm/needs-grams');
       if (hasEnded) {
         expect(action('Confirm print')?.getAttribute('href')).toBe(

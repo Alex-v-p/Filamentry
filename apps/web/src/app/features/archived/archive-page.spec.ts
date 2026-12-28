@@ -123,7 +123,7 @@ describe('ArchivePage', () => {
     await openDelete({ code: 'planned', detail: 'It’s in your plan. Take it out first.' });
 
     expect(dialogText()).toContain('Take it out first');
-    expect(dialogText()).toContain('Open the planner');
+    expect(dialogText()).toContain('Open plan');
   });
 
   it('shows what the server lists and deletes only after the question', async () => {

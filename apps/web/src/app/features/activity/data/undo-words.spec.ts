@@ -37,6 +37,12 @@ const refused = (context: Record<string, unknown>) =>
     context,
   });
 
+it('links a plan refusal to the current plan in the same words as the planner', () => {
+  const refusal = refusalOf(entry({ action: 'plan.accepted' }), refused({}), TODAY);
+
+  expect(refusal.open).toEqual({ words: 'Open plan', page: '/planner' });
+});
+
 const textOf = (context: Record<string, unknown>) =>
   asPlainText(refusalOf(entry(), refused(context), TODAY).reason);
 

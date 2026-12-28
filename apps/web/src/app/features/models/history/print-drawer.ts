@@ -85,7 +85,7 @@ interface Data {
           [unavailable]="isOffline()"
           (click)="change($event.currentTarget)"
         >
-          {{ isUnconfirmed() ? 'Confirm the print' : 'Change print result' }}
+          {{ isUnconfirmed() ? 'Confirm print' : 'Change print result' }}
         </button>
       }
     </app-surface-frame>

@@ -5,7 +5,7 @@ describe('rowStatusView', () => {
     [{ code: 'failed' }, 'Failed'],
     [{ code: 'partly_good', good: 1, of: 2 }, 'Partly good, 1 of 2'],
     [{ code: 'cancelled' }, 'Cancelled'],
-    [{ code: 'to_confirm' }, 'Confirm this print'],
+    [{ code: 'to_confirm' }, 'Confirm print'],
     [{ code: 'printing', percent: 24 }, 'Printing, 24 %'],
     [{ code: 'printing', percent: null }, 'Printing'],
     [{ code: 'finished' }, 'Finished'],

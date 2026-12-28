@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Surfaces } from '../../../shared/ui/surface';
 import { openPrintAgain } from './open-print-again';
-import { answerOf } from './print-testing';
+import { answerOf, lineOf } from './print-testing';
 import type { Need, PrintAgain, PrintWish } from './print-types';
 
 const URL = '/api/v1/catalogue/models/m1/print-again';
@@ -312,6 +312,22 @@ describe('the drawer of Print again', () => {
       expect(http.expectOne(`${URL}/figures`).request.body.figures_basis).toBe('figures-2');
     });
   }
+
+  it('offers weighing before confirmation for a spool held by an ended print', async () => {
+    const line = lineOf({ verdict: 'in_use' });
+    const [spool] = line.spools;
+    line.spools = [
+      { ...spool, used_by: { attempt_id: 'print-1', end: 'ended', name: 'Test clip' } },
+    ];
+
+    await open(answerOf({ lines: [line], can_add: false }));
+
+    const actions = [...document.querySelectorAll('button')]
+      .map((item) => item.textContent?.trim())
+      .filter((label) => label === 'Weigh Black A' || label === 'Confirm print');
+
+    expect(actions).toEqual(['Weigh Black A', 'Confirm print']);
+  });
 
   it('only navigates to the planner, and closes once the page is there', async () => {
     const ref = await open(answerOf());

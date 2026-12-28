@@ -33,6 +33,7 @@ import {
 } from '../add-models/parts-choice';
 import { plannerLinks } from '../data/planner-links';
 import { keepProjectsFresh } from '../data/read-projects';
+import { PlannerClock } from '../rules/planner-clock';
 import { DraftActions } from './draft-actions';
 import { ProjectSection } from './project-section';
 
@@ -112,6 +113,7 @@ export class EditPage {
   private hasScrolled = false;
 
   constructor() {
+    inject(PlannerClock).ask();
     keepProjectsFresh(this.view);
 
     effect(() => {

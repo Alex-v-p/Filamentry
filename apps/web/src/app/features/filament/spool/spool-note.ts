@@ -15,7 +15,7 @@ type OtherAction = Exclude<NoteAction, { kind: 'weigh' }>;
 
 const BUTTON_TEXT: Record<OtherAction['kind'], string> = {
   empty_weight: 'Confirm or change',
-  confirm: 'Confirm the print',
+  confirm: 'Confirm print',
   new_plan: 'Make a new plan',
 };
 

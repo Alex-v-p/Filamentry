@@ -135,9 +135,18 @@ describe('ModelBuilds', () => {
   it('opens "What to build" when the address asks for a plan', async () => {
     await TestBed.inject(Router).navigateByUrl('/?plan=1');
     await open([]);
-    await reply(DETAIL, { name: 'NAS enclosure', parts: [] });
+    // The Builds loading state may still be showing after both lists have answered.
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(fixture.nativeElement.querySelector('app-parts-choice')).not.toBeNull();
+    });
+    await settle();
+    http.expectOne(DETAIL).flush({ name: 'NAS enclosure', parts: [] });
 
-    expect(text()).toContain('What to build');
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(text()).toContain('What to build: NAS enclosure');
+    });
     expect(TestBed.inject(Router).url).not.toContain('plan=1');
   });
 

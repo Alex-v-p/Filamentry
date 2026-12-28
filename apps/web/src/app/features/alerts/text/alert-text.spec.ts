@@ -46,6 +46,10 @@ describe('the words of an alert', () => {
     expect(actionWords({ action: null, action_subject: null })).toBeNull();
   });
 
+  it('labels the action that opens print confirmation', () => {
+    expect(actionWords({ action: 'confirm_print', action_subject: null })).toBe('Confirm print');
+  });
+
   it('gives a reminder the scale', () => {
     const row = { category: 'low_stock', outcome: 'your_reminder', action: 'weigh_spool' } as const;
 

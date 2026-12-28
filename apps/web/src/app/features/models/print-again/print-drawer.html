@@ -319,18 +319,6 @@
                         <button type="button" class="btn sm" (click)="addSpool()">Add spool</button>
                       }
 
-                      @if (usedSpool(line); as used) {
-                        @if (used.used_by!.end === 'ended') {
-                          <button
-                            type="button"
-                            class="btn sm"
-                            (click)="confirmPrint(used.used_by!.attempt_id)"
-                          >
-                            Confirm the print
-                          </button>
-                        }
-                      }
-
                       @if (needsWeighing(line) && line.spools.length > 0) {
                         <button
                           type="button"
@@ -339,6 +327,18 @@
                         >
                           Weigh {{ line.spools[line.spools.length - 1].spool.label }}
                         </button>
+                      }
+
+                      @if (usedSpool(line); as used) {
+                        @if (used.used_by!.end === 'ended') {
+                          <button
+                            type="button"
+                            class="btn sm"
+                            (click)="confirmPrint(used.used_by!.attempt_id)"
+                          >
+                            Confirm print
+                          </button>
+                        }
                       }
                     </div>
                   </div>

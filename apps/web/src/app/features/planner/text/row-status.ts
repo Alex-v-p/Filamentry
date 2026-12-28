@@ -47,7 +47,7 @@ const TABLE: Table = {
   failed: () => view('Failed', 'bad', 'x'),
   partly_good: ({ good, of }) => view(`Partly good, ${good} of ${of}`, 'warn', 'warn'),
   cancelled: () => view('Cancelled', 'none', 'x'),
-  to_confirm: () => view('Confirm this print', 'warn', 'scale'),
+  to_confirm: () => view('Confirm print', 'warn', 'scale'),
   // Without a percentage there is none: never 0 %.
   printing: ({ percent, name }) => {
     const state = percent === null ? 'Printing' : `Printing, ${percent} %`;
