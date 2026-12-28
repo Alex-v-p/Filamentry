@@ -110,8 +110,8 @@
           <p>Add <code>--profile demo</code> before <code>up</code> in your usual start command.</p>
           <p class="s m">For an installation you open on that computer, run</p>
           <code class="break-words">
-            docker compose -f compose.yaml -f compose.dev.yaml --env-file .env --profile demo up
-            -d --build --wait
+            docker compose -f compose.yaml -f compose.dev.yaml --env-file .env --profile demo up -d
+            --build --wait
           </code>
         </div>
       }

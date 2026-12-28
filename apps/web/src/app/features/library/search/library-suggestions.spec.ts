@@ -87,21 +87,25 @@ describe('the suggestions of the search field', () => {
 
     suggestions.typed('');
     TestBed.tick();
-    http.expectOne((request) => request.url === '/api/v1/catalogue/models').flush({
-      items: [
-        {
-          name: 'Split Ethernet sleeve',
-          last_opened_at: '2026-01-15T17:00:00Z',
-          revisions_with_file: 2,
-          is_demo: true,
-        },
-      ],
-      offset: 0,
-      total: 1,
-    });
-    http.expectOne((request) => request.url === '/api/v1/printer/prints').flush({
-      items: [{ is_demo: false, spools: [{ colour_name: 'Orange', material: 'PLA' }] }],
-    });
+    http
+      .expectOne((request) => request.url === '/api/v1/catalogue/models')
+      .flush({
+        items: [
+          {
+            name: 'Split Ethernet sleeve',
+            last_opened_at: '2026-01-15T17:00:00Z',
+            revisions_with_file: 2,
+            is_demo: true,
+          },
+        ],
+        offset: 0,
+        total: 1,
+      });
+    http
+      .expectOne((request) => request.url === '/api/v1/printer/prints')
+      .flush({
+        items: [{ is_demo: false, spools: [{ colour_name: 'Orange', material: 'PLA' }] }],
+      });
 
     const examples = suggestions
       .list()
