@@ -1,6 +1,5 @@
 """Read-only comparison of reserved and used filament (D5, S15)."""
 
-from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
@@ -42,7 +41,7 @@ class _Colour:
 class _Print:
     attempt_id: UUID
     name: str
-    ended_at: UtcInstant
+    ended_at: UtcInstant | None
     colours: tuple[_Colour, ...]
 
     def shortage(self, extra: Decimal, fixed_g: Decimal) -> Decimal:
@@ -59,7 +58,7 @@ class _Print:
 class ComparedPrint(BaseModel):
     attempt_id: UUID
     name: str
-    ended_at: UtcInstant
+    ended_at: UtcInstant | None
     estimate_g: Decimal
     used_g: Decimal
     sources: list[_ActualSource]
@@ -79,6 +78,7 @@ class EstimateRealityView(BaseModel):
 
 
 def read_comparison(session: Session) -> EstimateRealityView:
+    """Compare saved values in the caller's transaction. The route takes a single snapshot."""
     settings = read_settings(session)
     return _compare(
         list(_recent_prints(session)),
@@ -115,7 +115,6 @@ def _sample(session: Session, row: PrintRow) -> _Print | None:
     if (
         row.is_demo
         or row.is_imported
-        or row.end.ended_by is None
         or row.reported in (AttemptState.FAILED, AttemptState.CANCELLED)
     ):
         return None
@@ -128,7 +127,6 @@ def _sample(session: Session, row: PrintRow) -> _Print | None:
             or not attempt.usage_confirmed
             or attempt.owner_result not in (OwnerResult.GOOD, OwnerResult.PARTLY_GOOD)
             or attempt.state in (AttemptState.RUNNING, AttemptState.FAILED, AttemptState.CANCELLED)
-            or attempt.ended_by != row.end.ended_by
         ):
             return None
 
@@ -155,14 +153,8 @@ def _sample(session: Session, row: PrintRow) -> _Print | None:
     ):
         return None
 
-    colours = tuple(colour for line in usage.lines if (colour := _colour(line)) is not None)
-    if len(colours) != len(usage.lines):
-        return None
-
-    # A booking can omit a colour. Compare against all colours in the start snapshot.
-    if Counter(colour.estimate_g for colour in colours) != Counter(
-        estimate.need.grams for estimate in estimates
-    ):
+    colours = _matched_colours(session, estimates, usage.lines)
+    if colours is None:
         return None
 
     places = spools.spools_of_print(session, row.attempt_id)
@@ -178,6 +170,36 @@ def _sample(session: Session, row: PrintRow) -> _Print | None:
         ended_at=row.end.ended_by,
         colours=colours,
     )
+
+
+def _matched_colours(
+    session: Session,
+    estimates: Sequence[start_estimates.StartEstimate],
+    lines: Sequence[SettledUsageLine],
+) -> tuple[_Colour, ...] | None:
+    if len(lines) != len(estimates):
+        return None
+
+    named = [line.spool_id for line in lines if line.spool_id is not None]
+    stock = {spool.spool_id: spool for spool in spools.list_stock(session, named)}
+    by_channel: dict[int, _Colour] = {}
+
+    for line in lines:
+        spool = stock.get(line.spool_id) if line.spool_id is not None else None
+        estimate = start_estimates.estimate_on(spool, estimates)
+        colour = _colour(line)
+        # A printer slot number isn't a slicer channel. Match the spool's filament instead.
+        if (
+            estimate is None
+            or colour is None
+            or estimate.need.grams != colour.estimate_g
+            or estimate.need.channel in by_channel
+        ):
+            return None
+
+        by_channel[estimate.need.channel] = colour
+
+    return tuple(by_channel.values())
 
 
 def _colour(line: SettledUsageLine) -> _Colour | None:

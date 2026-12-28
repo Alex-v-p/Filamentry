@@ -71,6 +71,21 @@ describe('Slicer and real use', () => {
     });
   }
 
+  it('keeps a qualifying print in the list when its end day is unknown', async () => {
+    const { fixture, http } = await openBlock();
+    const block: HTMLElement = fixture.nativeElement;
+    http.expectOne(ADDRESS).flush(comparison(1, { prints: [{ ...PRINT, ended_at: null }] }));
+    await fixture.whenStable();
+
+    button(fixture, 'Show the print').click();
+    await fixture.whenStable();
+
+    const row = block.querySelector('li')!;
+    expect(row.textContent).toContain(PRINT.name);
+    expect(row.textContent).toContain('Unknown');
+    expect(row.textContent).toContain('114 g');
+  });
+
   it('shows the comparison, opens print links, and fills the unsaved setting', async () => {
     const { fixture, http } = await openBlock();
     const chosen = vi.spyOn(fixture.componentInstance.extraChosen, 'emit');

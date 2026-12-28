@@ -20,11 +20,12 @@ from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateCont
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewRevision
 from filamentry.main import create_app
-from filamentry.planner import plan_store
+from filamentry.planner import estimate_reality, plan_store
 from filamentry.planner.estimate_reality import EstimateRealityView, read_comparison
-from filamentry.printer import attempts, completion, matching
+from filamentry.printer import attempts, completion, matching, print_list
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
+from filamentry.printer.fact_schemas import PrintOrder, PrintsPage
 from filamentry.printer.models import Attempt
 from filamentry.printer.saved_form import Confirmation, ContentResult
 from filamentry.spools import service as spools
@@ -308,6 +309,7 @@ def test_wrong_results_demo_unconfirmed_and_incomplete_usage_are_excluded(bench:
         contents=(ContentResult(bench.revision_id, good=1, failed=1),),
     )
 
+    newer = bench.print(11, 109)
     unknown_end = attempts.log(
         session,
         OWNER,
@@ -320,11 +322,13 @@ def test_wrong_results_demo_unconfirmed_and_incomplete_usage_are_excluded(bench:
     )
     assert unknown_end.usage_confirmed
     assert unknown_end.ended_after is None
-    bench.start(11)
+    bench.start(12)
 
     found = read_comparison(session)
-    assert _ids(found) == [partly_good.id, eligible.id]
-    assert found.prints[1].used_g == 0
+    assert _ids(found) == [newer.id, unknown_end.id, partly_good.id, eligible.id]
+    assert found.prints[1].ended_at is None
+    assert found.prints[1].used_g == Decimal(110)
+    assert found.prints[3].used_g == Decimal(0)
 
 
 @pytest.mark.parametrize("part_after_unknown", [False, True], ids=["at-least", "at-most"])
@@ -406,6 +410,82 @@ def test_latest_twenty_are_ordered_by_end_and_allow_two_outliers(bench: Bench) -
     assert found.enough_count == 18
     assert found.offered_percent is None
     assert not found.exceeds_limit
+
+
+def test_route_uses_one_snapshot_when_a_print_is_confirmed_between_pages(
+    bench: Bench,
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older_ids = [bench.print(index, 107).id for index in range(4)]
+    pending = bench.start(4)
+    bench.scene.end(pending, _clock(4, 2))
+    pending_id = pending.id
+    bench.session.commit()
+    line = bench.line(107)
+    read_page = print_list.prints_page
+
+    def page_then_confirm(
+        session: Session,
+        wanted: print_list.PrintFilter,
+        order: PrintOrder,
+        *,
+        limit: int,
+        offset: int,
+    ) -> PrintsPage:
+        page = read_page(session, wanted, order, limit=limit, offset=offset)
+        if offset == 0:
+            with session_factory.begin() as writer:
+                _confirm(writer, writer.get_one(Attempt, pending_id), line)
+
+        return page
+
+    with monkeypatch.context() as patch:
+        patch.setattr(estimate_reality, "_PAGE_SIZE", 2)
+        patch.setattr(print_list, "prints_page", page_then_confirm)
+        before_confirmation = _get(client)
+
+    assert _ids(before_confirmation) == older_ids[::-1]
+    assert before_confirmation.difference_percent is None
+
+    after_confirmation = _get(client)
+    assert _ids(after_confirmation) == [pending_id, *older_ids[::-1]]
+    assert after_confirmation.difference_percent == 7
+
+
+def test_equal_estimates_do_not_make_two_spools_of_one_colour_count_as_two_colours(
+    bench: Bench,
+) -> None:
+    session = bench.session
+    plate = _plate(session, bench.model_id, bench.revision_id, 100, 100)
+    same_colour = attempts.log(
+        session,
+        OWNER,
+        NewAttempt(
+            AttemptState.SUCCEEDED,
+            plate_id=plate,
+            started_at=at(_clock(0)),
+            ended_at=at(_clock(0, 2)),
+            form=Confirmation(
+                result=OwnerResult.GOOD,
+                lines=(bench.line(105), bench.line(109, slot=3)),
+            ),
+        ),
+    )
+    usage = spools.attempt_usage(session, same_colour.id)
+    assert same_colour.printer_id is None
+    assert usage.complete
+    assert [line.estimate_g for line in usage.lines] == [Decimal(100), Decimal(100)]
+
+    both_colours = bench.start(1, 1, 2, plate=plate)
+    bench.scene.end(both_colours, _clock(1, 2))
+    _confirm(session, both_colours, bench.line(105), bench.line(109, slot=2))
+
+    [row] = read_comparison(session).prints
+    assert row.attempt_id == both_colours.id
+    assert row.estimate_g == Decimal(200)
+    assert row.used_g == Decimal(214)
 
 
 def test_one_outlier_does_not_decide_and_two_can_exceed_the_limit(bench: Bench) -> None:

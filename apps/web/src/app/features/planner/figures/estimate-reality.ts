@@ -19,7 +19,7 @@ import { CERTAINTY_WORDS } from '../../../shared/ui/numbers/certainty';
 interface ComparedPrint {
   attempt_id: string;
   name: string;
-  ended_at: string;
+  ended_at: string | null;
   estimate_g: string;
   used_g: string;
   sources: ('measured' | 'manual')[];
