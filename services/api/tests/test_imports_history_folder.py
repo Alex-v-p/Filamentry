@@ -62,7 +62,7 @@ def test_the_first_look_and_its_acceptance_are_one_entry_each(
         linked={*model_ids, watched_acceptance.WATCHED_FOLDER_ID},
         # As if each of them was added alone, with the file it was made from.
         own={
-            item.id: ("You added it", f"From **{files[item.name]}**. 1 part, no estimate yet.")
+            item.id: ("You added it", f"From **{files[item.name]}**.")
             for item in accepted.items
             if item.kind == "model"
         },
@@ -85,7 +85,7 @@ def test_one_accepted_model_has_only_the_entry_of_its_own(
         second_file = the_entry(session, "file.attached")
 
     assert (written_out(added.sentence), added.actor_type) == ("Added [rail]", ActorType.OWNER)
-    assert written_out(added.detail) == "From **rail.3mf**. 1 part, no estimate yet."
+    assert written_out(added.detail) == "From **rail.3mf**."
     # The model was made from the first one only.
     assert written_out(second_file.sentence) == "Added **rail.stl** to [rail]"
 
