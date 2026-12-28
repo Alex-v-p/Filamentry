@@ -8,6 +8,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { ShortcutsSetting } from '../../../core/shell/shortcuts-setting';
+import { FORM_SURFACES } from '../../../shared/ui/forms';
+import { Surfaces } from '../../../shared/ui/surface';
 import { alertsRoutes } from '../alerts.routes';
 import { alertLinks } from '../data/alert-links';
 import { detectionLinks } from '../detection/detection-links';
@@ -51,6 +53,7 @@ describe('the camera detection trial', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideLocationMocks(),
+        { provide: FORM_SURFACES, useExisting: Surfaces },
         provideRouter([{ path: 'alerts', children: alertsRoutes }], withComponentInputBinding()),
       ],
     });
