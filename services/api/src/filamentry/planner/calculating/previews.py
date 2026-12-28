@@ -30,7 +30,7 @@ from filamentry.planner.explain.names import PlanNames
 from filamentry.planner.explain.plan_views import PlanReader, moves_of, not_stored
 from filamentry.planner.explain.sentences import compared_headline, end_headline
 from filamentry.planner.explain.two_sources import moves_without_times
-from filamentry.planner.follow.plan_clock import are_on_two_clocks, with_clock
+from filamentry.planner.follow.plan_clock import are_on_two_clocks
 from filamentry.planner.models import ProjectPlateRow, ProjectRow
 from filamentry.planner.plan_contracts import (
     Cause,
@@ -165,10 +165,7 @@ def _plan(
 ) -> NewPlan:
     plan = make_plan(session, question, result, _about(change))
 
-    if basis_before is None:
-        return plan
-
-    return replace(plan, basis=with_clock(basis_before, question.source.kind))
+    return plan if basis_before is None else replace(plan, basis=basis_before)
 
 
 def _about(change: PreviewChange | None) -> About:

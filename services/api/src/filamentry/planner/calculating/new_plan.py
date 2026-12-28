@@ -87,8 +87,8 @@ def make_plan(
     runs = _Runs(session, question, result).all()
 
     return NewPlan(
-        causes=about.causes,
-        basis=with_clock(basis_of(question), question.source.kind),
+        causes=with_clock(about.causes, question.source.kind),
+        basis=basis_of(question),
         made_with=PlanMadeWith(question.settings_version, question.settings),
         totals=_totals(question, result, runs),
         runs=runs,

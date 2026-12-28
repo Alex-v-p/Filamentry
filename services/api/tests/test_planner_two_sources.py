@@ -22,11 +22,12 @@ from filamentry.planner import plan_store
 from filamentry.planner import service as planner
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.page import read_page
-from filamentry.planner.follow.plan_clock import PlanClock, clock_of_plan
+from filamentry.planner.follow.plan_clock import PlanClock, clock_of_plan, with_clock
 from filamentry.planner.models import RunRow
-from filamentry.planner.plan_contracts import PlanState
+from filamentry.planner.plan_contracts import CauseCode, PlanState
 from filamentry.planner.plan_models import PlanRow, PlanRunRow
 from filamentry.planner.versions import list_versions
+from filamentry.printer.contracts import SourceKind
 from filamentry.spools.models import ReservationRow, Spool
 from tests.filament_scene import follow
 from tests.planner_scene import PlannerScene, accepted_plan, open_project
@@ -79,7 +80,8 @@ def made_on(scene: PlannerScene, clock: PlanClock) -> None:
 
         session.flush()
 
-    session.execute(update(PlanRow).values(basis={"clock": clock.value}))
+    causes = [{"code": CauseCode.FIRST_PLAN, "facts": {"clock": clock.value}}]
+    session.execute(update(PlanRow).values(causes=causes))
     session.commit()
     session.expire_all()
 
@@ -250,6 +252,19 @@ def test_planning_a_model_is_not_told_as_a_print_that_started(
     assert added.summary.startswith("Added NAS enclosure to your planning list")
 
 
+def test_a_plan_that_is_open_again_after_undo_keeps_its_clock(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = new_desk(session, monkeypatch)
+    causes = with_clock(desk.plan.causes, SourceKind.DEMO)
+    proposal_id = desk.propose(replace(desk.plan, is_demo=False, causes=causes))
+
+    undo(desk, desk.accept(proposal_id))
+    copy = plan_store.open_proposal(session)
+
+    assert copy is not None and clock_of_plan(copy) is PlanClock.RECORDING
+
+
 # --- What stands outside the files of this slice --------------------------------------------------
 
 
@@ -279,20 +294,3 @@ def test_a_proposal_that_goes_with_the_demo_was_not_turned_down_by_the_owner(
     versions, _ = list_versions(session, limit=24, offset=0)
 
     assert [one.state for one in versions] == [PlanState.ACCEPTED]
-
-
-@pytest.mark.xfail(strict=True, reason="w8 point 9: planner/accepting/undo.py drops the clock")
-def test_a_plan_that_is_open_again_after_undo_keeps_its_clock(
-    session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    desk = new_desk(session, monkeypatch)
-    plan = replace(desk.plan, is_demo=False)
-    proposal_id = desk.propose(plan)
-    row = session.get_one(PlanRow, proposal_id)
-    row.basis = {**row.basis, "clock": PlanClock.RECORDING.value}
-    session.flush()
-
-    undo(desk, desk.accept(proposal_id))
-    copy = plan_store.open_proposal(session)
-
-    assert copy is not None and clock_of_plan(copy) is PlanClock.RECORDING

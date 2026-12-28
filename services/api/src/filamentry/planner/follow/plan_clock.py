@@ -3,16 +3,15 @@
 While the recorded demo is the printer source a plan has the times of the recording, and with every
 other source the real ones. Times of the two are never compared or subtracted.
 
-It stands among what the plan was calculated from, and isn't part of the fingerprint. A plan from
-before it was written down has no clock here. Nobody can tell then, so it goes on as if nothing
-changed.
+It stands in the facts of the first cause, so a copy of the plan has it too. A plan from before it
+was written down has no clock here. Nobody can tell then, so it goes on as if nothing changed.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 from enum import StrEnum
-from typing import Any
 
-from filamentry.planner.plan_contracts import NewPlan, PlanBasis
+from filamentry.planner.plan_contracts import Cause, NewPlan
 from filamentry.printer.contracts import SourceKind
 
 _CLOCK = "clock"
@@ -29,8 +28,14 @@ def clock_of_source(kind: SourceKind) -> PlanClock:
     return PlanClock.RECORDING if kind is SourceKind.DEMO else PlanClock.REAL
 
 
-def with_clock(basis: PlanBasis, kind: SourceKind) -> PlanBasis:
-    return replace(basis, parts={**basis.parts, _CLOCK: clock_of_source(kind).value})
+def with_clock(causes: Sequence[Cause], kind: SourceKind) -> tuple[Cause, ...]:
+    if not causes:
+        return ()
+
+    first, *others = causes
+    facts = {**first.facts, _CLOCK: clock_of_source(kind).value}
+
+    return (replace(first, facts=facts), *others)
 
 
 def clock_of_plan(plan: NewPlan) -> PlanClock | None:
@@ -39,7 +44,7 @@ def clock_of_plan(plan: NewPlan) -> PlanClock | None:
     if plan.is_demo:
         return PlanClock.RECORDING
 
-    stored: Any = plan.basis.parts.get(_CLOCK)
+    stored = plan.causes[0].facts.get(_CLOCK) if plan.causes else None
 
     return None if stored is None else PlanClock(stored)
 
