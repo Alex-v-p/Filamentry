@@ -7697,6 +7697,61 @@
         "title": "ColourIn",
         "type": "object"
       },
+      "ComparedPrint": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "estimate_g": {
+            "title": "Estimate G",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "short_g": {
+            "title": "Short G",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/_ActualSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "used_g": {
+            "title": "Used G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "name",
+          "ended_at",
+          "estimate_g",
+          "used_g",
+          "sources",
+          "short_g"
+        ],
+        "title": "ComparedPrint",
+        "type": "object"
+      },
       "ComparedRow": {
         "enum": [
           "height",
@@ -11734,6 +11789,96 @@
           "created_at"
         ],
         "title": "EstimateOut",
+        "type": "object"
+      },
+      "EstimateRealityView": {
+        "properties": {
+          "difference_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Percent"
+          },
+          "enough_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enough Count"
+          },
+          "exceeds_limit": {
+            "default": false,
+            "title": "Exceeds Limit",
+            "type": "boolean"
+          },
+          "extra_percent": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Extra Percent",
+            "type": "string"
+          },
+          "fixed_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Fixed G",
+            "type": "string"
+          },
+          "has_accepted_plan": {
+            "title": "Has Accepted Plan",
+            "type": "boolean"
+          },
+          "offered_enough_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered Enough Count"
+          },
+          "offered_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered Percent"
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedPrint"
+            },
+            "title": "Prints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prints",
+          "extra_percent",
+          "fixed_g",
+          "has_accepted_plan"
+        ],
+        "title": "EstimateRealityView",
         "type": "object"
       },
       "EstimateState": {
@@ -50370,6 +50515,13 @@
         "title": "WrittenAnswer",
         "type": "object"
       },
+      "_ActualSource": {
+        "enum": [
+          "measured",
+          "manual"
+        ],
+        "type": "string"
+      },
       "filamentry__catalogue__schemas__SlotOut": {
         "properties": {
           "channel": {
@@ -73336,6 +73488,37 @@
           }
         },
         "summary": "Get Edit Page",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/v1/planner/estimate-reality": {
+      "get": {
+        "operationId": "planner_get_estimate_reality",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateRealityView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any failure"
+          }
+        },
+        "summary": "Get Estimate Reality",
         "tags": [
           "planner"
         ]
