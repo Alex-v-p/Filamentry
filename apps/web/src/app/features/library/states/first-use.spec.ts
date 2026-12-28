@@ -7,7 +7,9 @@ import { libraryLinks } from '../data/library-links';
 import { FirstUse } from './first-use';
 
 describe('the library before the first model', () => {
-  const links = { ...libraryLinks };
+  // Only the links that these tests change: others are worked out and can't be set.
+  const { addModel, saveLink, watchFolder } = libraryLinks;
+  const links = { addModel, saveLink, watchFolder };
 
   beforeEach(() => {
     Object.assign(libraryLinks, { addModel: null, saveLink: null, watchFolder: null });
