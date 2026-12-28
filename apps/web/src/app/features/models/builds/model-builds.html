@@ -88,27 +88,33 @@
 
           @if (unfinished().length > 0) {
             <div class="col g8">
-              <h3 class="b">What’s left</h3>
+              <div class="row sp g8 wrap">
+                <h3 class="b">What’s left</h3>
 
-              <ul class="col g8">
+                @if (isOpen(one)) {
+                  <a class="btn sm" [routerLink]="planLink">Open plan</a>
+                }
+              </div>
+
+              <ul class="panel col">
                 @for (part of unfinished(); track part.part_id) {
-                  <li class="panel col g8 p-3">
-                    <b class="wrap-anywhere">{{ partName(part) }}</b>
+                  <li class="row g8 sp border-line px-3 py-1 not-first:border-t">
+                    <div class="min-w-0">
+                      <b class="wrap-anywhere">{{ partName(part) }}</b>
 
-                    <span class="s m">{{ partText(part) }}</span>
+                      <p class="s m">{{ remainingText(part) }}</p>
+                    </div>
 
                     @if (isOpen(one)) {
-                      <span class="row g8 wrap">
-                        @if (part.to_confirm > 0) {
-                          <a class="btn" [routerLink]="planLink">Confirm on the planner</a>
-                        } @else if (part.still_to_do > 0) {
-                          <a class="btn" [routerLink]="planLink">Open the planner</a>
-                        }
-
-                        <ng-container
-                          *ngTemplateOutlet="actions; context: { part: part, open: true }"
-                        />
-                      </span>
+                      <button
+                        type="button"
+                        class="btn sm quiet icon flex-none"
+                        aria-haspopup="menu"
+                        [attr.aria-label]="'More for ' + partName(part)"
+                        (click)="openPartMenu(part, $event.currentTarget)"
+                      >
+                        <app-icon name="more" />
+                      </button>
                     }
                   </li>
                 }
@@ -118,9 +124,7 @@
 
           @if (finished().length + extra().length > 0) {
             <details>
-              <summary class="link">
-                Ready and not needed to finish ({{ finished().length + extra().length }})
-              </summary>
+              <summary class="link min-h-11 content-center">{{ otherPartsText() }}</summary>
 
               <ul class="col g8 mt-2">
                 @for (part of finished().concat(extra()); track part.part_id) {

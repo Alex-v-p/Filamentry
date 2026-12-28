@@ -57,7 +57,7 @@ export class ModelHeader {
       }
 
       // "Plan a print" is only there without an open build (D10).
-      return this.hasOpenBuild() ? 'Open the plan' : 'Plan a print';
+      return this.hasOpenBuild() ? 'Open plan' : 'Plan a print';
     }
 
     return PRINT_AGAIN_IS_BUILT && data ? printButtonText(data) : null;
@@ -90,7 +90,7 @@ export class ModelHeader {
     const modelId = this.store.modelId()!;
 
     if (this.hasSeveralParts()) {
-      if (this.printText() === 'Open the plan') {
+      if (this.printText() === 'Open plan') {
         void this.router.navigateByUrl(plannerLinks.plan);
         return;
       }
@@ -116,7 +116,7 @@ export class ModelHeader {
         title: 'Archive isn’t possible now',
         text: ARCHIVE_REASONS[reason] ?? 'Something still needs this model.',
         keep: 'Close',
-        confirm: reason === 'planned' ? 'Open the planner' : null,
+        confirm: reason === 'planned' ? 'Open plan' : null,
       },
       origin,
     ).then((openPlanner) => {

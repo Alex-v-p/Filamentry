@@ -174,7 +174,7 @@ describe('changing figures that the owner typed', () => {
     await settle();
 
     const change = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Change',
+      (button) => button.textContent?.trim() === 'Change estimate',
     )!;
 
     change.click();
@@ -186,7 +186,7 @@ describe('changing figures that the owner typed', () => {
 
     expect(values).toContain('15');
     expect(values).toContain('20');
-    expect(find('.cdk-overlay-pane').textContent).toContain('Change');
+    expect(find('.cdk-overlay-pane').textContent).toContain('Change estimate');
   });
 });
 
@@ -241,6 +241,52 @@ describe('the plan beside the figures of a plate', () => {
       ],
     },
   };
+
+  it('keeps figures and an attention reason visible while Details is closed', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    await setUpSurfaces();
+
+    const fixture = TestBed.createComponent(PlateFigureList);
+    const plate = plateOf('15.00');
+    const page = fixture.nativeElement as HTMLElement;
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('revisionId', 'r1');
+    fixture.componentRef.setInput('files', []);
+    fixture.componentRef.setInput('compact', true);
+    fixture.componentRef.setInput('plate', {
+      ...plate,
+      figures: {
+        ...plate.figures,
+        duration_s: null,
+        summary: { ...plate.figures.summary, state: 'old' },
+        verdict: { ...plate.figures.verdict, state: 'old', reason: 'another_shape_was_sliced' },
+      },
+    });
+    await settle();
+
+    const details = page.querySelector('details')!;
+
+    expect(details.open).toBe(false);
+    expect(page.querySelector(':scope > .row')?.textContent).toContain('15.00 g');
+    expect(page.querySelector(':scope > .row .s.m')?.textContent).toContain('Time unknown');
+    expect(page.querySelector(':scope > .text-warn')?.textContent).toContain(
+      'Another shape was sliced.',
+    );
+    expect(details.querySelector('summary')?.textContent?.trim()).toBe('Details');
+    expect(details.textContent).toContain('Entered by you');
+    expect(details.textContent).toContain('Attach sliced file');
+
+    const addTime = [...page.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Add print time',
+    )!;
+    addTime.click();
+    await settle();
+
+    expect(find('[data-surface-title]').textContent).toContain('Add print time');
+  });
 
   it('never leaves the old sentence beside new figures when the plan does not load', async () => {
     TestBed.configureTestingModule({

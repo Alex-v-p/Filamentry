@@ -92,7 +92,11 @@ describe('changing what is on a plate', () => {
 
   let http: HttpTestingController;
 
-  async function open(plate: object, detail: object | undefined): Promise<HTMLElement> {
+  async function open(
+    plate: object,
+    detail: object | undefined,
+    extraPlates: object[] = [],
+  ): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -111,12 +115,17 @@ describe('changing what is on a plate', () => {
 
     fixture.componentRef.setInput('modelId', 'm1');
     fixture.componentRef.setInput('parts', {
-      parts: [{ ...PART, id: 'hood', name: 'Hood' }],
+      parts: [
+        { ...PART, id: 'hood', name: 'Hood' },
+        { ...PART, id: 'holder', name: 'Nut holder', kind: 'optional' },
+      ],
       removed: [],
     });
     document.querySelector('main')!.append(fixture.nativeElement);
     await settle();
-    http.expectOne('/api/v1/imports/models/m1/plates').flush({ plates: [{ ...PLATE, ...plate }] });
+    http
+      .expectOne('/api/v1/imports/models/m1/plates')
+      .flush({ plates: [{ ...PLATE, ...plate }, ...extraPlates] });
     await settle();
 
     return fixture.nativeElement as HTMLElement;
@@ -171,9 +180,25 @@ describe('changing what is on a plate', () => {
     await settle();
 
     expect(page.querySelectorAll('h3')).toHaveLength(1);
-    expect(page.textContent).toContain('2 × Hood');
-    expect(page.textContent).toContain('None yet');
-    expect(page.textContent).toContain('Attach sliced file');
+    const details = page.querySelector<HTMLDetailsElement>('app-plate-figure-list details')!;
+
+    expect(details.open).toBe(false);
+    expect(page.textContent).toContain('No estimate yet');
+    expect(details.textContent).toContain('2 × Hood');
+    expect(details.textContent).toContain('Change what is on it');
+    expect(details.textContent).toContain('Attach sliced file');
+  });
+
+  it('counts an optional-only plate separately from the other plates', async () => {
+    const page = await open(
+      { contents: [{ revision_id: 'r1', copies: 1 }] },
+      { parts: [...DETAIL.parts, { id: 'holder', revisions: [{ id: 'r2' }] }] },
+      [{ ...PLATE, plate_id: 'b', contents: [{ revision_id: 'r2', copies: 1 }] }],
+    );
+
+    expect(page.querySelector('[aria-label="Plates"]')?.textContent).toContain(
+      '1 plate, 1 optional',
+    );
   });
 
   it('says that pieces that aren’t recognised count as named after saving', async () => {

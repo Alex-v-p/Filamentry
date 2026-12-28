@@ -4,8 +4,12 @@
   <p class="m mb-4" [class.-mt-2]="!viewport.isPhone()">{{ sentence }}</p>
 }
 
-<div class="row g12 top">
-  <app-filter-chips class="grow" [applied]="applied()" />
+<div class="row g12 top wrap">
+  <app-filter-chips class="min-w-0 grow basis-0" [applied]="applied()" />
+
+  @if (canSave()) {
+    <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
+  }
 
   @if (!viewport.isPhone() && !viewport.isCompact() && hasSort()) {
     <app-sort-menu [viewOnly]="isRecent()" />
@@ -38,13 +42,8 @@
     </div>
 
     <div class="row g8 flex-none">
-      <!-- With nothing to sort, "Save this search" stands beside the number (board A5). -->
-      @if (!viewport.isPhone() || !hasSort()) {
-        @if (canSave()) {
-          <button type="button" class="btn sm" (click)="save($event)">Save this search</button>
-        } @else if (isChangedSearch()) {
-          <ng-container [ngTemplateOutlet]="changedSearch" />
-        }
+      @if ((!viewport.isPhone() || !hasSort()) && isChangedSearch()) {
+        <ng-container [ngTemplateOutlet]="changedSearch" />
       }
 
       @if (hasSort()) {
@@ -53,14 +52,10 @@
     </div>
   </div>
 
-  @if (viewport.isPhone() && hasSort()) {
-    @if (canSave()) {
-      <button type="button" class="btn sm mt-2" (click)="save($event)">Save this search</button>
-    } @else if (isChangedSearch()) {
-      <div class="row g8 wrap mt-2">
-        <ng-container [ngTemplateOutlet]="changedSearch" />
-      </div>
-    }
+  @if (viewport.isPhone() && hasSort() && isChangedSearch()) {
+    <div class="row g8 wrap mt-2">
+      <ng-container [ngTemplateOutlet]="changedSearch" />
+    </div>
   }
 } @else if (hasSecondLine()) {
   <div class="row g8 wrap mt-3.5">
@@ -68,9 +63,7 @@
 
     <app-filters-in-use [applied]="applied()" />
 
-    @if (canSave()) {
-      <button type="button" class="btn sm ml-auto" (click)="save($event)">Save this search</button>
-    } @else if (isChangedSearch()) {
+    @if (isChangedSearch()) {
       <div class="row g8 ml-auto">
         <ng-container [ngTemplateOutlet]="changedSearch" />
       </div>

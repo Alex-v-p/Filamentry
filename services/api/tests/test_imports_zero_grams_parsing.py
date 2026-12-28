@@ -17,7 +17,9 @@ def _plate(path: Path) -> ParsedPlate:
     return parse_document(path, path.name, output, ParseLimits()).plates[0]
 
 
-def _sliced(tmp_path: Path, weight: str, *filaments: str, seconds: str = "1800") -> ParsedPlate:
+def _sliced(
+    tmp_path: Path, weight: str, *filaments: str, seconds: str = "1800", gcode: str | None = None
+) -> ParsedPlate:
     """One sliced plate; each filament is the attributes after its id."""
     inner = (
         f'<metadata key="prediction" value="{seconds}"/><metadata key="weight" value="{weight}"/>'
@@ -26,9 +28,12 @@ def _sliced(tmp_path: Path, weight: str, *filaments: str, seconds: str = "1800")
         f'<filament id="{number}" {attributes}/>'
         for number, attributes in enumerate(filaments, start=1)
     )
-    path = samples.one_object_project(
-        tmp_path / "sliced.3mf", {"Metadata/slice_info.config": samples.slice_info({"1": inner})}
-    )
+    members = {"Metadata/slice_info.config": samples.slice_info({"1": inner})}
+
+    if gcode is not None:
+        members["Metadata/plate_1.gcode"] = gcode
+
+    path = samples.one_object_project(tmp_path / "sliced.3mf", members)
 
     return _plate(path)
 
@@ -115,3 +120,57 @@ def test_a_slot_without_length_grams_or_use_mark_is_unused(tmp_path: Path) -> No
 
     assert _grams(plate) == [Decimal(12)]
     assert plate.total_grams == Decimal(12)
+
+
+def test_a_sliced_plate_keeps_an_extra_gcode_filament_without_double_counting(
+    tmp_path: Path,
+) -> None:
+    plate = _sliced(
+        tmp_path,
+        "17.00",
+        'used_m="4.0" used_g="12.00"',
+        gcode="; filament used [mm] = 4000, 1000\n; filament used [g] = 12.00, 5.00\nG28\n",
+    )
+
+    assert [channel.channel for channel in plate.channels] == [1, 2]
+    assert _grams(plate) == [Decimal(12), Decimal(5)]
+    assert plate.total_grams == Decimal(17)
+    assert not plate.conflicts
+
+
+def test_a_sliced_plate_does_not_keep_a_total_that_leaves_out_an_unknown_gcode_filament(
+    tmp_path: Path,
+) -> None:
+    plate = _sliced(
+        tmp_path,
+        "12.00",
+        'used_m="4.0" used_g="12.00"',
+        gcode="; filament used [mm] = 4000, 1000\n; filament used [g] = 12.00\nG28\n",
+    )
+
+    assert _grams(plate) == [Decimal(12), None]
+    assert plate.total_grams is None
+
+
+def test_a_stated_total_is_the_grams_of_the_only_used_filament(tmp_path: Path) -> None:
+    plate = _sliced(
+        tmp_path,
+        "12.25",
+        'used_m="4.0" used_for_object="true"',
+        'used_m="0.00" used_g="0.00"',
+    )
+
+    assert _grams(plate) == [Decimal("12.25"), Decimal(0)]
+    assert plate.total_grams == Decimal("12.25")
+    assert not plate.conflicts
+
+
+def test_gcode_can_name_used_filament_by_length_and_give_only_total_grams(tmp_path: Path) -> None:
+    source = tmp_path / "one-colour.gcode"
+    source.write_text("; filament used [mm] = 0, 4000\n; total filament used [g] = 12.25\nG28\n")
+
+    plate = _plate(source)
+
+    assert [channel.channel for channel in plate.channels] == [2]
+    assert _grams(plate) == [Decimal("12.25")]
+    assert plate.total_grams == Decimal("12.25")

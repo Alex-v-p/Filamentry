@@ -126,6 +126,12 @@ describe('ModelBuilds', () => {
     await reply(PROJECTS, { items: [] }, 'finished');
   }
 
+  async function partAction(name: string, label: string): Promise<void> {
+    fixture.nativeElement.querySelector(`button[aria-label="More for ${name}"]`).click();
+    await settle();
+    await press(label);
+  }
+
   it('opens "What to build" when the address asks for a plan', async () => {
     await TestBed.inject(Router).navigateByUrl('/?plan=1');
     await open([]);
@@ -148,8 +154,25 @@ describe('ModelBuilds', () => {
     await open([project, { ...project, project_id: 'other', model_id: 'box' }]);
 
     expect(text()).toContain('1 of 2 pieces');
-    expect(text()).toContain('1 of 2 ready, 1 still to do');
+    expect(text()).toContain('1 piece still needed · Not planned yet');
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
+  });
+
+  it('puts the part actions behind menus with one link to the plan', async () => {
+    await open([twoParts]);
+
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(
+      [...page.querySelectorAll('a')].filter((link) => link.textContent?.trim() === 'Open plan'),
+    ).toHaveLength(1);
+    expect(page.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(2);
+    expect(text()).not.toContain('Print more of this part');
+
+    await partAction('Drive rail', 'Print more of this part');
+    await press('Cancel');
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('More for Drive rail');
   });
 
   it('offers to plan a print when there is no build', async () => {
@@ -160,7 +183,7 @@ describe('ModelBuilds', () => {
 
   it('marks a good piece as failed, with the print it came from', async () => {
     await open([project]);
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
     await press('Mark as failed');
 
     const sent = http.expectOne((request) => request.url === FAILED);
@@ -195,7 +218,7 @@ describe('ModelBuilds', () => {
     await reply(DETAIL, { parts: [{ ...part, revisions: [{ prints: [newer, print] }] }] });
     await reply(PROJECTS, { items: [project, other, empty] }, 'open');
     await reply(PROJECTS, { items: [] }, 'finished');
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
 
     expect(checkedRadios().length).toBe(0);
 
@@ -210,7 +233,7 @@ describe('ModelBuilds', () => {
     menu.value = 'other';
     menu.dispatchEvent(new Event('change'));
     await settle();
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
     await press('Mark as failed');
 
     // Another build is another request, also while the first one has no answer yet.
@@ -222,31 +245,22 @@ describe('ModelBuilds', () => {
     menu.value = 'empty';
     menu.dispatchEvent(new Event('change'));
     await settle();
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
 
     expect(text()).toContain('This build has no good piece of Drive rail.');
     expect(fixture.nativeElement.querySelector('app-failed-piece')).toBeNull();
   });
 
-  async function pressNth(label: string, index: number): Promise<void> {
-    const buttons = [...document.querySelectorAll('button')].filter(
-      (one) => one.textContent?.trim() === label,
-    );
-
-    buttons[index]!.click();
-    await settle();
-  }
-
   const checkedRadios = () => document.querySelectorAll('input[type="radio"]:checked');
 
   it('starts a new panel for another part, with its own plate', async () => {
     await open([twoParts]);
-    await pressNth('Print more of this part', 0);
+    await partAction('Drive rail', 'Print more of this part');
     await reply(EDIT, edit);
     document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click();
     await settle();
 
-    await pressNth('Print more of this part', 1);
+    await partAction('Grille', 'Print more of this part');
     await reply(EDIT, edit);
 
     expect(text()).toContain('Print more: Grille');
@@ -262,7 +276,7 @@ describe('ModelBuilds', () => {
 
   it('opens the same panel again with its form, and closes it after adding', async () => {
     await open([project]);
-    await press('Print more of this part');
+    await partAction('Drive rail', 'Print more of this part');
     await reply(EDIT, edit);
     await press('Add to the next plan');
     await reply(DRAFT, { changes: [] });
@@ -270,7 +284,7 @@ describe('ModelBuilds', () => {
 
     expect(text()).toContain('Added. Nothing changes until you accept the new plan.');
 
-    await press('Print more of this part');
+    await partAction('Drive rail', 'Print more of this part');
     await reply(EDIT, edit);
 
     expect(text()).not.toContain('Added. Nothing changes');
@@ -315,7 +329,7 @@ describe('ModelBuilds', () => {
 
   it('never calls a lost answer a no, and doesn’t send it twice', async () => {
     await open([project]);
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
     await press('Mark as failed');
     await loseAnswer(http, FAILED);
 
@@ -323,7 +337,7 @@ describe('ModelBuilds', () => {
     expect(text()).not.toContain('Nothing was changed');
 
     await press('Cancel');
-    await press('This one doesn’t work');
+    await partAction('Drive rail', 'This one doesn’t work');
 
     expect(text()).toContain('No answer. It may have worked.');
 
@@ -334,7 +348,7 @@ describe('ModelBuilds', () => {
 
   it('moves the focus to the panel that opened', async () => {
     await open([project]);
-    await press('Print more of this part');
+    await partAction('Drive rail', 'Print more of this part');
 
     expect(document.activeElement?.tagName).toBe('H3');
     expect(document.activeElement?.textContent).toContain('Print more: Drive rail');

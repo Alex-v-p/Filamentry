@@ -134,7 +134,7 @@ describe('the drawer of one print', () => {
     await settle();
 
     expect(opened.element().textContent).toContain('didn’t load');
-    expect(button(opened.element(), 'Change')).toBeUndefined();
+    expect(button(opened.element(), 'Change print result')).toBeUndefined();
 
     await press(opened.element(), 'Try again');
     expect(reload).toHaveBeenCalledOnce();
@@ -152,6 +152,7 @@ describe('the drawer of one print', () => {
     await answer(RECORD_URL, { attempt, cost: '0.279', cost_is_minimum: false });
 
     expect(button(element(), 'Remove from history')).toBeDefined();
+    expect(button(element(), 'Change print result')).toBeDefined();
     const photo = element().querySelector('img')!;
 
     expect(photo.getAttribute('src')).toBe(`${ATTEMPT_URL}/photo#1`);

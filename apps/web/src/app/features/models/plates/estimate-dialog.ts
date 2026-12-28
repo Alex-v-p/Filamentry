@@ -1,4 +1,4 @@
-/** "Enter estimate" and "Change" for one plate (M70.14, G6.7). The figures are the owner's. */
+/** "Enter estimate" and "Change estimate" for one plate (M70.14, G6.7). The figures are the owner's. */
 import { Component, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -23,6 +23,8 @@ import { Toasts } from '../../../shared/ui/toast';
 
 interface Data {
   plate: EstimatePlate;
+
+  addTime?: boolean;
 
   /** The owner's own figures, to change them; empty to start from nothing. */
   typed: components['schemas']['TypedEstimateIn'][];
@@ -229,7 +231,11 @@ class EstimateDialog {
 export function openEstimate(surfaces: Surfaces, data: Data, origin: HTMLElement): void {
   surfaces.open<EstimateDialog, Data>(EstimateDialog, {
     kind: 'drawer',
-    title: data.typed.length > 0 ? 'Change' : 'Enter estimate',
+    title: data.addTime
+      ? 'Add print time'
+      : data.typed.length > 0
+        ? 'Change estimate'
+        : 'Enter estimate',
     origin,
     data,
   });

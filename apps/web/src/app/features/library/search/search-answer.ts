@@ -128,6 +128,8 @@ export class SearchAnswer {
     return !this.store.isOffline() && answered !== null && answered !== this.text();
   });
 
+  readonly hasResults = computed(() => !this.isSearching() && (this.answeredTotal() ?? 0) > 0);
+
   /** The list failed while its rows still answer other words, as on a page opened anew. */
   readonly hasFailed = computed(() => this.isSearching() && this.store.list.refreshFailed());
 

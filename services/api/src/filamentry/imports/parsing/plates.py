@@ -105,15 +105,21 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     entry = sources.entry
     gcode = sources.gcode or GcodeSummary()
 
-    channels = list(entry.channels if entry and entry.channels else gcode.channels)
-    channels = [_with_settings(channel, settings) for channel in channels]
-    channels = _without_impossible_zeros(channels)
-    figures = _figures(entry, gcode, channels)
+    channels = _plate_channels(entry, gcode, settings)
+    slice_slots = (
+        {channel.channel for channel in entry.channels if channel.grams} if entry else set()
+    )
+    has_gcode_amounts = any(
+        channel.grams is not None and channel.grams > 0 and channel.channel not in slice_slots
+        for channel in gcode.channels
+    )
+    figures = _figures(entry, gcode, channels, has_gcode_amounts=has_gcode_amounts)
 
     plate_settings = _plate_settings(sources.layout, settings, sources.height_ranges)
     plate_objects, names = objects.on_plate(sources.items, plate_settings)
     filaments = _filaments(sources, settings, channels, bool(plate_objects))
     from_gcode_only = entry is None and sources.gcode is not None
+    without_waste = from_gcode_only or (has_gcode_amounts and figures.total_grams is None)
 
     return ParsedPlate(
         slicer_plate_id=sources.plate_id,
@@ -128,7 +134,7 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
         payload_sha256=gcode.sha256,
         conflicts=tuple(figures.conflicts),
         colour_change_waste=(
-            "probably_missing" if from_gcode_only and used_filaments(channels) >= 2 else None
+            "probably_missing" if without_waste and used_filaments(channels) >= 2 else None
         ),
         settings=plate_settings,
         filaments=filaments,
@@ -140,6 +146,35 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     )
 
 
+def _plate_channels(
+    entry: SliceEntry | None, gcode: GcodeSummary, settings: ProjectSettings
+) -> list[ParsedChannel]:
+    """Use slice amounts first and keep any additional slots reported by the G-code."""
+    channels = {channel.channel: channel for channel in entry.channels} if entry else {}
+
+    for channel in gcode.channels:
+        sliced = channels.get(channel.channel)
+
+        if sliced is None or sliced.grams == 0:
+            channels[channel.channel] = channel
+        elif sliced.grams is None and channel.grams is not None:
+            channels[channel.channel] = sliced.model_copy(update={"grams": channel.grams})
+
+    found = [_with_settings(channel, settings) for channel in channels.values()]
+    used = [channel for channel in found if channel.grams != 0]
+    stated_total = (
+        entry.total_grams if entry and entry.total_grams is not None else gcode.total_grams
+    )
+
+    if stated_total is not None and len(used) == 1 and used[0].grams is None:
+        found = [
+            channel.model_copy(update={"grams": stated_total}) if channel == used[0] else channel
+            for channel in found
+        ]
+
+    return sorted(_without_impossible_zeros(found), key=lambda channel: channel.channel)
+
+
 @dataclass
 class _Figures:
     total_grams: Decimal | None
@@ -148,7 +183,11 @@ class _Figures:
 
 
 def _figures(
-    entry: SliceEntry | None, gcode: GcodeSummary, channels: list[ParsedChannel]
+    entry: SliceEntry | None,
+    gcode: GcodeSummary,
+    channels: list[ParsedChannel],
+    *,
+    has_gcode_amounts: bool,
 ) -> _Figures:
     conflicts: list[ParsedConflict] = []
     total = entry.total_grams if entry else None
@@ -189,8 +228,10 @@ def _figures(
             )
         )
 
-    # Only a .gcode.3mf holds a sum that is complete; the notes of a .gcode aren't added up.
-    if total is None and (entry is not None or used_filaments(channels) < 2):
+    # When any amount comes only from multi-filament G-code, the sum might omit waste.
+    can_sum = (entry is not None and not has_gcode_amounts) or used_filaments(channels) < 2
+
+    if total is None and can_sum:
         total = summed
 
     # A stated total without one of its filaments is not the plate's total.

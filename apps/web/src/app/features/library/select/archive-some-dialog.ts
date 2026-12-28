@@ -36,7 +36,7 @@ export interface ArchiveSomeData {
 
       @if (data.planned.length > 0) {
         <p>
-          <a class="link" [routerLink]="plan" (click)="surface.close()">Open the planner</a>
+          <a class="link" [routerLink]="plan" (click)="surface.close()">Open plan</a>
         </p>
       }
 

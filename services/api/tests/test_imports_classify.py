@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from filamentry.imports.intake import classify
+from filamentry.imports.intake import classify, safe_name
 from filamentry.library.contracts import FileRole
 
 
@@ -26,3 +26,16 @@ def test_only_real_model_contents_are_read(
     path.write_bytes(content)
 
     assert classify(path, name) is role
+
+
+def test_long_uploaded_name_keeps_its_beginning_and_slicer_suffix() -> None:
+    start = "NAS enclosure side panel "
+    end = " PETG plate 08.gcode.3mf"
+    file_name = start + "abcdefgh" * 30 + end
+
+    name = safe_name(f"C:\\uploads\\{file_name}")
+
+    assert len(name) == 200
+    assert name.startswith(start)
+    assert name.endswith(end)
+    assert "…" in name

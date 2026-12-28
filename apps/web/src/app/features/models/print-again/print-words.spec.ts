@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { answerOf, lineOf } from './print-testing';
 import type { Need } from './print-types';
-import { changeWords, fitTitle, needWords, verdictWords } from './print-words';
+import {
+  changeWords,
+  fitTitle,
+  incompleteWords,
+  needWords,
+  sinceWords,
+  spoolText,
+  verdictWords,
+} from './print-words';
 
 const CODES: Need['code'][] = [
   'use_revision',
@@ -39,6 +47,41 @@ describe('words of Print again', () => {
     const words = verdictWords(lineOf({ waste_missing: true }));
 
     expect(words.word).toBe('Enough without colour-change waste');
+  });
+
+  it('uses sentences for what stayed the same and what is unknown', () => {
+    expect(sinceWords({ row: 'revision', state: 'same', now: '1' }).sentence).toBe('Still 1.');
+    expect(sinceWords({ row: 'spool', state: 'unknown', now: 'Orange 1' }).sentence).toBe(
+      'Now Orange 1. The previous spool is unknown.',
+    );
+    expect(sinceWords({ row: 'nozzle', state: 'unknown' }).sentence).toBe(
+      'The current nozzle is unknown.',
+    );
+  });
+
+  it('states availability and the grams with spare, keeping unknown free grams unknown', () => {
+    const from = lineOf().spools[0];
+    const spool = {
+      ...from,
+      free_g: '612.00',
+      spool: { ...from.spool, code: null, label: 'Orange 1' },
+    };
+
+    expect(spoolText(lineOf({ spools: [spool], need_g: '23.00' }), 1)).toBe(
+      'Orange 1 has 612 g free. This needs 23 g, spare included.',
+    );
+    expect(spoolText(lineOf({ spools: [{ ...spool, free_g: null }], need_g: null }), 1)).toBe(
+      'The amount free on Orange 1 is unknown.',
+    );
+  });
+
+  it('names the figures that are missing', () => {
+    const plate = answerOf().plates[0];
+
+    expect(incompleteWords({ ...plate, duration_s: null })).toBe('Print time is missing.');
+    expect(incompleteWords({ ...plate, lines: [], duration_s: null })).toBe(
+      'Grams and print time are missing.',
+    );
   });
 
   it('counts the copies that fit in the title', () => {

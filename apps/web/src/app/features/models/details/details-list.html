@@ -4,7 +4,7 @@
 
     <dl class="col g8">
       @if (size(); as words) {
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-x-3 gap-y-1">
           <dt class="m w-28 flex-none">Size</dt>
 
           <dd class="min-w-0 grow">
@@ -18,11 +18,11 @@
           @if (canChangeSize()) {
             <button
               type="button"
-              class="link flex-none"
+              class="link min-h-11 flex-none"
               [disabled]="connection.isOffline()"
               (click)="changeSize($event.currentTarget)"
             >
-              {{ words.value === 'Unknown' ? 'Enter it' : 'Change' }}
+              {{ words.value === 'Unknown' ? 'Enter size' : 'Change size' }}
             </button>
           }
         </div>
