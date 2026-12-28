@@ -147,7 +147,6 @@ def held(case: Case) -> set[str]:
         entries={},
         ended_before=set(),
         not_before={},
-        known_starts={},
         settlements={},
         slots={PRINTER: sorted(map(_row, case.slots), key=lambda row: row.loaded_from)},
         stock=stock,
