@@ -34,7 +34,7 @@ from filamentry.core.signals import Provenance
 from filamentry.demo.data import DemoPlate, at, fixed_id
 from filamentry.demo.library_data import ENCLOSURE_PLATES
 from filamentry.demo.printer_slots import fill_recorded_slots
-from filamentry.demo.spool_data import SPOOLS
+from filamentry.demo.spool_data import SPOOLS, spool_id_of
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
     ChannelRequirement,
@@ -429,7 +429,12 @@ def _add_spools(session: Session, net_g: Mapping[str, Sequence[str]]) -> dict[st
                     SpoolDescription(label, spool.material, colour_name=spool.colour),
                     NewReading(gross_g=gross_g, tare_g=spool.tare_g, measured_at=moment),
                 ),
-                demo=DemoSpool(code=code, added_at=moment),
+                demo=DemoSpool(
+                    code=code,
+                    added_at=moment,
+                    # The slots of the recording find their spool by it.
+                    spool_id=spool_id_of(spool) if label == spool.label else None,
+                ),
             )
 
     return added

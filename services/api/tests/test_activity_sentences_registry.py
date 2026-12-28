@@ -25,6 +25,8 @@ PLAIN_TEXT_BY_DESIGN = {
     "auth.password_set",
     "auth.signed_in",
     "auth.signed_out",
+    "demo.loaded",
+    "demo.removed",
     "printer.monitoring_paused",
     "printer.monitoring_resumed",
 }
