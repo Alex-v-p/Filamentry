@@ -31,8 +31,17 @@ def typed_filaments(session: Session, plates: Sequence[PlateRequirement]) -> lis
 
     for plate in typed:
         in_use = next(
-            one for one in sets[plate.plate_id] if one.summary.estimate_id == plate.estimate_id
+            (
+                one
+                for one in sets.get(plate.plate_id, ())
+                if one.summary.estimate_id == plate.estimate_id
+            ),
+            None,
         )
+
+        # The whole library is read this way, so one odd plate may not take the list down.
+        if in_use is None:
+            continue
 
         for channel in in_use.channels:
             if channel.channel in in_use.not_used or channel.grams == 0:
