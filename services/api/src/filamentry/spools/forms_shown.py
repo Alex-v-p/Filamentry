@@ -21,6 +21,7 @@ from filamentry.spools.models import SettlementLine, SettlementRow
 # In a line that was opened because of a slot change, or its undo, while the print was taken back:
 # the entry of that change.
 CHANGE_FACT = "change_id"
+SLOT_LINE_FACT = "opened_slot_line_id"
 UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
@@ -55,26 +56,35 @@ def note_booked_again(
                 line
                 for row in found
                 for line in row.opened_lines
-                if UNCERTAIN_LINE_FACT not in line
+                if SLOT_LINE_FACT not in line and UNCERTAIN_LINE_FACT not in line
             ),
         ]
-        prior_ids = uncertain_line_ids(found)
+        uncertain_ids = uncertain_line_ids(found)
+        prior_ids = slot_line_ids(found) | uncertain_ids
 
         if prior_ids:
-            tracked = session.execute(
-                select(SettlementLine.spool_id, SettlementLine.channel).where(
-                    SettlementLine.superseded_by_id == taken_back.id,
-                    SettlementLine.id.in_(prior_ids),
+            tracked = {
+                (line.spool_id, line.channel): line.id in uncertain_ids
+                for line in session.scalars(
+                    select(SettlementLine).where(
+                        SettlementLine.superseded_by_id == taken_back.id,
+                        SettlementLine.id.in_(prior_ids),
+                    )
                 )
-            ).all()
+            }
             active = session.scalars(
                 select(SettlementLine).where(
                     SettlementLine.attempt_id == attempt_id,
                     SettlementLine.superseded_by_id.is_(None),
                 )
             )
-            note_uncertain_lines(
-                session, [line for line in active if (line.spool_id, line.channel) in tracked]
+            note_slot_line_origins(
+                session,
+                (
+                    (line, tracked[line.spool_id, line.channel])
+                    for line in active
+                    if (line.spool_id, line.channel) in tracked
+                ),
             )
 
         session.flush()
@@ -94,17 +104,28 @@ def uncertain_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
     }
 
 
-def note_uncertain_lines(session: Session, lines: Iterable[SettlementLine]) -> None:
-    """Follow an unanswered line even after a later time makes its slot definite.
+def slot_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
+    """The actual lines opened by a definite slot change."""
+    return {
+        UUID(line[SLOT_LINE_FACT])
+        for row in rows
+        for line in row.opened_lines
+        if SLOT_LINE_FACT in line
+    }
 
-    Identifying the actual line lets a newer explicit use of the same spool stand on its own.
-    """
-    for line in lines:
+
+def note_slot_line_origins(session: Session, lines: Iterable[tuple[SettlementLine, bool]]) -> None:
+    """Record the exact open line that the slots supplied, and whether its start is uncertain."""
+    for line, from_uncertainty in lines:
         if line.grams is not None or line.after_weigh_in_g is not None:
             continue
 
         row = session.get_one(SettlementRow, line.settlement_id)
-        fact = {UNCERTAIN_LINE_FACT: str(line.id), "recorded_at_booking": True}
+        fact = (
+            {UNCERTAIN_LINE_FACT: str(line.id), "recorded_at_booking": True}
+            if from_uncertainty
+            else {SLOT_LINE_FACT: str(line.id)}
+        )
 
         if fact not in row.opened_lines:
             row.opened_lines = [*row.opened_lines, fact]

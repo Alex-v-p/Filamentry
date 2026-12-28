@@ -208,6 +208,7 @@ def as_open_usage(line: OpenLine) -> UsageLine:
         line.channel,
         None,
         Provenance.MANUAL,
+        from_slot_history=True,
         from_slot_uncertainty=line.from_uncertainty,
     )
 

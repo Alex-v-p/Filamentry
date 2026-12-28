@@ -29,7 +29,7 @@ from filamentry.spools.contracts import (
     SettlementResult,
     UsageLine,
 )
-from filamentry.spools.forms_shown import note_booked_again, note_form, note_uncertain_lines
+from filamentry.spools.forms_shown import note_booked_again, note_form, note_slot_line_origins
 from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import (
     AttemptUsage,
@@ -360,7 +360,7 @@ def _add_lines(
     named = {usage.spool_id for usage in added if usage.spool_id is not None}
     placement = load_placement(session, attempt, named, books_again=books_again)
     started_with = _first_estimates(session, attempt.attempt_id)
-    provisional: list[SettlementLine] = []
+    from_slots: list[tuple[SettlementLine, bool]] = []
 
     for usage in added:
         placed = PlacedLine(attempt.started_at, None, ())
@@ -389,8 +389,8 @@ def _add_lines(
         session.add(line)
         session.flush()
 
-        if usage.from_slot_uncertainty:
-            provisional.append(line)
+        if usage.from_slot_history or usage.from_slot_uncertainty:
+            from_slots.append((line, usage.from_slot_uncertainty))
 
         session.add_all(
             LedgerEntry(
@@ -405,7 +405,7 @@ def _add_lines(
             for part in placed.entries
         )
 
-    note_uncertain_lines(session, provisional)
+    note_slot_line_origins(session, from_slots)
 
 
 def _first_estimates(

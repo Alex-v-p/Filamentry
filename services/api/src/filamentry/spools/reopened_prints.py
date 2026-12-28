@@ -40,8 +40,10 @@ from filamentry.spools.forms_shown import (
     drop_opened_after,
     has_form,
     note_opened,
+    note_slot_line_origins,
     opened_after,
     opened_when_booked_again,
+    slot_line_ids,
     taken_back_at,
     uncertain_line_ids,
     was_answered,
@@ -111,8 +113,17 @@ def with_open_lines(
     """
     charged = {line.spool_id for line in lines if line.spool_id is not None}
     projection = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
-    tagged = uncertain_line_ids(projection.settlements.get(attempt.attempt_id, []))
-    saved = [replace(as_usage(line), from_slot_uncertainty=line.id in tagged) for line in lines]
+    settlements = projection.settlements.get(attempt.attempt_id, [])
+    from_slots = slot_line_ids(settlements)
+    provisional = uncertain_line_ids(settlements)
+    saved = [
+        replace(
+            as_usage(line),
+            from_slot_history=line.id in from_slots,
+            from_slot_uncertainty=line.id in provisional,
+        )
+        for line in lines
+    ]
     filaments = projection.filaments_of(attempt, answers=saved)
     possible = {spool.spool_id for _, found in filaments for spool in found.spools}
     ruled_out = {line.spool_id for line in saved if line.from_slot_uncertainty} - possible
@@ -627,6 +638,7 @@ class _SlotCandidates:
     uncertain: frozenset[OpenLine] = frozenset()
     unanswered: frozenset[OpenLine] = frozenset()
     tracked: frozenset[OpenLine] = frozenset()
+    became_uncertain: tuple[SettlementLine, ...] = ()
 
     @classmethod
     def of(cls, rows: PrintRows) -> _SlotCandidates:
@@ -634,17 +646,22 @@ class _SlotCandidates:
         uncertain: set[OpenLine] = set()
         unanswered: set[OpenLine] = set()
         tracked: set[OpenLine] = set()
+        became_uncertain: list[SettlementLine] = []
 
         for attempt in rows.attempts.values():
             if not attempt.is_settled or attempt.is_removed:
                 continue
 
-            recorded_ids = uncertain_line_ids(rows.settlements.get(attempt.attempt_id, []))
+            settlements = rows.settlements.get(attempt.attempt_id, [])
+            provisional_ids = uncertain_line_ids(settlements)
+            lines = rows.lines.get(attempt.attempt_id, [])
             tracked.update(
                 OpenLine(attempt.attempt_id, line.spool_id, line.channel, from_uncertainty=True)
-                for line in rows.lines.get(attempt.attempt_id, [])
-                if line.id in recorded_ids
+                for line in lines
+                if line.id in provisional_ids
             )
+            can_become_uncertain = slot_line_ids(settlements) - provisional_ids
+            uncertain_spools: set[UUID] = set()
             for use, found in rows.filaments_of(attempt):
                 possible.update(
                     OpenLine(attempt.attempt_id, spool.spool_id, use.channel)
@@ -659,26 +676,46 @@ class _SlotCandidates:
                     for spool_id in found.unanswered_swaps
                 )
 
+                uncertain_spools.update(found.unanswered_swaps)
+
+            became_uncertain.extend(
+                line
+                for line in lines
+                if line.id in can_become_uncertain and line.spool_id in uncertain_spools
+            )
+
         return cls(
-            frozenset(possible), frozenset(uncertain), frozenset(unanswered), frozenset(tracked)
+            frozenset(possible),
+            frozenset(uncertain),
+            frozenset(unanswered),
+            frozenset(tracked),
+            tuple(became_uncertain),
         )
 
     def book(self, session: Session) -> ReopenedPrints:
-        # A spool can have another channel, or no channel, on the form.
-        still_possible = {(line.attempt_id, line.spool_id) for line in self.possible}
-        to_close = [
-            line for line in self.tracked if (line.attempt_id, line.spool_id) not in still_possible
-        ]
+        # Withdrawing a time can leave a line first opened by a definite swap. Its origin is
+        # unchanged, and the same slot rule can now close it when the spool is ruled out.
+        if self.became_uncertain:
+            note_slot_line_origins(session, ((line, True) for line in self.became_uncertain))
+
         booked = book_lines(
             session,
             None,
-            close=sorted(to_close, key=_line_order),
+            close=sorted(self.ruled_out, key=_line_order),
             open_=sorted(self.unanswered, key=_line_order),
         )
         for line in booked.closed:
             forget_open_spool(session, line)
 
         return booked
+
+    @property
+    def ruled_out(self) -> frozenset[OpenLine]:
+        # A spool can have another channel, or no channel, on the form.
+        still_possible = {(line.attempt_id, line.spool_id) for line in self.possible}
+        return frozenset(
+            line for line in self.tracked if (line.attempt_id, line.spool_id) not in still_possible
+        )
 
 
 def _line_order(line: OpenLine) -> tuple[UUID, str, int]:

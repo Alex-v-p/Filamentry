@@ -1,15 +1,19 @@
 """The slot question uses the owner's facts and needs neither a database nor a clock."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
+from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.printer.form_places import FormPlaces
+from filamentry.spools import reopened_prints
 from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
-from filamentry.spools.forms_shown import UNCERTAIN_LINE_FACT, uncertain_line_ids
+from filamentry.spools.forms_shown import SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, uncertain_line_ids
 from filamentry.spools.logged_uses import spools_of_logged
 from filamentry.spools.models import (
     AttemptUsage,
@@ -18,10 +22,11 @@ from filamentry.spools.models import (
     SlotInterval,
     Spool,
 )
-from filamentry.spools.open_lines import OpenLine, as_open_usage
+from filamentry.spools.open_lines import NOTHING_REOPENED, OpenLine, as_open_usage
 from filamentry.spools.print_contracts import KnownContent, PrintSpool, PrintUse
 from filamentry.spools.print_rows import PrintRows, stored_uses
 from filamentry.spools.print_spools import PrintStretch, certain_spools
+from filamentry.spools.reopened_prints import _SlotCandidates
 
 BLACK_A = UUID(int=1)
 BLACK_C = UUID(int=2)
@@ -288,3 +293,71 @@ def test_a_replayed_provisional_opening_retains_its_origin() -> None:
     restored = OpenLine.from_fact(opened.as_fact())
 
     assert as_open_usage(restored).from_slot_uncertainty
+
+
+@pytest.mark.parametrize(
+    ("corrected_at", "closed"), [(9, True), (12, False)], ids=["before print", "after print"]
+)
+def test_withdrawing_a_swap_time_preserves_which_open_line_came_from_the_slot(
+    corrected_at: int, monkeypatch: pytest.MonkeyPatch, *, closed: bool
+) -> None:
+    attempt_id = UUID(int=4)
+    owner_line = SettlementLine(
+        id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_A, channel=1, grams=None
+    )
+    slot_line = SettlementLine(
+        id=UUID(int=6), attempt_id=attempt_id, spool_id=BLACK_C, channel=1, grams=None
+    )
+    slot_settlement = SettlementRow(
+        forms_shown=[], opened_lines=[{SLOT_LINE_FACT: str(slot_line.id)}]
+    )
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        is_voided=False,
+        is_removed=False,
+        settlement_number=2,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(11),
+        uses=stored_uses((PrintUse(slot_kind=SlotKind.FEEDER, channel=1),)),
+    )
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={attempt_id: [owner_line, slot_line]},
+        entries={},
+        ended_before=set(),
+        settlements={attempt_id: [slot_settlement]},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_C, 8, 13),
+                interval(BLACK_A, 13, None, given=SlotStart.UNKNOWN),
+            ],
+        },
+        stock=[Spool(id=spool_id, simulated=False) for spool_id in (BLACK_A, BLACK_C)],
+    )
+    withdrawn = _SlotCandidates.of(rows)
+    assert {line.spool_id for line in withdrawn.unanswered} == {BLACK_A, BLACK_C}
+    assert withdrawn.became_uncertain == (slot_line,)
+    assert withdrawn.ruled_out == frozenset()
+
+    session = Mock(spec=Session)
+    session.get_one.return_value = slot_settlement
+    monkeypatch.setattr(reopened_prints, "book_lines", Mock(return_value=NOTHING_REOPENED))
+    withdrawn.book(session)
+    assert uncertain_line_ids([slot_settlement]) == {slot_line.id}
+
+    corrected = _SlotCandidates.of(
+        replace(
+            rows,
+            slots={
+                PRINTER: [
+                    interval(BLACK_C, 8, corrected_at),
+                    interval(BLACK_A, corrected_at, None),
+                ],
+            },
+        )
+    )
+    assert {line.spool_id for line in corrected.tracked} == {BLACK_C}
+    assert {line.spool_id for line in corrected.ruled_out} == ({BLACK_C} if closed else set())
