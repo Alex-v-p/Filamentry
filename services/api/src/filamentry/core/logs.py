@@ -16,9 +16,10 @@ class _AccessPathFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         # Uvicorn supplies (client, method, request target, HTTP version, status).
         args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        if isinstance(args, tuple) and len(args) == 5:
             client, method, target, version, status = args
-            record.args = (client, method, target.partition("?")[0], version, status)
+            if isinstance(target, str):
+                record.args = (client, method, target.partition("?")[0], version, status)
 
         return True
 
