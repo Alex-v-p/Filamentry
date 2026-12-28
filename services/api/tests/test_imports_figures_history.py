@@ -7,12 +7,14 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
+from filamentry.activity import undo_requests
 from filamentry.activity.contracts import (
     APP,
     CHANGED_SINCE,
     OWNER,
     ActivityFilter,
     LinkedItem,
+    UndoAvailability,
 )
 from filamentry.activity.sentences import write
 from filamentry.core.errors import ConflictError
@@ -27,6 +29,7 @@ from filamentry.imports.contracts import (
 from filamentry.imports.figures.facts import ShapeAnswer
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewRevision
+from filamentry.modules import build_undo_registry
 from tests.test_activity_sentences_support import the_entry, written_out
 from tests.test_imports_figures_plate_changes import BLACK, plate_by_hand
 from tests.test_imports_figures_story import (
@@ -88,7 +91,16 @@ def test_a_newer_project_takes_over_and_can_be_undone(story: Story) -> None:
     assert written_out(entry.detail) == "Was [a.3mf]. Saved later, on 15 January 2026."
     assert {one.kind for one in entry.items} >= {"file", "plate"}
 
-    undone = story.undo_last("plate.project_replaced")
+    registry = build_undo_registry()
+    preview = story.do(undo_requests.preview_undo, registry, entry.id)
+    assert preview.event_id is None
+    assert preview.changes[f"project:{story.plate.plate_id}"]["from"].endswith("b.3mf")
+    assert preview.changes[f"project:{story.plate.plate_id}"]["to"] == "a.3mf"
+    assert story.in_use == "b.3mf"
+
+    effect = story.do(undo_requests.undo_entry, registry, OWNER, entry.id)
+    assert effect.event_id is not None
+    undone = effect.event_id
     assert (story.in_use, story.state) == ("a.3mf", CURRENT)
     assert story.plate.project is not None
     assert story.plate.project.model_file_id == story.files["a.3mf"].model_file_id
@@ -96,7 +108,7 @@ def test_a_newer_project_takes_over_and_can_be_undone(story: Story) -> None:
     assert story.state_of("b.3mf") is OLD
     assert story.plate.project_questions == ()
 
-    story.do(service.undo_event, OWNER, undone)
+    story.do(undo_requests.undo_entry, registry, OWNER, undone)
     assert (story.in_use, story.state) == ("b.3mf", CURRENT)
     assert story.state_of("a.3mf") is OLD
 
@@ -129,9 +141,33 @@ def test_a_newer_project_can_not_be_undone_after_a_still_newer_one(story: Story)
     story.file("c.3mf", three_mf(saved=on(20), infill="40"))
 
     with pytest.raises(ConflictError) as refused:
-        story.do(service.undo_event, OWNER, first)
+        story.do(undo_requests.undo_entry, build_undo_registry(), OWNER, first)
 
     assert refused.value.context["reason"] == CHANGED_SINCE
+
+
+@pytest.mark.parametrize("choose_new", [True, False])
+def test_activity_undo_reopens_the_project_choice(story: Story, choose_new: bool) -> None:
+    story.file("a.3mf", three_mf(grams="20"))
+    new = story.file("b.3mf", three_mf(grams="30", infill="25"))
+    plate_id = story.plate.plate_id
+    assert len(story.plate.project_questions) == 1
+
+    story.do(service.answer_project, OWNER, plate_id, new.model_file_id, is_new_file=choose_new)
+    chosen = "b.3mf" if choose_new else "a.3mf"
+    assert story.in_use == chosen
+
+    entry_id = story.last_entry("plate.project_chosen")
+    registry = build_undo_registry()
+    preview = story.do(undo_requests.preview_undo, registry, entry_id)
+    values = preview.changes[f"project:{plate_id}"]
+    assert values["from"].endswith(chosen)
+    assert values["to"] == "a.3mf (choose your project)"
+    assert not story.plate.project_questions
+
+    story.do(undo_requests.undo_entry, registry, OWNER, entry_id)
+    assert story.in_use == "a.3mf"
+    assert len(story.plate.project_questions) == 1
 
 
 def test_the_first_project_of_a_new_revision_replaces_none(story: Story) -> None:
@@ -204,7 +240,19 @@ def test_several_estimates_are_undone_together(
         assert written_out(entry.sentence) == "Confirmed the estimates of 2 plates of [nas]"
         assert written_out(entry.detail) == "[Plate 1] and [Plate 2]."
 
-        service.undo_event(session, OWNER, entry.id)
+        registry = build_undo_registry()
+        shown = activity.get_event(session, entry.id, registry=registry)
+        assert shown.undo.availability is UndoAvailability.POSSIBLE
+
+        preview = undo_requests.preview_undo(session, registry, entry.id)
+        assert set(preview.changes) == {f"estimate:{plate_id}" for plate_id in plate_ids}
+        for number, plate_id in enumerate(plate_ids, start=1):
+            values = preview.changes[f"estimate:{plate_id}"]
+            assert values["from"].startswith(f"Plate {number}: Estimated")
+            assert values["to"].startswith("Not confirmed yet")
+        assert list(service.estimate_states(session, plate_ids).values()) == [CURRENT, CURRENT]
+
+        undo_requests.undo_entry(session, registry, OWNER, entry.id)
         states = service.estimate_states(session, plate_ids)
         assert list(states.values()) == [NOT_CONFIRMED, NOT_CONFIRMED]
 

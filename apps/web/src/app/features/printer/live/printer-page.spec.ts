@@ -83,6 +83,24 @@ describe('the Printer page', () => {
     );
   });
 
+  it('puts Watch again now under the paused headline while an ended print waits', async () => {
+    const element = await show({
+      ...PAGE,
+      state: 'paused_by_owner',
+      printer: { ...PRINTER, monitoring_paused: true },
+      needs_you: 1,
+      needs_you_print: PRINT,
+    });
+
+    expect(element.querySelector('app-progress-block')?.textContent).toContain(
+      'Monitoring is paused until you turn it on',
+    );
+    expect(buttonNames(element)).toContain('Watch again now');
+    expect(element.querySelector('app-still-needs-you a')?.getAttribute('href')).toBe(
+      '/printer/confirm/print-1',
+    );
+  });
+
   it('copes with a printer of which nothing was stored yet', async () => {
     const element = await show({ ...PAGE, state: 'connecting' });
 

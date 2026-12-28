@@ -282,6 +282,7 @@ MODELS = (
         revisions=(
             DemoRevision("1", "2025-12-30 11:00", files=(_box("shelf-label.stl", 80, 26, 3),)),
         ),
+        plates=(DemoPlate("Plate 1", (("PETG", "Black", None), ("PETG", "White", None))),),
     ),
     DemoModel(
         key="other",

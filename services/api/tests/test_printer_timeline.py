@@ -195,6 +195,16 @@ def test_stretches_stay_when_the_old_observations_go(
 # --- Pauses, errors and changes -------------------------------------------------------------------
 
 
+def test_an_unknown_phase_does_not_end_a_pause(bench: Bench, others: Others) -> None:
+    bench.see(look(0))
+    bench.see(look(10, PrinterStatus.PAUSED))
+    bench.see(look(20, PrinterStatus.UNKNOWN))
+    bench.see(look(30, PrinterStatus.PAUSED))
+    bench.see(look(40))
+
+    assert _rows(bench.factory, StretchKind.PAUSED) == [("paused", 10, 40)]
+
+
 def test_a_pause_at_the_printer_lasts_until_it_goes_on(bench: Bench, others: Others) -> None:
     bench.see(look(0))
     bench.see(look(10, PrinterStatus.PAUSED))

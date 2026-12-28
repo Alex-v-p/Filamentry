@@ -62,8 +62,8 @@ class DemoPrint:
 @dataclass(frozen=True)
 class DemoPlate:
     name: str
-    # Per colour in slicer order: material, colour and grams.
-    channels: tuple[tuple[str, str, str], ...]
+    # Per colour in slicer order: material, colour and grams (None when unknown).
+    channels: tuple[tuple[str, str, str | None], ...]
     # Copies per part; None is the only part of a simple model.
     contents: Mapping[str | None, int] = field(default_factory=lambda: {None: 1})
     duration_s: int | None = None

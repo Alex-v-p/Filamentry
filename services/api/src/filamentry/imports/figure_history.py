@@ -298,8 +298,10 @@ def record_file_deleted(
     actor: Actor,
     model_id: UUID,
     model_file_id: UUID,
+    *,
+    projects_removed: Sequence[UUID] = (),
 ) -> None:
-    """It ends the undo of an earlier move of the file, and has none itself."""
+    """Deletion ends undo of an earlier move or choice of this project."""
     file = file_item(session, model_file_id)
     model = history.model_item(session, model_id)
     own = replace(model, sentence=t"You deleted {file}")
@@ -311,7 +313,10 @@ def record_file_deleted(
         None,
         target=file,
         items=[own],
-        changed_values=[undo_values.file_revision(model_file_id)],
+        changed_values=[
+            undo_values.file_revision(model_file_id),
+            *(plate_project(plate_id) for plate_id in projects_removed),
+        ],
     )
 
 
@@ -323,7 +328,7 @@ def _facts(task: UUID, plate_ids: Sequence[UUID]) -> dict[str, Any]:
 
 
 def undoable(session: Session, event_id: UUID) -> Undoable:
-    entry = _require_undoable(session, event_id)
+    entry = require_undoable(session, event_id)
     task = entry.facts.get(TASK)
 
     if task is None:
@@ -347,7 +352,7 @@ def undoable(session: Session, event_id: UUID) -> Undoable:
     )
 
 
-def _require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
+def require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
     """Of several plates that were confirmed together, the refusal names the one in the way."""
     try:
         return activity.require_undoable(session, event_id)

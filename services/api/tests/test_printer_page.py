@@ -175,6 +175,28 @@ def test_a_lost_status_says_so_and_names_a_full_printer(
     assert _page(client)["state"] == "no_free_connection"
 
 
+def test_last_known_ignores_values_that_were_already_unknown(
+    client: TestClient, own_printer: Bench
+) -> None:
+    own_printer.see(look(0, remaining=3600, progress=24))
+
+    with own_printer.factory.begin() as session:
+        printer = session.scalars(select(Printer)).one()
+        printer.signals = {
+            **printer.signals,
+            "remaining": {**printer.signals["remaining"], "reported": "unknown"},
+            "nozzle": {**printer.signals["nozzle"], "reported": "unknown"},
+        }
+
+    own_printer.clock_ahead += timedelta(seconds=31)
+    page = _page(client)
+
+    assert page["state"] == "status_lost"
+    assert page["last_known"]["progress_pct"] == 24
+    assert page["last_known"]["finish_at"] is None
+    assert page["last_known"]["nozzle_c"] is None
+
+
 def test_an_error_code_shows_until_the_printer_stops_sending_it(
     client: TestClient, own_printer: Bench
 ) -> None:
@@ -204,6 +226,27 @@ def test_the_headline_of_an_ended_print_goes_before_a_lost_status(
     assert (after_a_day["state"], after_a_day["headline"]) == ("status_lost", None)
     # It still waits, only not in the headline any more.
     assert after_a_day["needs_you"] == 1
+
+
+def test_pausing_monitoring_moves_an_unconfirmed_print_out_of_the_headline(
+    client: TestClient, own_printer: Bench
+) -> None:
+    own_printer.see(look(0, progress=0))
+    own_printer.see(look(10, PrinterStatus.FINISHED, progress=100))
+    before = _page(client)
+    print_id = before["headline"]["id"]
+    printer_id = before["printer"]["id"]
+
+    response = client.put(
+        f"{URL}/printers/{printer_id}/monitoring",
+        json={"paused": True},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+
+    paused = _page(client)
+    assert (paused["state"], paused["headline"]) == ("paused_by_owner", None)
+    assert (paused["needs_you"], paused["needs_you_print"]["id"]) == (1, print_id)
 
 
 @pytest.mark.parametrize("result", ["good", "unknown"])

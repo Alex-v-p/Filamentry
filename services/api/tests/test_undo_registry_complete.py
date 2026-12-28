@@ -39,7 +39,6 @@ STILL_MISSING = {
     # --- imports ---
     "estimate.accepted": _IMPORTS,
     "estimate.attached": _IMPORTS,
-    "estimate.confirmed": _IMPORTS,
     "estimate.set": _IMPORTS,
     "estimate.shape_answered": _IMPORTS,
     "file.duplicate_linked": _IMPORTS,
@@ -50,8 +49,6 @@ STILL_MISSING = {
     "parts.linked": _IMPORTS,
     "plate.added": _IMPORTS,
     "plate.contents_changed": _IMPORTS,
-    "plate.project_chosen": _IMPORTS,
-    "plate.project_replaced": _IMPORTS,
     "plate.settings_changed": _IMPORTS,
 }
 
