@@ -12,18 +12,26 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import runs, sample_scope, service, turns
-from filamentry.ai.contracts import Feature, MeaningField, ProviderKind
+from filamentry.ai.contracts import (
+    Feature,
+    MeaningField,
+    ProviderKind,
+    RunItemState,
+    RunStarter,
+    RunStatus,
+)
 from filamentry.ai.meaning_models import MeaningText
+from filamentry.ai.models import Run, RunItem
 from filamentry.ai.providers.base import (
     AiError,
     AiProvider,
@@ -37,6 +45,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import ServiceUnavailableError
 from filamentry.core.ids import new_id
+from filamentry.core.jobs import JobCancelled, JobContext, JobGivesWay
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
 
@@ -71,14 +80,16 @@ SAMPLE_LIMITS = Limits(lowest_score=0.45, clear_lead=0.1)
 LONGEST_GROUP = 3
 _MOST_WORDS = 20
 
-# One round of the background job. A changed model is compared first, so it is done within a minute.
-ROUND_S = 20.0
+# Give other background jobs a turn after this much work.
+_WORK_SLICE_S = 20.0
 _BATCH = 64
 _CALL_LIMIT_S = 30
 _TURN_WAIT_S = 5.0
 
-# The node itself: the next model would fail in the same way.
-_NODE_ERRORS = (Unreachable, Refused, NotConfigured, TimedOut)
+_STOP_ERRORS = (TimedOut, Unreachable, Refused, NotConfigured)
+_REJECTION_LIMIT = 3
+_REJECTION_BACKOFF = timedelta(minutes=2)
+_REJECTION_CODE = "ai_meaning_rejected"
 # Which of two equally close texts is the reason: the one the owner sees first.
 _FIELD_ORDER = tuple(MeaningField)
 
@@ -96,7 +107,7 @@ def _key(source: MeaningSource) -> Key:
 
 def _provider(session: Session) -> AiProvider:
     """The provider, or a ``ServiceUnavailableError``, also with "Search by meaning" off."""
-    return service.provider_for(session, cast(Feature, runs.COMPARING))
+    return service.provider_for(session, Feature.MEANING)
 
 
 def _is_sample(provider: AiProvider) -> bool:
@@ -113,48 +124,66 @@ def _in_scope(
 
 
 # ── Keeping the texts compared ──────────────────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class _Work:
-    provider: AiProvider
-    embedding_model: str
-    timeout_s: int
-    # Per model its texts that aren't compared: the models compared before go first, and within
-    # both halves the one that was changed last.
-    models: list[list[MeaningSource]]
-
-
 def compare(factory: sessionmaker[Session]) -> None:
-    """One round: forgets the texts that are gone, and compares new and changed ones. It gives way
-    after every model. With AI or this part of it off, nothing leaves."""
+    """Queue one comparison when the index has work. The controls lock serializes scheduling."""
     with unit_of_work(factory) as session:
-        work = _waiting_work(session)
+        service.controls(session, lock=True)
 
-    if work is None:
-        return
+        open_comparison = exists().where(Run.feature == Feature.MEANING, Run.status.in_(runs.OPEN))
 
-    ends_at = time.monotonic() + ROUND_S
-
-    for texts in work.models:
-        if time.monotonic() >= ends_at or not _compare_model(factory, work, texts):
+        if session.scalar(select(open_comparison)):
             return
 
+        backoff = exists().where(
+            Run.feature == Feature.MEANING,
+            Run.error_code == _REJECTION_CODE,
+            Run.finished_at > utc_now() - _REJECTION_BACKOFF,
+        )
 
-def _waiting_work(session: Session) -> _Work | None:
+        # Clean up removed texts even when calls are disabled or backed off.
+        texts, compared_before = _current_sources(session)
+
+        if session.scalar(select(backoff)):
+            return
+
+        try:
+            provider = _provider(session)
+        except ServiceUnavailableError:
+            return
+
+        embedding_model = provider.embedding_model_name()
+
+        if embedding_model is None:
+            return
+
+        waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
+
+        if waiting:
+            runs.create(
+                session,
+                Feature.MEANING,
+                request={},
+                model_ids=list(waiting),
+                started_by=RunStarter.APP,
+            )
+
+
+def _current_sources(session: Session) -> tuple[list[MeaningSource], set[UUID]]:
     texts = meaning_texts(session)
     # Asked before the old texts are forgotten: a changed model may have no other row.
     compared_before = set(session.scalars(select(MeaningText.model_id).distinct()))
     _forget_gone(session, {_key(one) for one in texts})
 
-    try:
-        provider = _provider(session)
-    except ServiceUnavailableError:
-        return None
+    return texts, compared_before
 
-    embedding_model = provider.embedding_model_name()
 
-    if embedding_model is None:
-        return None
-
+def _waiting_work(
+    session: Session,
+    provider: AiProvider,
+    embedding_model: str,
+    texts: Sequence[MeaningSource],
+    compared_before: set[UUID],
+) -> dict[UUID, list[MeaningSource]]:
     compared = select(MeaningText.model_id, MeaningText.field, MeaningText.text_sha256).where(
         MeaningText.embedding_model == embedding_model, MeaningText.vector.is_not(None)
     )
@@ -167,21 +196,37 @@ def _waiting_work(session: Session) -> _Work | None:
         if _key(source) not in stored:
             waiting[source.model_id].append(source)
 
-    # A model that was compared before has changed: it goes before those never compared. A model
-    # without a row may have been changed too, so the last change decides among equals.
+    if not waiting:
+        return {}
+
     changed_at = last_changes(session)
-    ordered = sorted(
-        waiting,
-        key=lambda model_id: (model_id in compared_before, changed_at[model_id]),
+    timeouts = (
+        select(RunItem.model_id, func.max(RunItem.finished_at))
+        .join(Run, Run.id == RunItem.run_id)
+        .where(
+            Run.feature == Feature.MEANING,
+            Run.model_name == embedding_model,
+            RunItem.model_id.in_(waiting),
+            RunItem.reason == TimedOut.code,
+            RunItem.finished_at.is_not(None),
+        )
+        .group_by(RunItem.model_id)
+    )
+    timed_out = {
+        model_id: finished
+        for model_id, finished in session.execute(timeouts)
+        if model_id in changed_at and finished >= changed_at[model_id]
+    }
+    live = waiting.keys() & changed_at.keys()
+    # Changed models go first. A model that timed out on a single text goes behind the others.
+    first = sorted(
+        live - timed_out.keys(),
+        key=lambda model_id: (model_id in compared_before, changed_at[model_id], model_id),
         reverse=True,
     )
+    last = sorted(timed_out, key=lambda model_id: (timed_out[model_id], model_id))
 
-    return _Work(
-        provider,
-        embedding_model,
-        min(service.controls(session).run_timeout_s, _CALL_LIMIT_S),
-        [waiting[model_id] for model_id in ordered],
-    )
+    return {model_id: waiting[model_id] for model_id in [*first, *last]}
 
 
 def _forget_gone(session: Session, wanted: set[Key]) -> None:
@@ -195,36 +240,184 @@ def _forget_gone(session: Session, wanted: set[Key]) -> None:
         session.execute(delete(MeaningText).where(MeaningText.id.in_(gone)))
 
 
-def _compare_model(factory: sessionmaker[Session], work: _Work, texts: list[MeaningSource]) -> bool:
-    """False: stop this round."""
-    try:
-        for start in range(0, len(texts), _BATCH):
-            batch = texts[start : start + _BATCH]
+def execute(job: JobContext, payload: dict[str, Any]) -> None:
+    run_id = UUID(payload["run_id"])
 
-            with turns.turn(
-                turns.Queue.BACKGROUND, until=utc_now() + timedelta(seconds=_TURN_WAIT_S)
-            ):
-                # The turn can be a while coming, and the owner may have switched it off.
-                with unit_of_work(factory) as session:
-                    _provider(session)
+    with unit_of_work(job.session_factory) as session:
+        started = runs.start(session, job, run_id)
 
-                vectors = work.provider.embeddings(
-                    [one.text for one in batch],
-                    timeout_s=work.timeout_s,
-                    checkpoint=lambda: None,
+        if started is None:
+            return
+
+        run, provider = started
+        embedding_model = provider.embedding_model_name()
+
+        if embedding_model is None:
+            runs.finish(
+                session,
+                run,
+                RunStatus.FAILED,
+                error=NotConfigured("Search by meaning is not set up."),
+            )
+            return
+
+        texts, compared_before = _current_sources(session)
+        waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
+        live = {source.model_id for source in texts}
+        items = [
+            (item.id, item.model_id)
+            for item in runs.items_of(session, run_id)
+            if item.state == RunItemState.WAITING
+        ]
+        timeout_s = min(service.controls(session).run_timeout_s, _CALL_LIMIT_S)
+
+    round_ends = time.monotonic() + _WORK_SLICE_S
+    comparison = _Comparison(job, run_id, provider, embedding_model, timeout_s)
+    failure: AiError | None = None
+
+    for item_id, model_id in items:
+        if time.monotonic() >= round_ends:
+            if failure is None:
+                raise JobGivesWay
+
+            break
+
+        if model_id not in live:
+            if not runs.mark_item_not_done(job, run_id, item_id, "model_unavailable"):
+                return
+            continue
+
+        try:
+            comparison.compare_model(waiting.get(model_id, []))
+        except turns.NoTurnError:
+            if failure is None:
+                raise JobGivesWay from None
+
+            break
+        except AiError as error:
+            if error.code in runs.STOP_DETAILS:
+                _finish_comparison(job, run_id, RunStatus.CANCELLED, error)
+                return
+
+            failure = _comparison_error(error)
+
+            if not runs.mark_item_not_done(job, run_id, item_id, failure.code):
+                return
+
+            if isinstance(error, _STOP_ERRORS):
+                break
+
+            comparison.rejections += 1
+            if comparison.rejections >= _REJECTION_LIMIT:
+                failure = runs._with_code(
+                    "The AI server rejected several comparisons in a row. "
+                    "Filamentry will wait before trying again.",
+                    _REJECTION_CODE,
                 )
+                break
+        else:
+            if not runs.save_item(job, run_id, item_id, lambda _: None):
+                return
 
-            with unit_of_work(factory) as session:
-                _store(session, work.embedding_model, batch, vectors)
-    except turns.NoTurnError, ServiceUnavailableError:
-        return False
-    except AiError as error:
-        logger.warning("A model wasn't compared for search by meaning (%s)", error.code)
+    status = RunStatus.SUCCEEDED
+    if isinstance(failure, TimedOut):
+        status = RunStatus.TIMED_OUT
+    elif failure is not None:
+        status = RunStatus.FAILED
 
-        with unit_of_work(factory) as session:
+    if _finish_comparison(job, run_id, status, failure) and failure is not None:
+        logger.warning("A search by meaning comparison was incomplete (%s)", failure.code)
+
+
+@dataclass
+class _Comparison:
+    job: JobContext
+    run_id: UUID
+    provider: AiProvider
+    embedding_model: str
+    timeout_s: int
+    rejections: int = 0
+
+    def compare_model(self, texts: list[MeaningSource]) -> None:
+        start = 0
+        size = _BATCH
+
+        while start < len(texts):
+            batch = texts[start : start + size]
+
+            try:
+                self._compare_batch(batch)
+            except TimedOut:
+                if len(batch) == 1:
+                    raise
+
+                size = max(1, len(batch) // 2)
+            else:
+                self.rejections = 0
+                start += len(batch)
+
+    def _compare_batch(self, batch: list[MeaningSource]) -> None:
+        with turns.turn(
+            turns.Queue.BACKGROUND,
+            until=utc_now() + timedelta(seconds=_TURN_WAIT_S),
+            run_id=self.run_id,
+            checkpoint=self.job.checkpoint,
+        ):
+            with unit_of_work(self.job.session_factory) as session:
+                self._check_run(session)
+
+            vectors = self.provider.embeddings(
+                [one.text for one in batch],
+                timeout_s=self.timeout_s,
+                checkpoint=self.job.checkpoint,
+            )
+
+        self.job.checkpoint()
+
+        with unit_of_work(self.job.session_factory) as session:
+            self._check_run(session)
+            _store(session, self.embedding_model, batch, vectors)
+
+    def _check_run(self, session: Session) -> None:
+        reason = runs.switched_off(session, self.run_id, self.provider)
+
+        if runs.own_running(session, self.job, self.run_id) is None:
+            raise JobCancelled
+
+        if reason is not None:
+            raise runs.stopped(reason)
+
+
+def _comparison_error(error: AiError) -> AiError:
+    # Provider details never become part of a comparison's history.
+    if isinstance(error, TimedOut):
+        return TimedOut("The AI server took too long to compare one text.")
+
+    if isinstance(error, Unreachable):
+        return Unreachable("The AI server is not reachable.")
+
+    if isinstance(error, Refused):
+        return Refused("The AI server address is not allowed.")
+
+    if isinstance(error, NotConfigured):
+        return NotConfigured("The embedding model is unavailable.")
+
+    return runs._with_code("The AI server gave no usable comparison.", error.code)
+
+
+def _finish_comparison(
+    job: JobContext, run_id: UUID, status: RunStatus, error: AiError | None
+) -> bool:
+    with unit_of_work(job.session_factory) as session:
+        run = runs.own_running(session, job, run_id)
+
+        if run is None:
+            return False
+
+        runs.finish(session, run, status, error=error)
+
+        if error is not None and status != RunStatus.CANCELLED:
             service.note_failure(session, error)
-
-        return not isinstance(error, _NODE_ERRORS)
 
     return True
 
@@ -296,11 +489,11 @@ def _without(state: MeaningState) -> MeaningResults:
 
 
 def word_groups(question: str) -> list[str]:
-    """Every run of up to three words of the question, in their order, without words like "the"."""
+    """Original spans of up to three meaningful words, including any words between them."""
     words = question_words(question)[:_MOST_WORDS]
 
     return [
-        " ".join(words[start : start + size])
+        question[words[start].start : words[start + size - 1].end]
         for size in range(1, LONGEST_GROUP + 1)
         for start in range(len(words) - size + 1)
     ]
@@ -329,29 +522,53 @@ def find(question: str) -> MeaningResults:
     if not groups or not compared.texts:
         return compared.results()
 
-    def stop_when_late() -> None:
-        if utc_now() >= until:
+    def time_left() -> float:
+        remaining = (until - utc_now()).total_seconds()
+
+        if remaining <= 0:
             raise TimedOut("The AI server took too long.")
+
+        return remaining
+
+    def stop_when_late() -> None:
+        time_left()
 
     try:
         with turns.turn(turns.Queue.QUESTIONS, until=until):
-            asked = provider.embeddings(
+            with unit_of_work() as session:
+                current_provider = _provider(session)
+
+            if (
+                current_provider.kind != provider.kind
+                or current_provider.embedding_model_name() != embedding_model
+            ):
+                return compared.results(MeaningState.NO_ANSWER)
+
+            asked = current_provider.embeddings(
                 groups,
-                timeout_s=max((until - utc_now()).total_seconds(), 0.1),
+                timeout_s=time_left(),
                 checkpoint=stop_when_late,
             )
+            stop_when_late()
     except turns.NoTurnError:
         return compared.results(MeaningState.NO_ANSWER)
     except NotConfigured:
         return compared.results(MeaningState.NOT_SET_UP)
+    except ServiceUnavailableError as error:
+        return _without(_state_for(error.code))
     except AiError as error:
         with unit_of_work() as session:
-            service.note_failure(session, error)
+            service.note_failure(session, _comparison_error(error))
 
         return compared.results(MeaningState.NO_ANSWER)
 
     with unit_of_work() as session:
-        return _closest(session, compared, question, groups, asked)
+        results = _closest(session, compared, question, groups, asked)
+
+    if utc_now() >= until:
+        return compared.results(MeaningState.NO_ANSWER)
+
+    return results
 
 
 def _state_for(code: str | None) -> MeaningState:

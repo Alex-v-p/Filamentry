@@ -2,7 +2,8 @@
 embedding model: none was tried."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -12,15 +13,20 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity.contracts import OWNER
-from filamentry.ai import meaning, meaning_check, service
+from filamentry.activity.models import ActivityRecord
+from filamentry.ai import jobs_meaning, meaning, meaning_check, runs, service, turns
+from filamentry.ai.contracts import Feature, RunStarter, RunStatus
 from filamentry.ai.meaning_models import MeaningText
-from filamentry.ai.models import Controls
+from filamentry.ai.models import Controls, Run
 from filamentry.ai.providers.sample import SampleProvider
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.jobs import JobRegistry, run_next_job
 from filamentry.core.settings import get_settings
+from filamentry.demo.library_data import MODELS
 from filamentry.library import service as library
-from filamentry.library.contracts import NewModel
-from filamentry.library.models import Model
+from filamentry.library.contracts import NewModel, TagState
+from filamentry.library.models import Model, Part, Tag
 from tests.test_ai_routes import _answer_with, _set_up_node
 
 pytestmark = pytest.mark.postgres
@@ -38,6 +44,9 @@ class _Node:
         self.asked = _answer_with(patch, self._answer)
         self.is_asleep = False
         self.batches: list[list[str]] = []
+        self.before_answer: Callable[[httpx.Request, list[str]], httpx.Response | None] = (
+            lambda request, texts: None
+        )
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         if self.is_asleep:
@@ -45,6 +54,11 @@ class _Node:
 
         texts = httpx.Response(200, content=request.content).json()["input"]
         self.batches.append(texts)
+        response = self.before_answer(request, texts)
+
+        if response is not None:
+            return response
+
         vectors = SampleProvider().embeddings(texts, timeout_s=1, checkpoint=lambda: None)
         data = [{"index": index, "embedding": one} for index, one in enumerate(vectors)]
 
@@ -59,6 +73,25 @@ def node(monkeypatch: pytest.MonkeyPatch) -> _Node:
 def _add(factory: Factory, *names: str) -> list[UUID]:
     with unit_of_work(factory) as session:
         return [library.create_model(session, OWNER, NewModel(name)).model_id for name in names]
+
+
+def _run_comparison(factory: Factory) -> bool:
+    registry = JobRegistry()
+    jobs_meaning.register(registry)
+
+    return run_next_job(factory, registry)
+
+
+def _compare(factory: Factory) -> None:
+    meaning.compare(factory)
+    _run_comparison(factory)
+
+
+def _meaning_runs(factory: Factory) -> list[Run]:
+    with factory() as session:
+        query = select(Run).where(Run.feature == Feature.MEANING).order_by(Run.created_at, Run.id)
+
+        return list(session.scalars(query))
 
 
 def _rename(factory: Factory, model_id: UUID, name: str) -> None:
@@ -89,21 +122,26 @@ def test_wires_finds_a_cable_with_that_pair_as_its_reason(
     session_factory: Factory, client: TestClient, node: _Node
 ) -> None:
     _add(session_factory, "Cable", "Headphone hook")
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     found = _search(client, "something to hold wires in place")
 
     assert _names(found) == ["Cable"]
-    assert found["items"][0]["reason"] == {"word": "wires", "field": "name", "text": "Cable"}  # type: ignore[index]
+    assert found["items"][0]["reason"] == {  # type: ignore[index]
+        "word": "wires",
+        "field": "name",
+        "text": "Cable",
+    }
     assert (found["state"], found["models_ready"], found["models_total"]) == ("ready", 2, 2)
     assert found["is_first_clearly_closest"] is True
+    assert len(_meaning_runs(session_factory)) == 1
 
 
 def test_a_model_that_the_word_search_shows_is_left_out(
     session_factory: Factory, client: TestClient, node: _Node
 ) -> None:
     _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert _search(client, "cable")["items"] == []
 
@@ -112,7 +150,7 @@ def test_look_alikes_are_no_reason(
     session_factory: Factory, client: TestClient, node: _Node
 ) -> None:
     _add(session_factory, "Hook")
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert _search(client, "hold")["items"] == []
 
@@ -121,7 +159,7 @@ def test_at_most_six_and_none_of_them_stands_out(
     session_factory: Factory, client: TestClient, node: _Node
 ) -> None:
     _add(session_factory, *(["Cable"] * 8))
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     found = _search(client, "wires")
 
@@ -133,13 +171,13 @@ def test_a_changed_text_is_compared_again_and_the_old_one_is_no_reason(
     session_factory: Factory, client: TestClient, node: _Node
 ) -> None:
     [model_id] = _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
     _rename(session_factory, model_id, "Tray")
 
     stale = _search(client, "wires")
     assert (stale["items"], stale["state"]) == ([], "building")
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert _compared(session_factory) == [("Tray", "embed-one")]
     assert _names(_search(client, "box")) == ["Tray"]
@@ -149,17 +187,23 @@ def test_an_unchanged_library_is_not_asked_about_again(
     session_factory: Factory, node: _Node
 ) -> None:
     _add(session_factory, "Cable")
-    meaning.compare(session_factory)
-    meaning.compare(session_factory)
+    _compare(session_factory)
+    _compare(session_factory)
 
     assert len(node.asked) == 1
+    [run] = _meaning_runs(session_factory)
+    assert (run.status, run.started_by, run.model_name) == (
+        RunStatus.SUCCEEDED,
+        RunStarter.APP,
+        "embed-one",
+    )
 
 
 def test_vectors_of_another_embedding_model_are_never_compared(
     session_factory: Factory, client: TestClient, node: _Node, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
     monkeypatch.setenv("FILAMENTRY_AI_EMBEDDING_MODEL", "embed-two")
     get_settings.cache_clear()
     asked = len(node.asked)
@@ -169,7 +213,7 @@ def test_vectors_of_another_embedding_model_are_never_compared(
     assert (found["items"], found["state"], found["models_ready"]) == ([], "building", 0)
     assert len(node.asked) == asked
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert _compared(session_factory) == [("Cable", "embed-two")]
     assert _names(_search(client, "wires")) == ["Cable"]
@@ -185,7 +229,7 @@ def test_switched_off_nothing_leaves_and_the_word_search_works(
         service.controls(session)
         session.execute(update(Controls).values({switch: False}))
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
     found = _search(client, "wires")
 
     assert (found["state"], found["items"], node.asked) == (state, [], [])
@@ -198,7 +242,7 @@ def test_without_an_embedding_model_it_is_not_set_up(
     _set_up_node(monkeypatch)
     asked = _answer_with(monkeypatch, lambda request: httpx.Response(500))
     _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert _search(client, "wires")["state"] == "not_set_up"
     assert asked == []
@@ -208,7 +252,7 @@ def test_a_node_that_sleeps_gives_no_answer_and_the_words_are_logged_nowhere(
     session_factory: Factory, client: TestClient, node: _Node, caplog: pytest.LogCaptureFixture
 ) -> None:
     _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
     node.is_asleep = True
     # The test client's own line holds the method and address, as the server's access log does.
     caplog.set_level(logging.DEBUG)
@@ -228,18 +272,18 @@ def test_a_changed_model_with_only_a_name_goes_before_the_waiting_ones(
     [model_id] = _add(session_factory, "Cable")
 
     if was_compared:
-        meaning.compare(session_factory)
+        _compare(session_factory)
 
     _add(session_factory, "Box", "Hook", "Clip")
     _rename(session_factory, model_id, "Tray")
 
     # A round that ends early has already forgotten the old name.
     node.is_asleep = True
-    meaning.compare(session_factory)
+    _compare(session_factory)
     node.is_asleep = False
     node.batches.clear()
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert node.batches[0] == ["Tray"]
 
@@ -248,13 +292,13 @@ def test_a_compared_model_goes_before_the_waiting_ones_in_the_same_round(
     session_factory: Factory, node: _Node
 ) -> None:
     [model_id] = _add(session_factory, "Cable")
-    meaning.compare(session_factory)
+    _compare(session_factory)
     _rename(session_factory, model_id, "Tray")
     # Newer than the rename: what was compared before still goes first.
     _add(session_factory, "Box", "Hook")
     node.batches.clear()
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
 
     assert node.batches[0] == ["Tray"]
 
@@ -270,11 +314,12 @@ def test_the_sample_ai_only_compares_the_sample_models(
         service.controls(session)
         session.execute(update(Controls).values(sample_ai_on=True))
 
-    meaning.compare(session_factory)
+    _compare(session_factory)
     found = _search(client, "wires")
 
     assert [text for text, _ in _compared(session_factory)] == ["Cable"]
-    assert [(item["name"], item["sample"]) for item in found["items"]] == [("Cable", True)]  # type: ignore[attr-defined]
+    samples = [(item["name"], item["sample"]) for item in found["items"]]  # type: ignore[attr-defined]
+    assert samples == [("Cable", True)]
 
 
 def test_the_check_says_whether_the_limit_suits_the_node() -> None:
@@ -282,3 +327,254 @@ def test_the_check_says_whether_the_limit_suits_the_node() -> None:
 
     assert "D8 criterion 10: right" in lines
     assert "hold and hook: right" in lines
+
+
+def test_only_visible_library_texts_can_be_reasons(
+    session_factory: Factory, client: TestClient, node: _Node
+) -> None:
+    with unit_of_work(session_factory) as session:
+        model = library.create_model(
+            session, OWNER, NewModel("Accessory", aliases=("Cord",), notes="Box.")
+        )
+        session.get_one(Part, model.part_id).name = "Bracket"
+        session.add_all(
+            Tag(model_id=model.model_id, key=label.lower(), label=label, state=state)
+            for label, state in (
+                ("Tray", TagState.ACCEPTED),
+                ("Cable", TagState.SUGGESTED),
+                ("Clip", TagState.REJECTED),
+            )
+        )
+
+    _compare(session_factory)
+
+    assert {text for text, _ in _compared(session_factory)} == {
+        "Accessory",
+        "Cord",
+        "Box.",
+        "Bracket",
+        "Tray",
+    }
+    found = _search(client, "wires")
+    assert _names(found) == ["Accessory"]
+    assert found["items"][0]["reason"] == {  # type: ignore[index]
+        "word": "wires",
+        "field": "other_name",
+        "text": "Cord",
+    }
+
+
+@pytest.mark.parametrize("phrase", ["wires in place", "Größe", "étui"])
+def test_a_reason_keeps_the_owners_original_words(
+    session_factory: Factory, client: TestClient, node: _Node, phrase: str
+) -> None:
+    def vectors(request: httpx.Request, texts: list[str]) -> httpx.Response:
+        data = [
+            {
+                "index": index,
+                "embedding": [1.0, 0.0] if text in ("Accessory", phrase) else [0.0, 1.0],
+            }
+            for index, text in enumerate(texts)
+        ]
+
+        return httpx.Response(200, json={"data": data})
+
+    node.before_answer = vectors
+    _add(session_factory, "Accessory")
+    _compare(session_factory)
+
+    found = _search(client, f"something for {phrase}")
+
+    assert _names(found) == ["Accessory"]
+    assert found["items"][0]["reason"]["word"] == phrase  # type: ignore[index]
+
+
+def test_demo_comb_uses_its_cable_tag(
+    session_factory: Factory, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    comb = next(model for model in MODELS if model.key == "comb")
+    monkeypatch.setattr("filamentry.ai.sample_scope.demo_state.is_demo_data_loaded", lambda _: True)
+
+    with unit_of_work(session_factory) as session:
+        model = library.create_model(session, OWNER, NewModel(comb.name, tags=comb.added_by_ai))
+        session.get_one(Model, model.model_id).is_demo = True
+        service.controls(session).sample_ai_on = True
+
+    _compare(session_factory)
+    found = _search(client, "something to hold wires in place")
+
+    assert _names(found) == ["Cable comb, 7 slots"]
+    assert found["items"][0]["sample"] is True  # type: ignore[index]
+    assert found["items"][0]["reason"] == {  # type: ignore[index]
+        "word": "wires",
+        "field": "tag",
+        "text": "cable",
+    }
+
+    with unit_of_work(session_factory) as session:
+        service.controls(session).meaning_on = False
+
+    assert _search(client, "something to hold wires in place")["items"] == []
+
+
+def test_archived_models_are_omitted_even_with_stored_vectors(
+    session_factory: Factory, client: TestClient, node: _Node
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    _compare(session_factory)
+
+    with unit_of_work(session_factory) as session:
+        session.get_one(Model, model_id).archived_at = utc_now()
+
+    found = _search(client, "wires")
+    assert (found["items"], found["models_total"]) == ([], 0)
+    _compare(session_factory)
+    assert len(_meaning_runs(session_factory)) == 1
+
+
+def test_a_model_archived_between_reads_does_not_create_a_run(
+    session_factory: Factory, node: _Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    last_changes = meaning.last_changes
+
+    def archive_then_read(session: Session) -> dict[UUID, datetime]:
+        with unit_of_work(session_factory) as other_session:
+            other_session.get_one(Model, model_id).archived_at = utc_now()
+
+        return last_changes(session)
+
+    monkeypatch.setattr(meaning, "last_changes", archive_then_read)
+    _compare(session_factory)
+
+    assert _meaning_runs(session_factory) == []
+    assert node.asked == []
+
+
+def test_search_gives_up_when_someone_else_holds_the_turn(
+    session_factory: Factory, client: TestClient, node: _Node
+) -> None:
+    _add(session_factory, "Cable")
+    _compare(session_factory)
+    node.batches.clear()
+
+    with turns.turn(turns.Queue.BACKGROUND, until=utc_now() + timedelta(seconds=5)):
+        found = _search(client, "wires")
+
+    assert (found["state"], found["items"], node.batches) == ("no_answer", [], [])
+
+
+@pytest.mark.parametrize("compare_first", [False, True])
+def test_comparison_does_not_count_towards_the_queue_limit(
+    session_factory: Factory, client: TestClient, node: _Node, compare_first: bool
+) -> None:
+    _add(session_factory, "Cable")
+    with unit_of_work(session_factory) as session:
+        service.controls(session).queue_limit = 1
+
+    if compare_first:
+        meaning.compare(session_factory)
+
+    with unit_of_work(session_factory) as session:
+        runs.create(session, Feature.TAGS, request={})
+
+    meaning.compare(session_factory)
+    [run] = _meaning_runs(session_factory)
+    latest = client.get("/api/v1/ai/latest-runs").json()
+    [row] = [row for row in latest["waiting"] if row["sort"] == "meaning"]
+    assert (row["id"], row["button"]) == (str(run.id), "cancel")
+
+
+@pytest.mark.parametrize("switch_off", [False, True])
+def test_cancelling_a_running_comparison_discards_its_reply(
+    session_factory: Factory, client: TestClient, node: _Node, switch_off: bool
+) -> None:
+    _add(session_factory, "Cable")
+    meaning.compare(session_factory)
+    [run] = _meaning_runs(session_factory)
+
+    def cancel(request: httpx.Request, texts: list[str]) -> None:
+        if switch_off:
+            settings = client.get("/api/v1/ai/settings").json()
+            saved = client.put("/api/v1/ai/settings", json={**settings, "meaning_on": False})
+            assert saved.status_code == 200
+            assert saved.json()["cancelled_run_ids"] == [str(run.id)]
+        else:
+            answer = client.post(f"/api/v1/ai/runs/{run.id}/cancel")
+            assert answer.status_code == 200
+
+    node.before_answer = cancel
+    assert _run_comparison(session_factory)
+
+    [cancelled] = _meaning_runs(session_factory)
+    assert cancelled.status == RunStatus.CANCELLED
+    assert cancelled.error_code == ("feature_off" if switch_off else None)
+    assert _compared(session_factory) == []
+
+
+def test_a_timed_out_batch_is_retried_in_smaller_pieces(
+    session_factory: Factory, node: _Node
+) -> None:
+    with unit_of_work(session_factory) as session:
+        library.create_model(session, OWNER, NewModel("Cable", aliases=("Cord",)))
+
+    def only_one(request: httpx.Request, texts: list[str]) -> None:
+        if len(texts) > 1:
+            raise httpx.ReadTimeout("too many", request=request)
+
+    node.before_answer = only_one
+    _compare(session_factory)
+
+    assert node.batches == [["Cable", "Cord"], ["Cable"], ["Cord"]]
+    [run] = _meaning_runs(session_factory)
+    assert run.status == RunStatus.SUCCEEDED
+
+
+def test_a_model_that_always_times_out_moves_behind_other_models(
+    session_factory: Factory, node: _Node
+) -> None:
+    _add(session_factory, "Cable", "Slow")
+
+    def too_slow(request: httpx.Request, texts: list[str]) -> None:
+        if "Slow" in texts:
+            raise httpx.ReadTimeout("slow", request=request)
+
+    node.before_answer = too_slow
+    _compare(session_factory)
+    assert node.batches == [["Slow"]]
+
+    _compare(session_factory)
+    assert node.batches == [["Slow"], ["Cable"], ["Slow"]]
+    assert _compared(session_factory) == [("Cable", "embed-one")]
+    assert [run.status for run in _meaning_runs(session_factory)] == [RunStatus.TIMED_OUT] * 2
+
+
+def test_consecutive_rejections_back_off_and_keep_owner_text_private(
+    session_factory: Factory, node: _Node, caplog: pytest.LogCaptureFixture
+) -> None:
+    marker = "zanzibar"
+    _add(session_factory, *(f"{marker} {number}" for number in range(5)))
+    node.before_answer = lambda request, texts: httpx.Response(400, text=marker)
+
+    _compare(session_factory)
+    _compare(session_factory)
+
+    assert len(node.batches) == 3
+    [run] = _meaning_runs(session_factory)
+    assert run.status == RunStatus.FAILED
+    assert run.error is not None and marker not in run.error
+    records = [record for record in caplog.records if record.name == meaning.__name__]
+    assert len(records) == 1
+    assert marker not in caplog.text
+
+    with unit_of_work(session_factory) as session:
+        [failure] = session.scalars(
+            select(ActivityRecord).where(ActivityRecord.action == "ai.run_failed")
+        ).all()
+        assert marker not in str((failure.sentence, failure.detail, failure.items, failure.ai))
+        session.get_one(Run, run.id).finished_at = utc_now() - timedelta(minutes=3)
+
+    node.before_answer = lambda request, texts: None
+    _compare(session_factory)
+
+    assert len(_compared(session_factory)) == 5

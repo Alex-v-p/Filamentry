@@ -29,7 +29,6 @@ AN_ID = uuid4()
     [
         f"/ai/questions/{AN_ID}",
         f"/ai/changes/{AN_ID}",
-        "/ai/meaning?q=wires",
         "/ai/trial",
         f"/ai/trial/{AN_ID}/pictures",
         f"/ai/trial/{AN_ID}/mistakes?sensitivity=normal",

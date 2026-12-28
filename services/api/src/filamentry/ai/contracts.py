@@ -14,6 +14,7 @@ class Feature(StrEnum):
     TAGS = "tags"
     SUMMARIES = "summaries"
     DETECTION = "detection"
+    MEANING = "meaning"
 
 
 class AiState(StrEnum):

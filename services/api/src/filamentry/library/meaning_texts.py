@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.library.indexing import VISIBLE_TAG_STATES
 from filamentry.library.models import Alias, FitRecord, Model, Part, Revision, Tag
-from filamentry.library.text import search_terms
+from filamentry.library.text import STOP_WORDS, WordAt, words_at
 
 # A reason shows the piece that was close, so a long note is compared sentence by sentence.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -28,9 +28,11 @@ class MeaningSource:
     text: str
 
 
-def question_words(question: str) -> list[str]:
-    """The words of a question that are worth comparing, as the word search reads them."""
-    return search_terms(question)
+def question_words(question: str) -> list[WordAt]:
+    """Find meaningful words using the word search rules, keeping their original positions."""
+    typed = words_at(question)
+
+    return [word for word in typed if word.word not in STOP_WORDS] or typed
 
 
 def meaning_texts(session: Session) -> list[MeaningSource]:
