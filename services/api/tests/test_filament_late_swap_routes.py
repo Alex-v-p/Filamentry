@@ -430,40 +430,60 @@ ANSWERED_LATER = [
     for saves in (("White", "Black"), ("Black", "White"))
     for answers in (("White", "Black"), ("Black", "White"))
 ]
-FROM_SLOT = {"White": Decimal(5), "Black": Decimal(10)}
+# What came out of the slot that each spool turns out to have been in.
+FROM_SLOT = {"White": Decimal(60), "Black": Decimal(4)}
 
 
-def _save_both(desk: Desk, saves: tuple[str, str]) -> tuple[str, dict[str, dict[str, Any]]]:
-    """5 g from slot 1 and 10 g from slot 2. Both changes are saved before a question is answered.
-    Returns the print and the question about each spool."""
-    print_id = desk.log(desk.line("Black", "5"), desk.line("White", "10"))
-    asked = {name: desk.put_in(NEW_SLOT[name], name, "09:00") for name in saves}
+@dataclass
+class BothSaved:
+    print_id: str
+    # The question about each spool.
+    asked: dict[str, dict[str, Any]]
+
+
+@pytest.fixture(params=["with a slot on its lines", "without a slot on its lines"])
+def both_saved(request: pytest.FixtureRequest, desk: Desk, saves: tuple[str, str]) -> BothSaved:
+    """Black in slot 3 and White in slot 4, 500 g each. A print took 60 g of Black and 4 g of White.
+    They were in each other's slot, and both changes are saved before a question is answered."""
+    has_slot = request.param == "with a slot on its lines"
+    new_slot = {"White": 3, "Black": 4}
+
+    for name, slot in (("Black", 3), ("White", 4)):
+        desk.weigh(name, 500, "08:06")
+        desk.put_in(slot, name, "08:10")
+
+    print_id = desk.log(
+        desk.line("Black", "60", channel=3 if has_slot else None),
+        desk.line("White", "4", channel=4 if has_slot else None),
+    )
+    assert desk.left() == grams(Black=440, White=496)
+    asked = {name: desk.put_in(new_slot[name], name, "09:00") for name in saves}
 
     for name in saves:
         [question] = asked[name]["confirmed_prints"]
         assert Decimal(question["grams"]) == FROM_SLOT[name]
 
-    return print_id, asked
+    return BothSaved(print_id, asked)
 
 
 @pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
 def test_an_answer_moves_the_grams_of_its_own_slot_or_nothing(
-    desk: Desk, saves: tuple[str, str], answers: tuple[str, str]
+    desk: Desk, both_saved: BothSaved, answers: tuple[str, str]
 ) -> None:
-    print_id, asked = _save_both(desk, saves)
+    """Each is sent twice: the second time nothing moves."""
+    print_id = both_saved.print_id
 
-    for name in answers:
+    for name in (answers[0], answers[0], answers[1], answers[1]):
         lines, left = desk.lines(print_id), desk.left()
-        result = desk.move(asked[name])
+        result = desk.move(both_saved.asked[name])
 
         if result["moved"]:
             other = "Black" if name == "White" else "White"
-            moved_g = FROM_SLOT[name]
+            before = {spool: net_g or Decimal(0) for spool, net_g in left.items()}
             assert (result["moved"], result["left_out"]) == ([print_id], [])
-            before = {spool: grams_left or Decimal(0) for spool, grams_left in left.items()}
             assert desk.left() == {
-                name: before[name] - moved_g,
-                other: before[other] + moved_g,
+                name: before[name] - FROM_SLOT[name],
+                other: before[other] + FROM_SLOT[name],
             }
         else:
             assert (result["left_out"], result["event_ids"]) == ([print_id], [])
@@ -476,14 +496,12 @@ def test_an_answer_moves_the_grams_of_its_own_slot_or_nothing(
 )
 @pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
 def test_two_questions_that_are_answered_after_both_saves_both_count(
-    desk: Desk, saves: tuple[str, str], answers: tuple[str, str]
+    desk: Desk, both_saved: BothSaved, answers: tuple[str, str]
 ) -> None:
-    print_id, asked = _save_both(desk, saves)
-
     for name in answers:
-        desk.move(asked[name])
+        desk.move(both_saved.asked[name])
 
-    assert desk.used(print_id) == FROM_SLOT
+    assert desk.left() == grams(Black=496, White=440)
 
 
 def test_c64_two_spools_in_no_slot_then_are_never_asked_about(desk: Desk) -> None:

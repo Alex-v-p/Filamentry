@@ -473,8 +473,8 @@ def test_start_now_never_takes_an_unknown_slot_for_a_loaded_or_an_empty_one(owne
     def black_plate() -> dict[str, Any]:
         response = owner.client.get("/api/v1/planner/start-now", params={"limit": 50})
         assert response.status_code == 200, response.text
-        view = response.json()
-        [found] = [*view["fits"], *view["does_not_fit"]]
+        view: dict[str, list[dict[str, Any]]] = response.json()
+        [found] = view["fits"] + view["does_not_fit"]
 
         return {"reason": found.get("reason"), "spools": found["spools"]}
 
