@@ -17,6 +17,7 @@ import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Toasts } from '../../../shared/ui/toast';
 import { DetectionSettings } from './detection-settings';
 import { detectionLinks } from './detection-links';
+import { trialTitle } from './detection-words';
 import { SavedPrints } from './saved-prints';
 
 type CheckedPrint = components['schemas']['CheckedPrint'];
@@ -82,9 +83,7 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
 
               @if (data.trial; as trial) {
                 <div class="panel row sp g12 p-4">
-                  <p class="b">
-                    {{ trial.is_example ? 'Example trial, with sample pictures' : 'Your trial' }}
-                  </p>
+                  <p class="b">{{ trialTitle(trial) }}</p>
 
                   <a class="btn sm" [routerLink]="links.trial">Open trial</a>
                 </div>
@@ -203,6 +202,8 @@ export class DetectionPage {
   private isTrying = false;
 
   protected readonly links = detectionLinks;
+
+  protected readonly trialTitle = trialTitle;
 
   protected readonly page = createResource({
     params: () => true,

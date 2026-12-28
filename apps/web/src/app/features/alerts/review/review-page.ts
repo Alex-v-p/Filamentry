@@ -13,6 +13,7 @@ import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../share
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
+import { SurfaceHistory, untilRouterAnswered } from '../../../shared/ui/surface/surface-history';
 import { AlertActions } from '../data/alert-actions';
 import { DEMO_PICTURES_REASON, TrialAdd } from '../detection/trial-add';
 import { alertLinks } from '../data/alert-links';
@@ -306,7 +307,12 @@ export class ReviewPage {
 
   protected readonly demoReason = DEMO_PICTURES_REASON;
 
+  private readonly surfaceHistory = inject(SurfaceHistory);
+
   private isViewing = false;
+
+  /** The newest picture asked for, so that quick paging can't end on an earlier one. */
+  private pictureInView: string | null = null;
 
   protected readonly offline = computed(() => this.connection.isOffline());
 
@@ -510,26 +516,36 @@ export class ReviewPage {
       {
         pictures: shownPictures(data),
         startAt,
-        shown: (id) => this.setPictureInAddress(id),
+        shown: (id) => void this.setPictureInAddress(id),
       },
       origin,
     );
 
     // After opening, so that the surface belongs to this page and not to the navigation.
-    this.setPictureInAddress(startAt);
+    void this.setPictureInAddress(startAt);
     await closed;
 
+    // The step back from the closed viewer goes first: answered later, it would undo the change.
+    await this.surfaceHistory.settled();
+    await untilRouterAnswered();
+
+    // Until the address is clear, its picture would open the viewer again.
+    await this.setPictureInAddress(null);
     this.isViewing = false;
-    this.setPictureInAddress(null);
   }
 
-  private setPictureInAddress(picture: string | null): void {
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { picture },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+  private async setPictureInAddress(picture: string | null): Promise<void> {
+    this.pictureInView = picture;
+
+    // On the page's own entry: replacing the sheet's entry would leave one behind per picture.
+    await this.surfaceHistory.onPageEntry(() =>
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { picture: this.pictureInView },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
   }
 
   protected openMenu(event: Event): void {

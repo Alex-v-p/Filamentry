@@ -84,9 +84,28 @@ export function sensitivityWords(
     return `The trial’s numbers are for ${name}.`;
   }
 
-  return trial.is_example
-    ? `In the example trial ${found}, ${alarms}. Sample numbers, not from your printer or your model.`
+  if (trial.is_example) {
+    return `In the example trial ${found}, ${alarms}. Sample numbers, not from your printer or your model.`;
+  }
+
+  // A run over the sample pictures tests the model, not the camera (C23.26).
+  return trial.kind === 'sample'
+    ? `${found} in drawn sample pictures. Not tried on your camera yet.`
     : `${found} in your own pictures, ${alarms}.`;
+}
+
+/** The title of the panel that leads to the trial with a result. */
+export function trialTitle(trial: NonNullable<DetectionPageView['trial']>): string {
+  if (trial.is_example) {
+    return 'Example trial, with sample pictures';
+  }
+
+  return trial.kind === 'sample' ? 'Trial with sample pictures' : 'Your trial';
+}
+
+/** A real run over the sample pictures leaves the camera still to be tried. */
+export function isSampleRun(trial: DetectionPageView['trial']): boolean {
+  return trial !== null && !trial.is_example && trial.kind === 'sample';
 }
 
 export const PERSISTENCE = [

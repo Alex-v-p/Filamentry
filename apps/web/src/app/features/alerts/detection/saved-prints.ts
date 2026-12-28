@@ -8,6 +8,7 @@ import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
+import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Surfaces, confirmDelete } from '../../../shared/ui/surface';
 import { detectionLinks } from './detection-links';
 import { SavedPrint, saveBlockWords, savedBlock } from './detection-words';
@@ -18,59 +19,75 @@ const OFF_TEXT = 'Off. For one print at a time.';
 
 @Component({
   selector: 'app-saved-prints',
-  imports: [RouterLink],
+  imports: [LoadContent, LoadSkeleton, LoadState, RouterLink],
   host: { class: 'col g16', '[id]': 'links.saveRow' },
   template: `
-    <div class="row sp g16 border-b border-line py-4">
-      <div class="grow">
-        <h2 class="t3" id="save-label">Save pictures of my next print for a trial</h2>
+    <app-load-state
+      variant="part"
+      [resource]="saved"
+      failedTitle="Didn’t load"
+      safeText="Whether pictures of a print are being saved is unknown."
+      what="Loading the saved pictures"
+    >
+      <ng-template appLoadSkeleton>
+        <div class="skel h-14" aria-hidden="true"></div>
+      </ng-template>
 
-        <p class="s m" id="save-text">{{ rowText() }}</p>
-      </div>
+      <ng-template appLoadContent>
+        <div class="col g16">
+          <div class="row sp g16 border-b border-line py-4">
+            <div class="grow">
+              <h2 class="t3" id="save-label">Save pictures of my next print for a trial</h2>
 
-      <button
-        type="button"
-        class="switch"
-        role="switch"
-        aria-labelledby="save-label"
-        aria-describedby="save-text"
-        [attr.aria-checked]="!!open()"
-        [attr.aria-disabled]="isLocked() || null"
-        (click)="toggle($event)"
-      ></button>
-    </div>
+              <p class="s m" id="save-text">{{ rowText() }}</p>
+            </div>
 
-    @for (item of blocks(); track item.print.id) {
-      <div class="col g8">
-        <p class="b" [class.text-warn]="item.block.isStopped">{{ item.block.heading }}</p>
+            <button
+              type="button"
+              class="switch"
+              role="switch"
+              aria-labelledby="save-label"
+              aria-describedby="save-text"
+              [attr.aria-checked]="!!open()"
+              [attr.aria-disabled]="isLocked() || null"
+              (click)="toggle($event)"
+            ></button>
+          </div>
 
-        <p class="s m">{{ item.block.text }}</p>
+          @for (item of blocks(); track item.print.id) {
+            <div class="col g8">
+              <p class="b" [class.text-warn]="item.block.isStopped">{{ item.block.heading }}</p>
 
-        @if (item.print.in_trial > 0) {
-          <p class="s">In your trial</p>
-        }
+              <p class="s m">{{ item.block.text }}</p>
 
-        <div class="row g8 wrap">
-          @if (item.block.isSaving) {
-            <button type="button" class="btn sm" (click)="stop(item.print, 'Saving stopped')">
-              Stop saving
-            </button>
-          } @else if (item.print.pictures > 0) {
-            <button type="button" class="btn pri sm" (click)="use(item.print)">
-              Use in a trial
-            </button>
+              @if (item.print.in_trial > 0) {
+                <p class="s">In your trial</p>
+              }
 
-            <button type="button" class="btn sm" (click)="remove(item.print, $event)">
-              Delete pictures
-            </button>
-          }
+              <div class="row g8 wrap">
+                @if (item.block.isSaving) {
+                  <button type="button" class="btn sm" (click)="stop(item.print, 'Saving stopped')">
+                    Stop saving
+                  </button>
+                } @else if (item.print.pictures > 0) {
+                  <button type="button" class="btn pri sm" (click)="use(item.print)">
+                    Use in a trial
+                  </button>
 
-          @if (item.print.state === 'disk_full' && links.storage) {
-            <a class="btn sm" [routerLink]="links.storage">Storage</a>
+                  <button type="button" class="btn sm" (click)="remove(item.print, $event)">
+                    Delete pictures
+                  </button>
+                }
+
+                @if (item.print.state === 'disk_full' && links.storage) {
+                  <a class="btn sm" [routerLink]="links.storage">Storage</a>
+                }
+              </div>
+            </div>
           }
         </div>
-      </div>
-    }
+      </ng-template>
+    </app-load-state>
   `,
 })
 export class SavedPrints {
@@ -106,10 +123,7 @@ export class SavedPrints {
   );
 
   protected readonly isLocked = computed(
-    () =>
-      this.connection.isOffline() ||
-      !this.saved.data() ||
-      (this.blockedText() !== null && !this.open()),
+    () => this.connection.isOffline() || (this.blockedText() !== null && !this.open()),
   );
 
   protected readonly rowText = computed(() => {

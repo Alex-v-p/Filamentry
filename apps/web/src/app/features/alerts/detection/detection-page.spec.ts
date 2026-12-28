@@ -30,6 +30,39 @@ const PAGE: DetectionPageView = {
 describe('the page Camera detection', () => {
   afterEach(() => forgetKeptSaves());
 
+  it('says that a trial with sample pictures was not tried on the camera', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(DetectionPage);
+    const http = TestBed.inject(HttpTestingController);
+    const element: HTMLElement = fixture.nativeElement;
+
+    fixture.detectChanges();
+
+    const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+
+    request.flush({
+      ...PAGE,
+      switches: [{ source: 'own', is_on: true, changed_at: null, blocked_by: null, version: 1 }],
+      trial: {
+        kind: 'sample',
+        is_example: false,
+        sensitivity: 'normal',
+        failures_found: 7,
+        failures: 12,
+        false_alarms: 3,
+        fine_s: 3600,
+      },
+    } satisfies DetectionPageView);
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Trial with sample pictures');
+    expect(element.textContent).not.toContain('Your trial');
+    expect(element.textContent).toContain('Try it with my pictures');
+  });
+
   it('leads to the trial instead of turning detection on without one', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

@@ -1,7 +1,7 @@
 /** "Keep recent pictures" and "Keep pictures with an alert" (C23.1 to C23.3). */
 import { Component, computed, signal } from '@angular/core';
+import { Observable } from 'rxjs';
 
-import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { RadioField } from '../../../shared/ui/forms';
 import {
@@ -9,9 +9,9 @@ import {
   SurfaceMain,
   SurfaceOpener,
   SurfaceOther,
-  SurfaceProblem,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { injectDialogSave } from './dialog-save';
 
 export interface KeepData {
   /** The question and the group of choices. */
@@ -24,42 +24,61 @@ export interface KeepData {
   /** How many older alerts would lose pictures with this choice; null when it never asks. */
   goes: ((value: number) => Promise<number>) | null;
 
-  save: (value: number, key: string) => Promise<void>;
+  send: (value: number, idempotencyKey: string) => Observable<unknown>;
+
+  /** It is stored: read again. */
+  done: () => void;
 }
 
 @Component({
   selector: 'app-keep-dialog',
   imports: [RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
-    <app-surface-frame [problem]="problem()" [unsaved]="unsaved()">
+    <app-surface-frame [problem]="saving.problem()" [unsaved]="unsaved()">
       @if (goes()) {
         <p>
           Pictures of {{ goes() }} older {{ goes() === 1 ? 'alert is' : 'alerts are' }} deleted now.
           This can’t be undone. The alerts themselves stay.
         </p>
       } @else {
-        <app-radio-field
-          hideLabel
-          [label]="data.title"
-          [choices]="data.choices"
-          [(value)]="chosen"
-        />
+        <div [attr.inert]="saving.unanswered() ? '' : null">
+          <app-radio-field
+            hideLabel
+            [label]="data.title"
+            [choices]="data.choices"
+            [(value)]="chosen"
+          />
+        </div>
       }
 
       <button surfaceOther type="button" class="btn" (click)="back()">
-        {{ goes() ? keepText : 'Cancel' }}
+        {{ saving.unanswered() ? 'Close' : goes() ? keepText : 'Cancel' }}
       </button>
 
-      <button
-        surfaceMain
-        type="button"
-        class="btn"
-        [class]="goes() ? 'danger' : 'pri'"
-        [attr.aria-busy]="surface.saving() || null"
-        (click)="save()"
-      >
-        {{ goes() ? 'Delete and save' : 'Save' }}
-      </button>
+      <!-- One element for both, because the frame takes only one main button. -->
+      <span surfaceMain class="contents">
+        @if (saving.unanswered()) {
+          <button
+            type="button"
+            class="btn pri"
+            data-check-again
+            [attr.aria-busy]="saving.isChecking() || null"
+            (click)="saving.checkAgain()"
+          >
+            Check again
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="btn"
+            [class]="goes() ? 'danger' : 'pri'"
+            [attr.aria-busy]="surface.saving() || null"
+            (click)="save()"
+          >
+            {{ goes() ? 'Delete and save' : 'Save' }}
+          </button>
+        }
+      </span>
     </app-surface-frame>
   `,
 })
@@ -68,23 +87,26 @@ class KeepDialog {
 
   protected readonly data = this.surface.data;
 
-  private readonly key = new RequestKey();
+  protected readonly saving = injectDialogSave(this.surface, {
+    notDone: 'Not saved.',
+    done: () => this.data.done(),
+  });
 
   protected readonly chosen = signal<number | null>(this.data.current);
 
   /** Above 0: the question before pictures are deleted. */
   protected readonly goes = signal(0);
 
-  protected readonly problem = signal<SurfaceProblem | null>(null);
-
   protected readonly keepText = `Keep ${this.textOf(this.data.current)}`;
 
   protected readonly unsaved = computed(() =>
-    this.chosen() === this.data.current ? null : `You chose ${this.textOf(this.chosen())}.`,
+    this.saving.unanswered() || this.chosen() === this.data.current
+      ? null
+      : `You chose ${this.textOf(this.chosen())}.`,
   );
 
   protected back(): void {
-    if (this.goes()) {
+    if (this.goes() && !this.saving.unanswered()) {
       this.goes.set(0);
       this.chosen.set(this.data.current);
     } else {
@@ -104,34 +126,37 @@ class KeepDialog {
       return;
     }
 
+    if (!this.goes() && this.data.goes && !(await this.mayDelete(value, this.data.goes))) {
+      return;
+    }
+
+    await this.saving.send((idempotencyKey) => this.data.send(value, idempotencyKey));
+  }
+
+  /** False while the question about pictures that would go stands, or when it can't be told. */
+  private async mayDelete(
+    value: number,
+    goes: (value: number) => Promise<number>,
+  ): Promise<boolean> {
+    this.saving.refusal.set(null);
     this.surface.setSaving(true);
-    this.problem.set(null);
 
     try {
-      if (!this.goes() && this.data.goes) {
-        const count = await this.data.goes(value);
+      const count = await goes(value);
 
-        if (count > 0) {
-          this.goes.set(count);
-          return;
-        }
-      }
+      this.goes.set(count);
 
-      await this.data.save(value, this.key.keyFor({ value }));
-      this.surface.close(true);
+      return count === 0;
     } catch (error) {
-      const problem = ApiProblem.from(error);
+      // Only a question was asked, so nothing can have been saved.
+      const { detail } = ApiProblem.from(error);
 
-      // Without an answer the same request is sent again, with the same key.
-      if (!problem.isConnectionProblem) {
-        this.key.reset();
-      }
+      this.saving.refusal.set({
+        title: 'Not saved.',
+        text: detail || 'No answer from the server.',
+      });
 
-      this.problem.set(
-        problem.isConnectionProblem
-          ? { title: 'No answer. It may have worked.', tone: 'no-answer' }
-          : { title: 'Not saved.', text: problem.detail },
-      );
+      return false;
     } finally {
       this.surface.setSaving(false);
     }

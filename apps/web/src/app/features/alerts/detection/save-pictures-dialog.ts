@@ -1,10 +1,7 @@
 /** "Save pictures of your next print?": the size and the day (C44.2, C44.16). */
 import { Component, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { RequestKey } from '../../../core/api/idempotency';
-import { ApiProblem } from '../../../core/api/problem';
 import { formatDate } from '../../../core/format/instant';
 import { DateField, TextField, injectLocalNow } from '../../../shared/ui/forms';
 import { addDays } from '../../../shared/ui/forms/values/local-time';
@@ -13,9 +10,9 @@ import {
   SurfaceMain,
   SurfaceOpener,
   SurfaceOther,
-  SurfaceProblem,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { injectDialogSave } from './dialog-save';
 
 export interface SavePicturesData {
   /** The print that runs now; null when the next one is meant. */
@@ -36,8 +33,9 @@ const MOST_DAYS = 90;
   selector: 'app-save-pictures-dialog',
   imports: [DateField, SurfaceFrame, SurfaceMain, SurfaceOther, TextField],
   template: `
-    <app-surface-frame [problem]="problem()" [unsaved]="unsaved()">
-      <div class="col g16">
+    <app-surface-frame [problem]="saving.problem()" [unsaved]="unsaved()">
+      <!-- Locked while nobody knows what became of these values. -->
+      <div class="col g16" [attr.inert]="saving.unanswered() ? '' : null">
         @if (data.runningPrint; as print) {
           <p class="b">{{ print }}, from now on</p>
         }
@@ -67,19 +65,33 @@ const MOST_DAYS = 90;
       </div>
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
-        Cancel
+        {{ saving.unanswered() ? 'Close' : 'Cancel' }}
       </button>
 
-      <button
-        surfaceMain
-        type="button"
-        class="btn pri"
-        [attr.aria-busy]="surface.saving() || null"
-        [attr.aria-disabled]="sizeMistake() || dayMistake() ? true : null"
-        (click)="save()"
-      >
-        Save its pictures
-      </button>
+      <!-- One element for both, because the frame takes only one main button. -->
+      <span surfaceMain class="contents">
+        @if (saving.unanswered()) {
+          <button
+            type="button"
+            class="btn pri"
+            data-check-again
+            [attr.aria-busy]="saving.isChecking() || null"
+            (click)="saving.checkAgain()"
+          >
+            Check again
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="btn pri"
+            [attr.aria-busy]="surface.saving() || null"
+            [attr.aria-disabled]="sizeMistake() || dayMistake() ? true : null"
+            (click)="save()"
+          >
+            Save its pictures
+          </button>
+        }
+      </span>
     </app-surface-frame>
   `,
 })
@@ -90,7 +102,11 @@ class SavePicturesDialog {
 
   private readonly api = inject(ApiClient);
 
-  private readonly key = new RequestKey();
+  protected readonly saving = injectDialogSave(this.surface, {
+    notDone: 'Not turned on.',
+    mayBe: 'Saving may be on.',
+    done: () => this.data.saved(),
+  });
 
   private readonly now = injectLocalNow();
 
@@ -104,10 +120,9 @@ class SavePicturesDialog {
 
   protected readonly day = signal<string | null>(this.firstDay);
 
-  protected readonly problem = signal<SurfaceProblem | null>(null);
-
+  /** Once sent without an answer, closing loses nothing that was typed. */
   protected readonly unsaved = computed(() =>
-    this.size() === DEFAULT_MB && this.day() === this.firstDay
+    this.saving.unanswered() || (this.size() === DEFAULT_MB && this.day() === this.firstDay)
       ? null
       : 'Saving pictures isn’t turned on yet.',
   );
@@ -133,40 +148,9 @@ class SavePicturesDialog {
 
     const body = { max_bytes: Number(this.size().trim()) * MB, last_day: this.day()! };
 
-    this.surface.setSaving(true);
-    this.problem.set(null);
-
-    try {
-      await firstValueFrom(
-        this.api.post('/api/v1/ai/saved-prints', {
-          body,
-          idempotencyKey: this.key.keyFor(body),
-        }),
-      );
-    } catch (error) {
-      const problem = ApiProblem.from(error);
-
-      if (!problem.isConnectionProblem) {
-        this.key.reset();
-      }
-
-      this.problem.set(
-        problem.isConnectionProblem
-          ? {
-              title: 'No answer. It may have worked.',
-              text: 'Saving may be on.',
-              tone: 'no-answer',
-            }
-          : { title: 'Not turned on.', text: problem.detail },
-      );
-
-      return;
-    } finally {
-      this.surface.setSaving(false);
-    }
-
-    this.data.saved();
-    this.surface.close(true);
+    await this.saving.send((idempotencyKey) =>
+      this.api.post('/api/v1/ai/saved-prints', { body, idempotencyKey }),
+    );
   }
 }
 

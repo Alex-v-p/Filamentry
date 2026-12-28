@@ -1,11 +1,17 @@
+import { InteractivityChecker } from '@angular/cdk/a11y';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Location } from '@angular/common';
 import { provideLocationMocks } from '@angular/common/testing';
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { of } from 'rxjs';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { find, openPanes, settle } from '../../../shared/ui/surface/surface-testing';
 import type { InboxDetail } from '../data/alert-types';
 import { ReviewPage } from './review-page';
 
@@ -41,6 +47,9 @@ const alert = (isDemo: boolean) =>
     problem: 'loose_strands',
     action: 'review',
   }) as unknown as InboxDetail;
+
+@Component({ template: 'Inbox' })
+class Inbox {}
 
 describe('the review of an alert', () => {
   afterEach(() => forgetKeptSaves());
@@ -110,5 +119,69 @@ describe('the review of an alert', () => {
     harness.detectChanges();
 
     expect(TestBed.inject(Router).url).toContain('picture=second');
+  });
+
+  it('goes back to the inbox after paging through the large pictures on a phone', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter(
+          [
+            { path: 'alerts', component: Inbox },
+            { path: 'alerts/:id', component: ReviewPage },
+          ],
+          withComponentInputBinding(),
+        ),
+        provideLocationMocks(),
+        {
+          provide: BreakpointObserver,
+          useValue: { observe: () => of({ matches: true, breakpoints: {} }) },
+        },
+      ],
+    });
+    TestBed.inject(InteractivityChecker).isVisible = () => true;
+
+    const harness = await RouterTestingHarness.create('/alerts');
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+
+    router.setUpLocationChangeListener();
+    await router.navigateByUrl('/alerts/strands');
+
+    const http = TestBed.inject(HttpTestingController);
+    const request = await vi.waitFor(() => http.expectOne('/api/v1/inbox/strands'));
+
+    request.flush({
+      ...alert(false),
+      pictures: ['a', 'b', 'c', 'd', 'e'].map(picture),
+    });
+    harness.detectChanges();
+    await settle();
+
+    const press = async (text: string) => {
+      const buttons = [...document.querySelectorAll<HTMLElement>('.cdk-overlay-pane button')];
+
+      buttons.find((one) => one.textContent!.trim() === text)!.click();
+      await settle();
+    };
+
+    find('[aria-label$="show large"]').click();
+    await settle();
+
+    for (let times = 0; times < 4; times += 1) {
+      await press('Next');
+    }
+
+    expect(router.url).toBe('/alerts/strands?picture=e');
+
+    await press('Close');
+    await settle();
+    location.back();
+    await settle();
+    await settle();
+
+    expect(router.url).toBe('/alerts');
+    expect(openPanes()).toHaveLength(0);
   });
 });

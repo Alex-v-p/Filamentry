@@ -16,6 +16,7 @@ import {
   PERSISTENCE,
   SENSITIVITY_WORDS,
   Sensitivity,
+  isSampleRun,
   keepWords,
   megabytes,
   persistenceWords,
@@ -110,6 +111,10 @@ type Values = Pick<
 
         @if (watch.state()) {
           <p class="s m">{{ sensitivityText() }}</p>
+
+          @if (isSampleRun()) {
+            <a class="btn sm self-start" [routerLink]="links.trial">Try it with my pictures</a>
+          }
         }
       </div>
 
@@ -307,6 +312,8 @@ export class DetectionSettings {
     sensitivityWords(this.page().trial, this.values.state().sensitivity),
   );
 
+  protected readonly isSampleRun = computed(() => isSampleRun(this.page().trial));
+
   protected readonly persistenceName = computed(
     () =>
       PERSISTENCE.find((one) => one.value === this.values.state().persistence_s)?.text ??
@@ -375,19 +382,16 @@ export class DetectionSettings {
             : recentTime(seconds),
         })),
         goes: null,
-        save: async (seconds, idempotencyKey) => {
-          await firstValueFrom(
-            this.api.put('/api/v1/ai/detection/settings', {
-              body: {
-                ...this.values.state(),
-                keep_recent_s: seconds,
-                version: this.page().settings.version,
-              },
-              idempotencyKey,
-            }),
-          );
-          this.saved.emit();
-        },
+        send: (seconds, idempotencyKey) =>
+          this.api.put('/api/v1/ai/detection/settings', {
+            body: {
+              ...this.values.state(),
+              keep_recent_s: seconds,
+              version: this.page().settings.version,
+            },
+            idempotencyKey,
+          }),
+        done: () => this.saved.emit(),
       },
       event.currentTarget as HTMLElement,
     );
@@ -415,13 +419,12 @@ export class DetectionSettings {
 
           return preview.alerts;
         },
-        save: async (value, idempotencyKey) => {
-          await firstValueFrom(
-            this.api.put('/api/v1/alerts/picture-keeping', {
-              body: { keep_pictures_s: value || null, version: data.version },
-              idempotencyKey,
-            }),
-          );
+        send: (value, idempotencyKey) =>
+          this.api.put('/api/v1/alerts/picture-keeping', {
+            body: { keep_pictures_s: value || null, version: data.version },
+            idempotencyKey,
+          }),
+        done: () => {
           this.keeping.reload();
           this.toasts.success('Saved');
         },

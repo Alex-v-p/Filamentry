@@ -71,7 +71,33 @@ const CASES: [string, Partial<CameraCheck>, string | null][] = [
   [
     'without a fresh status',
     { coverage: coverage({ percent: 66, claim: 'so_far' }), isStatusFresh: false },
-    'Checked 66 % so far, nothing seen. The print may have ended.',
+    'Checked 66 % so far. The print may have ended.',
+  ],
+  [
+    'a stale status with a coverage fetched just before',
+    { isStatusFresh: false },
+    'Checked 97 % so far. The print may have ended.',
+  ],
+  [
+    'something too short for an alert',
+    { coverage: coverage({ nothing_seen: false, reached_without_alert: 1 }) },
+    'Checked 97 % of this print. Something in 1 picture, too short for an alert.',
+  ],
+  [
+    'the start not seen',
+    {
+      coverage: coverage({
+        claim: 'since_first_status',
+        start_known: false,
+        stretches: [stretch('checked', '17:10', '17:30')],
+      }),
+    },
+    'Checked 97 % since 18:10, nothing seen. What came before is unknown.',
+  ],
+  [
+    'the end not seen',
+    { coverage: coverage({ claim: 'until_last_status' }) },
+    'Checked 97 % until 18:31, the last status, nothing seen. When it ended is unknown.',
   ],
   [
     'turned off',

@@ -165,7 +165,8 @@ function notCheckedLines(coverage: PrintCoverage): string[] {
   });
 }
 
-function unknownLines(coverage: PrintCoverage): string[] {
+/** What nobody knows about the start or the end of the print. */
+export function unknownLines(coverage: PrintCoverage): string[] {
   switch (coverage.claim) {
     case 'so_far':
       return ['The print may have ended.'];
@@ -178,12 +179,23 @@ function unknownLines(coverage: PrintCoverage): string[] {
   }
 }
 
-function seenLines({ nothing_seen, reached_without_alert: reached }: PrintCoverage): string[] {
-  if (reached > 0) {
-    const pictures = reached === 1 ? '1 picture' : `${reached} pictures`;
-
-    return [`Something in ${pictures}, too short for an alert.`];
+/** Something reached the limit and was over before it made an alert; null when nothing did. */
+export function tooShortText({ reached_without_alert: reached }: PrintCoverage): string | null {
+  if (reached === 0) {
+    return null;
   }
 
-  return nothing_seen ? ['Nothing seen'] : [];
+  const pictures = reached === 1 ? '1 picture' : `${reached} pictures`;
+
+  return `Something in ${pictures}, too short for an alert.`;
+}
+
+function seenLines(coverage: PrintCoverage): string[] {
+  const tooShort = tooShortText(coverage);
+
+  if (tooShort) {
+    return [tooShort];
+  }
+
+  return coverage.nothing_seen ? ['Nothing seen'] : [];
 }

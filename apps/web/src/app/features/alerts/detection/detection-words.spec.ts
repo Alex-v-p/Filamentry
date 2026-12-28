@@ -1,4 +1,10 @@
-import { keepWords, savedBlock, settingsBlock, type SavedPrint } from './detection-words';
+import {
+  keepWords,
+  savedBlock,
+  sensitivityWords,
+  settingsBlock,
+  type SavedPrint,
+} from './detection-words';
 
 const print = (changes: Partial<SavedPrint>): SavedPrint => ({
   id: 'print',
@@ -15,7 +21,31 @@ const print = (changes: Partial<SavedPrint>): SavedPrint => ({
   ...changes,
 });
 
+const trial = (kind: 'own' | 'sample', isExample = false) => ({
+  kind,
+  is_example: isExample,
+  sensitivity: 'normal' as const,
+  failures_found: 7,
+  failures: 12,
+  false_alarms: 3,
+  fine_s: 3600,
+});
+
 describe('the words of Camera detection', () => {
+  it.each([
+    [
+      trial('sample', true),
+      'In the example trial Medium found 7 of 12 failures, with 3 false alarms. Sample numbers, not from your printer or your model.',
+    ],
+    [
+      trial('sample'),
+      'Medium found 7 of 12 failures in drawn sample pictures. Not tried on your camera yet.',
+    ],
+    [trial('own'), 'Medium found 7 of 12 failures in your own pictures, with 3 false alarms.'],
+  ])('says which pictures the figures come from', (note, text) => {
+    expect(sensitivityWords(note, 'normal')).toBe(text);
+  });
+
   it('puts a reason in the place of the settings only when nothing can be turned on', () => {
     expect(settingsBlock(null)).toBeNull();
     expect(settingsBlock('trial_needed')).toBeNull();
