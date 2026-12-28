@@ -522,9 +522,7 @@ export class PlateFigureList {
     // Adding the missing time can complete valid slicer grams. Old or disputed figures
     // still start empty, so entering a time cannot make those grams usable.
     const canKeepSlicerGrams =
-      addTime &&
-      before?.summary.state === 'incomplete' &&
-      before.conflicts.length === 0;
+      addTime && before?.summary.state === 'incomplete' && before.conflicts.length === 0;
     const figures = before?.summary.origin === 'typed' || canKeepSlicerGrams ? before : null;
 
     openEstimate(

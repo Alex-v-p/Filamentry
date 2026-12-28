@@ -42,7 +42,11 @@ interface Data {
     <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
       <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="!!attempt()">
         @if (keepGrams) {
-          <app-duration-field label="Print time" [(value)]="printTime" (input)="timeEdited.set(true)" />
+          <app-duration-field
+            label="Print time"
+            [(value)]="printTime"
+            (input)="timeEdited.set(true)"
+          />
           <p class="s m mt-2">The existing grams stay the same.</p>
         } @else {
           <app-estimate-form [plates]="plates" [typed]="typed" />
@@ -113,7 +117,9 @@ class EstimateDialog {
   private readonly isDrawn = signal(false);
 
   protected readonly unsaved = computed(() =>
-    this.isDrawn() && !this.attempt() && (this.kept || this.timeEdited() || this.form()?.isChanged())
+    this.isDrawn() &&
+    !this.attempt() &&
+    (this.kept || this.timeEdited() || this.form()?.isChanged())
       ? 'You haven’t saved these figures.'
       : null,
   );

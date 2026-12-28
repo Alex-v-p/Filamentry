@@ -375,11 +375,19 @@ describe('the plan beside the figures of a plate', () => {
     const next = figuresOf('16.00');
     const page = await compactPlate({
       ...plate,
-      beside: [{
-        ...next,
-        summary: { ...next.summary, estimate_id: 'e2', origin: 'gcode', place: 'beside', state: 'not_confirmed' },
-        verdict: { ...next.verdict, state: 'not_confirmed' },
-      }],
+      beside: [
+        {
+          ...next,
+          summary: {
+            ...next.summary,
+            estimate_id: 'e2',
+            origin: 'gcode',
+            place: 'beside',
+            state: 'not_confirmed',
+          },
+          verdict: { ...next.verdict, state: 'not_confirmed' },
+        },
+      ],
     });
 
     const details = page.querySelector('details')!;
