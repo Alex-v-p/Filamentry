@@ -425,6 +425,67 @@ def test_c64_each_save_asks_about_the_amount_of_its_own_slot(
             assert left[number] == desk.left()
 
 
+ANSWERED_LATER = [
+    pytest.param(saves, answers, id=f"{saves[0]} saved first, {answers[0]} answered first")
+    for saves in (("White", "Black"), ("Black", "White"))
+    for answers in (("White", "Black"), ("Black", "White"))
+]
+FROM_SLOT = {"White": Decimal(5), "Black": Decimal(10)}
+
+
+def _save_both(desk: Desk, saves: tuple[str, str]) -> tuple[str, dict[str, dict[str, Any]]]:
+    """5 g from slot 1 and 10 g from slot 2. Both changes are saved before a question is answered.
+    Returns the print and the question about each spool."""
+    print_id = desk.log(desk.line("Black", "5"), desk.line("White", "10"))
+    asked = {name: desk.put_in(NEW_SLOT[name], name, "09:00") for name in saves}
+
+    for name in saves:
+        [question] = asked[name]["confirmed_prints"]
+        assert Decimal(question["grams"]) == FROM_SLOT[name]
+
+    return print_id, asked
+
+
+@pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
+def test_an_answer_moves_the_grams_of_its_own_slot_or_nothing(
+    desk: Desk, saves: tuple[str, str], answers: tuple[str, str]
+) -> None:
+    print_id, asked = _save_both(desk, saves)
+
+    for name in answers:
+        lines, left = desk.lines(print_id), desk.left()
+        result = desk.move(asked[name])
+
+        if result["moved"]:
+            other = "Black" if name == "White" else "White"
+            moved_g = FROM_SLOT[name]
+            assert (result["moved"], result["left_out"]) == ([print_id], [])
+            before = {spool: grams_left or Decimal(0) for spool, grams_left in left.items()}
+            assert desk.left() == {
+                name: before[name] - moved_g,
+                other: before[other] + moved_g,
+            }
+        else:
+            assert (result["left_out"], result["event_ids"]) == ([print_id], [])
+            assert (desk.lines(print_id), desk.left()) == (lines, left)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="slots-fix issue 1: the first answer makes the second one outdated, so it moves nothing",
+)
+@pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
+def test_two_questions_that_are_answered_after_both_saves_both_count(
+    desk: Desk, saves: tuple[str, str], answers: tuple[str, str]
+) -> None:
+    print_id, asked = _save_both(desk, saves)
+
+    for name in answers:
+        desk.move(asked[name])
+
+    assert desk.used(print_id) == FROM_SLOT
+
+
 def test_c64_two_spools_in_no_slot_then_are_never_asked_about(desk: Desk) -> None:
     desk.forget(1, "08:10")
     desk.forget(2, "08:10")
