@@ -7,6 +7,7 @@ import { Observable, catchError, map, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
+import { parseInstant } from '../../../core/format/instant';
 import type { Answers, FoundWeighings, LineAnswer } from './answers';
 import type { ConfirmRequest, FormLine, UsageLineRequest, WeighingQuestion } from './api-types';
 import type { FormContext } from './form-state';
@@ -15,6 +16,37 @@ import { hasOtherTimes, instantOf } from './print-times';
 import { draftRequest } from './request';
 
 type Questions = FoundWeighings['questions'];
+
+/** An exact end orders the weighing even when the start is unknown. */
+export function answerFromTimes(
+  context: FormContext,
+  answers: Answers,
+  question: WeighingQuestion | null,
+): 'yes' | 'no' | null {
+  const weighedAt = parseInstant(question?.weighed_at);
+
+  if (weighedAt === null) {
+    return null;
+  }
+
+  const { facts, input } = context;
+  const entered = input.use === 'log' || answers.ended !== undefined;
+  const end = entered ? instantOf(context, answers, 'ended') : facts.end.ended_by;
+  const latest = parseInstant(end);
+
+  if (latest !== null && latest <= weighedAt) {
+    return 'yes';
+  }
+
+  if (question?.seen_running) {
+    // This form asks whether the owner knows the amount after the weighing.
+    return null;
+  }
+
+  const earliest = entered || facts.end.is_seen ? latest : parseInstant(facts.end.earliest_at);
+
+  return earliest !== null && weighedAt < earliest ? 'no' : null;
+}
 
 /** The ledger only looks for a weighing when something comes off. Nothing of this is stored. */
 const A_LITTLE_G = '0.001';

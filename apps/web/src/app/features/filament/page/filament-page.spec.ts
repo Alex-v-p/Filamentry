@@ -121,6 +121,7 @@ describe('the Filament page', () => {
       );
 
       const note = page().querySelector('.note.warn')!;
+      expect(note.classList.contains('mb-4')).toBe(true);
       expect(note.textContent).toContain('Some spools can’t be used for new plates yet');
       expect(note.textContent).toContain('Black A');
       expect(note.compareDocumentPosition(page().querySelector('app-spool-list')!)).toBe(

@@ -52,7 +52,9 @@ async function openSection(configured = true) {
   const fixture = TestBed.createComponent(AiSection);
 
   await fixture.whenStable();
-  http.expectOne('/api/v1/ai/controls').flush(CONTROLS);
+  if (configured) {
+    http.expectOne('/api/v1/ai/controls').flush(CONTROLS);
+  }
   await fixture.whenStable();
 
   const switches = () => [
@@ -112,15 +114,15 @@ describe('the AI switches in the settings', () => {
     expect(element.textContent).not.toContain('Not part of this version');
   });
 
-  it('shows off and disables both switches when the node has not been set up', async () => {
-    const { element, http, states, switches } = await openSection(false);
+  it('uses the setup line and guide link in place of the unavailable switches', async () => {
+    const { element, http, switches } = await openSection(false);
 
-    expect(states()).toEqual(['false', 'false']);
-    expect(switches().map((one) => one.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
-    expect(element.textContent).toContain('Not set up');
-
-    await press(switches()[0]);
-    http.expectNone((request) => request.method !== 'GET');
+    expect(switches()).toHaveLength(0);
+    expect(element.textContent).toContain('AI is not set up');
+    expect(element.querySelector('a[href="/guide#ai"]')?.textContent?.trim()).toBe(
+      'How to set up AI',
+    );
+    http.expectNone('/api/v1/ai/controls');
   });
 
   it('go back when the owner decides against it', async () => {

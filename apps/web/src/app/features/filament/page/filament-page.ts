@@ -113,7 +113,7 @@ import { SlotSection } from './slot-section';
             } @else {
               @if (heldSpools(); as held) {
                 @if (held.sentences.length && !(viewport.isPhone() && selection.selecting())) {
-                  <div class="note warn">
+                  <div class="note warn mb-4">
                     <app-icon name="warn" />
 
                     <div class="col g8 min-w-0 grow">

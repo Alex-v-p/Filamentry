@@ -91,6 +91,8 @@ def conditions_of(wanted: ActivityFilter, known: KnownResults) -> list[ColumnEle
                         "ledger.put_back",
                     )
                 ),
+                ActivityRecord.action.in_(("attempt.logged", "attempt.removed"))
+                & ActivityRecord.items.contains([{"kind": "spool"}]),
             )
 
         conditions.append(by_topic)

@@ -22,7 +22,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
-import { formatDate, formatTime } from '../../../core/format/instant';
+import { formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
@@ -36,6 +36,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { TimeText } from '../../../shared/ui/numbers/time-text';
+import { formatWhen } from '../../../shared/ui/numbers/times';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelLinkCard } from '../link/model-link-card';
 import { finishText } from '../live/print-headline';
@@ -747,7 +748,7 @@ export class PrintPage {
     facts.push(
       { label: isBad ? 'What went wrong' : 'Note', value: attempt.notes ?? 'Not entered' },
       { label: 'Photo', value: attempt.has_photo ? 'Added' : 'None' },
-      { label: 'Confirmed', value: at ? `${formatDate(at)}, ${formatTime(at)}` : 'Unknown' },
+      { label: 'Confirmed', value: formatWhen(at, Date.now())?.full ?? 'Unknown' },
     );
 
     return facts;

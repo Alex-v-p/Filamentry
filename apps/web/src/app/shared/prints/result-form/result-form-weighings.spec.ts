@@ -229,7 +229,10 @@ it('keeps grams that were typed before the question was answered', async () => {
 it('fills in what the weighing measured when "No, 6 g" becomes "Yes"', async () => {
   await open(
     confirm,
-    facts({ lines: [{ ...line, suggested_g: null, question: question(AT_18_12) }] }),
+    facts({
+      end: endUnseen,
+      lines: [{ ...line, suggested_g: null, question: question(AT_18_12) }],
+    }),
   );
   radios()[1].click();
   await settle();
@@ -327,6 +330,58 @@ async function endAt(time: string): Promise<void> {
   await settle(AFTER_TYPING_MS);
 }
 
+it('chooses No when logging an end after the weighing with no start entered', async () => {
+  await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
+  const endDay = element.querySelectorAll<HTMLInputElement>('app-times-fields input')[2];
+
+  await typeIn(endDay, '2026-01-15');
+  await endAt('20:00');
+  await chooseSpool(button('Choose'), blackC);
+  await press('Save print');
+  const drafts = http.match(DRAFT_FORM).filter((request) => !request.cancelled);
+
+  expect(drafts).not.toHaveLength(0);
+  drafts.forEach((request) =>
+    request.flush(
+      facts({
+        said: 'by_hand',
+        lines: [{ ...line, spool: blackC, question: question('2026-01-15T10:45:00Z') }],
+      }),
+    ),
+  );
+  await settle();
+
+  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
+  expect(radios()[0].disabled).toBe(true);
+  expect(gramsField().value).toBe('');
+  await press('Save print');
+  http.expectNone(LOG);
+  await type('5');
+  await saveLog();
+  expect(http.expectOne(LOG).request.body).toMatchObject({
+    started_at: null,
+    ended_at: '2026-01-15T19:00:00Z',
+    lines: [{ grams: '25', after_weigh_in_g: '5.00' }],
+  });
+});
+
+it('uses a reported end to choose No even if a saved answer said Yes', async () => {
+  const saved = loggedWithAnswer.saved!;
+  await open(
+    { use: 'change', printId: 'print' },
+    {
+      ...loggedWithAnswer,
+      said: 'finished',
+      saved: { ...saved, lines: [{ ...saved.lines[0], after_weigh_in_g: '0' }] },
+    },
+    { ...byHand, origin: 'observed', started_at: null },
+  );
+
+  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 26 g for the whole print.');
+});
+
 it('asks again when other times put a later weighing inside the print', async () => {
   await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
   expect(gramsField().value).toBe('6');
@@ -335,7 +390,7 @@ it('asks again when other times put a later weighing inside the print', async ()
   await answerAsLedger({ 'black-a': AT_18_50 });
 
   expect(element.textContent).toContain('You weighed Black A at 18:50.');
-  expect(radios().some((one) => one.checked)).toBe(false);
+  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');
 

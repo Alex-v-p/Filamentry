@@ -17,7 +17,7 @@ from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, PlanFigures
 from filamentry.imports.parsing.types import ParsedFilament, ParsedFile
 from filamentry.library import service as library
-from filamentry.library.contracts import ImportedPrint, PrintOutcome
+from filamentry.library.contracts import ImportedPrint, PrintFact, PrintOutcome
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import HourLine
 from filamentry.planner.models import RunRow
@@ -426,6 +426,38 @@ def test_the_last_good_print_counts_for_a_plate_that_stayed_the_same(drawer: Dra
     answer = drawer.open()
     assert answer["plates"][0]["lines"] == []
     assert not answer["last_print"]["is_filled_in"]
+
+
+def test_print_again_does_not_offer_figures_from_a_two_second_print(drawer: Drawer) -> None:
+    drawer.story.file("sleeve-b.stl", stl("round"))
+    drawer.scene.add("Black A", 500)
+    session = drawer.scene.session
+    model_id = drawer.story.model_id
+    assert model_id is not None
+    attempt_id = uuid4()
+    library.record_prints(
+        session,
+        attempt_id,
+        [
+            PrintFact(
+                attempt_id,
+                _revision(session, model_id),
+                PrintOutcome.SUCCESS,
+                copies=1,
+                copies_good=1,
+                copies_failed=0,
+                finished_at=on(12).at,
+                grams=Decimal("12.7"),
+                duration_s=2,
+            )
+        ],
+    )
+
+    answer = drawer.open()
+
+    assert answer["last_print"] is None
+    assert answer["plates"][0]["lines"] == []
+    assert answer["plates"][0]["duration_s"] is None
 
 
 def _printed(drawer: Drawer, *, finished_at: datetime | None) -> None:

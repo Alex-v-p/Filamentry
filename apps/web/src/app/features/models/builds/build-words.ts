@@ -87,7 +87,7 @@ export function partText(part: PartProgress): string {
   return words.join(', ');
 }
 
-export function remainingText(part: PartProgress): string {
+export function remainingText(part: PartProgress, failure?: string): string {
   const count = part.still_to_do;
   const waiting = `${countWords(count, 'piece')} still needed`;
   const states = [
@@ -96,7 +96,9 @@ export function remainingText(part: PartProgress): string {
     part.planned ? `${part.planned} planned` : '',
   ].filter(Boolean);
 
-  return `${waiting} · ${states.length ? states.join(', ') : 'Not planned yet'}`;
+  const needed = failure ? `${failure}, ${waiting}` : waiting;
+
+  return `${needed} · ${states.length ? states.join(', ') : 'Not planned yet'}`;
 }
 
 export function otherPartsText(

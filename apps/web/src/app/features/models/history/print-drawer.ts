@@ -110,7 +110,7 @@ class OnePrint {
 
   protected readonly isOffline = this.connection.isOffline;
 
-  /** Only the printer's record knows the cost. */
+  /** The printer's record has the current booked usage and cost. */
   private readonly record = createResource({
     params: () => this.printId,
     load: (id) => this.api.get('/api/v1/printer/prints/{attempt_id}', { path: { attempt_id: id } }),
@@ -143,7 +143,13 @@ class OnePrint {
       { name: 'Ended', value: formatWhen(print.finished_at, Date.now())?.full ?? 'Unknown' },
       { name: 'Print time', value: formatPrintTime(print.duration_s) ?? 'Unknown' },
       { name: 'Filament', value: filamentOf(print) ?? 'Unknown' },
-      { name: 'Used', value: usedText(print.grams, record?.attempt.usage_lines ?? []) },
+      {
+        name: 'Used',
+        value: usedText(
+          print.grams,
+          record?.attempt.usage_confirmed ? record.attempt.usage_lines : [],
+        ),
+      },
       { name: 'Cost', value: cost },
       { name: 'Note', value: print.notes ?? 'None' },
     ];

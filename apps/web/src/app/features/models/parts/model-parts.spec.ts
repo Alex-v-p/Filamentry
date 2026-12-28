@@ -72,11 +72,24 @@ describe('the parts of a model', () => {
       });
     await fixture.whenStable();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    TestBed.inject(HttpTestingController)
+      .expectOne((request) => request.url === '/api/v1/printer/models/m1/prints')
+      .flush({
+        items: [{ plate_id: 'a', result: 'failed', ended_at: null }],
+        offset: 0,
+        total: 1,
+      });
+    await fixture.whenStable();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const text = root.textContent!;
+    const titles = [...root.querySelectorAll('section[aria-label="Plates"] h3')];
 
     expect(text).toContain('2 × Frame');
     expect(text).toContain('Not set');
     expect(text).toContain('Plate 01');
+    expect(titles[0].closest('li')?.textContent).toContain('Failed');
+    expect(titles[1].closest('li')?.textContent).not.toContain('Failed');
   });
 });
 

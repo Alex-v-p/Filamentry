@@ -195,10 +195,12 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
 
     attempts: dict[str | None, Attempt] = {}
 
-    def confirm(result: OwnerResult, grams: str | None) -> list[Decimal | None]:
+    def confirm(
+        result: OwnerResult, grams: str | None, seconds: int = 3600
+    ) -> list[Decimal | None]:
         attempt = attempts[grams] = prints.add("b", None)
         attempt.plate_id = plate_id
-        attempt.elapsed_s = 3600
+        attempt.elapsed_s = seconds
         used_g = None if grams is None else Decimal(grams)
         used = (UsageLine(prints.scene.spools["Black A"], None, used_g, Provenance.MANUAL),)
         completion.confirm(
@@ -216,7 +218,9 @@ def test_a_good_print_gives_the_plate_its_figures(prints: Prints) -> None:
 
     assert confirm(OwnerResult.FAILED, "9") == []
     assert confirm(OwnerResult.GOOD, None) == []
+    assert confirm(OwnerResult.GOOD, "5", seconds=2) == []
     assert confirm(OwnerResult.GOOD, "12.7") == [Decimal("12.7")]
+    assert confirm(OwnerResult.GOOD, "6", seconds=59) == [Decimal("12.7")]
 
     # Two sleeves were on it, for the same grams and time.
     [as_logged] = imports.figure_sets(session, [plate_id])[plate_id]

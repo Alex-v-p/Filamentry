@@ -9,6 +9,8 @@ from uuid import UUID
 
 from filamentry.core.signals import Provenance
 
+MIN_PRINT_ESTIMATE_S = 60
+
 
 class ImportStatus(StrEnum):
     QUEUED = "queued"

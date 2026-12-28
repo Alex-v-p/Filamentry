@@ -1,13 +1,17 @@
 """Hiding a print that was logged by hand and putting it back; linking and unlinking with their
 reservations (D6, rows 29 to 34, 41 and 43, "Remove from history")."""
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import pytest
 
+from filamentry.activity import sentences
+from filamentry.core.database import unit_of_work
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.models import Attempt
 from tests.test_printer_results_support import Workshop, workshop
 
 pytestmark = pytest.mark.postgres
@@ -71,6 +75,25 @@ def test_removing_leaves_a_spool_that_was_weighed_since_alone(
 
     workshop.send(logged, "put-back")
     assert workshop.net("Black A") == 160
+
+
+def test_the_activity_detail_uses_the_shared_date_for_a_removed_print(
+    workshop: Workshop, plate_01: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged = log_plate(workshop, plate_01)
+    logged_at = datetime(2026, 12, 28, 12, tzinfo=UTC)
+    with unit_of_work(workshop.factory) as session:
+        attempt = session.get_one(Attempt, UUID(logged))
+        attempt.created_at = logged_at
+        attempt.logged_on_recording_at = logged_at
+
+    monkeypatch.setattr(sentences, "utc_now", lambda: logged_at)
+    removed = workshop.send(logged, "remove")
+    assert removed.status_code == 200
+
+    activity = workshop.client.get("/api/v1/activity", params={"action": "attempt.removed"}).json()
+    [entry] = activity["items"]
+    assert entry["detail"][0]["text"].startswith("Logged by hand on Mon 28 Dec.")
 
 
 def test_removing_a_print_with_an_open_line_ends_its_hold(workshop: Workshop) -> None:

@@ -1,6 +1,7 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
+import { EMPTY, expand, reduce } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -17,11 +18,20 @@ import { PlateFigureList } from '../plates/plate-figures';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
 import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
-import { PURPOSE_TEXT, Part, Plate, countWords, partStatus, splitRefusal } from './part-words';
+import {
+  PURPOSE_TEXT,
+  Part,
+  Plate,
+  countWords,
+  failedText,
+  partStatus,
+  splitRefusal,
+} from './part-words';
 
 type PartsBlock = components['schemas']['PartsBlock'];
 
 type ContentsSaid = components['schemas']['ContentsSaidOut'];
+type ModelPrint = components['schemas']['ModelPrintRow'];
 
 const NO_CONNECTION = 'No connection.';
 
@@ -100,6 +110,10 @@ const UNLISTED_PART = 'A part that isn’t in this list';
             @for (row of plateRows(); track row.plate.plate_id) {
               <li class="col g4 px-3 py-2">
                 <h3 class="b [overflow-wrap:anywhere]">{{ row.title }}</h3>
+
+                @if (row.failure) {
+                  <p class="s text-bad">{{ row.failure }}</p>
+                }
 
                 @if (row.attention) {
                   <p class="s text-warn">{{ row.attention }}</p>
@@ -197,6 +211,54 @@ export class ModelParts {
 
   protected readonly figureData = modelPlates(() => this.modelId());
 
+  /** Use the plate of the print itself. The same part can be on more than one plate. */
+  private readonly platePrints = createResource({
+    params: () =>
+      this.store.detail.data()
+        ? { id: this.modelId(), at: this.store.page?.updatedAt() ?? 0 }
+        : undefined,
+    load: ({ id }) =>
+      this.platePrintPage(id, 0).pipe(
+        expand(({ offset, items, total }) => {
+          const next = offset + items.length;
+
+          return items.length && next < total ? this.platePrintPage(id, next) : EMPTY;
+        }),
+        reduce((prints, { items }) => prints.concat(items), [] as ModelPrint[]),
+      ),
+    keepPrevious: true,
+  });
+
+  private readonly plateFailures = computed(() => {
+    const seen = new Set<string>();
+    const failures = new Map<string, string>();
+
+    for (const print of this.platePrints.data() ?? []) {
+      const plate = print.plate_id;
+
+      if (!plate || seen.has(plate) || !print.result || print.result === 'unknown') {
+        continue;
+      }
+
+      seen.add(plate);
+
+      if (print.result === 'failed') {
+        failures.set(plate, failedText(print.ended_at));
+      } else if (print.result === 'partly_good') {
+        failures.set(plate, 'Partly good');
+      }
+    }
+
+    return failures;
+  });
+
+  private platePrintPage(id: string, offset: number) {
+    return this.api.get('/api/v1/printer/models/{model_id}/prints', {
+      path: { model_id: id },
+      query: { limit: 200, offset },
+    });
+  }
+
   protected readonly isOffline = computed(() => this.connection.isOffline());
 
   /** Without the revisions nobody can tell which parts are on a plate. */
@@ -272,7 +334,15 @@ export class ModelParts {
         ? partsOnPlate.every((part) => part?.kind === 'optional')
         : null;
 
-      return { plate, title, contents: contents || 'Nothing yet', figures, attention, isOptional };
+      return {
+        plate,
+        title,
+        contents: contents || 'Nothing yet',
+        figures,
+        attention,
+        isOptional,
+        failure: this.plateFailures().get(plate.plate_id),
+      };
     }),
   );
 

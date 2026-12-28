@@ -8,8 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.contracts import OWNER
+from filamentry.core.database import unit_of_work
 from filamentry.library import service as library
-from filamentry.library.contracts import PrintOutcome
+from filamentry.library.contracts import NewPart, NewRevision, PrintOutcome
 from filamentry.printer import service as printer
 from tests.test_printer_fixes_support import (
     ATTEMPTS,
@@ -108,6 +110,43 @@ def test_the_only_print_of_a_model_is_found_although_its_contents_are_unknown(
 
     [unknown] = context.prints_with_unknown_contents
     assert (unknown.outcome, unknown.material) == (PrintOutcome.FAILED, "PLA")
+
+
+def test_correcting_a_failed_shared_plate_reports_its_known_total(
+    client: TestClient, session_factory: sessionmaker[Session], plates: Others, black_b: UUID
+) -> None:
+    model_id, hood = add_model(session_factory, "Enclosure")
+    with unit_of_work(session_factory) as session:
+        part = library.add_part(
+            session, OWNER, NewPart(model_id, "Grille", first_part_name="Front hood")
+        )
+        grille = library.add_revision(session, OWNER, NewRevision(part, "a"))
+
+    attempt = log_print(client, status="failed", **_plate(plates, model_id, (hood, 1), (grille, 1)))
+    result = confirm(client, attempt, result="failed", lines=[line(black_b, None)])
+    assert result.status_code == 200, result.text
+    before = result.json()
+    result = confirm(
+        client,
+        before,
+        result="failed",
+        lines=[line(black_b, "44")],
+        corrects=before["settlement_number"],
+    )
+    assert result.status_code == 200, result.text
+
+    detail = client.get(f"{MODELS}/{model_id}").json()
+    records = [
+        row
+        for part in detail["parts"]
+        for revision in part["revisions"]
+        for row in revision["prints"]
+    ]
+    assert [(row["grams"], row["plate_grams"]) for row in records] == [(None, "44"), (None, "44")]
+    history = client.get(f"/api/v1/printer/models/{model_id}/prints").json()
+    assert history["items"][0]["used_g"] == "44"
+    print_page = client.get(f"/api/v1/printer/prints/{attempt['id']}").json()
+    assert print_page["attempt"]["usage_lines"][0]["grams"] == "44"
 
 
 def test_saying_what_was_on_the_plate_makes_the_count_known(

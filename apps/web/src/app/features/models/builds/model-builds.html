@@ -24,6 +24,7 @@
 
         @if (panel()?.kind === 'plan' && !store.data()?.model.is_archived) {
           <app-parts-choice
+            data-build-panel
             [modelId]="store.modelId()!"
             actionText="Make a plan"
             [busy]="planRequest().busy()"
@@ -148,6 +149,7 @@
             @switch (asked.kind) {
               @case ('another') {
                 <app-another-build
+                  data-build-panel
                   class="panel p-4"
                   [modelId]="store.modelId()!"
                   [parts]="store.data()?.parts?.parts ?? []"
@@ -159,6 +161,7 @@
 
               @case ('more') {
                 <app-print-more
+                  data-build-panel
                   class="panel p-4"
                   [projectId]="asked.projectId"
                   [partName]="asked.name"
@@ -172,6 +175,7 @@
 
                 @if (prints.length > 0) {
                   <app-failed-piece
+                    data-build-panel
                     class="panel p-4"
                     [projectId]="asked.projectId"
                     [partName]="asked.name"

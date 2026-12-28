@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from filamentry.imports.contracts import MIN_PRINT_ESTIMATE_S
 from filamentry.imports.figures.events import (
     FiguresChosen,
     FiguresCompleted,
@@ -233,6 +234,11 @@ def _put_in_use(state: PlateState, set_id: str) -> PlateState:
 
 def last_print_recorded(state: PlateState, event: LastPrintRecorded, number: int) -> Applied:
     """Only the last good print counts, and only while nothing else is current."""
+    duration = event.figures.duration_s
+
+    if duration is not None and duration < MIN_PRINT_ESTIMATE_S:
+        return state, None
+
     before = [
         set_id
         for set_id, entry in state.sets.items()

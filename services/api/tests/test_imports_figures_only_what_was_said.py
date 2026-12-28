@@ -183,6 +183,16 @@ def test_a_print_of_an_unknown_plate_stays_unknown() -> None:
     assert story.of("print") is COULDNT_COMPARE
 
 
+def test_replaying_a_short_print_leaves_the_previous_figures_in_place() -> None:
+    story = PlateStory()
+    figures = FigureSet("print", Origin.LAST_PRINT, lines=lines("9"), duration_s=60)
+    story.add(LastPrintRecorded(figures))
+    story.add(LastPrintRecorded(replace(figures, id="short", duration_s=2)))
+
+    assert "print" in story.state.sets
+    assert "short" not in story.state.sets
+
+
 def test_a_material_set_for_the_first_time_is_not_that_of_figures_for_another() -> None:
     story = PlateStory(is_project=False)
     story.typed()

@@ -39,6 +39,7 @@ from filamentry.core.idempotency import fingerprint
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
+    MIN_PRINT_ESTIMATE_S,
     ChannelRequirement,
     EstimateState,
     FigureSetView,
@@ -833,7 +834,7 @@ def _plate_out(one: _Plate, *, is_ticked: bool) -> PrintPlate:
 def _last_print_out(drawer: _Drawer) -> LastGoodPrint | None:
     found = drawer.last_print
 
-    if found is None:
+    if found is None or (found.duration_s is not None and found.duration_s < MIN_PRINT_ESTIMATE_S):
         return None
 
     is_in_figures = any(

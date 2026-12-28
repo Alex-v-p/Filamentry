@@ -73,15 +73,21 @@ def shortened(text: str, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + CUT_OFF
 
 
-def moment(instant: datetime) -> str:
+def calendar_date(instant: datetime) -> str:
     """A fixed date for saved history, with the weekday this year and the year otherwise."""
     zone = local_timezone()
     local = instant.astimezone(zone)
 
     if local.year == utc_now().astimezone(zone).year:
-        return f"{local:%a} {local.day} {local:%b}, {local:%H:%M}"
+        return f"{local:%a} {local.day} {local:%b}"
 
-    return f"{local.day} {local:%b} {local.year}, {local:%H:%M}"
+    return f"{local.day} {local:%b} {local.year}"
+
+
+def moment(instant: datetime) -> str:
+    local = instant.astimezone(local_timezone())
+
+    return f"{calendar_date(instant)}, {local:%H:%M}"
 
 
 def change(old: Any, new: Any, unit: str | None = None) -> dict[str, Any]:

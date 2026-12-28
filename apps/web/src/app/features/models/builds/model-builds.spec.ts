@@ -104,7 +104,10 @@ describe('ModelBuilds', () => {
     await settle();
   });
 
-  afterEach(cleanUpPage);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanUpPage();
+  });
 
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
@@ -119,9 +122,9 @@ describe('ModelBuilds', () => {
     await settle();
   }
 
-  async function open(builds: unknown[]): Promise<void> {
+  async function open(builds: unknown[], history: unknown = detail): Promise<void> {
     await reply(PAGE, { model: { id: 'nas', is_archived: false }, parts: { parts: [] } });
-    await reply(DETAIL, detail);
+    await reply(DETAIL, history);
     await reply(PROJECTS, { items: builds }, 'open');
     await reply(PROJECTS, { items: [] }, 'finished');
   }
@@ -146,6 +149,7 @@ describe('ModelBuilds', () => {
     await vi.waitFor(() => {
       TestBed.tick();
       expect(text()).toContain('What to build: NAS enclosure');
+      expect(document.activeElement?.textContent).toContain('What to build: NAS enclosure');
     });
     expect(TestBed.inject(Router).url).not.toContain('plan=1');
   });
@@ -156,6 +160,7 @@ describe('ModelBuilds', () => {
 
     expect(text()).not.toContain('What to build');
     expect(fixture.nativeElement.querySelector('app-another-build')).not.toBeNull();
+    expect(document.activeElement?.textContent).toContain('Build another one');
     expect(TestBed.inject(Router).url).not.toContain('plan=1');
   });
 
@@ -165,6 +170,31 @@ describe('ModelBuilds', () => {
     expect(text()).toContain('1 of 2 pieces');
     expect(text()).toContain('1 piece still needed · Not planned yet');
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
+  });
+
+  it('shows the dated failure of both parts while their retry is planned', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T10:00:00Z'));
+    const parts = twoParts.progress.parts.map((part) => ({ ...part, ready: 0, planned: 1 }));
+    await open([{ ...twoParts, progress: { ...twoParts.progress, parts } }], {
+      parts: parts.map((part) => ({
+        id: part.part_id,
+        revisions: [
+          {
+            prints: [
+              {
+                outcome: 'failed',
+                copies_good: 0,
+                copies_failed: 1,
+                finished_at: '2026-12-28T19:00:00Z',
+              },
+            ],
+          },
+        ],
+      })),
+    });
+
+    expect(text().match(/Failed on 28 Dec, 1 piece still needed/g)).toHaveLength(2);
+    expect(text().match(/1 planned/g)).toHaveLength(2);
   });
 
   it('puts the part actions behind menus with one link to the plan', async () => {
@@ -357,10 +387,27 @@ describe('ModelBuilds', () => {
 
   it('moves the focus to the panel that opened', async () => {
     await open([project]);
-    await partAction('Drive rail', 'Print more of this part');
+    const scroll = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
 
-    expect(document.activeElement?.tagName).toBe('H3');
-    expect(document.activeElement?.textContent).toContain('Print more: Drive rail');
+    try {
+      await partAction('Drive rail', 'Print more of this part');
+
+      expect(document.activeElement?.tagName).toBe('H3');
+      expect(document.activeElement?.textContent).toContain('Print more: Drive rail');
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+      expect(scroll.mock.contexts).toContain(document.activeElement);
+    } finally {
+      if (original) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+      }
+    }
   });
 
   it('reads the builds again with each refresh, also when the model is unchanged', async () => {

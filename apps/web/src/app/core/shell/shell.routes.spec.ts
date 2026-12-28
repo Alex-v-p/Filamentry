@@ -76,6 +76,13 @@ describe('shell routes', () => {
     expect(host.querySelector('app-ai-settings-page')).toBeTruthy();
   });
 
+  it('lets the printer overview render the only page title on a phone', async () => {
+    const { page, title } = await open('/printer');
+
+    expect(page.hideBarTitle).toBe(true);
+    expect(title).toBe('Printer, Filamentry');
+  });
+
   it('leads from no menu entry to a page that isn’t there', async () => {
     for (const entry of MENU_ENTRIES) {
       const route = shellRoutes.find((one) => `/${one.path}` === entry.path)!;

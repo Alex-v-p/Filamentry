@@ -117,6 +117,15 @@ describe('the print history of a model', () => {
       expect(both({ grams: '4.500' }, { grams: null })[0].print.grams).toBeNull();
     });
 
+    it('shows the corrected whole-plate grams once even when the split is unknown', () => {
+      const [row] = both(
+        { outcome: 'failed', grams: null, plate_grams: '44' },
+        { outcome: 'failed', grams: null, plate_grams: '44' },
+      );
+
+      expect(row.print.grams).toBe('44');
+    });
+
     it('is partly good when one of the two failed', () => {
       const [row] = both(
         { outcome: 'failed', copies_good: 1, copies_failed: 0 },
@@ -142,11 +151,14 @@ describe('usedText', () => {
 
   it('gives the grams of the print when they are known', () => {
     expect(usedText('12.700', [line('12.7', null)])).toBe('12.7 g');
+    expect(usedText(null, [line('44', null)])).toBe('44 g');
+    expect(usedText('12.7', [line('44', null)])).toBe('44 g');
   });
 
   it('says at least when only what came after a weighing is known', () => {
     expect(usedText(null, [line(null, '20')])).toBe('At least 20 g');
     expect(usedText(null, [line('5', null), line(null, '20')])).toBe('At least 25 g');
+    expect(usedText(null, [line('44', null), line(null, null)])).toBe('At least 44 g');
   });
 
   it('stays unknown without a known part', () => {

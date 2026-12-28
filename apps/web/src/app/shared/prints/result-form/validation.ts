@@ -93,7 +93,11 @@ export function problemsOf(
 
     if (problem !== null) {
       problems.lines[line.key] = problem;
-    } else if (!line.isUnknown && line.grams.trim() === '' && (use !== 'log' || line.leftOut)) {
+    } else if (
+      !line.isUnknown &&
+      line.grams.trim() === '' &&
+      (use !== 'log' || line.leftOut || line.timedAnswer === 'no')
+    ) {
       // Only in the log an empty field simply counts as "Don't know yet", but not when grams that
       // were typed stand under it: they'd be lost without a word.
       problems.lines[line.key] = 'Fill in the grams, or choose Don’t know yet.';

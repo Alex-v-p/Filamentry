@@ -197,6 +197,40 @@ def test_print_settlements_are_found_under_prints_and_filament(
     }
 
 
+def test_logging_and_removing_a_print_are_found_under_filament_when_a_spool_is_linked(
+    client: TestClient, session_factory: Factory
+) -> None:
+    spool = LinkedItem("spool", WHITE, "Black D")
+    _record(
+        session_factory,
+        ActivityEvent(
+            OWNER,
+            "attempt.logged",
+            "attempt",
+            new_id(),
+            "Logged a print of Clip",
+            items=(spool,),
+        ),
+        ActivityEvent(
+            OWNER,
+            "attempt.removed",
+            "attempt",
+            new_id(),
+            "Removed the print of Clip",
+            detail="5 g went back on Black D.",
+            items=(spool,),
+        ),
+        ActivityEvent(OWNER, "attempt.logged", "attempt", new_id(), "Logged without a spool."),
+    )
+
+    found = _get(client, topic="filament")["items"]
+
+    assert {row["action"] for row in found} == {"attempt.logged", "attempt.removed"}
+    assert len(found) == 2
+    removed = next(row for row in found if row["action"] == "attempt.removed")
+    assert removed["detail"] == [{"type": "text", "text": "5 g went back on Black D."}]
+
+
 def test_one_request_is_one_group_with_its_steps_in_order(
     client: TestClient, session_factory: Factory
 ) -> None:

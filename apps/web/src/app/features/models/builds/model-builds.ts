@@ -28,6 +28,7 @@ import { PartsChoice, type PartsDone } from '../../planner/add-models/parts-choi
 import { plannerLinks } from '../../planner/data/planner-links';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
+import { failedText } from '../parts/part-words';
 import { AnotherBuild } from './another-build';
 import { type BuildRequest, BuildRequests, whenEnded } from './build-requests';
 import {
@@ -108,7 +109,34 @@ export class ModelBuilds {
 
   protected readonly partText = partText;
 
-  protected readonly remainingText = remainingText;
+  private readonly failures = computed(() => {
+    const parts = this.store.detail.data()?.parts ?? [];
+    const failures = new Map<string, string>();
+
+    for (const part of parts) {
+      const latest = part.revisions
+        .flatMap((revision) => revision.prints ?? [])
+        .filter(
+          (print) =>
+            !!print.copies_failed ||
+            (print.outcome === 'failed' && print.copies_good === 0) ||
+            (print.outcome === 'success' && (print.copies_good ?? 0) > 0),
+        )
+        .sort((first, second) =>
+          (second.finished_at ?? '').localeCompare(first.finished_at ?? ''),
+        )[0];
+
+      if (latest && (latest.copies_failed || latest.outcome === 'failed')) {
+        failures.set(part.id, failedText(latest.finished_at));
+      }
+    }
+
+    return failures;
+  });
+
+  protected remainingText(part: PartProgress): string {
+    return remainingText(part, this.failures().get(part.part_id));
+  }
 
   protected readonly isOpen = isOpen;
 
@@ -271,16 +299,7 @@ export class ModelBuilds {
       return;
     }
 
-    this.panel.set({
-      kind: 'plan',
-      projectId: '',
-      partId: '',
-      name: '',
-      request: this.planRequest(),
-    });
-    afterNextRender(() => this.element.nativeElement.scrollIntoView?.({ block: 'start' }), {
-      injector: this.injector,
-    });
+    this.openPanel('plan', null);
   }
 
   constructor() {
@@ -320,9 +339,14 @@ export class ModelBuilds {
       name: part ? this.partName(part) : '',
       request,
     });
-    // Focusing the heading also scrolls the panel into view.
     afterNextRender(
-      () => this.element.nativeElement.querySelector<HTMLElement>('h3[tabindex="-1"]')?.focus(),
+      () => {
+        const panel = this.element.nativeElement.querySelector<HTMLElement>('[data-build-panel]');
+        const heading = panel?.querySelector<HTMLElement>('h3[tabindex="-1"]');
+
+        (heading ?? panel)?.scrollIntoView?.({ block: 'center' });
+        heading?.focus({ preventScroll: true });
+      },
       { injector: this.injector },
     );
   }
@@ -337,8 +361,8 @@ export class ModelBuilds {
         return this.requests.of(`more:${projectId}:${partId}`, 'Nothing was added');
       case 'failed':
         return this.requests.of(`failed:${projectId}:${partId}`, 'Nothing was changed');
-      default:
-        return null;
+      case 'plan':
+        return this.planRequest();
     }
   }
 

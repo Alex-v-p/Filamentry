@@ -4,6 +4,16 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- What’s left and Plates show known failures, including while a retry is planned.
+- Model history and the print drawer show the known whole-plate grams.
+- Print forms use the entered times to ask for filament used after weighing.
+- Build forms scroll into view and focus their heading.
+- Activity finds logged and removed prints under Filament when a spool is linked.
+- Print dates and Activity removal details use the shared short form.
+- Filament leaves room after its warning, and Printer has one phone title.
+- Settings shows the AI setup link in place of unavailable switches.
+- The fit question has three choices, and print details omit automatic zero-gram placeholder lines.
+- Figures from prints under a minute are excluded from planning.
 - The library’s large tile opens a pictured model.
 - Empty searches hide the save action.
 - Queued model previews say “Preview pending”.

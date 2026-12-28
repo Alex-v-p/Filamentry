@@ -61,6 +61,8 @@ export interface LineState {
   /** The question about a weighing, and the answer that is on. */
   weighed: WeighedAnswer | null;
 
+  timedAnswer: 'yes' | 'no' | null;
+
   asksWeighing: boolean;
 
   /** About the spool that is on the line now, also one that the owner chose. */
@@ -129,6 +131,7 @@ export function lineState(
   result: Choice | null,
   question: WeighingQuestion | null = questionOfServer(source.server, answer),
   isEstimateHeld = false,
+  timedAnswer: 'yes' | 'no' | null = null,
 ): LineState {
   const { server, saved } = source;
   const spool = answer.spool !== undefined ? answer.spool : server.spool;
@@ -144,8 +147,9 @@ export function lineState(
     savedWeighed !== null &&
     (server.question?.weighed_at !== question.weighed_at ||
       !isSavedSince(source.savedAt, question.weighed_at));
+  const earlierAnswer = answered ?? (isOldAnswer ? null : savedWeighed);
   const weighed = question
-    ? (answered ?? (isOldAnswer ? null : savedWeighed) ?? (question.seen_running ? 'no' : null))
+    ? (timedAnswer ?? (question.seen_running && earlierAnswer !== 'unknown' ? 'no' : earlierAnswer))
     : null;
   const isAfterOnly = weighed === 'no';
   const asksAfter = isAfterOnly ? question!.weighed_at : null;
@@ -153,10 +157,13 @@ export function lineState(
   // Old grams of the whole print count again once the answer asks for the whole print.
   const isAskedAgain = savedWeighed !== 'no' && (answered === 'yes' || answered === 'unknown');
   const isStaleSaved = isOldAnswer && !isAskedAgain;
+  const savedForWhole = timedAnswer === 'no' && savedWeighed === 'yes';
   // "At least 6 g" after a weighing that isn't asked about any more says nothing about the whole.
   const isOnlyAfterSaved =
-    savedAnswer(saved) === 'no' && saved!.grams === null && (isOtherSpool || !question);
-  const isSavedLeftOut = isStaleSaved || isOnlyAfterSaved;
+    savedAnswer(saved) === 'no' &&
+    saved!.grams === null &&
+    (isOtherSpool || !question || timedAnswer === 'yes');
+  const isSavedLeftOut = isStaleSaved || isOnlyAfterSaved || savedForWhole;
 
   const typed = answer.amount?.grams;
   const isFitting =
@@ -194,6 +201,7 @@ export function lineState(
     note,
     isSlicerValue: !isUnknown && !isTyped && filled.isSlicerValue,
     weighed,
+    timedAnswer,
     asksWeighing: !!question,
     question,
     isAfterOnly,
@@ -212,7 +220,11 @@ function questionOfServer(server: FormLine, answer: LineAnswer): WeighingQuestio
 }
 
 /** The server knows nothing about a line that the owner added, except about its weighing. */
-export function addedLineState(added: AddedLine, question: WeighingQuestion | null): LineState {
+export function addedLineState(
+  added: AddedLine,
+  question: WeighingQuestion | null,
+  timedAnswer: 'yes' | 'no' | null = null,
+): LineState {
   const source: LineSource = {
     key: added.id,
     server: {
@@ -226,7 +238,7 @@ export function addedLineState(added: AddedLine, question: WeighingQuestion | nu
     estimateProvenance: null,
   };
 
-  return { ...lineState(source, added, null, question), isAdded: true };
+  return { ...lineState(source, added, null, question, false, timedAnswer), isAdded: true };
 }
 
 interface FilledIn {

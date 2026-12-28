@@ -62,7 +62,13 @@ export function historyRows(detail: ModelDetail): HistoryRow[] {
   );
   const unknown = detail.prints_with_unknown_contents.map((print) => ({ print, revisions: [] }));
 
-  return onePerPrint(known, unknown).sort(latestFirst);
+  return onePerPrint(known, unknown)
+    .map((row) =>
+      row.print.plate_grams == null
+        ? row
+        : { ...row, print: { ...row.print, grams: row.print.plate_grams } },
+    )
+    .sort(latestFirst);
 }
 
 /** A print that isn't fully known can stand under a revision and under the unknown ones. */
@@ -98,6 +104,7 @@ function together(first: HistoryRow, second: HistoryRow): HistoryRow {
       copies_good: sumOfKnown(first.print.copies_good, second.print.copies_good),
       copies_failed: sumOfKnown(first.print.copies_failed, second.print.copies_failed),
       grams: gramsTogether(first.print.grams, second.print.grams),
+      plate_grams: first.print.plate_grams ?? second.print.plate_grams,
     },
   };
 }
@@ -121,23 +128,21 @@ export function usedText(
   grams: string | null,
   lines: readonly Pick<UsageLineView, 'grams' | 'after_weigh_in_g'>[],
 ): string {
-  const whole = formatGramsAmount(grams, 'used');
-
-  if (whole !== null) {
-    return whole;
+  if (lines.length === 0) {
+    return formatGramsAmount(grams, 'used') ?? 'Unknown';
   }
 
-  const isPartKnown = lines.some(
-    (line) => line.grams === null && (toThousandths(line.after_weigh_in_g) ?? 0n) > 0n,
-  );
   const known = lines.reduce(
     (sum, line) => sum + (toThousandths(line.grams ?? line.after_weigh_in_g) ?? 0n),
     0n,
   );
+  const total = formatGramsAmount(fromThousandths(known, 3), 'used');
 
-  return isPartKnown
-    ? `At least ${formatGramsAmount(fromThousandths(known, 3), 'used')}`
-    : 'Unknown';
+  return lines.every((line) => toThousandths(line.grams) !== null)
+    ? (total ?? 'Unknown')
+    : known > 0n
+      ? `At least ${total}`
+      : 'Unknown';
 }
 
 /** "Revision b", "Revisions a and b" */

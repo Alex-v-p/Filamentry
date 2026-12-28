@@ -48,7 +48,11 @@ function weighed(changes: Partial<NonNullable<FormLine['question']>> = {}): Resu
     ...changes,
   };
 
-  return facts({ basis: 'weighed', lines: [{ ...line, question }] });
+  return facts({
+    basis: 'weighed',
+    end: { ended_by: '2026-01-15T18:30:00Z', earliest_at: null, is_seen: false },
+    lines: [{ ...line, question }],
+  });
 }
 
 /** Presses the main button; the server says that something came in between. */

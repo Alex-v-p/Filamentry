@@ -1,12 +1,4 @@
-import {
-  AttemptView,
-  PrintRow,
-  dayText,
-  endedText,
-  goodParts,
-  rowResult,
-  rowUsed,
-} from './print-words';
+import { AttemptView, PrintRow, dayText, goodParts, rowResult, rowUsed } from './print-words';
 
 const ROW = {
   result: null,
@@ -38,12 +30,12 @@ describe('the words of a list of prints', () => {
     expect(rowResult(partly).words).toBe('Partly good, 1 of 2');
   });
 
-  it('says "before" for an end that nobody saw', () => {
-    const end = { ended_by: '2026-01-15T17:36:00Z', earliest_at: null, is_seen: false };
+  it('shows a weekday this year and includes the year on older dates', () => {
+    const now = Date.parse('2026-12-28T20:00:00Z');
 
-    expect(endedText(end)).toBe('Before Thu 18:36');
-    expect(endedText({ ...end, ended_by: null })).toBe('Unknown');
-    expect(dayText(end.ended_by)).toBe('Thu 15 Jan');
+    expect(dayText('2026-01-15T17:36:00Z', now)).toBe('Thu 15 Jan');
+    expect(dayText('2025-01-15T17:36:00Z', now)).toBe('15 Jan 2025');
+    expect(dayText(null, now)).toBe('Unknown');
   });
 
   it('counts no good pieces while one part is unknown', () => {
