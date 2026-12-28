@@ -16,6 +16,9 @@ from filamentry.ai.contracts import AiState, ProviderKind
 from filamentry.ai.providers.base import AiError, ChatRequest, HealthReport
 
 LAST_PRINT_QUESTION = "what did i print last"
+GRAM_EXAMPLE = re.compile(
+    r"What can I print with less than 50 g(?: of (?P<filament>.+))?\?", re.IGNORECASE
+)
 
 # The questions of the design's boards, as ``_plain`` writes them.
 QUESTIONS: dict[str, dict[str, Any]] = {
@@ -82,12 +85,8 @@ def _ask(data: dict[str, Any]) -> dict[str, Any]:
     if revision:
         return {"intent": "compare_versions", "args": {"model_text": revision[1]}}
 
-    grams = re.fullmatch(
-        r"What can I print with less than 50 g(?: of (.+) (\S+))?\?", question, re.IGNORECASE
-    )
-    if grams:
-        args = {} if grams[1] is None else {"colour_name": grams[1], "material": grams[2]}
-        return {"intent": "find_plates", "args": args}
+    if GRAM_EXAMPLE.fullmatch(question):
+        return {"intent": "find_plates", "args": {}}
 
     raise NoSampleAnswer
 

@@ -31,7 +31,7 @@ from filamentry.ai import (
 from filamentry.ai.contracts import Feature, ProviderKind, RunStarter, RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest, TimedOut
-from filamentry.ai.providers.sample import asks_for_last_print
+from filamentry.ai.providers.sample import GRAM_EXAMPLE, asks_for_last_print
 from filamentry.ai.replies import ask_model
 from filamentry.ai.schemas_ask import (
     AnswerLink,
@@ -445,7 +445,14 @@ def _look_up(session: Session, run: Run, work: _Work, reply: AskReply) -> _Found
         case Intent.NOT_ABOUT_THE_APP:
             return _Found(QuestionOutcome.NOT_ABOUT_THE_APP)
         case Intent.SEARCH_LIBRARY | Intent.FIND_PLATES:
-            filters = tools.filters_of(session, work.asked, args)
+            pair = None
+            example = GRAM_EXAMPLE.fullmatch(work.asked) if run.sample else None
+            if example is not None and (filament := example["filament"]) is not None:
+                pair = tools.sample_filament_pair(session, filament)
+                if pair is None:
+                    return _Found(QuestionOutcome.NO_SOURCE)
+
+            filters = tools.filters_of(session, work.asked, args, filament_pair=pair)
             return _Found(QuestionOutcome.FILTERS, filters=filters)
         case Intent.PRINT_STATUS:
             if run.sample and asks_for_last_print(work.asked):
@@ -477,7 +484,19 @@ def _look_up(session: Session, run: Run, work: _Work, reply: AskReply) -> _Found
             ),
         )
 
-    subject = _subject_of(session, run, work.request, args)
+    if (
+        run.sample
+        and reply.intent is Intent.EXPLAIN_SPOOL_FIT
+        and work.request.get("subject") is None
+        and work.request.get("model_id") is None
+    ):
+        ids = library.ranked_models(session, LibraryQuery()).model_ids
+        model_id = next(iter(planner.plan_facts(session, ids)), None)
+        model = None if model_id is None else tools.summary_of(session, model_id)
+        subject = _Subject(model, None)
+    else:
+        subject = _subject_of(session, run, work.request, args)
+
     links = tuple(tools.model_link(one) for one in subject.candidates[:MOST_CANDIDATES])
 
     if links:
@@ -550,7 +569,7 @@ def _last_sample_print(session: Session, run: Run) -> _Found:
         source = AnswerSource(kind="print", id=found.attempt_id, line=line(subject))
     else:
         # The sample library has print history before the recording has reported a print.
-        ids = library.ranked_models(session, LibraryQuery()).model_ids
+        ids = library.ranked_models(session, LibraryQuery(include_archived=True)).model_ids
         history = [
             (model.last_print.finished_at, model)
             for model in library.model_summaries(session, ids)

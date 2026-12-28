@@ -45,6 +45,19 @@ describe('what is watched', () => {
     expect(detectionWords(watched({ detection }))?.title).toBe('Needs AI');
   });
 
+  it.each([
+    { blockedBy: 'ai_off', reason: 'Needs AI, which is off.' },
+    { blockedBy: 'no_camera', reason: 'This printer has no camera.' },
+    { blockedBy: null, reason: 'Possible problem on camera needs detection, which is off.' },
+  ] as const)('explains why the camera kind is off ($blockedBy)', ({ blockedBy, reason }) => {
+    const detection = { is_on: false, blocked_by: blockedBy, attempt_id: null };
+
+    expect(kindsWords(watched({ detection }))).toEqual({
+      title: '8 of 9 kinds are on',
+      lines: [reason],
+    });
+  });
+
   it('counts the kinds that are on', () => {
     const muted = [{ kind: 'camera', until: null, until_attempt_id: null }] as const;
 

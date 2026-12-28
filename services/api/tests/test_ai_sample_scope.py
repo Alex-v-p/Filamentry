@@ -28,7 +28,7 @@ from filamentry.core.errors import ServiceUnavailableError
 from filamentry.core.jobs import JobRegistry, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
-from filamentry.library.contracts import NewModel
+from filamentry.library.contracts import Filament, NewModel
 from filamentry.planner import service as planner
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
@@ -377,6 +377,66 @@ def test_all_search_field_examples_answer_with_demo_data(
     latest = client.get("/api/v1/ai/latest-runs").json()
     run = next(one for one in latest["recent"] if one["id"] == unanswered["run_id"])
     assert unanswered["outcome"] == run["stop_reason"] == "no_sample_answer"
+
+
+def test_the_50_gram_example_uses_the_whole_known_filament_pair(
+    client: TestClient, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(monkeypatch, ai_provider="off")
+    data = load(session_factory, client, monkeypatch)
+    with unit_of_work(session_factory) as session, library.recorded_as_demo(utc_now()):
+        for name, filament in (
+            ("Silk clip", Filament("PLA Silk", "Black")),
+            ("Other clip", Filament("PETG", "Black PLA")),
+            ("Silk hook", Filament("Silk", "White")),
+        ):
+            model = library.create_model(session, OWNER, NewModel(name))
+            library.set_part_filaments(session, OWNER, model.part_id, [filament])
+
+    _turn(client, sample_ai_on=True)
+    answer = data.ask("What can I print with less than 50 g of Black PLA Silk?")
+
+    assert answer["outcome"] == "filters"
+    assert {one["name"]: one["values"] for one in answer["filters"]["filters"]} == {
+        "maxg": ["50"],
+        "colour": ["Black"],
+        "material": ["PLA Silk"],
+    }
+
+
+def test_a_subjectless_fit_example_uses_the_sample_plan(
+    client: TestClient, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(monkeypatch, ai_provider="off")
+    data = load(session_factory, client, monkeypatch)
+    with unit_of_work(session_factory) as session:
+        assert planner.count_plans(session).has_sample_plan
+        model = library.create_model(session, OWNER, NewModel("My last opened model"))
+        library.mark_opened(session, model.model_id)
+
+    _turn(client, sample_ai_on=True)
+    answer = data.ask("Why can’t I fit this job?")
+
+    assert answer["outcome"] == "answer"
+    assert answer["subject"]["id"] == str(data.model("NAS enclosure"))
+
+
+def test_archiving_the_last_printed_model_keeps_its_sample_print_in_the_answer(
+    client: TestClient, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(monkeypatch, ai_provider="off")
+    data = load(session_factory, client, monkeypatch)
+    _turn(client, sample_ai_on=True)
+    sleeve_id = data.model("Split Ethernet sleeve")
+
+    before = data.ask("What did I print last?")
+    assert before["subject"]["id"] == str(sleeve_id)
+
+    with unit_of_work(session_factory) as session:
+        library.set_archived(session, OWNER, sleeve_id, archived=True)
+
+    after = data.ask("What did I print last?")
+    assert after["subject"] == before["subject"]
 
 
 def test_wires_are_close_to_cables_and_hold_is_not_close_to_hook() -> None:

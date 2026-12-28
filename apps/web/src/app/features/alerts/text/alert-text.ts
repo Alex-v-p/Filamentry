@@ -13,6 +13,7 @@ import type {
   InboxStatus,
   Watched,
 } from '../data/alert-types';
+import { settingsBlock } from '../detection/detection-words';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'none';
 
@@ -193,7 +194,16 @@ export function kindsWords(watched: Watched, today?: string): { title: string; l
   }
 
   if (cameraOff) {
-    lines.push('Possible problem on camera needs detection, which is off.');
+    const blockedBy = watched.detection.blocked_by;
+    const block = settingsBlock(blockedBy);
+
+    if (blockedBy === 'ai_off') {
+      lines.push('Needs AI, which is off.');
+    } else if (block) {
+      lines.push(`${block.heading}.`);
+    } else {
+      lines.push('Possible problem on camera needs detection, which is off.');
+    }
   }
 
   if (on === kinds) {

@@ -4,10 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
-- The sample AI answers the example questions in search. Latest runs explains when an answer wasn’t prepared.
+- The sample AI answers the example questions in search. Filament questions use the whole colour and material name, and plan questions use the sample plan. Latest runs explains when an answer wasn’t prepared.
 - The Printer page explains how to start the simulated printer after 30 seconds without a first status or picture.
 - Search only offers questions while written answers are available. AI settings says “Not set up” when there is no connection configured.
-- Alerts and Settings agree on how many alert kinds are on, including when camera detection is off.
+- Alerts and Settings agree on how many alert kinds are on, and say why camera alerts are unavailable.
 - Demo slots explain when your own slots come back.
 
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.

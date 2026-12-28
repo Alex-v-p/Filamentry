@@ -11,6 +11,9 @@ import type { SearchRow } from '../../../core/shell/search-suggestions';
 
 const RECENT_AT_ONCE = 24;
 
+// The API’s model_text argument is shorter than the question field.
+const MAX_MODEL_NAME = 100;
+
 @Injectable({ providedIn: 'root' })
 export class LibraryAi {
   private readonly ai = inject(AiState);
@@ -74,7 +77,11 @@ export class LibraryAi {
     const print = this.lastPrint.data();
     const spools = !sample || print?.is_demo ? print?.spools : undefined;
     const filament = spools?.length === 1 ? spools[0] : null;
-    const revision = model && (!sample || model.is_demo) && `Which revision of ${model.name} fits?`;
+    const revision =
+      model &&
+      (!sample || model.is_demo) &&
+      [...model.name].length <= MAX_MODEL_NAME &&
+      `Which revision of ${model.name} fits?`;
     const grams =
       filament?.colour_name &&
       `What can I print with less than 50 g of ${filament.colour_name} ${filament.material}?`;

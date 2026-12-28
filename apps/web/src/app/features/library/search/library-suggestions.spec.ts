@@ -123,6 +123,30 @@ describe('the suggestions of the search field', () => {
     ]);
   });
 
+  it('uses the fallback when the sample model name is too long for the answer', () => {
+    const { suggestions, http, labels } = setup(signal(true), true);
+    const name = 'x'.repeat(110);
+
+    suggestions.typed('');
+    TestBed.tick();
+    http.expectOne((request) => request.url === '/api/v1/catalogue/models').flush({
+      items: [
+        {
+          name,
+          last_opened_at: '2026-01-15T17:00:00Z',
+          revisions_with_file: 2,
+          is_demo: true,
+        },
+      ],
+      offset: 0,
+      total: 1,
+    });
+    http.expectOne((request) => request.url === '/api/v1/printer/prints').flush({ items: [] });
+
+    expect(labels()).toContain('What did I print last?');
+    expect(labels()).not.toContain(`Which revision of ${name} fits?`);
+  });
+
   it('takes away the Ask row and examples when answers become unavailable', () => {
     const answers = signal(true);
     const { suggestions, http, labels } = setup(answers);

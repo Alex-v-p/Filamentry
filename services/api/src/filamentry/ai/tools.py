@@ -195,7 +195,29 @@ class _Found:
     word: str  # of the question, for the order
 
 
-def filters_of(session: Session, question: str, args: Arguments) -> QuestionFilters:
+def sample_filament_pair(session: Session, words: str) -> tuple[str, str] | None:
+    """Find a whole colour and material pair, even when either name has spaces."""
+    wanted = _plain(words)
+    ids = library.ranked_models(session, LibraryQuery()).model_ids
+    pairs = {
+        (_plain(colour), _plain(material)): (colour, material)
+        for model in library.model_summaries(session, ids)
+        if model.is_demo
+        for filament in model.filaments
+        if (colour := filament.colour_name) and (material := filament.material)
+        if _plain(f"{colour} {material}") == wanted
+    }
+
+    return next(iter(pairs.values())) if len(pairs) == 1 else None
+
+
+def filters_of(
+    session: Session,
+    question: str,
+    args: Arguments,
+    *,
+    filament_pair: tuple[str, str] | None = None,
+) -> QuestionFilters:
     """The filters as the address of the library names them, in the order of the question. A word
     that is no choice of the library is named as not used, never guessed."""
     choices = library.filter_choices(session, LibraryQuery())
@@ -213,8 +235,9 @@ def filters_of(session: Session, question: str, args: Arguments) -> QuestionFilt
         else:
             found.append(_Found(ChosenFilter(name=name, values=[choice.value]), word))
 
-    choose("material", args.material, choices.materials)
-    choose("colour", args.colour_name, choices.colours)
+    colour, material = filament_pair or (args.colour_name, args.material)
+    choose("material", material, choices.materials)
+    choose("colour", colour, choices.colours)
     choose("collection", args.collection, choices.collections)
     tags = [(word, _choice(word, choices.tags)) for word in args.tags]
     unused += [word for word, choice in tags if choice is None]
