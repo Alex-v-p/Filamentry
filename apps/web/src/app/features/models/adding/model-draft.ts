@@ -106,6 +106,9 @@ export class ModelDraftStore {
 
   readonly isSaving = signal(false);
 
+  /** "Add" got no answer and the server couldn't say since, so the files may be added. */
+  readonly isInDoubt = signal(false);
+
   readonly queue = new UploadQueue<ModelDraft>(
     (upload) => this.send(upload),
     () => 3,
@@ -195,22 +198,34 @@ export class ModelDraftStore {
         }),
       );
       this.isSaved = true;
+      this.isInDoubt.set(false);
 
       return true;
     } catch (error) {
       const problem = ApiProblem.from(error);
 
+      await this.refresh();
+
+      // The answer can be lost after the files were saved, so look what is there.
+      if (this.files().some((file) => file.state === 'added')) {
+        this.isSaved = true;
+        this.isInDoubt.set(false);
+
+        return true;
+      }
+
+      this.isInDoubt.set(problem.kind !== 'problem');
+
       if (problem.code === 'outcome_changed') {
         this.isOutcomeChanged.set(true);
       } else {
+        // Pressing "Add" again sends the same key, so nothing is added twice.
         this.problem.set(
           problem.isConnectionProblem
             ? 'No answer. It may have been added. Try again.'
             : problem.detail,
         );
       }
-
-      await this.refresh();
 
       return false;
     } finally {

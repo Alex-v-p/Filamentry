@@ -49,6 +49,9 @@ _MAY_CHANGE = {
     "spools_slot_intervals",
 }
 
+# 0013 gives this one a column, so the present model can't read it here. No test fills it.
+_TABLES = [table for table in Base.metadata.sorted_tables if table.name != "ai_trial_pictures"]
+
 
 class Before:
     """A database from before this migration, with what the owner said under both IDs."""
@@ -166,7 +169,7 @@ class Before:
         with self.factory() as session:
             rows_before = everything(session)
 
-        command.upgrade(self._config, "head")
+        command.upgrade(self._config, "0012_own_slots")
 
         with self.factory() as session:
             assert everything(session) == rows_before
@@ -177,7 +180,7 @@ class Before:
     def upgrade_again(self) -> None:
         """Back to the version before it, and to this one again."""
         command.downgrade(self._config, "0011_storage")
-        command.upgrade(self._config, "head")
+        command.upgrade(self._config, "0012_own_slots")
 
     # --- After it ---
 
@@ -203,7 +206,7 @@ def everything(session: Session) -> dict[str, list[dict[str, Any]]]:
     """Every row that has to stay as it is, and how many there are of the others."""
     found = {}
 
-    for table in Base.metadata.sorted_tables:
+    for table in _TABLES:
         rows = [dict(row) for row in session.execute(select(table)).mappings()]
 
         if table.name not in _MAY_CHANGE:
@@ -437,7 +440,7 @@ def _all_rows(before: Before) -> dict[str, list[str]]:
     with before.factory() as session:
         return {
             table.name: sorted(str(row) for row in session.execute(select(table)))
-            for table in Base.metadata.sorted_tables
+            for table in _TABLES
         }
 
 

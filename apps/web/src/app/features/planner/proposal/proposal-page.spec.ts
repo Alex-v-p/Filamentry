@@ -128,6 +128,22 @@ describe('ProposalPage', () => {
     expect(toastText()).toContain('Plan accepted, 64 g reserved');
   });
 
+  it('shows the year beside a plan of another clock, and no difference', async () => {
+    await open(
+      proposal({
+        causes: [{ code: 'calculated_again', facts: { compares_two_clocks: true } }],
+        totals_before: { ...totals, off_bed_at: '2026-12-28T17:00:00Z' },
+        why: ['The times of the two plans aren’t compared.'],
+      }),
+    );
+
+    const text = document.body.textContent;
+
+    expect(text).toContain('Mon 28 Dec 2026, 18:00');
+    expect(text).toContain('Mon 19 Jan 2026, 18:00');
+    expect(text).not.toMatch(/\d (h|min) (earlier|later)/);
+  });
+
   it('looks up an accept without an answer and never sends it again', async () => {
     await open(proposal());
 

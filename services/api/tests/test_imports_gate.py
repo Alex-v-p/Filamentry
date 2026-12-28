@@ -62,6 +62,8 @@ def test_four_reasons_to_turn_a_file_down(name: str, content: bytes, code: Refus
         ("page.png", b"<svg></svg>", FileRole.OTHER),
         ("logo.svg", b"<svg></svg>", FileRole.OTHER),
         ("photo.heic", b"....ftypheic", FileRole.OTHER),
+        ("photo.heic", b"\x00\x00\x00\x14ftypheic\x00\x00\x00\x00mif1", FileRole.IMAGE),
+        ("photo.jpg", b"\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00heic", FileRole.IMAGE),
         ("manual.pdf", b"%PDF-1.7", FileRole.DOCUMENT),
         ("part.step", b"ISO-10303-21;", FileRole.CAD_SOURCE),
     ],

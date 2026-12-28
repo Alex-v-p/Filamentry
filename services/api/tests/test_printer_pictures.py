@@ -2,6 +2,7 @@
 camera picture of a print")."""
 
 import shutil
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from filamentry.printer import frames
 from filamentry.printer.contracts import CameraFrame, PrinterStatus, StretchKind
 from filamentry.printer.models import Attempt, Printer, Stretch
 from filamentry.printer.observer import Observation
+from tests.parsing_samples import picture as photo_bytes
 from tests.test_printer_support import (
     START,
     Bench,
@@ -240,16 +242,22 @@ def test_the_camera_picture_can_be_the_photo(
     client: TestClient, bench: Bench, others: Others
 ) -> None:
     bench.see(look(0, progress=0), picture(0, "first"))
-    bench.see(look(10, PrinterStatus.FINISHED, progress=100), picture(10, "done"))
+    done = replace(picture(10, "done"), data=photo_bytes())
+    bench.see(look(10, PrinterStatus.FINISHED, progress=100), done)
     [attempt] = attempts_of(bench.factory)
     assert client.get(f"{ATTEMPTS}/{attempt.id}/form").json()["camera_picture"]
 
     saved = _confirm(client, attempt, photo={"use_camera_picture": True})
     assert saved.status_code == 200, saved.text
+    photo_url = f"{ATTEMPTS}/{attempt.id}/photo"
+    saved_photo = client.get(photo_url)
+    assert saved_photo.status_code == 200
+    assert saved_photo.headers["content-type"] == "image/webp"
     # A copy: a later picture doesn't change it.
-    bench.see(look(20, PrinterStatus.IDLE), picture(20, "cleared"))
+    cleared = replace(picture(20, "cleared"), data=photo_bytes(96))
+    bench.see(look(20, PrinterStatus.IDLE), cleared)
 
-    assert client.get(f"{ATTEMPTS}/{attempt.id}/photo").content == picture(10, "done").data
+    assert client.get(photo_url).content == saved_photo.content
 
 
 def test_without_a_camera_picture_it_is_refused(

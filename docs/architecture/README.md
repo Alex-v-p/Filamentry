@@ -300,7 +300,7 @@ An entry is never rewritten, so it stores its finished text, and nothing that ca
 
 ## Changing the database or the API in parallel
 
-- **One Alembic head.** The chain `0001_core` … `0011_storage` holds one reserved revision per module. During the first build, the module's owner fills in its own revision and touches no other. Development databases are recreated (`wt:rm`, or `down --volumes`) when a revision changes. After the first release these revisions are frozen; from then on each change adds a revision at the end, one at a time.
+- **One Alembic head.** The chain `0001_core` … `0011_storage` holds one revision per module; what came later follows it, up to `0013_trial_uploads`. **A revision that was pushed never changes again** (since 28 December 2026, `tests/test_migrations_pushed.py`): a database that has it would never get the change. Each change adds a revision at the end, one at a time.
 - **Generated contract.** Parallel slices don't commit `services/api/openapi/` or the generated web types. They check with `npm run check:changed -- --slice`; the integration branch regenerates both after each merge.
 
 ## Contracts between the API and the web app

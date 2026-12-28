@@ -198,4 +198,69 @@ describe('the model page', () => {
 
     expect(request.request.params.has('rev')).toBe(false);
   });
+
+  const several = {
+    ...page,
+    shown: null,
+    in_use: null,
+    parts: {
+      parts: [
+        {
+          id: 'p',
+          name: 'Lid',
+          quantity: 1,
+          kind: 'needed',
+          version: 1,
+          in_use: 'b',
+          in_use_label: 'b',
+          owner_chose: false,
+          status: 'not_checked',
+          good_pieces: 0,
+          failed_prints: 0,
+          has_unknown_prints: false,
+          filaments: null,
+          shares_colour: false,
+          next_revision_label: 'c',
+        },
+      ],
+      removed: [],
+    },
+  };
+
+  const wholeFile = {
+    id: 'f1',
+    stored_file_id: 's9',
+    revision_id: null,
+    display_name: 'box.3mf',
+    role: 'model',
+    size_bytes: 10,
+    sha256: 'x',
+    missing_since: null,
+    size_mm: { x: '1', y: '1', z: '1' },
+    unit: 'mm',
+    unit_provenance: null,
+    parse_problem: null,
+  };
+
+  it.each([
+    ['the shape of a part', { view_file_id: 'f2', view_stored_file_id: 's2' }, [], 's2'],
+    ['the file of the whole model', {}, [wholeFile], 's9'],
+  ])('shows %s for a model with several parts', async (_, view, files, storedFileId) => {
+    await open('/m1');
+    await answer(PAGE, { ...several, revisions: [{ ...revision, ...view }] });
+    await answer(DETAIL, { ...detail, files });
+
+    const viewer = harness.fixture.debugElement.query(By.css('app-model-view'));
+
+    expect(viewer.componentInstance.source().fileId).toBe(storedFileId);
+    expect(text()).not.toContain('No shape');
+  });
+
+  it('says why a model with several parts has nothing to show', async () => {
+    await open('/m1');
+    await answer(PAGE, several);
+    await answer(DETAIL, detail);
+
+    expect(text()).toContain('None of its parts has a file with a shape.');
+  });
 });

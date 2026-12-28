@@ -11,14 +11,17 @@ from uuid import UUID
 
 from fastapi.responses import Response
 from PIL import Image, ImageOps
-from sqlalchemy.orm import Session
 
+from filamentry.core.database import unit_of_work
 from filamentry.core.errors import NotFoundError
+from filamentry.core.heic import HEIC_HEADER_BYTES, is_heic
+from filamentry.core.settings import get_settings
+from filamentry.imports.parsing.reader import photo_preview
 from filamentry.library.downloads import SAFE_HEADERS
 from filamentry.library.files import get_stored_file, stored_file_path
 from filamentry.library.records import get_model_file
 
-# The content decides, never the name. An SVG can hold active content, and HEIC can't be read here.
+# An SVG can hold active content. HEIC is decoded in the limited reader.
 _READABLE = ("JPEG", "PNG", "WEBP")
 
 _LARGE_SIDE = 2400
@@ -32,21 +35,39 @@ _DRAWING = BoundedSemaphore(2)
 _CAN_SHRINK = {"RGB", "RGBA", "L", "LA", "CMYK", "YCbCr"}
 
 
-def picture(
-    session: Session, model_file_id: UUID, *, small: bool, if_none_match: str | None
-) -> Response:
-    reference = get_model_file(session, model_file_id)
-    stored = get_stored_file(session, reference.stored_file_id)
-    etag = f'"{stored.sha256[:16]}-{"small" if small else "large"}"'
+def picture(model_file_id: UUID, *, small: bool, if_none_match: str | None) -> Response:
+    with unit_of_work() as session:
+        reference = get_model_file(session, model_file_id)
+        stored = get_stored_file(session, reference.stored_file_id)
+        etag = f'"{stored.sha256[:16]}-{"small" if small else "large"}"'
+        path = stored_file_path(session, stored.id)
+
     headers = {**SAFE_HEADERS, "ETag": etag, "Cache-Control": "private, no-cache"}
 
     if if_none_match == etag:
         return Response(status_code=304, headers=headers)
 
-    path = stored_file_path(session, stored.id)
-
     if not path.is_file():
         raise NotFoundError("The stored file is not on disk. Restore it from a backup.")
+
+    longest_side = _SMALL_SIDE if small else _LARGE_SIDE
+
+    with path.open("rb") as source:
+        heic = is_heic(source.read(HEIC_HEADER_BYTES))
+
+    if heic:
+        preview = photo_preview(
+            path,
+            longest_side=longest_side,
+            max_pixels=_MOST_PIXELS,
+            max_bytes=get_settings().max_upload_bytes,
+        )
+
+        if preview is None:
+            raise _no_picture()
+
+        data, media_type = preview
+        return Response(data, media_type=media_type, headers=headers)
 
     try:
         with warnings.catch_warnings():
@@ -58,7 +79,7 @@ def picture(
                     raise _no_picture()
 
                 with _DRAWING:
-                    data = _drawn_anew(image, _SMALL_SIDE if small else _LARGE_SIDE)
+                    data = _drawn_anew(image, longest_side)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise _no_picture() from error
 

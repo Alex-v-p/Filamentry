@@ -72,6 +72,12 @@ interface Option {
           />
         </div>
 
+        @if (isSamplePrinter) {
+          <p class="s m">
+            These are the slots of the sample printer. They take sample spools only, not your own.
+          </p>
+        }
+
         @if (surface.data.failed() && !surface.data.rows()) {
           <p class="st bad" role="alert"><app-icon name="warn" />The spools didn’t load</p>
 
@@ -81,7 +87,11 @@ interface Option {
         } @else if (!surface.data.rows()) {
           <p class="s m" role="status">Loading your spools</p>
         } @else if (findsNothing()) {
-          <p class="b" role="status">No spool called “{{ typed().trim() }}”</p>
+          <p class="b" role="status">
+            No {{ surface.data.offers === 'demo' ? 'sample ' : '' }}spool called “{{
+              typed().trim()
+            }}”
+          </p>
 
           <!-- A place for sample spools takes no spool of your own, so it offers none. -->
           @if (surface.data.offers !== 'demo') {
@@ -138,6 +148,10 @@ class SpoolList {
   protected readonly id = inject(_IdGenerator).getId('spool-list-');
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  /** Its slots refuse the owner's own spools, so the list says why it hasn't got them. */
+  protected readonly isSamplePrinter =
+    this.surface.data.offers === 'demo' && this.surface.data.offersSlotContents;
 
   protected readonly typed = signal('');
 

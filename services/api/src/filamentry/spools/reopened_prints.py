@@ -18,11 +18,11 @@ but the entry of the slot change has the line all the same: it opens when that m
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.spools import history
@@ -30,6 +30,7 @@ from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.contracts import (
     PRINTS_WITH_OTHER_LINES_FACT,
     SlotChange,
+    SlotKind,
     UsageLine,
 )
 from filamentry.spools.forms_shown import (
@@ -47,6 +48,7 @@ from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
 from filamentry.spools.open_lines import (
     CLOSED_FACT,
     KEPT_OPEN_FACT,
+    NOTHING_REOPENED,
     OPENED_FACT,
     OpenLine,
     ReopenedPrints,
@@ -62,9 +64,11 @@ from filamentry.spools.print_rows import (
     load_prints,
     stretch_of,
 )
-from filamentry.spools.print_spools import overlaps
+from filamentry.spools.print_spools import named_since_unknown_after, overlaps
 from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.settlements import as_usage
+from filamentry.spools.slot_reading import row_before
+from filamentry.spools.slot_starts import last_known_start
 from filamentry.spools.undone_slots import (
     SlotsBefore,
     back_through,
@@ -72,6 +76,7 @@ from filamentry.spools.undone_slots import (
     joins,
     prints_joined_by,
     slot_of,
+    slots_used_by,
 )
 
 # In the entry of an undo.
@@ -353,6 +358,26 @@ def _open_after_changes(
         opened += [{**one, CHANGE_FACT: str(step.change.id)} for one in _facts_of_row(booked, row)]
         is_changed = is_changed or bool(booked.booked_in)
 
+    # Another spool since nobody knows when, named while the print was taken back.
+    named_in = {step.change.facts["interval_id"]: step.change.id for step, _ in before_steps}
+    counting = [row for row in slot_rows if row.voided_at is None]
+
+    ended_by = stretch_of(attempt).ended_by
+
+    for slot in slots_used_by(rows, attempt):
+        for row in named_since_unknown_after(slot, ended_by, counting):
+            if row.spool_id is None or ended_by is None or str(row.id) not in named_in:
+                continue
+
+            # Only its start was corrected, so no other spool was named.
+            if last_known_start(session, row).loaded_from < ended_by:
+                continue
+
+            change_id = named_in[str(row.id)]
+            booked = _open_joined(session, row, row.spool_id, [attempt_id])
+            opened += [{**one, CHANGE_FACT: str(change_id)} for one in _facts_of_row(booked, row)]
+            is_changed = is_changed or bool(booked.booked_in)
+
     return opened, is_changed
 
 
@@ -524,6 +549,11 @@ def prints_during(session: Session, change: SlotChange, since: datetime) -> list
         )
     )
 
+    maybe_swapped = last_print_before(session, change)
+
+    if maybe_swapped is not None:
+        found.add(maybe_swapped)
+
     # Any other content opens no line here.
     if current is not None:
         found |= set(_confirmed_during(session, change.printer_id, (current.loaded_from, since)))
@@ -539,6 +569,126 @@ def lock_prints_during(session: Session, change: SlotChange, since: datetime) ->
     lock_prints(session, prints)
 
     return prints
+
+
+def last_print_before(session: Session, change: SlotChange) -> UUID | None:
+    """The confirmed print that a swap may lie in, when another spool is named in the slot with "I
+    don't know" since when (D4, "Slots"). Ask before the slot changes.
+
+    ASSUMPTION(unknown-swap): there was one swap, so only the last confirmed print from that slot
+    since its last known change asks about it. One that isn't confirmed yet has both spools by
+    itself (``with_named_since_unknown``). None when a print from that slot still runs, which has
+    both as well.
+    """
+    if not change.since_unknown or change.spool_id is None or change.slot_kind is SlotKind.UNKNOWN:
+        return None
+
+    current = session.scalar(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == change.printer_id,
+            SlotInterval.slot_kind == change.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(change.channel),
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until.is_(None),
+        )
+    )
+
+    if current is None or current.spool_id in (None, change.spool_id):
+        return None
+
+    changed_after, spool_ids = _since_last_known(session, current)
+    rows = load_prints(
+        session,
+        [
+            and_(
+                AttemptUsage.printer_id == change.printer_id,
+                AttemptUsage.is_removed.is_(False),
+                AttemptUsage.uses.is_not(None),
+                or_(_ended_by().is_(None), _ended_by() > changed_after),
+            )
+        ],
+    )
+    slot = (current.slot_kind, current.channel)
+    in_slot = _in_slot(session, rows.attempts, slot)
+    used_it = [
+        attempt
+        for attempt_id, attempt in rows.attempts.items()
+        if spool_ids & in_slot.get(attempt_id, set())
+        # Without a known slot, its line says that the spool was in it.
+        or any(
+            line.spool_id in spool_ids and line.channel in (None, current.channel)
+            for line in rows.lines.get(attempt_id, [])
+        )
+    ]
+
+    if any(stretch_of(attempt).ended_by is None for attempt in used_it):
+        return None
+
+    confirmed = [attempt for attempt in used_it if attempt.is_settled]
+    # ``effective_at`` is there since the first settlement.
+    last = max(confirmed, key=lambda one: (one.effective_at, one.attempt_id), default=None)
+
+    return None if last is None else last.attempt_id
+
+
+def _since_last_known(session: Session, current: SlotInterval) -> tuple[datetime, set[UUID]]:
+    """The last moment at which the owner surely knew what went in the slot, and the spools that
+    were in it since. A row since "I don't know" only says when it was saved."""
+    spool_ids: set[UUID] = set()
+    row = current
+
+    while True:
+        if row.spool_id is not None:
+            spool_ids.add(row.spool_id)
+
+        known = last_known_start(session, row)
+
+        if not known.since_unknown:
+            return known.loaded_from, spool_ids
+
+        before = row_before(session, row)
+
+        if before is None:
+            return _unknown_since(session, row), spool_ids
+
+        row = before
+
+
+def _unknown_since(session: Session, row: SlotInterval) -> datetime:
+    """When the slot became unknown before this row. The earliest moment when it always was."""
+    until = session.scalar(
+        select(func.max(SlotInterval.loaded_until)).where(
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_until <= row.loaded_from,
+        )
+    )
+
+    return until or datetime.min.replace(tzinfo=UTC)
+
+
+def open_maybe_swapped(
+    session: Session, attempt_id: UUID, change: SlotChange, spool_id: UUID
+) -> ReopenedPrints:
+    """The spool of the change gets an open line in the print from ``last_print_before``. It is the
+    line of the slot's own spool, so another start of it can take the line away again."""
+    slot = (change.slot_kind, change.channel)
+
+    if was_answered(session, attempt_id, slot, spool_id, beside=None):
+        return NOTHING_REOPENED
+
+    line = OpenLine(attempt_id, spool_id, change.channel)
+
+    return book_lines(session, spool_id, close=(), open_=(line,), joined_in={attempt_id})
+
+
+def _ended_by() -> ColumnElement[datetime | None]:
+    """``PrintStretch.ended_by``, for a query."""
+    is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
+
+    return case((is_settled, AttemptUsage.effective_at), else_=AttemptUsage.reported_ended_by)
 
 
 def _confirmed_during(

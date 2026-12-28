@@ -150,7 +150,12 @@ def joining_file(
         has_one_part=has_one_part,
         for_filaments=rules.for_filaments,
     )
-    shapes.note_file(session, file, accepted_part_ids=rules.accepted_part_ids)
+    shapes.note_file(
+        session,
+        file,
+        accepted_part_ids=rules.accepted_part_ids,
+        reshaped_revision_id=rules.reshaped_revision_id,
+    )
 
     return file
 

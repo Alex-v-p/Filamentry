@@ -39,7 +39,7 @@ const MOST_SHOWN = 8;
     }
 
     @if (chosen()?.plateId || chosen()?.revisionId) {
-      <p class="s m">{{ chosen()!.detail }}, from your library</p>
+      <p class="s m">{{ libraryNote() }}</p>
     } @else if (chosen() && !isSearching()) {
       <p class="s m">Not in your library. You can link it later</p>
     }
@@ -115,6 +115,13 @@ export class PrintedField {
   protected readonly text = linkedSignal(() => this.chosen()?.name ?? '');
 
   protected readonly modelId = linkedSignal(() => this.startModelId());
+
+  /** Opened from a plate, the name is that of the plate already and there is no detail. */
+  protected readonly libraryNote = computed(() => {
+    const detail = this.chosen()?.detail;
+
+    return detail ? `${detail}, from your library` : 'From your library';
+  });
 
   private readonly isTyping = signal(false);
 

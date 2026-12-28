@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.ai import demo_removal as ai
 from filamentry.alerts import demo_removal as alerts
+from filamentry.alerts import service as alerts_service
+from filamentry.core.clock import utc_now
 from filamentry.core.demo_port import stop_recording
 from filamentry.core.errors import ConflictError
 from filamentry.demo import history
@@ -106,6 +108,11 @@ def remove(session: Session, seen: str) -> None:
     planner.remove_demo(session)
     print_ids = printer.demo_print_ids(session)
     ai.remove_demo(session)
+
+    # A plan of the owner's own was on the clock of the recording too, and its visits with it.
+    for printer_id in printer_ids:
+        alerts_service.stop_watching_visits(session, printer_id, utc_now())
+
     alerts.remove_demo(session, print_ids, printer_ids)
     still_named = spools.remove_demo(session, printer_ids)
     printer.remove_demo(session, printer_ids, still_named=still_named)

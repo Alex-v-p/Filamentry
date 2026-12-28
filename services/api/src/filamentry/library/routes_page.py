@@ -201,10 +201,9 @@ def mark_source(session: SessionDep, source_id: UUID, body: LinkState, key: Idem
 
 @router.get("/files/{model_file_id}/picture", response_class=Response)
 def get_picture(
-    session: SessionDep,
     model_file_id: UUID,
     small: bool = False,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     """A JPG, PNG or WebP of the model, drawn anew. Any other file is a 404."""
-    return picture(session, model_file_id, small=small, if_none_match=if_none_match)
+    return picture(model_file_id, small=small, if_none_match=if_none_match)

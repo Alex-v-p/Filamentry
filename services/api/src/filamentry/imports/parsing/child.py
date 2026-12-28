@@ -32,10 +32,22 @@ def parse_job(job: Job) -> ParsedFile:
 
 
 def draw_picture(job: Job) -> bool:
-    """A small copy of a photo that goes along with a model. False: it can't be used."""
-    from filamentry.imports.parsing.photos import save_small_copy
+    """Draw a preview for a model or print photo."""
+    from filamentry.imports.parsing.photos import MAX_PIXELS, save_small_copy
+    from filamentry.imports.parsing.thumbnail import SIZE
 
-    return save_small_copy(Path(job["path"]), Path(job["target"]))
+    path = Path(job["path"])
+    limits = ParseLimits.model_validate(job["limits"])
+
+    if path.stat().st_size > limits.max_file_bytes:
+        return False
+
+    return save_small_copy(
+        path,
+        Path(job["target"]),
+        longest_side=job.get("longest_side") or SIZE,
+        max_pixels=job.get("max_pixels") or MAX_PIXELS,
+    )
 
 
 def compare_shapes(job: Job) -> list[str]:

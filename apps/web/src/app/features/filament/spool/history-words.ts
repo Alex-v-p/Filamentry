@@ -229,7 +229,8 @@ function movedText(line: HistoryLine, print: string): string {
     return `${print} moved`;
   }
 
-  const gaveBack = (toThousandths(line.change_g) ?? 0n) >= 0n;
+  // Unknown grams can only be on the spool that the print moved to.
+  const gaveBack = line.change_g !== null && (toThousandths(line.change_g) ?? 0n) >= 0n;
 
   return `${print} moved ${gaveBack ? 'to' : 'from'} ${other}`;
 }

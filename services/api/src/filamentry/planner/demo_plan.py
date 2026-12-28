@@ -439,7 +439,8 @@ def remove_demo_plans(session: Session) -> None:
     proposal = plan_store.open_proposal(session)
 
     if proposal is not None and _has_a_sample(proposal, run_ids):
-        plan_rows.close(session, proposal.plan_id, PlanState.TURNED_DOWN, utc_now())
+        # The owner didn't turn it down, so it is no version either.
+        plan_rows.close(session, proposal.plan_id, PlanState.REPLACED, utc_now())
 
     _delete_plans(session, session.scalars(select(PlanRow.id).where(PlanRow.is_demo)).all())
     _remove_projects(

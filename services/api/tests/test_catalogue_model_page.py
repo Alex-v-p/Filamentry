@@ -12,6 +12,8 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.catalogue.address import CataloguePage
+from filamentry.catalogue.browsing import list_models
 from filamentry.catalogue.compare import compare
 from filamentry.catalogue.model_files import model_files
 from filamentry.catalogue.model_page import delete_revision, model_page
@@ -414,7 +416,7 @@ def test_files_stand_in_the_order_of_the_design(session: Session) -> None:
     assert [row.kind for row in rows[1:]] == [
         "gcode_3mf",
         "stl",
-        "picture_without_view",
+        "picture",
         "picture",
     ]
 
@@ -581,3 +583,35 @@ def test_the_form_of_a_revision_brings_it_back(client: TestClient, session: Sess
     assert done.status_code == 200
     page = client.get(f"/api/v1/catalogue/models/{sleeve.id}/page").json()
     assert [one["label"] for one in page["revisions"]] == ["a", "b"]
+
+
+# --- Material and colour typed with the grams -----------------------------------------------------
+
+
+def test_typed_figures_give_the_material_and_colour_of_the_used_channels(
+    session: Session,
+) -> None:
+    sleeve = Sleeve(session, "b")
+    plate_id = add_plate(sleeve, "b", 1, None, source=Provenance.MANUAL)
+    imports.set_manual_estimate(
+        session,
+        OWNER,
+        plate_id,
+        channels=(
+            ChannelRequirement(1, "PLA", "White", "#ffffff", None),
+            ChannelRequirement(2, "PETG", "Black", "#000000", Decimal("20")),
+        ),
+        total_grams=Decimal("20"),
+        duration_s=None,
+        not_used=[1],
+    )
+
+    page = model_page(session, sleeve.id)
+    [card] = list_models(session, CataloguePage()).items
+
+    assert page.material is not None
+    assert page.material.origin == "entered"
+    assert [(one.material, one.colour_name) for one in page.material.filaments] == [
+        ("PETG", "Black")
+    ]
+    assert [(one.material, one.colour_name) for one in card.filaments] == [("PETG", "Black")]

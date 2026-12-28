@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.ai import trial_state
 from filamentry.core.clock import utc_now
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
@@ -213,6 +214,19 @@ def test_every_row_of_the_owner_is_as_it_was(own_things: Workshop) -> None:
     assert [(row["weekday_hours"], row["hour_sources"]) for row in settings.values()] == [
         (None, {})
     ]
+
+
+def test_the_example_of_a_camera_trial_comes_and_goes_with_the_demo(own_things: Workshop) -> None:
+    load(own_things.factory)
+
+    with own_things.factory() as session:
+        example = trial_state.with_result(session)
+        assert example is not None and example.is_example
+
+    remove(own_things.factory)
+
+    with own_things.factory() as session:
+        assert trial_state.with_result(session) is None
 
 
 def test_removing_twice_and_loading_again(own_things: Workshop) -> None:

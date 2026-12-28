@@ -16,6 +16,7 @@ import {
   Status,
 } from '../../../shared/ui/feedback';
 import { plannerLinks } from '../data/planner-links';
+import { comparesTwoClocks } from '../proposal/words';
 import { CalculationOutcome } from '../rules/calculation-outcome';
 import { CalculationRun } from '../rules/calculation-run';
 import {
@@ -28,7 +29,7 @@ import {
 } from '../rules/plan-words';
 import { DayTimeline } from '../timeline/day-timeline';
 import { CalendarFile } from './calendar-file';
-import { differenceWords, stateWords, versionName } from './version-words';
+import { differenceWords, movesShown, stateWords, versionName } from './version-words';
 
 type VersionView = components['schemas']['VersionView'];
 
@@ -82,6 +83,8 @@ export class VersionsPage {
 
   protected readonly difference = differenceWords;
 
+  protected readonly movesShown = movesShown;
+
   protected readonly grams = gramsWords;
 
   protected readonly bars = timelineBars;
@@ -112,6 +115,10 @@ export class VersionsPage {
   protected readonly hasAccepted = computed(
     () => this.list.data()?.items.some((one) => one.state === 'accepted') ?? false,
   );
+
+  protected twoClocks(version: VersionView): boolean {
+    return comparesTwoClocks(version.causes);
+  }
 
   protected select(planId: string): void {
     void this.router.navigateByUrl(plannerLinks.version(planId));

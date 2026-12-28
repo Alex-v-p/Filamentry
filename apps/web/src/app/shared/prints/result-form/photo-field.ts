@@ -1,10 +1,10 @@
 /** "Photo (optional)". `PhotoUpload` does the uploading. */
-import { Component, ElementRef, input, output, viewChild } from '@angular/core';
+import { Component, input, output } from '@angular/core';
 
 import { ErrorText } from '../../ui/forms';
 import { Icon } from '../../ui/icon/icon';
 import type { PhotoAnswer } from './answers';
-import { PHOTO_TYPES } from './photo-rules';
+import { PHOTO_FILE_TYPES, PHOTO_TYPES } from './photo-rules';
 
 @Component({
   selector: 'app-photo-field',
@@ -20,6 +20,16 @@ import { PHOTO_TYPES } from './photo-rules';
       tabindex="-1"
       aria-hidden="true"
       [accept]="types"
+      (change)="pick($event)"
+    />
+
+    <input
+      #filePicker
+      class="sr"
+      type="file"
+      tabindex="-1"
+      aria-hidden="true"
+      [accept]="fileTypes"
       (change)="pick($event)"
     />
 
@@ -52,10 +62,19 @@ import { PHOTO_TYPES } from './photo-rules';
           type="button"
           class="btn sm"
           [attr.aria-disabled]="locked() || null"
-          (click)="open()"
+          (click)="open(picker)"
         >
           <app-icon name="photo" />
           Add photo
+        </button>
+
+        <button
+          type="button"
+          class="btn sm"
+          [attr.aria-disabled]="locked() || null"
+          (click)="open(filePicker)"
+        >
+          Choose photo file
         </button>
 
         @if (hasCamera()) {
@@ -102,13 +121,13 @@ export class PhotoField {
 
   readonly removed = output<void>();
 
-  private readonly picker = viewChild.required<ElementRef<HTMLInputElement>>('picker');
-
   protected readonly types = PHOTO_TYPES;
 
-  protected open(): void {
+  protected readonly fileTypes = PHOTO_FILE_TYPES;
+
+  protected open(picker: HTMLInputElement): void {
     if (!this.locked()) {
-      this.picker().nativeElement.click();
+      picker.click();
     }
   }
 

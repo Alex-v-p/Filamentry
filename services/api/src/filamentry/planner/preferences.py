@@ -32,6 +32,8 @@ from filamentry.planner.models import SETTINGS_ID, SettingsRow
 from filamentry.planner.setting_rules import check_values
 from filamentry.planner.stored_dates import current_dates, today
 from filamentry.spools import service as spools
+from filamentry.spools.margin import SpareFilament
+from filamentry.spools.preferences import SpareAsked
 
 HOUR_FIELDS = (*history_text.SWAP_HOURS, history_text.SLEEP_HOURS)
 VALUE_FIELDS = tuple(field.name for field in fields(PlannerValues))
@@ -44,6 +46,12 @@ def setting_value_name(field: str) -> str:
 
 
 # --- Reading --------------------------------------------------------------------------------------
+
+
+def answer_spare(session: Session, asked: SpareAsked) -> None:
+    """The spools hold prints outside the plan by the present setting."""
+    settings = read_settings(session)
+    asked.spare = SpareFilament(1 + settings.extra_percent / 100, settings.extra_g)
 
 
 def get_preferences(session: Session) -> PlannerSettings:

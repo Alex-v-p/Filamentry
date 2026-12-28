@@ -22,6 +22,7 @@ from filamentry.catalogue.schemas_model import (
     ReasonCode,
     RevisionPlates,
 )
+from filamentry.catalogue.typed_colours import typed_filaments
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
@@ -51,7 +52,7 @@ def model_page(session: Session, model_id: UUID, rev: str | None = None) -> Mode
     return ModelPage(
         **found.model_dump(exclude={"revisions", "material"}),
         revisions=cards,
-        material=_from_slicer(plates, shown) or found.material,
+        material=_from_slicer(plates, shown) or found.material or _as_typed(session, plates, shown),
         can={
             PageAction.PRINT_AGAIN: _why_not_print(found, shown),
             PageAction.ARCHIVE: _why_not_archive(session, model_id),
@@ -119,6 +120,23 @@ def _from_slicer(
         filaments=list(filaments),
         origin=MaterialOrigin.SLICER,
         revision_label=shown.label,
+    )
+
+
+def _as_typed(
+    session: Session, plates: Sequence[PlateRequirement], shown: RevisionCard | None
+) -> MaterialOut | None:
+    """When nothing else is known: what the owner typed with the grams."""
+    if shown is None:
+        return None
+
+    filaments = typed_filaments(session, plates_with(plates, shown.id))
+
+    if not filaments:
+        return None
+
+    return MaterialOut(
+        filaments=filaments, origin=MaterialOrigin.ENTERED, revision_label=shown.label
     )
 
 

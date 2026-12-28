@@ -11,7 +11,7 @@ from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import ReservationState
 from filamentry.spools.free_filament_types import LinkedEstimate, PrintOnSpool, UsedStretch
 from filamentry.spools.history_contracts import NotCountedReason
-from filamentry.spools.margin import with_margin
+from filamentry.spools.margin import SpareFilament
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -41,8 +41,10 @@ def prints_on_spool(
     uses: dict[UUID, list[OpenUse]],
     readings: SpoolReadings,
     holds: Sequence[ReservationRow],
+    spare: SpareFilament,
 ) -> tuple[PrintOnSpool, ...]:
-    """Every print that used, uses or may use this spool, each once."""
+    """Every print that used, uses or may use this spool, each once. ``spare``: what a linked
+    estimate holds more than its grams."""
     prints: list[PrintOnSpool] = []
     plates: dict[UUID, list[ReservationRow]] = defaultdict(list)
 
@@ -56,9 +58,9 @@ def prints_on_spool(
         reserved = plates.get(attempt.planned_run_id, []) if attempt.planned_run_id else []
 
         if lines:
-            on_spool = _confirmed(rows, attempt, lines, reserved)
+            on_spool = _confirmed(rows, attempt, lines, reserved, spare)
         elif found := uses.get(attempt.attempt_id):
-            on_spool = _not_confirmed(attempt, found, reserved)
+            on_spool = _not_confirmed(attempt, found, reserved, spare)
         else:
             continue
 
@@ -79,8 +81,10 @@ def _confirmed(
     attempt: AttemptUsage,
     lines: Sequence[SettlementLine],
     reserved: Sequence[ReservationRow],
+    spare: SpareFilament,
 ) -> PrintOnSpool:
-    estimates = _estimates_for(rows.uses_of(attempt), {line.channel for line in lines}, reserved)
+    channels = {line.channel for line in lines}
+    estimates = _estimates_for(rows.uses_of(attempt), channels, reserved, spare)
     used = tuple(
         stretch
         for line in lines
@@ -155,20 +159,24 @@ def _estimates_for(
     uses: Iterable[PrintUse],
     channels: Collection[int | None],
     reserved: Sequence[ReservationRow],
+    spare: SpareFilament,
 ) -> tuple[LinkedEstimate, ...]:
     """What the print's own estimate holds on its spool, unless its plate reserved there."""
     if reserved:
         return ()
 
     return tuple(
-        LinkedEstimate(use.channel, with_margin(use.estimate_g), use.estimate_g, use.waste_missing)
+        LinkedEstimate(use.channel, spare.of(use.estimate_g), use.estimate_g, use.waste_missing)
         for use in uses
         if use.estimate_g is not None and use.channel in channels
     )
 
 
 def _not_confirmed(
-    attempt: AttemptUsage, found: Sequence[OpenUse], reserved: Sequence[ReservationRow]
+    attempt: AttemptUsage,
+    found: Sequence[OpenUse],
+    reserved: Sequence[ReservationRow],
+    spare: SpareFilament,
 ) -> PrintOnSpool:
     certain = [one for one in found if one.spool.is_certain]
     counted = [one.spool for one in certain or found]
@@ -196,7 +204,7 @@ def _not_confirmed(
         seen_running_until=last_seen_running(attempt),
         ended_by=attempt.reported_ended_by if is_open else attempt.effective_at,
         is_estimated=bool(certain) and is_covered and len(estimated) == len(counted),
-        estimates=_estimates_for(estimated, {use.channel for use in estimated}, reserved),
+        estimates=_estimates_for(estimated, {use.channel for use in estimated}, reserved, spare),
         used=unknown or None,
         is_certain=bool(certain),
     )

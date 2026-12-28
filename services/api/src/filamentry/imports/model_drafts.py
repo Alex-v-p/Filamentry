@@ -35,6 +35,7 @@ from filamentry.imports.contracts_adding import (
     Belongs,
     DraftPurpose,
     QuestionCode,
+    ShapeMatch,
     ShownStatus,
     WaitingFor,
 )
@@ -121,6 +122,7 @@ def add_file(session: Session, draft_id: UUID, stream: BinaryIO, found: LookedAt
     # The same file twice in one form is one file.
     for record in _records(session, draft):
         if record.stored_file_id == stored.id:
+            _take_back_in(draft, record)
             return HandedIn(id=record.id)
 
     record = receiving.new_record(
@@ -129,6 +131,18 @@ def add_file(session: Session, draft_id: UUID, stream: BinaryIO, found: LookedAt
     draft.updated_at = utc_now()
 
     return HandedIn(id=record.id)
+
+
+def _take_back_in(draft: ModelDraft, record: ImportRecord) -> None:
+    """A file that was taken out of the form and is chosen again counts again."""
+    left_out = draft.draft.get("left_out_files", [])
+
+    if str(record.id) not in left_out:
+        return
+
+    others = [one for one in left_out if one != str(record.id)]
+    draft.draft = {**draft.draft, "left_out_files": others}
+    draft.updated_at = utc_now()
 
 
 def change(session: Session, draft_id: UUID, change: DraftChangeIn) -> None:
@@ -219,6 +233,81 @@ def _empty(waiting_for: list[WaitingFor]) -> ReviewOut:
 # --- Filing ---------------------------------------------------------------------------------------
 
 
+def _other_shape_question(
+    session: Session, draft: ModelDraft, record: ImportRecord
+) -> QuestionOut | None:
+    """A shape that is neither equal nor close to one of the model: the owner says what it is."""
+    parsed = pairing.parsed_of(record)
+
+    if record.role != FileRole.MODEL or parsed is None or filing.is_slice_only(parsed):
+        return None
+
+    if draft.purpose == DraftPurpose.REVISION:
+        return None
+
+    place = belonging.question_about_place(session, record, only_model_id=draft.model_id)
+
+    if place is not None and any(choice.match for choice in place.choices):
+        return None
+
+    return belonging.question_about_other_shape(session, record, draft.model_id, draft.revision_id)
+
+
+def _asked_shapes(
+    session: Session, draft: ModelDraft, records: Sequence[ImportRecord]
+) -> set[UUID]:
+    """The files that the answer about another shape is about. The form holds one answer, and it
+    names the revision from before, so the other files must not simply follow it."""
+    answers = drafts.draft_in(draft.draft)
+    chosen = answers.belongs_to
+
+    if chosen is None or chosen.kind not in (Belongs.REVISION, Belongs.NEW_REVISION):
+        return set()
+
+    return {
+        record.id
+        for record in records
+        if record.id not in answers.left_out_files
+        and _other_shape_question(session, draft, record) is not None
+    }
+
+
+def _place_beside(
+    session: Session, draft: ModelDraft, record: ImportRecord, revision_id: UUID | None
+) -> BelongsTo | None:
+    """A file that comes along with the asked one. None: the answer counts for it too.
+
+    ``revision_id``: the revision that the asked file went to.
+    """
+    parsed = pairing.parsed_of(record)
+
+    if record.role != FileRole.MODEL or parsed is None:
+        return None
+
+    if filing.is_slice_only(parsed):
+        if revision_id is None:
+            return None
+
+        whole_model = BelongsTo(
+            kind=Belongs.WHOLE_MODEL, model_id=draft.model_id, revision_id=revision_id
+        )
+
+        if draft.plate_id is not None and len(parsed.plates) == 1:
+            on_plate = {"kind": Belongs.PLATE, "plate_id": draft.plate_id}
+
+            return whole_model.model_copy(update=on_plate)
+
+        return whole_model
+
+    # A shape that the model has is still recognised as the revision it is.
+    known = belonging.question_about_place(session, record, only_model_id=draft.model_id)
+
+    if known is None or not any(choice.match is ShapeMatch.SAME for choice in known.choices):
+        return None
+
+    return known.suggested if known.code in _SETTLED else None
+
+
 def _place(
     session: Session, draft: ModelDraft, record: ImportRecord
 ) -> tuple[BelongsTo, QuestionOut | None]:
@@ -250,6 +339,13 @@ def _place(
         return whole_model.model_copy(update={"kind": Belongs.NEW_REVISION}), None
 
     question = belonging.question_about_place(session, record, only_model_id=draft.model_id)
+
+    # A shape that is neither equal nor close to one of the model: the owner says what it is.
+    if question is None or not any(choice.match for choice in question.choices):
+        other = belonging.question_about_other_shape(session, record, draft.model_id, revision_id)
+
+        if other is not None:
+            return whole_model, other
 
     if question is None:
         # A shape that looks like nothing here: a new revision or part, asked per shape.
@@ -296,12 +392,17 @@ def _file_all(
     _lock(session, draft, records)
     before = settling.model_before(session, draft.model_id)
     total = Applied(model_id=draft.model_id)
+    asked = _asked_shapes(session, draft, records)
+    asked_went_to: UUID | None = None
 
     for record in _in_order(records):
         if record.id in answers.left_out_files:
             continue
 
         place, question = _place(session, draft, record)
+
+        if asked and record.id not in asked:
+            place = _place_beside(session, draft, record, asked_went_to) or place
 
         if question is not None:
             total.questions.append(question)
@@ -316,6 +417,9 @@ def _file_all(
             for_filaments=_filaments_of(draft),
         )
         total.add(applying.apply(session, actor, subject))
+
+        if record.id in asked:
+            asked_went_to = record.revision_id
 
     return review.outcome(
         session, actor, answers, total, before, tick_basis=drafts.basis_in(draft.draft)

@@ -25,11 +25,12 @@ from filamentry.imports import (
     receiving,
     reslice,
     shape_roles,
+    shapes,
 )
 from filamentry.imports.applied import Applied, Subject
 from filamentry.imports.applying_figures import add_figures, file_partners, plates_of
 from filamentry.imports.contracts import ImportStatus, PlateContent
-from filamentry.imports.contracts_adding import Belongs, WaitingFor
+from filamentry.imports.contracts_adding import Belongs, ShapeMatch, WaitingFor
 from filamentry.imports.filled_in import fill_in, value_of
 from filamentry.imports.grouping import group_objects
 from filamentry.imports.known_models import KnownModel, load_models, shape_index
@@ -304,9 +305,17 @@ def _add_shapes(
         links = shape_roles.ShapeLinks(
             {key: revision_id for one in groups for key in one.object_keys}
         )
-        rules = LinkRules(
-            target_revision_id=revision_id, accepted_part_ids=[part_id], links=links.links
-        )
+
+        if _is_other_shape(session, record, groups[0].fingerprint, revision_id):
+            rules = LinkRules(
+                target_revision_id=revision_id,
+                reshaped_revision_id=revision_id,
+                links=links.links,
+            )
+        else:
+            rules = LinkRules(
+                target_revision_id=revision_id, accepted_part_ids=[part_id], links=links.links
+            )
     else:
         index = shape_index(session, from_json(record.shape_matches))
         plans = shape_roles.plan_rows(groups, model, index, draft)
@@ -390,6 +399,23 @@ def _revision_given(
     ref = library.revision_refs(session, [belongs.revision_id])[belongs.revision_id]
 
     return (ref.revision_id, ref.part_id) if groups == 1 else None
+
+
+def _is_other_shape(
+    session: Session, record: ImportRecord, fingerprint: str | None, revision_id: UUID
+) -> bool:
+    """Neither equal nor close to what the revision has, so it isn't the same part sliced again.
+    A shape that wasn't read is unknown, and changes nothing."""
+    found = shapes.of_revisions(session, [revision_id]).get(revision_id)
+
+    if fingerprint is None or found is None or found.current is None:
+        return False
+
+    known = {one.shape for one in found.current.shapes if one.shape} | found.accepted
+    index = shape_index(session, from_json(record.shape_matches))
+    alike = (ShapeMatch.SAME, ShapeMatch.CLOSE)
+
+    return bool(known) and all(index.compare(fingerprint, one) not in alike for one in known)
 
 
 def _check_revision(session: Session, belongs: BelongsTo) -> None:

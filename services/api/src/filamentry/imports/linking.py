@@ -34,6 +34,8 @@ class LinkRules:
     new_revisions: Mapping[UUID, UUID] = field(default_factory=dict)  # part -> changed revision
     # The owner saw that these parts have another shape here and keeps the revision they have.
     accepted_part_ids: Collection[UUID] = ()
+    # "Add it to revision b" with another shape (E22): this revision gets the shape of the file.
+    reshaped_revision_id: UUID | None = None
     is_new_model: bool = False  # made for this file, so the file says how many copies it needs
     # Files grouped into one model: a shape the model does not have yet is asked about.
     ask_unmatched: bool = False

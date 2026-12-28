@@ -468,7 +468,9 @@ describe('the slot drawer', () => {
       search.dispatchEvent(new Event('input'));
       TestBed.inject(ApplicationRef).tick();
 
-      expect(list.textContent).toContain('No spool called');
+      expect(list.textContent).toContain('No sample spool called “Pink”');
+      expect(list.textContent).toContain('These are the slots of the sample printer.');
+      expect(list.textContent).toContain('They take sample spools only, not your own.');
       expect(list.textContent).not.toContain('Add a spool');
       surfaces.current!.ref.close();
     });

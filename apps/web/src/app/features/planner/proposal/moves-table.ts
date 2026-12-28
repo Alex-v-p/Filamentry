@@ -36,6 +36,9 @@ type Move = components['schemas']['MoveView'];
 export class MovesTable {
   readonly moves = input.required<readonly Move[]>();
 
+  /** The two plans are on two clocks, so their dates have the year. */
+  readonly withYear = input(false);
+
   protected name(move: Move): string {
     return plateName(move.plate);
   }
@@ -45,7 +48,7 @@ export class MovesTable {
   }
 
   protected start(at: string | null, place: number | null): string {
-    return place === null ? 'not planned' : whenText(at);
+    return place === null ? 'not planned' : whenText(at, this.withYear());
   }
 
   protected spools(spools: readonly SpoolInPlan[]): string {

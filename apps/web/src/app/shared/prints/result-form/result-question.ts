@@ -21,11 +21,13 @@ const NAMES: Record<Choice, string> = {
     <span class="lab">Result</span>
 
     <div class="row g8 flex-wrap">
-      <div class="seg flex-[999_1_240px]" role="group" aria-label="Result">
+      <!-- The switch hides what overflows it, so it asks for the width of its choices, and wraps
+        them when even a whole line is too narrow. -->
+      <div class="seg flex-[999_1_auto] flex-wrap" role="group" aria-label="Result">
         @for (choice of outcomes(); track choice) {
           <button
             type="button"
-            class="justify-center whitespace-nowrap"
+            class="grow justify-center whitespace-nowrap"
             [attr.aria-pressed]="choice === result()"
             [attr.aria-disabled]="locked() || null"
             (click)="choose(choice)"

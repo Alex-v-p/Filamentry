@@ -149,11 +149,21 @@ def note_logged(session: Session, attempt: Attempt) -> None:
 
 def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]) -> None:
     """The owner put another spool on the line of each of these, so they weren't in the print."""
-    if not replaced or not is_by_hand(attempt):
+    _note_changes_of(session, attempt, replaced)
+
+
+def note_named(session: Session, attempt: Attempt, named: Collection[UUID]) -> None:
+    """A later form names these for the first time. What the slots say about them by now says from
+    which slot their grams came (D4, criterion 64)."""
+    _note_changes_of(session, attempt, named)
+
+
+def _note_changes_of(session: Session, attempt: Attempt, spool_ids: Collection[UUID]) -> None:
+    if not spool_ids or not is_by_hand(attempt):
         return
 
     known = set(_known_to(attempt))
-    known |= {one for one in _changes_by_now(session, attempt) if one.spool_id in replaced}
+    known |= {one for one in _changes_by_now(session, attempt) if one.spool_id in spool_ids}
     attempt.known_when_named = _KNOWN.dump_python(sorted(known, key=str), mode="json")
     session.flush()
 

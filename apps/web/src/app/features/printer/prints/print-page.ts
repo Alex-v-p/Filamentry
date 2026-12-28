@@ -26,6 +26,7 @@ import { formatDate, formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
+import { PrintPhoto } from '../../../shared/prints/print-photo';
 import { plannedName, plannedSpools } from '../../../shared/prints/result-form/planned-words';
 import { Merged, SamePrintQuestion } from '../../../shared/prints/result-form/same-print-question';
 import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
@@ -79,6 +80,7 @@ const FITS: Record<string, string> = {
     LoadSkeleton,
     LoadState,
     ModelLinkCard,
+    PrintPhoto,
     RouterLink,
     SamePrintQuestion,
     Status,
@@ -102,8 +104,19 @@ const FITS: Record<string, string> = {
         @if (page.data(); as data) {
           <div class="col g32">
             <div class="row g16 wrap">
-              @if (pictureUrl(); as url) {
-                <img class="h-24 w-36 rounded-lg object-cover" [src]="url" [alt]="pictureName()" />
+              @if (data.picture === 'photo') {
+                <app-print-photo
+                  class="h-24 w-36"
+                  [attemptId]="data.attempt.id"
+                  [version]="data.attempt.version"
+                  [showFallback]="!confirmed()"
+                />
+              } @else if (data.picture === 'camera') {
+                <img
+                  class="h-24 w-36 rounded-lg object-cover"
+                  [src]="'/api/v1/printer/attempts/' + data.attempt.id + '/camera-picture'"
+                  alt="Last camera picture"
+                />
               }
 
               <div class="col g4 grow">
@@ -270,10 +283,10 @@ const FITS: Record<string, string> = {
                       </dl>
 
                       @if (data.attempt.has_photo) {
-                        <img
-                          class="max-w-xs rounded-lg"
-                          alt="Your photo of this print"
-                          [src]="photoUrl()"
+                        <app-print-photo
+                          class="w-full max-w-xs"
+                          [attemptId]="data.attempt.id"
+                          [version]="data.attempt.version"
                         />
                       }
                     }
@@ -606,25 +619,6 @@ export class PrintPage {
 
   protected readonly removedOn = computed(() =>
     dayText(this.page.data()?.attempt.removed_at ?? null),
-  );
-
-  protected readonly pictureUrl = computed(() => {
-    const data = this.page.data();
-    const base = `/api/v1/printer/attempts/${data?.attempt.id}`;
-
-    if (data?.picture === 'photo') {
-      return `${base}/photo`;
-    }
-
-    return data?.picture === 'camera' ? `${base}/camera-picture` : null;
-  });
-
-  protected readonly pictureName = computed(() =>
-    this.page.data()?.picture === 'photo' ? 'Your photo' : 'Last camera picture',
-  );
-
-  protected readonly photoUrl = computed(
-    () => `/api/v1/printer/attempts/${this.page.data()?.attempt.id}/photo`,
   );
 
   protected readonly filament = computed(() => filamentRows(this.page.data()!, this.facts.data()));

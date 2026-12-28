@@ -33,12 +33,14 @@ from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import saved_form
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotKind, SpoolStock, UsageLine
+from filamentry.spools.contracts import ReservationState, SlotKind, SpoolStock, UsageLine
 from filamentry.spools.history_contracts import HistoryKind, HistoryLine
 from filamentry.spools.print_contracts import Measured, NotMeasured, PrintSpool
 
 # Enough to look back past everything that happened to a spool since a print that still waits.
 _LOOK_BACK = 200
+
+_RESERVED = (ReservationState.HELD, ReservationState.AWAITING_SETTLEMENT)
 
 
 @dataclass(frozen=True)
@@ -140,8 +142,9 @@ def _open_form(
     ]
 
     if lines and not names_a_slot and all(line.stock is None for line in lines):
-        # Nobody knows a slot: the plate can still say which loaded spools it must be.
-        found = _loaded_for_plate(session, attempt)
+        # Nobody knows a slot: the plan and the plate can still say which spools it must be.
+        planned = _planned_spools(session, attempt) if is_draft else {}
+        found = _loaded_for_plate(session, attempt, planned)
 
         if found:
             return found, FormPlaces(tuple(map(_as_place, found)), is_draft=is_draft)
@@ -281,8 +284,25 @@ def _with_estimate(attempt: Attempt, line: DraftLine) -> DraftLine:
     )
 
 
-def _loaded_for_plate(session: Session, attempt: Attempt) -> list[DraftLine]:
-    """Per filament of the plate the one loaded spool that it can be, else an unknown spool."""
+def _planned_spools(session: Session, attempt: Attempt) -> dict[int, UUID]:
+    """By the number of the filament in the file: what is reserved for the planned print."""
+    run_id = attempt.planned_run_id
+
+    if run_id is None:
+        return {}
+
+    return {
+        one.line.channel: one.line.spool_id
+        for one in spools.reservations_for_runs(session, [run_id])[run_id]
+        if one.state in _RESERVED and one.line.channel is not None
+    }
+
+
+def _loaded_for_plate(
+    session: Session, attempt: Attempt, planned: Mapping[int, UUID]
+) -> list[DraftLine]:
+    """Per filament of the plate the spool of ``planned``, else the one loaded spool that it can be,
+    else an unknown spool (D6, "Which lines")."""
     estimates = estimates_of(attempt)
     moment = attempt.started_at or attempt.ended_after or attempt.ended_by
 
@@ -295,19 +315,28 @@ def _loaded_for_plate(session: Session, attempt: Attempt) -> list[DraftLine]:
         for one in spools.slots_at(session, slots, moment)
         if one.spool_id is not None
     }
-    stock = [
-        one
-        for one in (spools.list_stock(session, list(loaded)) if loaded else ())
+    wanted = {*loaded, *planned.values()}
+    stock = {
+        one.spool_id: one
+        for one in (spools.list_stock(session, list(wanted)) if wanted else ())
         if one.simulated == attempt.simulated
-    ]
+    }
     lines = []
 
     for estimate in estimates:
-        fitting = [one for one in stock if is_same_filament(one, estimate.need)]
+        reserved = planned.get(estimate.need.channel)
+        fitting = [
+            one
+            for spool_id, one in stock.items()
+            if spool_id in loaded and is_same_filament(one, estimate.need)
+        ]
+
+        if reserved in stock:
+            fitting = [stock[reserved]]
 
         if len(fitting) == 1:
             [only] = fitting
-            line = DraftLine(only, loaded[only.spool_id], empty_because=EmptyBecause.NONE)
+            line = DraftLine(only, loaded.get(only.spool_id), empty_because=EmptyBecause.NONE)
             lines.append(_with_estimate(attempt, line))
         else:
             lines.append(DraftLine(None, None, empty_because=EmptyBecause.NONE))

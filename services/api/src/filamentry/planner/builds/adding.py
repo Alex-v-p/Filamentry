@@ -352,7 +352,7 @@ class _Adding:
                 action="project.started" if is_new else "project.changed",
                 target_type=PROJECT,
                 target_id=project.id,
-                sentence=t"Started {what}" if is_new else t"Changed {what}",
+                sentence=t"Added {what} to your planning list" if is_new else t"Changed {what}",
                 detail=f"{prints}." if is_new else f"{counted(before, 'print')} to {prints}.",
                 changes={"prints": change(before, after)},
                 facts={"model_id": str(self._model.id), "sets": project.sets},

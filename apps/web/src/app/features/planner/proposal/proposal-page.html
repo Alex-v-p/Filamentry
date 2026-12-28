@@ -220,7 +220,11 @@
           </section>
         }
 
-        <app-plan-totals [totals]="view.totals" [before]="view.totals_before" />
+        <app-plan-totals
+          [totals]="view.totals"
+          [before]="view.totals_before"
+          [withYear]="hasTwoClocks(view)"
+        />
 
         @if (view.projects.length) {
           <section class="col g8" aria-labelledby="projects-heading">
@@ -254,7 +258,7 @@
           <section class="col g8" aria-labelledby="moves-heading">
             <h2 class="t2" id="moves-heading">What moves</h2>
 
-            <app-moves-table [moves]="view.moves" />
+            <app-moves-table [moves]="view.moves" [withYear]="hasTwoClocks(view)" />
           </section>
         }
 

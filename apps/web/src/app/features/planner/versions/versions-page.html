@@ -91,6 +91,13 @@
 
                 <p>{{ shown.is_first ? 'This is the first version' : shown.summary.title }}</p>
 
+                @if (twoClocks(shown) && !shown.is_first) {
+                  <p class="s m">
+                    The version before it was made with another printer source, on another clock, so
+                    the times aren’t compared.
+                  </p>
+                }
+
                 @if (shown.kept_risk_at) {
                   <p class="s m">You kept the plan on a risky plate.</p>
                 }
@@ -98,7 +105,10 @@
 
               @if (!shown.is_first) {
                 <ul class="col g8">
-                  @for (move of shown.moves; track move.plate.run_id) {
+                  @for (
+                    move of movesShown(shown.moves, twoClocks(shown));
+                    track move.plate.run_id
+                  ) {
                     <li class="panel p-3">
                       <b>{{ plateName(move.plate) }}</b>
 
@@ -106,9 +116,11 @@
                         {{ when(move.starts_now_at) }}, was {{ when(move.starts_before_at) }}
                       </span>
 
-                      <span class="s m block">
-                        {{ difference(move.starts_before_at, move.starts_now_at) }}
-                      </span>
+                      @if (!twoClocks(shown)) {
+                        <span class="s m block">
+                          {{ difference(move.starts_before_at, move.starts_now_at) }}
+                        </span>
+                      }
                     </li>
                   }
 

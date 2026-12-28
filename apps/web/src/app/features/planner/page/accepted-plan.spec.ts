@@ -157,6 +157,71 @@ describe('AcceptedPlan', () => {
     expect(text).not.toContain('until the new slice is in');
   });
 
+  it('says that a plan of another printer source needs a new one, with full dates', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+    const commands: unknown[] = [];
+
+    fixture.componentInstance.commanded.subscribe((command) => commands.push(command));
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        headline: null,
+        is_demo: false,
+        totals: { ...data.page.totals, last_print_ends_at: '2026-12-28T13:09:00Z' },
+        visits: [
+          {
+            is_tentative: false,
+            steps: [
+              {
+                at: '2026-12-28T09:39:00Z',
+                is_tentative: false,
+                starts: plate,
+                takes_off: null,
+                checks_fit_of: null,
+                lines: [],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('You need a new plan');
+    expect(element.textContent).toContain('keeps its filament reserved');
+    expect(element.textContent).toContain('The last print ends Mon 28 Dec 2026, 14:09');
+    expect(element.textContent).not.toContain('When you’re needed');
+
+    [...element.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes('Calculate again'))!
+      .click();
+
+    expect(commands).toEqual([{ kind: 'calculate', cause: 'calculated_again' }]);
+  });
+
+  it('asks nothing for a sample plan beside another source', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: { ...data.page, headline: null, is_demo: true },
+    });
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('You need a new plan');
+  });
+
   it('says what to do next and keeps unknown times unknown', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

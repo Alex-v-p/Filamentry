@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import APP, OWNER, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
+from filamentry.core.errors import DiskFullError
+from filamentry.core.heic import HEIC_HEADER_BYTES
 from filamentry.core.jobs import (
     Job,
     JobCancelled,
@@ -25,6 +27,7 @@ from filamentry.core.settings import get_settings
 from filamentry.imports import (
     attaching,
     filing,
+    gate,
     history,
     history_changes,
     history_text,
@@ -99,12 +102,26 @@ def pictures_job(context: JobContext, payload: dict[str, Any]) -> None:
         with unit_of_work(context.session_factory) as session:
             path = library.stored_file_path(session, stored_file_id)
 
+        with path.open("rb") as source:
+            is_photo = gate.is_picture(source.read(HEIC_HEADER_BYTES))
+
+        if is_photo:
+            thumbnail = _make_photo_thumbnail(context, stored_file_id, path)
+
+            with unit_of_work(context.session_factory) as session:
+                _record_photo_thumbnail(session, stored_file_id, thumbnail)
+
+            return
+
         parsed = _read(context, stored_file_id, path, payload["file_name"])
 
         with unit_of_work(context.session_factory) as session:
             _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
     except JobCancelled, JobReleased:
         raise
+    except DiskFullError:
+        # The storage loop queues another rebuild once there is room.
+        return
     except Exception as error:
         if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
             raise
@@ -218,12 +235,12 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
 
 def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path: Path) -> None:
     """The small copy of a photo. A photo that can't be used is still kept."""
-    output_dir = get_settings().derived_dir / _folder(stored_file_id)
-
+    skipped = False
     try:
-        is_drawn = reader.draw_photo(path, output_dir, while_waiting=context.report_progress)
-    except ParseRefused:
-        is_drawn = False
+        thumbnail = _make_photo_thumbnail(context, stored_file_id, path)
+    except DiskFullError:
+        thumbnail = None
+        skipped = True
 
     with unit_of_work(context.session_factory) as session:
         locks.lock_drop(session, record_id)
@@ -236,20 +253,37 @@ def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path
         ):
             return
 
-        folder = _folder(stored_file_id)
-
-        if is_drawn:
-            library.record_derivative(
-                session,
-                stored_file_id,
-                DerivativeKind.THUMBNAIL,
-                f"{folder}/{reader.THUMBNAIL_NAME}",
-                "image/webp",
-            )
-        else:
-            _record_no_thumbnail(session, stored_file_id, folder, failed=True)
+        if not skipped:
+            _record_photo_thumbnail(session, stored_file_id, thumbnail)
 
         _wait_for_owner(session, record, ImportStatus.READY)
+
+
+def _make_photo_thumbnail(context: JobContext, stored_file_id: UUID, path: Path) -> str | None:
+    settings = get_settings()
+    output_dir = settings.derived_dir / _folder(stored_file_id)
+    limits = ParseLimits(max_file_bytes=settings.max_upload_bytes)
+
+    try:
+        return reader.draw_photo(path, output_dir, limits, while_waiting=context.report_progress)
+    except ParseRefused:
+        return None
+
+
+def _record_photo_thumbnail(session: Session, stored_file_id: UUID, thumbnail: str | None) -> None:
+    folder = _folder(stored_file_id)
+
+    if thumbnail is None:
+        _record_no_thumbnail(session, stored_file_id, folder, failed=True)
+        return
+
+    library.record_derivative(
+        session,
+        stored_file_id,
+        DerivativeKind.THUMBNAIL,
+        f"{folder}/{thumbnail}",
+        "image/jpeg" if thumbnail == reader.JPEG_THUMBNAIL_NAME else "image/webp",
+    )
 
 
 def _wait_for_owner(session: Session, record: ImportRecord, status: ImportStatus) -> None:

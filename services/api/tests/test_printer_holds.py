@@ -5,7 +5,7 @@ slot 4, as in the demo at 18:16.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -27,6 +27,7 @@ from filamentry.planner.contracts import (
     MaterialState,
     MaterialVerdict,
     ModelNeeds,
+    PlannerValues,
     PlateNeed,
 )
 from filamentry.printer import completion, filament_use
@@ -372,6 +373,22 @@ def test_c10_only_the_linked_estimate_is_held(bench: Bench, black_plate: UUID) -
     shortfall = bench.asks("172").shortfall
     assert shortfall is not None and shortfall.spool is not None
     assert (shortfall.spool.label, shortfall.short_g) == ("Black A", Decimal(10))
+
+
+def test_i476_the_linked_estimate_is_held_by_the_settings_of_the_owner(
+    bench: Bench, black_plate: UUID
+) -> None:
+    """9 g with 50 % and 10 g more is 24 g, so 168 g of Black A is free."""
+    now = planner.get_preferences(bench.session)
+    values = {one.name: getattr(now, one.name) for one in fields(PlannerValues)}
+    wanted = PlannerValues(**{**values, "extra_percent": Decimal(50), "extra_g": Decimal(10)})
+    planner.save_preferences(bench.session, OWNER, wanted, version=now.version)
+
+    bench.report()
+    black_a = bench.spools["Black A"]
+    free = spools.free_filament(bench.session, [black_a])[black_a]
+
+    assert (free.reserved_g, free.new_plates_g) == (Decimal(24), Decimal(168))
 
 
 @pytest.mark.parametrize("state", [EstimateState.OLD, EstimateState.NOT_CONFIRMED, None])

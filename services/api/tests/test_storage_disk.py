@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import UploadFile
 
 from filamentry.core import errors
 from filamentry.core.disk import DiskFullError, SpaceFor, has_space, require_space
@@ -94,6 +95,21 @@ def test_a_disk_that_fills_up_on_the_way_is_the_same_refusal(
     upload = client.post("/api/v1/imports/uploads", files={"files": ("guard.stl", b"solid")})
 
     assert (upload.status_code, upload.json()["code"]) == (409, "disk_full")
+
+
+@pytest.mark.postgres
+def test_no_room_while_the_upload_comes_in_is_the_same_refusal(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full(_: UploadFile, data: bytes) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(UploadFile, "write", full)
+
+    upload = client.post("/api/v1/imports/uploads", files={"files": ("guard.stl", b"solid")})
+
+    assert (upload.status_code, upload.json()["code"]) == (409, "disk_full")
+    assert library_files.holds_no_originals()
 
 
 @pytest.mark.postgres

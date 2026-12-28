@@ -25,5 +25,5 @@ export const BUILT_PAGES: Record<
   searchByMeaning: true,
 
   /** /alerts/detection: setting up the camera checks. */
-  cameraDetection: false,
+  cameraDetection: true,
 };
