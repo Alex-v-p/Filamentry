@@ -34,11 +34,9 @@ import { Kind, alertsText } from './summaries';
           [text]="
             data.ai.enabled && data.ai.detection_enabled
               ? 'On. Checks one picture every 30 s while something is printing.'
-              : 'Off.'
+              : 'Off. Setting it up isn’t part of this version.'
           "
-        >
-          <a class="btn" routerLink="/alerts/detection">Open</a>
-        </app-setting-row>
+        />
       </ng-template>
     </app-load-state>
   `,

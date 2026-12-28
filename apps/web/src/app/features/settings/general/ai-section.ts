@@ -2,7 +2,6 @@ import { Component, inject, linkedSignal } from '@angular/core';
 import { firstValueFrom, map, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
@@ -12,21 +11,7 @@ import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
 
-type Controls = components['schemas']['ControlsOut'];
-
-interface Switches {
-  enabled: boolean;
-  autoAccept: boolean;
-}
-
-function switchesOf(controls: Controls | undefined): Switches {
-  return {
-    enabled: controls?.enabled ?? false,
-    autoAccept: controls?.auto_accept_tags ?? false,
-  };
-}
-
-/** The two AI switches of the settings; the rest is on the AI settings page. */
+/** The one AI switch of this version: no screen asks AI for anything new yet. */
 @Component({
   selector: 'app-ai-section',
   imports: [LoadContent, LoadState, SectionTitle, SettingRow, SwitchField],
@@ -42,30 +27,18 @@ function switchesOf(controls: Controls | undefined): Switches {
       what="Loading your AI settings"
     >
       <ng-template appLoadContent>
-        <app-setting-row title="Use AI" text="Search, filament and planning work without it.">
+        <app-setting-row
+          title="Use AI"
+          text="Search, filament and planning work without it. Written answers, search by meaning and new tag suggestions aren’t part of this version."
+        >
           <app-switch-field
             label="Use AI"
             hideLabel
             [(checked)]="showsEnabled"
-            [saveStatus]="switches.status()"
-            [saveProblem]="switches.problem()"
+            [saveStatus]="enabled.status()"
+            [saveProblem]="enabled.problem()"
             [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
             (checkedChange)="setEnabled($event)"
-          />
-        </app-setting-row>
-
-        <app-setting-row
-          title="Accept AI tags by themselves"
-          text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
-        >
-          <app-switch-field
-            label="Accept AI tags by themselves"
-            hideLabel
-            [(checked)]="showsAutoAccept"
-            [saveStatus]="switches.status()"
-            [saveProblem]="switches.problem()"
-            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
-            (checkedChange)="setAutoAccept($event)"
           />
         </app-setting-row>
       </ng-template>
@@ -84,21 +57,14 @@ export class AiSection {
     load: () => this.api.get('/api/v1/ai/controls'),
   });
 
-  /** One queue for both switches: they are one record with one version. */
-  protected readonly switches = createImmediateSave<Switches>({
+  protected readonly enabled = createImmediateSave<boolean>({
     id: 'settings-ai-switches',
     name: 'Your AI settings',
-    current: () => switchesOf(this.controls.data()),
+    current: () => this.controls.data()?.enabled ?? false,
     version: () => this.controls.data()?.version ?? null,
-    same: (first, second) =>
-      first.enabled === second.enabled && first.autoAccept === second.autoAccept,
-    send: (state, idempotencyKey) => {
+    send: (isEnabled, idempotencyKey) => {
       const store = this.controls.setter();
-      const body = {
-        ...this.controls.data()!,
-        enabled: state.enabled,
-        auto_accept_tags: state.autoAccept,
-      };
+      const body = { ...this.controls.data()!, enabled: isEnabled };
 
       return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store));
     },
@@ -107,45 +73,22 @@ export class AiSection {
 
       return this.api.get('/api/v1/ai/controls').pipe(
         tap(store),
-        map((controls) => switchesOf(controls)),
+        map((controls) => controls.enabled),
       );
     },
   });
 
-  /** What the switches show. They flip before the question, so "no" has to put them back. */
-  protected readonly showsEnabled = linkedSignal(() => this.switches.state().enabled);
-
-  protected readonly showsAutoAccept = linkedSignal(() => this.switches.state().autoAccept);
+  /** What the switch shows. It flips before the question, so "no" has to put it back. */
+  protected readonly showsEnabled = linkedSignal(() => this.enabled.state());
 
   /** Turning AI off asks first, because running work stops (F23.11). */
-  protected async setEnabled(enabled: boolean): Promise<void> {
-    if (!enabled && !(await this.askToTurnOff())) {
-      this.showsEnabled.set(this.switches.state().enabled);
+  protected async setEnabled(isEnabled: boolean): Promise<void> {
+    if (!isEnabled && !(await this.askToTurnOff())) {
+      this.showsEnabled.set(this.enabled.state());
       return;
     }
 
-    this.switches.set({ ...this.switches.state(), enabled });
-  }
-
-  protected async setAutoAccept(autoAccept: boolean): Promise<void> {
-    const agreed =
-      !autoAccept ||
-      (await ask(this.surfaces, {
-        title: 'Accept AI tags without asking?',
-        paragraphs: [
-          'New tags from AI are added at once. Each one is marked as AI and can be undone. ' +
-            'Tags you typed or locked never change. It only covers tags.',
-        ],
-        stay: 'Keep asking me',
-        go: 'Accept them',
-      }));
-
-    if (!agreed) {
-      this.showsAutoAccept.set(this.switches.state().autoAccept);
-      return;
-    }
-
-    this.switches.set({ ...this.switches.state(), autoAccept });
+    this.enabled.set(isEnabled);
   }
 
   private async askToTurnOff(): Promise<boolean> {
@@ -160,8 +103,8 @@ export class AiSection {
     return ask(this.surfaces, {
       title: 'Turn AI off?',
       paragraphs: [
-        'Written answers, suggested tags by AI, search by meaning and camera detection stop. ' +
-          'The print running now is not checked further.',
+        'AI stops working. If it is checking the camera picture, the print running now is not ' +
+          'checked further.',
         `Tags and summaries you accepted stay.${cancelled}`,
       ],
       stay: 'Keep AI on',

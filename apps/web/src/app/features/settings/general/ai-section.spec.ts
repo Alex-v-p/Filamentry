@@ -56,6 +56,13 @@ afterEach(() => {
 });
 
 describe('the AI switches in the settings', () => {
+  it('promise only what this version does', async () => {
+    const { element, switches } = await openSection();
+
+    expect(switches()).toHaveLength(1);
+    expect(element.textContent).toContain('aren’t part of this version');
+  });
+
   it('lead to no page that isn’t there', async () => {
     const { element } = await openSection();
 
@@ -63,15 +70,11 @@ describe('the AI switches in the settings', () => {
   });
 
   it('go back when the owner decides against it', async () => {
-    const { http, switches, states, turnOff } = await openSection();
+    const { http, states, turnOff } = await openSection();
 
     await turnOff();
     await press(button('Keep AI on'));
-    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
-
-    await press(switches()[1]);
-    await press(button('Keep asking me'));
-    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
+    await vi.waitFor(() => expect(states()).toEqual(['true']));
     http.expectNone('/api/v1/ai/controls');
   });
 
