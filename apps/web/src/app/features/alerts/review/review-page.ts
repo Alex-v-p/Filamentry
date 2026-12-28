@@ -504,9 +504,8 @@ export class ReviewPage {
     }
 
     this.isViewing = true;
-    this.setPictureInAddress(startAt);
 
-    await viewPictures(
+    const closed = viewPictures(
       this.surfaces,
       {
         pictures: shownPictures(data),
@@ -515,6 +514,10 @@ export class ReviewPage {
       },
       origin,
     );
+
+    // After opening, so that the surface belongs to this page and not to the navigation.
+    this.setPictureInAddress(startAt);
+    await closed;
 
     this.isViewing = false;
     this.setPictureInAddress(null);

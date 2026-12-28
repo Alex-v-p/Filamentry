@@ -1,4 +1,4 @@
-import { PrintCoverage, coverageWords, durationWords } from './coverage-text';
+import { PrintCoverage, coverageWords, durationWords, shortCoverageWords } from './coverage-text';
 
 type Stretch = PrintCoverage['stretches'][number];
 
@@ -133,6 +133,13 @@ describe('the words of a coverage', () => {
     expect(coverageWords(coverage({ reached_without_alert: 1 })).lines).toEqual([
       'Something in 1 picture, too short for an alert.',
     ]);
+  });
+
+  it('keeps the pause in a short row', () => {
+    const paused = coverage({ claim: 'while_it_printed', percent: 97, pauses: 1, paused_s: 7200 });
+
+    expect(shortCoverageWords(paused)).toBe('Checked 97 % while it printed, paused 2 h');
+    expect(shortCoverageWords(null)).toBe('Not checked');
   });
 
   it('writes a duration without empty parts', () => {

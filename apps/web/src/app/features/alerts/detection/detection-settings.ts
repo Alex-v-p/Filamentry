@@ -28,6 +28,17 @@ import { openKeepDialog } from './keep-dialog';
 
 const RECENT_CHOICES_S = [600, 1800, 7200];
 
+/** "Sensitivity is now High", "Saved, 5 pictures in a row". */
+function savedWords(before: Values, after: Values): string {
+  if (before.sensitivity !== after.sensitivity) {
+    return `Sensitivity is now ${SENSITIVITY_WORDS[after.sensitivity]}`;
+  }
+
+  const pictures = PERSISTENCE.find((one) => one.value === after.persistence_s)?.text;
+
+  return before.persistence_s !== after.persistence_s && pictures ? `Saved, ${pictures}` : 'Saved';
+}
+
 type Values = Pick<
   DetectionPageView['settings'],
   'sensitivity' | 'persistence_s' | 'keep_recent_s'
@@ -181,6 +192,12 @@ export class DetectionSettings {
   /** Something was saved; the page reads again. */
   readonly saved = output();
 
+  /** The stored answer of a save, so that the next one starts from its version. */
+  readonly answered = output<(data: DetectionPageView) => DetectionPageView>();
+
+  /** A print runs now; turning detection off stops checking it. */
+  private readonly isPrinting = computed(() => this.page().this_print !== null);
+
   protected readonly links = detectionLinks;
 
   protected readonly offline = computed(() => this.connection.isOffline());
@@ -221,9 +238,13 @@ export class DetectionSettings {
           idempotencyKey,
         })
         .pipe(
-          tap(() => {
+          tap((result) => {
+            this.answered.emit((data) => ({
+              ...data,
+              switches: data.switches.map((one) => (one.source === result.source ? result : one)),
+            }));
             this.saved.emit();
-            this.toasts.success(isOn ? 'Detection is on' : 'Detection is off', {
+            this.toasts.success(this.switchedWords(isOn), {
               action: { label: 'Undo', run: () => this.watch.set(!isOn) },
             });
           }),
@@ -246,7 +267,25 @@ export class DetectionSettings {
           body: { ...values, version: this.page().settings.version },
           idempotencyKey,
         })
-        .pipe(tap(() => this.saved.emit())),
+        .pipe(
+          tap((result) => {
+            const before = this.page().settings;
+
+            this.answered.emit((data) => ({ ...data, settings: result }));
+            this.saved.emit();
+            this.toasts.success(savedWords(before, result), {
+              action: {
+                label: 'Undo',
+                run: () =>
+                  this.values.set({
+                    sensitivity: before.sensitivity,
+                    persistence_s: before.persistence_s,
+                    keep_recent_s: before.keep_recent_s,
+                  }),
+              },
+            });
+          }),
+        ),
   });
 
   protected readonly sensitivities = (['low', 'normal', 'high'] as Sensitivity[]).map((value) => ({
@@ -285,6 +324,16 @@ export class DetectionSettings {
 
     return data ? keepWords(data.keep_pictures_s) : 'Up to 10 per alert.';
   });
+
+  private switchedWords(isOn: boolean): string {
+    if (isOn) {
+      return 'Detection is on';
+    }
+
+    return this.isPrinting()
+      ? 'Detection is off, this print isn’t checked further'
+      : 'Detection is off';
+  }
 
   protected lockedText(chosen: string): string {
     return `${chosen}. Can be changed when detection is on.`;

@@ -72,7 +72,11 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
                 </div>
               }
 
-              <app-detection-settings [page]="data" (saved)="page.reload()" />
+              <app-detection-settings
+                [page]="data"
+                (answered)="page.change($event)"
+                (saved)="page.reload()"
+              />
 
               <app-saved-prints />
 
