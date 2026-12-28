@@ -1,15 +1,17 @@
 /** What a photo of a print may be. The server checks the same again. */
 
-import { PREFERRED_PHOTO_TYPES } from '../../pictures/photo-types';
+import { HEIC_FILE_TYPES, PREFERRED_PHOTO_TYPES } from '../../pictures/photo-types';
 
 const MEGABYTE = 1024 * 1024;
 
 const MAX_PHOTO_BYTES = 25 * MEGABYTE;
 
-/** The exact list, so that an iPhone offers a JPG instead of HEIC. */
+/** Keep the phone's compatible photo choice available. */
 export const PHOTO_TYPES = PREFERRED_PHOTO_TYPES;
 
 const HEIC_TYPES = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'];
+
+export const PHOTO_FILE_TYPES = [PHOTO_TYPES, ...HEIC_TYPES, HEIC_FILE_TYPES].join(',');
 
 const HEIC_NAME = /\.(heic|heif)$/i;
 

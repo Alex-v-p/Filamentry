@@ -43,7 +43,7 @@ describe('dropping files on the page of a model', () => {
   });
 });
 
-it('keeps a HEIC file in the list when its preview is unavailable', async () => {
+it('keeps the HEIC file and retries a preview that failed to load', async () => {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -87,6 +87,14 @@ it('keeps a HEIC file in the list when its preview is unavailable', async () => 
 
   expect(list.querySelector('img')).toBeNull();
   expect(list.textContent).toContain('clip.HEIC');
-  expect(list.textContent).toContain('No preview for this type');
+  expect(list.textContent).toContain('The preview couldn’t load.');
   expect(list.querySelector('[aria-label="More for clip.HEIC"]')).not.toBeNull();
+
+  list.querySelector<HTMLButtonElement>('[aria-label="Try again for clip.HEIC"]')!.click();
+  fixture.detectChanges();
+
+  const retried = list.querySelector('img');
+
+  expect(retried?.getAttribute('src')).toBe('/api/v1/library/files/photo/picture');
+  expect(list.textContent).not.toContain('The preview couldn’t load.');
 });

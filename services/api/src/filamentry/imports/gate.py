@@ -139,13 +139,13 @@ def role_of(stream: BinaryIO, name: str, max_bytes: int) -> FileRole:
 
     role = KEPT_KINDS[suffix]
 
-    if role is FileRole.IMAGE and not _is_picture(content.head):
+    if role is FileRole.IMAGE and not is_picture(content.head):
         return FileRole.OTHER
 
     return role
 
 
-def _is_picture(head: bytes) -> bool:
+def is_picture(head: bytes) -> bool:
     is_webp = head[:4] == b"RIFF" and head[8:12] == b"WEBP"
 
     return is_webp or head.startswith((b"\x89PNG", b"\xff\xd8\xff")) or is_heic(head)

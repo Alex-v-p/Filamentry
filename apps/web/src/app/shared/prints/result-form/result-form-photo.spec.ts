@@ -23,9 +23,8 @@ setUpResultForm();
 
 async function choosePhoto(
   photo = new File(['x'], 'clip.jpg', { type: 'image/jpeg' }),
+  picker = element.querySelector<HTMLInputElement>('input[type=file]')!,
 ): Promise<TestRequest> {
-  const picker = element.querySelector<HTMLInputElement>('input[type=file]')!;
-
   Object.defineProperty(picker, 'files', { value: [photo], configurable: true });
   picker.dispatchEvent(new Event('change'));
   await settle();
@@ -36,8 +35,22 @@ async function choosePhoto(
 it('keeps a HEIC upload when the picker has no MIME type for it', async () => {
   await open(confirm);
 
+  const [phonePicker, filePicker] = element.querySelectorAll<HTMLInputElement>('input[type=file]');
+  const openFilePicker = vi.spyOn(filePicker, 'click');
+  const acceptedTypes = filePicker.accept.split(',');
+
+  expect(phonePicker.accept).toBe('image/jpeg,image/png');
+  expect(acceptedTypes).toContain('image/jpeg');
+  expect(acceptedTypes).toContain('image/png');
+  expect(acceptedTypes).toContain('image/heic');
+  expect(acceptedTypes).toContain('image/heif');
+  expect(acceptedTypes).toContain('.heic');
+  expect(acceptedTypes).toContain('.heif');
+  await press('Choose photo file');
+  expect(openFilePicker).toHaveBeenCalledOnce();
+
   const photo = new File(['synthetic'], 'clip.HEIC');
-  const upload = await choosePhoto(photo);
+  const upload = await choosePhoto(photo, filePicker);
 
   expect(upload.request.body.get('photo')).toEqual(photo);
   upload.flush({ id: 'photo' });

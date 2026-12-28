@@ -6,11 +6,16 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select
+from sqlalchemy.pool import QueuePool
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import ActivityFilter
+from filamentry.core.database import get_engine
 from filamentry.core.idempotency import IdempotencyRecord
+from filamentry.imports.parsing import reader
+from filamentry.library import service as library
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.models import Attempt, UndoStep
 from filamentry.spools import service as spools
@@ -22,7 +27,6 @@ __all__ = ["workshop"]
 
 PHOTOS = "/api/v1/printer/uploads/print-photos"
 PNG = b"\x89PNG\r\n\x1a\n"
-JPG = b"\xff\xd8\xff\xe0synthetic"
 
 
 @pytest.fixture
@@ -270,15 +274,43 @@ def _upload(client: TestClient, content: bytes, name: str = "clip.jpg") -> Any:
     return client.post(PHOTOS, files={"photo": (name, BytesIO(content))}, headers=key())
 
 
-def test_a_photo_is_attached_when_the_form_is_saved(workshop: Workshop, printed: UUID) -> None:
-    uploaded = _upload(workshop.client, JPG).json()
+@pytest.mark.parametrize(("kind", "name"), [("JPEG", "clip.jpg"), ("PNG", "clip.png")])
+def test_an_attached_photo_keeps_its_original_and_serves_a_clean_preview(
+    workshop: Workshop, printed: UUID, kind: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = Image.new("RGB", (40, 20), "orange")
+    exif = source.getexif()
+    exif[0x8825] = {1: "N"}
+    exif[0x0112] = 6
+    content = BytesIO()
+    source.save(content, kind, exif=exif.tobytes())
+    original = content.getvalue()
+    uploaded = _upload(workshop.client, original, name).json()
     assert not workshop.get(printed)["has_photo"]
 
     saved = workshop.confirm(printed, photo={"upload_id": uploaded["id"]})
 
     assert saved["has_photo"]
+    with workshop.factory() as session:
+        stored = session.get_one(Attempt, printed).photo_file_id
+        assert stored is not None
+        assert library.stored_file_path(session, stored).read_bytes() == original
+
+    pool = get_engine().pool
+    assert isinstance(pool, QueuePool)
+    real_child = reader._run_child
+
+    def run_child(*args: Any) -> object:
+        assert pool.checkedout() == 0
+        return real_child(*args)
+
+    monkeypatch.setattr(reader, "_run_child", run_child)
+
     photo = workshop.client.get(f"{ATTEMPTS}/{printed}/photo")
-    assert (photo.headers["content-type"], photo.content) == ("image/jpeg", JPG)
+    assert photo.status_code == 200
+    with Image.open(BytesIO(photo.content)) as preview:
+        assert preview.size == (20, 40)
+        assert not preview.getexif()
 
 
 def test_an_unreadable_heic_stays_attached(workshop: Workshop, printed: UUID) -> None:

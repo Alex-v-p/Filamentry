@@ -51,20 +51,26 @@ const PRINTABLE = /\.(stl|3mf|gcode)$/i;
         <ul class="panel col" aria-live="polite">
           @for (row of rows(); track row.file.id) {
             <li class="row g12 border-line px-4 py-3 not-first:border-t">
-              @if (row.picture && !previewFailures().has(row.file.id)) {
+              @if (row.picture; as picture) {
+                @let failed = previewFailures().has(row.file.id);
+
                 <button
                   type="button"
                   class="btn quiet shrink-0 p-0"
-                  [attr.aria-label]="'View ' + row.file.name"
-                  (click)="view(row.file, row.picture, $event)"
+                  [attr.aria-label]="(failed ? 'Try again for ' : 'View ') + row.file.name"
+                  (click)="view(row.file, picture, $event)"
                 >
-                  <img
-                    class="h-10 w-12 rounded object-cover"
-                    alt=""
-                    loading="lazy"
-                    [src]="row.picture"
-                    (error)="previewFailed(row.file.id)"
-                  />
+                  @if (failed) {
+                    Try again
+                  } @else {
+                    <img
+                      class="h-10 w-12 rounded object-cover"
+                      alt=""
+                      loading="lazy"
+                      [src]="picture"
+                      (error)="previewFailed(row.file.id)"
+                    />
+                  }
                 </button>
               } @else {
                 <app-icon [name]="row.file.state === 'ready' ? 'file' : 'warn'" />
@@ -80,7 +86,7 @@ const PRINTABLE = /\.(stl|3mf|gcode)$/i;
                 }
 
                 @if (row.picture && previewFailures().has(row.file.id)) {
-                  <span class="s block">No preview for this type</span>
+                  <span class="s block">The preview couldn’t load.</span>
                 }
               </span>
 
@@ -227,6 +233,15 @@ export class ModelFiles {
   }
 
   protected view(file: FileRow, url: string, event: Event): void {
+    if (this.previewFailures().has(file.id)) {
+      this.previewFailures.update((failures) => {
+        const remaining = new Set(failures);
+        remaining.delete(file.id);
+        return remaining;
+      });
+      return;
+    }
+
     void viewPictures(
       this.surfaces,
       { pictures: [{ id: file.id, url, takenAt: null, note: file.name }], startAt: file.id },

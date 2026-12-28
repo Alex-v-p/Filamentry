@@ -21,6 +21,7 @@ from pathlib import Path
 from threading import BoundedSemaphore
 
 import filamentry
+from filamentry.core import disk
 from filamentry.core.heic import HEIC_HEADER_BYTES, is_heic
 from filamentry.imports.contracts_adding import ShapeMatch
 from filamentry.imports.parsing import isolation
@@ -33,6 +34,8 @@ THUMBNAIL_NAME = "thumbnail.webp"
 JPEG_THUMBNAIL_NAME = "thumbnail.jpg"
 
 _HTTP_PHOTOS = BoundedSemaphore(2)
+_HTTP_SLOT_WAIT_S = 0.1
+_HTTP_PHOTO_TIMEOUT_S = 5
 
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
@@ -93,6 +96,7 @@ def draw_photo(
     max_pixels: int | None = None,
 ) -> str | None:
     """Make a thumbnail in the limited reader and return its file name if published."""
+    disk.require_space(disk.SpaceFor.PREVIEWS)
     limits = limits or ParseLimits()
     with path.open("rb") as source:
         heic = is_heic(source.read(HEIC_HEADER_BYTES))
@@ -115,21 +119,33 @@ def draw_photo(
         return name if name in _publish(Path(working_dir), output_dir, (name,)) else None
 
 
-def heic_preview(path: Path, *, longest_side: int, max_pixels: int, max_bytes: int) -> bytes | None:
-    """Draw a JPEG for a photo URL, including originals attached before HEIC support."""
-    limits = ParseLimits(max_file_bytes=max_bytes)
+def photo_preview(
+    path: Path, *, longest_side: int, max_pixels: int, max_bytes: int
+) -> tuple[bytes, str] | None:
+    """Draw a fresh preview for a photo URL within a short request budget."""
+    if not _HTTP_PHOTOS.acquire(timeout=_HTTP_SLOT_WAIT_S):
+        return None
 
     try:
-        with _HTTP_PHOTOS, tempfile.TemporaryDirectory() as working_dir:
+        limits = ParseLimits(max_file_bytes=max_bytes, timeout_s=_HTTP_PHOTO_TIMEOUT_S)
+        temporary_root = Path(tempfile.gettempdir())
+
+        if disk.free_in(temporary_root) < disk.LEAST_FREE_BYTES[disk.SpaceFor.PREVIEWS]:
+            return None
+
+        with tempfile.TemporaryDirectory(dir=temporary_root) as working_dir:
             folder = Path(working_dir)
             name = draw_photo(
                 path, folder, limits, longest_side=longest_side, max_pixels=max_pixels
             )
 
-            if name == JPEG_THUMBNAIL_NAME:
-                return (folder / name).read_bytes()
-    except OSError, ParseRefused:
+            if name is not None:
+                media_type = "image/jpeg" if name == JPEG_THUMBNAIL_NAME else "image/webp"
+                return (folder / name).read_bytes(), media_type
+    except OSError, ParseRefused, disk.DiskFullError:
         return None
+    finally:
+        _HTTP_PHOTOS.release()
 
     return None
 

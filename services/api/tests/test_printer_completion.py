@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from filamentry.printer.contracts import PrinterStatus
+from tests.parsing_samples import picture
 from tests.test_printer_support import (
     Bench,
     Others,
@@ -235,13 +236,13 @@ def test_a_photo_is_kept_and_must_be_a_picture(client: TestClient, others: Other
 
     refused = client.put(url, data=data, files={"photo": ("a.svg", BytesIO(b"<svg/>"))})
     saved = client.put(
-        url, data=data, files={"photo": ("a.png", BytesIO(b"\x89PNG\r\n\x1a\nsynthetic"))}
+        url, data=data, files={"photo": ("a.png", BytesIO(picture()))}
     )
 
     assert refused.status_code == 422
     assert saved.json()["has_photo"]
     photo = client.get(f"{ATTEMPTS}/{attempt['id']}/photo")
-    assert photo.headers["content-type"] == "image/png"
+    assert photo.headers["content-type"] == "image/webp"
 
 
 def test_undoing_the_match_of_a_logged_print_releases_its_planned_run(

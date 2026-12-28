@@ -39,9 +39,7 @@ def save_small_copy(
                 picture = source.convert("RGB" if heic else "RGBA")
 
         picture.thumbnail((longest_side, longest_side))
-
-        if heic:
-            ImageOps.exif_transpose(picture, in_place=True)
+        ImageOps.exif_transpose(picture, in_place=True)
 
         clean = Image.new(picture.mode, picture.size)
         clean.paste(picture)
