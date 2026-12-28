@@ -61,10 +61,12 @@ describe('the page of one print', () => {
 
   it('shows the saved fit before the print page reload answers', async () => {
     const params = convertToParamMap({ id: 'print-1' });
+
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     await setUpSurfaces({
       providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
         {
           provide: ActivatedRoute,
           useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
