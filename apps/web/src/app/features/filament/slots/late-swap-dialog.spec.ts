@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
+import { Toasts } from '../../../shared/ui/toast';
 import {
   answer,
   button,
@@ -164,6 +165,10 @@ describe('the question about a swap that was entered late', () => {
 
   it('never says that something moved when the server left it out', async () => {
     await openTwo(['print-1', 'print-2'], []);
+
+    const failed = vi.spyOn(TestBed.inject(Toasts), 'error');
+    const succeeded = vi.spyOn(TestBed.inject(Toasts), 'success');
+
     await press('Move it to Black C');
     await answer(http, SWAP, {
       moved: [],
@@ -177,6 +182,8 @@ describe('the question about a swap that was entered late', () => {
     );
     expect(toastText()).not.toContain('moved to');
     expect(toastText()).not.toContain('Undo');
+    expect(failed).toHaveBeenCalledOnce();
+    expect(succeeded).not.toHaveBeenCalled();
   });
 
   it('names what moved and what didn’t', async () => {

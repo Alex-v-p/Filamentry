@@ -14,6 +14,7 @@ import {
   Surfaces,
   injectSurface,
 } from '../../../shared/ui/surface';
+import { Toasts } from '../../../shared/ui/toast';
 import { planAfterMoveText } from '../forms/plan-words';
 import { SpoolChanges } from '../forms/spool-changes';
 import type { SpoolRef } from '../data/filament-types';
@@ -119,6 +120,8 @@ export class LateSwapDialog {
 
   private readonly saves = inject(SaveActions);
 
+  private readonly toasts = inject(Toasts);
+
   private readonly changes = inject(SpoolChanges);
 
   protected readonly lines = this.surface.data.prints.map((print) =>
@@ -198,6 +201,7 @@ export class LateSwapDialog {
     };
     const api = this.api;
     const changes = this.changes;
+    const toasts = this.toasts;
 
     this.surface.close();
 
@@ -220,6 +224,13 @@ export class LateSwapDialog {
         const moved = prints.filter((print) => result.moved.includes(print.attempt_id));
         const movedText = moved.length ? `${namesOf(moved)} moved to ${toSpool.label}` : null;
         const stayed = notMovedText(data, result.left_out);
+
+        // The grams still stand where they were, so this may not look like a success.
+        if (!moved.length && stayed) {
+          toasts.error(stayed);
+
+          return;
+        }
 
         return {
           text: [movedText, stayed].filter((text) => text !== null).join('. '),
