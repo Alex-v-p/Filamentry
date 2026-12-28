@@ -13,7 +13,7 @@ type Link = components['schemas']['AnswerLink'];
 
 type Filters = components['schemas']['QuestionFilters'];
 
-const QUESTION_FILTERS = new Set<string>(NARROWING_NAMES);
+const QUESTION_FILTERS = new Set<string>(['q', ...NARROWING_NAMES]);
 
 export function allowedQuestionFilter(name: string): boolean {
   return QUESTION_FILTERS.has(name);

@@ -12,14 +12,15 @@ describe('AI addresses', () => {
         { name: 'maxg', values: ['50'] },
         { name: 'colour', values: ['Black'] },
         { name: 'material', values: ['PETG'] },
-        { name: 'q', values: ['private question'] },
+        { name: 'q', values: ['brackets'] },
+        { name: 'answer', values: ['another-run'] },
       ],
       taken_for: [],
       unused_words: [],
     });
 
     expect(router.serializeUrl(results)).toBe(
-      '/?maxg=50&colour=Black&material=PETG&sort=least_filament&question=run',
+      '/?maxg=50&colour=Black&material=PETG&q=brackets&sort=least_filament&question=run',
     );
   });
 

@@ -12,7 +12,23 @@ class _CorrelationFilter(logging.Filter):
         return True
 
 
+class _AccessPathFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn supplies (client, method, request target, HTTP version, status).
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            client, method, target, version, status = args
+            record.args = (client, method, target.partition("?")[0], version, status)
+
+        return True
+
+
+_access_path = _AccessPathFilter()
+
+
 def configure_logging() -> None:
+    logging.getLogger("uvicorn.access").addFilter(_access_path)
+
     handler = logging.StreamHandler()
     handler.addFilter(_CorrelationFilter())
     handler.setFormatter(

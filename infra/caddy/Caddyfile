@@ -2,6 +2,13 @@
 {
 	admin off
 	auto_https off
+	# Access logging is off. Runtime errors can still include the request.
+	log {
+		format filter {
+			request>uri regexp "[?].*$" ""
+			request>headers>Referer delete
+		}
+	}
 	servers {
 		# Only your own HTTPS proxy may say who the client is; anyone else could invent an address.
 		trusted_proxies static {$FILAMENTRY_TRUSTED_PROXY:127.0.0.1/32}
