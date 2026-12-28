@@ -395,6 +395,24 @@ def test_s22_a_print_from_this_slot_on_a_third_spool_is_asked_about(scene: Scene
     assert scene.free("Black C").net_g == 167
 
 
+@pytest.mark.xfail(strict=True, reason="S22: a filled slot hides a print charged to a third spool")
+def test_s22_a_logged_print_that_was_left_on_its_spool_is_asked_about(scene: Scene) -> None:
+    """Named while Black A was in slot 1, and left there when that turned out to be Black C. Then
+    it turns out to have been White."""
+    scene.add("White", 584)
+    print_ = log(scene, ("Black A", "9"))
+    assert asked(put(scene, 1, "Black C", "09:20")) == [(print_.id, "Black A", Decimal(9))]
+
+    changed = put(scene, 1, "White", "09:30")
+
+    assert asked(changed) == [(print_.id, "Black A", Decimal(9))]
+
+    move_grams(scene, changed)
+
+    assert booked(scene, print_) == {"White": 9}
+    assert scene.free("Black A").net_g == 192
+
+
 def test_s22_grams_from_another_slot_are_not_asked_about(scene: Scene) -> None:
     scene.add("Black B", 158)
     scene.load(3, "Black B", "09:00")
