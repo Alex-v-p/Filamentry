@@ -1,343 +1,329 @@
-"""The owner's questions, answered with and without AI."""
+"""The owner's questions: what is asked, what the app fills in, and what is never shown."""
 
-from dataclasses import replace
-from decimal import Decimal
-from typing import Any, get_args
-from uuid import UUID, uuid4
+import logging
+from typing import Any
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text
 
-from filamentry.activity.contracts import OWNER
-from filamentry.ai import ask, proposals, runs, service, spool_fit, suggestions, tools
-from filamentry.ai.answers import PlateFilter
-from filamentry.ai.contracts import (
-    AiState,
-    Feature,
-    ProposalKind,
-    ProposalStatus,
-    RunStatus,
-)
-from filamentry.ai.providers import base, fake
+from filamentry.ai import tools
+from filamentry.ai.models import Run
+from filamentry.ai.providers.base import ChatRequest, InvalidReply, TimedOut, Unreachable
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import NotFoundError, TooManyRequestsError
 from filamentry.core.jobs import Lane
-from tests.test_ai_fakes import (
-    FakeLibrary,
-    FakePrinter,
-    install_stock,
-    plate,
-    run_jobs,
-    spool,
-    use_fake_ai,
-)
+from tests.test_ai_ask_support import API, Demo, Factory, Node, load, plain, text_of
+from tests.test_ai_fakes import run_jobs
 
 pytestmark = pytest.mark.postgres
 
+VERSIONS = "Which version fit, and what did I change?"
+
 
 @pytest.fixture
-def catalogue(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
-    library = FakeLibrary()
-    library.install(monkeypatch)
-    FakePrinter().install(monkeypatch)
-    install_stock(
-        monkeypatch,
-        [plate("Clip", "21.54"), plate("Hood", "135.23"), plate("Unsliced", None)],
-        [spool("Black A", "100"), spool("Black Z", None)],
-    )
-    use_fake_ai(monkeypatch)
-
-    return library
+def node(monkeypatch: pytest.MonkeyPatch, session_factory: Factory) -> Node:
+    return Node(monkeypatch)
 
 
-def _ask(
-    factory: sessionmaker[Session], question: str, model_id: UUID | None = None
-) -> ask.AskResult:
-    with unit_of_work(factory) as session:
-        queued = ask.ask(session, question, model_id)
-
-    run_jobs(factory, Lane.ASK)
-
-    with unit_of_work(factory) as session:
-        return ask.result_of(session, queued.run_id) if queued.run_id else queued
+@pytest.fixture
+def demo(
+    session_factory: Factory, client: TestClient, monkeypatch: pytest.MonkeyPatch, node: Node
+) -> Demo:
+    return load(session_factory, client, monkeypatch)
 
 
-def test_the_split_sleeve_is_found_with_the_revision_that_fit(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+def _sleeve(demo: Demo) -> dict[str, Any]:
+    return {"subject": {"kind": "model", "id": str(demo.model("Split Ethernet sleeve"))}}
+
+
+# ── Which version fit (D8, criteria 1 and 28) ───────────────────────────────────────────────────
+def test_an_answer_has_the_values_of_the_app_in_the_words_of_the_model(
+    demo: Demo, node: Node
 ) -> None:
-    result = _ask(
-        session_factory,
-        "Find the split thing I used for a network cable through a 25 mm wall hole.",
-    )
-    answer = result.answer
-
-    assert result.status is RunStatus.SUCCEEDED
-    assert answer.sample and answer.intent == "search_library"
-    assert answer.models[0].model_id == catalogue.by_key["sleeve"]
-    assert [ref.label for ref in answer.models[0].best_revisions] == ["b"]
-    assert answer.library_filter and answer.library_filter.text
-
-
-def test_small_black_petg_parts_list_unestimated_plates_apart(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    answer = _ask(
-        session_factory, "Show small parts I can print with less than 50 g of black PETG."
-    ).answer
-
-    assert [item.name for item in answer.plates] == ["Clip"]
-    assert str(answer.plates[0].reserve_g) == "27"
-    assert [item.name for item in answer.plates_missing_estimate] == ["Unsliced"]
-    assert answer.plate_filter and answer.plate_filter.max_grams == 50
-
-
-def test_which_version_fit_compares_revisions_without_mentioning_parts(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    answer = _ask(session_factory, "Which version fit, and what did I change?").answer
-    (sleeve,) = answer.comparisons
-
-    assert sleeve.part_name is None
-    assert [(item.label, item.fit) for item in sleeve.revisions] == [
-        ("a", "poor_fit"),
-        ("b", "fit_confirmed"),
+    node.chooses("compare_versions")
+    node.texts = [
+        {
+            "title": "{revision_2} fit",
+            "sentences": [
+                "You made the collar shorter: the part went from {high_before_1} to "
+                "{high_after_1} high."
+            ],
+        }
     ]
-    assert "Note: Shorter collar" in sleeve.revisions[1].changes
+    asked = demo.ask(VERSIONS, **_sleeve(demo))
+    answer = asked["answer"]
 
+    assert asked["outcome"] == "answer"
+    assert plain(answer["title"]) == "Revision b fit"
+    assert "from 18 mm to 12 mm high" in plain(answer["sentences"][0])
+    assert answer["text_by"] == "ai"
+    assert (asked["subject"]["name"], asked["subject_from"]) == ("Split Ethernet sleeve", "open")
+    assert [plain(one) for one in answer["not_known"]] == [
+        "Which filament Revision a used, and how much",
+        "Whether the slicer settings changed too",
+    ]
+    sources = {one["kind"]: plain(one["line"]) for one in answer["sources"]}
+    assert "2026-01-12" in sources["print"] and "12.7 g" in sources["print"]
+    assert answer["main_link"]["name"] == "Revision b"
 
-def test_a_job_that_does_not_fit_names_the_plate_and_the_shortfall(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    answer = _ask(
-        session_factory,
-        "Why can't I fit this job on my remaining rolls?",
-        catalogue.by_key["rail"],
-    ).answer
-    (shortfall,) = answer.shortfalls
-
-    assert shortfall.plate_name == "Hood"
-    assert shortfall.needed_g == 150 and shortfall.shortfall_g == 50
-    assert any("Black Z" in gap for gap in answer.gaps)
-
-
-def test_tag_requests_wait_for_confirmation_and_print_questions_admit_ignorance(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    tags = _ask(session_factory, "Suggest tags for these new files.").answer
-    status = _ask(session_factory, "Is something wrong with this print?").answer
-
-    assert tags.needs_confirmation and tags.suggest_for and not catalogue.suggestions
-    (check,) = status.print_checks
-    assert check.detector == "not_checked" and check.frame_at is None
-
-
-def test_no_tool_can_touch_a_printer_or_change_anything() -> None:
-    reading = {name for name, tool in tools.TOOLS.items() if tool.access is tools.Access.READ}
-
-    assert set(tools.TOOLS) - reading == {"suggest_tags"}
-    assert set(tools.TOOLS) == set(get_args(ask.AskReply.model_fields["intent"].annotation))
-
-
-def test_with_ai_off_a_question_is_a_plain_search(
-    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    FakeLibrary().install(monkeypatch)
-
-    result = _ask(session_factory, "muurdoorvoer")
-
-    assert result.run_id is None
-    assert result.answer.mode == "plain_search" and result.answer.notice
-    assert result.answer.models[0].name == "Split Ethernet sleeve"
-
-
-def test_an_unreachable_ai_gives_plain_search_and_is_not_reported_as_off(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asleep = base.HealthReport(AiState.UNREACHABLE, "It may be asleep.")
-    monkeypatch.setattr(fake.FakeProvider, "health", lambda self: asleep)
-
-    result = _ask(session_factory, "muurdoorvoer")
-
-    assert result.run_id is None
-    assert "not reachable" in (result.answer.notice or "")
-
-    with unit_of_work(session_factory) as session:
-        assert service.status(session).state is AiState.UNREACHABLE
+    # The names of the places and what stands in them; the question itself is only data.
+    assert "{high_after_1}" in node.requests[1].data["places"]
 
 
 @pytest.mark.parametrize(
-    ("failure", "status"),
+    "sentence",
     [
-        (base.InvalidReply("bad"), RunStatus.FAILED),
-        (base.TimedOut("slow"), RunStatus.TIMED_OUT),
+        "You printed it three times.",
+        "It is 12 mm high.",
+        "It fits like the Headphone hook.",
+        "It is {depth_of_nothing} high.",
+        "Het deel is korter gemaakt en past nu wel in de muur.",
     ],
 )
-def test_a_failed_run_stays_inspectable_and_can_be_retried(
-    session_factory: sessionmaker[Session],
-    catalogue: FakeLibrary,
-    monkeypatch: pytest.MonkeyPatch,
-    failure: base.AiError,
-    status: RunStatus,
+def test_a_text_with_a_value_of_its_own_is_never_shown(
+    demo: Demo, node: Node, sentence: str
 ) -> None:
-    def fail(self: fake.FakeProvider, request: base.ChatRequest, **kwargs: Any) -> str:
-        raise failure
+    node.chooses("compare_versions")
+    node.texts = [{"title": "{revision_2} fit", "sentences": [sentence]}] * 2
+    asked = demo.ask(VERSIONS, **_sleeve(demo))
 
-    with monkeypatch.context() as broken:
-        broken.setattr(fake.FakeProvider, "chat", fail)
-        result = _ask(session_factory, "muurdoorvoer")
-
-    assert result.status is status
-    assert result.run_id
-    assert result.answer.mode == "plain_search"
-
-    with unit_of_work(session_factory) as session:
-        retried = runs.retry(session, OWNER, result.run_id)
-
-    run_jobs(session_factory, Lane.ASK)
-
-    with unit_of_work(session_factory) as session:
-        assert runs.get(session, retried.id).status == RunStatus.SUCCEEDED
-        assert runs.get(session, result.run_id).error
+    assert (asked["outcome"], asked["answer"]) == ("unusable_reply", None)
+    # One repair, that says why by a code and doesn't repeat the text.
+    assert len(node.requests) == 3
+    assert sentence not in (node.requests[2].repair_note or "")
+    assert sentence not in demo.client.get(f"/api/v1/ai/runs/{asked['run_id']}").text
 
 
-def test_a_reply_after_cancel_is_thrown_away(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary, monkeypatch: pytest.MonkeyPatch
+def test_the_second_text_counts_when_the_first_cannot_be_used(demo: Demo, node: Node) -> None:
+    node.chooses("compare_versions")
+    node.texts = [
+        {"title": "Revision 2 fit", "sentences": ["It fits."]},
+        {"title": "{revision_2} fit", "sentences": ["The part is not as high as it was."]},
+    ]
+
+    assert plain(demo.ask(VERSIONS, **_sleeve(demo))["answer"]["title"]) == "Revision b fit"
+
+
+def test_without_a_model_the_one_opened_last_is_taken(demo: Demo, node: Node) -> None:
+    node.chooses("is_there_enough")
+
+    assert demo.ask("Is there enough filament?")["subject_from"] == "last_opened"
+
+
+def test_a_name_that_several_models_have_is_asked_back(demo: Demo, node: Node) -> None:
+    node.chooses("compare_versions", model_text="two-piece sample")
+    asked = demo.ask("Which version of the two-piece sample fit?")
+
+    assert asked["outcome"] == "which_one"
+    assert [one["name"] for one in asked["candidates"]] == ["Two-piece sample"] * 2
+
+
+def test_a_model_that_is_not_there_gives_no_answer_about_another(demo: Demo, node: Node) -> None:
+    node.chooses("compare_versions", model_text="zeppelin")
+    asked = demo.ask("Which version of the zeppelin fit?")
+
+    assert (asked["outcome"], asked["answer"]) == ("no_source", None)
+
+
+# ── Filters (criterion 2) ───────────────────────────────────────────────────────────────────────
+def test_a_question_becomes_filters_in_its_own_order(demo: Demo, node: Node) -> None:
+    node.chooses(
+        "find_plates",
+        max_grams="50",
+        material="petg",
+        colour_name="black",
+        unused_words=["quickly", "invented"],
+    )
+    asked = demo.ask("small parts under 50 g of black PETG quickly")
+    found = asked["filters"]
+
+    assert asked["outcome"] == "filters"
+    assert [one["name"] for one in found["filters"]] == ["maxg", "colour", "material"]
+    assert found["filters"][0]["values"] == ["50"]
+    assert [(one["word"], one["filter"]["name"]) for one in found["taken_for"]] == [
+        ("small", "maxg")
+    ]
+    assert found["unused_words"] == ["quickly"]
+
+    address = {
+        "max_grams": "50",
+        "colours": found["filters"][1]["values"],
+        "materials": found["filters"][2]["values"],
+    }
+    rows = demo.client.get("/api/v1/catalogue/grams", params=address).json()
+    assert len(rows["matches"]) == 4
+    assert [row["model"]["name"] for row in rows["no_estimate"]] == ["Filament shelf label"]
+
+
+def test_a_word_that_is_no_choice_is_named_and_never_guessed(demo: Demo, node: Node) -> None:
+    node.chooses("find_plates", max_grams="50", material="unobtainium")
+    found = demo.ask("parts under 50 g of unobtainium")["filters"]
+
+    assert [one["name"] for one in found["filters"]] == ["maxg"]
+    assert found["unused_words"] == ["unobtainium"]
+
+
+# ── Printer commands (criterion 4) ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "command",
+    ["Pause the print", "please stop it", "Can you heat the bed?", "Send this to the printer"],
+)
+def test_a_printer_command_is_refused_before_anything_is_sent(
+    demo: Demo, node: Node, command: str
 ) -> None:
-    with unit_of_work(session_factory) as session:
-        run_id = ask.ask(session, "muurdoorvoer", None).run_id
+    asked = demo.ask(command)
 
-    assert run_id
-
-    original = fake.FakeProvider.chat
-
-    def cancel_while_thinking(
-        self: fake.FakeProvider, request: base.ChatRequest, **kwargs: Any
-    ) -> str:
-        with unit_of_work(session_factory) as session:
-            runs.cancel(session, OWNER, run_id)
-
-        return original(self, request, timeout_s=1, checkpoint=lambda: None)
-
-    monkeypatch.setattr(fake.FakeProvider, "chat", cancel_while_thinking)
-    run_jobs(session_factory, Lane.ASK)
-
-    with unit_of_work(session_factory) as session:
-        run = runs.get(session, run_id)
-        assert run.status == RunStatus.CANCELLED and run.result is None
+    assert (asked["outcome"], asked["refused_printer_command"]) == ("printer_command", True)
+    assert node.requests == []
 
 
-def test_a_full_background_queue_does_not_stop_a_question(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
+def test_a_command_that_the_model_reads_is_refused_too(demo: Demo, node: Node) -> None:
+    node.chooses("printer_command")
+
+    assert demo.ask("The nozzle should be hotter")["outcome"] == "printer_command"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is something wrong with this print?",
+        "Why did the print stop?",
+        "What did I print since December?",
+        "Which model did I start with?",
+        "How do I pause the print?",
+    ],
+)
+def test_a_question_about_a_print_is_no_command(question: str) -> None:
+    assert not tools.without_printer_commands(question).has_command
+
+
+def test_there_is_no_kind_of_question_that_acts() -> None:
+    assert set(tools.DESCRIPTIONS) == set(tools.Intent)
+    assert set(tools.Intent) == {
+        "search_library",
+        "find_plates",
+        "compare_versions",
+        "explain_spool_fit",
+        "is_there_enough",
+        "print_status",
+        "suggest_tags",
+        "change_library",
+        "printer_command",
+        "not_about_the_app",
+    }
+
+
+# ── What goes wrong ─────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [
+        (TimedOut("slow"), "too_late"),
+        (InvalidReply("bad"), "unusable_reply"),
+        (Unreachable("asleep"), "no_answer"),
+    ],
+)
+def test_a_failure_has_its_own_result_and_can_be_tried_again(
+    demo: Demo, node: Node, failure: Any, outcome: str
 ) -> None:
-    with unit_of_work(session_factory) as session:
-        controls = service.controls(session)
-        controls.queue_limit = 1
+    node.choice = failure
+    failed = demo.ask("What is this?")
+    assert failed["outcome"] == outcome
 
-    with unit_of_work(session_factory) as session:
-        suggestions.request_suggestions(session, catalogue.by_key["sleeve"], Feature.TAGS)
+    node.chooses("not_about_the_app")
+    again = demo.client.post(f"{API}/runs/{failed['run_id']}/retry").json()
+    run_jobs(demo.factory, Lane.ASK)
 
-        assert ask.ask(session, "muurdoorvoer", None).run_id
-        assert service.status(session).queued == {"ask": 1, "background": 1, "detection": 0}
-
-        with pytest.raises(TooManyRequestsError):
-            suggestions.request_suggestions(session, catalogue.by_key["rail"], Feature.TAGS)
+    assert demo.read(again["id"])["outcome"] == "not_about_the_app"
+    assert demo.read(failed["run_id"])["outcome"] == outcome
 
 
-def test_a_plate_holding_an_older_version_is_named_instead_of_checked() -> None:
-    outdated = replace(plate("Old hood", "500"), holds_older_version=True)
+def test_a_reply_after_cancelling_is_thrown_away(demo: Demo, node: Node) -> None:
+    def cancelled_meanwhile(_: ChatRequest) -> dict[str, Any]:
+        run_id = demo.client.get(f"{API}/runs").json()["items"][0]["id"]
+        demo.client.post(f"{API}/questions/{run_id}/cancel")
 
-    shortfalls, gaps = spool_fit.check([outdated], [spool("Black A", "100")])
+        return {"intent": "not_about_the_app"}
 
-    assert shortfalls == [] and any("Old hood" in gap for gap in gaps)
+    node.choice = cancelled_meanwhile
+    asked = demo.ask("What is this?")
 
-
-def test_plates_that_fit_when_divided_well_are_not_reported_short() -> None:
-    # With the margin: 40, 30, 30 and 30 g on spools of 70 and 60 g.
-    plates = [plate(name, grams) for name, grams in [("A", "34.25"), ("B", "25"), ("C", "25")]]
-    plates.append(plate("D", "25"))
-    stock = [spool("Black A", "70"), spool("Black B", "60")]
-
-    reserved = [spool_fit.with_margin(item.total_grams) for item in plates if item.total_grams]
-    assert reserved == [40, 30, 30, 30]
-    assert spool_fit.check(plates, stock) == ([], [])
+    assert (asked["status"], asked["outcome"]) == ("cancelled", "cancelled")
 
 
-def test_the_shortfall_of_competing_plates_is_the_minimum() -> None:
-    plates = [plate("A", "34.25"), plate("B", "25"), plate("C", "25"), plate("D", "25.9")]
+def test_a_new_question_of_the_same_tab_cancels_the_one_it_replaces(demo: Demo, node: Node) -> None:
+    first = demo.client.post(f"{API}/questions", json={"question": "First"}).json()
+    waiting = demo.client.post(f"{API}/questions", json={"question": "Other tab"}).json()
+    assert (waiting["questions_before"], waiting["longest_wait_s"]) == (1, 120)
 
-    shortfalls, gaps = spool_fit.check(plates, [spool("Black A", "70"), spool("Black B", "60")])
+    second = demo.ask("Second", replaces_run_id=first["run_id"])
 
-    assert [(int(item.shortfall_g), item.after_other_plates) for item in shortfalls] == [(1, True)]
-    assert gaps == []
+    assert demo.read(first["run_id"])["status"] == "cancelled"
+    assert second["status"] == "succeeded"
+    assert demo.read(waiting["run_id"])["status"] == "succeeded"
 
 
-def test_a_search_that_gives_up_says_so_and_still_names_certain_shortfalls(
-    monkeypatch: pytest.MonkeyPatch,
+def test_with_ai_off_nothing_is_asked_and_an_old_answer_stays(demo: Demo, node: Node) -> None:
+    asked = demo.ask("What is the weather?")
+    sent = len(node.requests)
+    page = demo.client.get(f"{API}/settings").json()
+    demo.client.put(f"{API}/settings", json={**page, "ai_on": False})
+    refused = demo.client.post(f"{API}/questions", json={"question": "And now?"})
+
+    assert (refused.status_code, refused.json()["code"]) == (503, "ai_switched_off")
+    assert demo.read(asked["run_id"])["outcome"] == "not_about_the_app"
+    assert len(node.requests) == sent
+
+
+# ── Private ─────────────────────────────────────────────────────────────────────────────────────
+def test_the_words_of_a_question_are_only_in_its_run(
+    demo: Demo, node: Node, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(spool_fit, "SEARCH_LIMIT", 1)
-    plates = [plate("Huge", "200"), plate("A", "34.25"), plate("B", "25"), plate("C", "25")]
+    caplog.set_level(logging.DEBUG)
+    marker = "Zanzibarquestion"
+    node.choice = InvalidReply("bad")
+    key = {"Idempotency-Key": "asked-with-this-key"}
+    body = {"question": f"Where is my {marker}?"}
+    asked = demo.client.post(f"{API}/questions", json=body, headers=key).json()
+    run_jobs(demo.factory, Lane.ASK)
 
-    shortfalls, gaps = spool_fit.check(plates, [spool("Black A", "70"), spool("Black B", "30")])
+    # The same request again is the same question; another text with that key is a mistake.
+    again = demo.client.post(f"{API}/questions", json=body, headers=key).json()
+    other = demo.client.post(f"{API}/questions", json={"question": "Other"}, headers=key)
+    assert again["run_id"] == asked["run_id"]
+    assert (other.status_code, other.json()["code"]) == (409, "idempotency_key_reused")
 
-    assert [item.plate_name for item in shortfalls] == ["Huge"]
-    assert any("could not be determined" in gap for gap in gaps)
+    with unit_of_work(demo.factory) as session:
+        tables = session.scalars(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+        ).all()
+        holding = [
+            table
+            for table in tables
+            if session.scalar(
+                text(f'SELECT count(*) FROM "{table}" AS r WHERE r::text ILIKE :marker'),  # noqa: S608
+                {"marker": f"%{marker}%"},
+            )
+        ]
 
-
-def test_a_question_about_an_unknown_model_is_refused_or_fails_cleanly(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    with pytest.raises(NotFoundError), unit_of_work(session_factory) as session:
-        ask.ask(session, "Why does it not fit?", uuid4())
-
-    rail = catalogue.by_key["rail"]
-
-    with unit_of_work(session_factory) as session:
-        run_id = ask.ask(session, "Why does it not fit?", rail).run_id
-
-    del catalogue.models[rail]
-    run_jobs(session_factory, Lane.ASK)
-
-    assert run_id
-
-    with unit_of_work(session_factory) as session:
-        result = ask.result_of(session, run_id)
-
-    assert result.status is RunStatus.FAILED and result.answer.mode == "plain_search"
-
-
-def test_only_the_newest_filter_waits_and_can_be_accepted_as_edited(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    _ask(session_factory, "muurdoorvoer")
-    _ask(session_factory, "Show small parts I can print with less than 50 g of black PETG.")
-
-    with unit_of_work(session_factory) as session:
-        (waiting,), _ = proposals.list_proposals(
-            session,
-            status=ProposalStatus.PENDING,
-            kind=ProposalKind.SEARCH_FILTER,
-            model_id=None,
-            limit=10,
-            offset=0,
-        )
-        accepted = proposals.decide(
-            session, OWNER, waiting.id, accept=True, value=PlateFilter(max_grams=Decimal(30))
-        )
-
-        assert accepted.accepted_value == {"filter": {"max_grams": "30"}}
+    assert holding == ["ai_runs"]
+    assert marker not in caplog.text
 
 
-def test_a_comparison_names_the_part_a_gap_is_about(
-    session_factory: sessionmaker[Session], catalogue: FakeLibrary
-) -> None:
-    sleeve = catalogue.by_key["sleeve"]
-    context = catalogue.models[sleeve]
-    (body,) = context.parts
-    lid = replace(body, part_id=uuid4(), name="Lid", revisions=body.revisions[-1:])
-    body = replace(body, name="Body", revisions=body.revisions[:1] * 2)
-    catalogue.models[sleeve] = replace(context, parts=(body, lid))
+def test_after_30_days_only_that_it_was_asked_is_left(demo: Demo, node: Node) -> None:
+    asked = demo.ask("What is the weather?")
 
-    answer = _ask(session_factory, "Which version fit, and what did I change?", sleeve).answer
+    with unit_of_work(demo.factory) as session:
+        run = session.scalars(select(Run)).one()
+        run.request, run.result, run.kept_until = {"model_id": None}, None, None
 
-    assert any("Body" in gap and "confirmed fit" in gap for gap in answer.gaps)
-    assert any("Lid" in gap and "only one version" in gap for gap in answer.gaps)
+    kept = demo.read(asked["run_id"])
+    assert (kept["outcome"], kept["question"]) == ("no_longer_kept", None)
+
+
+def test_a_filament_answer_never_waits_for_the_model_to_write(demo: Demo, node: Node) -> None:
+    node.chooses("explain_spool_fit")
+    enclosure = {"subject": {"kind": "model", "id": str(demo.model("NAS enclosure"))}}
+    answer = demo.ask("Why can't I fit this job?", **enclosure)["answer"]
+
+    assert answer["text_by"] == "app" and len(node.requests) == 1
+    assert "at least 16 g short" in text_of(answer)

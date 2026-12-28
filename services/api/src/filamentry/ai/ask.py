@@ -324,17 +324,13 @@ def _answer(job: JobContext, run_id: UUID) -> None:
 
         # Only a command: nobody is asked about it.
         if checked.has_command and not checked.rest:
-            found = _Found(QuestionOutcome.PRINTER_COMMAND)
-            runs.finish(
-                session, run, RunStatus.SUCCEEDED, result=found.stored(refused_command=True)
-            )
+            refusal = _Found(QuestionOutcome.PRINTER_COMMAND).stored(refused_command=True)
+            runs.finish(session, run, RunStatus.SUCCEEDED, result=refusal)
             return
 
     try:
         reply = _choose(work)
-        found: _Found | None = _in_transaction(
-            work, lambda session, run: _look_up(session, run, work, reply)
-        )
+        found = _in_transaction(work, lambda session, run: _look_up(session, run, work, reply))
 
         if found is not None and found.draft is not None:
             found = _written(work, found)

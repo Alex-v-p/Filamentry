@@ -220,7 +220,20 @@ class _ComparedPart:
         self._draft.main_link = self._link(best or self._part.revisions[-1])
 
     def _add_prints(self, number: int, revision: RevisionContext) -> None:
-        for order, one in enumerate(_prints_of(revision), start=1):
+        prints = _prints_of(revision)
+        is_bad = revision.ref.fit in (FitResult.POOR_FIT, FitResult.FAILED)
+
+        # The mark for the fit is a source too when no print of it is known.
+        if not prints and revision.ref.fit in _FIT_WORDS:
+            marked = line("You marked ", self._link(revision), f": {_FIT_WORDS[revision.ref.fit]}")
+            self._draft.sources.append(
+                AnswerSource(kind="fit", id=revision.ref.revision_id, line=marked)
+            )
+
+            if is_bad:
+                self._draft.sentences.append(line(self._link(revision), " didn't fit."))
+
+        for order, one in enumerate(prints, start=1):
             when = [] if one.finished_at is None else line(" on ", day_value(one.finished_at))
             source: Line = [*line("Print"), *when, *line(", ", self._link(revision), ". ")]
 
@@ -249,8 +262,6 @@ class _ComparedPart:
                 self._draft.facts.append(f"That print took {{{place}}}.")
 
             # One sentence about the newest print of a revision that didn't fit.
-            is_bad = revision.ref.fit in (FitResult.POOR_FIT, FitResult.FAILED)
-
             if is_bad and order == 1 and one.finished_at is not None:
                 self._draft.sentences.append(
                     line(
