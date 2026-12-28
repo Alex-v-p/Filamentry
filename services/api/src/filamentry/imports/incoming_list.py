@@ -274,7 +274,10 @@ def _with_matched_figures(
 
         sliced = pairing.parsed_of(partner)
 
-        if sliced is None or sliced.container not in (FileContainer.GCODE, FileContainer.SLICED_3MF):
+        if sliced is None or sliced.container not in (
+            FileContainer.GCODE,
+            FileContainer.SLICED_3MF,
+        ):
             continue
 
         is_gcode = sliced.container is FileContainer.GCODE
