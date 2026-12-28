@@ -41,7 +41,12 @@ from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery
 
 # Until ``library.service`` offers it, see the module of that name.
-from filamentry.library.meaning_texts import MeaningSource, meaning_texts, question_words
+from filamentry.library.meaning_texts import (
+    MeaningSource,
+    last_changes,
+    meaning_texts,
+    question_words,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +118,8 @@ class _Work:
     provider: AiProvider
     embedding_model: str
     timeout_s: int
-    # Per model its texts that aren't compared, the changed models first.
+    # Per model its texts that aren't compared: the models compared before go first, and within
+    # both halves the one that was changed last.
     models: list[list[MeaningSource]]
 
 
@@ -135,6 +141,8 @@ def compare(factory: sessionmaker[Session]) -> None:
 
 def _waiting_work(session: Session) -> _Work | None:
     texts = meaning_texts(session)
+    # Asked before the old texts are forgotten: a changed model may have no other row.
+    compared_before = set(session.scalars(select(MeaningText.model_id).distinct()))
     _forget_gone(session, {_key(one) for one in texts})
 
     try:
@@ -153,15 +161,20 @@ def _waiting_work(session: Session) -> _Work | None:
     stored: set[Key] = {
         (model_id, field, sha256) for model_id, field, sha256 in session.execute(compared)
     }
-    compared_models = {key[0] for key in stored}
     waiting: dict[UUID, list[MeaningSource]] = defaultdict(list)
 
     for source in _in_scope(session, provider, texts):
         if _key(source) not in stored:
             waiting[source.model_id].append(source)
 
-    # A model that was compared before has changed: it goes before those never compared.
-    ordered = sorted(waiting, key=lambda model_id: model_id not in compared_models)
+    # A model that was compared before has changed: it goes before those never compared. A model
+    # without a row may have been changed too, so the last change decides among equals.
+    changed_at = last_changes(session)
+    ordered = sorted(
+        waiting,
+        key=lambda model_id: (model_id in compared_before, changed_at[model_id]),
+        reverse=True,
+    )
 
     return _Work(
         provider,

@@ -4,6 +4,7 @@ part names (D8, "Search by meaning"). Archived models, parts and revisions are l
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -65,6 +66,28 @@ def meaning_texts(session: Session) -> list[MeaningSource]:
     found.extend(_notes(session))
 
     return list(dict.fromkeys(one for one in found if one.text.strip()))
+
+
+def last_changes(session: Session) -> dict[UUID, datetime]:
+    """Per model that isn't archived, when one of its texts may last have changed."""
+    models = select(Model.id, Model.updated_at).where(Model.archived_at.is_(None))
+    changed = dict(session.execute(models).tuples().all())
+    # Another name changes the model itself.
+    of_texts = (
+        select(Tag.model_id, Tag.updated_at),
+        select(Part.model_id, Part.updated_at),
+        select(Part.model_id, Revision.updated_at).join(Revision, Revision.part_id == Part.id),
+        select(Part.model_id, FitRecord.created_at)
+        .join(Revision, Revision.part_id == Part.id)
+        .join(FitRecord, FitRecord.revision_id == Revision.id),
+    )
+
+    for query in of_texts:
+        for model_id, written_at in session.execute(query):
+            if model_id in changed:
+                changed[model_id] = max(changed[model_id], written_at)
+
+    return changed
 
 
 def _notes(session: Session) -> Iterator[MeaningSource]:

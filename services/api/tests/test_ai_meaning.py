@@ -1,6 +1,7 @@
 """Search by meaning (D8), with prepared vectors. Nothing here says how good it is with a real
 embedding model: none was tried."""
 
+import logging
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -36,12 +37,14 @@ class _Node:
         _set_up_node(patch, embedding=model)
         self.asked = _answer_with(patch, self._answer)
         self.is_asleep = False
+        self.batches: list[list[str]] = []
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         if self.is_asleep:
             raise httpx.ConnectError("asleep", request=request)
 
         texts = httpx.Response(200, content=request.content).json()["input"]
+        self.batches.append(texts)
         vectors = SampleProvider().embeddings(texts, timeout_s=1, checkpoint=lambda: None)
         data = [{"index": index, "embedding": one} for index, one in enumerate(vectors)]
 
@@ -72,7 +75,7 @@ def _compared(factory: Factory) -> list[tuple[str, str | None]]:
 
 
 def _search(client: TestClient, question: str) -> dict[str, object]:
-    answer = client.get(SEARCH, params={"q": question})
+    answer = client.post(SEARCH, json={"question": question})
     assert answer.status_code == 200, answer.text
 
     return answer.json()  # type: ignore[no-any-return]
@@ -207,16 +210,53 @@ def test_a_node_that_sleeps_gives_no_answer_and_the_words_are_logged_nowhere(
     _add(session_factory, "Cable")
     meaning.compare(session_factory)
     node.is_asleep = True
+    # The test client's own line holds the method and address, as the server's access log does.
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")
 
     found = _search(client, "wires zanzibar")
 
     assert (found["state"], found["items"]) == ("no_answer", [])
-    # The test client logs the address it calls; the app itself must not.
-    assert not [
-        record
-        for record in caplog.records
-        if record.name.startswith("filamentry") and "zanzibar" in record.getMessage()
-    ]
+    assert any(SEARCH in record.getMessage() for record in caplog.records)
+    assert "zanzibar" not in caplog.text
+
+
+@pytest.mark.parametrize("was_compared", [True, False])
+def test_a_changed_model_with_only_a_name_goes_before_the_waiting_ones(
+    session_factory: Factory, node: _Node, was_compared: bool
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+
+    if was_compared:
+        meaning.compare(session_factory)
+
+    _add(session_factory, "Box", "Hook", "Clip")
+    _rename(session_factory, model_id, "Tray")
+
+    # A round that ends early has already forgotten the old name.
+    node.is_asleep = True
+    meaning.compare(session_factory)
+    node.is_asleep = False
+    node.batches.clear()
+
+    meaning.compare(session_factory)
+
+    assert node.batches[0] == ["Tray"]
+
+
+def test_a_compared_model_goes_before_the_waiting_ones_in_the_same_round(
+    session_factory: Factory, node: _Node
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    meaning.compare(session_factory)
+    _rename(session_factory, model_id, "Tray")
+    # Newer than the rename: what was compared before still goes first.
+    _add(session_factory, "Box", "Hook")
+    node.batches.clear()
+
+    meaning.compare(session_factory)
+
+    assert node.batches[0] == ["Tray"]
 
 
 def test_the_sample_ai_only_compares_the_sample_models(
