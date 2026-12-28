@@ -23,7 +23,7 @@ import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
-import { EmptyState, LoadContent, LoadState } from '../../../shared/ui/feedback';
+import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { CalculateRun } from '../add-models/calculate-run';
 import {
   PartsChoice,
@@ -39,12 +39,6 @@ import { ProjectSection } from './project-section';
 type EditView = components['schemas']['EditView'];
 type EditProject = components['schemas']['EditProjectView'];
 
-interface PartsNow {
-  projectId: string;
-
-  draft: components['schemas']['DraftView'];
-}
-
 @Component({
   selector: 'app-planner-edit-page',
   imports: [
@@ -52,6 +46,7 @@ interface PartsNow {
     CalculateRun,
     EmptyState,
     LoadContent,
+    LoadSkeleton,
     LoadState,
     PartsChoice,
     ProjectSection,
@@ -88,29 +83,24 @@ export class EditPage {
   /** The project whose "Parts and colours" is open. */
   protected readonly parts = signal<EditProject | null>(null);
 
-  protected readonly partsNow = createResource<string | undefined, PartsNow>({
+  /** Read again when it opens, so that an older choice is never preset. Null: it is closed. */
+  protected readonly partsNow = createResource<string | undefined, EditProject | null>({
     params: () => this.parts()?.project_id,
     load: (id) =>
-      this.api.get('/api/v1/planner/draft').pipe(map((draft) => ({ projectId: id!, draft }))),
+      this.api
+        .get('/api/v1/planner/edit')
+        .pipe(map((view) => view.projects.find((one) => one.project_id === id) ?? null)),
   });
 
-  /**
-   * What the draft says about the parts. The server doesn't say which parts the project includes,
-   * so nothing else is preset.
-   */
+  /** The stored choice with the draft. A part that it doesn't name stays open, and is asked. */
   protected readonly initialParts = computed<PartsValue>(() => {
-    const project = this.parts();
-    const chosen = this.partsNow
-      .data()
-      ?.draft.changes.map((one) => one.change)
-      .find((one) => one.kind === 'parts' && one.project_id === project?.project_id);
-    const drafted = chosen?.kind === 'parts' ? chosen : null;
+    const project = this.partsNow.data();
 
     return {
       ...freshParts(),
-      sets: drafted?.sets ?? project?.sets ?? 1,
+      sets: project?.sets ?? 1,
       picks: Object.fromEntries(
-        (drafted?.parts ?? []).map((part) => [part.part_id, part.is_included]),
+        (project?.parts ?? []).map((part) => [part.part_id, part.is_included]),
       ),
     };
   });
