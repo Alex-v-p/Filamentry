@@ -76,6 +76,12 @@ class FormPlaces:
 
         return {spool_id for spool_id in asked - named if spool_id is not None}
 
+    def named_first(self, lines: Sequence[UsageLine]) -> set[UUID]:
+        """The spools on these lines that the form didn't have, so that the owner names now."""
+        asked = {place.spool_id for place in self.in_print} | {one.spool_id for one in self.saved}
+
+        return {line.spool_id for line in lines if line.spool_id is not None} - asked
+
     def unanswered(self, lines: Sequence[UsageLine]) -> list[PrintSpool]:
         """The unknown spools of the print that none of these lines is about."""
         return _unanswered(self.in_print, lines, self._swapped_in())

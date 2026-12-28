@@ -26,8 +26,10 @@ from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft, joined_prints
 from filamentry.spools.reopened_prints import (
     PrintsAtStart,
+    last_print_before,
     lines_opened_by,
     lock_prints_during,
+    open_maybe_swapped,
     prints_during,
 )
 from filamentry.spools.slot_history import (
@@ -187,6 +189,8 @@ def assign_slot(
         if is_new_start and current is not None and current.spool_id is not None
         else None
     )
+    # Another spool since nobody knows when: the swap may lie in the last print before it.
+    maybe_swapped = last_print_before(session, change)
     left_prints = SpoolsThatLeft(session, prints, only_by_hand=True)
     replaced = ReplacedIntervals()
     watch = StockWatch(session)
@@ -227,6 +231,8 @@ def assign_slot(
             reopened = at_start.follow(
                 lines_opened_by(session, current), since_unknown=change.since_unknown
             )
+        elif spool is not None and maybe_swapped is not None:
+            reopened = open_maybe_swapped(session, maybe_swapped, change, spool.id)
 
     if too_early is None:
         contradicted = contradicted_by_content(
@@ -260,9 +266,13 @@ def assign_slot(
         left_slots=left_slots,
     )
 
-    # A line for the spool of the slot itself only says what the print held already, and it is kept
-    # when moved grams go back. So undoing that move stays possible.
-    held_already = frozenset() if spool is None else joined_prints(reopened.opened, spool.id)
+    # With another start, a line for the spool of the slot itself only says what the print held
+    # already, and it is kept when moved grams go back. So undoing that move stays possible.
+    held_already: frozenset[UUID] = frozenset()
+
+    if spool is not None and is_new_start:
+        held_already = joined_prints(reopened.opened, spool.id)
+
     facts = reopened.as_facts()
     also_needs = []
     others: tuple[LinkedItem, ...] = ()

@@ -46,7 +46,7 @@ from filamentry.printer.history_subject import subject_of
 from filamentry.printer.kept_lines import KeptLines, filled_in, why_it_waits
 from filamentry.printer.models import Attempt
 from filamentry.printer.photos import attach_photo
-from filamentry.printer.print_filaments import note_replaced
+from filamentry.printer.print_filaments import note_named, note_replaced
 from filamentry.printer.saved_form import (
     Confirmation,
     ContentResult,
@@ -132,6 +132,7 @@ def confirm(
 
         if form.lines and not has_earlier_lines:
             note_replaced(session, attempt, places.replaced(form.lines))
+            note_named(session, attempt, places.named_first(form.lines))
 
     if form.notes is not None:
         # Only spaces is no note.

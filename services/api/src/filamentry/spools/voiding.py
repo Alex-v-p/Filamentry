@@ -26,6 +26,7 @@ from filamentry.spools.placement import Placement, load_placement
 from filamentry.spools.print_answers import measured_by_weighing
 from filamentry.spools.print_contracts import (
     Measured,
+    NotMeasured,
     SpoolChange,
     UsageMove,
     VoidedUsage,
@@ -240,7 +241,7 @@ def _moved_lines(
     found = _with_slot_of(attempt, found, moving)
     on_scale = measured_by_weighing(session, attempt.attempt_id)
 
-    for moved in moving:
+    for number, moved in enumerate(moving):
         assert moved.spool_id is not None  # noqa: S101 - it was moved to a spool
         same = next((one for one in found if _place(one) == _place(moved)), None)
 
@@ -249,14 +250,30 @@ def _moved_lines(
             continue
 
         measured = on_scale.get(moved.spool_id)
+        elsewhere = [
+            line
+            for line in (*found, *moving[number + 1 :])
+            if line.spool_id == moved.spool_id and _place(line) != _place(moved)
+        ]
         found[found.index(same)] = _joined(
             same,
             moved,
             is_unclear=placement.order_of(moved.spool_id) is Order.AROUND_ANCHOR,
-            measured_g=measured.used_g if isinstance(measured, Measured) else None,
+            measured_g=_left_for_line(measured, elsewhere),
         )
 
     return tuple(found)
+
+
+def _left_for_line(
+    measured: Measured | NotMeasured | None, elsewhere: Sequence[UsageLine]
+) -> Decimal | None:
+    """What the scale says about one line. It weighs the whole spool, so what is known to have come
+    from its other slots (``elsewhere``) goes off."""
+    if not isinstance(measured, Measured):
+        return None
+
+    return measured.used_g - sum(map(_known_part, elsewhere), _ZERO)
 
 
 def _with_slot_of(
@@ -306,8 +323,8 @@ def _joined(
 ) -> UsageLine:
     """Two lines about one spool and colour. Known grams stay, also beside unknown ones.
 
-    ``measured_g``: what the first weighing after the print says that it took from this spool. When
-    that is what is known, nothing else came off, whatever the open line was about.
+    ``measured_g``: what the first weighing after the print says that these two took. When that is
+    what is known, nothing else came off, whatever the open line was about.
     """
     known_g = _known_part(same) + _known_part(moved)
     # Where the grams come from is said by the line that has them.
