@@ -87,6 +87,8 @@ export function trialWords(trial: Trial) {
         `so the real rate of false alarms is ${rate}.`
       : null;
 
+  const counted = result ? result.checked + result.not_checked : null;
+
   return {
     example,
     own,
@@ -101,7 +103,11 @@ export function trialWords(trial: Trial) {
       : 'Not on your printer. Drawn sample pictures show how the trial works. ' +
         'They can’t tell you how well detection works on your camera.',
     estimate: expected_run_s === null ? null : `About ${durationWords(expected_run_s)}`,
-    checked: result ? `Checked ${result.checked} of ${result.run.total} pictures` : null,
+    checked: result
+      ? counted
+        ? `Checked ${result.checked} of ${counted} pictures`
+        : 'No pictures counted in this result'
+      : null,
     notChecked: result ? `Not checked ${result.not_checked}` : null,
     skipped: `Skipped ${counts.skipped}`,
     leftOut: `Left out ${counts.left_out}`,
@@ -126,11 +132,19 @@ export function found(count: number | null, total: number): string {
 }
 
 export function alarms(figures: Figures): string {
+  const count = figures.false_alarms;
+
   if (!figures.fine_s) {
-    return 'No pictures without a failure';
+    const observed =
+      count === null
+        ? 'False alarm count unavailable.'
+        : count === 1
+          ? '1 false alarm.'
+          : `${count || 'No'} false alarms.`;
+
+    return `${observed} Hourly rate unavailable because no pictures labelled “Nothing wrong” were checked.`;
   }
 
-  const count = figures.false_alarms;
   const rate = figures.false_alarms_per_hour;
   const time = durationWords(figures.fine_s);
 

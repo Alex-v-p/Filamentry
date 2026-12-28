@@ -8,6 +8,7 @@ import { Button } from '../../../shared/ui/button/button';
 import { SegmentedField } from '../../../shared/ui/forms';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { alertLinks } from '../data/alert-links';
+import { TrialCounts } from './trial-counts';
 import { TrialData } from './trial-data';
 import { TrialRun } from './trial-run';
 import {
@@ -21,14 +22,13 @@ import {
   countedWith,
   found,
   pictures,
-  reason,
   selectedLevel,
   trialWords,
 } from './trial-words';
 
 @Component({
   selector: 'app-trial-result',
-  imports: [Button, RouterLink, SampleMark, SegmentedField, TrialRun],
+  imports: [Button, RouterLink, SampleMark, SegmentedField, TrialCounts, TrialRun],
   host: { class: 'col g24 min-w-0' },
   templateUrl: './trial-result.html',
 })
@@ -40,8 +40,6 @@ export class TrialResult {
   protected readonly data = inject(TrialData);
 
   protected readonly links = alertLinks;
-
-  protected readonly labelLink = TRIAL + '/label';
 
   protected readonly wrongLink = TRIAL + '/wrong';
 
@@ -69,8 +67,6 @@ export class TrialResult {
   protected readonly countedWith = countedWith;
 
   protected readonly pictures = pictures;
-
-  protected readonly reason = reason;
 
   protected readonly duration = durationWords;
 

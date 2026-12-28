@@ -179,70 +179,7 @@
       </section>
     }
 
-    <section class="panel col g8 p-4" aria-labelledby="trial-counts">
-      <h2 class="t3" id="trial-counts">This trial</h2>
-
-      <p>{{ words().checked }}</p>
-
-      <h3 class="b">{{ words().notChecked }}</h3>
-
-      @if (result.not_checked_reasons.length) {
-        <ul class="s m">
-          @for (missed of result.not_checked_reasons; track missed.reason) {
-            <li>
-              {{ missed.count }}
-              @if (reason(missed.reason); as why) {
-                <span>({{ why }})</span>
-              }
-            </li>
-          }
-        </ul>
-      }
-
-      @if (words().own) {
-        <h3 class="b">Not counted</h3>
-
-        <ul class="col g4">
-          <li>
-            @if (trial().counts.skipped) {
-              <a
-                class="link"
-                [routerLink]="labelLink"
-                [queryParams]="{ show: 'skipped', result: 1, sensitivity: level() }"
-              >
-                {{ words().skipped }}
-              </a>
-            } @else {
-              {{ words().skipped }}
-            }
-          </li>
-
-          <li>
-            @if (trial().counts.left_out) {
-              <a
-                class="link"
-                [routerLink]="labelLink"
-                [queryParams]="{ show: 'left-out', result: 1, sensitivity: level() }"
-              >
-                {{ words().leftOut }}
-              </a>
-            } @else {
-              {{ words().leftOut }}
-            }
-          </li>
-
-          <li>{{ words().notLabelled }}</li>
-
-          @if (trial().counts.single_problem_pictures; as singles) {
-            <li>{{ pictures(singles) }} with a problem stood alone</li>
-          }
-        </ul>
-
-        @if (words().warning; as warning) {
-          <p class="s m">{{ warning }}</p>
-        }
-      }
-    </section>
+    <app-trial-counts [trial]="trial()" [sensitivity]="level()" />
   </div>
 }
 

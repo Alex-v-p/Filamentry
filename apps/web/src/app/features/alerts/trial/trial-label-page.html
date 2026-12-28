@@ -130,6 +130,30 @@
                   </div>
                 }
               </div>
+            } @else if (selectionUnavailable()) {
+              <div class="panel col g12 p-4">
+                <h2 class="t3" role="status">The selected picture is unavailable in this list</h2>
+
+                @if (replacement(); as picture) {
+                  <button
+                    appButton
+                    class="self-start"
+                    [unavailable]="data.saving()"
+                    (click)="go(picture)"
+                  >
+                    Choose another picture
+                  </button>
+                } @else {
+                  <a
+                    class="btn self-start"
+                    [routerLink]="[]"
+                    queryParamsHandling="merge"
+                    [queryParams]="{ show: null, picture: null }"
+                  >
+                    Show all pictures
+                  </a>
+                }
+              </div>
             } @else {
               <div class="panel col g12 p-4">
                 @if (view() === 'all' && trial.counts.pictures) {
@@ -189,7 +213,9 @@
               kind="primary"
               class="self-start"
               [saving]="data.saving()"
-              [unavailable]="!!trial.run_blocked_by || !!trial.current_run"
+              [unavailable]="
+                !!trial.run_blocked_by || !!trial.current_run || selectionUnavailable()
+              "
               reasonId="label-run-block"
               (click)="data.run(trial)"
             >
@@ -200,6 +226,8 @@
               <p class="s m" id="label-run-block">{{ blocks[block] }}</p>
             } @else if (trial.current_run) {
               <p class="s m" id="label-run-block">Go back to continue the trial.</p>
+            } @else if (selectionUnavailable()) {
+              <p class="s m" id="label-run-block">Choose another picture first.</p>
             }
           </div>
         }

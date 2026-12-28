@@ -1,8 +1,9 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { map, of } from 'rxjs';
+import { catchError, map, of, switchMap, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { ApiProblem } from '../../../core/api/problem';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { SessionCache } from '../../../core/data/session-cache';
@@ -202,9 +203,15 @@ export class TrialData {
           return this.api.post('/api/v1/ai/trial/{trial_id}/run/continue', options);
         }
 
-        return cancel
-          ? this.api.post('/api/v1/ai/trial/{trial_id}/run/cancel', options)
-          : this.api.post('/api/v1/ai/trial/{trial_id}/run', options);
+        if (cancel) {
+          return this.checkTrial(
+            trial,
+            (latest) => !!latest.current_run && latest.current_run.id === trial.current_run?.id,
+            'The open run changed. Review it before cancelling.',
+          ).pipe(switchMap(() => this.api.post('/api/v1/ai/trial/{trial_id}/run/cancel', options)));
+        }
+
+        return this.api.post('/api/v1/ai/trial/{trial_id}/run', options);
       },
       readStored: () =>
         this.api.get('/api/v1/ai/trial').pipe(
@@ -228,7 +235,28 @@ export class TrialData {
         }
       },
       refused: () => this.page.reload(),
+      refusedAction: cancel ? { label: 'Review trial', run: () => this.page.reload() } : undefined,
     });
+  }
+
+  // This read can catch a change before asking the server to write. The server still owns the
+  // check-and-write boundary.
+  private checkTrial(trial: Trial, matches: (latest: Trial) => boolean, changed: string) {
+    const setPage = this.page.setter();
+    const refused = (detail: string) =>
+      new ApiProblem({ kind: 'problem', status: 409, code: 'trial_changed', detail });
+
+    return this.api.get('/api/v1/ai/trial').pipe(
+      catchError(() => throwError(() => refused('Couldn’t check the current trial. Try again.'))),
+      map((page) => {
+        const latest = [page.new, page.with_result].find((item) => item?.id === trial.id);
+
+        if (!latest || !matches(latest)) {
+          setPage(page);
+          throw refused(changed);
+        }
+      }),
+    );
   }
 
   deleteTrial(trial: Trial): void {
@@ -251,10 +279,21 @@ export class TrialData {
       keep: 'Keep',
       delete: 'Delete trial',
       run: (idempotencyKey) =>
-        this.api.delete('/api/v1/ai/trial/{trial_id}', {
-          path: { trial_id: trial.id },
-          idempotencyKey,
-        }),
+        this.checkTrial(
+          trial,
+          (latest) =>
+            !latest.change_blocked_by &&
+            latest.counts.pictures === trial.counts.pictures &&
+            latest.result?.run.id === trial.result?.run.id,
+          'The trial changed. Close this question and review the current trial before deleting.',
+        ).pipe(
+          switchMap(() =>
+            this.api.delete('/api/v1/ai/trial/{trial_id}', {
+              path: { trial_id: trial.id },
+              idempotencyKey,
+            }),
+          ),
+        ),
       deletedLater: deleted,
     });
 

@@ -13,6 +13,7 @@ import { Pager } from '../../../shared/ui/lists';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { TrialChangeLabel } from './trial-change-label';
+import { TrialCounts } from './trial-counts';
 import { TrialData } from './trial-data';
 import {
   BLOCKS,
@@ -37,7 +38,17 @@ const PAGE_SIZE = 24;
 
 @Component({
   selector: 'app-trial-wrong-page',
-  imports: [Button, Icon, LoadContent, LoadState, Pager, RouterLink, SampleMark, SegmentedField],
+  imports: [
+    Button,
+    Icon,
+    LoadContent,
+    LoadState,
+    Pager,
+    RouterLink,
+    SampleMark,
+    SegmentedField,
+    TrialCounts,
+  ],
   host: { class: 'col g16 min-w-0' },
   templateUrl: './trial-wrong-page.html',
 })
@@ -101,7 +112,7 @@ export class TrialWrongPage {
     return Number.isSafeInteger(page) && page >= 1 && page <= 5000 ? page : 1;
   });
 
-  protected readonly level = computed(() => {
+  protected readonly level = computed<Sensitivity>(() => {
     const trial = this.trial();
 
     return trial ? selectedLevel(trial, this.sensitivity()) : 'normal';

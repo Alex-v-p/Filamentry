@@ -8,6 +8,7 @@ import { SessionCache } from '../../../core/data/session-cache';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { UnsavedChanges } from '../../../shared/ui/surface';
 import { TrialData } from './trial-data';
+import { pictures } from './trial-words';
 
 type SkipReason = components['schemas']['SkipReason'];
 type UploadedPicture = components['schemas']['UploadedPicture'];
@@ -43,6 +44,16 @@ export function skippedWords(group: SkippedFiles): string {
   const rest = count > 2 ? ` and ${count - 2} more` : '';
 
   return `${count} ${why} (${preview}${rest})`;
+}
+
+export function savedImportWords(result: components['schemas']['AddedPictures']): string {
+  const skipped = result.skipped.reduce((total, group) => total + group.count, 0);
+  const summary = `${pictures(result.added)} added, ${result.already_there} already there, ${skipped} skipped.`;
+  const reasons = result.skipped.map(
+    ({ count, reason }) => `${count} ${SKIP_WORDS[reason][count === 1 ? 0 : 1]}`,
+  );
+
+  return reasons.length ? `${summary} ${reasons.join('. ')}.` : summary;
 }
 
 @Injectable()

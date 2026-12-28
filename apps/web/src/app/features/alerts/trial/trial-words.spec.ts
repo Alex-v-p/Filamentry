@@ -1,6 +1,6 @@
 import { example, medium, picture } from './trial-spec-data';
 import { Mistake, alarms, countedWith, detectionSaid, found, trialWords } from './trial-words';
-import { skippedWords } from './trial-upload';
+import { savedImportWords, skippedWords } from './trial-upload';
 
 describe('what a trial number may claim', () => {
   const withModel = {
@@ -74,11 +74,47 @@ describe('trial figures and exclusions', () => {
     expect(found(null, 0)).toBe('No failure in these pictures');
     expect(found(0, 12)).toBe('None of 12');
     expect(found(null, 12)).toBe('Unknown');
-    expect(alarms({ ...medium, fine_s: 0 })).toBe('No pictures without a failure');
     expect(alarms({ ...medium, false_alarms: 0 })).toBe('None in 4 h 30 min');
     expect(alarms(medium)).toBe('2 in 4 h 30 min, about 0.4 an hour');
     expect(alarms({ ...medium, false_alarms_per_hour: 0.04 })).toContain('less than 0.1 an hour');
     expect(countedWith(30)).toBe('Counted with 2 pictures in a row, as set now.');
+  });
+
+  it('preserves recorded false alarms when an hourly rate cannot be measured', () => {
+    const noCheckedFine = { ...medium, fine_s: 0, false_alarms_per_hour: null };
+    const hourly =
+      'Hourly rate unavailable because no pictures labelled “Nothing wrong” were checked.';
+
+    expect(alarms(noCheckedFine)).toBe(`2 false alarms. ${hourly}`);
+    expect(alarms({ ...noCheckedFine, false_alarms: null })).toBe(
+      `False alarm count unavailable. ${hourly}`,
+    );
+  });
+
+  it('reports all outcomes of a partial saved-print import', () => {
+    expect(
+      savedImportWords({
+        added: 2,
+        already_there: 1,
+        picture_ids: ['first', 'second'],
+        skipped: [
+          { count: 1, reason: 'too_large' },
+          { count: 2, reason: 'same_second' },
+        ],
+      }),
+    ).toBe(
+      '2 pictures added, 1 already there, 3 skipped. 1 is larger than 10 MB. ' +
+        '2 have the same time as another picture.',
+    );
+
+    expect(
+      savedImportWords({
+        added: 0,
+        already_there: 0,
+        picture_ids: [],
+        skipped: [{ count: 1, reason: 'no_longer_kept' }],
+      }),
+    ).toBe('0 pictures added, 0 already there, 1 skipped. 1 is no longer kept.');
   });
 
   it('explains how shorter and longer gaps affect the reported rate', () => {

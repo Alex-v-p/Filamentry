@@ -135,19 +135,34 @@ export class TrialLabelPage {
 
   protected readonly current = computed(() => {
     const rows = this.rows.data() ?? [];
-    const named = rows.find((one) => one.id === this.picture());
+    const selected = this.picture();
 
-    return (
-      named ??
-      (this.view() === 'all' && this.trial()?.kind === 'own' ? rows.find(needsLabel) : rows[0])
-    );
+    if (selected !== undefined) {
+      return rows.find((row) => row.id === selected);
+    }
+
+    return this.view() === 'all' && this.trial()?.kind === 'own' ? rows.find(needsLabel) : rows[0];
+  });
+
+  protected readonly selectionUnavailable = computed(
+    () => this.picture() !== undefined && !this.current(),
+  );
+
+  protected readonly replacement = computed(() => {
+    const rows = this.rows.data() ?? [];
+
+    return rows.find(needsLabel) ?? rows[0];
   });
 
   protected readonly previous = computed(() => {
     const rows = this.rows.data() ?? [];
     const current = this.current();
 
-    return current ? rows[rows.indexOf(current) - 1] : rows.at(-1);
+    if (current) {
+      return rows[rows.indexOf(current) - 1];
+    }
+
+    return this.picture() === undefined ? rows.at(-1) : undefined;
   });
 
   protected readonly next = computed(() => {
@@ -200,7 +215,7 @@ export class TrialLabelPage {
   protected delete(picture: Picture): void {
     const trial = this.trial();
 
-    if (trial) {
+    if (trial && this.current()?.id === picture.id) {
       this.data.deletePictures(trial, [picture.id], false, () => {
         const next = this.after(picture);
 

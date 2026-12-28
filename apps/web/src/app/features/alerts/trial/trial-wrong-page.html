@@ -28,6 +28,8 @@
           <p class="note warn">{{ caution }}</p>
         }
 
+        <app-trial-counts [trial]="trial" [sensitivity]="level()" />
+
         <div class="row wrap g12">
           <app-segmented-field
             compact

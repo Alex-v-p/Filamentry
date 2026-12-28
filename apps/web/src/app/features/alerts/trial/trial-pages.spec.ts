@@ -66,6 +66,160 @@ describe('the camera detection trial', () => {
     return { answer, button, content, http, root, router };
   }
 
+  const inSurface = (words: string, selector = 'button') =>
+    vi.waitFor(() => {
+      const match = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(
+        (one) => one.textContent?.trim() === words,
+      );
+
+      expect(match).toBeDefined();
+
+      return match!;
+    });
+
+  it.each(['all', 'skipped'])(
+    'waits for a new selection when the pictured ID is missing from %s',
+    async (show) => {
+      const { answer, button, content, http, root, router } = await open(
+        TRIAL + `/label?picture=missing&show=${show}`,
+      );
+
+      await answer(API, ownPage);
+      await answer(API + `/own-draft/pictures?show=${show}&offset=0&limit=200`, {
+        items: [{ ...picture('remaining', 0), skipped: show === 'skipped' }],
+        limit: 200,
+        offset: 0,
+        total: 1,
+      });
+
+      await vi.waitFor(() => expect(content()).toContain('The selected picture is unavailable'));
+      expect(button('Delete picture')).toBeUndefined();
+      expect(button('Run trial')?.getAttribute('aria-disabled')).toBe('true');
+
+      const setting = TestBed.inject(ShortcutsSetting);
+      setting.set(true);
+      for (const key of ['2', 's', 'Backspace']) {
+        root().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      }
+
+      expect(router.url).toContain('picture=missing');
+      http.expectNone(API + '/own-draft/labels');
+
+      button('Choose another picture')!.click();
+
+      await vi.waitFor(() => {
+        expect(router.url).toContain('picture=remaining');
+        expect(content()).toContain('remaining.jpg');
+      });
+      expect(button('Delete picture')).toBeDefined();
+      http.verify();
+    },
+  );
+
+  it.each([TRIAL, TRIAL + '/wrong'])('accounts for the current result on %s', async (path) => {
+    const { answer, content, http } = await open(path);
+
+    await answer(API, {
+      ...examplePage,
+      with_result: {
+        ...example,
+        counts: { ...example.counts, skipped: 2, left_out: 1, not_labelled: 3 },
+        result: { ...example.result!, checked: 610 },
+      },
+    });
+
+    if (path === TRIAL) {
+      await answer(DETECTION, {
+        source: 'own',
+        switches: [{ source: 'own', is_on: false, version: 1 }],
+        settings: { sensitivity: 'normal' },
+      });
+      await answer(STATUS, { sample: false });
+    } else {
+      await answer(API + '/example/mistakes?sensitivity=normal&offset=0&limit=24', {
+        items: [],
+        total: 0,
+        limit: 24,
+        offset: 0,
+        missed: 0,
+        false_alarms: 0,
+        sensitivity: 'normal',
+      });
+    }
+
+    await vi.waitFor(() => {
+      const shown = content();
+
+      expect(shown).toContain('Checked 610 of 638 pictures');
+      expect(shown).toContain('Not checked 28');
+      expect(shown).toContain('Skipped 2');
+      expect(shown).toContain('Left out 1');
+      expect(shown).toContain('Not labelled 3');
+      expect(shown).not.toContain('Checked 610 of 640 pictures');
+    });
+    http.verify();
+  });
+
+  it('asks the owner to review a trial again when its picture count increased', async () => {
+    const { answer, button, http } = await open(TRIAL);
+    const own = {
+      ...example,
+      kind: 'own',
+      is_example: false,
+      result: { ...example.result!, run: { ...example.result!.run, sample: false } },
+    };
+
+    await answer(API, { ...examplePage, with_result: own });
+    await answer(DETECTION, {
+      source: 'own',
+      switches: [{ source: 'own', is_on: false, version: 1 }],
+      settings: { sensitivity: 'normal' },
+    });
+    await vi.waitFor(() => expect(button('Delete trial')).toBeDefined());
+    button('Delete trial')!.click();
+
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Delete the trial and 640 pictures?'),
+    );
+    (await inSurface('Delete trial', '[role="dialog"] button')).click();
+
+    await answer(API, {
+      ...examplePage,
+      with_result: { ...own, counts: { ...own.counts, pictures: 641 } },
+    });
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain('review the current trial'));
+    http.expectNone({ method: 'DELETE', url: API + '/' + own.id });
+
+    (await inSurface('Keep', '[role="dialog"] button')).click();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    button('Delete trial')!.click();
+
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Delete the trial and 641 pictures?'),
+    );
+    http.verify();
+  });
+
+  it('leaves a replacement run alone when the previous run was confirmed for cancellation', async () => {
+    const { answer, button, http } = await open(TRIAL);
+    const run = { ...example.result!.run, id: 'old-run', state: 'running' };
+    const running = { ...draft, state: 'running', current_run: run };
+    const page = { ...ownPage, new: running };
+
+    await answer(API, page);
+    await vi.waitFor(() => expect(button('Cancel trial')).toBeDefined());
+    button('Cancel trial')!.click();
+    (await inSurface('Cancel this run')).click();
+
+    const replacement = { ...page, new: { ...running, current_run: { ...run, id: 'new-run' } } };
+    await answer(API, replacement);
+    await answer(API, replacement);
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain('The open run changed.'));
+    http.expectNone({ method: 'POST', url: API + '/own-draft/run/cancel' });
+  });
+
   it('shows the example figures and selects High with no new trial or printer request', async () => {
     const { answer, button, content, http, router } = await open(TRIAL);
 
@@ -319,17 +473,6 @@ describe('the camera detection trial', () => {
     root()
       .querySelector<HTMLButtonElement>('button[aria-label="More for these pictures"]')!
       .click();
-
-    const inSurface = (words: string) =>
-      vi.waitFor(() => {
-        const match = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-          (one) => one.textContent?.trim() === words,
-        );
-
-        expect(match).toBeDefined();
-
-        return match!;
-      });
 
     (await inSurface('Delete these 2 pictures')).click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('Delete these 2 pictures?'));

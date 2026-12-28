@@ -12,7 +12,7 @@ import { alertLinks } from '../data/alert-links';
 import { TrialData } from './trial-data';
 import { TrialResult } from './trial-result';
 import { TrialRun } from './trial-run';
-import { TrialUpload, skippedWords } from './trial-upload';
+import { TrialUpload, savedImportWords, skippedWords } from './trial-upload';
 import { BLOCKS, TRIAL, Trial, pictures, trialWords } from './trial-words';
 
 type Source = 'own' | 'sample' | 'saved';
@@ -203,19 +203,7 @@ export class TrialPage {
             void this.router.navigate([TRIAL], { queryParams: { new: 1 }, replaceUrl: true });
           }
 
-          if (result?.added) {
-            return { text: `${pictures(result.added)} added to your trial` };
-          }
-
-          if (result?.already_there) {
-            return { text: `${pictures(result.already_there)} already in your trial` };
-          }
-
-          if (result?.skipped.length) {
-            return { text: 'The saved pictures couldn’t be added to this trial.' };
-          }
-
-          return undefined;
+          return result ? { text: savedImportWords(result) } : undefined;
         },
       });
     });
