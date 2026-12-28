@@ -3,6 +3,7 @@
 from datetime import timedelta
 from threading import Thread
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.models import ActivityRecord
 from filamentry.activity.sentences import moment
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import AlertCategory
+from filamentry.alerts.contracts import AlertCategory, PrinterSource
 from filamentry.core.clock import utc_now
 from filamentry.core.signals import SignalState
 from filamentry.printer.config import get_printer_settings
@@ -253,12 +254,14 @@ def test_pausing_stops_looking_and_raises_no_outage(
     assert incidents_of(session_factory, AlertCategory.TELEMETRY_INTERRUPTED) == []
 
 
-def test_a_simulated_printer_pause_records_its_end_once(
+@pytest.mark.parametrize("still_followed", [True, False], ids=["watching", "source-off"])
+def test_a_simulated_printer_pause_ends_and_only_records_a_resume_if_followed(
     client: TestClient,
     session_factory: sessionmaker[Session],
     others: Others,
     replay_requests: list[httpx.Request],
     monkeypatch: pytest.MonkeyPatch,
+    still_followed: bool,
 ) -> None:
     Observation().run(session_factory)
     printer_id = _bench(client)["id"]
@@ -277,11 +280,17 @@ def test_a_simulated_printer_pause_records_its_end_once(
             is None
         )
 
+    if not still_followed:
+        monkeypatch.setattr(alerts, "printer_source", lambda _: PrinterSource.OFF)
+
     monkeypatch.setattr("filamentry.printer.service.utc_now", lambda: until)
     finish_pauses(session_factory)
     finish_pauses(session_factory)
 
     with session_factory() as session:
+        printer = session.get_one(Printer, UUID(printer_id))
+        assert not printer.paused_by_owner
+        assert printer.paused_until is None
         entries = session.scalars(
             select(ActivityRecord)
             .where(
@@ -292,8 +301,14 @@ def test_a_simulated_printer_pause_records_its_end_once(
             .order_by(ActivityRecord.occurred_at)
         ).all()
 
-    paused, resumed = entries
+    paused, *remaining = entries
     assert paused.summary == f"Paused monitoring until {moment(until)}"
+
+    if not still_followed:
+        assert remaining == []
+        return
+
+    [resumed] = remaining
     assert resumed.summary == "Started monitoring again"
     assert resumed.actor_type == "app"
     assert resumed.occurred_at == until

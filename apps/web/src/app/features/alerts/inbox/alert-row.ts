@@ -1,13 +1,13 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { DemoState } from '../../../core/demo/demo-state';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { alertLinks } from '../data/alert-links';
 import type { InboxRow } from '../data/alert-types';
 import { keepAlertUnits, rowMark, rowState } from '../text/alert-text';
-import { fullTime, rowTime } from '../text/alert-time';
+import { rowTime } from '../text/alert-time';
 import { AlertAction } from './alert-action';
 
 /** These buttons stand in the row itself (board C39); everything else is behind "Details". */
@@ -23,7 +23,7 @@ export function pictureUrl(pictureId: string): string {
  */
 @Component({
   selector: 'app-alert-row',
-  imports: [AlertAction, DemoMark, Icon, RouterLink],
+  imports: [AlertAction, DemoMark, Icon, RouterLink, TimeText],
   host: {
     class:
       'border-line relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b p-4 last:border-b-0',
@@ -93,7 +93,11 @@ export function pictureUrl(pictureId: string): string {
       [class.w-32]="showsDay() || !row().is_today"
       [class.w-12]="!showsDay() && row().is_today"
     >
-      {{ time() }}
+      @if (showsDay()) {
+        <app-time [value]="row().started_at" [demo]="row().is_demo" timeStyle="moment" withTime />
+      } @else {
+        {{ time() }}
+      }
     </span>
 
     <span class="flex w-28 justify-end">
@@ -106,8 +110,6 @@ export function pictureUrl(pictureId: string): string {
   `,
 })
 export class AlertRow {
-  private readonly demoState = inject(DemoState);
-
   protected readonly keepUnits = keepAlertUnits;
 
   readonly row = input.required<InboxRow>();
@@ -136,13 +138,7 @@ export class AlertRow {
 
   protected readonly reviewLink = computed(() => alertLinks.review(this.row().id));
 
-  protected readonly time = computed(() => {
-    const row = this.row();
-
-    return this.showsDay()
-      ? fullTime(row.started_at, row.is_demo && this.demoState.usesFullDates())
-      : rowTime(row);
-  });
+  protected readonly time = computed(() => rowTime(this.row()));
 
   protected readonly hasRowAction = computed(() => ROW_ACTIONS.includes(this.row().action ?? ''));
 

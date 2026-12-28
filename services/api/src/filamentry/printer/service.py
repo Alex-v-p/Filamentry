@@ -416,6 +416,11 @@ def _record_expired_pause(session: Session, printer: Printer, now: datetime) -> 
 
     printer.paused = False
     printer.paused_until = None
+
+    followed = followed_by(session, is_demo=printer.simulated)
+    if followed is None or followed.id != printer.id:
+        return
+
     activity.record(
         session,
         ActivityEvent(

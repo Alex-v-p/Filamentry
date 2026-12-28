@@ -2,13 +2,13 @@
 import { Component, computed, effect, inject, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { DemoState } from '../../../core/demo/demo-state';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -22,7 +22,6 @@ import { AlertActions } from '../data/alert-actions';
 import { alertLinks } from '../data/alert-links';
 import { keepAlertUnits, rowState } from '../text/alert-text';
 import { factsOf } from '../text/alert-facts';
-import { fullTime } from '../text/alert-time';
 import { openAlertMenu } from './alert-menu';
 
 export interface AlertDrawerData {
@@ -40,6 +39,7 @@ export interface AlertDrawerData {
     LoadSkeleton,
     LoadState,
     RouterLink,
+    TimeText,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -73,7 +73,13 @@ export interface AlertDrawerData {
 
                 <app-demo-mark [demo]="data.is_demo" />
 
-                <span class="s m ml-auto">{{ startedAt() }}</span>
+                <app-time
+                  class="s m ml-auto"
+                  [value]="data.started_at"
+                  [demo]="data.is_demo"
+                  timeStyle="moment"
+                  withTime
+                />
               </div>
 
               @if (data.text) {
@@ -135,8 +141,6 @@ export interface AlertDrawerData {
   `,
 })
 export class AlertDrawer {
-  private readonly demoState = inject(DemoState);
-
   protected readonly keepUnits = keepAlertUnits;
 
   protected readonly surface = injectSurface<AlertDrawerData>();
@@ -179,12 +183,6 @@ export class AlertDrawer {
     const data = this.alert.data();
 
     return data ? rowState(data) : null;
-  });
-
-  protected readonly startedAt = computed(() => {
-    const alert = this.alert.data();
-
-    return alert ? fullTime(alert.started_at, alert.is_demo && this.demoState.usesFullDates()) : '';
   });
 
   constructor() {

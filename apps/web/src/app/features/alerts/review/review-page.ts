@@ -2,7 +2,6 @@
 import { Component, computed, effect, inject, input, linkedSignal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { DemoState } from '../../../core/demo/demo-state';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
@@ -13,6 +12,7 @@ import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { Surfaces } from '../../../shared/ui/surface';
 import { SurfaceHistory, untilRouterAnswered } from '../../../shared/ui/surface/surface-history';
 import { AlertActions } from '../data/alert-actions';
@@ -23,7 +23,6 @@ import { openAlertMenu } from '../details/alert-menu';
 import { AlertAction } from '../inbox/alert-action';
 import { pictureUrl } from '../inbox/alert-row';
 import { keepAlertUnits } from '../text/alert-text';
-import { fullTime } from '../text/alert-time';
 import {
   Answer,
   answerOf,
@@ -62,6 +61,7 @@ function shownPictures(alert: InboxDetail) {
     LoadSkeleton,
     LoadState,
     RouterLink,
+    TimeText,
   ],
   host: { class: 'col g16' },
   template: `
@@ -102,7 +102,7 @@ function shownPictures(alert: InboxDetail) {
                 <p class="m">{{ keepUnits(data.text) }}</p>
 
                 <p class="s m row g8 wrap">
-                  <span>{{ startedAt() }}</span>
+                  <app-time [value]="data.started_at" [demo]="data.is_demo" timeStyle="moment" withTime />
 
                   <app-demo-mark [demo]="data.is_demo" />
                 </p>
@@ -287,8 +287,6 @@ function shownPictures(alert: InboxDetail) {
   `,
 })
 export class ReviewPage {
-  private readonly demoState = inject(DemoState);
-
   protected readonly keepUnits = keepAlertUnits;
 
   private readonly api = inject(ApiClient);
@@ -422,12 +420,6 @@ export class ReviewPage {
   protected readonly seenText = computed(() => seenItTooText(this.alert.data()!));
 
   protected readonly fineText = computed(() => looksFineText(this.alert.data()!));
-
-  protected readonly startedAt = computed(() => {
-    const alert = this.alert.data();
-
-    return alert ? fullTime(alert.started_at, alert.is_demo && this.demoState.usesFullDates()) : '';
-  });
 
   protected readonly facts = computed(() => {
     const data = this.alert.data()!;

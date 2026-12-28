@@ -1,11 +1,15 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideLocationMocks } from '@angular/common/testing';
+import { type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { DemoState } from '../../core/demo/demo-state';
+import { Clock } from '../../core/format/clock';
 import { forgetKeptSaves } from '../../core/saves/save-testing';
+import { PRINTER_STATUS_SOURCE } from '../../core/shell/shell-sources';
 import { alertsRoutes } from './alerts.routes';
 import type { InboxDetail, InboxPage, InboxRow, Watched } from './data/alert-types';
 
@@ -87,6 +91,22 @@ const review = (changes: Partial<InboxDetail> = {}) =>
 const MARKS = '/api/v1/alerts/marks';
 const ANSWER = '/api/v1/alerts/strands/answer';
 
+function recordingClocks() {
+  const now = Date.parse('2026-01-16T17:31:00Z');
+  const recordedNow = Date.parse('2026-01-15T17:31:00Z');
+  const usesFullDates = signal(false);
+  const providers: Provider[] = [
+    { provide: Clock, useValue: { now: signal(now) } },
+    { provide: DemoState, useValue: { usesFullDates, showsMarks: signal(true) } },
+    {
+      provide: PRINTER_STATUS_SOURCE,
+      useValue: { snapshot: signal({ clockOffsetMs: recordedNow - now }) },
+    },
+  ];
+
+  return { providers, usesFullDates };
+}
+
 /** A button anywhere, also in a toast. */
 const anyButton = (words: string) =>
   [...document.body.querySelectorAll('button')].find((one) => one.textContent!.trim() === words);
@@ -94,13 +114,14 @@ const anyButton = (words: string) =>
 describe('the Alerts pages', () => {
   afterEach(() => forgetKeptSaves());
 
-  async function open(url: string) {
+  async function open(url: string, extraProviders: Provider[] = []) {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([{ path: 'alerts', children: alertsRoutes }], withComponentInputBinding()),
         provideLocationMocks(),
+        ...extraProviders,
       ],
     });
 
@@ -196,6 +217,44 @@ describe('the Alerts pages', () => {
     const sent = await answer('/api/v1/alerts/strands/answer', {});
 
     expect(sent.body).toEqual({ answer: 'dismissed' });
+  });
+
+  it('uses the recording date in filtered rows and details, with the full date after switching source', async () => {
+    const { providers, usesFullDates } = recordingClocks();
+    const { answer, page, harness } = await open('/alerts?when=all&details=camera', providers);
+    const camera = row({ is_demo: true });
+
+    await answer(INBOX, inbox([camera], { has_groups: false }));
+    await answer(WATCHED, watched);
+    await answer(`${INBOX}/camera`, review({ ...camera, shown_periods: [], facts: {} }));
+
+    const rowTime = () => page().querySelector('app-alert-row time')?.textContent;
+    const detailTime = () => document.querySelector('app-alert-drawer time')?.textContent;
+
+    await vi.waitFor(() => {
+      expect(rowTime()).toBe('today, 18:16');
+      expect(detailTime()).toBe('today, 18:16');
+    });
+
+    usesFullDates.set(true);
+    harness.detectChanges();
+
+    await vi.waitFor(() => {
+      expect(rowTime()).toBe('Thu 15 Jan 2026, 18:16');
+      expect(detailTime()).toBe('Thu 15 Jan 2026, 18:16');
+    });
+  });
+
+  it('uses the same recording clock on a camera review', async () => {
+    const { providers, usesFullDates } = recordingClocks();
+    const { answer, page, harness } = await open('/alerts/strands', providers);
+
+    await answer(`${INBOX}/strands`, review({ is_demo: true }));
+    expect(page().querySelector('time')?.textContent).toBe('today, 18:16');
+
+    usesFullDates.set(true);
+    harness.detectChanges();
+    expect(page().querySelector('time')?.textContent).toBe('Thu 15 Jan 2026, 18:16');
   });
 
   it('marks only the alerts that are on screen as seen', async () => {

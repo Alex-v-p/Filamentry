@@ -177,7 +177,13 @@ def test_every_kind_in_use_is_shown_and_found_under_its_topic(
 def test_print_settlements_are_found_under_prints_and_filament(
     client: TestClient, session_factory: Factory
 ) -> None:
-    actions = ("ledger.consumed", "ledger.corrected", "ledger.undone", "ledger.put_back")
+    actions = (
+        "ledger.consumed",
+        "ledger.consumed_together",
+        "ledger.corrected",
+        "ledger.undone",
+        "ledger.put_back",
+    )
     _record(
         session_factory,
         *(ActivityEvent(OWNER, action, "attempt", None, "Synthetic.") for action in actions),

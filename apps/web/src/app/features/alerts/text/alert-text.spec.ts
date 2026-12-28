@@ -1,6 +1,6 @@
 import type { InboxOutcome, InboxStatus } from '../data/alert-types';
 import { keepAlertUnits, actionWords, mutedUntilWords, rowMark, rowState } from './alert-text';
-import { fullTime, rowTime } from './alert-time';
+import { rowTime } from './alert-time';
 
 /** One line per row of board C39, then the ends of C19. */
 const ROWS: [string, InboxStatus, InboxOutcome | null, string | null][] = [
@@ -80,7 +80,6 @@ it('writes alert days with the year only when needed, retaining full demo dates'
     expect(rowTime(row)).toBe('Tue 13 Jan');
     expect(rowTime({ ...row, started_at: '2025-12-20T17:00:00Z' })).toBe('20 Dec 2025');
     expect(rowTime({ ...row, is_demo: true })).toBe('Tue 13 Jan 2026');
-    expect(fullTime(row.started_at, true)).toBe('Tue 13 Jan 2026, 18:00');
   } finally {
     now.mockRestore();
   }

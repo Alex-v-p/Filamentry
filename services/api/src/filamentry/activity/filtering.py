@@ -83,7 +83,13 @@ def conditions_of(wanted: ActivityFilter, known: KnownResults) -> list[ColumnEle
             by_topic = or_(
                 by_topic,
                 ActivityRecord.action.in_(
-                    ("ledger.consumed", "ledger.corrected", "ledger.undone", "ledger.put_back")
+                    (
+                        "ledger.consumed",
+                        "ledger.consumed_together",
+                        "ledger.corrected",
+                        "ledger.undone",
+                        "ledger.put_back",
+                    )
                 ),
             )
 
