@@ -61,6 +61,7 @@ from filamentry.planner import models as planner_models
 from filamentry.planner import plan_models as planner_plan_models
 from filamentry.planner import plan_undoing as planner_plan_undoing
 from filamentry.planner import port as planner_port
+from filamentry.planner import preferences as planner_preferences
 from filamentry.planner import routes as planner_routes
 from filamentry.planner import routes_accept as planner_routes_accept
 from filamentry.planner import routes_builds as planner_routes_builds
@@ -75,6 +76,7 @@ from filamentry.printer.filament_use import PrintChanged
 from filamentry.spools import jobs as spools_jobs
 from filamentry.spools import models as spools_models
 from filamentry.spools import routes as spools_routes
+from filamentry.spools.preferences import SpareAsked
 from filamentry.spools.run_outcomes import GivenUpAsked
 from filamentry.spools.stock import StockChanged
 from filamentry.storage import jobs as storage_jobs
@@ -92,6 +94,9 @@ subscribe(ShapeFilesAsked, catalogue_model_page.answer_shape_files)
 
 # The spools ask whether a planned print was given up; they may not call the planner.
 subscribe(GivenUpAsked, planner_stopping.answer_given_up)
+
+# The same for the spare filament that the owner wants.
+subscribe(SpareAsked, planner_preferences.answer_spare)
 
 # Only a mark that the plan has to be followed again: a job does that once the change is saved.
 subscribe(PrintChanged, planner_listening.follow_later)

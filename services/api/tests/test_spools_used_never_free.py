@@ -241,7 +241,6 @@ def test_a_spool_named_in_a_later_correction_is_asked_about(
 # --- A confirmed print that used the slot, but stands on a third spool (S22) ----------------------
 
 
-@pytest.mark.xfail(strict=True, reason="S22: a filled slot hides a print charged to a third spool")
 def test_s22_a_print_from_this_slot_on_a_third_spool_is_asked_about(scene: Scene) -> None:
     """Black A was recorded in slot 1, and the owner put the print on Black B. Then the slot turns
     out to have had Black C all along: every print from it on another spool is asked about."""

@@ -268,7 +268,6 @@ def test_a_plan_that_is_open_again_after_undo_keeps_its_clock(
 # --- What stands outside the files of this slice --------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="w8 point 6: planner/builds/adding.py says 'Started'")
 def test_adding_a_model_with_parts_is_not_told_as_a_print_that_started(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -280,7 +279,6 @@ def test_adding_a_model_with_parts_is_not_told_as_a_print_that_started(
     assert all("to your planning list" in one.summary for one in added)
 
 
-@pytest.mark.xfail(strict=True, reason="w8 point 13b: planner/demo_plan.py turns it down")
 def test_a_proposal_that_goes_with_the_demo_was_not_turned_down_by_the_owner(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

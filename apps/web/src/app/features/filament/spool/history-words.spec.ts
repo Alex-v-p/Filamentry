@@ -46,6 +46,21 @@ describe('a line of the history', () => {
     expect(words).toMatchObject({ change: 'Unknown', left: 'Unknown' });
   });
 
+  it('says from which spool a moved print came, also when its grams are unknown', () => {
+    const moved = line({
+      kind: 'print_moved',
+      attempt_id: 'print-1',
+      print_label: 'Bracket',
+      other_spool: { id: 'spool-2', label: 'Black A' },
+    } as Partial<HistoryLine>);
+    const what = (change_g: string | null) => lineWords({ ...moved, change_g }, []).what;
+
+    expect(what(null)).toContain('moved from Black A');
+    expect(what('-5')).toContain('moved from Black A');
+    expect(what('5')).toContain('moved to Black A');
+    expect(what('0')).toContain('moved to Black A');
+  });
+
   it('writes 0 as no change, and an upper bound as at most', () => {
     const words = lineWords(line({ change_g: '0', left_is_at_most: true }), []);
 

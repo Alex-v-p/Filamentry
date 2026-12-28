@@ -375,7 +375,6 @@ def test_c10_only_the_linked_estimate_is_held(bench: Bench, black_plate: UUID) -
     assert (shortfall.spool.label, shortfall.short_g) == ("Black A", Decimal(10))
 
 
-@pytest.mark.xfail(strict=True, reason="I476: modules.py doesn't connect SpareAsked yet")
 def test_i476_the_linked_estimate_is_held_by_the_settings_of_the_owner(
     bench: Bench, black_plate: UUID
 ) -> None:
