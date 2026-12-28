@@ -52,11 +52,12 @@ export function effectWords(row: StartRow, when: When): { lead: string; rest: st
     case 'no_effect':
       return { lead: 'No effect on your plan.', rest: '' };
     case 'delays_plan':
+      if (row.delays_plan_s === null) {
+        return { lead: 'How much this delays your plan is unknown.', rest: '' };
+      }
+
       return {
-        lead:
-          row.delays_plan_s === null
-            ? 'Delays your plan.'
-            : `Delays your plan by ${formatDuration(row.delays_plan_s)}.`,
+        lead: `Delays your plan by ${formatDuration(row.delays_plan_s)}.`,
         rest: `The last print would end ${when(ends)} instead of ${when(row.plan_ends_before_at)}.`,
       };
     case 'no_plan':

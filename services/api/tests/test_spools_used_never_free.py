@@ -394,7 +394,6 @@ def test_s22_a_print_from_this_slot_on_a_third_spool_is_asked_about(scene: Scene
     assert scene.free("Black C").net_g == 167
 
 
-@pytest.mark.xfail(strict=True, reason="S22: a filled slot hides a print charged to a third spool")
 def test_s22_a_logged_print_that_was_left_on_its_spool_is_asked_about(scene: Scene) -> None:
     """Named while Black A was in slot 1, and left there when that turned out to be Black C. Then
     it turns out to have been White."""

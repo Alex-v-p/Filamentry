@@ -180,9 +180,8 @@ def _from_slot(
 def charged_beside_no_content(
     session: Session, change: SlotChange, since: datetime
 ) -> tuple[AttemptToReview, ...]:
-    """Settled prints that used this slot while it was empty or unknown, charged to another spool
-    than the one that the change puts in it. Ask before the change (D4, criterion 56). Also those
-    that the printer reported while another spool was recorded there, charged to a third one.
+    """Settled prints that used this slot, charged to another spool than the one that the change
+    puts in it, whatever was recorded there. Ask before the change (D4, criterion 56).
 
     A print logged by hand used the slot when its spool was known to be in it. When that spool was
     in no known slot, nothing says which one the print used, and its spool stays the answer (D4,
@@ -231,32 +230,25 @@ def _used_without_content(
     line: AttemptToReview,
     change: SlotChange,
 ) -> bool:
-    """``with_spool``: when this slot had one. The spool of the change itself can have been recorded
-    there already, since a moment during the print: until then the slot had no spool."""
+    """``with_spool``: when this slot had one. A print can stand on a third spool, which isn't
+    recorded in the slot: the owner chose it on the form. For one that is, ``charged_during``
+    decides. The spool of the change itself, there since the start, leaves nothing to ask."""
     place = (change.slot_kind, change.channel)
     stretch = stretch_of(attempt)
     start = stretch.looked_from
 
-    if start is None:
+    if start is None or any(
+        overlaps(row, start, stretch.ended_by)
+        and (
+            row.spool_id == line.charged_spool_id
+            or (row.spool_id == change.spool_id and row.loaded_from <= start)
+        )
+        for row in with_spool
+    ):
         return False
-
-    in_print = [row for row in with_spool if overlaps(row, start, stretch.ended_by)]
-
-    if any(row.spool_id == change.spool_id and row.loaded_from <= start for row in in_print):
-        return False
-
-    # Something else was recorded there, and the print stands on yet another spool.
-    had_other = any(row.spool_id != change.spool_id for row in in_print)
 
     if not is_logged(attempt):
-        # Without its slot, the line can be about another slot of the print.
-        if had_other and line.channel is None:
-            return False
-
         return any((use.slot_kind, use.channel) == place for use in uses_of(attempt))
-
-    if had_other:
-        return False
 
     # The line, or else its spool, says from which slot it came. Where that spool is now doesn't
     # matter: it can have been moved by the first save of a swap.

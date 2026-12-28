@@ -17,6 +17,15 @@ describe('the words of start now', () => {
     });
   });
 
+  it('says so when nobody can tell how long the delay is', () => {
+    const row = { effect: 'delays_plan', delays_plan_s: null } as StartRow;
+
+    expect(effectWords(row, when)).toEqual({
+      lead: 'How much this delays your plan is unknown.',
+      rest: '',
+    });
+  });
+
   it('says nothing about an end that the answer leaves out', () => {
     const row = { effect: 'next_in_plan', plan_ends_now_at: null } as StartRow;
 
