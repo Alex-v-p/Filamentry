@@ -158,7 +158,9 @@ describe('the Filament page', () => {
 
       expect(action('Enter grams')?.getAttribute('href')).toBe('/printer/confirm/needs-grams');
       if (hasEnded) {
-        expect(action('Confirm print')?.getAttribute('href')).toBe('/printer/confirm/needs-confirming');
+        expect(action('Confirm print')?.getAttribute('href')).toBe(
+          '/printer/confirm/needs-confirming',
+        );
       } else {
         expect(action('Confirm print')).toBeUndefined();
       }

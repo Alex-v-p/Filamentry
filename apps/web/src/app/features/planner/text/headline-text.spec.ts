@@ -62,7 +62,9 @@ describe('headlineWords', () => {
     (code) => {
       const words = headlineWords(headline(code), 'Test clip', true);
 
-      expect(words.sentences).toContain('Check the fit before starting Clip tests from OrcaSlicer.');
+      expect(words.sentences).toContain(
+        'Check the fit before starting Clip tests from OrcaSlicer.',
+      );
       expect(words.title).not.toContain('Start Clip tests now');
       expect(words.sentences.join(' ')).not.toContain('start Clip tests');
     },

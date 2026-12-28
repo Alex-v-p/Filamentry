@@ -354,7 +354,8 @@ function usedGrams(print: AttemptView | undefined): string {
   const total = sumGrams(lines.map((line) => line.grams));
   const known = formatGrams(total.known);
   const hasEstimate = lines.some(
-    (line) => line.grams != null && (line.provenance === 'slicer' || line.provenance === 'predicted'),
+    (line) =>
+      line.grams != null && (line.provenance === 'slicer' || line.provenance === 'predicted'),
   );
   const summary = known && hasEstimate ? `${known} including estimates` : known;
 

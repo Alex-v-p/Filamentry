@@ -281,9 +281,12 @@ export class FilamentPage {
       sentences: underListSentences(prints, this.offlineSince()),
       weigh: filamentLinks.weigh(spools.size === 1 ? [...spools][0] : undefined),
       confirm,
-      enterGrams: missingGrams.length === 1
-        ? filamentLinks.confirmPrint(missingGrams[0].attempt_id)
-        : missingGrams.length > 1 ? filamentLinks.confirmPrints : null,
+      enterGrams:
+        missingGrams.length === 1
+          ? filamentLinks.confirmPrint(missingGrams[0].attempt_id)
+          : missingGrams.length > 1
+            ? filamentLinks.confirmPrints
+            : null,
     };
   });
 
