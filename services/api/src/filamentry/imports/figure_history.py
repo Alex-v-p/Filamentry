@@ -323,7 +323,7 @@ def _facts(task: UUID, plate_ids: Sequence[UUID]) -> dict[str, Any]:
 
 
 def undoable(session: Session, event_id: UUID) -> Undoable:
-    entry = _require_undoable(session, event_id)
+    entry = require_undoable(session, event_id)
     task = entry.facts.get(TASK)
 
     if task is None:
@@ -347,7 +347,7 @@ def undoable(session: Session, event_id: UUID) -> Undoable:
     )
 
 
-def _require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
+def require_undoable(session: Session, event_id: UUID) -> ActivityEntry:
     """Of several plates that were confirmed together, the refusal names the one in the way."""
     try:
         return activity.require_undoable(session, event_id)

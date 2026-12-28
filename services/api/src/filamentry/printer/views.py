@@ -146,7 +146,11 @@ def printer_view(session: Session, printer: Printer) -> PrinterView:
     job = (printer.signals.get("job") or {}).get("value")
     eta_at = None
 
-    if remaining.value is not None and remaining.observed_at is not None:
+    if (
+        remaining.state is SignalState.FRESH
+        and remaining.value is not None
+        and remaining.observed_at is not None
+    ):
         eta_at = remaining.observed_at + timedelta(seconds=remaining.value)
 
     attempt = tracking.open_attempt(session, printer.id)

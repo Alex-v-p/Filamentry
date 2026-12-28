@@ -406,6 +406,18 @@ def _add_plates(session: Session, model_id: UUID, revisions: _Revisions, data: D
     label = data.revisions[-1].label
 
     for number, plate in enumerate(data.plates, start=1):
+        channels = tuple(
+            ChannelRequirement(
+                channel,
+                material,
+                colour,
+                SWATCHES[colour],
+                None if grams is None else Decimal(grams),
+            )
+            for channel, (material, colour, grams) in enumerate(plate.channels, start=1)
+        )
+        known_grams = [one.grams for one in channels if one.grams is not None]
+        total_grams = sum(known_grams, Decimal(0)) if len(known_grams) == len(channels) else None
         imports.create_plate(
             session,
             OWNER,
@@ -416,11 +428,8 @@ def _add_plates(session: Session, model_id: UUID, revisions: _Revisions, data: D
                     PlateContent(revisions[part, label], copies)
                     for part, copies in plate.contents.items()
                 ),
-                channels=tuple(
-                    ChannelRequirement(channel, material, colour, SWATCHES[colour], Decimal(grams))
-                    for channel, (material, colour, grams) in enumerate(plate.channels, start=1)
-                ),
-                total_grams=sum((Decimal(grams) for *_, grams in plate.channels), Decimal(0)),
+                channels=channels,
+                total_grams=total_grams,
                 duration_s=plate.duration_s,
                 slicer_plate_id=plate.number,
                 provenance=Provenance.SLICER if plate.from_slicer else Provenance.MANUAL,

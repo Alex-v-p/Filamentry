@@ -141,6 +141,9 @@ def _follow_pause(
     seen: Seen,
     until: datetime,
 ) -> None:
+    if seen.status in (None, PrinterStatus.UNKNOWN):
+        return
+
     if seen.status != PrinterStatus.PAUSED:
         _end(is_open, StretchKind.PAUSED, until)
     elif StretchKind.PAUSED not in is_open:

@@ -1,5 +1,5 @@
 /** "Which result do you keep?" when both records have one (J35.13). */
-import { Component, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 
 import {
   SurfaceFrame,
@@ -29,7 +29,7 @@ export interface KeepResultData {
   selector: 'app-keep-result-dialog',
   imports: [SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
-    <app-surface-frame>
+    <app-surface-frame [unsaved]="unsaved()">
       <fieldset class="col g4">
         <legend class="sr">Which result do you keep?</legend>
 
@@ -65,7 +65,13 @@ export interface KeepResultData {
 class KeepResultDialog {
   protected readonly surface = injectSurface<KeepResultData, string>();
 
-  protected readonly chosen = signal(this.surface.data.choices[0].attemptId);
+  private readonly firstChoice = this.surface.data.choices[0].attemptId;
+
+  protected readonly chosen = signal(this.firstChoice);
+
+  protected readonly unsaved = computed(() =>
+    this.chosen() === this.firstChoice ? null : 'The two prints aren’t merged yet.',
+  );
 }
 
 export function openKeepResultDialog(surfaces: Surfaces, data: KeepResultData): SurfaceRef<string> {

@@ -206,6 +206,27 @@ def test_the_headline_of_an_ended_print_goes_before_a_lost_status(
     assert after_a_day["needs_you"] == 1
 
 
+def test_pausing_monitoring_moves_an_unconfirmed_print_out_of_the_headline(
+    client: TestClient, own_printer: Bench
+) -> None:
+    own_printer.see(look(0, progress=0))
+    own_printer.see(look(10, PrinterStatus.FINISHED, progress=100))
+    before = _page(client)
+    print_id = before["headline"]["id"]
+    printer_id = before["printer"]["id"]
+
+    response = client.put(
+        f"{URL}/printers/{printer_id}/monitoring",
+        json={"paused": True},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+
+    paused = _page(client)
+    assert (paused["state"], paused["headline"]) == ("paused_by_owner", None)
+    assert (paused["needs_you"], paused["needs_you_print"]["id"]) == (1, print_id)
+
+
 @pytest.mark.parametrize("result", ["good", "unknown"])
 def test_a_confirmed_print_leaves_the_headline(
     client: TestClient, own_printer: Bench, result: str

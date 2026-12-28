@@ -36,9 +36,10 @@ def furthest_reached(printer: Printer) -> datetime:
 
 
 def _entry(previous: dict[str, Any] | None, reading: Reading[Any], at: datetime) -> dict[str, Any]:
-    """A value that arrives replaces the old one; a gap keeps the old one and notes why."""
-    if reading.state is SignalState.FRESH:
-        value = reading.model_dump(mode="json")["value"]
+    """A reported value or explicit unknown replaces the old reading."""
+    if reading.state in (SignalState.FRESH, SignalState.UNKNOWN):
+        is_fresh = reading.state is SignalState.FRESH
+        value = reading.model_dump(mode="json")["value"] if is_fresh else None
         reported = SignalState.FRESH if value is not None else SignalState.UNKNOWN
 
         # Whether this printer ever gave it: a value goes when there is nothing to tell.
@@ -46,12 +47,16 @@ def _entry(previous: dict[str, Any] | None, reading: Reading[Any], at: datetime)
 
         return {
             "value": value,
-            "observed_at": at.isoformat(),
+            "observed_at": at.isoformat() if is_fresh else None,
             "reported": reported,
             "was_seen": was_seen,
         }
 
-    kept = previous or {"value": None, "observed_at": None}
+    kept = dict(previous or {"value": None, "observed_at": None})
+
+    # Older stored entries may still hold the value that an unknown report replaced.
+    if kept.get("reported") == SignalState.UNKNOWN:
+        kept.update(value=None, observed_at=None)
 
     return {**kept, "reported": reading.state}
 
@@ -121,7 +126,7 @@ def read_signal(
 
     reported = SignalState(entry["reported"])
 
-    if reported is SignalState.PERMISSION_DENIED:
+    if reported in (SignalState.UNKNOWN, SignalState.PERMISSION_DENIED):
         return Reading(state=reported)
 
     # Never seen a value: the reason the provider gave is all there is.
@@ -133,9 +138,7 @@ def read_signal(
         observed_at, now, settings.telemetry_stale_s, settings.telemetry_unavailable_s
     )
 
-    if state is SignalState.FRESH and reported is SignalState.UNKNOWN:
-        state = SignalState.UNKNOWN
-    elif state is SignalState.FRESH and reported is not SignalState.FRESH:
+    if state is SignalState.FRESH and reported is not SignalState.FRESH:
         state = SignalState.STALE
 
     shows_value = state in (SignalState.FRESH, SignalState.STALE)

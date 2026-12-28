@@ -276,6 +276,9 @@ def undo_event(session: Session, actor: Actor, event_id: UUID) -> UUID:
     Undoing the undo puts it back. Returns the entry about it.
     """
     act = figure_history.undoable(session, event_id)
+    figure_store.lock_plates(session, act.plate_ids)
+    # A newer edit could have been committed while we waited for the plates.
+    figure_history.require_undoable(session, event_id)
     catch_up(session, act.plate_ids)
 
     if act.takeovers:

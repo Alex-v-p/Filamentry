@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.settings import get_settings
+from filamentry.core.signals import SignalState
 from filamentry.spools import service as spools
 from filamentry.spools.usage_report import cost_text, filament_cost
 from tests.test_printer_results_support import Workshop, workshop
@@ -22,6 +23,7 @@ from tests.test_printer_support import (
     look,
     others,
     printer_settings,
+    reading,
     replay_requests,
 )
 
@@ -162,5 +164,25 @@ def test_done_about_stands_only_while_the_printer_says_it(
 
     bench.clock_ahead += timedelta(seconds=31)
     lost = client.get(f"{URL}/prints/{attempt_id}").json()
+    stale = client.get(f"{URL}/page").json()["printer"]
 
     assert (lost["remaining_s"], lost["finish_at"]) == (None, None)
+    assert stale["remaining_s"]["state"] == "stale"
+    assert stale["printer_eta_at"] is None
+
+
+@pytest.mark.postgres
+def test_a_reading_that_is_no_longer_reported_stays_unknown(
+    client: TestClient, bench: Bench, others: Others
+) -> None:
+    bench.see(look(0, remaining=3600))
+    missing = look(5, remaining=None, nozzle=None)
+    unknown = reading(None, missing.observed_at, SignalState.UNKNOWN)
+    bench.see(missing.model_copy(update={"remaining_s": unknown, "nozzle_c": unknown}))
+    bench.clock_ahead += timedelta(seconds=40)
+    [printer] = client.get(f"{URL}/printers").json()["items"]
+
+    for field in ("remaining_s", "nozzle_c"):
+        assert (printer[field]["state"], printer[field]["value"]) == ("unknown", None)
+
+    assert printer["printer_eta_at"] is None

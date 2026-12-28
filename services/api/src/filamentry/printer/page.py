@@ -76,8 +76,12 @@ def current(session: Session) -> PrinterPage:
 
         return _page(session, state, None, None, None)
 
-    now = signals.printer_now(printer)
     last = _last_print(session, printer)
+
+    if printer.paused:
+        return _page(session, PageState.PAUSED_BY_OWNER, printer, None, last)
+
+    now = signals.printer_now(printer)
     headline = last if last is not None and _keeps_the_headline(last, now) else None
 
     if headline is not None and headline.state != AttemptState.RUNNING:
@@ -122,10 +126,7 @@ def _keeps_the_headline(attempt: Attempt, now: datetime) -> bool:
 
 
 def _state_of(printer: Printer, now: datetime, *, has_prints: bool) -> PageState:
-    """The first row that applies, while no ended print has the headline."""
-    if printer.paused:
-        return PageState.PAUSED_BY_OWNER
-
+    """The first row that applies while watching without an ended print in the headline."""
     if signals.last_received_at(printer, "status") is None:
         return PageState.CONNECTING
 

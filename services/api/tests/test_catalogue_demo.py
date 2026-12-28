@@ -8,6 +8,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.catalogue import service as catalogue
@@ -21,6 +22,7 @@ from filamentry.demo.seed import load_demo
 from filamentry.library.saved_filters import SpoolScope
 from filamentry.planner import service as planner
 from filamentry.planner.contracts import CannotJudgeCode
+from filamentry.printer import candidates
 from filamentry.printer import service as printer_service
 from filamentry.printer.contracts import (
     AttemptOrigin,
@@ -28,6 +30,7 @@ from filamentry.printer.contracts import (
     PrinterStatus,
     SourceKind,
 )
+from filamentry.printer.fact_schemas import CandidateFact
 from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.spools.contracts import SlotKind
 
@@ -105,6 +108,21 @@ def names(rows: list[FitRow]) -> set[str]:
 
 def sections(answer: FitsAnswer) -> tuple[int, int, int]:
     return len(answer.fits), len(answer.cannot_judge), len(answer.does_not_fit)
+
+
+def test_the_seeded_shelf_label_is_a_candidate_for_the_recorded_print(
+    session: Session, printer_id: UUID
+) -> None:
+    attempt = session.scalars(select(Attempt).where(Attempt.printer_id == printer_id)).one()
+    found = candidates.candidates_for(session, attempt.id)
+    [label] = [row for row in found.items if row.model_name == "Filament shelf label"]
+
+    assert (label.name, label.colours, label.time) == (
+        CandidateFact.MATCHES,
+        CandidateFact.MATCHES,
+        CandidateFact.UNKNOWN,
+    )
+    assert attempt.plate_id is None
 
 
 def test_c10_free_filament_beside_the_plan_gives_2_7_and_4(
