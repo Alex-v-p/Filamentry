@@ -30,9 +30,6 @@ AN_ID = uuid4()
         f"/ai/questions/{AN_ID}",
         f"/ai/changes/{AN_ID}",
         "/ai/meaning?q=wires",
-        "/ai/trial",
-        f"/ai/trial/{AN_ID}/pictures",
-        f"/ai/trial/{AN_ID}/mistakes?sensitivity=normal",
     ],
 )
 def test_a_part_that_is_not_built_says_so(client: TestClient, path: str) -> None:
@@ -47,7 +44,6 @@ def test_a_part_that_is_not_built_says_so(client: TestClient, path: str) -> None
     [
         ("/ai/questions", {"question": "Which version fit?"}),
         (f"/ai/changes/{AN_ID}/panels/close", {"panel_id": str(AN_ID)}),
-        (f"/ai/trial/{AN_ID}/run", None),
     ],
 )
 def test_a_save_that_is_not_built_says_so_too(

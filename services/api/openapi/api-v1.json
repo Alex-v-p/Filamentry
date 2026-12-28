@@ -5023,6 +5023,18 @@
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "upload_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
           }
         },
         "required": [
@@ -11205,6 +11217,25 @@
         "title": "EditLineView",
         "type": "object"
       },
+      "EditPartView": {
+        "properties": {
+          "is_included": {
+            "title": "Is Included",
+            "type": "boolean"
+          },
+          "part_id": {
+            "format": "uuid",
+            "title": "Part Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part_id",
+          "is_included"
+        ],
+        "title": "EditPartView",
+        "type": "object"
+      },
       "EditPlateView": {
         "description": "A plate as it is with the draft. What has started can't be changed, except its copies.",
         "properties": {
@@ -11431,6 +11462,13 @@
           "needed": {
             "$ref": "#/components/schemas/EditTotals"
           },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/EditPartView"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "plates": {
             "items": {
               "$ref": "#/components/schemas/EditPlateView"
@@ -11485,6 +11523,7 @@
           "colours",
           "needed",
           "with_optional",
+          "parts",
           "plates"
         ],
         "title": "EditProjectView",
@@ -15995,6 +16034,32 @@
           "contents"
         ],
         "title": "GoodPiecesRequest",
+        "type": "object"
+      },
+      "GoodPrintView": {
+        "description": "Good pieces of one print that belong to this project.",
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "revision_id",
+          "pieces"
+        ],
+        "title": "GoodPrintView",
         "type": "object"
       },
       "GramRow": {
@@ -29313,6 +29378,18 @@
             "title": "Count",
             "type": "integer"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "revision_id": {
             "format": "uuid",
             "title": "Revision Id",
@@ -31684,6 +31761,7 @@
         "type": "object"
       },
       "PlatePartIn": {
+        "description": "A part of the model, or with ``revision_id`` a line that is on the plate already. That is how\na removed part, or a part of another model, stays on it.",
         "properties": {
           "copies": {
             "maximum": 99.0,
@@ -31692,13 +31770,31 @@
             "type": "integer"
           },
           "part_id": {
-            "format": "uuid",
-            "title": "Part Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
           }
         },
         "required": [
-          "part_id",
           "copies"
         ],
         "title": "PlatePartIn",
@@ -35043,6 +35139,14 @@
       "ProgressView": {
         "description": "How far a project is. ``plates_unknown`` prints have contents that nobody knows: their pieces\nare missing in the numbers, and are never 0.",
         "properties": {
+          "good_prints": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GoodPrintView"
+            },
+            "title": "Good Prints",
+            "type": "array"
+          },
           "is_complete": {
             "title": "Is Complete",
             "type": "boolean"
@@ -47404,7 +47508,9 @@
           "too_few_failures",
           "trial_runs",
           "example_only",
-          "in_use"
+          "in_use",
+          "no_printer",
+          "no_camera"
         ],
         "title": "TrialBlock",
         "type": "string"
@@ -57556,7 +57662,7 @@
     },
     "/api/v1/ai/uploads/trials/{trial_id}/pictures": {
       "post": {
-        "description": "One file. A picture that isn't used is an answer too, with its reason.",
+        "description": "One file. A picture that isn't used is an answer too, with its reason. Files that were chosen\ntogether have the same ``upload_id``: the history has one line for them.",
         "operationId": "ai_upload_trial_picture",
         "parameters": [
           {

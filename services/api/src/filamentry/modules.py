@@ -16,10 +16,12 @@ from filamentry.ai import jobs as ai_jobs
 from filamentry.ai import models as ai_models
 from filamentry.ai import new_proposals as ai_new_proposals
 from filamentry.ai import routes as ai_routes
+from filamentry.ai import trial_pictures as ai_trial_pictures
 from filamentry.ai import undoing as ai_undoing
 from filamentry.alerts import jobs as alerts_jobs
 from filamentry.alerts import models as alerts_models
 from filamentry.alerts import routes as alerts_routes
+from filamentry.alerts import service as alerts_service
 from filamentry.alerts import undoing as alerts_undoing
 from filamentry.auth import jobs as auth_jobs
 from filamentry.auth import models as auth_models
@@ -104,6 +106,9 @@ subscribe(PartsEdited, planner_listening.follow_parts)
 
 # ``printer`` and ``imports`` ask what a change means for the plan; they may not call ``planner``.
 plan_port.connect(planner_port.PlannerPort())
+
+# Alerts show how many of their pictures are in the owner's trial; they may not call ``ai``.
+alerts_service.count_trial_copies_with(ai_trial_pictures.count_copies)
 
 # Suggestions about a model that was deleted for good go with it.
 subscribe(ModelDeleted, ai_new_proposals.model_deleted)

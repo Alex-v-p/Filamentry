@@ -93,7 +93,8 @@ _HARMLESS_ELSEWHERE = {
     ("POST", "/api/v1/ai/questions/{run_id}/cancel"),
     # Ends the app's own saving of camera pictures: it changes that row, and the print goes on.
     ("POST", "/api/v1/ai/saved-prints/{saved_print_id}/stop"),
-    # Stops asking the AI about stored pictures. Until it is built it only answers "not built yet".
+    # Stops asking the AI about stored pictures and throws those scores away. It changes only rows
+    # of the trial.
     ("POST", "/api/v1/ai/trial/{trial_id}/run/cancel"),
     # Drops an uploaded file that the library already has.
     ("POST", "/api/v1/imports/records/{record_id}/cancel"),

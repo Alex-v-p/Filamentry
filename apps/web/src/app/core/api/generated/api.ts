@@ -1542,7 +1542,8 @@ export interface paths {
         put?: never;
         /**
          * Upload Trial Picture
-         * @description One file. A picture that isn't used is an answer too, with its reason.
+         * @description One file. A picture that isn't used is an answer too, with its reason. Files that were chosen
+         *     together have the same ``upload_id``: the history has one line for them.
          */
         post: operations["ai_upload_trial_picture"];
         delete?: never;
@@ -9115,6 +9116,8 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /** Upload Id */
+            upload_id?: string | null;
         };
         /** Body_imports_replace_import_file */
         Body_imports_replace_import_file: {
@@ -11155,6 +11158,16 @@ export interface components {
             /** Rule */
             rule: string;
         };
+        /** EditPartView */
+        EditPartView: {
+            /** Is Included */
+            is_included: boolean;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
         /**
          * EditPlateView
          * @description A plate as it is with the draft. What has started can't be changed, except its copies.
@@ -11228,6 +11241,8 @@ export interface components {
             /** Name */
             name: string | null;
             needed: components["schemas"]["EditTotals"];
+            /** Parts */
+            parts: components["schemas"]["EditPartView"][];
             /** Plates */
             plates: components["schemas"]["EditPlateView"][];
             /**
@@ -13084,6 +13099,24 @@ export interface components {
             contents: components["schemas"]["GoodPieces"][];
             /** Version */
             version: number;
+        };
+        /**
+         * GoodPrintView
+         * @description Good pieces of one print that belong to this project.
+         */
+        GoodPrintView: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
         };
         /**
          * GramRow
@@ -17427,6 +17460,8 @@ export interface components {
             attempt_id: string;
             /** Count */
             count: number;
+            /** Project Id */
+            project_id?: string | null;
             /**
              * Revision Id
              * Format: uuid
@@ -18140,15 +18175,18 @@ export interface components {
             shape_not_checked: boolean;
             verdict: components["schemas"]["EstimateVerdictOut"] | null;
         };
-        /** PlatePartIn */
+        /**
+         * PlatePartIn
+         * @description A part of the model, or with ``revision_id`` a line that is on the plate already. That is how
+         *     a removed part, or a part of another model, stays on it.
+         */
         PlatePartIn: {
             /** Copies */
             copies: number;
-            /**
-             * Part Id
-             * Format: uuid
-             */
-            part_id: string;
+            /** Part Id */
+            part_id?: string | null;
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * PlatePlace
@@ -19155,6 +19193,11 @@ export interface components {
          *     are missing in the numbers, and are never 0.
          */
         ProgressView: {
+            /**
+             * Good Prints
+             * @default []
+             */
+            good_prints: components["schemas"]["GoodPrintView"][];
             /** Is Complete */
             is_complete: boolean;
             /** Parts */
@@ -23258,7 +23301,7 @@ export interface components {
          * @description Why a button of the trial is off. Codes of a refusal too.
          * @enum {string}
          */
-        TrialBlock: "ai_off" | "not_set_up" | "no_answer" | "no_picture_model" | "sample_ai" | "too_few_labels" | "too_few_failures" | "trial_runs" | "example_only" | "in_use";
+        TrialBlock: "ai_off" | "not_set_up" | "no_answer" | "no_picture_model" | "sample_ai" | "too_few_labels" | "too_few_failures" | "trial_runs" | "example_only" | "in_use" | "no_printer" | "no_camera";
         /**
          * TrialCounts
          * @description Every group apart; none is ever added to the good ones.
