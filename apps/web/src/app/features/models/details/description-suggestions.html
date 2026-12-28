@@ -143,7 +143,12 @@
       } @else if (!model.is_archived) {
         <div class="row g8 wrap">
           @if (!model.description && !suggestion()) {
-            <button appButton small [unavailable]="offline() || saving()" (click)="write('', $event)">
+            <button
+              appButton
+              small
+              [unavailable]="offline() || saving()"
+              (click)="write('', $event)"
+            >
               Write one
             </button>
           }

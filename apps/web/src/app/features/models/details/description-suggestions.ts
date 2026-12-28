@@ -1,4 +1,12 @@
-import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
 import { of } from 'rxjs';
 
 import { AiState } from '../../../core/ai/ai-state';
@@ -135,8 +143,13 @@ export class DescriptionSuggestions {
 
     const result = this.suggestions.data();
 
-    return !!result && !result.description && !this.suggestions.busy() &&
-      !this.suggestions.outdated() && !this.suggestions.problem();
+    return (
+      !!result &&
+      !result.description &&
+      !this.suggestions.busy() &&
+      !this.suggestions.outdated() &&
+      !this.suggestions.problem()
+    );
   });
 
   protected readonly date = formatDate;
@@ -164,8 +177,13 @@ export class DescriptionSuggestions {
       const server = this.suggestions.data();
       const model = this.store.data()?.model;
 
-      if (server && model && !this.suggestions.outdated() && !this.suggestions.busy() &&
-          !this.suggestions.problem()) {
+      if (
+        server &&
+        model &&
+        !this.suggestions.outdated() &&
+        !this.suggestions.busy() &&
+        !this.suggestions.problem()
+      ) {
         untracked(() => {
           const run = this.requested();
           if (run?.status === 'succeeded' && server.description) {

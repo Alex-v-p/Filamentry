@@ -189,7 +189,9 @@ export class TagActions {
           const eventId = answer.event_id;
           this.toasts.success(AUTOMATIC_TEXT[action], {
             about,
-            action: eventId ? { label: 'Put back', run: () => this.putBack(eventId, about) } : undefined,
+            action: eventId
+              ? { label: 'Put back', run: () => this.putBack(eventId, about) }
+              : undefined,
           });
           return;
         }

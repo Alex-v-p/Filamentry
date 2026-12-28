@@ -179,9 +179,9 @@ export class TagSection {
   }
 
   private automaticSuggestion(tag: TagView) {
-    return this.suggestions.data()?.tags.find(
-      (one) => one.is_automatic && one.state === 'accepted' && one.tag === tag.tag,
-    );
+    return this.suggestions
+      .data()
+      ?.tags.find((one) => one.is_automatic && one.state === 'accepted' && one.tag === tag.tag);
   }
 
   protected automaticId(tag: TagView): string | undefined {
@@ -373,7 +373,8 @@ export class TagSection {
     ];
 
     if (this.isAutomatic(tag)) {
-      const unavailable = offline ?? (!this.automaticId(tag) ? 'Waiting for the AI tag.' : undefined);
+      const unavailable =
+        offline ?? (!this.automaticId(tag) ? 'Waiting for the AI tag.' : undefined);
 
       entries.push(
         { text: 'Undo', unavailable, run: () => this.automatic('undo', tag, origin) },

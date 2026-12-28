@@ -29,7 +29,10 @@ const EXISTING: SuggestedTag = {
 function setup() {
   const { providers, lookUps } = fakeSaving();
   const toasts = {
-    error: vi.fn(), success: vi.fn(), worked: vi.fn(), noAnswer: vi.fn(() => 1),
+    error: vi.fn(),
+    success: vi.fn(),
+    worked: vi.fn(),
+    noAnswer: vi.fn(() => 1),
   };
   TestBed.configureTestingModule({
     providers: [
@@ -135,29 +138,35 @@ describe('saving tag decisions', () => {
     http.verify();
   });
 
-  it.each(['accept', 'reject'] as const)('looks up a lost %s answer without sending it twice', async (decision) => {
-    const { actions, http, lookUps, toasts } = setup();
-    const submitted = [{ suggestion_id: 'one-suggestion', decision }];
-    const finished = vi.fn();
+  it.each(['accept', 'reject'] as const)(
+    'looks up a lost %s answer without sending it twice',
+    async (decision) => {
+      const { actions, http, lookUps, toasts } = setup();
+      const submitted = [{ suggestion_id: 'one-suggestion', decision }];
+      const finished = vi.fn();
 
-    actions.decide(submitted, undefined, finished);
-    const sent = http.expectOne(DECIDE);
-    const key = sent.request.headers.get('Idempotency-Key');
-    expect(key).not.toBeNull();
-    sent.error(new ProgressEvent('error'));
-    await vi.waitFor(() => expect(toasts.noAnswer).toHaveBeenCalled());
+      actions.decide(submitted, undefined, finished);
+      const sent = http.expectOne(DECIDE);
+      const key = sent.request.headers.get('Idempotency-Key');
+      expect(key).not.toBeNull();
+      sent.error(new ProgressEvent('error'));
+      await vi.waitFor(() => expect(toasts.noAnswer).toHaveBeenCalled());
 
-    actions.decide(submitted);
-    http.expectNone(DECIDE);
-    lookUps.answer = {
-      state: 'done',
-      result: { results: [{ suggestion_id: 'one-suggestion', error_code: null, message: null, suggestion: null }] },
-    };
+      actions.decide(submitted);
+      http.expectNone(DECIDE);
+      lookUps.answer = {
+        state: 'done',
+        result: {
+          results: [
+            { suggestion_id: 'one-suggestion', error_code: null, message: null, suggestion: null },
+          ],
+        },
+      };
 
-    await TestBed.inject(PendingSaves).lookUpNow();
-    await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
-    expect(lookUps.asked).toContain(key);
-    http.verify();
-  });
-
+      await TestBed.inject(PendingSaves).lookUpNow();
+      await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
+      expect(lookUps.asked).toContain(key);
+      http.verify();
+    },
+  );
 });

@@ -38,14 +38,19 @@ describe('undoing an automatic tag on a model', () => {
   afterEach(() => forgetKeptSaves());
 
   it('requires a current accepted automatic suggestion and sends only its ID', async () => {
-    const { answer, http, readAgain, request } = await openStore(pageOf({ tags: [TAG] }), undefined, [
-      provideRouter([]),
-      { provide: AiState, useValue: { tags: () => false, sample: () => false } },
-    ]);
+    const { answer, http, readAgain, request } = await openStore(
+      pageOf({ tags: [TAG] }),
+      undefined,
+      [
+        provideRouter([]),
+        { provide: AiState, useValue: { tags: () => false, sample: () => false } },
+      ],
+    );
     const fixture = TestBed.createComponent(TagSection);
     await settle();
     const view: HTMLElement = fixture.nativeElement;
-    const undo = () => [...view.querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Undo')!;
+    const undo = () =>
+      [...view.querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Undo')!;
 
     expect(view.textContent).toContain('Added by AI');
     expect(undo().getAttribute('aria-disabled')).toBe('true');

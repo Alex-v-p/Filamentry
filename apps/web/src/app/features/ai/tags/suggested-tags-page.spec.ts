@@ -37,16 +37,24 @@ describe('changing several suggested tags', () => {
 
   it('submits unchanged words as accepts and reopens only the failed word with its draft', async () => {
     const { providers } = fakeSaving();
-    const decide = vi.fn<
-      (decisions: TagDecision[], about: HTMLElement, finished: (answer: DecisionResult[]) => void) => void
-    >();
+    const decide =
+      vi.fn<
+        (
+          decisions: TagDecision[],
+          about: HTMLElement,
+          finished: (answer: DecisionResult[]) => void,
+        ) => void
+      >();
     TestBed.configureTestingModule({
       providers: [
         ...providers,
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AiState, useValue: { tags: signal(false), settings: { data: signal(undefined) } } },
+        {
+          provide: AiState,
+          useValue: { tags: signal(false), settings: { data: signal(undefined) } },
+        },
         { provide: BreakpointObserver, useValue: { observe: () => of({ matches: false }) } },
         { provide: PhoneForm, useValue: { isPhone: signal(false) } },
         { provide: Surfaces, useExisting: FakeSurfaces },
@@ -61,22 +69,26 @@ describe('changing several suggested tags', () => {
     const surfaces = TestBed.inject(FakeSurfaces);
     const view: HTMLElement = fixture.nativeElement;
     await settle();
-    http.expectOne((request) => request.url === '/api/v1/ai/tag-suggestions').flush({
-      items: [{
-        model_id: 'm1',
-        model_name: 'Sleeve',
-        is_demo: false,
-        own_tags: [],
-        own_tags_only: false,
-        suggestions: [BRACKET, MOUNT],
-      }],
-      counts: { review: 2, ai: 2, rules: 0, rejected: 0, added: 0 },
-      never_looked_at: 0,
-      offset: 0,
-      limit: 20,
-      total: 1,
-      run: null,
-    });
+    http
+      .expectOne((request) => request.url === '/api/v1/ai/tag-suggestions')
+      .flush({
+        items: [
+          {
+            model_id: 'm1',
+            model_name: 'Sleeve',
+            is_demo: false,
+            own_tags: [],
+            own_tags_only: false,
+            suggestions: [BRACKET, MOUNT],
+          },
+        ],
+        counts: { review: 2, ai: 2, rules: 0, rejected: 0, added: 0 },
+        never_looked_at: 0,
+        offset: 0,
+        limit: 20,
+        total: 1,
+        run: null,
+      });
     await settle();
 
     button(view, 'Select all').click();

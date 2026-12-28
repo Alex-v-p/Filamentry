@@ -8,7 +8,15 @@ import { AiState } from '../../../core/ai/ai-state';
 import { RunFollow } from '../../../core/ai/run-follow';
 import type { components } from '../../../core/api/generated/api';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
-import { PAGE_URL, openStore, pageOf, press, refuse, settle, type as enterText } from '../testing/model-testing';
+import {
+  PAGE_URL,
+  openStore,
+  pageOf,
+  press,
+  refuse,
+  settle,
+  type as enterText,
+} from '../testing/model-testing';
 import { DescriptionSuggestions } from './description-suggestions';
 
 const SUGGESTIONS = '/api/v1/ai/models/m1/suggestions';
@@ -94,22 +102,25 @@ describe('suggested descriptions on a model', () => {
     expect(view.textContent).toContain('It had a number that isn’t on this model.');
     expect(view.textContent).not.toContain('Use this');
   });
-  it.each([PROPOSED, null])('waits for a successful run to load its result (%j)', async (result) => {
-    const { answer, follow, view } = await show();
-    await answer(SUGGESTIONS, { tags: [], description: null, description_run: RUN });
-    follow.next({ ...RUN, status: 'succeeded', finished_at: '2026-01-15T17:01:00Z' });
-    await settle();
+  it.each([PROPOSED, null])(
+    'waits for a successful run to load its result (%j)',
+    async (result) => {
+      const { answer, follow, view } = await show();
+      await answer(SUGGESTIONS, { tags: [], description: null, description_run: RUN });
+      follow.next({ ...RUN, status: 'succeeded', finished_at: '2026-01-15T17:01:00Z' });
+      await settle();
 
-    expect(view.textContent).toContain('Loading suggested description');
-    expect(view.textContent).not.toContain('No suggestion');
-    expect(view.textContent).not.toContain('The AI didn’t answer.');
+      expect(view.textContent).toContain('Loading suggested description');
+      expect(view.textContent).not.toContain('No suggestion');
+      expect(view.textContent).not.toContain('The AI didn’t answer.');
 
-    await answer(SUGGESTIONS, { tags: [], description: result, description_run: null });
+      await answer(SUGGESTIONS, { tags: [], description: result, description_run: null });
 
-    expect(view.textContent).not.toContain('Loading suggested description');
-    expect(view.textContent).not.toContain('The AI didn’t answer.');
-    expect(view.textContent).toContain(result ? 'Use this' : 'No suggestion');
-  });
+      expect(view.textContent).not.toContain('Loading suggested description');
+      expect(view.textContent).not.toContain('The AI didn’t answer.');
+      expect(view.textContent).toContain(result ? 'Use this' : 'No suggestion');
+    },
+  );
 
   it('keeps the typed description and submits it with the latest details after Use mine', async () => {
     const { answer, element, request, view } = await show();
@@ -123,12 +134,17 @@ describe('suggested descriptions on a model', () => {
     expect(first.request.body.basis).toBe('basis-1');
     refuse(first, 'changed_elsewhere');
     await settle();
-    await answer(PAGE_URL, pageOf({
-      description: 'New text from the other device.',
-      version: 2,
-      basis: 'basis-2',
-      tags: [{ tag: 'owner tag', state: 'manual', origin: null, applied_by: null, proposal_id: null }],
-    }));
+    await answer(
+      PAGE_URL,
+      pageOf({
+        description: 'New text from the other device.',
+        version: 2,
+        basis: 'basis-2',
+        tags: [
+          { tag: 'owner tag', state: 'manual', origin: null, applied_by: null, proposal_id: null },
+        ],
+      }),
+    );
 
     expect(dialog.textContent).toContain('My guide for a cable.');
     expect(dialog.textContent).toContain('New text from the other device.');
@@ -140,9 +156,10 @@ describe('suggested descriptions on a model', () => {
       description: 'My guide for a cable.',
       tags: ['owner tag'],
     });
-    expect(retry.request.headers.get('Idempotency-Key')).not.toBe(first.request.headers.get('Idempotency-Key'));
+    expect(retry.request.headers.get('Idempotency-Key')).not.toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
     retry.flush({ id: 'm1', event_id: null });
     await settle();
   });
-
 });

@@ -40,7 +40,11 @@ interface DescriptionValues {
 function recordOf(model: ModelHead) {
   const rest = editValues(model);
 
-  return { values: { description: rest.description, rest }, version: model.version, changedAt: null };
+  return {
+    values: { description: rest.description, rest },
+    version: model.version,
+    changedAt: null,
+  };
 }
 
 @Component({
@@ -60,7 +64,12 @@ function recordOf(model: ModelHead) {
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g8" #editor="appEditForm" [appEditForm]="form" [saveUnavailable]="offline()">
-        <app-text-area-field label="Description" optional [most]="500" [formField]="form.fields.description" />
+        <app-text-area-field
+          label="Description"
+          optional
+          [most]="500"
+          [formField]="form.fields.description"
+        />
         @if (form.question()) {
           <app-conflict-values [form]="form" />
         } @else {
@@ -75,7 +84,14 @@ function recordOf(model: ModelHead) {
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" what="The description" />
       } @else {
-        <button surfaceMain appButton kind="primary" [saving]="form.saving()" [unavailable]="offline()" (click)="editor.save()">
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          [saving]="form.saving()"
+          [unavailable]="offline()"
+          (click)="editor.save()"
+        >
           Save description
         </button>
       }
@@ -127,7 +143,9 @@ class DescriptionEditor {
   });
 
   protected readonly unsaved = computed(() =>
-    this.form.changed() && !this.form.noAnswer() ? 'Your changes to the description aren’t saved.' : null,
+    this.form.changed() && !this.form.noAnswer()
+      ? 'Your changes to the description aren’t saved.'
+      : null,
   );
 
   constructor() {

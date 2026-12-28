@@ -17,7 +17,14 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { SampleMark } from '../../../shared/ui/numbers';
 import { Surfaces, openMenu, protectChanges } from '../../../shared/ui/surface';
 import { TagActions } from './tag-actions';
-import { SuggestedTag, TagDecision, changedWords, editedTagDecision, evidenceText, tagError } from './tag-words';
+import {
+  SuggestedTag,
+  TagDecision,
+  changedWords,
+  editedTagDecision,
+  evidenceText,
+  tagError,
+} from './tag-words';
 
 @Component({
   selector: 'app-suggestion-row',
