@@ -21,6 +21,8 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { formatDate } from '../../../core/format/instant';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { type MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
 import { PartsChoice, type PartsDone } from '../../planner/add-models/parts-choice';
 import { plannerLinks } from '../../planner/data/planner-links';
@@ -34,6 +36,8 @@ import {
   isOpen,
   isUnfinished,
   partText,
+  remainingText,
+  otherPartsText,
   piecesText,
   platesText,
 } from './build-words';
@@ -64,6 +68,7 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
     AnotherBuild,
     CalculateRun,
     FailedPiece,
+    Icon,
     LoadContent,
     LoadState,
     NgTemplateOutlet,
@@ -78,6 +83,8 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
 })
 export class ModelBuilds {
   private readonly api = inject(ApiClient);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly router = inject(Router);
 
@@ -100,6 +107,8 @@ export class ModelBuilds {
   protected readonly platesText = platesText;
 
   protected readonly partText = partText;
+
+  protected readonly remainingText = remainingText;
 
   protected readonly isOpen = isOpen;
 
@@ -147,6 +156,27 @@ export class ModelBuilds {
   protected readonly extra = computed(() =>
     (this.build()?.progress.parts ?? []).filter((part) => part.kind !== 'needed'),
   );
+
+  protected readonly otherPartsText = computed(() => otherPartsText(this.finished(), this.extra()));
+
+  protected openPartMenu(part: PartProgress, origin: EventTarget | null): void {
+    if (!(origin instanceof HTMLElement)) {
+      return;
+    }
+
+    const entries: MenuEntry[] = [
+      { text: 'Print more of this part', run: () => this.openPanel('more', origin, part) },
+    ];
+
+    if (this.hasGoodPrint(part.part_id)) {
+      entries.push({
+        text: 'This one doesn’t work',
+        run: () => this.openPanel('failed', origin, part),
+      });
+    }
+
+    openMenu(this.surfaces, { title: this.partName(part), origin, entries });
+  }
 
   private readonly goodPrints = computed(() => {
     const byPart = new Map<string, GoodPrint[]>();

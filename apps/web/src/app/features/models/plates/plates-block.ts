@@ -15,7 +15,7 @@ import { revisionPlates } from './plate-data';
 
         <ul class="panel col">
           @for (plate of shown; track plate.plate_id) {
-            <li class="col g8 border-line px-5 py-4 not-first:border-t">
+            <li class="col g4 border-line px-3 py-2 not-first:border-t">
               <h3 class="[overflow-wrap:anywhere]">
                 <b>Plate {{ plate.number }}{{ plate.name ? ', ' + plate.name : '' }}</b>
               </h3>
@@ -24,6 +24,7 @@ import { revisionPlates } from './plate-data';
                 [modelId]="modelId()"
                 [revisionId]="revisionId()"
                 [plate]="plate"
+                [compact]="true"
                 [files]="data.data()!.files"
                 (changed)="refresh()"
               />

@@ -130,6 +130,83 @@ describe('LibraryPage', () => {
     await vi.waitFor(() => expect(names(page())).toEqual(['Bracket', 'Adapter']));
   });
 
+  it('puts the first pictured model in the large slot', async () => {
+    const { page, list, contents } = await open('/');
+    const [first, second, third, fourth] = many(4);
+
+    await contents(4);
+    await list([
+      first,
+      { ...second, preview_state: 'ready', preview_file_id: 'pic' },
+      third,
+      fourth,
+    ]);
+
+    const tiles = [...page().querySelectorAll('app-tile-grid app-model-tile')];
+
+    expect(
+      tiles.map((tile) => tile.querySelector('[data-model-link]')?.getAttribute('data-model-link')),
+    ).toEqual([second.id, first.id, third.id, fourth.id]);
+    expect(tiles.filter((tile) => tile.classList.contains('col-span-2'))).toEqual([tiles[0]]);
+    expect(tiles[0].querySelector('app-model-preview img')).not.toBeNull();
+  });
+
+  it('selects a range in the displayed order when the pictured tile is promoted', async () => {
+    const { page, list, contents, harness } = await open('/');
+    const [first, second, third, fourth] = many(4);
+
+    await contents(4);
+    await list([
+      first,
+      second,
+      { ...third, preview_state: 'ready', preview_file_id: 'pic' },
+      fourth,
+    ]);
+
+    const tiles = [...page().querySelectorAll('app-tile-grid app-model-tile')];
+
+    const checkbox = (tile: Element) =>
+      tile.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+    checkbox(tiles[0]).click();
+    harness.detectChanges();
+
+    tiles[1]
+      .querySelector<HTMLElement>('[data-tile-tick]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+    harness.detectChanges();
+
+    expect(tiles.map((tile) => checkbox(tile).checked)).toEqual([true, true, false, false]);
+  });
+
+  it('keeps all tiles the same size without a picture', async () => {
+    const { page, list, contents } = await open('/');
+
+    await contents(4);
+    await list(many(4));
+
+    expect(names(page())).toHaveLength(4);
+    expect(page().querySelector('app-tile-grid .col-span-2')).toBeNull();
+  });
+
+  it('announces one model after loading', async () => {
+    const { page, list, contents, harness } = await open('/');
+
+    await contents(1);
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(page().querySelector('app-library-skeleton')).not.toBeNull();
+    });
+    await list([model()]);
+
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(page().querySelector('app-load-state > [role="status"]')?.textContent?.trim()).toBe(
+        'Loaded, 1 model',
+      );
+    });
+  });
+
   it('asks for what the address says, also after "Show 24 more"', async () => {
     const { list } = await open('/?material=PETG&shown=48&proven=1');
 
@@ -242,6 +319,21 @@ describe('LibraryPage', () => {
     await list([all[5], ...all.filter((one) => one.id !== 'm5')], 30);
 
     await vi.waitFor(() => expect(names(page())).toEqual(all.map((one) => one.name)));
+  });
+
+  it('leaves newly loaded pictures below the first page of tiles', async () => {
+    const { page, list, contents, harness } = await open('/');
+    const first = many(24);
+    const pictured = model({ id: 'later', preview_state: 'ready', preview_file_id: 'pic' });
+
+    await contents(25);
+    await list(first, 25);
+    showMore(page()).click();
+    harness.detectChanges();
+    await list([...first, pictured], 25);
+
+    expect(names(page()).at(-1)).toBe(pictured.name);
+    expect(page().querySelector('app-tile-grid .col-span-2')).toBeNull();
   });
 
   it('takes the order of the server on a fresh visit', async () => {

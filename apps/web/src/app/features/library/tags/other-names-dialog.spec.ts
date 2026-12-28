@@ -68,6 +68,55 @@ describe('other names of a model', () => {
     expect(sentBody()).toMatchObject({ version: 1, aliases: ['kabelkam', 'cable brush'] });
   });
 
+  it('splits a list at commas and can undo the whole save', async () => {
+    await type('app-text-field input', 'wire comb, cable brush,  WIRE COMB , ');
+    await press('Save names');
+
+    const names = ['kabelkam', 'wire comb', 'cable brush'];
+    const saved = http.expectOne(MODEL);
+
+    expect(saved.request.body.aliases).toEqual(names);
+    saved.flush(detail({ version: 2, aliases: names }));
+    await settle();
+
+    expect(toastText()).toContain('Other names saved');
+    await press('Undo');
+
+    const undone = http.expectOne(MODEL);
+
+    expect(undone.request.body).toMatchObject({ version: 2, aliases: ['kabelkam'] });
+    undone.flush(detail({ version: 3 }));
+    await settle();
+    expect(toastText()).toContain('Undone');
+  });
+
+  it('does not send or announce a save for a duplicate-only entry', async () => {
+    await type('app-text-field input', 'Kábelkam, Kabelkam');
+    await press('Save names');
+
+    http.expectNone(MODEL);
+    expect(toastText()).not.toContain('Other names saved');
+  });
+
+  it('keeps the first spelling of a name with the same alias key and offers Undo', async () => {
+    await type('app-text-field input', 'Kábelkam, wire comb, 25mm clip, 25 mm clip');
+    await press('Save names');
+
+    const saved = http.expectOne(MODEL);
+    expect(saved.request.body.aliases).toEqual(['kabelkam', 'wire comb', '25mm clip']);
+    saved.flush(detail({ version: 2, aliases: ['25mm clip', 'kabelkam', 'wire comb'] }));
+    await settle();
+
+    expect(toastText()).toContain('Other names saved');
+    await press('Undo');
+
+    const undone = http.expectOne(MODEL);
+    expect(undone.request.body).toMatchObject({ version: 2, aliases: ['kabelkam'] });
+    undone.flush(detail({ version: 3 }));
+    await settle();
+    expect(toastText()).toContain('Undone');
+  });
+
   it('keeps the focus in the dialog when a name is taken off', async () => {
     const remove = async (name: string) => {
       const cross = find(`[aria-label="Remove ${name}"]`);

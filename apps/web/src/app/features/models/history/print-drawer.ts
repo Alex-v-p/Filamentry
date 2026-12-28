@@ -1,4 +1,4 @@
-/** One print (M33, M38). "Change" opens the shared result form. */
+/** One print (M33, M38). "Change print result" opens the shared result form. */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -85,7 +85,7 @@ interface Data {
           [unavailable]="isOffline()"
           (click)="change($event.currentTarget)"
         >
-          {{ isUnconfirmed() ? 'Confirm the print' : 'Change' }}
+          {{ isUnconfirmed() ? 'Confirm the print' : 'Change print result' }}
         </button>
       }
     </app-surface-frame>

@@ -95,7 +95,7 @@ export class ModelActions {
         if (refusal) {
           const way =
             refusal.problem.code === 'planned'
-              ? { label: 'Open the planner', run: () => this.openPlanner() }
+              ? { label: 'Open plan', run: () => this.openPlanner() }
               : undefined;
 
           this.toasts.error(refusal.problem.detail, { about, subject: doing, action: way });

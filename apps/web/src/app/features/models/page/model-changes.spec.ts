@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import type { ModelHead, ModelPageView } from '../data/model-types';
+import { DetailsList } from '../details/details-list';
 import { TagSection } from '../tags/tag-section';
 import { SourceLinks } from '../sources/source-links';
 import { DETAIL_URL, PAGE_URL, openStore, pageOf, refuse, settle } from '../testing/model-testing';
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 async function show(
-  component: typeof TagSection | typeof ModelHeader | typeof SourceLinks,
+  component: typeof TagSection | typeof ModelHeader | typeof SourceLinks | typeof DetailsList,
   page: ModelPageView,
 ) {
   const opened = await openStore(page, undefined, [provideRouter([]), ModelActions]);
@@ -30,6 +31,16 @@ async function show(
 
   return { ...opened, view };
 }
+
+describe('size on the model page', () => {
+  it('names the size in its edit action', async () => {
+    const { view } = await show(DetailsList, pageOf());
+
+    expect(
+      [...view.querySelectorAll('button')].map((button) => button.textContent?.trim()),
+    ).toContain('Change size');
+  });
+});
 
 describe('a change without a form', () => {
   it('takes a tag off at once and puts it back when the server says no', async () => {
@@ -105,7 +116,7 @@ describe('the plan on the model page', () => {
       .click();
     await settle();
     [...element().querySelectorAll('button')]
-      .find((button) => button.textContent!.includes('Open the planner'))!
+      .find((button) => button.textContent!.includes('Open plan'))!
       .click();
     await settle();
 
@@ -135,7 +146,7 @@ describe('the plan on the model page', () => {
 
   const printButton = (view: HTMLElement) =>
     [...view.querySelectorAll('button')].find((button) =>
-      /Print again|Plan a print|Open the plan/.test(button.textContent!),
+      /Print again|Plan a print|Open plan/.test(button.textContent!),
     );
 
   const openBuild = { project_id: 'build', model_id: 'm1', status: 'not_planned' };

@@ -127,6 +127,9 @@ export class FilterBar {
     return (
       !isSavedSearch &&
       !this.connection.isOffline() &&
+      !this.store.isOffline() &&
+      !this.store.list.outdated() &&
+      this.search.hasResults() &&
       (this.applied().length > 0 || this.hasWords())
     );
   });

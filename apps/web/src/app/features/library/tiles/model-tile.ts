@@ -53,6 +53,8 @@ export class ModelTile {
 
   readonly context = input<TileContext>('normal');
 
+  readonly listedIds = input<readonly string[]>();
+
   /** In place of the facts line, such as "23 g with spare, Orange 1 has 612 g free". */
   readonly line = input<string | null>(null);
 
@@ -150,7 +152,7 @@ export class ModelTile {
   }
 
   protected tick(range: boolean): void {
-    const listed = this.store.models().map((model) => model.id);
+    const listed = this.listedIds() ?? this.store.models().map((model) => model.id);
 
     this.selection?.toggle(this.modelId(), listed, range);
   }

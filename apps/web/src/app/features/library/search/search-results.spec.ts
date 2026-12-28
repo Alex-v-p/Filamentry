@@ -221,6 +221,15 @@ describe('the results of a search', () => {
     );
 
     expect(offers).toHaveLength(1);
+    expect(offers[0].parentElement?.querySelector('app-filter-chips')).not.toBeNull();
+  });
+
+  it('does not offer to save an empty search', async () => {
+    const { list, button } = await open('/?q=missing');
+
+    await list([], 'none');
+
+    expect(button('Save this search')).toBeUndefined();
   });
 
   it('tells the server which search led to the opened model', async () => {

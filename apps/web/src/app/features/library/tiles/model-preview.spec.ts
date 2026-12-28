@@ -46,12 +46,23 @@ describe('a tile without a picture', () => {
     expect(text()).toBe('Making the preview');
   });
 
-  it('says that it couldn’t be made when nothing is under way', async () => {
+  it('says the preview is pending when the file is read and the job is queued', async () => {
     const { text, answer } = await render();
 
     await answer(false);
 
-    expect(text()).toBe('The preview couldn’t be made');
+    expect(text()).toBe('Preview pending');
+  });
+
+  it('still shows a failure when the server reports one', async () => {
+    const fixture = TestBed.createComponent(ModelPreview);
+
+    fixture.componentRef.setInput('model', model({ preview_state: 'failed' }));
+    await fixture.whenStable();
+
+    expect((fixture.nativeElement as HTMLElement).textContent?.trim()).toBe(
+      'The preview couldn’t be made',
+    );
   });
 
   it('claims neither without a connection', async () => {

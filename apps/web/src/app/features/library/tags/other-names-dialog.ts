@@ -1,10 +1,11 @@
 /** "Other names for …" (board G54.8): take names off, add one, save the whole list at once. */
 import { Component, computed, inject } from '@angular/core';
-import { FormField, maxLength } from '@angular/forms/signals';
-import { map, of } from 'rxjs';
+import { FormField, validate } from '@angular/forms/signals';
+import { catchError, map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { SaveActions } from '../../../core/saves/save-actions';
 import { Button } from '../../../shared/ui/button/button';
 import {
   ConflictChoice,
@@ -25,7 +26,6 @@ import {
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryChanges } from './library-changes';
 import { LONGEST_NAME } from './name-form';
-import { sameTag } from './tag-suggestions';
 
 export type ModelDetail = components['schemas']['ModelDetail'];
 
@@ -42,15 +42,49 @@ interface OtherNamesValues {
   word: string;
 }
 
-/** The names with the one in the field, once each; capitals don't make a name different. */
-export function withName(names: readonly string[], word: string): string[] {
-  const name = word.trim();
+function typedNames(word: string): string[] {
+  return word
+    .split(',')
+    .map((name) => name.trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+}
 
-  if (!name || names.some((other) => sameTag(other, name))) {
-    return [...names];
+/** Match the library alias key for case, accents, compatibility forms, spaces and units. */
+function aliasKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ς/g, 'σ')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/(\p{Nd})\s*(mm|cm|kg|g|m)(?![\p{L}\p{N}_])/gu, '$1 $2')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/** Keep existing names as they are and split the new text on commas. */
+export function withName(names: readonly string[], word: string): string[] {
+  const combined = [...names];
+  const keys = new Set(names.map(aliasKey));
+
+  for (const name of typedNames(word)) {
+    const key = aliasKey(name);
+
+    if (!keys.has(key)) {
+      keys.add(key);
+      combined.push(name);
+    }
   }
 
-  return [...names, name];
+  return combined;
+}
+
+function sameNames(first: readonly string[], second: readonly string[]): boolean {
+  return first.length === second.length && first.every((name) => second.includes(name));
+}
+
+function tooLong(word: string): boolean {
+  return typedNames(word).some((name) => name.length > LONGEST_NAME);
 }
 
 @Component({
@@ -75,12 +109,12 @@ export function withName(names: readonly string[], word: string): string[] {
         <div class="row g8 wrap">
           @for (name of form.values().names; track name) {
             <!-- When it goes, the focus moves to the next one. -->
-            <span class="tag" data-row>
-              {{ name }}
+            <span class="tag min-w-0 max-w-full" data-row>
+              <span class="min-w-0 wrap-anywhere">{{ name }}</span>
 
               <button
                 type="button"
-                class="flex border-0 bg-transparent p-0.5"
+                class="flex flex-none items-center justify-center border-0 bg-transparent p-0.5 max-[899px]:min-h-11 max-[899px]:min-w-11"
                 appMovesFocusOn
                 [attr.aria-label]="'Remove ' + name"
                 [attr.aria-disabled]="form.saving() || form.noAnswer() || null"
@@ -94,7 +128,7 @@ export function withName(names: readonly string[], word: string): string[] {
 
         <app-text-field
           label="Add a name"
-          hint="Press Enter to add it. Dutch and English both work."
+          hint="Use commas between names. Press Enter to add them."
           [formField]="form.fields.word"
           (keydown.enter)="addTyped($event)"
         />
@@ -134,6 +168,8 @@ export function withName(names: readonly string[], word: string): string[] {
 export class OtherNamesDialog {
   private readonly api = inject(ApiClient);
 
+  private readonly saves = inject(SaveActions);
+
   private readonly changes = inject(LibraryChanges);
 
   private readonly toasts = inject(Toasts);
@@ -146,7 +182,9 @@ export class OtherNamesDialog {
    */
   private model = this.surface.data.model;
 
-  protected readonly form = createEditForm<OtherNamesValues, unknown>({
+  private submitted: { before: ModelDetail; names: string[] } | null = null;
+
+  protected readonly form = createEditForm<OtherNamesValues, ModelDetail | null>({
     id: `library-other-names-${this.model.id}`,
     record: { values: { names: this.model.aliases, word: '' }, version: this.model.version },
     fields: {
@@ -159,32 +197,24 @@ export class OtherNamesDialog {
       word: { label: 'Add a name', noun: 'the name' },
     },
     rules: (path) => {
-      maxLength(path.word, LONGEST_NAME, {
-        message: `A name has at most ${LONGEST_NAME} characters.`,
-      });
+      validate(path.word, ({ value }) =>
+        tooLong(value())
+          ? { kind: 'length', message: `A name has at most ${LONGEST_NAME} characters.` }
+          : null,
+      );
     },
     send: (request) => {
       const { names, word } = request.values;
-      const model = this.model;
+      const next = withName(names, word);
 
-      return this.api.patch('/api/v1/library/models/{model_id}', {
-        path: { model_id: model.id },
-        body: {
-          version: request.version!,
-          name: model.name,
-          description: model.description,
-          creator: model.creator,
-          origin: model.origin,
-          licence: model.licence,
-          attribution: model.attribution,
-          notes: model.notes,
-          aliases: withName(names, word),
-          collections: model.collections,
-        },
-        idempotencyKey: request.idempotencyKey,
-      });
+      this.submitted = { before: this.model, names: next };
+
+      return this.writeNames(this.model, request.version!, next, request.idempotencyKey);
     },
-    readStored: () => of(null),
+    readStored: () =>
+      this.api
+        .get('/api/v1/library/models/{model_id}', { path: { model_id: this.model.id } })
+        .pipe(catchError(() => of(null))),
     readCurrent: () =>
       this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: this.model.id } }).pipe(
         map((current) => {
@@ -201,11 +231,11 @@ export class OtherNamesDialog {
       name: () => `the other names of ${this.model.name}`,
       about: 'Other names',
       reopen: this.surface.data.reopen,
-      saved: () => this.saved(),
+      saved: (current) => this.saved(current),
     },
-    onSaved: () => {
+    onSaved: (current) => {
       this.surface.close();
-      this.saved();
+      this.saved(current);
     },
   });
 
@@ -219,11 +249,16 @@ export class OtherNamesDialog {
     const { word } = this.form.values();
 
     // With nothing in the field, Enter saves.
-    if (!word.trim() || word.trim().length > LONGEST_NAME) {
+    if (!word.trim()) {
       return;
     }
 
     event.preventDefault();
+
+    if (tooLong(word) || this.form.saving() || this.form.noAnswer()) {
+      return;
+    }
+
     this.form.fields.names().value.update((names) => withName(names, word));
     this.form.fields.word().value.set('');
   }
@@ -235,7 +270,9 @@ export class OtherNamesDialog {
   }
 
   protected save(editor: EditFormDirective): void {
-    if (!this.form.changed()) {
+    const { names, word } = this.form.values();
+
+    if (sameNames(this.model.aliases, withName(names, word))) {
       this.surface.close();
       return;
     }
@@ -243,9 +280,55 @@ export class OtherNamesDialog {
     void editor.save();
   }
 
-  /** The answer names no entry of the history, so there is no Undo here. */
-  private saved(): void {
+  private writeNames(model: ModelDetail, version: number, names: string[], idempotencyKey: string) {
+    return this.api.patch('/api/v1/library/models/{model_id}', {
+      path: { model_id: model.id },
+      body: {
+        version,
+        name: model.name,
+        description: model.description,
+        creator: model.creator,
+        origin: model.origin,
+        licence: model.licence,
+        attribution: model.attribution,
+        notes: model.notes,
+        aliases: names,
+        collections: model.collections,
+      },
+      idempotencyKey,
+    });
+  }
+
+  private saved(current: ModelDetail | null): void {
     this.changes.changed();
-    this.toasts.success('Other names saved');
+
+    const submitted = this.submitted;
+
+    // The returned version must be the one this save made before it can guard an Undo.
+    if (
+      !current ||
+      !submitted ||
+      current.version !== submitted.before.version + 1 ||
+      sameNames(current.aliases, submitted.before.aliases) ||
+      !sameNames(current.aliases, submitted.names)
+    ) {
+      return;
+    }
+
+    this.toasts.success('Other names saved', {
+      action: {
+        label: 'Undo',
+        run: () =>
+          void this.saves.run({
+            doing: 'undoing the other names',
+            notDone: 'Couldn’t undo this.',
+            send: (key) => this.writeNames(current, current.version, submitted.before.aliases, key),
+            done: () => {
+              this.changes.changed();
+              return { text: 'Undone' };
+            },
+          }),
+      },
+    });
   }
 }

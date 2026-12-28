@@ -130,7 +130,7 @@ const NEEDS: Record<Need['code'], (need: Need, plate: string, name: string) => s
   no_such_spool: () => 'A spool of this filament.',
   check_ran_out: () => 'Couldn’t work out whether the filament is enough. Try again.',
   grams: (_need, plate) => `The grams of every colour${plate}.`,
-  print_time: (_need, plate) => `The print time${plate}.`,
+  print_time: (_need, plate) => `Add a print time${plate} to continue.`,
 };
 
 export function needWords(need: Need, plates: readonly PrintPlate[]): string {
@@ -266,20 +266,74 @@ const ROWS: Record<SinceFact['row'], string> = {
   slot: 'Slot',
 };
 
-const STATE_WORDS: Record<SinceFact['state'], string> = {
-  same: 'Same',
-  changed: 'Changed',
-  new: 'New',
-  unknown: 'Unknown',
-};
+export function sinceWords(fact: SinceFact): { name: string; sentence: string } {
+  const name = ROWS[fact.row];
+  const subject = name.toLowerCase();
+  const value = fact.now;
 
-export function sinceWords(fact: SinceFact): { name: string; state: string; value: string } {
-  const value =
-    fact.state === 'changed' && fact.before && fact.now
-      ? `${fact.now}, was ${fact.before}`
-      : (fact.now ?? '');
+  switch (fact.state) {
+    case 'same':
+      return { name, sentence: value ? `Still ${value}.` : `The ${subject} is the same.` };
+    case 'changed':
+      return {
+        name,
+        sentence:
+          value && fact.before
+            ? `Changed from ${fact.before} to ${value}.`
+            : `The ${subject} changed.`,
+      };
+    case 'new':
+      return { name, sentence: value ? `New ${subject}: ${value}.` : `The ${subject} is new.` };
+    case 'unknown':
+      return {
+        name,
+        sentence: value
+          ? `Now ${value}. The previous ${subject} is unknown.`
+          : `The current ${subject} is unknown.`,
+      };
+  }
+}
 
-  return { name: ROWS[fact.row], state: STATE_WORDS[fact.state], value };
+export function spoolText(line: CheckedLine, copies: number): string {
+  const amounts = line.spools.map((one) => {
+    const name = spoolName(one.spool);
+    const free = formatGramsAmount(one.free_g, 'free');
+    const said = free?.endsWith(' short')
+      ? `${name} is ${free}.`
+      : free
+        ? `${name} has ${free} free.`
+        : `The amount free on ${name} is unknown.`;
+
+    if (one.copies < 1 || copies < 2) {
+      return said;
+    }
+
+    return `${said} Chosen for ${one.copies} ${one.copies === 1 ? 'copy' : 'copies'}.`;
+  });
+
+  const need = formatGramsAmount(line.need_g, 'used');
+
+  if (need !== null) {
+    amounts.push(`${copies > 1 ? 'Each copy needs' : 'This needs'} ${need}, spare included.`);
+  }
+
+  return amounts.join(' ');
+}
+
+export function incompleteWords(plate: PrintPlate): string {
+  const missingGrams = !plate.lines.length || plate.lines.some((line) => line.grams === null);
+
+  if (missingGrams && plate.duration_s === null) {
+    return 'Grams and print time are missing.';
+  }
+
+  if (missingGrams) {
+    return 'Filament grams are missing.';
+  }
+
+  return plate.duration_s === null
+    ? 'Print time is missing.'
+    : 'Check the estimate for this plate.';
 }
 
 export interface TimeRow {
