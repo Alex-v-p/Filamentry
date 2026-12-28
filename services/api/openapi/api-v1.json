@@ -21284,14 +21284,6 @@
       "LoadedSpools": {
         "description": "The line under \"Only spools in the printer\".",
         "properties": {
-          "can_be_chosen": {
-            "title": "Can Be Chosen",
-            "type": "boolean"
-          },
-          "has_printer": {
-            "title": "Has Printer",
-            "type": "boolean"
-          },
           "holder": {
             "$ref": "#/components/schemas/filamentry__catalogue__schemas__SlotOut"
           },
@@ -21312,11 +21304,9 @@
         },
         "required": [
           "source",
-          "has_printer",
           "slots",
           "slots_known",
-          "holder",
-          "can_be_chosen"
+          "holder"
         ],
         "title": "LoadedSpools",
         "type": "object"

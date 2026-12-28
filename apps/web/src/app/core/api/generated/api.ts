@@ -14719,10 +14719,6 @@ export interface components {
          * @description The line under "Only spools in the printer".
          */
         LoadedSpools: {
-            /** Can Be Chosen */
-            can_be_chosen: boolean;
-            /** Has Printer */
-            has_printer: boolean;
             holder: components["schemas"]["filamentry__catalogue__schemas__SlotOut"];
             /** Slots */
             slots: components["schemas"]["filamentry__catalogue__schemas__SlotOut"][];

@@ -10,6 +10,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Library:** models with one or more parts, revisions, fit results, sources, tags, collections, favourites, files stored once, and search in English and Dutch that shows why something matched.
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
+- **Slots by hand:** say which spool is in slots 1 to 4 and on the spool holder, also without a printer. Connecting a printer, or loading and removing the example data, leaves them as they are.
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted. It can be searched and filtered, and it keeps up to ten pictures of a possible problem, for 7 days unless you choose otherwise. Undoing the result of a print brings its alert back.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
