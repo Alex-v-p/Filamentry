@@ -325,3 +325,23 @@ def test_a_file_that_was_taken_out_can_be_chosen_again(incoming: Incoming) -> No
     assert again["draft"]["left_out_files"] == []
     assert [one["id"] for one in again["files"]] == [file["id"]]
     assert again["can_save"], again
+
+
+@pytest.mark.parametrize("grams", [["0"], ["0", "0.00"]])
+def test_typed_grams_of_nothing_are_refused(incoming: Incoming, grams: list[str]) -> None:
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    draft = _open(incoming, model_id)
+    channels = [{"channel": number, "grams": one} for number, one in enumerate(grams, 1)]
+
+    refused = incoming.client.patch(
+        f"{API}/model-drafts/{draft['id']}",
+        json={
+            "version": draft["version"],
+            "changes": {"estimates": [{"plate": "1", "channels": channels}]},
+        },
+        headers=incoming.key(),
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert "Leave the grams empty when you do not know them." in refused.text
+    assert _get(incoming, draft)["draft"]["estimates"] == []
