@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from filamentry.ai import jobs_trials, trial_runs, turns
+from filamentry.ai import jobs_trials, trial_pictures, trial_runs, turns
 from filamentry.ai.contracts import AiState
 from filamentry.ai.models import TrialRun, TrialScore
 from filamentry.ai.providers.base import ChatRequest, InvalidReply, TimedOut, Unreachable
@@ -18,6 +18,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.database import Base, unit_of_work
 from filamentry.core.idempotency import IdempotencyRecord
 from filamentry.core.jobs import Job, JobStatus, Lane
+from filamentry.core.settings import get_settings
 from tests.test_activity_history_support import ask
 from tests.test_ai_fakes import run_jobs
 from tests.test_ai_trial_support import (
@@ -219,7 +220,7 @@ def test_another_model_in_between_starts_from_the_beginning(
     trial_id = own_trial(client, LETTERS)
     run(client, session_factory, trial_id)
     monkeypatch.setenv("FILAMENTRY_AI_VISION_MODEL", "vision-2")
-    trial_runs.service.get_settings.cache_clear()
+    get_settings.cache_clear()
     model.seen.clear()
     model.reply = model._by_number
     went_on = _post(client, trial_id, "/continue").json()
@@ -461,14 +462,14 @@ def test_the_history_has_one_line_for_what_the_owner_did(
         added = upload(client, trial_id, image(number, at(number)), upload_id=upload_id)
         label(client, trial_id, [added["picture_id"]], letter)
 
-    jobs_trials.trial_pictures.record_uploads(session_factory)
+    trial_pictures.record_uploads(session_factory)
     assert _history(client) == []
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(jobs_trials.trial_pictures, "UPLOAD_QUIET_AFTER", timedelta(0))
+        patch.setattr(trial_pictures, "UPLOAD_QUIET_AFTER", timedelta(0))
 
         for _ in range(2):
-            jobs_trials.trial_pictures.record_uploads(session_factory)
+            trial_pictures.record_uploads(session_factory)
 
     _post(client, trial_id, "")
     _post(client, trial_id, "/cancel")

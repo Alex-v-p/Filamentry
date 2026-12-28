@@ -7,8 +7,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from filamentry.ai import detection_settings, jobs_trials, trial_page, trial_pictures
+from filamentry.ai import (
+    detection_print,
+    detection_rules,
+    detection_settings,
+    jobs_trials,
+    service,
+    trial_page,
+    trial_pictures,
+    trial_state,
+)
 from filamentry.ai.contracts import AiState, DetectionSource, Sensitivity
+from filamentry.ai.models import DetectionSwitch
 from filamentry.ai.providers.base import ChatRequest, TimedOut
 from filamentry.core.database import unit_of_work
 from filamentry.printer import service as printer
@@ -45,7 +55,7 @@ def model(session_factory: Factory, monkeypatch: pytest.MonkeyPatch) -> OwnersMo
 def example(session_factory: Factory) -> str:
     with unit_of_work(session_factory) as session:
         trial_page.load_example(session)
-        trial = trial_page.trial_state.with_result(session)
+        trial = trial_state.with_result(session)
         assert trial is not None
 
         return str(trial.id)
@@ -208,13 +218,11 @@ def test_what_detection_said_about_a_missed_failure(
     """C28.37 and criterion 35: "nothing wrong" only when all 8 were checked."""
     letters = "SSSSSSSS" + "FCCFCC" + "F" * 40
     given = seen + letters[8:]
-    # Two of the eight at a time, so that the run goes on.
-    order = {number: number for number in range(len(letters))}
 
     def reply(request: ChatRequest) -> str:
         answered = model._by_number(request)
 
-        if given[order[model.seen[-1]]] == "?":
+        if given[model.seen[-1]] == "?":
             raise TimedOut("Late.")
 
         return answered
@@ -227,7 +235,7 @@ def test_what_detection_said_about_a_missed_failure(
 
     with pytest.MonkeyPatch.context() as patch:
         # How many in a row stop a run is another test.
-        patch.setattr(trial_page.trial_runs.detection_rules, "UNANSWERED_IN_A_ROW", 99)
+        patch.setattr(detection_rules, "UNANSWERED_IN_A_ROW", 99)
         trial_id = own_trial(client, letters)
         run(client, session_factory, trial_id)
 
@@ -340,7 +348,7 @@ def test_the_sample_ai_gives_the_example_and_checks_nothing_of_the_owner(
     demo_counts_as_loaded(monkeypatch)
 
     with unit_of_work(session_factory) as session:
-        trial_page.service.controls(session).sample_ai_on = True
+        service.controls(session).sample_ai_on = True
 
     own_id = own_trial(client, "SSFCCFSS" + "F" * 42)
     assert page(client)["new"]["run_blocked_by"] == "sample_ai"
@@ -384,7 +392,7 @@ def test_the_example_turns_detection_on_for_the_recording_only(
 ) -> None:
     monkeypatch.setattr(printer, "source_state", lambda session: _Followed(kind))
     monkeypatch.setattr(printer, "get_printer", lambda session, printer_id: None)
-    monkeypatch.setattr(detection_settings.detection_print, "has_camera", lambda row: True)
+    monkeypatch.setattr(detection_print, "has_camera", lambda row: True)
 
     if is_on:
         turn_on(session_factory, DetectionSource.DEMO)
@@ -394,7 +402,7 @@ def test_the_example_turns_detection_on_for_the_recording_only(
     with session_factory() as session:
         blocks = [_block(session, one) for one in Sensitivity]
         # That the node sleeps is no reason.
-        trial_page.service.store_health(session, AiState.UNREACHABLE, None)
+        service.store_health(session, AiState.UNREACHABLE, None)
         assert [_block(session, one) for one in Sensitivity] == blocks
 
     assert blocks == expected
@@ -408,6 +416,6 @@ def _turn_off(factory: Factory, source: DetectionSource) -> None:
     turn_on(factory, source)
 
     with unit_of_work(factory) as session:
-        row = session.get(detection_settings.DetectionSwitch, source)
+        row = session.get(DetectionSwitch, source)
         assert row is not None
         row.is_on = False

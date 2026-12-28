@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from filamentry.ai import pictures, trial_sample
-from filamentry.ai.contracts import DetectionKind, Sensitivity
+from filamentry.ai.contracts import DetectionKind, Sensitivity, TrialLabel
 from filamentry.ai.detection_rules import THRESHOLDS
 from filamentry.ai.trial_figures import Fine, TrialFigures, TrialPicture, trial_figures
 from tests.test_printer_support import _handover_adapter
@@ -25,7 +25,7 @@ def _example(sensitivity: Sensitivity, persistence_s: int = 30) -> TrialFigures:
                 at_s=30 * position,
                 label=(
                     Fine.NOTHING_WRONG
-                    if one.label == Fine.NOTHING_WRONG
+                    if one.label is TrialLabel.NOTHING_WRONG
                     else DetectionKind(one.label)
                 ),
                 scores=(
@@ -96,7 +96,7 @@ def test_every_sample_picture_is_the_one_that_is_listed() -> None:
     assert len(listed) == 640
     assert sum(one.size_bytes for one in listed) < 5_000_000
     assert set(trial_sample.prepared_scores()) == {one.name for one in listed}
-    assert Counter(one.label for one in listed)[Fine.NOTHING_WRONG] == 554
+    assert Counter(one.label for one in listed)[TrialLabel.NOTHING_WRONG] == 554
 
 
 def test_every_picture_of_the_app_is_recognised() -> None:
