@@ -1,6 +1,6 @@
 import type { TagView } from '../data/model-types';
 
-export const FIRST_SHOWN = 12;
+export const FIRST_SHOWN = 8;
 
 export const MORE_PER_STEP = 8;
 

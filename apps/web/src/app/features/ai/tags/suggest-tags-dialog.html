@@ -1,0 +1,69 @@
+<app-surface-frame [unsaved]="unsaved()">
+  @if (options.label) {
+    <p>{{ options.label }}</p>
+  }
+
+  @if (preview.data(); as estimate) {
+    <p>
+      {{ estimate.models }} {{ estimate.models === 1 ? 'model' : 'models' }}
+      @if (!options.modelIds) {
+        never looked at
+      }
+    </p>
+  } @else if (preview.problem()) {
+    <p role="status">The models didn’t load.</p>
+    <button appButton (click)="preview.reload()">Try again</button>
+  } @else {
+    <p role="status">Loading models</p>
+  }
+
+  <fieldset class="col g8">
+    <legend class="sr">How to suggest tags</legend>
+
+    <label class="row g8">
+      <input type="checkbox" [checked]="withRules()" (change)="withRules.set(!withRules())" />
+      Rules
+    </label>
+
+    @if (runs.offersAi()) {
+      <label class="row g8">
+        <input type="checkbox" [checked]="withAi()" (change)="withAi.set(!withAi())" />
+        AI
+      </label>
+
+      @if (runs.waitingForNode()) {
+        <p class="s m">The AI node doesn’t answer. AI suggestions can wait up to 24 h.</p>
+      }
+
+      @if (ai.sample()) {
+        <p class="s m">The sample AI looks at sample models. Your models get rules.</p>
+      } @else if (!ai.settings.data()?.node.picture_model) {
+        <p class="s m">Names and notes only.</p>
+      }
+    } @else if (ai.settings.data()?.ai_on && ai.settings.data()?.node.state === 'not_configured') {
+      <p class="s m">AI isn’t set up. Rules can still suggest tags.</p>
+    }
+  </fieldset>
+
+  @if (duration(); as time) {
+    <p class="s m">About {{ time }}</p>
+  }
+
+  @if (blocked(); as reason) {
+    <p id="suggest-tags-reason" class="s m">{{ reason }}</p>
+  }
+
+  <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+
+  <button
+    surfaceMain
+    appButton
+    kind="primary"
+    [saving]="runs.working()"
+    [unavailable]="!!blocked()"
+    [reasonId]="blocked() ? 'suggest-tags-reason' : null"
+    (click)="start()"
+  >
+    {{ partlyListed ? 'Suggest for the first 100' : 'Suggest tags' }}
+  </button>
+</app-surface-frame>
