@@ -29,7 +29,6 @@ from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_spools import (
     PrintStretch,
     certain_spools,
-    with_uncertain_swaps,
 )
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
@@ -155,17 +154,20 @@ class PrintRows:
                 if line.id in tagged and line.spool_id is not None
             }
             named = tuple(use for use in uses if use.chosen_spool_id not in suggested) or uses
-            stock_ids = {spool.id for spool in stock}
 
-            return [
-                (
-                    use,
-                    with_uncertain_swaps(
-                        use, of_use, stretch, slots, stock_ids, answered=answered(use)
-                    ),
+            if not any(use.chosen_spool_id is not None for use in named):
+                # While a kept form is being booked again, the ledger can have its lines before
+                # the printer reports their named spools. Keep their original slot facts.
+                restored = dict.fromkeys(
+                    line.spool_id for line in lines if line.spool_id is not None
                 )
-                for use, of_use in spools_of_logged(named, stretch, slots, stock)
-            ]
+
+                if restored:
+                    named = tuple(
+                        replace(uses[0], chosen_spool_id=spool_id) for spool_id in restored
+                    )
+
+            return spools_of_logged(named, stretch, slots, stock, answered=answered)
 
         stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
 

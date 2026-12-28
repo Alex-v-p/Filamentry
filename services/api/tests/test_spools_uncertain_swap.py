@@ -7,8 +7,10 @@ from uuid import UUID
 import pytest
 
 from filamentry.spools.contracts import SlotKind, SlotStart
-from filamentry.spools.models import SlotInterval, Spool
-from filamentry.spools.print_contracts import PrintUse
+from filamentry.spools.logged_uses import spools_of_logged
+from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval, Spool
+from filamentry.spools.print_contracts import KnownContent, PrintUse
+from filamentry.spools.print_rows import PrintRows, stored_uses
 from filamentry.spools.print_spools import PrintStretch, certain_spools
 
 BLACK_A = UUID(int=1)
@@ -105,3 +107,75 @@ def test_an_unknown_swap_overrides_an_estimate_until_a_time_places_it_outside_th
 
     [only] = certain_spools(use, stretch, definite, stock).spools
     assert (only.spool_id, only.estimate_g) == (BLACK_C, Decimal("21.54"))
+
+
+@pytest.mark.parametrize("started", [None, 10], ids=["unknown print start", "known print start"])
+def test_a_logged_print_considers_a_swap_saved_after_its_end(started: int | None) -> None:
+    start = None if started is None else hour(started)
+    end = hour(11)
+    stretch = PrintStretch(start or end, start, end)
+    a = interval(BLACK_A, 8, 12)
+    told = KnownContent(SlotKind.FEEDER, 1, BLACK_A, hour(8))
+    uses = (
+        PrintUse(
+            material="PETG",
+            colour_name="Black",
+            estimate_g=Decimal("21.54"),
+            chosen_spool_id=BLACK_A,
+            known_when_named=(told,),
+        ),
+    )
+    stock = [
+        Spool(id=spool_id, material="PETG", colour_name="Black") for spool_id in (BLACK_A, BLACK_C)
+    ]
+
+    unknown = interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN)
+    found = spools_of_logged(uses, stretch, (a, unknown), stock, answered=lambda _: {BLACK_A})
+    assert [spool.spool_id for _, of_use in found for spool in of_use.spools] == [BLACK_A, BLACK_C]
+    assert [spool_id for _, of_use in found for spool_id in of_use.unanswered_swaps] == [BLACK_C]
+    assert [spool.estimate_g for _, of_use in found for spool in of_use.spools] == [None, None]
+
+    known = interval(BLACK_C, 12, None)
+    found = spools_of_logged(uses, stretch, (a, known), stock)
+    [only] = [spool for _, of_use in found for spool in of_use.spools]
+    assert (only.spool_id, only.estimate_g) == (BLACK_A, Decimal("21.54"))
+
+
+def test_booking_again_uses_the_logged_spool_before_the_next_printer_report() -> None:
+    attempt_id = UUID(int=4)
+    told = KnownContent(SlotKind.FEEDER, 1, BLACK_A, hour(8))
+    # The printer's first report after putting the print back still has no named spool.
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        is_voided=False,
+        is_removed=False,
+        settlement_number=2,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(11),
+        uses=stored_uses((PrintUse(known_when_named=(told,)),)),
+    )
+    restored = SettlementLine(
+        id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_A, grams=Decimal(9)
+    )
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={attempt_id: [restored]},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_A, 8, 12),
+                interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN),
+            ],
+        },
+        stock=[Spool(id=spool_id, simulated=False) for spool_id in (BLACK_A, BLACK_C)],
+    )
+
+    found = rows.filaments_of(attempt)
+
+    assert [spool.spool_id for _, of_use in found for spool in of_use.spools] == [BLACK_A, BLACK_C]
+    assert [spool_id for _, of_use in found for spool_id in of_use.unanswered_swaps] == [BLACK_C]
