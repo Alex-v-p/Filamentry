@@ -8,7 +8,7 @@ The owner names the spool of a print that is logged by hand, so that has a rule 
 (``logged_uses``).
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -288,6 +288,100 @@ def overlaps(row: SlotInterval, start: datetime, end: datetime | None) -> bool:
     starts_in_time = end is None or row.loaded_from < end
 
     return starts_in_time and (row.loaded_until is None or row.loaded_until > start)
+
+
+def named_since_unknown_after(
+    slot: tuple[str | None, int | None], ended_by: datetime | None, slots: Sequence[SlotInterval]
+) -> list[SlotInterval]:
+    """The spools that the owner named in this slot after the print, with "I don't know" since when.
+
+    Each can have gone in before the end of the print, because its row only says when it was named.
+    That goes on until a content with a known start, or a time in which the slot was unknown.
+    """
+    if ended_by is None:
+        return []
+
+    last = next(
+        (
+            row
+            for row in slots
+            if (row.slot_kind, row.channel) == slot
+            and row.loaded_from < ended_by
+            and (row.loaded_until is None or row.loaded_until >= ended_by)
+        ),
+        None,
+    )
+
+    if last is None or last.spool_id is None:
+        return []
+
+    found: list[SlotInterval] = []
+    known_until = last.loaded_until
+
+    for row in slots:
+        if (row.slot_kind, row.channel) != slot or row.loaded_from < ended_by:
+            continue
+
+        if row.loaded_from != known_until or not row.since_unknown:
+            break
+
+        found.append(row)
+        known_until = row.loaded_until
+
+    return [row for row in found if row.spool_id is not None]
+
+
+def with_named_since_unknown(
+    use: PrintUse,
+    of_use: UseOfSpools,
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+    stock: Collection[Spool],
+    known_starts: Mapping[UUID, datetime],
+) -> UseOfSpools:
+    """For a print that isn't confirmed yet: also the spools that may have joined it, because the
+    owner doesn't know when they went in (D4, "I don't know" at Since when).
+
+    ``known_starts``: per row of a slot, the time that the owner gave before "I don't know". When
+    that lay before the end of the print, only the start was corrected and no other spool named.
+
+    ASSUMPTION(unknown-swap-waiting): every waiting print since the last known content asks, not
+    only the last one. Which of them is confirmed first then makes no difference to what is held.
+    """
+    if use.slot_kind is None or use.chosen_spool_id is not None or not of_use.spools:
+        return of_use
+
+    there = {spool.spool_id for spool in of_use.spools}
+    stock_ids = {spool.id for spool in stock}
+    # What the owner knew when naming the spool of a print that is logged by hand.
+    known = {
+        (one.slot_kind, one.channel, one.spool_id, one.since) for one in use.known_when_named or ()
+    }
+    joining = [
+        row.spool_id
+        for row in named_since_unknown_after((use.slot_kind, use.channel), stretch.ended_by, slots)
+        if row.spool_id is not None
+        and stretch.ended_by is not None
+        and known_starts.get(row.id, stretch.ended_by) >= stretch.ended_by
+        and row.spool_id in stock_ids
+        and row.spool_id not in there
+        and (row.slot_kind, row.channel, row.spool_id, row.loaded_from) not in known
+    ]
+
+    if not joining:
+        return of_use
+
+    return replace(
+        of_use,
+        spools=(
+            # An estimate is for the whole print, so it says nothing once the spool was changed.
+            *(replace(spool, estimate_g=None) for spool in of_use.spools),
+            *(
+                SpoolInPrint(spool_id, use, is_certain=True, began_at=stretch.began_at)
+                for spool_id in dict.fromkeys(joining)
+            ),
+        ),
+    )
 
 
 def left_another_slot(

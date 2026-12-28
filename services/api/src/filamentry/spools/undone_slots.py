@@ -16,7 +16,7 @@ corrected or undone, and a print logged by hand needs a line for it too: nothing
 a change that has the question of H33.7 (D4, "A slot was changed while a print was merged").
 """
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -27,9 +27,15 @@ from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.history import SlotStep
-from filamentry.spools.logged_uses import spools_of_logged
+from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage, SlotInterval
-from filamentry.spools.print_rows import PrintRows, load_prints, stretch_of, uses_of
+from filamentry.spools.print_rows import (
+    PrintRows,
+    is_logged,
+    load_prints,
+    stretch_of,
+    uses_of,
+)
 from filamentry.spools.print_spools import overlaps
 from filamentry.spools.slot_history import EMPTIED_INTERVALS_FACT
 
@@ -178,22 +184,9 @@ def joins(rows: PrintRows, attempt: AttemptUsage, row: SlotInterval, before: Slo
 
 def _is_news_by_hand(rows: PrintRows, attempt: AttemptUsage, row: SlotInterval) -> bool:
     """Of a print logged by hand. ``logged_uses`` says which spools it has beside the named ones,
-    and those with ``joined_during`` are in it without a line.
-
-    The lines name its spools: a print that is booked again is only told with them afterwards.
-    """
-    first_use = uses_of(attempt)[0]
-    named = {
-        line.spool_id
-        for line in rows.lines.get(attempt.attempt_id, [])
-        if line.spool_id is not None or line.grams != 0
-    }
-    filaments = spools_of_logged(
-        [replace(first_use, chosen_spool_id=spool_id) for spool_id in sorted(named, key=str)],
-        stretch_of(attempt),
-        rows.slots_of(attempt),
-        rows.stock_for(attempt),
-    )
+    and those with ``joined_during`` are in it without a line."""
+    named = _named_by_lines(rows, attempt)
+    filaments = _filaments_by_lines(rows, attempt, named)
 
     return row.spool_id not in named and any(
         spool.spool_id == row.spool_id and not spool.joined_during
@@ -201,3 +194,37 @@ def _is_news_by_hand(rows: PrintRows, attempt: AttemptUsage, row: SlotInterval) 
         if (use.slot_kind, use.channel) == (row.slot_kind, row.channel)
         for spool in of_use.spools
     )
+
+
+def _named_by_lines(rows: PrintRows, attempt: AttemptUsage) -> set[UUID | None]:
+    return {
+        line.spool_id
+        for line in rows.lines.get(attempt.attempt_id, [])
+        if line.spool_id is not None or line.grams != 0
+    }
+
+
+def _filaments_by_lines(
+    rows: PrintRows, attempt: AttemptUsage, named: Collection[UUID | None]
+) -> list[Filament]:
+    """Of a print logged by hand. The lines name its spools: a print that is booked again is only
+    told with them afterwards."""
+    first_use = uses_of(attempt)[0]
+
+    return spools_of_logged(
+        [replace(first_use, chosen_spool_id=spool_id) for spool_id in sorted(named, key=str)],
+        stretch_of(attempt),
+        rows.slots_of(attempt),
+        rows.stock_for(attempt),
+    )
+
+
+def slots_used_by(rows: PrintRows, attempt: AttemptUsage) -> set[tuple[SlotKind, int | None]]:
+    """The known slots of a confirmed print, also right after it is booked again."""
+    if is_logged(attempt):
+        filaments = _filaments_by_lines(rows, attempt, _named_by_lines(rows, attempt))
+        uses = [use for use, _ in filaments]
+    else:
+        uses = list(rows.uses_of(attempt))
+
+    return {(use.slot_kind, use.channel) for use in uses if use.slot_kind is not None}
