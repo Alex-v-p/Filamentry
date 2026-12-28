@@ -1,7 +1,11 @@
-"""Runs the detector over stored, labelled frames. Creates no incident, attempt or ledger row."""
+"""The older trials (``/ai/trials``): labelled frames, one sensitivity. ``trial_*`` replaces them.
+
+Creates no incident, attempt or ledger row.
+"""
 
 import time
 from dataclasses import asdict
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +25,8 @@ from filamentry.ai.providers.base import (
     Picture,
     TimedOut,
 )
+from filamentry.ai.turns import Queue, turn
+from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.errors import (
     ConflictError,
@@ -275,9 +281,17 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
         if media_type in frames.RASTER_TYPES or (fake and media_type == "image/svg+xml"):
             try:
                 picture = Picture(media_type, frames.path_of(path).read_bytes())
-                findings = detection.look(
-                    provider, picture, sensitivity, timeout_s, checkpoint=job.checkpoint
-                )
+
+                # One model call at a time, and a question or a camera check goes first.
+                with turn(
+                    Queue.BACKGROUND,
+                    until=utc_now() + timedelta(days=1),
+                    checkpoint=job.checkpoint,
+                ):
+                    findings = detection.look(
+                        provider, picture, sensitivity, timeout_s, checkpoint=job.checkpoint
+                    )
+
                 timeouts_in_a_row = 0
             except InvalidReply, OSError:
                 findings = None

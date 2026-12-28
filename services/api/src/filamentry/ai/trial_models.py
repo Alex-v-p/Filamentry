@@ -65,6 +65,8 @@ class TrialPicture(IdMixin, CreatedMixin, Base):
     path: Mapped[str | None]
     # The newest run that was there when it was added: it isn't in that result.
     added_after_run_id: Mapped[UUID | None]
+    # The files that were chosen together, until the history has its one line about them.
+    upload_id: Mapped[UUID | None]
     # "Remove all" can be undone; the clean-up then deletes the row and its file.
     removed_at: Mapped[datetime | None]
 

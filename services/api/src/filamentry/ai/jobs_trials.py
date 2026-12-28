@@ -3,12 +3,13 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import trials
+from filamentry.ai import trial_pictures, trial_runs, trials
 from filamentry.ai.models import Trial
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, LoopTask
 
 HOUSEKEEPING_INTERVAL_S = 300
+UPLOADS_INTERVAL_S = 30
 
 
 def close_orphaned_trials(factory: sessionmaker[Session]) -> None:
@@ -28,6 +29,14 @@ def close_orphaned_trials(factory: sessionmaker[Session]) -> None:
             trials.fail(session, trial, "It stopped unexpectedly. It can be started again.")
 
 
+def clean_up(factory: sessionmaker[Session]) -> None:
+    close_orphaned_trials(factory)
+    trial_runs.close_orphaned(factory)
+    trial_pictures.clean_up(factory)
+
+
 def register(registry: JobRegistry) -> None:
+    registry.handler(trial_runs.JOB_KIND, trial_runs.execute, Lane.BACKGROUND)
     registry.handler(trials.JOB_KIND, trials.execute, Lane.BACKGROUND)
-    registry.loop(LoopTask("ai.trials_cleanup", HOUSEKEEPING_INTERVAL_S, close_orphaned_trials))
+    registry.loop(LoopTask("ai.trials_cleanup", HOUSEKEEPING_INTERVAL_S, clean_up))
+    registry.loop(LoopTask("ai.trial_uploads", UPLOADS_INTERVAL_S, trial_pictures.record_uploads))

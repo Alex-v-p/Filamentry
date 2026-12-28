@@ -36,6 +36,8 @@ class TrialBlock(StrEnum):
     TRIAL_RUNS = "trial_runs"
     EXAMPLE_ONLY = "example_only"  # doesn't count for an own printer
     IN_USE = "in_use"  # the sensitivity that is on now
+    NO_PRINTER = "no_printer"
+    NO_CAMERA = "no_camera"
 
 
 class KindFound(BaseModel):
@@ -72,6 +74,7 @@ class TrialCounts(BaseModel):
     without_time: int
     single_problem_pictures: int
     failures: int  # with 2 pictures or more, for the minimum of a run
+    # Added after the result, or labelled only since: they aren't in its figures.
     added_since_result: int
 
 
