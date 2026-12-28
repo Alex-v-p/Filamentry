@@ -4,8 +4,10 @@ The one place with this formula: the planner reserves by it for a plate, and thi
 linked estimate of a print outside the plan by it.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from decimal import Decimal
+from uuid import UUID
 
 from filamentry.core.quantities import ceil_grams
 
@@ -29,3 +31,15 @@ class SpareFilament:
 
     def of(self, grams: Decimal) -> Decimal:
         return with_margin(grams, self.factor, self.fixed_g)
+
+
+@dataclass(frozen=True)
+class SpareWanted:
+    """``now``: by the present settings, for prints outside the plan. ``of_plan``: per planned
+    print, by the settings that its accepted plan was made with."""
+
+    now: SpareFilament = field(default_factory=SpareFilament)
+    of_plan: Mapping[UUID, SpareFilament] = field(default_factory=dict)
+
+    def of_print(self, planned_run_id: UUID | None) -> SpareFilament:
+        return self.now if planned_run_id is None else self.of_plan.get(planned_run_id, self.now)

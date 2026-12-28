@@ -11,7 +11,7 @@ from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import ReservationState
 from filamentry.spools.free_filament_types import LinkedEstimate, PrintOnSpool, UsedStretch
 from filamentry.spools.history_contracts import NotCountedReason
-from filamentry.spools.margin import SpareFilament
+from filamentry.spools.margin import SpareFilament, SpareWanted
 from filamentry.spools.models import (
     AttemptUsage,
     LedgerEntry,
@@ -41,7 +41,7 @@ def prints_on_spool(
     uses: dict[UUID, list[OpenUse]],
     readings: SpoolReadings,
     holds: Sequence[ReservationRow],
-    spare: SpareFilament,
+    spare: SpareWanted,
 ) -> tuple[PrintOnSpool, ...]:
     """Every print that used, uses or may use this spool, each once. ``spare``: what a linked
     estimate holds more than its grams."""
@@ -56,11 +56,12 @@ def prints_on_spool(
             line for line in rows.lines.get(attempt.attempt_id, []) if line.spool_id == spool_id
         ]
         reserved = plates.get(attempt.planned_run_id, []) if attempt.planned_run_id else []
+        spare_of_print = spare.of_print(attempt.planned_run_id)
 
         if lines:
-            on_spool = _confirmed(rows, attempt, lines, reserved, spare)
+            on_spool = _confirmed(rows, attempt, lines, reserved, spare_of_print)
         elif found := uses.get(attempt.attempt_id):
-            on_spool = _not_confirmed(attempt, found, reserved, spare)
+            on_spool = _not_confirmed(attempt, found, reserved, spare_of_print)
         else:
             continue
 
