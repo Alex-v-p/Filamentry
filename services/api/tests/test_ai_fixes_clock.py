@@ -12,9 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.ai import detection_schedule, detection_status, print_check, retention
+from filamentry.ai.models import DetectionSample
 from filamentry.ai.print_check_rules import PrintCheckTitle
 from filamentry.ai.schemas_ask import PrintCheckOut
-from filamentry.ai.models import DetectionSample
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import Lane
@@ -119,8 +119,9 @@ def test_a_recording_that_is_no_longer_followed_gets_old(
     replay_requests: list[httpx.Request],
 ) -> None:
     _follow_recording(session_factory, 3)
-    taken_at = _check_print(session_factory).picture_taken_at
-    assert taken_at is not None
+    before = _check_print(session_factory)
+    assert before.picture_taken_at is not None
+    assert before.printer.is_fresh
 
     with unit_of_work(session_factory) as session:
         for row in session.scalars(select(Printer)):
@@ -128,7 +129,9 @@ def test_a_recording_that_is_no_longer_followed_gets_old(
                 row.clock_wall_at -= timedelta(hours=1)
 
     answer = _check_print(session_factory)
-    assert answer.picture_taken_at == taken_at
+    assert answer.picture_taken_at == before.picture_taken_at
+    assert answer.printer.says == before.printer.says
+    assert answer.printer.last_status_at == before.printer.last_status_at
     assert not answer.printer.is_fresh
     assert answer.title == PrintCheckTitle.NO_CONTACT
 

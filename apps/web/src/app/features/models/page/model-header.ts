@@ -165,7 +165,7 @@ export class ModelHeader {
 
     entries.push(
       {
-        text: 'Log a print by hand
+        text: 'Log a print by hand',
         unavailable: offline,
         run: () => void this.actions.logPrint(model, origin),
       },

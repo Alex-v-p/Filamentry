@@ -56,6 +56,12 @@ _SAYS_WHILE_RUNNING: dict[str, PrinterSays] = {
     PrinterStatus.PRINTING: PrinterSays.PRINTING,
     PrinterStatus.PAUSED: PrinterSays.PAUSED,
 }
+_SAYS_BY_STATUS: dict[str, PrinterSays] = {
+    **_SAYS_WHILE_RUNNING,
+    PrinterStatus.IDLE: PrinterSays.IDLE,
+    PrinterStatus.FINISHED: PrinterSays.IDLE,
+    PrinterStatus.CANCELLED: PrinterSays.IDLE,
+}
 
 
 @dataclass(frozen=True)
@@ -231,9 +237,20 @@ def _printer_says(session: Session, status: HeaderStatus | None) -> PrinterSays:
     if status.printer_id is None or status.last_status_at is None:
         return PrinterSays.CONNECTING
 
+    reported = _signal(session, status.printer_id, "status")
+
     # The header calls a failed print "idle": its failure is a line of its own there.
-    if _signal(session, status.printer_id, "status") == PrinterStatus.FAILED:
+    if reported == PrinterStatus.FAILED:
         return PrinterSays.FAILED
+
+    # The header stops showing old telemetry. The check can still name the last report
+    # with its time, and the rules decide separately whether it is fresh.
+    if (
+        status.state is HeaderState.UNRECOGNISED
+        and status.now - status.last_status_at > print_check_rules.STATUS_FRESH_FOR
+        and isinstance(reported, str)
+    ):
+        return _SAYS_BY_STATUS.get(reported, PrinterSays.UNKNOWN)
 
     return {
         HeaderState.PRINTING: PrinterSays.PRINTING,

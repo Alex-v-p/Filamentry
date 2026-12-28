@@ -96,8 +96,8 @@ def ask(
             and earlier.request.get("question") == question
         ):
             # A retry uses the saved subject. Tabs may have different local history.
-            replacement = runs.retry(session, actor, earlier.id)
-            return StartedQuestion(run_id=replacement.id)
+            retried = runs.retry(session, actor, earlier.id)
+            return StartedQuestion(run_id=retried.id)
 
     named_model = _model_of_subject(session, subject)
     # This pointer contains no question text. It makes a second tab's identical retry a replay.
