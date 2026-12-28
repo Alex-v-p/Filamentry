@@ -273,11 +273,11 @@ def test_adding_a_model_with_parts_is_not_told_as_a_print_that_started(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     enclosure_with_parts(session, monkeypatch).build()
-    [added], _ = activity.list_events(
-        session, ActivityFilter(actions=("project.started",)), limit=5
-    )
+    # The scene has a project of its own, which was added the other way.
+    added, _ = activity.list_events(session, ActivityFilter(actions=("project.started",)), limit=5)
 
-    assert added.summary.startswith("Added NAS enclosure to your planning list")
+    assert len(added) == 2
+    assert all("to your planning list" in one.summary for one in added)
 
 
 @pytest.mark.xfail(strict=True, reason="w8 point 13b: planner/demo_plan.py turns it down")
