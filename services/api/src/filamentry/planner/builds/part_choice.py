@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.library import service as library
-from filamentry.planner.builds.adding import plate_rows
+from filamentry.library.contracts import PartInfo
+from filamentry.planner.builds.adding import new_part, plate_rows
 from filamentry.planner.builds.runs import started_copies
 from filamentry.planner.builds.wanted import pieces_wanted, plates_for_parts
 from filamentry.planner.items import MOST_COPIES
@@ -38,7 +39,7 @@ class ChosenPlates:
 def choose(session: Session, project: ProjectRow, change: PartsChange) -> ChosenPlates:
     """What the plates become with this choice, on top of what is stored. It changes nothing."""
     before = part_rows(session, project.id)
-    after = _with_choice(before, change)
+    after = [*_with_choice(before, change), *newly_answered(session, project, change)]
     rows = plate_rows(session, project.id)
     offered = imports.plates_for_model(session, project.model_id)
     was_needed = plates_for_parts(session, before, offered, project.sets)
@@ -84,6 +85,31 @@ def part_rows(session: Session, project_id: UUID) -> list[ProjectPartRow]:
             .order_by(ProjectPartRow.part_id)
         )
     )
+
+
+def parts_without_choice(session: Session, project: ProjectRow) -> list[PartInfo]:
+    """Parts that the project says nothing about, because they got their first file after it was
+    made. The owner is asked about them."""
+    known = {part.part_id for part in part_rows(session, project.id)}
+
+    return [
+        part
+        for part in library.parts_of(session, project.model_id)
+        if part.best_revision is not None and part.part_id not in known
+    ]
+
+
+def newly_answered(
+    session: Session, project: ProjectRow, change: PartsChange
+) -> list[ProjectPartRow]:
+    """The project's own copies of those parts, once the owner answered. They aren't stored."""
+    choices = {one.part_id: one for one in change.parts}
+
+    return [
+        new_part(project.id, part, choices[part.part_id])
+        for part in parts_without_choice(session, project)
+        if part.part_id in choices
+    ]
 
 
 def _with_choice(parts: list[ProjectPartRow], change: PartsChange) -> list[ProjectPartRow]:

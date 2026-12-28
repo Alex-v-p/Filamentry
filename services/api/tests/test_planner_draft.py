@@ -13,8 +13,16 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement, FilamentChoice
+from filamentry.imports.contracts import (
+    ChannelRequirement,
+    FilamentChoice,
+    NewPlate,
+    PlateContent,
+)
+from filamentry.library import service as library
+from filamentry.library.contracts import NewPart, NewRevision
 from filamentry.planner import draft, plan_store
 from filamentry.planner.builds import links, undoing
 from filamentry.planner.builds.adding import add_projects
@@ -465,6 +473,73 @@ def test_a_part_without_a_stored_choice_stays_unknown(parts: PartsScene) -> None
     )
 
     assert "Grille" not in included_on_page(parts, project_id)
+
+
+def with_a_clip_that_got_its_file_later(parts: PartsScene) -> tuple[UUID, UUID, UUID]:
+    """The project, the part it has no choice for, and the plate that prints that part."""
+    session = parts.session
+    clip = library.add_part(session, OWNER, NewPart(parts.model_id, "Clip", quantity=2))
+    project_id = parts.build()
+    revision_id = library.add_revision(session, OWNER, NewRevision(clip, "1"))
+    plate_id = imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=parts.model_id,
+            name="Clips",
+            contents=(PlateContent(revision_id, 2),),
+            channels=(ChannelRequirement(1, "PETG", "Black", None, Decimal(5)),),
+            total_grams=Decimal(5),
+            duration_s=1800,
+            slicer_plate_id="12",
+            provenance=Provenance.SLICER,
+        ),
+    )
+    parts.parts["Clip"] = clip
+
+    return project_id, clip, plate_id
+
+
+@pytest.mark.parametrize("is_included", [True, False])
+def test_the_answer_about_a_part_without_a_stored_choice_is_kept(
+    parts: PartsScene, is_included: bool
+) -> None:
+    """W7-1: what "Parts and colours" asks can also be answered."""
+    project_id, clip, plate_id = with_a_clip_that_got_its_file_later(parts)
+    assert "Clip" not in included_on_page(parts, project_id)
+
+    choose_parts(parts, project_id, *(() if is_included else ("Clip",)))
+
+    assert included_on_page(parts, project_id)["Clip"] is is_included
+    [project] = [
+        one for one in read_edit_page(parts.session).projects if one.project_id == project_id
+    ]
+    assert (plate_id in {one.plate_id for one in project.plates}) is is_included
+
+    # Only a plan that is accepted changes the project itself, and Undo takes it back.
+    stored = select(ProjectPartRow.is_included).where(
+        ProjectPartRow.project_id == project_id, ProjectPartRow.part_id == clip
+    )
+    drafted = draft.used_changes(parts.session)
+    assert parts.session.scalars(stored).all() == []
+
+    before = draft.store_in_projects(parts.session, drafted)
+    assert parts.session.scalars(stored).all() == [is_included]
+
+    draft.put_back(parts.session, before, drafted)
+    assert parts.session.scalars(stored).all() == []
+
+
+def test_a_part_that_still_has_no_file_is_refused(parts: PartsScene) -> None:
+    project_id = parts.build()
+    parts.parts["Clip"] = library.add_part(
+        parts.session, OWNER, NewPart(parts.model_id, "Clip", quantity=2)
+    )
+
+    with pytest.raises(ConflictError) as refused:
+        choose_parts(parts, project_id)
+
+    assert refused.value.code == "part_gone"
 
 
 # --- Parts and colours of a project that the owner changed ----------------------------------------

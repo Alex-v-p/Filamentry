@@ -179,6 +179,10 @@ def write_parts(session: Session, project: ProjectRow, change: PartsChange) -> N
             part.is_included = choice.is_included
             write_choice(part, choice)
 
+    answered = part_choice.newly_answered(session, project, change)
+    session.add_all(answered)
+    parts += answered
+
     rows = plate_rows(session, project.id)
 
     for row in rows:
