@@ -178,6 +178,40 @@ def test_grams_that_moved_and_an_undo(session: Session) -> None:
     assert came[1].other_spool_id == black_a
 
 
+def test_grams_that_moved_to_a_spool_weighed_since_the_print_came_off_it_first(
+    session: Session,
+) -> None:
+    """Both spools were added after the print, and it was entered later that White was in use."""
+    black, white = spool(session, "Black", None), spool(session, "White", None, colour="White")
+
+    for spool_id in (black, white):
+        spools.record_reading(
+            session,
+            OWNER,
+            spool_id,
+            NewReading(rough_net_g=Decimal(192), measured_at=at("12:00")),
+        )
+
+    attempt_id = uuid4()
+    settle(session, attempt_id, [used(black, 5)], times=LOGGED)
+    spools.move_usage(session, OWNER, [UsageMove(attempt_id, 1, black, white)], "move-key")
+    left, came = _history(session, black), _history(session, white)
+
+    assert [(line.kind, line.change_g) for line in left] == [
+        (HistoryKind.PRINT, -5),
+        (HistoryKind.FIRST_AMOUNT, None),
+        (HistoryKind.PRINT_MOVED, 0),
+    ]
+    assert left[2].other_spool_id == white
+    assert [(line.kind, line.change_g) for line in came] == [
+        (HistoryKind.PRINT_MOVED, -5),
+        (HistoryKind.FIRST_AMOUNT, None),
+    ]
+    assert (came[0].other_spool_id, came[0].happened_at) == (black, LOGGED.ended_by)
+    # The weighing contains it, so no grams change.
+    assert left[-1].left_g == came[-1].left_g
+
+
 def test_a_spool_with_an_unknown_amount_shows_the_change_only(session: Session) -> None:
     sage = spool(session, "Sage 1", None, colour="Sage")
     settle(session, uuid4(), [used(sage, 22, provenance=Provenance.SLICER)], times=LOGGED)

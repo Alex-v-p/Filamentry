@@ -182,8 +182,11 @@ def _settlement_event(
         for line in rows.lines
         if line.spool_id == spool_id and _counts_after(line, settlement, rows.settlements)
     ]
-    is_original = kind is HistoryKind.PRINT
-    at = rows.attempt.effective_at if is_original else settlement.created_at
+    # Grams that came from another spool came off this one when it printed, not at the move.
+    is_first_here = kind is HistoryKind.PRINT or (
+        kind is HistoryKind.PRINT_MOVED and _is_first_on_spool(rows, settlement, spool_id)
+    )
+    at = rows.attempt.effective_at if is_first_here else settlement.created_at
     assert at is not None  # noqa: S101 - a confirmed print has a moment on which it counts
     of_lines = counting or old
     known = [line.grams for line in of_lines if line.grams is not None]
@@ -244,6 +247,16 @@ def _counts_after(
 
     return numbers[line.settlement_id] <= settlement.number and (
         until is None or until > settlement.number
+    )
+
+
+def _is_first_on_spool(rows: _PrintRows, settlement: SettlementRow, spool_id: UUID) -> bool:
+    numbers = {row.id: row.number for row in rows.settlements}
+
+    return all(
+        numbers[line.settlement_id] >= settlement.number
+        for line in rows.lines
+        if line.spool_id == spool_id
     )
 
 

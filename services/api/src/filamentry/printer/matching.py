@@ -13,6 +13,7 @@ from filamentry.activity.contracts import APP, NO_UNDO, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
+from filamentry.core.plan_port import plan
 from filamentry.imports.contracts import PlateRequirement
 from filamentry.printer import (
     facts,
@@ -62,6 +63,45 @@ def is_free_run(session: Session, attempt: Attempt, planned_run_id: UUID | None)
     ).first()
 
     return holder is None
+
+
+def planned_run_for(session: Session, attempt: Attempt, plate_id: UUID | None) -> UUID | None:
+    """The planned print that a print of this plate fills when the owner named only the plate: the
+    first one the accepted plan still has to start. Whoever names the planned print itself, like
+    "Mark as printed" in the planner, doesn't ask this.
+
+    None for a print that ended before the plan was accepted: the plan was made to print the plate
+    after that, so it stays planned and keeps its filament.
+    """
+    if plate_id is None or attempt.origin == AttemptOrigin.IMPORTED:
+        return None
+
+    waiting = plan().planned_plates(session, [plate_id]).get(plate_id, ())
+    of_its_kind = [one for one in waiting if one.is_demo == attempt.simulated]
+
+    if not of_its_kind or _ended_before_the_plan(session, attempt):
+        return None
+
+    return of_its_kind[0].planned_run_id
+
+
+def _ended_before_the_plan(session: Session, attempt: Attempt) -> bool:
+    # Logged without an end, it ended at the latest when it was logged.
+    if attempt.ended_by is None:
+        return False
+
+    then = plan().plans_of_print(
+        session,
+        # Asked for the moment of its end: a print that was still going on may be of the plan.
+        started_at=attempt.ended_by,
+        ended_at=None,
+        # Nobody knows when a demo print ended on the real clock, so a plan that was accepted on
+        # that clock is never after it.
+        recorded_at=utc_now(),
+        is_demo=attempt.simulated,
+    )
+
+    return then.at_start is None or not then.at_start.is_accepted_now
 
 
 def link_run(session: Session, attempt: Attempt, planned_run_id: UUID) -> None:

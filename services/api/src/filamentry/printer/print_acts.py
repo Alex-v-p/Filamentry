@@ -92,8 +92,14 @@ def link(
     plate_id: UUID | None,
     planned_run_id: UUID | None,
 ) -> Done:
-    """``plate_id`` None: it isn't in the library."""
+    """``plate_id`` None: it isn't in the library. ``planned_run_id`` None: the owner named only
+    the plate, and the plan says which planned print that is."""
     attempt = for_edit(session, attempt_id, version)
+    # Choosing the same plate again must not move the print on to the next copy in the plan.
+    is_kept = attempt.planned_run_id is not None and attempt.plate_id == plate_id
+
+    if planned_run_id is None and not is_kept:
+        planned_run_id = matching.planned_run_for(session, attempt, plate_id)
 
     with undoable(session, UndoKind.LINKED, [attempt]) as act:
         act.event_id = matching.apply_match(
