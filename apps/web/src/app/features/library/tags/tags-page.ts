@@ -110,6 +110,8 @@ export class TagsPage {
 
   protected readonly allModels = libraryLinks.allModels;
 
+  protected readonly links = libraryLinks;
+
   private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
 
   protected readonly tab = computed<Tab>(() => {

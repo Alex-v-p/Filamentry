@@ -25,37 +25,6 @@ AN_ID = uuid4()
 
 @pytest.mark.postgres
 @pytest.mark.parametrize(
-    "path",
-    [
-        f"/ai/questions/{AN_ID}",
-        f"/ai/changes/{AN_ID}",
-        "/ai/meaning?q=wires",
-    ],
-)
-def test_a_part_that_is_not_built_says_so(client: TestClient, path: str) -> None:
-    answer = client.get(f"{API}{path}")
-
-    assert (answer.status_code, answer.json()["code"]) == (501, "not_built_yet")
-
-
-@pytest.mark.postgres
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [
-        ("/ai/questions", {"question": "Which version fit?"}),
-        (f"/ai/changes/{AN_ID}/panels/close", {"panel_id": str(AN_ID)}),
-    ],
-)
-def test_a_save_that_is_not_built_says_so_too(
-    client: TestClient, path: str, body: dict[str, object] | None
-) -> None:
-    answer = client.post(f"{API}{path}", json=body)
-
-    assert (answer.status_code, answer.json()["code"]) == (501, "not_built_yet")
-
-
-@pytest.mark.postgres
-@pytest.mark.parametrize(
     ("path", "body"),
     [
         ("/ai/questions", {"question": "Which version fit?"}),

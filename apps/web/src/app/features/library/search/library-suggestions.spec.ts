@@ -1,8 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
+import { AiState } from '../../../core/ai/ai-state';
+import { Ask } from '../../../core/ai/ask';
 import { LibraryStore } from '../data/library-store';
 import { savedFilters } from '../data/library-testing';
 import { LibrarySuggestions, SUGGEST_AFTER_MS } from './library-suggestions';
@@ -29,10 +32,18 @@ const found = (name: string, spool: object | null = null) => ({
 describe('the suggestions of the search field', () => {
   afterEach(() => vi.useRealTimers());
 
-  function setup() {
+  function setup(answers?: WritableSignal<boolean>) {
     vi.useFakeTimers();
+    const ask = vi.fn();
+
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: Ask, useValue: { open: ask } },
+        ...(answers ? [{ provide: AiState, useValue: { answers, sample: signal(false) } }] : []),
+      ],
     });
 
     const suggestions = TestBed.inject(LibrarySuggestions);
@@ -44,8 +55,48 @@ describe('the suggestions of the search field', () => {
         .groups.flatMap((group) => group.rows)
         .map((row) => row.label.text);
 
-    return { suggestions, http, asked, labels };
+    return { suggestions, http, asked, labels, ask };
   }
+
+  it('asks only from an explicit question row or example', () => {
+    const { suggestions, http, ask } = setup(signal(true));
+    const words = 'Which version fit?';
+
+    suggestions.typed(words);
+    suggestions.searched(words);
+
+    http.expectOne('/api/v1/library/recent-searches').flush(null);
+    expect(ask).not.toHaveBeenCalled();
+
+    const rows = () => suggestions.list().groups.flatMap((group) => group.rows);
+
+    rows()
+      .find((row) => row.id === 'ask-about')
+      ?.run?.();
+    expect(ask).toHaveBeenLastCalledWith(words);
+
+    suggestions.typed('');
+    rows()
+      .find((row) => row.id === 'ask-example-0')
+      ?.run?.();
+    expect(ask).toHaveBeenLastCalledWith('What did I print last?');
+  });
+
+  it('takes away the Ask row and examples when answers become unavailable', () => {
+    const answers = signal(true);
+    const { suggestions, http, labels } = setup(answers);
+
+    suggestions.typed('Which version fit?');
+    expect(labels()).toContain('Ask AI about “Which version fit?”');
+
+    answers.set(false);
+    expect(labels()).toEqual(['Show all results for “Which version fit?”']);
+
+    suggestions.typed('');
+    expect(labels()).not.toContain('What did I print last?');
+    http.expectNone('/api/v1/ai/questions');
+    http.expectNone('/api/v1/printer/prints');
+  });
 
   it('waits for the typing to stop and drops the answer of earlier words', () => {
     const { suggestions, asked, labels } = setup();

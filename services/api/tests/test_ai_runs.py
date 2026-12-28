@@ -480,11 +480,7 @@ def test_a_question_is_forgotten_thirty_days_after_its_answer(
         details = run_details.details(session, run_id)
         assert (details.button, details.result) == (RunButton.DETAILS, None)
 
-        # The older route, until ``/ai/questions`` takes over.
-        with pytest.raises(ConflictError) as gone:
-            ask.result_of(session, run_id)
-
-        assert gone.value.code == "no_longer_kept"
+        assert ask.result_of(session, run_id).outcome == "no_longer_kept"
 
         run.status = RunStatus.FAILED
 

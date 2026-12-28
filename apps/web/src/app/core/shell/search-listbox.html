@@ -59,6 +59,10 @@
 
               <app-demo-mark class="ml-2" [demo]="row.isDemo ?? false" />
 
+              @if (row.isSample) {
+                <app-sample-mark class="ml-2" />
+              }
+
               @if (row.code) {
                 <span class="m">{{ row.code }}</span>
               }

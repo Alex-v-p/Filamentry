@@ -3,11 +3,8 @@
 from dataclasses import replace
 from uuid import UUID, uuid4
 
-import pytest
-from sqlalchemy.orm import Session
-
-from filamentry.ai import suggestions, tools
-from filamentry.library import service as library
+from filamentry.ai import comparisons, suggestions
+from filamentry.ai.schemas_ask import line
 from filamentry.library.contracts import (
     FitResult,
     ModelContext,
@@ -19,7 +16,7 @@ from filamentry.library.contracts import (
     UnknownContentsPrint,
 )
 
-NOT_EVERY_VERSION = "Sleeve: not every version has a recorded print."
+UNKNOWN_REVISION = line("Which revision was on a plate of which the parts aren't known")
 
 
 def _model(model_id: UUID) -> ModelContext:
@@ -53,27 +50,20 @@ def _model(model_id: UUID) -> ModelContext:
     )
 
 
-def _gaps(context: ModelContext, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    monkeypatch.setattr(library, "model_context", lambda session, model_id: context)
-    asked = tools.Asked(model_id=context.model_id)
-
-    return tools.compare_versions(Session(), tools.ModelArgs(), asked).gaps
-
-
-def test_a_version_without_a_print_is_only_named_when_that_is_known(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_version_without_a_print_is_only_named_when_that_is_known() -> None:
     context = _model(uuid4())
     unknown = UnknownContentsPrint(
         uuid4(), context.model_id, PrintOutcome.SUCCESS, None, material="PETG"
     )
     unsure = replace(context, prints_with_unknown_contents=(unknown,))
 
-    assert _gaps(context, monkeypatch) == [NOT_EVERY_VERSION]
+    known = comparisons.compare(context, is_demo=False)
+    answer = comparisons.compare(unsure, is_demo=False)
 
-    [gap] = _gaps(unsure, monkeypatch)
-    assert gap != NOT_EVERY_VERSION
-    assert "1 print" in gap
+    assert known is not None and answer is not None
+    assert UNKNOWN_REVISION not in known.not_known
+    assert UNKNOWN_REVISION in answer.not_known
+    assert all(source.kind != "print" for source in answer.sources)
 
 
 def test_a_summary_is_told_about_prints_with_unknown_parts() -> None:

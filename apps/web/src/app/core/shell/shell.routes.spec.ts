@@ -1,7 +1,15 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { Route, RouterOutlet, provideRouter, withComponentInputBinding } from '@angular/router';
+import {
+  Route,
+  Router,
+  RouterOutlet,
+  provideRouter,
+  withComponentInputBinding,
+} from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { leavePageGuard } from '../../shared/ui/surface';
@@ -36,6 +44,8 @@ describe('shell routes', () => {
   async function open(url: string) {
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
         provideRouter(
           [{ path: '', component: Host, children: shellRoutes }],
           withComponentInputBinding(),
@@ -50,6 +60,7 @@ describe('shell routes', () => {
 
     return {
       page: chrome.page(),
+      host: harness.fixture.nativeElement as HTMLElement,
       text: harness.fixture.nativeElement.textContent as string,
       links: [...(harness.fixture.nativeElement as HTMLElement).querySelectorAll('a')].map((link) =>
         link.getAttribute('href'),
@@ -58,12 +69,11 @@ describe('shell routes', () => {
     };
   }
 
-  it('says that an empty destination is not part of this version, with its own title', async () => {
-    const { text, title, page } = await open('/ai');
+  it('opens AI settings from the AI menu address', async () => {
+    const { host } = await open('/ai');
 
-    expect(text).toContain('isn’t part of this version');
-    expect(title).toBe('AI, Filamentry');
-    expect(page?.destination).toBe('more');
+    expect(TestBed.inject(Router).url).toBe('/settings/ai');
+    expect(host.querySelector('app-ai-settings-page')).toBeTruthy();
   });
 
   it('leads from no menu entry to a page that isn’t there', async () => {
@@ -75,8 +85,11 @@ describe('shell routes', () => {
     }
   });
 
-  it('offers no dead end on the stand-in', async () => {
-    expect((await open('/ai')).links).toEqual(['/']);
+  it('resolves an Activity run link to the run details on AI settings', async () => {
+    await open('/ai/runs/example');
+
+    expect(TestBed.inject(Router).url).toContain('/settings/ai?run=example');
+    expect(document.querySelector('app-ai-run-details')).toBeTruthy();
   });
 
   it('keeps the Planner tab marked on the projects', async () => {

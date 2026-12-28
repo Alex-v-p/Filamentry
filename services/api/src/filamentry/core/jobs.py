@@ -133,6 +133,7 @@ class JobContext:
     on_progress: Callable[[], None] = lambda: None
     # Whether another worker is known to have the job by now.
     is_taken_over: Callable[[], bool] = lambda: False
+    has_priority_work: Callable[[], bool] = lambda: False
 
     def checkpoint(self) -> None:
         """Between steps: stops a job that was cancelled or taken over, and reports progress."""
@@ -193,12 +194,16 @@ class JobRegistry:
     handlers: dict[str, JobHandler] = field(default_factory=dict)
     lanes: dict[str, Lane] = field(default_factory=dict)
     loops: list[LoopTask] = field(default_factory=list)
+    priorities: dict[str, int] = field(default_factory=dict)
 
-    def handler(self, kind: str, function: JobHandler, lane: Lane = Lane.DEFAULT) -> None:
+    def handler(
+        self, kind: str, function: JobHandler, lane: Lane = Lane.DEFAULT, *, priority: int = 0
+    ) -> None:
         if kind in self.handlers:
             raise ValueError(f"Duplicate job kind {kind}")
         self.handlers[kind] = function
         self.lanes[kind] = lane
+        self.priorities[kind] = priority
 
     def kinds(self, lane: Lane | None = None) -> list[str]:
         return sorted(kind for kind, of in self.lanes.items() if lane is None or of is lane)
@@ -277,6 +282,19 @@ def enqueue(
     )
 
 
+def change_job_kind(
+    session: Session, job_id: UUID, kind: str, *, lease_token: UUID | None = None
+) -> None:
+    """Change which registered handler will next claim a queued or locally owned job."""
+    job = update(Job).where(Job.id == job_id)
+    if lease_token is None:
+        job = job.where(Job.status == JobStatus.QUEUED)
+    else:
+        job = job.where(Job.lease_token == lease_token, Job.status == JobStatus.RUNNING)
+
+    session.execute(job.values(kind=kind))
+
+
 def request_cancel(session: Session, job_id: UUID) -> bool:
     """Cancels a waiting job at once and asks a running one to stop. False when it is over."""
     now = utc_now()
@@ -310,7 +328,9 @@ class _ClaimedJob:
     correlation_id: str | None
 
 
-def _claim(factory: sessionmaker[Session], kinds: list[str]) -> _ClaimedJob | None:
+def _claim(
+    factory: sessionmaker[Session], kinds: list[str], priorities: dict[str, int]
+) -> _ClaimedJob | None:
     now = utc_now()
     running = aliased(Job)
     same_key_is_running = exists().where(
@@ -321,13 +341,14 @@ def _claim(factory: sessionmaker[Session], kinds: list[str]) -> _ClaimedJob | No
         and_(Job.status == JobStatus.RUNNING, Job.lease_until < now),
     )
 
+    ranking = {kind: priorities[kind] for kind in kinds if priorities[kind]}
+    query = select(Job).where(claimable, Job.kind.in_(kinds))
+    if ranking:
+        query = query.order_by(case(ranking, value=Job.kind, else_=0))
+
     with unit_of_work(factory) as session:
         job = session.execute(
-            select(Job)
-            .where(claimable, Job.kind.in_(kinds))
-            .order_by(Job.run_after, Job.id)
-            .limit(1)
-            .with_for_update(skip_locked=True)
+            query.order_by(Job.run_after, Job.id).limit(1).with_for_update(skip_locked=True)
         ).scalar_one_or_none()
 
         if job is None:
@@ -527,10 +548,29 @@ def run_next_job(
 
     ``on_progress`` is called each time the job shows that it is still getting somewhere.
     """
-    claimed = _claim(factory, registry.kinds(lane))
+    kinds = registry.kinds(lane)
+    claimed = _claim(factory, kinds, registry.priorities)
 
     if claimed is None:
         return False
+
+    def has_priority_work() -> bool:
+        with factory() as session:
+            kind = session.scalar(select(Job.kind).where(Job.id == claimed.id))
+            priority = registry.priorities.get(kind if kind is not None else claimed.kind, 0)
+            higher = [kind for kind in kinds if registry.priorities[kind] < priority]
+            return bool(
+                higher
+                and session.scalar(
+                    select(
+                        exists().where(
+                            Job.kind.in_(higher),
+                            Job.status == JobStatus.QUEUED,
+                            Job.run_after <= utc_now(),
+                        )
+                    )
+                )
+            )
 
     with correlation(claimed.correlation_id), _lease_kept(factory, claimed) as taken_over:
         context = JobContext(
@@ -541,6 +581,7 @@ def run_next_job(
             is_stopping,
             on_progress,
             taken_over.is_set,
+            has_priority_work,
         )
 
         try:

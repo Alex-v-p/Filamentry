@@ -4,12 +4,14 @@ import { Observable, Subscription, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { Connection } from '../../../core/shell/connection';
 import { Icon } from '../../../shared/ui/icon/icon';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import { SelectionBar } from '../../../shared/ui/lists/selection-bar';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { openSuggestTagsDialog } from '../../ai/tags/suggest-tags-dialog';
 import { CollectionDialogs } from '../collections/collection-dialogs';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryFacts } from '../data/library-facts';
@@ -200,36 +202,52 @@ export class SelectionActions {
       return OFFLINE;
     }
 
+    if (!this.selection.count()) {
+      return 'Select something first';
+    }
+
     return this.noneArchivable() ? NONE_ARCHIVABLE : null;
   });
 
   protected readonly actions = computed<BarAction[]>(() => {
     const offline = this.connection.isOffline() ? OFFLINE : null;
+    const unavailable = offline ?? (this.selection.count() ? null : 'Select something first');
     const isUnstar = this.allStarred();
 
     return [
       {
         text: 'Tags',
         icon: 'edit',
-        unavailable: offline,
+        unavailable,
         run: (origin) => this.tags.open(this.ids(), origin, this.known()),
       },
+      ...(BUILT_PAGES.suggestedTags
+        ? [
+            {
+              text: 'Suggest tags',
+              icon: 'ai' as const,
+              unavailable,
+              run: (origin: HTMLElement) =>
+                void openSuggestTagsDialog(this.surfaces, { modelIds: this.ids() }, origin),
+            },
+          ]
+        : []),
       {
         text: 'Collection',
         icon: 'folder',
-        unavailable: offline,
+        unavailable,
         run: (origin) => this.collections.addToCollection(this.ids(), origin, this.known()),
       },
       {
         text: isUnstar ? 'Remove star' : 'Favourite',
         icon: 'star',
-        unavailable: offline,
+        unavailable,
         run: () => this.setFavourite(!isUnstar),
       },
       {
         text: 'Archive',
         icon: 'reset',
-        unavailable: offline ?? (this.noneArchivable() ? NONE_ARCHIVABLE : null),
+        unavailable: unavailable ?? (this.noneArchivable() ? NONE_ARCHIVABLE : null),
         run: (origin) => this.archive(origin),
       },
     ];

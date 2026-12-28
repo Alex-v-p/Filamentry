@@ -1,0 +1,362 @@
+<nav aria-label="Breadcrumb">
+  <a class="link" [routerLink]="library">Library</a>
+</nav>
+
+<header class="row g12 sp wrap">
+  <h1 class="t1" tabindex="-1" data-page-title>Suggested tags</h1>
+
+  <button appButton kind="primary" [unavailable]="offline()" (click)="openSuggest($event)">
+    Suggest for more models
+  </button>
+</header>
+
+<nav class="flex gap-2 overflow-x-auto py-1" aria-label="Which tags">
+  @for (tab of tabs(); track tab.key) {
+    <button
+      type="button"
+      class="btn shrink-0 whitespace-nowrap"
+      [class.pri]="tab.key === view().show"
+      [attr.aria-pressed]="tab.key === view().show"
+      (click)="changeView(tab.key)"
+    >
+      {{ tab.label }} {{ tab.count }}
+    </button>
+  }
+</nav>
+
+@if (displayedRun(); as run) {
+  <section class="card col g8 p-3" aria-label="Tag run">
+    <div class="row g8 wrap" role="status">
+      @if (run.status === 'queued') {
+        <b>Waiting for its turn</b>
+      } @else if (run.status === 'running') {
+        <b>Suggesting tags</b>
+      }
+
+      @if (run.done !== null && run.total !== null) {
+        <span>{{ run.done }} of {{ run.total }} models done</span>
+      } @else if (run.status === 'succeeded') {
+        <b>Tags suggested</b>
+      }
+
+      @if (run.sample) {
+        <app-sample-mark />
+      }
+    </div>
+
+    @if (stopWords(run); as reason) {
+      <p>{{ reason }}</p>
+    }
+
+    @if (run.button === 'cancel' || (run.button !== 'details' && runs.offersAi())) {
+      @if (run.button_off) {
+        <p id="tag-run-blocked" class="s m">AI can’t continue the run now.</p>
+      }
+
+      <button
+        appButton
+        class="self-start"
+        [saving]="runs.working()"
+        [unavailable]="offline() || !!run.button_off"
+        [reasonId]="run.button_off ? 'tag-run-blocked' : null"
+        (click)="runCommand(run, $event)"
+      >
+        {{
+          run.button === 'try_again'
+            ? 'Try again'
+            : run.button === 'continue'
+              ? 'Continue'
+              : 'Cancel'
+        }}
+      </button>
+    }
+  </section>
+}
+
+<app-show-new [count]="newCount()" [words]="suggestionWords" (show)="reveal()" />
+
+@if (selectable() && (models().length || selection.count())) {
+  @if (narrow() && !selection.selecting()) {
+    <button appButton class="self-start" (click)="selection.start()">Select</button>
+  }
+
+  @if (showBoxes()) {
+    <button
+      type="button"
+      class="btn sm self-start"
+      [attr.aria-disabled]="selectingAll() || blocked() || null"
+      (click)="selectAll()"
+    >
+      Select all
+    </button>
+
+    <app-selection-bar
+      label="Selected tags"
+      [form]="narrow() ? 'phone' : 'desktop'"
+      [docked]="narrow()"
+      class="min-[600px]:[&_[role=region]]:border min-[600px]:[&_[role=region]]:border-line min-[600px]:[&_[role=region]]:bg-surface min-[600px]:[&_[role=region]]:text-ink"
+      [selection]="selection"
+      (actions)="phoneActions($event)"
+    >
+      @if (review()) {
+        <button
+          appButton
+          small
+          [unavailable]="blocked() || selectedBusy()"
+          (click)="bulkDecision('accept', origin($event))"
+        >
+          Accept
+        </button>
+        <button
+          appButton
+          small
+          [unavailable]="blocked() || selectedBusy() || selection.count() > changeLimit"
+          [reasonId]="selection.count() > changeLimit ? 'change-tags-limit' : null"
+          (click)="change(origin($event))"
+        >
+          Change tags
+        </button>
+        <button
+          appButton
+          small
+          [unavailable]="blocked() || selectedBusy()"
+          (click)="bulkDecision('reject', origin($event))"
+        >
+          Reject
+        </button>
+      } @else {
+        <button
+          appButton
+          small
+          [unavailable]="blocked() || selectedBusy()"
+          (click)="automatic('undo', selectedIds(), origin($event))"
+        >
+          Undo tags
+        </button>
+        <button
+          appButton
+          small
+          [unavailable]="blocked() || selectedBusy()"
+          (click)="automatic('keep', selectedIds(), origin($event))"
+        >
+          Keep as mine
+        </button>
+      }
+    </app-selection-bar>
+  }
+
+  @if (selectionLimit()) {
+    <p class="s m" role="status">The first 200 are selected</p>
+  }
+
+  @if (review() && selection.count() > changeLimit) {
+    <p class="s m" id="change-tags-limit">Select 20 tags or fewer to change them</p>
+  }
+}
+
+<app-load-state
+  [resource]="list"
+  what="Loading suggested tags"
+  failedTitle="Suggested tags didn’t load"
+  safeText="Your saved tags are safe."
+  (loaded)="filters.rowsLoaded()"
+  (stepFailed)="stepFailed()"
+>
+  <ng-template appLoadSkeleton>
+    <div class="col g12" aria-hidden="true">
+      <div class="skel h-32"></div>
+      <div class="skel h-32"></div>
+    </div>
+  </ng-template>
+
+  <ng-template appLoadContent>
+    @if (list.data(); as answer) {
+      <ul class="col g12 list-none" aria-label="Models" [attr.inert]="list.outdated() ? '' : null">
+        @for (model of models(); track model.model_id) {
+          <li class="card col g8 min-w-0 p-3" data-focus-row>
+            <div class="row g8 wrap">
+              <a class="b link [overflow-wrap:anywhere]" [routerLink]="modelLink(model.model_id)">
+                {{ model.model_name }}
+              </a>
+              <app-demo-mark [demo]="model.is_demo" />
+            </div>
+
+            @if (model.own_tags.length) {
+              <app-tag-list [tags]="model.own_tags" aria-label="Tags on this model" />
+            }
+
+            <ul class="col g8 list-none" aria-label="Tag decisions">
+              @for (tag of model.suggestions; track tag.id) {
+                <li class="flex min-w-0 items-start gap-2 border-t border-line pt-2" data-focus-row>
+                  @if (showBoxes() && !tag.changed_since) {
+                    <label class="inline-flex min-h-11 items-center">
+                      <input
+                        type="checkbox"
+                        [checked]="selection.ids().has(tag.id)"
+                        [attr.aria-label]="'Select ' + tag.tag + ' on ' + model.model_name"
+                        (change)="toggle(tag.id)"
+                      />
+                    </label>
+                  }
+
+                  <div class="col g4 min-w-0 grow">
+                    @switch (view().show) {
+                      @case ('rejected') {
+                        <div class="row g8 wrap">
+                          <span class="max-w-full [overflow-wrap:anywhere]">{{ tag.tag }}</span>
+                          @if (tag.sample) {
+                            <app-sample-mark />
+                          }
+                        </div>
+
+                        @if (tag.changed_to) {
+                          <p class="s m [overflow-wrap:anywhere]">
+                            Changed by you to “{{ tag.changed_to }}”
+                          </p>
+                        } @else if (date(tag.decided_at); as day) {
+                          <p class="s m">Rejected on {{ day }}</p>
+                        }
+
+                        <button
+                          appButton
+                          small
+                          class="self-start"
+                          [saving]="busy(tag.id)"
+                          [unavailable]="offline()"
+                          (click)="allowAgain(tag.id, $event)"
+                        >
+                          Allow again
+                        </button>
+                      }
+
+                      @case ('added') {
+                        <div class="row g8 wrap">
+                          <span class="tag max-w-full [overflow-wrap:anywhere]">{{ tag.tag }}</span>
+                          <span class="s m">Added by AI</span>
+                          @if (tag.sample) {
+                            <app-sample-mark />
+                          }
+                        </div>
+
+                        @if (evidenceText(tag.reason); as reason) {
+                          <p class="s m [overflow-wrap:anywhere]">{{ reason }}</p>
+                        }
+
+                        <div class="row g8 wrap">
+                          <button
+                            appButton
+                            small
+                            [saving]="busy(tag.id)"
+                            [unavailable]="offline()"
+                            (click)="automatic('undo', [tag.id], origin($event))"
+                          >
+                            Undo
+                          </button>
+                          <button
+                            appButton
+                            small
+                            [unavailable]="offline() || busy(tag.id)"
+                            (click)="automatic('keep', [tag.id], origin($event))"
+                          >
+                            Keep as mine
+                          </button>
+                        </div>
+                      }
+
+                      @default {
+                        <app-suggestion-row
+                          [tag]="tag"
+                          [error]="errors().get(tag.id) ?? null"
+                          [canLookAgain]="tag.maker === 'rule' || runs.offersAi()"
+                          (decided)="decide([$event])"
+                          (lookAgain)="lookAgain(model, $event)"
+                        />
+                      }
+                    }
+                  </div>
+                </li>
+              }
+            </ul>
+
+            @if (review() && !model.suggestions.length) {
+              @for (receipt of modelReceipts(model.model_id); track receipt.result.suggestion_id) {
+                <div class="row g8 wrap">
+                  <p role="status" class="[overflow-wrap:anywhere]">{{ receipt.text }}</p>
+                  @if (receipt.undo) {
+                    <button
+                      appButton
+                      small
+                      [unavailable]="offline()"
+                      (click)="undo(receipt, $event)"
+                    >
+                      Undo
+                    </button>
+                  }
+                </div>
+              }
+            }
+
+            @if (review() && model.suggestions.length) {
+              <button
+                appButton
+                small
+                class="self-start"
+                [unavailable]="offline()"
+                (click)="lock(model, $event)"
+              >
+                Keep my own tags
+              </button>
+            } @else if (!modelReceipts(model.model_id).length && review()) {
+              <p class="s m">Keeping your own tags</p>
+            }
+          </li>
+        }
+      </ul>
+
+      @if (!models().length && !newCount()) {
+        @switch (view().show) {
+          @case ('rejected') {
+            <app-empty-state heading="Nothing rejected" text="Tags you reject are listed here." />
+          }
+          @case ('added') {
+            <app-empty-state
+              heading="No tags added by AI"
+              text="Tags added by AI are listed here."
+            />
+          }
+          @default {
+            @if (view().show === 'review' && answer.never_looked_at && !displayedRun()) {
+              <app-empty-state heading="Suggest tags" text="Find tags for models never looked at.">
+                <button
+                  appButton
+                  [saving]="runs.working()"
+                  [unavailable]="offline()"
+                  (click)="firstRun($event)"
+                >
+                  {{
+                    answer.never_looked_at > 100
+                      ? 'Suggest for the first 100'
+                      : 'Suggest for ' + answer.never_looked_at + ' models'
+                  }}
+                </button>
+              </app-empty-state>
+            } @else {
+              <app-empty-state
+                heading="No suggestions to review"
+                text="New suggestions are listed here."
+              />
+            }
+          }
+        }
+      }
+
+      <app-pager
+        [page]="view().page"
+        [total]="answer.total"
+        [pageSize]="answer.limit"
+        noun="models"
+        (pageChange)="pageChanged()"
+      />
+    }
+  </ng-template>
+</app-load-state>

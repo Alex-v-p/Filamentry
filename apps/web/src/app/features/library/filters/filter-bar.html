@@ -1,3 +1,5 @@
+<app-question-filters [applied]="applied()" />
+
 @if (matches(); as sentence) {
   <p class="m mb-4" [class.-mt-2]="!viewport.isPhone()">{{ sentence }}</p>
 }

@@ -12,8 +12,10 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.jobs import (
     Job,
     JobContext,
+    JobGivesWay,
     JobRegistry,
     JobStatus,
+    Lane,
     PermanentJobError,
     enqueue,
     request_cancel,
@@ -51,6 +53,33 @@ def test_a_job_runs_once(session_factory: Factory) -> None:
     assert run_next_job(session_factory, registry) is False
     assert seen == [{"n": 1}]
     assert _load(session_factory, job_id).status == JobStatus.SUCCEEDED
+
+
+def test_normal_background_work_runs_before_an_older_comparison_and_while_it_yields(
+    session_factory: Factory,
+) -> None:
+    order: list[str] = []
+    registry = JobRegistry()
+
+    def compare(job: JobContext, _payload: dict[str, Any]) -> None:
+        order.append("comparison")
+        if order.count("comparison") == 1:
+            with unit_of_work(session_factory) as session:
+                enqueue(session, "test.tags", {})
+            assert job.has_priority_work()
+            raise JobGivesWay
+
+    registry.handler("test.comparison", compare, Lane.BACKGROUND, priority=1)
+    registry.handler("test.tags", lambda *_: order.append("tags"), Lane.BACKGROUND)
+
+    with unit_of_work(session_factory) as session:
+        enqueue(session, "test.comparison", {}, run_after=utc_now() - timedelta(seconds=1))
+        enqueue(session, "test.tags", {})
+
+    while run_next_job(session_factory, registry, lane=Lane.BACKGROUND):
+        pass
+
+    assert order == ["tags", "comparison", "tags", "comparison"]
 
 
 def test_a_waiting_job_absorbs_a_duplicate(session_factory: Factory) -> None:

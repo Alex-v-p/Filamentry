@@ -17,5 +17,9 @@ export const detectionLinks = {
 
   connection: alertLinks.connection,
 
+  get aiSettings(): string | null {
+    return alertLinks.aiSettings;
+  },
+
   storage: '/storage',
 };

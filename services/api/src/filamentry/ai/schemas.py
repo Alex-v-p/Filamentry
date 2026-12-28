@@ -1,10 +1,10 @@
 """Shapes of the switches, the node and the runs. The other parts have their own ``schemas_*``."""
 
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidatorFunctionWrapHandler, field_validator
 
 from filamentry.ai.answers import MAX_DURATION_S
 from filamentry.ai.contracts import (
@@ -97,6 +97,16 @@ class AiSettingValues(BaseModel):
     queue_limit: Annotated[int, Field(ge=1, le=1000)]
     run_timeout_s: Annotated[int, Field(ge=5, le=240)]
     background_expiry_s: Annotated[int, Field(ge=3600, le=168 * 3600)]
+
+    @field_validator("background_expiry_s", mode="wrap")
+    @classmethod
+    def legacy_drop_time(cls, value: object, check: ValidatorFunctionWrapHandler) -> int:
+        # The schema names the limit for a new value. The settings route also accepts an
+        # unchanged value saved under the former limit.
+        if isinstance(value, int) and 60 <= value < 3600:
+            return value
+
+        return cast(int, check(value))
 
 
 class AiSettingsUpdate(AiSettingValues):

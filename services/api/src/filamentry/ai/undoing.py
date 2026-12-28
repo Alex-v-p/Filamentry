@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import CHANGED_SINCE, ActivityEvent, Actor
 from filamentry.activity.sentences import change
-from filamentry.ai import detection_undo, history_text, proposals, service
+from filamentry.ai import detection_undo, history_text, library_changes, proposals, runs, service
 from filamentry.ai.models import Controls
 from filamentry.core.errors import ConflictError
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
@@ -32,6 +32,7 @@ def register(registry: UndoRegistry) -> None:
         UndoHandler(preview=proposals.preview_undo, undo=proposals.undo_entry),
     )
     detection_undo.register(registry)
+    library_changes.register(registry)
 
 
 def _preview_settings(session: Session, event_id: UUID) -> UndoEffect:
@@ -40,7 +41,7 @@ def _preview_settings(session: Session, event_id: UUID) -> UndoEffect:
 
 
 def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
-    """Only the values change. A run that isn't allowed any more ends at its next model or start."""
+    """Restore the settings and the work this save stopped in the same transaction."""
     # The same lock order as a save: the settings row first.
     row = service.controls(session, lock=True)
     changes = _taken_back(session, row, event_id)
@@ -49,6 +50,12 @@ def _undo_settings(session: Session, actor: Actor, event_id: UUID) -> UndoEffect
         setattr(row, name, values["to"])
 
     session.flush()
+    entry = activity.get_event(session, event_id)
+    cancelled = [UUID(run_id) for run_id in entry.facts.get("cancelled_run_ids", [])]
+
+    if cancelled:
+        runs.put_back(session, cancelled, restoring_settings=True)
+
     words = activity.undo_text(
         session, event_id, change=history_text.settings_changed(changes).detail
     )

@@ -1,8 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { AiState } from '../../../core/ai/ai-state';
 import type { components } from '../../../core/api/generated/api';
 import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
@@ -25,9 +27,25 @@ const CONTROLS: components['schemas']['ControlsOut'] = {
   version: 3,
 };
 
-async function openSection() {
+async function openSection(configured = true) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      {
+        provide: AiState,
+        useValue: {
+          settings: {
+            data: signal({
+              ai_on: configured,
+              node: { state: configured ? 'ready' : 'not_configured' },
+            }),
+          },
+          refresh: () => undefined,
+        },
+      },
+    ],
   });
 
   const http = TestBed.inject(HttpTestingController);
@@ -61,13 +79,19 @@ afterEach(() => {
 
 describe('the AI switches in the settings', () => {
   it('promise only what this version does', async () => {
+    Object.assign(BUILT_PAGES, {
+      ai: false,
+      aiSettings: false,
+      suggestedTags: false,
+    });
     const { element, switches } = await openSection();
 
     expect(switches()).toHaveLength(1);
     expect(element.textContent).toContain('Not part of this version: written answers');
   });
 
-  it('lead to no page that isn’t there', async () => {
+  it('leads to no AI settings page when the page is switched off', async () => {
+    BUILT_PAGES.aiSettings = false;
     const { element } = await openSection();
 
     expect(element.querySelectorAll('a')).toHaveLength(0);
@@ -84,8 +108,19 @@ describe('the AI switches in the settings', () => {
     const { element, switches } = await openSection();
 
     expect(switches()).toHaveLength(2);
-    expect(element.querySelector('a[href="/ai/settings"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/settings/ai"]')).not.toBeNull();
     expect(element.textContent).not.toContain('Not part of this version');
+  });
+
+  it('shows off and disables both switches when the node has not been set up', async () => {
+    const { element, http, states, switches } = await openSection(false);
+
+    expect(states()).toEqual(['false', 'false']);
+    expect(switches().map((one) => one.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(element.textContent).toContain('Not set up');
+
+    await press(switches()[0]);
+    http.expectNone((request) => request.method !== 'GET');
   });
 
   it('go back when the owner decides against it', async () => {
@@ -93,7 +128,7 @@ describe('the AI switches in the settings', () => {
 
     await turnOff();
     await press(button('Keep AI on'));
-    await vi.waitFor(() => expect(states()).toEqual(['true']));
+    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
     http.expectNone('/api/v1/ai/controls');
   });
 

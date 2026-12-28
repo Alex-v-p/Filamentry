@@ -1,5 +1,5 @@
 /** Where a name in an entry leads. */
-import { BUILT_PAGES } from '../../../core/shell/built-pages';
+import { aiLinks } from '../../../core/ai/ai-links';
 import { importLinks } from '../../add/data/import-links';
 import { libraryLinks } from '../../library/data/library-links';
 import { filamentLinks } from '../../filament/data/filament-links';
@@ -24,7 +24,7 @@ export function itemPage(kind: string, id: string): string | null {
     case 'alert':
       return `${printerLinks.alerts}/${id}`;
     case 'ai_run':
-      return BUILT_PAGES.aiRuns ? `/ai/runs/${id}` : null;
+      return aiLinks.run(id);
     case 'folder':
       return `/folders/${id}`;
     case 'import':

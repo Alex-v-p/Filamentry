@@ -106,6 +106,41 @@ describe('the filters of the library', () => {
     return { harness, answer, list, button, address };
   }
 
+  it('keeps question words when clearing the other filters removes the question line', async () => {
+    const id = '46d4a591-1767-496d-a8d2-798157ab519d';
+    const { harness, answer, list, button, address } = await open(
+      `/?material=PETG&q=brackets&question=${id}`,
+    );
+    await answer(`/api/v1/ai/questions/${id}`, {
+      run_id: id,
+      question: 'small brackets',
+      sample: true,
+      filters: {
+        filters: [
+          { name: 'material', values: ['PETG'] },
+          { name: 'q', values: ['brackets'] },
+        ],
+        taken_for: [],
+        unused_words: [],
+      },
+    });
+    const request = await list([model()]);
+    expect(request.params.get('text')).toBe('brackets');
+    expect(request.params.getAll('materials')).toEqual(['PETG']);
+
+    expect(address()).toContain(`question=${id}`);
+    expect(harness.routeNativeElement?.textContent).toContain('small brackets');
+
+    (await button('Clear all')).click();
+
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(address()).not.toContain('question=');
+      expect(address()).toContain('q=brackets');
+      expect(harness.routeNativeElement?.textContent).not.toContain('small brackets');
+    });
+  });
+
   it('applies the picks of a popover only with its button', async () => {
     const { answer, list, button, address } = await open('/');
 

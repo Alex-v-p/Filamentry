@@ -4,6 +4,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { forkJoin, of, catchError } from 'rxjs';
 
+import { AiState } from '../../../core/ai/ai-state';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
@@ -53,6 +54,8 @@ export class NothingFound {
 
   private readonly api = inject(ApiClient);
 
+  private readonly ai = inject(AiState);
+
   private readonly address = inject(LibraryAddress);
 
   private readonly store = inject(LibraryStore);
@@ -100,7 +103,11 @@ export class NothingFound {
 
   private readonly misses = computed(() => this.near.data()?.misses ?? null);
 
-  protected readonly tags = computed(() => this.misses()?.suggested_tags ?? []);
+  protected readonly tags = computed(() => {
+    const suggestions = this.misses()?.suggested_tags ?? [];
+
+    return this.ai.tags() ? suggestions : suggestions.filter((tag) => tag.origin === 'rule');
+  });
 
   protected readonly archived = computed(() => this.misses()?.archived ?? []);
 
@@ -160,12 +167,14 @@ export class NothingFound {
 
   /** Said without a filter, once it is known what else there is. */
   protected readonly nothingText = computed(() => {
-    if (!this.misses() || this.isFiltered()) {
+    const misses = this.misses();
+
+    if (!misses || this.isFiltered()) {
       return null;
     }
 
     const first = 'No name, other name, part, tag or note has this word.';
-    const hasMore = this.tags().length > 0 || this.archived().length > 0;
+    const hasMore = misses.suggested_tags.length > 0 || this.archived().length > 0;
 
     return hasMore ? first : `${first} No suggested tag or archived model has it either.`;
   });

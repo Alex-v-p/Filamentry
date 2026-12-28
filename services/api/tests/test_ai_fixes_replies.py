@@ -36,16 +36,11 @@ def test_unstorable_text_is_refused_with_a_reason(client: TestClient, text: str)
     headers = {"Content-Type": "application/json"}
 
     question = client.post(
-        "/api/v1/ai/ask", content=f'{{"question": "{escaped}"}}', headers=headers
+        "/api/v1/ai/questions", content=f'{{"question": "{escaped}"}}', headers=headers
     )
     trial = client.post("/api/v1/ai/trials", content=f'{{"name": "{escaped}"}}', headers=headers)
-    filters = client.post(
-        "/api/v1/ai/ask/filters",
-        content=f'{{"library_filter": {{"tags": ["{escaped}"]}}}}',
-        headers=headers,
-    )
 
-    assert [question.status_code, trial.status_code, filters.status_code] == [422, 422, 422]
+    assert [question.status_code, trial.status_code] == [422, 422]
 
 
 def test_a_suggested_tag_with_invisible_characters_is_no_valid_reply() -> None:

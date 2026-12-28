@@ -1,0 +1,58 @@
+<p class="sr" role="status">{{ announcement() }}</p>
+
+@if (meaning.didNotAnswer()) {
+  <div class="row g12 wrap mt-8">
+    <p role="status">Search by meaning didn’t answer</p>
+
+    <button
+      type="button"
+      class="btn sm"
+      appMovesFocusOn="[data-page-title]"
+      [attr.aria-busy]="meaning.checking() || null"
+      [attr.aria-disabled]="meaning.checking() || null"
+      (click)="meaning.retry()"
+    >
+      Try again
+    </button>
+  </div>
+}
+
+@if (items().length > 0) {
+  <section class="mt-8">
+    <h2 class="t2 mb-4">Close in meaning</h2>
+
+    <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1100px]:grid-cols-3">
+      @for (item of items(); track item.model_id; let first = $first) {
+        <li
+          class="col g8 min-w-0 rounded-m border border-[var(--line)] p-4 [overflow-wrap:anywhere]"
+          [class.col-span-full]="first && largeFirst()"
+        >
+          <div class="row g8 wrap">
+            <h3 [class]="first && largeFirst() ? 't2' : 't3'">
+              <a class="link" [routerLink]="links.model(item.model_id)">{{ item.name }}</a>
+            </h3>
+
+            @if (item.sample) {
+              <app-sample-mark />
+            }
+          </div>
+
+          <p class="s m">
+            “{{ item.reason.word }}” is close to “{{ item.reason.text }}” in
+            {{ fields[item.reason.field] }}.
+          </p>
+        </li>
+      }
+    </ul>
+  </section>
+}
+
+@if (meaning.result(); as result) {
+  @if (result.state === 'building') {
+    <p class="s m mt-4" role="status">
+      {{ result.models_ready }} of {{ result.models_total }} models ready for search by meaning
+    </p>
+  }
+}
+
+<app-meaning-switch class="mt-4 block empty:hidden" />

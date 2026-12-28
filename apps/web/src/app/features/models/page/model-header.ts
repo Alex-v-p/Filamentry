@@ -2,12 +2,14 @@
 import { Component, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
+import { openSuggestTagsDialog } from '../../ai/tags/suggest-tags-dialog';
 import { ADD_REVISION_IS_BUILT } from '../adding/open-add-revision';
 import { isOpen } from '../builds/build-words';
 import { modelLinks } from '../data/model-links';
@@ -150,6 +152,14 @@ export class ModelHeader {
         text: 'Add files',
         unavailable: offline,
         link: modelLinks.addFiles(model.id),
+      });
+    }
+
+    if (BUILT_PAGES.suggestedTags && !model.is_archived) {
+      entries.push({
+        text: 'Suggest tags',
+        unavailable: offline,
+        run: () => void openSuggestTagsDialog(this.surfaces, { modelIds: [model.id] }, origin),
       });
     }
 

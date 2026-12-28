@@ -120,7 +120,3 @@ docker compose -f compose.yaml -f compose.lan.yaml --env-file .env up -d --build
 ```
 
 The database is upgraded by itself. Compare `.env.example` for new settings. To stop Filamentry and keep your data, run `docker compose --profile demo down`. Never add `--volumes` unless you want to delete everything.
-
-### Not in this version
-
-Asking questions to the AI, search by meaning and the AI settings have no page yet, so nothing in the app leads to them.

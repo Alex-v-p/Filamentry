@@ -1,4 +1,10 @@
-<a class="link self-start" [routerLink]="links.detection">Camera detection</a>
+<nav class="row g12 wrap" aria-label="Detection settings">
+  <a class="link" [routerLink]="links.detection">Camera detection</a>
+
+  @if (links.aiSettings; as settings) {
+    <a class="link" [routerLink]="settings">AI settings</a>
+  }
+</nav>
 
 <app-load-state
   [resource]="data.page"

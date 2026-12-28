@@ -166,60 +166,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ai/ask": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask Question */
-        post: operations["ai_ask_question"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ai/ask/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Answer */
-        get: operations["ai_get_answer"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ai/ask/filters": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Apply Filters
-         * @description Runs filters the owner edited. Works without AI.
-         */
-        post: operations["ai_apply_filters"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ai/automatic-tags/keep": {
         parameters: {
             query?: never;
@@ -609,13 +555,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Search By Meaning
          * @description At most 6 models, without those that the word search finds.
          */
-        get: operations["ai_search_by_meaning"];
-        put?: never;
-        post?: never;
+        post: operations["ai_search_by_meaning"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8568,70 +8514,6 @@ export interface components {
          * @enum {string}
          */
         AmountState: "unknown" | "probably_empty" | "at_most" | "rough" | "old_reading" | "estimated" | "measured";
-        /** Answer */
-        Answer: {
-            /**
-             * Comparisons
-             * @default []
-             */
-            comparisons: components["schemas"]["filamentry__ai__answers__Comparison"][];
-            /**
-             * Gaps
-             * @default []
-             */
-            gaps: string[];
-            /** Intent */
-            intent: string;
-            library_filter?: components["schemas"]["LibraryFilter"] | null;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "ai" | "plain_search";
-            /**
-             * Models
-             * @default []
-             */
-            models: components["schemas"]["ModelHit"][];
-            /**
-             * Needs Confirmation
-             * @default false
-             */
-            needs_confirmation: boolean;
-            /** Notice */
-            notice?: string | null;
-            plate_filter?: components["schemas"]["PlateFilter"] | null;
-            /**
-             * Plates
-             * @default []
-             */
-            plates: components["schemas"]["PlateAnswer"][];
-            /**
-             * Plates Missing Estimate
-             * @default []
-             */
-            plates_missing_estimate: components["schemas"]["PlateAnswer"][];
-            /**
-             * Print Checks
-             * @default []
-             */
-            print_checks: components["schemas"]["PrintCheck"][];
-            /**
-             * Sample
-             * @default false
-             */
-            sample: boolean;
-            /**
-             * Shortfalls
-             * @default []
-             */
-            shortfalls: components["schemas"]["filamentry__ai__answers__Shortfall"][];
-            /**
-             * Suggest For
-             * @default []
-             */
-            suggest_for: components["schemas"]["ModelChoice"][];
-        };
         /** AnswerLink */
         AnswerLink: {
             /** Code */
@@ -8663,8 +8545,7 @@ export interface components {
             id: string | null;
             /** Kind */
             kind: string;
-            /** Line */
-            line: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+            line: components["schemas"]["Line"];
         };
         /** AnswerText */
         AnswerText: {
@@ -8689,6 +8570,15 @@ export interface components {
             type: "value";
             /** Value */
             value: string;
+        };
+        /**
+         * AnswerWarning
+         * @description A sentence that never leaves the figures, such as "The label is using Black A".
+         */
+        AnswerWarning: {
+            /** Code */
+            code: string;
+            line: components["schemas"]["Line"];
         };
         /**
          * ApprovalChange
@@ -8797,20 +8687,7 @@ export interface components {
             sample: boolean;
             status: components["schemas"]["RunStatus"];
             subject: components["schemas"]["AnswerLink"] | null;
-        };
-        /** AskRequest */
-        AskRequest: {
-            /** Model Id */
-            model_id?: string | null;
-            /** Question */
-            question: string;
-        };
-        /** AskResult */
-        AskResult: {
-            answer: components["schemas"]["Answer"];
-            /** Run Id */
-            run_id: string | null;
-            status: components["schemas"]["RunStatus"] | null;
+            subject_from: components["schemas"]["SubjectFrom"] | null;
         };
         /**
          * AttemptCostView
@@ -10091,6 +9968,12 @@ export interface components {
             /** Row */
             row: string;
         };
+        /** Comparison */
+        Comparison: {
+            first: components["schemas"]["filamentry__library__schemas__ComparedSide"];
+            second: components["schemas"]["filamentry__library__schemas__ComparedSide"];
+            size_difference_mm: components["schemas"]["Size"] | null;
+        };
         /**
          * Confidence
          * @enum {string}
@@ -11327,6 +11210,22 @@ export interface components {
          */
         EmptyBecause: "estimate_old" | "not_confirmed" | "changed_during_print" | "other_result" | "none";
         /**
+         * EndedPrint
+         * @description How the print of the answer ended: what was reported, beside what the owner says.
+         */
+        EndedPrint: {
+            /** End Seen */
+            end_seen: boolean;
+            /** First After At */
+            first_after_at: string | null;
+            /** Last Printing At */
+            last_printing_at: string | null;
+            /** Name */
+            name: string | null;
+            owner_result: components["schemas"]["OwnerResult"] | null;
+            result: components["schemas"]["HeaderResult"];
+        };
+        /**
          * EndKnownFrom
          * @description Where the end of the running print comes from, the best source first.
          * @enum {string}
@@ -11501,7 +11400,7 @@ export interface components {
          * Feature
          * @enum {string}
          */
-        Feature: "ask" | "tags" | "summaries" | "detection";
+        Feature: "ask" | "tags" | "summaries" | "detection" | "meaning";
         /** FieldProblem */
         FieldProblem: {
             /** Field */
@@ -11814,54 +11713,6 @@ export interface components {
             /** To Material */
             to_material: string;
         };
-        /** Comparison */
-        filamentry__ai__answers__Comparison: {
-            /**
-             * Model Id
-             * Format: uuid
-             */
-            model_id: string;
-            /** Model Name */
-            model_name: string;
-            /** Part Name */
-            part_name: string | null;
-            /** Revisions */
-            revisions: components["schemas"]["RevisionComparison"][];
-        };
-        /** Shortfall */
-        filamentry__ai__answers__Shortfall: {
-            /** After Other Plates */
-            after_other_plates: boolean;
-            /** Available G */
-            available_g: string | null;
-            /** Best Spool */
-            best_spool: string | null;
-            /** Channel */
-            channel: number;
-            /** Colour Name */
-            colour_name: string | null;
-            /** Material */
-            material: string;
-            /**
-             * Needed G
-             * Format: decimal
-             * @example 12.5
-             */
-            needed_g: string;
-            /**
-             * Plate Id
-             * Format: uuid
-             */
-            plate_id: string;
-            /** Plate Name */
-            plate_name: string;
-            /**
-             * Shortfall G
-             * Format: decimal
-             * @example 12.5
-             */
-            shortfall_g: string;
-        };
         /** SlotOut */
         filamentry__catalogue__schemas__SlotOut: {
             /** Channel */
@@ -12105,39 +11956,6 @@ export interface components {
              */
             revision_id: string;
             size_mm: components["schemas"]["Size"] | null;
-        };
-        /** Comparison */
-        filamentry__library__schemas__Comparison: {
-            first: components["schemas"]["filamentry__library__schemas__ComparedSide"];
-            second: components["schemas"]["filamentry__library__schemas__ComparedSide"];
-            size_difference_mm: components["schemas"]["Size"] | null;
-        };
-        /**
-         * Shortfall
-         * @description The first plate that fails. ``spool`` None: there is no spool of this filament.
-         */
-        filamentry__planner__contracts__Shortfall: {
-            /**
-             * At Least
-             * @default false
-             */
-            at_least: boolean;
-            /** Colour Name */
-            colour_name: string | null;
-            /** Copy */
-            copy?: number | null;
-            /** Material */
-            material: string | null;
-            /**
-             * Needed G
-             * Format: decimal
-             * @example 12.5
-             */
-            needed_g: string;
-            plate: components["schemas"]["PlateRef"] | null;
-            /** Short G */
-            short_g?: string | null;
-            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
         };
         /** SpoolRef */
         filamentry__planner__contracts__SpoolRef: {
@@ -12575,11 +12393,6 @@ export interface components {
             tags: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Total */
             total: number;
-        };
-        /** FiltersRequest */
-        FiltersRequest: {
-            library_filter?: components["schemas"]["LibraryFilter"] | null;
-            plate_filter?: components["schemas"]["PlateFilter"] | null;
         };
         /**
          * FirstLookAddIn
@@ -14608,6 +14421,7 @@ export interface components {
          * @enum {string}
          */
         LicenceGroup: "own_work" | "credit_maker" | "not_for_sale" | "unknown";
+        Line: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
         /** LineOptions */
         LineOptions: {
             /** Channel */
@@ -15060,7 +14874,7 @@ export interface components {
             /** Plates Total */
             plates_total: number;
             reason?: components["schemas"]["CannotJudge"] | null;
-            shortfall?: components["schemas"]["filamentry__planner__contracts__Shortfall"] | null;
+            shortfall?: components["schemas"]["Shortfall"] | null;
             state: components["schemas"]["MaterialState"];
         };
         /**
@@ -15068,6 +14882,11 @@ export interface components {
          * @enum {string}
          */
         MeaningField: "name" | "other_name" | "tag" | "note" | "part_name";
+        /** MeaningQuestion */
+        MeaningQuestion: {
+            /** Question */
+            question: string;
+        };
         /**
          * MeaningReason
          * @description The best pair of words. Without one a model isn't in the answer.
@@ -15276,16 +15095,6 @@ export interface components {
             items: components["schemas"]["ModelCandidate"][];
             /** Models With Same Colours */
             models_with_same_colours: number;
-        };
-        /** ModelChoice */
-        ModelChoice: {
-            /**
-             * Model Id
-             * Format: uuid
-             */
-            model_id: string;
-            /** Name */
-            name: string;
         };
         /** ModelComparison */
         ModelComparison: {
@@ -15539,22 +15348,6 @@ export interface components {
             open: components["schemas"]["ModelPrintRow"][];
             /** Total */
             total: number;
-        };
-        /** ModelHit */
-        ModelHit: {
-            /** Best Revisions */
-            best_revisions: components["schemas"]["RevisionEvidence"][];
-            /** Matched */
-            matched: {
-                [key: string]: string;
-            };
-            /**
-             * Model Id
-             * Format: uuid
-             */
-            model_id: string;
-            /** Name */
-            name: string;
         };
         /** ModelList */
         ModelList: {
@@ -17975,37 +17768,6 @@ export interface components {
              */
             prints: components["schemas"]["PrintTimes"][];
         };
-        /** PlateAnswer */
-        PlateAnswer: {
-            /** Copies */
-            copies: number | null;
-            /** Duration S */
-            duration_s: number | null;
-            /** Estimate Stale */
-            estimate_stale: boolean;
-            /** Grams */
-            grams: string | null;
-            /** Holds Older Version */
-            holds_older_version: boolean;
-            /**
-             * Model Id
-             * Format: uuid
-             */
-            model_id: string;
-            /** Name */
-            name: string;
-            /** Nozzle Mm */
-            nozzle_mm: string | null;
-            /**
-             * Plate Id
-             * Format: uuid
-             */
-            plate_id: string;
-            /** Printer Model */
-            printer_model: string | null;
-            /** Reserve G */
-            reserve_g: string | null;
-        };
         /**
          * PlateChoiceOut
          * @description A plate a plain G-code file could be. Reasons are codes.
@@ -18545,33 +18307,6 @@ export interface components {
          * @enum {string}
          */
         PrintChange: "moves" | "joins" | "asks";
-        /** PrintCheck */
-        PrintCheck: {
-            /**
-             * Attempt Id
-             * Format: uuid
-             */
-            attempt_id: string;
-            /** Checked Samples */
-            checked_samples: number;
-            /** Detector */
-            detector: string;
-            /** Expected Samples */
-            expected_samples: number;
-            /** Frame At */
-            frame_at: string | null;
-            /** Frame Is Old */
-            frame_is_old: boolean;
-            /** Label */
-            label: string | null;
-            /** Possible Issues */
-            possible_issues: string[];
-            /**
-             * Printer Id
-             * Format: uuid
-             */
-            printer_id: string;
-        };
         /**
          * PrintCheckOut
          * @description ``print_check_rules.PrintCheck`` with the facts it was made from.
@@ -18581,6 +18316,7 @@ export interface components {
             coverage: components["schemas"]["PrintCoverageOut"] | null;
             /** Earlier Problems */
             earlier_problems: components["schemas"]["CheckedProblem"][];
+            ended: components["schemas"]["EndedPrint"] | null;
             /** Has Picture */
             has_picture: boolean;
             /** May Say Nothing Unusual */
@@ -18823,16 +18559,6 @@ export interface components {
             status: components["schemas"]["Reading_PrinterStatus_"];
             /** Verified Hardware */
             verified_hardware: boolean;
-        };
-        /** PrintEvidence */
-        PrintEvidence: {
-            /** Finished At */
-            finished_at: string | null;
-            /** Grams */
-            grams: string | null;
-            /** Material */
-            material: string | null;
-            outcome: components["schemas"]["PrintOutcome"];
         };
         /** PrintFacts */
         PrintFacts: {
@@ -20162,27 +19888,6 @@ export interface components {
              */
             revision_id: string;
         };
-        /** RevisionComparison */
-        RevisionComparison: {
-            /** Changes */
-            changes: string[];
-            fit: components["schemas"]["FitResult"];
-            /** Label */
-            label: string;
-            /** Notes */
-            notes: string | null;
-            /** Part Name */
-            part_name: string | null;
-            /** Prints */
-            prints: components["schemas"]["PrintEvidence"][];
-            /**
-             * Revision Id
-             * Format: uuid
-             */
-            revision_id: string;
-            /** Sizes */
-            sizes: string[];
-        };
         /** RevisionCreate */
         RevisionCreate: {
             /** @default untested */
@@ -20193,21 +19898,6 @@ export interface components {
             notes?: string | null;
             /** Use Now */
             use_now?: boolean | null;
-        };
-        /** RevisionEvidence */
-        RevisionEvidence: {
-            fit: components["schemas"]["FitResult"];
-            /** Label */
-            label: string;
-            /** Notes */
-            notes: string | null;
-            /** Part Name */
-            part_name: string | null;
-            /**
-             * Revision Id
-             * Format: uuid
-             */
-            revision_id: string;
         };
         /** RevisionOut */
         RevisionOut: {
@@ -21551,6 +21241,33 @@ export interface components {
             /** Revision Label */
             revision_label?: string | null;
         };
+        /**
+         * Shortfall
+         * @description The first plate that fails. ``spool`` None: there is no spool of this filament.
+         */
+        Shortfall: {
+            /**
+             * At Least
+             * @default false
+             */
+            at_least: boolean;
+            /** Colour Name */
+            colour_name: string | null;
+            /** Copy */
+            copy?: number | null;
+            /** Material */
+            material: string | null;
+            /**
+             * Needed G
+             * Format: decimal
+             * @example 12.5
+             */
+            needed_g: string;
+            plate: components["schemas"]["PlateRef"] | null;
+            /** Short G */
+            short_g?: string | null;
+            spool?: components["schemas"]["filamentry__planner__contracts__SpoolRef"] | null;
+        };
         /** ShortSpoolOut */
         ShortSpoolOut: {
             /** At Least */
@@ -22118,7 +21835,7 @@ export interface components {
         };
         /**
          * SpoolAmount
-         * @description A row of the planner's numbers under "Why doesn't it fit".
+         * @description A row of the planner's numbers under "Why doesn't it fit". None: unknown.
          */
         SpoolAmount: {
             /** Is At Least */
@@ -22130,6 +21847,9 @@ export interface components {
             reserved: components["schemas"]["AnswerValue"] | null;
             short: components["schemas"]["AnswerValue"] | null;
             spool: components["schemas"]["AnswerLink"];
+            together: components["schemas"]["AnswerValue"] | null;
+            /** Weighed At */
+            weighed_at: string | null;
         };
         /** SpoolChange */
         SpoolChange: {
@@ -22840,6 +22560,12 @@ export interface components {
          */
         SubfolderState: "available" | "empty" | "unreachable" | "other_disk" | "gone" | "checking";
         /**
+         * SubjectFrom
+         * @description Why the question was taken for its subject.
+         * @enum {string}
+         */
+        SubjectFrom: "open" | "chosen" | "named" | "last_opened";
+        /**
          * SubjectKind
          * @enum {string}
          */
@@ -23234,6 +22960,11 @@ export interface components {
              */
             tare_g: string;
         };
+        /**
+         * TextBy
+         * @enum {string}
+         */
+        TextBy: "ai" | "app";
         /** TextPart */
         TextPart: {
             /** Text */
@@ -24341,16 +24072,16 @@ export interface components {
             amounts: components["schemas"]["SpoolAmount"][];
             main_link: components["schemas"]["AnswerLink"] | null;
             /** Not Known */
-            not_known: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[][];
+            not_known: components["schemas"]["Line"][];
             other_link: components["schemas"]["AnswerLink"] | null;
             /** Sentences */
-            sentences: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[][];
+            sentences: components["schemas"]["Line"][];
             /** Sources */
             sources: components["schemas"]["AnswerSource"][];
-            /** Title */
-            title: (components["schemas"]["AnswerText"] | components["schemas"]["AnswerValue"] | components["schemas"]["AnswerLink"])[];
+            text_by: components["schemas"]["TextBy"];
+            title: components["schemas"]["Line"];
             /** Warnings */
-            warnings: string[];
+            warnings: components["schemas"]["AnswerWarning"][];
         };
     };
     responses: never;
@@ -24680,105 +24411,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnownItemOut"][];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    ai_ask_question: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AskRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AskResult"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    ai_get_answer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AskResult"];
-                };
-            };
-            /** @description Any failure */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    ai_apply_filters: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FiltersRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Answer"];
                 };
             };
             /** @description Any failure */
@@ -25522,14 +25154,16 @@ export interface operations {
     };
     ai_search_by_meaning: {
         parameters: {
-            query: {
-                q: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeaningQuestion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -34740,7 +34374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["filamentry__library__schemas__Comparison"];
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
             /** @description Any failure */

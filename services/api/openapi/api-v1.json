@@ -3150,133 +3150,6 @@
         "title": "AmountState",
         "type": "string"
       },
-      "Answer": {
-        "properties": {
-          "comparisons": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/filamentry__ai__answers__Comparison"
-            },
-            "title": "Comparisons",
-            "type": "array"
-          },
-          "gaps": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Gaps",
-            "type": "array"
-          },
-          "intent": {
-            "title": "Intent",
-            "type": "string"
-          },
-          "library_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LibraryFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mode": {
-            "enum": [
-              "ai",
-              "plain_search"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "models": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/ModelHit"
-            },
-            "title": "Models",
-            "type": "array"
-          },
-          "needs_confirmation": {
-            "default": false,
-            "title": "Needs Confirmation",
-            "type": "boolean"
-          },
-          "notice": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notice"
-          },
-          "plate_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlateFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plates": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PlateAnswer"
-            },
-            "title": "Plates",
-            "type": "array"
-          },
-          "plates_missing_estimate": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PlateAnswer"
-            },
-            "title": "Plates Missing Estimate",
-            "type": "array"
-          },
-          "print_checks": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PrintCheck"
-            },
-            "title": "Print Checks",
-            "type": "array"
-          },
-          "sample": {
-            "default": false,
-            "title": "Sample",
-            "type": "boolean"
-          },
-          "shortfalls": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/filamentry__ai__answers__Shortfall"
-            },
-            "title": "Shortfalls",
-            "type": "array"
-          },
-          "suggest_for": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/ModelChoice"
-            },
-            "title": "Suggest For",
-            "type": "array"
-          }
-        },
-        "required": [
-          "mode",
-          "intent"
-        ],
-        "title": "Answer",
-        "type": "object"
-      },
       "AnswerLink": {
         "properties": {
           "code": {
@@ -3362,29 +3235,7 @@
             "type": "string"
           },
           "line": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "link": "#/components/schemas/AnswerLink",
-                  "text": "#/components/schemas/AnswerText",
-                  "value": "#/components/schemas/AnswerValue"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/AnswerText"
-                },
-                {
-                  "$ref": "#/components/schemas/AnswerValue"
-                },
-                {
-                  "$ref": "#/components/schemas/AnswerLink"
-                }
-              ]
-            },
-            "title": "Line",
-            "type": "array"
+            "$ref": "#/components/schemas/Line"
           }
         },
         "required": [
@@ -3436,6 +3287,24 @@
           "value"
         ],
         "title": "AnswerValue",
+        "type": "object"
+      },
+      "AnswerWarning": {
+        "description": "A sentence that never leaves the figures, such as \"The label is using Black A\".",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/Line"
+          }
+        },
+        "required": [
+          "code",
+          "line"
+        ],
+        "title": "AnswerWarning",
         "type": "object"
       },
       "ApprovalChange": {
@@ -3624,69 +3493,6 @@
         "title": "ArchivedPart",
         "type": "object"
       },
-      "AskRequest": {
-        "properties": {
-          "model_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Id"
-          },
-          "question": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "question"
-        ],
-        "title": "AskRequest",
-        "type": "object"
-      },
-      "AskResult": {
-        "properties": {
-          "answer": {
-            "$ref": "#/components/schemas/Answer"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "run_id",
-          "status",
-          "answer"
-        ],
-        "title": "AskResult",
-        "type": "object"
-      },
       "AskedQuestion": {
         "properties": {
           "answer": {
@@ -3848,6 +3654,16 @@
                 "type": "null"
               }
             ]
+          },
+          "subject_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3856,6 +3672,7 @@
           "question",
           "subject",
           "is_subject_chosen",
+          "subject_from",
           "asked_at",
           "finished_at",
           "questions_before",
@@ -7880,61 +7697,6 @@
         "title": "ColourIn",
         "type": "object"
       },
-      "ComparedPrint": {
-        "properties": {
-          "attempt_id": {
-            "format": "uuid",
-            "title": "Attempt Id",
-            "type": "string"
-          },
-          "ended_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ended At"
-          },
-          "estimate_g": {
-            "title": "Estimate G",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "short_g": {
-            "title": "Short G",
-            "type": "string"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/_ActualSource"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "used_g": {
-            "title": "Used G",
-            "type": "string"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "name",
-          "ended_at",
-          "estimate_g",
-          "used_g",
-          "sources",
-          "short_g"
-        ],
-        "title": "ComparedPrint",
-        "type": "object"
-      },
       "ComparedRow": {
         "enum": [
           "height",
@@ -7996,6 +7758,33 @@
           "key"
         ],
         "title": "ComparedValueOut",
+        "type": "object"
+      },
+      "Comparison": {
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/filamentry__library__schemas__ComparedSide"
+          },
+          "second": {
+            "$ref": "#/components/schemas/filamentry__library__schemas__ComparedSide"
+          },
+          "size_difference_mm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Size"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "size_difference_mm"
+        ],
+        "title": "Comparison",
         "type": "object"
       },
       "Confidence": {
@@ -11729,6 +11518,73 @@
         "title": "EndView",
         "type": "object"
       },
+      "EndedPrint": {
+        "description": "How the print of the answer ended: what was reported, beside what the owner says.",
+        "properties": {
+          "end_seen": {
+            "title": "End Seen",
+            "type": "boolean"
+          },
+          "first_after_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First After At"
+          },
+          "last_printing_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Printing At"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "owner_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/HeaderResult"
+          }
+        },
+        "required": [
+          "name",
+          "result",
+          "owner_result",
+          "end_seen",
+          "last_printing_at",
+          "first_after_at"
+        ],
+        "title": "EndedPrint",
+        "type": "object"
+      },
       "EntryKind": {
         "enum": [
           "usage",
@@ -11878,96 +11734,6 @@
           "created_at"
         ],
         "title": "EstimateOut",
-        "type": "object"
-      },
-      "EstimateRealityView": {
-        "properties": {
-          "difference_percent": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Difference Percent"
-          },
-          "enough_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enough Count"
-          },
-          "exceeds_limit": {
-            "default": false,
-            "title": "Exceeds Limit",
-            "type": "boolean"
-          },
-          "extra_percent": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Extra Percent",
-            "type": "string"
-          },
-          "fixed_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Fixed G",
-            "type": "string"
-          },
-          "has_accepted_plan": {
-            "title": "Has Accepted Plan",
-            "type": "boolean"
-          },
-          "offered_enough_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Offered Enough Count"
-          },
-          "offered_percent": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Offered Percent"
-          },
-          "prints": {
-            "items": {
-              "$ref": "#/components/schemas/ComparedPrint"
-            },
-            "title": "Prints",
-            "type": "array"
-          }
-        },
-        "required": [
-          "prints",
-          "extra_percent",
-          "fixed_g",
-          "has_accepted_plan"
-        ],
-        "title": "EstimateRealityView",
         "type": "object"
       },
       "EstimateState": {
@@ -12232,7 +11998,8 @@
           "ask",
           "tags",
           "summaries",
-          "detection"
+          "detection",
+          "meaning"
         ],
         "title": "Feature",
         "type": "string"
@@ -14415,32 +14182,6 @@
           "part_counts"
         ],
         "title": "FilterChoices",
-        "type": "object"
-      },
-      "FiltersRequest": {
-        "properties": {
-          "library_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LibraryFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plate_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlateFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "FiltersRequest",
         "type": "object"
       },
       "FirstLookAddIn": {
@@ -20845,6 +20586,30 @@
         "title": "LicenceGroup",
         "type": "string"
       },
+      "Line": {
+        "items": {
+          "discriminator": {
+            "mapping": {
+              "link": "#/components/schemas/AnswerLink",
+              "text": "#/components/schemas/AnswerText",
+              "value": "#/components/schemas/AnswerValue"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/AnswerText"
+            },
+            {
+              "$ref": "#/components/schemas/AnswerValue"
+            },
+            {
+              "$ref": "#/components/schemas/AnswerLink"
+            }
+          ]
+        },
+        "type": "array"
+      },
       "LineOptions": {
         "properties": {
           "channel": {
@@ -22180,7 +21945,7 @@
           "shortfall": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/filamentry__planner__contracts__Shortfall"
+                "$ref": "#/components/schemas/Shortfall"
               },
               {
                 "type": "null"
@@ -22211,6 +21976,21 @@
         ],
         "title": "MeaningField",
         "type": "string"
+      },
+      "MeaningQuestion": {
+        "properties": {
+          "question": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "MeaningQuestion",
+        "type": "object"
       },
       "MeaningReason": {
         "description": "The best pair of words. Without one a model isn't in the answer.",
@@ -22771,25 +22551,6 @@
           "models_with_same_colours"
         ],
         "title": "ModelCandidates",
-        "type": "object"
-      },
-      "ModelChoice": {
-        "properties": {
-          "model_id": {
-            "format": "uuid",
-            "title": "Model Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "name"
-        ],
-        "title": "ModelChoice",
         "type": "object"
       },
       "ModelComparison": {
@@ -23603,41 +23364,6 @@
           "choices"
         ],
         "title": "ModelHistory",
-        "type": "object"
-      },
-      "ModelHit": {
-        "properties": {
-          "best_revisions": {
-            "items": {
-              "$ref": "#/components/schemas/RevisionEvidence"
-            },
-            "title": "Best Revisions",
-            "type": "array"
-          },
-          "matched": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Matched",
-            "type": "object"
-          },
-          "model_id": {
-            "format": "uuid",
-            "title": "Model Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "name",
-          "matched",
-          "best_revisions"
-        ],
-        "title": "ModelHit",
         "type": "object"
       },
       "ModelList": {
@@ -30868,123 +30594,6 @@
         "title": "PlansOfPrintOut",
         "type": "object"
       },
-      "PlateAnswer": {
-        "properties": {
-          "copies": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Copies"
-          },
-          "duration_s": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
-          },
-          "estimate_stale": {
-            "title": "Estimate Stale",
-            "type": "boolean"
-          },
-          "grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grams"
-          },
-          "holds_older_version": {
-            "title": "Holds Older Version",
-            "type": "boolean"
-          },
-          "model_id": {
-            "format": "uuid",
-            "title": "Model Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "nozzle_mm": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nozzle Mm"
-          },
-          "plate_id": {
-            "format": "uuid",
-            "title": "Plate Id",
-            "type": "string"
-          },
-          "printer_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Printer Model"
-          },
-          "reserve_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reserve G"
-          }
-        },
-        "required": [
-          "plate_id",
-          "model_id",
-          "name",
-          "copies",
-          "grams",
-          "reserve_g",
-          "duration_s",
-          "estimate_stale",
-          "holds_older_version",
-          "printer_model",
-          "nozzle_mm"
-        ],
-        "title": "PlateAnswer",
-        "type": "object"
-      },
       "PlateChoiceOut": {
         "description": "A plate a plain G-code file could be. Reasons are codes.",
         "properties": {
@@ -32854,79 +32463,6 @@
         "title": "PrintChange",
         "type": "string"
       },
-      "PrintCheck": {
-        "properties": {
-          "attempt_id": {
-            "format": "uuid",
-            "title": "Attempt Id",
-            "type": "string"
-          },
-          "checked_samples": {
-            "title": "Checked Samples",
-            "type": "integer"
-          },
-          "detector": {
-            "title": "Detector",
-            "type": "string"
-          },
-          "expected_samples": {
-            "title": "Expected Samples",
-            "type": "integer"
-          },
-          "frame_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frame At"
-          },
-          "frame_is_old": {
-            "title": "Frame Is Old",
-            "type": "boolean"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "possible_issues": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Possible Issues",
-            "type": "array"
-          },
-          "printer_id": {
-            "format": "uuid",
-            "title": "Printer Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "attempt_id",
-          "printer_id",
-          "label",
-          "frame_at",
-          "frame_is_old",
-          "detector",
-          "checked_samples",
-          "expected_samples",
-          "possible_issues"
-        ],
-        "title": "PrintCheck",
-        "type": "object"
-      },
       "PrintCheckOut": {
         "description": "``print_check_rules.PrintCheck`` with the facts it was made from.",
         "properties": {
@@ -32956,6 +32492,16 @@
             },
             "title": "Earlier Problems",
             "type": "array"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndedPrint"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "has_picture": {
             "title": "Has Picture",
@@ -33021,6 +32567,7 @@
           "picture_taken_at",
           "has_picture",
           "printer",
+          "ended",
           "coverage",
           "open_problems",
           "earlier_problems",
@@ -33208,60 +32755,6 @@
           "ends_at"
         ],
         "title": "PrintEndsAt",
-        "type": "object"
-      },
-      "PrintEvidence": {
-        "properties": {
-          "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "grams": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grams"
-          },
-          "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
-          },
-          "outcome": {
-            "$ref": "#/components/schemas/PrintOutcome"
-          }
-        },
-        "required": [
-          "outcome",
-          "material",
-          "grams",
-          "finished_at"
-        ],
-        "title": "PrintEvidence",
         "type": "object"
       },
       "PrintFacts": {
@@ -37751,77 +37244,6 @@
         "title": "RevisionChoice",
         "type": "object"
       },
-      "RevisionComparison": {
-        "properties": {
-          "changes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Changes",
-            "type": "array"
-          },
-          "fit": {
-            "$ref": "#/components/schemas/FitResult"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "part_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Part Name"
-          },
-          "prints": {
-            "items": {
-              "$ref": "#/components/schemas/PrintEvidence"
-            },
-            "title": "Prints",
-            "type": "array"
-          },
-          "revision_id": {
-            "format": "uuid",
-            "title": "Revision Id",
-            "type": "string"
-          },
-          "sizes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Sizes",
-            "type": "array"
-          }
-        },
-        "required": [
-          "part_name",
-          "revision_id",
-          "label",
-          "fit",
-          "notes",
-          "prints",
-          "sizes",
-          "changes"
-        ],
-        "title": "RevisionComparison",
-        "type": "object"
-      },
       "RevisionCreate": {
         "properties": {
           "fit": {
@@ -37862,53 +37284,6 @@
           "label"
         ],
         "title": "RevisionCreate",
-        "type": "object"
-      },
-      "RevisionEvidence": {
-        "properties": {
-          "fit": {
-            "$ref": "#/components/schemas/FitResult"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "part_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Part Name"
-          },
-          "revision_id": {
-            "format": "uuid",
-            "title": "Revision Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "part_name",
-          "revision_id",
-          "label",
-          "fit",
-          "notes"
-        ],
-        "title": "RevisionEvidence",
         "type": "object"
       },
       "RevisionOut": {
@@ -41883,6 +41258,102 @@
         "title": "ShortSpoolOut",
         "type": "object"
       },
+      "Shortfall": {
+        "description": "The first plate that fails. ``spool`` None: there is no spool of this filament.",
+        "properties": {
+          "at_least": {
+            "default": false,
+            "title": "At Least",
+            "type": "boolean"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "copy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "needed_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Needed G",
+            "type": "string"
+          },
+          "plate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "short_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short G"
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "plate",
+          "material",
+          "colour_name",
+          "needed_g"
+        ],
+        "title": "Shortfall",
+        "type": "object"
+      },
       "ShownAlert": {
         "description": "An alert as the page showed it. With more periods by now it stays as it is.",
         "properties": {
@@ -43466,7 +42937,7 @@
         "type": "object"
       },
       "SpoolAmount": {
-        "description": "A row of the planner's numbers under \"Why doesn't it fit\".",
+        "description": "A row of the planner's numbers under \"Why doesn't it fit\". None: unknown.",
         "properties": {
           "is_at_least": {
             "title": "Is At Least",
@@ -43521,13 +42992,37 @@
           },
           "spool": {
             "$ref": "#/components/schemas/AnswerLink"
+          },
+          "together": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weighed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weighed At"
           }
         },
         "required": [
           "spool",
           "on_spool",
+          "weighed_at",
           "reserved",
           "needed",
+          "together",
           "short",
           "is_at_least",
           "plates"
@@ -45949,6 +45444,17 @@
         "title": "SubfolderState",
         "type": "string"
       },
+      "SubjectFrom": {
+        "description": "Why the question was taken for its subject.",
+        "enum": [
+          "open",
+          "chosen",
+          "named",
+          "last_opened"
+        ],
+        "title": "SubjectFrom",
+        "type": "string"
+      },
       "SubjectKind": {
         "enum": [
           "model",
@@ -47174,6 +46680,14 @@
         ],
         "title": "TareRequest",
         "type": "object"
+      },
+      "TextBy": {
+        "enum": [
+          "ai",
+          "app"
+        ],
+        "title": "TextBy",
+        "type": "string"
       },
       "TextPart": {
         "properties": {
@@ -50799,28 +50313,7 @@
           },
           "not_known": {
             "items": {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "link": "#/components/schemas/AnswerLink",
-                    "text": "#/components/schemas/AnswerText",
-                    "value": "#/components/schemas/AnswerValue"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/AnswerText"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AnswerValue"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AnswerLink"
-                  }
-                ]
-              },
-              "type": "array"
+              "$ref": "#/components/schemas/Line"
             },
             "title": "Not Known",
             "type": "array"
@@ -50837,28 +50330,7 @@
           },
           "sentences": {
             "items": {
-              "items": {
-                "discriminator": {
-                  "mapping": {
-                    "link": "#/components/schemas/AnswerLink",
-                    "text": "#/components/schemas/AnswerText",
-                    "value": "#/components/schemas/AnswerValue"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/AnswerText"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AnswerValue"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AnswerLink"
-                  }
-                ]
-              },
-              "type": "array"
+              "$ref": "#/components/schemas/Line"
             },
             "title": "Sentences",
             "type": "array"
@@ -50870,34 +50342,15 @@
             "title": "Sources",
             "type": "array"
           },
+          "text_by": {
+            "$ref": "#/components/schemas/TextBy"
+          },
           "title": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "link": "#/components/schemas/AnswerLink",
-                  "text": "#/components/schemas/AnswerText",
-                  "value": "#/components/schemas/AnswerValue"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/AnswerText"
-                },
-                {
-                  "$ref": "#/components/schemas/AnswerValue"
-                },
-                {
-                  "$ref": "#/components/schemas/AnswerLink"
-                }
-              ]
-            },
-            "title": "Title",
-            "type": "array"
+            "$ref": "#/components/schemas/Line"
           },
           "warnings": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AnswerWarning"
             },
             "title": "Warnings",
             "type": "array"
@@ -50911,150 +50364,10 @@
           "sources",
           "not_known",
           "main_link",
-          "other_link"
+          "other_link",
+          "text_by"
         ],
         "title": "WrittenAnswer",
-        "type": "object"
-      },
-      "_ActualSource": {
-        "enum": [
-          "measured",
-          "manual"
-        ],
-        "type": "string"
-      },
-      "filamentry__ai__answers__Comparison": {
-        "properties": {
-          "model_id": {
-            "format": "uuid",
-            "title": "Model Id",
-            "type": "string"
-          },
-          "model_name": {
-            "title": "Model Name",
-            "type": "string"
-          },
-          "part_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Part Name"
-          },
-          "revisions": {
-            "items": {
-              "$ref": "#/components/schemas/RevisionComparison"
-            },
-            "title": "Revisions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "model_id",
-          "model_name",
-          "part_name",
-          "revisions"
-        ],
-        "title": "Comparison",
-        "type": "object"
-      },
-      "filamentry__ai__answers__Shortfall": {
-        "properties": {
-          "after_other_plates": {
-            "title": "After Other Plates",
-            "type": "boolean"
-          },
-          "available_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Available G"
-          },
-          "best_spool": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Best Spool"
-          },
-          "channel": {
-            "title": "Channel",
-            "type": "integer"
-          },
-          "colour_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "material": {
-            "title": "Material",
-            "type": "string"
-          },
-          "needed_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Needed G",
-            "type": "string"
-          },
-          "plate_id": {
-            "format": "uuid",
-            "title": "Plate Id",
-            "type": "string"
-          },
-          "plate_name": {
-            "title": "Plate Name",
-            "type": "string"
-          },
-          "shortfall_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Shortfall G",
-            "type": "string"
-          }
-        },
-        "required": [
-          "plate_id",
-          "plate_name",
-          "channel",
-          "material",
-          "colour_name",
-          "needed_g",
-          "best_spool",
-          "available_g",
-          "shortfall_g",
-          "after_other_plates"
-        ],
-        "title": "Shortfall",
         "type": "object"
       },
       "filamentry__catalogue__schemas__SlotOut": {
@@ -51776,129 +51089,6 @@
           "prints"
         ],
         "title": "ComparedSide",
-        "type": "object"
-      },
-      "filamentry__library__schemas__Comparison": {
-        "properties": {
-          "first": {
-            "$ref": "#/components/schemas/filamentry__library__schemas__ComparedSide"
-          },
-          "second": {
-            "$ref": "#/components/schemas/filamentry__library__schemas__ComparedSide"
-          },
-          "size_difference_mm": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Size"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "first",
-          "second",
-          "size_difference_mm"
-        ],
-        "title": "Comparison",
-        "type": "object"
-      },
-      "filamentry__planner__contracts__Shortfall": {
-        "description": "The first plate that fails. ``spool`` None: there is no spool of this filament.",
-        "properties": {
-          "at_least": {
-            "default": false,
-            "title": "At Least",
-            "type": "boolean"
-          },
-          "colour_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Colour Name"
-          },
-          "copy": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Copy"
-          },
-          "material": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Material"
-          },
-          "needed_g": {
-            "examples": [
-              "12.5"
-            ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Needed G",
-            "type": "string"
-          },
-          "plate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlateRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "short_g": {
-            "anyOf": [
-              {
-                "examples": [
-                  "12.5"
-                ],
-                "format": "decimal",
-                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short G"
-          },
-          "spool": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/filamentry__planner__contracts__SpoolRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "plate",
-          "material",
-          "colour_name",
-          "needed_g"
-        ],
-        "title": "Shortfall",
         "type": "object"
       },
       "filamentry__planner__contracts__SpoolRef": {
@@ -53475,146 +52665,6 @@
         ]
       }
     },
-    "/api/v1/ai/ask": {
-      "post": {
-        "operationId": "ai_ask_question",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 8,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "title": "Idempotency-Key",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AskRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AskResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Ask Question",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
-    "/api/v1/ai/ask/filters": {
-      "post": {
-        "description": "Runs filters the owner edited. Works without AI.",
-        "operationId": "ai_apply_filters",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FiltersRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Answer"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Apply Filters",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
-    "/api/v1/ai/ask/{run_id}": {
-      "get": {
-        "operationId": "ai_get_answer",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AskResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Get Answer",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
     "/api/v1/ai/automatic-tags/keep": {
       "post": {
         "operationId": "ai_keep_automatic_tags",
@@ -54735,22 +53785,19 @@
       }
     },
     "/api/v1/ai/meaning": {
-      "get": {
+      "post": {
         "description": "At most 6 models, without those that the word search finds.",
         "operationId": "ai_search_by_meaning",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "q",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 1,
-              "title": "Q",
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeaningQuestion"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -72426,7 +71473,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/filamentry__library__schemas__Comparison"
+                  "$ref": "#/components/schemas/Comparison"
                 }
               }
             },
@@ -74289,37 +73336,6 @@
           }
         },
         "summary": "Get Edit Page",
-        "tags": [
-          "planner"
-        ]
-      }
-    },
-    "/api/v1/planner/estimate-reality": {
-      "get": {
-        "operationId": "planner_get_estimate_reality",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EstimateRealityView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any failure"
-          }
-        },
-        "summary": "Get Estimate Reality",
         "tags": [
           "planner"
         ]

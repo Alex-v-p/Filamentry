@@ -1,10 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, Routes, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
+import { AiState } from '../../../core/ai/ai-state';
 import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { ToastQueue } from '../../../shared/ui/toast/toast-queue';
 import { DEVICE_STORAGE } from '../data/device-storage';
@@ -19,12 +20,36 @@ const routes: Routes = [...libraryRoutes, { path: 'models/:id', component: Model
 describe('the results of a search', () => {
   afterEach(() => localStorage.clear());
 
-  async function open(url: string) {
+  async function open(url: string, meaning = signal(false), tags = false, unreachable = false) {
+    const settings = signal(
+      unreachable
+        ? {
+            ai_on: true,
+            meaning_on: true,
+            node: { state: 'unreachable' },
+            parts: [{ part: 'meaning', is_on: true, blocked_by: 'no_answer' }],
+          }
+        : undefined,
+    );
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter(routes),
+        {
+          provide: AiState,
+          useValue: {
+            answers: signal(false),
+            sample: signal(false),
+            meaning,
+            tags: signal(tags),
+            settings: { data: settings },
+            refresh: () => {
+              settings.set(undefined);
+              meaning.set(true);
+            },
+          },
+        },
         { provide: DEVICE_STORAGE, useValue: memoryStorage(null).storage },
         { provide: PRINTER_STATUS_SOURCE, useValue: () => undefined },
       ],
@@ -69,6 +94,122 @@ describe('the results of a search', () => {
 
   const names = (page: HTMLElement) =>
     [...page.querySelectorAll('[data-model-link]')].map((link) => link.textContent?.trim());
+
+  const meaningUrl = '/api/v1/ai/meaning';
+
+  const close = (id: string, name: string) => ({
+    model_id: id,
+    name,
+    reason: { field: 'name', word: 'wires', text: 'cable' },
+    sample: true,
+  });
+
+  it('appends marked meaning results below the word matches', async () => {
+    const { answer, page, list } = await open('/?q=wires', signal(true));
+
+    const request = await answer(meaningUrl, {
+      state: 'ready',
+      items: [close('word-match', 'Word match'), close('comb', 'Cable comb')],
+      is_first_clearly_closest: false,
+      models_ready: 2,
+      models_total: 2,
+    });
+
+    expect(request.method).toBe('POST');
+    expect(request.urlWithParams).toBe(meaningUrl);
+    expect(request.body).toEqual({ question: 'wires' });
+
+    await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
+
+    const text = page().textContent ?? '';
+    const closeResults = page().querySelector('app-meaning-results')!;
+    expect(text.indexOf('Word match')).toBeLessThan(text.indexOf('Close in meaning'));
+    expect(closeResults.textContent).not.toContain('Word match');
+    expect(closeResults.textContent).toContain('Cable comb');
+    expect(closeResults.textContent).toContain('Sample');
+    expect(closeResults.textContent).toContain('“wires” is close to “cable”');
+  });
+
+  it('offers to retry a known outage and rechecks the node before asking for meaning', async () => {
+    const { answer, http, page, list, button } = await open(
+      '/?q=wires',
+      signal(false),
+      false,
+      true,
+    );
+
+    await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
+
+    expect(page().textContent).toContain('Search by meaning didn’t answer');
+    http.expectNone(meaningUrl);
+    expect(names(page())).toContain('Word match');
+
+    button('Try again')!.click();
+    const check = http.expectOne({ method: 'POST', url: '/api/v1/ai/status/check' });
+    expect(check.request.body).toBeNull();
+    check.flush({ state: 'ready' });
+
+    await answer(meaningUrl, {
+      state: 'ready',
+      items: [close('comb', 'Cable comb')],
+      is_first_clearly_closest: true,
+      models_ready: 2,
+      models_total: 2,
+    });
+    expect(page().textContent).toContain('Cable comb');
+  });
+
+  it('keeps word results when meaning is unavailable', async () => {
+    const { http, list, page } = await open('/?q=wires');
+
+    await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
+
+    expect(names(page())).toContain('Word match');
+    expect(page().textContent).not.toContain('Close in meaning');
+    http.expectNone(meaningUrl);
+  });
+
+  it('retries meaning without requesting the word results again', async () => {
+    const { http, list, page, button } = await open('/?q=wires', signal(true));
+
+    await list([model({ id: 'word-match', name: 'Word match' })], 'all_words');
+
+    const first = await vi.waitFor(() => http.expectOne(meaningUrl));
+    first.flush(null, { status: 503, statusText: 'Unavailable' });
+
+    const retry = await vi.waitFor(() => {
+      const offer = button('Try again');
+
+      expect(offer).toBeDefined();
+
+      return offer!;
+    });
+
+    retry.click();
+
+    http.expectOne(meaningUrl).flush({
+      state: 'ready',
+      items: [close('comb', 'Cable comb')],
+      is_first_clearly_closest: true,
+      models_ready: 2,
+      models_total: 2,
+    });
+    http.expectNone('/api/v1/catalogue/models');
+    await vi.waitFor(() => expect(page().textContent).toContain('Cable comb'));
+    expect(names(page())).toContain('Word match');
+  });
+
+  it('drops the meaning request for earlier words', async () => {
+    const { http } = await open('/?q=wires', signal(true));
+    const first = await vi.waitFor(() => http.expectOne(meaningUrl));
+
+    await TestBed.inject(Router).navigateByUrl('/?q=fastener');
+
+    const next = await vi.waitFor(() => http.expectOne(meaningUrl));
+
+    expect(first.cancelled).toBe(true);
+    expect(next.request.body).toEqual({ question: 'fastener' });
+  });
 
   it('offers to save the search once', async () => {
     const { page, list } = await open('/?q=comb');
@@ -214,7 +355,7 @@ describe('the results of a search', () => {
   });
 
   async function acceptSuggestedTag(beforeClick?: (control: HTMLButtonElement) => void) {
-    const view = await open('/?q=bracket&colour=Black');
+    const view = await open('/?q=bracket&colour=Black', signal(false), true);
     const { answer, list, button, http } = view;
 
     await list([], 'none');

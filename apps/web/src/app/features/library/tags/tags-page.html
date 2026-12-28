@@ -36,7 +36,7 @@
     </div>
 
     @if (tab() === 'tags' && tags.data()?.suggestions_waiting; as waiting) {
-      <div class="note mb-5">
+      <div class="note mb-5 flex-wrap">
         <app-icon name="ai" />
 
         <div class="grow">
@@ -55,6 +55,10 @@
 
         @if (suggested().isSample) {
           <app-sample-mark />
+        }
+
+        @if (links.suggestedTags; as review) {
+          <a class="btn sm" [routerLink]="review">Review</a>
         }
       </div>
     }

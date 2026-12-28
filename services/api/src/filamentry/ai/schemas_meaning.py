@@ -3,9 +3,13 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.ai.contracts import MeaningField
+
+
+class MeaningQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=200)
 
 
 class MeaningState(StrEnum):

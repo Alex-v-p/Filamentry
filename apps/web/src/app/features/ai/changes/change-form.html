@@ -1,0 +1,109 @@
+@if (form(); as edit) {
+  @if (decision(); as outcome) {
+    <p class="b" role="status">{{ outcome }}</p>
+    @if (edit.problem()) {
+      <p class="s m">{{ name() }}</p>
+
+      <ul class="col g4">
+        @for (model of models(); track model.model_id) {
+          <li>
+            {{ model.name }} · {{ chosen().has(model.model_id) ? 'Selected' : 'Not selected' }}
+          </li>
+        }
+      </ul>
+
+      <app-save-problem [form]="edit" [what]="name()" />
+    }
+  } @else {
+    <form
+      class="col g16"
+      [appEditForm]="edit"
+      [saveUnavailable]="
+        chosen().size === 0 || turningDown() || change().state === 'saving' || decisionPending()
+      "
+    >
+      @if (creating()) {
+        <app-text-field
+          label="Name of the new collection"
+          [formField]="edit.fields.name"
+          (keydown.enter)="keepEditingName($event)"
+        />
+
+        @if (sameName(); as existing) {
+          <div class="note warn flex-wrap">
+            <p>There is already a collection “{{ existing.name }}”.</p>
+
+            <button
+              appButton
+              [unavailable]="saving() || noAnswer()"
+              (click)="useExisting(existing)"
+            >
+              Add to the existing one
+            </button>
+          </div>
+        }
+      } @else {
+        <p class="b">{{ name() }}</p>
+      }
+
+      <fieldset class="col g8 min-w-0">
+        <legend class="lab mb-2">Models affected</legend>
+
+        @for (model of models(); track model.model_id) {
+          <div class="row g8 min-h-11 flex-wrap border-b border-line">
+            <app-checkbox-field
+              [label]="model.name"
+              [checked]="chosen().has(model.model_id)"
+              (checkedChange)="toggle(model.model_id, $event)"
+            />
+
+            <app-demo-mark [demo]="model.is_demo" />
+          </div>
+        }
+
+        @if (models().length < change().items.length) {
+          <button appButton class="self-start" (click)="expanded.set(true)">
+            Show all {{ change().items.length }}
+          </button>
+        }
+      </fieldset>
+
+      <p class="s m">The models and their files stay in your library.</p>
+      <app-save-problem [form]="edit" [what]="'“' + name() + '”'" [adds]="creating()" />
+
+      @if (chosen().size === 0) {
+        <p id="ai-change-selection" class="s">Select at least one model.</p>
+      }
+      @if (change().state === 'saving') {
+        <p id="ai-change-saving" class="s">This change is being saved.</p>
+      }
+
+      <div class="row g8 wrap">
+        <button
+          appButton
+          kind="primary"
+          type="submit"
+          [saving]="edit.saving()"
+          [unavailable]="
+            chosen().size === 0 || turningDown() || change().state === 'saving' || decisionPending()
+          "
+          [reasonId]="chosen().size === 0 ? 'ai-change-selection' : 'ai-change-saving'"
+        >
+          @if (creating()) {
+            Create with {{ chosen().size }} {{ chosen().size === 1 ? 'model' : 'models' }}
+          } @else if (takingOut()) {
+            Take out {{ chosen().size }} {{ chosen().size === 1 ? 'model' : 'models' }}
+          } @else if (change().sort === 'tag_models') {
+            Add to {{ chosen().size }} {{ chosen().size === 1 ? 'model' : 'models' }}
+          } @else {
+            Add {{ chosen().size }} {{ chosen().size === 1 ? 'model' : 'models' }}
+          }
+        </button>
+
+        <button appButton [unavailable]="saving() || noAnswer()" (click)="turnDown()">
+          Don’t change anything
+        </button>
+      </div>
+    </form>
+  }
+}

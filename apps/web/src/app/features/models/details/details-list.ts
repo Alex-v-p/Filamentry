@@ -8,11 +8,12 @@ import { ModelStore } from '../data/model-store';
 import { sidesOf, sizeWords } from '../data/model-words';
 import { PLATE_FIGURES_IS_BUILT, PlateFigures } from '../plates/plate-figures';
 import { openUnitDialog } from '../units/unit-dialog';
+import { DescriptionSuggestions } from './description-suggestions';
 import { materialNote, materialText, otherNamesText, showsLicence, sizeSetOn } from './detail-rows';
 
 @Component({
   selector: 'app-details-list',
-  imports: [PlateFigures, RouterLink],
+  imports: [DescriptionSuggestions, PlateFigures, RouterLink],
   templateUrl: './details-list.html',
 })
 export class DetailsList {

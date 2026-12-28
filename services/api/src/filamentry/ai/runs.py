@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -58,9 +58,10 @@ JOB_KIND = {
     Feature.ASK: "ai.ask",
     Feature.TAGS: "ai.tags",
     Feature.SUMMARIES: "ai.summaries",
+    Feature.MEANING: "ai.meaning",
 }
 # Comparing the texts of the library for search by meaning (``Run.feature``).
-COMPARING = "meaning"
+COMPARING = Feature.MEANING
 OPEN = (RunStatus.QUEUED, RunStatus.RUNNING)
 UNSUCCESSFUL = (RunStatus.FAILED, RunStatus.TIMED_OUT, RunStatus.CANCELLED)
 
@@ -81,6 +82,7 @@ class StopReason(StrEnum):
     FEATURE_OFF = "feature_off"
     SAMPLE_AI_OFF = "sample_ai_off"
     RESTARTED = "restarted"
+    REPLACED = "earlier_comparison_restored"
 
 
 STOP_DETAILS = {
@@ -88,6 +90,7 @@ STOP_DETAILS = {
     StopReason.FEATURE_OFF: "This part of AI was turned off.",
     StopReason.SAMPLE_AI_OFF: "The sample AI was turned off.",
     StopReason.RESTARTED: "Filamentry restarted.",
+    StopReason.REPLACED: "The earlier comparison was restored.",
 }
 
 
@@ -109,8 +112,12 @@ def create(
 
     ``correlation_id`` puts the background runs of one request in one group of the history.
     """
-    provider = service.provider_for(session, feature)
     controls = service.controls(session, lock=True)
+    provider = service.provider_for(session, feature)
+
+    if feature == Feature.MEANING and (comparison := open_comparison(session)) is not None:
+        return comparison
+
     items = tuple(dict.fromkeys(model_ids))
     sample_scope.require_models(session, provider, _asked_about(request, model_id, items))
 
@@ -162,7 +169,7 @@ def create(
             feature=feature,
             status=RunStatus.QUEUED,
             provider_kind=provider.kind,
-            model_name=provider.model_name(),
+            model_name=_model_name(feature, provider),
             sample=provider.kind == ProviderKind.FAKE,
             model_id=model_id,
             request=request,
@@ -185,6 +192,27 @@ def create(
     session.flush()
 
     return run
+
+
+def open_comparison(session: Session, *, lock: bool = False) -> Run | None:
+    """Call under the controls lock when scheduling or restoring a comparison."""
+    query = (
+        select(Run)
+        .where(Run.feature == Feature.MEANING, Run.status.in_(OPEN))
+        .order_by(Run.created_at, Run.id)
+        .limit(1)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+
+    return session.scalar(query)
+
+
+def _model_name(feature: str, provider: AiProvider) -> str | None:
+    if feature == Feature.MEANING:
+        return provider.embedding_model_name()
+
+    return provider.model_name()
 
 
 def _asked_about(
@@ -243,7 +271,7 @@ def waiting_runs(session: Session) -> list[Run]:
         select(Run).where(Run.status == RunStatus.QUEUED).order_by(Run.created_at, Run.id)
     ).all()
 
-    return sorted(waiting, key=lambda run: run.feature != Feature.ASK)
+    return sorted(waiting, key=lambda run: (run.feature != Feature.ASK, run.feature == COMPARING))
 
 
 def questions_before(session: Session, run: Run) -> int:
@@ -282,10 +310,12 @@ def _record(
     first = runs[0]
     items = [history.run_item(run.id, Feature(run.feature)) for run in runs]
 
-    for run in runs:
-        for model_id in _models_of(session, run):
-            model = history.model_item(session, model_id)
-            items.append(history.with_own_words(actor.type, model, words))
+    # The library texts used by a meaning comparison stay out of Activity.
+    if first.feature != Feature.MEANING:
+        for run in runs:
+            for model_id in _models_of(session, run):
+                model = history.model_item(session, model_id)
+                items.append(history.with_own_words(actor.type, model, words))
 
     with correlation(first.correlation_id):
         activity.record(
@@ -316,7 +346,7 @@ def note_request(session: Session, actor: Actor, started: Sequence[Run]) -> None
     models = [
         history.model_item(session, model_id)
         for run in started
-        if run.feature != Feature.ASK
+        if run.feature not in (Feature.ASK, Feature.MEANING)
         for model_id in _models_of(session, run)
     ]
     words = history_text.run_requested(Feature(started[0].feature), models)
@@ -418,25 +448,33 @@ def save_settings(
     session: Session, actor: Actor, version_read: int, values: dict[str, Any]
 ) -> SavedSettings:
     """Saves the switches and limits, and cancels the work that a switch stops."""
-    saved = service.save_controls(session, actor, version_read, values)
-    turned_off = {name for name, change in saved.changes.items() if change["to"] is False}
-    cancelled: list[UUID] = []
+    saved = service.save_controls(
+        session,
+        actor,
+        version_read,
+        values,
+        cancel_affected=lambda turned_off: _cancel_switched_off(session, actor, turned_off),
+    )
+    return SavedSettings(saved.row, list(saved.cancelled), saved.event_id)
 
+
+def _cancel_switched_off(session: Session, actor: Actor, turned_off: set[str]) -> list[UUID]:
     if "enabled" in turned_off:
-        cancelled = cancel_all(session, actor, StopReason.AI_OFF)
-    else:
-        features = [_SWITCH_STOPS[name] for name in turned_off if name in _SWITCH_STOPS]
+        return cancel_all(session, actor, StopReason.AI_OFF)
 
-        if "sample_ai_on" in turned_off:
-            cancelled += cancel_all(session, actor, StopReason.SAMPLE_AI_OFF, only_sample=True)
+    cancelled: list[UUID] = []
+    features = [_SWITCH_STOPS[name] for name in turned_off if name in _SWITCH_STOPS]
 
-        if features:
-            cancelled += cancel_all(session, actor, StopReason.FEATURE_OFF, features=features)
+    if "sample_ai_on" in turned_off:
+        cancelled += cancel_all(session, actor, StopReason.SAMPLE_AI_OFF, only_sample=True)
 
-    return SavedSettings(saved.row, cancelled, saved.event_id)
+    if features:
+        cancelled += cancel_all(session, actor, StopReason.FEATURE_OFF, features=features)
+
+    return cancelled
 
 
-def put_back(session: Session, run_ids: Sequence[UUID]) -> int:
+def put_back(session: Session, run_ids: Sequence[UUID], *, restoring_settings: bool = False) -> int:
     """Undo of cancelling: the same runs, in their old place, and their 24 hours go on.
 
     One that did several models goes on with those that are left. A run that isn't cancelled any
@@ -453,12 +491,58 @@ def put_back(session: Session, run_ids: Sequence[UUID]) -> int:
         .execution_options(populate_existing=True)
     ).all()
 
-    for run in cancelled:
-        # Refuses all of them while AI or their part of it is off.
-        service.provider_for(session, Feature(run.feature))
-        _put_back(session, run)
+    restored = 0
+    restored_comparison = False
 
-    return len(cancelled)
+    for run in cancelled:
+        if run.feature == Feature.MEANING and restored_comparison:
+            continue
+
+        # Refuses all of them while AI or their part of it is off.
+        # A settings undo restores the queue even if the connection test has since failed.
+        # The worker applies the current settings when it takes the restored job.
+        if not restoring_settings:
+            service.provider_for(session, Feature(run.feature))
+
+        if run.feature == Feature.MEANING:
+            restored_comparison = True
+            while (replacement := open_comparison(session, lock=True)) is not None:
+                _fold_comparison(session, run, replacement)
+
+        _put_back(session, run)
+        restored += 1
+
+    return restored
+
+
+def _fold_comparison(session: Session, original: Run, replacement: Run) -> None:
+    """Move pending work before stopping the replacement and restoring the original job."""
+    original_items = {item.model_id: item for item in items_of(session, original.id)}
+    position = max((item.position for item in original_items.values()), default=0)
+
+    for item in items_of(session, replacement.id):
+        if item.state != RunItemState.WAITING:
+            continue
+
+        existing = original_items.get(item.model_id)
+        if existing is None:
+            position += 1
+            session.add(
+                RunItem(
+                    run_id=original.id,
+                    model_id=item.model_id,
+                    position=position,
+                    state=RunItemState.WAITING,
+                )
+            )
+        else:
+            # A model completed by the original may have changed before the replacement.
+            existing.state = RunItemState.WAITING
+            existing.reason = None
+            existing.started_at = None
+            existing.finished_at = None
+
+    _stop(session, replacement, StopReason.REPLACED)
 
 
 def _put_back(session: Session, run: Run, *, look_at: datetime | None = None) -> None:
@@ -522,16 +606,37 @@ def _models_left(session: Session, run: Run) -> list[UUID]:
     return [item.model_id for item in items_of(session, run.id) if item.state != RunItemState.DONE]
 
 
+def question_replacement(session: Session, earlier_id: UUID, request: dict[str, Any]) -> Run | None:
+    """Share an in-flight replacement. The save key handles replays after it finishes."""
+    candidates = session.scalars(
+        select(Run).where(
+            Run.feature == Feature.ASK,
+            Run.status.in_(OPEN),
+            Run.request["replaces_run_id"].as_string() == str(earlier_id),
+        )
+    )
+    return next((run for run in candidates if run.request == request), None)
+
+
 def _again(session: Session, actor: Actor, earlier: Run) -> Run:
     if earlier.feature == Feature.ASK and earlier.kept_until is None:
         raise ConflictError("This question is no longer kept.", code="no_longer_kept")
 
     first_id = earlier.retry_of or earlier.id
+    request = earlier.request
+
+    if earlier.feature == Feature.ASK:
+        request = {**request, "replaces_run_id": str(earlier.id)}
+        replacement = question_replacement(session, earlier.id, request)
+
+        if replacement is not None:
+            return replacement
+
     group_id = str(new_id())
     run = create(
         session,
         Feature(earlier.feature),
-        request=earlier.request,
+        request=request,
         model_id=earlier.model_id,
         model_ids=_models_left(session, earlier),
         started_by=RunStarter.OWNER,
@@ -553,7 +658,13 @@ def drop_expired(session: Session) -> int:
     """Runs that waited longer than allowed, also when nothing could start them."""
     expired = session.scalars(
         select(Run)
-        .where(Run.status == RunStatus.QUEUED, Run.expires_at < utc_now())
+        .where(
+            Run.expires_at <= utc_now(),
+            or_(
+                Run.status == RunStatus.QUEUED,
+                (Run.feature == Feature.MEANING) & (Run.status == RunStatus.RUNNING),
+            ),
+        )
         .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
     ).all()
@@ -674,7 +785,11 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
         finish(session, run, RunStatus.FAILED, error=stopped(StopReason.RESTARTED))
         return None
 
-    if run.status == RunStatus.QUEUED and run.expires_at and run.expires_at < utc_now():
+    if (
+        (run.status == RunStatus.QUEUED or run.feature == Feature.MEANING)
+        and run.expires_at is not None
+        and run.expires_at <= utc_now()
+    ):
         _drop(session, run)
         return None
 
@@ -688,10 +803,12 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
         return None
 
     run.status = RunStatus.RUNNING
-    run.started_at = utc_now()
+    if run.started_at is None or run.feature != Feature.MEANING:
+        run.started_at = utc_now()
+
     # The configuration may have changed while the run waited. Record who really answers.
     run.provider_kind = provider.kind
-    run.model_name = provider.model_name()
+    run.model_name = _model_name(run.feature, provider)
     run.sample = provider.kind == ProviderKind.FAKE
 
     return run, provider
@@ -750,7 +867,7 @@ def fail(session: Session, run_id: UUID, error: AiError) -> Run | None:
 
 
 # ── One job over several models ─────────────────────────────────────────────────────────────────
-def _switched_off(session: Session, run_id: UUID, provider: AiProvider) -> StopReason | None:
+def switched_off(session: Session, run_id: UUID, provider: AiProvider) -> StopReason | None:
     """Why a run may ask nothing more. Undoing a setting in Activity cancels no run, so a job over
     several models looks for itself.
 
@@ -810,7 +927,7 @@ class ModelStep:
 
     def switched_off(self) -> StopReason | None:
         with unit_of_work(self.job.session_factory) as session:
-            return _switched_off(session, self.run_id, self.provider)
+            return switched_off(session, self.run_id, self.provider)
 
     def node_is_gone(self, failure: AiError) -> Unreachable | None:
         """After a call that failed: whether the address itself still answers."""
@@ -862,7 +979,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
 
         try:
             save = ask(step)
-            is_going_on = _store(job, run_id, item_id, save)
+            is_going_on = save_item(job, run_id, item_id, save)
         except _NODE_ERRORS as error:
             _end_without_node(job, run_id, error)
             return
@@ -874,7 +991,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
                 return
 
             failure = error
-            is_going_on = _mark_not_done(job, run_id, item_id, error.code)
+            is_going_on = mark_item_not_done(job, run_id, item_id, error.code)
 
         if not is_going_on:
             return
@@ -887,7 +1004,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
     _finish_models(job, run_id)
 
 
-def _own_running(session: Session, job: JobContext, run_id: UUID) -> Run | None:
+def own_running(session: Session, job: JobContext, run_id: UUID) -> Run | None:
     """The run, unless it was cancelled, or put back for another job, in the meantime."""
     run = get(session, run_id, lock=True)
 
@@ -899,8 +1016,8 @@ def _next_item(job: JobContext, run_id: UUID, provider: AiProvider) -> tuple[UUI
     job.checkpoint()
 
     with unit_of_work(job.session_factory) as session:
-        reason = _switched_off(session, run_id, provider)
-        run = _own_running(session, job, run_id)
+        reason = switched_off(session, run_id, provider)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return None
@@ -925,10 +1042,10 @@ def _next_item(job: JobContext, run_id: UUID, provider: AiProvider) -> tuple[UUI
         return item.id, item.model_id
 
 
-def _store(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> bool:
+def save_item(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> bool:
     """The reply and "done" together. False: the run is over and the reply is thrown away."""
     with unit_of_work(job.session_factory) as session:
-        if _own_running(session, job, run_id) is None:
+        if own_running(session, job, run_id) is None:
             return False
 
         save(session)
@@ -939,9 +1056,9 @@ def _store(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> boo
     return True
 
 
-def _mark_not_done(job: JobContext, run_id: UUID, item_id: UUID, reason: str) -> bool:
+def mark_item_not_done(job: JobContext, run_id: UUID, item_id: UUID, reason: str) -> bool:
     with unit_of_work(job.session_factory) as session:
-        if _own_running(session, job, run_id) is None:
+        if own_running(session, job, run_id) is None:
             return False
 
         item = session.get_one(RunItem, item_id)
@@ -976,7 +1093,7 @@ def _waits_for_node(session: Session, job: JobContext, run_id: UUID) -> bool:
 
 def _end_without_node(job: JobContext, run_id: UUID, error: AiError) -> None:
     with unit_of_work(job.session_factory) as session:
-        run = _own_running(session, job, run_id)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return
@@ -994,7 +1111,7 @@ def _end_without_node(job: JobContext, run_id: UUID, error: AiError) -> None:
 
 def _finish_models(job: JobContext, run_id: UUID) -> None:
     with unit_of_work(job.session_factory) as session:
-        run = _own_running(session, job, run_id)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return

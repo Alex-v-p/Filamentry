@@ -22,6 +22,10 @@ First version in progress. The library, filament, the live printer page, activit
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection. One request goes to your AI computer at a time, questions first.
 - **Suggested tags and descriptions:** by fixed rules, also without AI, and by AI. Tags for new models are only suggested when you turn that on. Tags that AI added by itself can be undone and put back, and the app fills in every number of a description itself.
+- **AI in the library:** ask from search, open the resulting filters, and find models close in meaning below word matches. AI proposes library changes for you to review. Accepted changes can be undone in Activity.
+- **Question searches:** a question can open a library word search, with or without other filters. The result still shows the question it came from.
+- **Request logs:** access logs keep the HTTP method, path and status without query strings.
+- **AI settings and runs:** review tags, check the AI connection and open run details. Print checks use the records of the print you asked about.
 - **Camera detection:** off for your own printer until you tried it with your model. It says how much of a print was really checked and why the rest wasn't, and it can save the pictures of one print for a trial. Those pictures, and the ones of alerts, are in every backup.
 - **Camera detection trial:** try detection on your own pictures or on drawn sample pictures, and see what it finds, misses and gets wrong before it may alert you. The example data brings an example trial.
 - **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so.

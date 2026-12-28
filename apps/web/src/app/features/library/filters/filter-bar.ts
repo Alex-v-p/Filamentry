@@ -10,6 +10,7 @@ import { Connection } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { MovesFocusOn } from '../../../shared/ui/surface';
+import { QuestionFilters } from '../../ai/library/question-filters';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { askFits } from '../fits/fit-results';
@@ -32,6 +33,7 @@ import { FiltersInUse } from './filters-in-use';
     FiltersInUse,
     MovesFocusOn,
     NgTemplateOutlet,
+    QuestionFilters,
     SearchHeading,
     SortMenu,
   ],

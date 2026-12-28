@@ -199,34 +199,6 @@ def test_a_rejected_description_is_one_entry(
         assert entry.outcome is ActivityOutcome.REJECTED
 
 
-@pytest.mark.parametrize("accept", [True, False])
-def test_deciding_filters_from_a_question_is_not_written_down(
-    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, accept: bool
-) -> None:
-    use_fake_ai(monkeypatch)
-
-    with unit_of_work(session_factory) as session:
-        ask.ask(session, "secret bracket", None)
-
-    run_jobs(session_factory, Lane.ASK)
-
-    with unit_of_work(session_factory) as session:
-        (waiting,), _ = proposals.list_proposals(
-            session,
-            status=None,
-            kind=ProposalKind.SEARCH_FILTER,
-            model_id=None,
-            limit=10,
-            offset=0,
-        )
-        before, _ = activity.list_events(session, ActivityFilter(), limit=100)
-        decided = proposals.decide(session, OWNER, waiting.id, accept=accept)
-        after, _ = activity.list_events(session, ActivityFilter(), limit=100)
-
-        assert decided.status == ("accepted" if accept else "rejected")
-        assert after == before
-
-
 # --- Settings -----------------------------------------------------------------------------------
 
 

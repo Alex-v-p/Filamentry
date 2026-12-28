@@ -30,6 +30,8 @@ export interface SearchRow {
   /** A sample item, which carries the "Demo" mark where marks show. */
   isDemo?: boolean;
 
+  isSample?: boolean;
+
   /** Choosing the row leads to a list that isn't a search for the typed words. */
   leadsToList?: boolean;
 

@@ -7,6 +7,7 @@ import { Injectable, computed, inject, linkedSignal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Viewport } from '../../../core/shell/viewport';
+import { injectMeaningSearch } from '../../ai/library/meaning-search';
 import { LibraryAddress } from '../data/library-address';
 import { catalogueQuery } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
@@ -74,6 +75,8 @@ export class SearchAnswer {
 
     return !!fits || !!maxg;
   });
+
+  readonly meaning = injectMeaningSearch(this.text);
 
   private readonly answeredTotal = computed(() => {
     if (this.hasOwnSections()) {
