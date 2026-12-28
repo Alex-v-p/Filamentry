@@ -106,14 +106,13 @@ describe('Slicer and real use', () => {
 
     fixture.componentRef.setInput('settingsVersion', 2);
     await fixture.whenStable();
-    http.expectOne({ method: 'GET', url: ADDRESS }).flush(
-      comparison(12, {
-        extra_percent: '11',
-        offered_percent: null,
-        offered_enough_count: null,
-        enough_count: 11,
-      }),
-    );
+    const saved = comparison(12, {
+      extra_percent: '11',
+      offered_percent: null,
+      offered_enough_count: null,
+      enough_count: 11,
+    });
+    http.expectOne({ method: 'GET', url: ADDRESS }).flush(saved);
     await fixture.whenStable();
 
     expect(block.textContent).toContain('enough for 11 of these 12 prints');
@@ -123,9 +122,12 @@ describe('Slicer and real use', () => {
 
   it('shows the outlier case without a recommendation', async () => {
     const { fixture, http } = await openBlock();
-    http.expectOne(ADDRESS).flush(
-      comparison(5, { enough_count: 4, offered_percent: null, offered_enough_count: null }),
-    );
+    const response = comparison(5, {
+      enough_count: 4,
+      offered_percent: null,
+      offered_enough_count: null,
+    });
+    http.expectOne(ADDRESS).flush(response);
     await fixture.whenStable();
 
     expect(fixture.nativeElement.textContent).toContain('One print was short.');
@@ -134,15 +136,14 @@ describe('Slicer and real use', () => {
 
   it('shows the sample size when the maximum extra is insufficient', async () => {
     const { fixture, http } = await openBlock();
-    http.expectOne(ADDRESS).flush(
-      comparison(5, {
-        exceeds_limit: true,
-        difference_percent: null,
-        enough_count: 3,
-        offered_percent: null,
-        offered_enough_count: null,
-      }),
-    );
+    const response = comparison(5, {
+      exceeds_limit: true,
+      difference_percent: null,
+      enough_count: 3,
+      offered_percent: null,
+      offered_enough_count: null,
+    });
+    http.expectOne(ADDRESS).flush(response);
     await fixture.whenStable();
 
     const text = fixture.nativeElement.textContent;
