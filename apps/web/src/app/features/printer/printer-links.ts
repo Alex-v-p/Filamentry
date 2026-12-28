@@ -35,13 +35,17 @@ export const printerLinks = {
 
   activity: '/activity',
 
-  // D7, D8, D2 and D3 bring these pages.
+  /** "Look at it" and "Look at the pictures". */
+  lookAtIt: (alertId: string): string => `/alerts/${alertId}`,
+
+  /** "Turn it on". */
+  detection: '/alerts/detection',
+
+  // D8, D2 and D3 bring these pages.
 
   printerSettings: null as string | null,
 
   aiSettings: null as string | null,
-
-  lookAtIt: null as string | null,
 
   addModel: null as string | null,
 

@@ -1,6 +1,6 @@
 /** The review of a possible problem: its pictures and the owner's answer (C3, C8, C15, C17). */
 import { Component, computed, effect, inject, input, linkedSignal, untracked } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
@@ -13,7 +13,9 @@ import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../share
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
+import { SurfaceHistory, untilRouterAnswered } from '../../../shared/ui/surface/surface-history';
 import { AlertActions } from '../data/alert-actions';
+import { DEMO_PICTURES_REASON, TrialAdd } from '../detection/trial-add';
 import { alertLinks } from '../data/alert-links';
 import type { InboxDetail } from '../data/alert-types';
 import { openAlertMenu } from '../details/alert-menu';
@@ -123,6 +125,14 @@ function shownPictures(alert: InboxDetail) {
 
             @if (shown().length) {
               <div class="flex flex-wrap gap-4">
+                @if (waitsForNext()) {
+                  <p
+                    class="tile order-last grid h-90 min-w-64 flex-1 place-items-center p-4 max-sm:h-48"
+                  >
+                    Next picture in up to 30 s
+                  </p>
+                }
+
                 @for (picture of shown(); track picture.id) {
                   <figure class="col g4 min-w-64 flex-1">
                     @if (picture.url; as url) {
@@ -149,6 +159,10 @@ function shownPictures(alert: InboxDetail) {
                 }
               </div>
 
+              @if (seenSpan(); as span) {
+                <p class="s m">{{ span }}</p>
+              }
+
               @if (hasScore()) {
                 <p class="s m">
                   The score says how strongly the detector reacted. It isn’t the chance that the
@@ -159,8 +173,33 @@ function shownPictures(alert: InboxDetail) {
               <p class="m">There are no pictures of this alert.</p>
             }
 
+            @if (hasKeptPictures()) {
+              <div class="col g4 items-start">
+                <button
+                  type="button"
+                  class="btn sm"
+                  [attr.aria-disabled]="offline() || data.is_demo || null"
+                  [attr.aria-describedby]="data.is_demo ? 'demo-pictures' : null"
+                  (click)="addToTrial(data.is_demo)"
+                >
+                  <app-icon name="plus" />
+                  Add the pictures to my trial
+                </button>
+
+                @if (data.is_demo) {
+                  <p class="s m" id="demo-pictures">{{ demoReason }}</p>
+                }
+              </div>
+            }
+
             <section class="col g8">
               <h2 class="t3">What do you see?</h2>
+
+              @if (isUnansweredWithoutPictures()) {
+                <p class="b">Not answered</p>
+
+                <p class="s m">The times are kept.</p>
+              }
 
               @if (answer() && !changing()) {
                 <p class="b" role="status">
@@ -254,6 +293,10 @@ export class ReviewPage {
 
   private readonly connection = inject(Connection);
 
+  private readonly trial = inject(TrialAdd);
+
+  private readonly route = inject(ActivatedRoute);
+
   /** The alert, from the address. */
   readonly id = input.required<string>();
 
@@ -261,6 +304,15 @@ export class ReviewPage {
   readonly picture = input<string>();
 
   protected readonly links = alertLinks;
+
+  protected readonly demoReason = DEMO_PICTURES_REASON;
+
+  private readonly surfaceHistory = inject(SurfaceHistory);
+
+  private isViewing = false;
+
+  /** The newest picture asked for, so that quick paging can't end on an earlier one. */
+  private pictureInView: string | null = null;
 
   protected readonly offline = computed(() => this.connection.isOffline());
 
@@ -295,6 +347,35 @@ export class ReviewPage {
 
     // The first that raised it and the newest one.
     return all.length > 2 ? [all[0], all[all.length - 1]] : all;
+  });
+
+  protected readonly hasKeptPictures = computed(
+    () => this.alert.data()?.pictures.some((picture) => picture.gone_at === null) === true,
+  );
+
+  /** C15: a single picture of a print that still runs has the next one beside it. */
+  protected readonly waitsForNext = computed(
+    () => this.alert.data()?.pictures.length === 1 && this.isRunning() && this.hasKeptPictures(),
+  );
+
+  protected readonly seenSpan = computed(() => {
+    const data = this.alert.data();
+
+    if (!data || data.pictures.length <= 2) {
+      return null;
+    }
+
+    const from = formatTime(data.pictures[0].taken_at);
+    const until = formatTime(data.pictures.at(-1)!.taken_at);
+
+    return `Seen in ${data.seen_in} pictures, from ${from} to ${until}`;
+  });
+
+  /** C17.19: the pictures are gone and nobody ever answered. */
+  protected readonly isUnansweredWithoutPictures = computed(() => {
+    const pictures = this.alert.data()?.pictures ?? [];
+
+    return this.answer() === null && pictures.length > 0 && !this.hasKeptPictures();
   });
 
   protected readonly hasScore = computed(
@@ -375,6 +456,16 @@ export class ReviewPage {
       }
     });
 
+    // The large picture stands in the address, so that a link opens it (D7 "Screens").
+    effect(() => {
+      const data = this.alert.data();
+      const wanted = this.picture();
+
+      if (data && wanted && data.pictures.some((picture) => picture.id === wanted)) {
+        untracked(() => void this.showLarge(data, wanted));
+      }
+    });
+
     // An alert without pictures has its drawer on the inbox instead.
     effect(() => {
       const data = this.alert.data();
@@ -403,12 +494,58 @@ export class ReviewPage {
     const data = this.alert.data();
 
     if (data) {
-      void viewPictures(
-        this.surfaces,
-        { pictures: shownPictures(data), startAt: pictureId },
-        event.currentTarget as HTMLElement,
-      );
+      void this.showLarge(data, pictureId, event.currentTarget as HTMLElement);
     }
+  }
+
+  protected addToTrial(isDemo: boolean): void {
+    if (!isDemo && !this.offline()) {
+      this.trial.add({ alertId: this.id() }, () => this.alert.reload());
+    }
+  }
+
+  private async showLarge(data: InboxDetail, startAt: string, origin?: HTMLElement): Promise<void> {
+    if (this.isViewing) {
+      return;
+    }
+
+    this.isViewing = true;
+
+    const closed = viewPictures(
+      this.surfaces,
+      {
+        pictures: shownPictures(data),
+        startAt,
+        shown: (id) => void this.setPictureInAddress(id),
+      },
+      origin,
+    );
+
+    // After opening, so that the surface belongs to this page and not to the navigation.
+    void this.setPictureInAddress(startAt);
+    await closed;
+
+    // The step back from the closed viewer goes first: answered later, it would undo the change.
+    await this.surfaceHistory.settled();
+    await untilRouterAnswered();
+
+    // Until the address is clear, its picture would open the viewer again.
+    await this.setPictureInAddress(null);
+    this.isViewing = false;
+  }
+
+  private async setPictureInAddress(picture: string | null): Promise<void> {
+    this.pictureInView = picture;
+
+    // On the page's own entry: replacing the sheet's entry would leave one behind per picture.
+    await this.surfaceHistory.onPageEntry(() =>
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { picture: this.pictureInView },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
   }
 
   protected openMenu(event: Event): void {
