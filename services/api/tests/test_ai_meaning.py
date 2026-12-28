@@ -607,6 +607,7 @@ def test_undo_restores_the_original_and_folds_in_replacement_work(
     assert undo.status_code == 200
     assert undo.json()["put_back"] == 1
     restored, replaced = _meaning_runs(session_factory)
+    assert (restored.id, replaced.id) == (original.id, replacement.id)
     assert (restored.status, replaced.status) == (RunStatus.QUEUED, RunStatus.CANCELLED)
     with session_factory() as session:
         items = runs.items_of(session, original.id)
