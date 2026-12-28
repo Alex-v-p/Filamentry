@@ -1,10 +1,13 @@
 /** "Enter estimate" and "Change" for one plate (M70.14, G6.7). The figures are the owner's. */
 import { Component, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import { RequestKey } from '../../../core/api/idempotency';
-import { ApiProblem } from '../../../core/api/problem';
+import type { ApiProblem } from '../../../core/api/problem';
+import { keptProblem, type KeptSave } from '../../../core/saves/kept-save';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { EstimateForm } from '../../../shared/estimate/estimate-form';
 import type { EstimatePlate } from '../../../shared/estimate/estimate-values';
 import { Button } from '../../../shared/ui/button/button';
@@ -32,19 +35,23 @@ interface Data {
   imports: [Button, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
-      <app-estimate-form [plates]="plates" [typed]="typed" />
+      <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="!!attempt()">
+        <app-estimate-form [plates]="plates" [typed]="typed" />
+      </fieldset>
 
-      <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
+      <button surfaceOther appButton (click)="surface.requestClose()">
+        {{ attempt()?.isWaiting() ? 'Close' : 'Cancel' }}
+      </button>
 
       <button
         surfaceMain
         appButton
         kind="primary"
         busyText="Saving"
-        [saving]="isSaving()"
+        [saving]="!!attempt() && !attempt()?.isWaiting()"
         (click)="save()"
       >
-        Save figures
+        {{ attempt()?.isWaiting() ? 'Check again' : 'Save figures' }}
       </button>
     </app-surface-frame>
   `,
@@ -54,40 +61,76 @@ class EstimateDialog {
 
   protected readonly plates = [this.surface.data.plate];
 
-  protected readonly typed = this.surface.data.typed;
-
   private readonly api = inject(ApiClient);
+
+  private readonly pending = inject(PendingSaves);
+
+  private readonly surfaces = inject(Surfaces);
+
+  private readonly router = inject(Router);
 
   private readonly toasts = inject(Toasts);
 
   private readonly form = viewChild(EstimateForm);
 
-  private readonly key = new RequestKey();
+  private readonly id = `plate-estimate-${this.surface.data.plate.key}`;
 
-  protected readonly isSaving = signal(false);
+  private readonly kept = this.pending.take<Data['typed'], unknown>(this.id);
 
-  protected readonly problem = signal<SurfaceProblem | null>(null);
+  protected readonly typed = this.kept?.contents ?? this.surface.data.typed;
+
+  protected readonly attempt = signal<TrackedSave<unknown> | null>(null);
+
+  private readonly refusal = signal<SurfaceProblem | null>(
+    this.kept?.problem
+      ? { title: 'The figures aren’t saved.', text: this.kept.problem.detail }
+      : null,
+  );
+
+  protected readonly problem = computed<SurfaceProblem | null>(() =>
+    this.attempt()?.isWaiting()
+      ? { title: 'No answer. It may have worked.', tone: 'no-answer' }
+      : this.refusal(),
+  );
 
   // The frame asks before the form has its plates, and reading them then stops the drawing.
   private readonly isDrawn = signal(false);
 
   protected readonly unsaved = computed(() =>
-    this.isDrawn() && this.form()?.isChanged() ? 'You haven’t saved these figures.' : null,
+    this.isDrawn() && !this.attempt() && (this.kept || this.form()?.isChanged())
+      ? 'You haven’t saved these figures.'
+      : null,
   );
 
   constructor() {
     afterNextRender(() => this.isDrawn.set(true));
+
+    if (this.kept?.save) {
+      this.follow(this.kept.save, this.typed);
+    } else if (this.kept) {
+      this.pending.forgetOverReload(this.id);
+    }
   }
 
   protected save(): void {
+    const attempt = this.attempt();
+
+    if (attempt) {
+      if (attempt.isWaiting()) {
+        void this.pending.lookUp(attempt);
+      }
+
+      return;
+    }
+
     const typed = this.form()?.read() ?? null;
 
-    if (typed === null || this.isSaving()) {
+    if (typed === null) {
       return;
     }
 
     if (typed.length === 0) {
-      this.problem.set({ title: 'Enter the grams of a colour or the print time.' });
+      this.refusal.set({ title: 'Enter the grams of a colour or the print time.' });
       return;
     }
 
@@ -99,34 +142,87 @@ class EstimateDialog {
       grams_include_waste: estimate.grams_include_waste,
     };
 
-    this.problem.set(null);
-    this.isSaving.set(true);
-    this.surface.setSaving(true);
-    this.api
-      .post('/api/v1/imports/plates/{plate_id}/estimates', {
-        path: { plate_id: this.surface.data.plate.key },
-        body,
-        idempotencyKey: this.key.keyFor(body),
-      })
-      .subscribe({
-        next: () => {
-          this.surface.setSaving(false);
-          this.surface.close();
-          this.toasts.success('Figures saved');
-          this.surface.data.saved();
-        },
-        error: (error: unknown) => {
-          const problem = ApiProblem.from(error);
+    const save = this.pending.start<unknown>({
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/imports/plates/{plate_id}/estimates', {
+          path: { plate_id: this.surface.data.plate.key },
+          body,
+          idempotencyKey,
+        }),
+    });
 
-          this.isSaving.set(false);
-          this.surface.setSaving(false);
-          this.problem.set(
-            problem.isConnectionProblem
-              ? { title: 'No answer. Try again.', tone: 'no-answer' }
-              : { title: 'The figures aren’t saved.', text: problem.detail },
-          );
-        },
+    this.refusal.set(null);
+    this.follow(save, typed);
+    this.surface.setSaving(true);
+    void save.send().then(() => this.surface.setSaving(false));
+  }
+
+  private follow(save: TrackedSave<unknown>, typed: Data['typed']): void {
+    const { plate } = this.surface.data;
+    const kept: KeptSave = {
+      id: this.id,
+      key: save.key,
+      name: `the estimate for ${plate.title}`,
+      title: plate.title,
+      about: 'Estimate',
+      doing: `saving the estimate for ${plate.title}`,
+      savedText: 'Figures saved',
+      address: this.router.url,
+      contents: typed,
+      problem: null,
+    };
+
+    this.attempt.set(save);
+    this.pending.keepOverReload(kept);
+
+    const saved = () => {
+      this.toasts.success('Figures saved');
+      this.surface.data.saved();
+    };
+    const keep = (problem: ApiProblem | null) => {
+      this.pending.keep({
+        id: this.id,
+        name: kept.name,
+        title: kept.title,
+        about: kept.about,
+        contents: typed,
+        save: problem ? null : save,
+        problem,
+        kept: problem ? { ...kept, problem: keptProblem(problem) } : kept,
+        reopen: () => openEstimate(this.surfaces, this.surface.data, this.surface.origin!),
+        saved,
+        released: () => undefined,
       });
+    };
+    let keptOnClose = false;
+
+    void this.surface.closed.then(() => {
+      if (!save.hasEnded && !save.isForgotten) {
+        keptOnClose = true;
+        keep(null);
+      }
+    });
+
+    void save.ended.then((end) => {
+      this.attempt.set(null);
+
+      if (end.kind === 'refused' || end.kind === 'closed') {
+        if (this.surface.isOpen()) {
+          this.pending.forgetOverReload(this.id);
+          this.refusal.set({ title: 'The figures aren’t saved.', text: end.problem.detail });
+        } else if (!keptOnClose) {
+          keep(end.problem);
+        }
+
+        return;
+      }
+
+      if (!keptOnClose) {
+        this.pending.forgetOverReload(this.id);
+        this.surface.close();
+        saved();
+      }
+    });
   }
 }
 

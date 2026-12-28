@@ -131,9 +131,11 @@
 
             <div class="row g8">
               <button
+                #accept
                 type="button"
                 class="btn sm"
                 [disabled]="connection.isOffline()"
+                (focus)="followFocus(accept)"
                 (click)="acceptTag(tag)"
               >
                 Accept tag
@@ -160,9 +162,11 @@
       </div>
 
       <button
+        #restore
         type="button"
         class="btn sm flex-none"
         [disabled]="connection.isOffline()"
+        (focus)="followFocus(restore)"
         (click)="putBack(model)"
       >
         Put back

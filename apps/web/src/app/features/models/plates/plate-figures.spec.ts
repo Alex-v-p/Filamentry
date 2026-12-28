@@ -4,12 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { Surfaces } from '../../../shared/ui/surface';
 import {
   cleanUpPage,
   find,
   settle,
   setUpSurfaces,
 } from '../../../shared/ui/surface/surface-testing';
+import { openEstimate } from './estimate-dialog';
 import { PlateFigureList, PlateFigures } from './plate-figures';
 
 const TOTAL = {
@@ -20,6 +22,52 @@ const TOTAL = {
   plates_without_grams: 0,
   plates_without_time: 0,
 };
+
+describe('saving a manual estimate without an answer', () => {
+  afterEach(cleanUpPage);
+
+  it('locks the values and resolves the original save by its key', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const { opener } = await setUpSurfaces();
+    const http = TestBed.inject(HttpTestingController);
+    const saved = vi.fn();
+
+    openEstimate(
+      TestBed.inject(Surfaces),
+      { plate: { key: 'p1', title: 'Cover', colours: [] }, typed: [], saved },
+      opener,
+    );
+    await settle();
+
+    const field = document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')!;
+    const save = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Save figures',
+    )!;
+    const url = '/api/v1/imports/plates/p1/estimates';
+
+    field.value = '12.50';
+    field.dispatchEvent(new Event('input'));
+    save.click();
+    const sent = http.expectOne(url);
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    expect(sent.request.body.channels[0].grams).toBe('12.50');
+    sent.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(field.matches(':disabled')).toBe(true);
+    expect(field.value).toBe('12.50');
+    save.click();
+    http.expectNone(url);
+    http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state: 'done' });
+    await settle();
+
+    expect(saved).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain('Figures saved');
+  });
+});
 
 async function totalOf(changes: object): Promise<string> {
   TestBed.configureTestingModule({
@@ -220,5 +268,62 @@ describe('the plan beside the figures of a plate', () => {
 
     expect(text()).not.toContain('still enough');
     expect(text()).toContain('Your plan didn’t load');
+  });
+
+  it.each([
+    ['confirm', 'I sliced it as it is now', 'Estimate confirmed'],
+    ['use', 'Use these figures', 'These figures are in use'],
+  ] as const)('recovers the result of %s without sending it again', async (action, words, done) => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    await setUpSurfaces();
+
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(PlateFigureList);
+    const changed = vi.fn();
+    const plate = plateOf('15.00');
+    const figures = {
+      ...plate.figures,
+      outcome_key: 'plate-basis',
+      summary: {
+        ...plate.figures.summary,
+        state: action === 'confirm' ? 'not_confirmed' : 'current',
+      },
+    };
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('revisionId', 'r1');
+    fixture.componentRef.setInput('files', []);
+    fixture.componentRef.setInput('plate', {
+      ...plate,
+      figures: null,
+      beside: [figures],
+    });
+    fixture.componentInstance.changed.subscribe(changed);
+    await settle();
+
+    const button = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (one) => one.textContent?.trim() === words,
+    )!;
+    const url = `/api/v1/imports/figures/e1/${action}`;
+
+    button.click();
+    const sent = http.expectOne(url);
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    sent.error(new ProgressEvent('error'));
+    await settle();
+
+    const outcome = http.expectOne(`/api/v1/system/saves/${key}/outcome`);
+
+    expect(changed).not.toHaveBeenCalled();
+    button.click();
+    http.expectNone(url);
+    outcome.flush({ state: 'done', result: null });
+    await settle();
+
+    expect(changed).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain(done);
   });
 });

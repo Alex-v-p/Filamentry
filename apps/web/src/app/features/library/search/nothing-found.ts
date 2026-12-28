@@ -16,7 +16,7 @@ import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
-import { MovesFocusOn } from '../../../shared/ui/surface';
+import { MovesFocusOn, keepFocusNear } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
@@ -286,5 +286,10 @@ export class NothingFound {
         return { text: `${model.model_name} is back in the library` };
       },
     });
+  }
+
+  protected followFocus(control: HTMLButtonElement): void {
+    // The owner can return here at any point before the refreshed results take the row away.
+    keepFocusNear(control);
   }
 }

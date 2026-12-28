@@ -165,6 +165,7 @@
                   small
                   class="self-start"
                   [busy]="isSaving()"
+                  [unavailable]="isPlateSaving(plate.plate_id)"
                   (click)="confirmFigures(plate)"
                 >
                   I sliced it as it is now
@@ -490,6 +491,7 @@
                     small
                     class="ml-2"
                     [busy]="isSaving()"
+                    [unavailable]="isPlateSaving(need.plate_id)"
                     (click)="useFigures(need)"
                   >
                     Use these figures
@@ -511,7 +513,7 @@
 
   <!-- Beside the button that was pressed: the drawer can be scrolled anywhere. -->
   <div surfaceNote #saveNote class="w-full empty:hidden">
-    @if (unanswered()?.action === 'figures') {
+    @if (unanswered() && unanswered()?.action !== 'add') {
       <app-note
         kind="warn"
         heading="No answer about saving the figures"

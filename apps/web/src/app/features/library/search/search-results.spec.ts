@@ -36,11 +36,14 @@ describe('the results of a search', () => {
 
     const answer = async (path: string, body: object) => {
       const request = await vi.waitFor(() => {
-        const [found] = http.match((sent) => sent.url === path);
+        const found = http
+          .match((sent) => sent.url === path)
+          .filter((request) => !request.cancelled)
+          .at(-1);
 
         expect(found).toBeDefined();
 
-        return found;
+        return found!;
       });
 
       request.flush(body);
@@ -61,7 +64,7 @@ describe('the results of a search', () => {
     const button = (label: string) =>
       [...page().querySelectorAll('button')].find((one) => one.textContent?.trim() === label);
 
-    return { http, page, answer, list, button };
+    return { http, page, answer, list, button, harness };
   }
 
   const names = (page: HTMLElement) =>
@@ -210,7 +213,7 @@ describe('the results of a search', () => {
     expect(request.request.params.get('exact')).toBe('true');
   });
 
-  async function acceptSuggestedTag() {
+  async function acceptSuggestedTag(beforeClick?: (control: HTMLButtonElement) => void) {
     const view = await open('/?q=bracket&colour=Black');
     const { answer, list, button, http } = view;
 
@@ -232,7 +235,13 @@ describe('the results of a search', () => {
     await answer('/api/v1/library/choices', {});
     await vi.waitFor(() => expect(button('Accept tag')).toBeDefined());
 
-    button('Accept tag')!.click();
+    const accept = button('Accept tag')!;
+
+    if (beforeClick) {
+      document.body.append(view.harness.fixture.nativeElement);
+      beforeClick(accept);
+    }
+    accept.click();
 
     const undo = async () => {
       const toasts = TestBed.inject(ToastQueue);
@@ -254,6 +263,59 @@ describe('the results of a search', () => {
 
     return { ...view, decide, undo };
   }
+
+  it('keeps focus in the results after returning to Accept tag during the save', async () => {
+    const view = await acceptSuggestedTag((accept) => accept.focus());
+    const { button, decide, list, page } = view;
+    const accept = button('Accept tag')!;
+
+    expect(document.activeElement).toBe(accept);
+    button('Clear search')!.focus();
+    accept.focus();
+    decide();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/?q=bracket'));
+    await list([model({ id: 'a' })], 'several');
+
+    await vi.waitFor(() => {
+      expect(button('Accept tag')).toBeUndefined();
+      expect(document.activeElement).toBe(page().querySelector('[data-page-title]'));
+    });
+  });
+
+  it('keeps focus after returning to Put back between the reply and the refreshed results', async () => {
+    const { answer, button, harness, list, page } = await open('/?q=bracket');
+
+    await list([], 'none');
+    await answer('/api/v1/library/near-misses', {
+      ...nothing,
+      archived: [{ model_id: 'a', model_name: 'NAS drive rail', is_demo: false }],
+    });
+    await answer('/api/v1/library/choices', {});
+    await vi.waitFor(() => expect(button('Put back')).toBeDefined());
+
+    const restore = button('Put back')!;
+
+    document.body.append(harness.fixture.nativeElement);
+    restore.focus();
+    restore.click();
+    button('Clear search')!.focus();
+    await answer('/api/v1/catalogue/archive', {
+      changed: 1,
+      event_id: null,
+      items: [{ id: 'a', name: 'NAS drive rail', state: 'done', problem: null }],
+    });
+    await vi.waitFor(() =>
+      expect(TestBed.inject(ToastQueue).current()?.text).toContain('back in the library'),
+    );
+    restore.focus();
+    expect(document.activeElement).toBe(restore);
+    await list([model({ id: 'a' })], 'several');
+
+    await vi.waitFor(() => {
+      expect(button('Put back')).toBeUndefined();
+      expect(page().contains(document.activeElement)).toBe(true);
+    });
+  });
 
   it('brings back the filters when an accepted tag is undone', async () => {
     const { decide, undo } = await acceptSuggestedTag();

@@ -63,7 +63,15 @@ import {
   withFilament,
   wishOf,
 } from './print-choices';
-import { PrintMemory, PrintRequest, TypedAgainst, UnsettledSave } from './print-memory';
+import {
+  FigureDecision,
+  PrintMemory,
+  PrintRequest,
+  Shown,
+  TypedAgainst,
+  UnsettledSave,
+  figureDecisionText,
+} from './print-memory';
 import type {
   CheckedLine,
   FilamentQuestion,
@@ -193,7 +201,7 @@ export class PrintDrawer {
 
   /**
    * A save got no answer. The same request stays, with its key, until its result is known: a new
-   * question or a changed body could add the print, or store the figures, a second time.
+   * question or changed request could repeat a change before its outcome is known.
    */
   protected readonly unanswered = signal<UnsettledSave | null>(null);
 
@@ -349,6 +357,19 @@ export class PrintDrawer {
 
     this.askAfterChanges();
     this.takeOverAfterReload();
+    effect(() => {
+      if (this.memory.restored()) {
+        const plates = this.answer()?.plates ?? [];
+
+        untracked(() => {
+          for (const { plate_id } of plates) {
+            if (plate_id) {
+              this.memory.resumePlateDecision(this.modelId, plate_id, () => this.ask());
+            }
+          }
+        });
+      }
+    });
     this.showSaveNote();
     this.keepFormsOpen();
     this.refreshWhileVisible();
@@ -892,49 +913,83 @@ export class PrintDrawer {
     const plate = this.answer()!.plates.find((one) => one.plate_id === need.plate_id);
     const id = plate?.figures?.summary.estimate_id;
 
-    if (id) {
-      this.send(
-        this.api.post('/api/v1/imports/figures/{estimate_id}/use', {
-          path: { estimate_id: id },
-          idempotencyKey: this.figuresKey.keyFor(['use', id]),
-        }),
-        'These figures are in use',
-      );
+    if (plate?.plate_id && id) {
+      void this.saveDecision(plate.plate_id, { action: 'use', estimateId: id });
     }
   }
 
   protected confirmFigures(plate: PrintPlate): void {
-    const figures = plate.figures!;
-    const id = figures.summary.estimate_id;
+    const figures = plate.figures;
 
-    this.send(
-      this.api.post('/api/v1/imports/figures/{estimate_id}/confirm', {
-        path: { estimate_id: id },
+    if (plate.plate_id && figures) {
+      void this.saveDecision(plate.plate_id, {
+        action: 'confirm',
+        estimateId: figures.summary.estimate_id,
         body: { outcome_key: figures.outcome_key, also: [] },
-        idempotencyKey: this.figuresKey.keyFor(['confirm', id, figures.outcome_key]),
-      }),
-      'Estimate confirmed',
-    );
+      });
+    }
   }
 
-  private send(call: Observable<unknown>, message: string): void {
+  protected isPlateSaving(plateId?: string | null): boolean {
+    return !!plateId && this.memory.isPlateSaving(plateId);
+  }
+
+  private async saveDecision(plateId: string, request: FigureDecision): Promise<void> {
+    const answer = this.answer();
+
+    this.memory.resumePlateDecision(this.modelId, plateId, () => undefined);
+
+    if (!answer || this.isSaving() || this.unanswered() || this.isPlateSaving(plateId)) {
+      return;
+    }
+
+    const held = this.start(this.figuresKey.keyFor(request), request, answer, plateId);
+
+    this.addProblem.set(null);
     this.isSaving.set(true);
-    call.subscribe({
-      next: () => {
-        this.isSaving.set(false);
-        this.figuresKey.reset();
-        // The owner's own change of the figures is no reason to warn.
-        this.typedAgainst = null;
-        this.memory.noteStored();
-        this.toasts.success(message);
-        this.ask();
-      },
-      error: (problem: ApiProblem) => {
-        this.isSaving.set(false);
-        this.addProblem.set(problem.detail);
-        this.ask();
-      },
-    });
+    this.surface.setSaving(true);
+
+    const end = await held.save.send();
+
+    this.isSaving.set(false);
+    this.surface.setSaving(false);
+
+    if (!end && held.save.isWaiting()) {
+      this.showUnsettled(held);
+    }
+  }
+
+  private decisionEnded(
+    action: FigureDecision['action'],
+    end: SaveEnd<unknown>,
+    shown: Shown,
+  ): boolean {
+    const { savedText, notSaved } = figureDecisionText(action);
+
+    if (!this.surface.isOpen()) {
+      return this.memory.reportClosedDrawer(this.modelId, action, end, shown);
+    }
+
+    this.unanswered.set(null);
+    this.figuresKey.reset();
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      const text = `${notSaved} ${end.problem.detail}`;
+
+      this.addProblem.set(text);
+      this.ask();
+
+      return false;
+    }
+
+    // The owner's own change of the figures is no reason to warn.
+    this.typedAgainst = null;
+    this.memory.noteStored();
+    this.toasts.success(savedText);
+
+    this.ask();
+
+    return true;
   }
 
   /** True when the figures are saved, so that the closing question may let the drawer go. */
@@ -1034,7 +1089,12 @@ export class PrintDrawer {
 
   // --- A save of which the outcome isn't known ----------------------------------------------------
 
-  private start(key: string, request: PrintRequest, answer: PrintAgain): UnsettledSave {
+  private start(
+    key: string,
+    request: PrintRequest,
+    answer: PrintAgain,
+    plateId?: string,
+  ): UnsettledSave {
     const shown = {
       answer,
       choices: this.choices(),
@@ -1045,14 +1105,20 @@ export class PrintDrawer {
     return this.memory.start(
       this.modelId,
       key,
-      { request, shown },
-      this.tellerOf(request.action, answer),
+      { request, shown, plateId },
+      this.tellerOf(request.action, shown),
     );
   }
 
-  private tellerOf(action: UnsettledSave['action'], answer: PrintAgain): UnsettledSave['tell'] {
-    return (end) =>
-      action === 'add' ? this.addEnded(end, answer) : this.figuresEnded(end, answer);
+  private tellerOf(action: UnsettledSave['action'], shown: Shown): UnsettledSave['tell'] {
+    switch (action) {
+      case 'add':
+        return (end) => this.addEnded(end, shown.answer);
+      case 'figures':
+        return (end) => this.figuresEnded(end, shown.answer);
+      default:
+        return (end) => this.decisionEnded(action, end, shown);
+    }
   }
 
   /**
@@ -1096,7 +1162,7 @@ export class PrintDrawer {
   private showUnsettled(held: UnsettledSave): void {
     clearTimeout(this.timer);
     this.request?.unsubscribe();
-    held.tell = this.tellerOf(held.action, held.shown.answer);
+    held.tell = this.tellerOf(held.action, held.shown);
     this.unanswered.set(held);
     this.answeredFor.set(untracked(this.wishText));
 
