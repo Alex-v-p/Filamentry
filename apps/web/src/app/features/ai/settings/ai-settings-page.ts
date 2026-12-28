@@ -216,8 +216,13 @@ export class AiSettingsPage {
     );
     keepFresh(this.latest, { everyMs: 30_000 });
 
+    let seenRevision = this.actions.revision();
+
     effect(() => {
-      if (this.actions.revision()) {
+      const revision = this.actions.revision();
+
+      if (revision !== seenRevision) {
+        seenRevision = revision;
         untracked(() => {
           this.detection.reload();
           this.latest.reload();

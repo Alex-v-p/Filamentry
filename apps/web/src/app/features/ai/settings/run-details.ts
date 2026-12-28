@@ -109,8 +109,13 @@ export class AiRunDetails {
       { everyMs: 5_000 },
     );
 
+    let seenRevision = this.actions.revision();
+
     effect(() => {
-      if (this.actions.revision()) {
+      const revision = this.actions.revision();
+
+      if (revision !== seenRevision) {
+        seenRevision = revision;
         untracked(() => this.details.reload());
       }
     });
