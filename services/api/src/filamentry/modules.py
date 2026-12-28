@@ -66,6 +66,7 @@ from filamentry.planner import routes as planner_routes
 from filamentry.planner import routes_accept as planner_routes_accept
 from filamentry.planner import routes_builds as planner_routes_builds
 from filamentry.planner import routes_calculate as planner_routes_calculate
+from filamentry.planner import routes_estimate_reality as planner_routes_estimate_reality
 from filamentry.planner import routes_follow as planner_routes_follow
 from filamentry.planner import stopping as planner_stopping
 from filamentry.planner import undoing as planner_undoing
@@ -132,6 +133,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     planner_routes_calculate.router,
     planner_routes_accept.router,
     planner_routes_builds.router,
+    planner_routes_estimate_reality.router,
     planner_routes_follow.router,
     printer_routes.router,
     alerts_routes.router,
