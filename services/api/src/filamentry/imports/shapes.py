@@ -115,12 +115,15 @@ def note_file(
     file: JoiningFile,
     *,
     accepted_part_ids: Collection[UUID] = (),
+    reshaped_revision_id: UUID | None = None,
     comes_back: bool = False,
 ) -> None:
     """Notes the shapes of a file with the revisions that its objects are.
 
     A revision without a shape gets this one. Another shape than the revision has is only noted
     when the owner accepted it ("sliced again"): a file never changes a shape by itself (E14).
+    ``reshaped_revision_id``: the owner added the file to this revision, which has its shape from
+    now on (E22).
     """
     if not figure_facts.holds_shape(file.parsed):
         return
@@ -142,7 +145,9 @@ def note_file(
         )
         is_accepted = file.part_of.get(str(revision_id)) in {str(one) for one in accepted_part_ids}
 
-        if holds_it or is_accepted:
+        is_reshaped = revision_id == reshaped_revision_id
+
+        if holds_it or is_accepted or is_reshaped:
             register(
                 session,
                 revision_id,
@@ -150,8 +155,8 @@ def note_file(
                 found,
                 batch_id=file.batch_id,
                 has_save_date=has_save_date,
-                is_accepted_beside=not holds_it,
-                comes_back=comes_back,
+                is_accepted_beside=not holds_it and not is_reshaped,
+                comes_back=comes_back or is_reshaped,
             )
 
     if figure_unit_queue.names_no_unit(file.parsed):
