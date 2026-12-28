@@ -32,7 +32,7 @@ from filamentry.spools.models import (
     WeighIn,
 )
 from filamentry.spools.open_uses import open_uses
-from filamentry.spools.preferences import spare_now
+from filamentry.spools.preferences import spare_wanted
 from filamentry.spools.print_facts import SpoolReadings, prints_on_spool
 from filamentry.spools.print_rows import PrintRows, load_prints, open_or_unclear
 
@@ -81,7 +81,12 @@ def load_books(
         attempt_id: open_uses(prints, attempt) for attempt_id, attempt in prints.attempts.items()
     }
     old_after = timedelta(days=_old_after_days(session))
-    spare = spare_now(session)
+    planned_run_ids = {
+        attempt.planned_run_id
+        for attempt in prints.attempts.values()
+        if attempt.planned_run_id is not None
+    }
+    spare = spare_wanted(session, planned_run_ids)
     books = {}
 
     for spool in spools:

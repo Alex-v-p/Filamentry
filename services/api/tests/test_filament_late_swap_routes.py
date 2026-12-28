@@ -655,3 +655,19 @@ def test_activity_names_the_grams_that_came_after_a_weighing(desk: Desk) -> None
     desk.correct(print_id, desk.line("Black", "11.55", after_weigh_in_g="11.55"))
     desk.correct(print_id, desk.line("Black", None, after_weigh_in_g="20"))
     assert "11.55 g to at least 20 g." in desk.last_told("ledger.corrected")
+
+
+def test_grams_of_a_spool_that_a_correction_named_move_from_its_present_slot(desk: Desk) -> None:
+    """White was recorded in slot 2 when the print was logged on Black, then in slot 3, and then the
+    print was put on White. So its grams came from slot 3 only, and what is offered can be saved."""
+    desk.add_spool("Grey", 300)
+    print_id = desk.log(desk.line("Black", "6"))
+    desk.put_in(3, "White", "09:00")
+    desk.correct(print_id, desk.line("White", "6"))
+
+    asked = desk.put_in(3, "Grey", "09:30")
+
+    assert [one["attempt_id"] for one in asked["confirmed_prints"]] == [print_id]
+    result = desk.move(asked)
+    assert (result["moved"], result["left_out"]) == ([print_id], [])
+    assert desk.used(print_id) == grams(Grey=6)

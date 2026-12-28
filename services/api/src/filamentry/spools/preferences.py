@@ -1,7 +1,9 @@
 """The module's own settings."""
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,7 +15,7 @@ from filamentry.core.errors import InvalidInputError
 from filamentry.core.listeners import announce
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS, SpoolPreferences
 from filamentry.spools.inputs import exact_grams
-from filamentry.spools.margin import SpareFilament
+from filamentry.spools.margin import SpareWanted
 from filamentry.spools.models import SpoolSettings
 
 # ASSUMPTION(low-stock-threshold): the handover names no number, so the owner starts at 100 g.
@@ -24,15 +26,17 @@ _LONGEST_WEIGHT_AGE_DAYS = 365
 
 @dataclass
 class SpareAsked:
-    """A question: how much spare does the owner want now? The planner has that setting, and the
-    spools may not call it. It listens (``core/listeners.py``) and puts the answer in ``spare``."""
+    """A question: how much spare does the owner want now, and with how much were these planned
+    prints accepted? The planner knows both, and the spools may not call it. It listens
+    (``core/listeners.py``) and puts the answer in ``spare``."""
 
-    spare: SpareFilament = field(default_factory=SpareFilament)
+    planned_run_ids: Collection[UUID] = ()
+    spare: SpareWanted = field(default_factory=SpareWanted)
 
 
-def spare_now(session: Session) -> SpareFilament:
-    """For prints outside the plan. An accepted plan keeps the values it was made with."""
-    asked = SpareAsked()
+def spare_wanted(session: Session, planned_run_ids: Collection[UUID]) -> SpareWanted:
+    """An accepted plan keeps the values it was made with, on whatever spool its plates print."""
+    asked = SpareAsked(planned_run_ids)
     announce(session, asked)
 
     return asked.spare

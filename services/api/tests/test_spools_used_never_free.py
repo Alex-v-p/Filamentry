@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
+from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
 from filamentry.filament.schemas_slots import SlotChanged, SlotChangeRequest
@@ -81,7 +82,9 @@ def asked(changed: SlotChanged) -> list[tuple[UUID, str, Decimal | None]]:
 # --- Another spool since "I don't know", after a confirmed print (D4, "Slots") --------------------
 
 
-def test_another_spool_since_unknown_is_held_by_the_last_confirmed_print(scene: Scene) -> None:
+def test_another_spool_since_unknown_is_held_by_every_confirmed_print_before_it(
+    scene: Scene,
+) -> None:
     earlier = clip(scene, started="09:10", ended="09:40")
     confirm(scene, earlier, ("Black A", "4"))
     print_ = clip(scene)
@@ -93,11 +96,12 @@ def test_another_spool_since_unknown_is_held_by_the_last_confirmed_print(scene: 
     assert booked(scene, print_) == {"Black A": 9, "Black C": None}
     assert new_plates(scene, "Black C") == 0
     assert waits(scene, print_)
-    # One swap, so one print asks about it.
-    assert booked(scene, earlier) == {"Black A": 4}
+    # One swap, but nobody knows in which of the two prints.
+    assert booked(scene, earlier) == {"Black A": 4, "Black C": None}
 
     undo(scene, changed.event_id)
 
+    assert booked(scene, earlier) == {"Black A": 4}
     assert booked(scene, print_) == {"Black A": 9}
     assert new_plates(scene, "Black C") == 176
     assert not waits(scene, print_)
@@ -221,6 +225,349 @@ def test_just_now_corrected_to_unknown_is_held_by_a_print_that_waits(scene: Scen
 
     assert in_print(scene, print_) == ["Black A", "Black C"]
     assert new_plates(scene, "Black C") == 0
+
+
+# --- Only the start of the spool in the slot becomes "I don't know" (D4, "Slots"; D6) -------------
+
+
+def with_black_c_before(session: Session, since: str) -> Scene:
+    """Black C was in slot 1 until Black A, ``since`` then."""
+    scene = new_scene(session)
+    scene.load(1, "Black C")
+    scene.load(1, "Black A", since)
+
+    return scene
+
+
+def estimates(scene: Scene, print_: Attempt) -> list[Decimal | None]:
+    return [one.estimate_g for one in spools.spools_of_print(scene.session, print_.id)]
+
+
+def assert_both_held(scene: Scene, print_: Attempt) -> None:
+    assert sorted(map(str, in_print(scene, print_))) == ["Black A", "Black C"]
+    assert estimates(scene, print_) == [None, None]
+    assert new_plates(scene, "Black A") == new_plates(scene, "Black C") == 0
+    assert waits(scene, print_)
+
+
+@pytest.fixture
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    follow(monkeypatch)
+
+
+START_BEFORE_DURING_AFTER = ["09:00", "10:30", "12:00"]
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+def test_a_start_corrected_to_unknown_holds_both_spools(session: Session, start: str) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = clip(scene)
+    before = in_print(scene, print_)
+    free_before = [new_plates(scene, name) for name in ("Black A", "Black C")]
+
+    changed = put(scene, 1, "Black A", None)
+    assert_both_held(scene, print_)
+
+    # The same answer again changes nothing.
+    assert not put(scene, 1, "Black A", None).changed
+    assert_both_held(scene, print_)
+
+    [put_back] = undo(scene, changed.event_id)
+    assert in_print(scene, print_) == before
+    assert [new_plates(scene, name) for name in ("Black A", "Black C")] == free_before
+
+    undo(scene, put_back)
+    assert_both_held(scene, print_)
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+@pytest.mark.parametrize(
+    ("since", "in_form"),
+    [("09:30", ["Black A"]), ("10:40", ["Black C", "Black A"]), ("12:30", ["Black C"])],
+)
+def test_a_known_time_after_an_unknown_start_decides(
+    session: Session, start: str, since: str, in_form: list[str]
+) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = clip(scene)
+    put(scene, 1, "Black A", None)
+
+    put(scene, 1, "Black A", since)
+    assert in_print(scene, print_) == in_form
+
+    for name in ("Black A", "Black C"):
+        assert (new_plates(scene, name) == 0) is (name in in_form)
+
+    # Corrected twice.
+    put(scene, 1, "Black A", None)
+    assert_both_held(scene, print_)
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+def test_the_hold_of_a_start_that_became_unknown_ends_with_the_grams(
+    session: Session, start: str
+) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = clip(scene)
+    put(scene, 1, "Black A", None)
+
+    confirm(scene, print_, ("Black A", "9"))
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert new_plates(scene, "Black C") == 0
+
+    confirm(scene, print_, ("Black A", "9"), ("Black C", "0"))
+    assert new_plates(scene, "Black C") == 176
+    assert not waits(scene, print_)
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+def test_a_form_without_the_spool_of_the_slot_leaves_it_held(session: Session, start: str) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = clip(scene)
+    put(scene, 1, "Black A", None)
+
+    confirm(scene, print_, ("Black C", "9"))
+
+    assert booked(scene, print_) == {"Black C": 9, "Black A": None}
+    assert new_plates(scene, "Black A") == 0
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+def test_a_weighing_after_the_print_frees_a_spool_with_an_unknown_start(
+    session: Session, start: str
+) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = clip(scene)
+    put(scene, 1, "Black A", None)
+
+    weighed = NewReading(gross_g=Decimal(376), measured_at=at("11:30"))
+    spools.record_reading(scene.session, OWNER, scene.spools["Black C"], weighed)
+
+    assert new_plates(scene, "Black C") == 176
+    assert new_plates(scene, "Black A") == 0
+    assert waits(scene, print_)
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", ["10:30", "12:00"])
+def test_a_print_logged_on_the_spool_before_holds_the_one_that_followed(
+    session: Session, start: str
+) -> None:
+    scene = with_black_c_before(session, start)
+    print_ = log(scene, ("Black C", "9"))
+
+    put(scene, 1, "Black A", None)
+
+    assert booked(scene, print_)["Black C"] == 9
+    assert new_plates(scene, "Black A") == 0
+    assert waits(scene, print_)
+
+
+@pytest.mark.usefixtures("_clock")
+@pytest.mark.parametrize("start", START_BEFORE_DURING_AFTER)
+def test_a_logged_print_without_a_result_holds_both_spools(session: Session, start: str) -> None:
+    scene = with_black_c_before(session, start)
+    new = NewAttempt(
+        AttemptState.SUCCEEDED,
+        name="Desk hook",
+        printer_id=scene.printer.id,
+        started_at=at("10:00"),
+        ended_at=at("11:00"),
+    )
+    print_ = attempts.log(scene.session, OWNER, new)
+
+    put(scene, 1, "Black A", None)
+
+    assert new_plates(scene, "Black A") == new_plates(scene, "Black C") == 0
+    assert waits(scene, print_)
+
+
+# --- The same start, of another spool, after a confirmed print -----------------------------------
+
+
+def test_just_now_corrected_to_unknown_is_held_by_the_confirmed_prints(scene: Scene) -> None:
+    earlier = clip(scene, started="09:10", ended="09:40")
+    confirm(scene, earlier, ("Black A", "4"))
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    put(scene, 1, "Black C", "12:00")
+    assert new_plates(scene, "Black C") == 176
+
+    changed = put(scene, 1, "Black C", None)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert booked(scene, earlier) == {"Black A": 4, "Black C": None}
+    assert new_plates(scene, "Black C") == 0
+    assert waits(scene, print_)
+
+    [put_back] = undo(scene, changed.event_id)
+    assert booked(scene, print_) == {"Black A": 9}
+    assert new_plates(scene, "Black C") == 176
+
+    undo(scene, put_back)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+    put(scene, 1, "Black C", "12:30")
+    assert booked(scene, print_) == {"Black A": 9}
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_an_answer_about_the_other_spool_stays_when_its_start_becomes_unknown(
+    scene: Scene,
+) -> None:
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+    confirm(scene, print_, ("Black A", "9"), ("Black C", "0"))
+    put(scene, 1, "Black C", "12:00")
+
+    put(scene, 1, "Black C", None)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": 0}
+    assert new_plates(scene, "Black C") == 176
+
+
+# --- Every confirmed print that the swap may lie in -----------------------------------------------
+
+
+def two_confirmed(scene: Scene) -> tuple[Attempt, Attempt]:
+    earlier = clip(scene, started="09:10", ended="09:40")
+    confirm(scene, earlier, ("Black A", "4"))
+    later = clip(scene)
+    confirm(scene, later, ("Black A", "9"))
+
+    return earlier, later
+
+
+@pytest.mark.parametrize("is_later_first", [True, False])
+def test_an_unknown_swap_is_held_until_every_print_is_accounted_for(
+    scene: Scene, *, is_later_first: bool
+) -> None:
+    earlier, later = two_confirmed(scene)
+    put(scene, 1, "Black C", None)
+    assert waits(scene, earlier) and waits(scene, later)
+    answers = [(later, "9"), (earlier, "4")]
+
+    if not is_later_first:
+        answers.reverse()
+
+    [(first, first_g), (second, second_g)] = answers
+    confirm(scene, first, ("Black A", first_g), ("Black C", "0"))
+    assert not waits(scene, first)
+    assert new_plates(scene, "Black C") == 0
+
+    confirm(scene, second, ("Black A", second_g), ("Black C", "0"))
+    assert not waits(scene, second)
+    assert new_plates(scene, "Black C") == 176
+
+
+@pytest.mark.parametrize(
+    ("since", "with_black_c"),
+    [("12:00", []), ("10:30", ["later"]), ("09:20", ["earlier", "later"])],
+)
+def test_a_known_start_takes_the_question_from_the_prints_before_it(
+    scene: Scene, since: str, with_black_c: list[str]
+) -> None:
+    earlier, later = two_confirmed(scene)
+    put(scene, 1, "Black C", None)
+
+    put(scene, 1, "Black C", since)
+
+    found = {"earlier": booked(scene, earlier), "later": booked(scene, later)}
+    assert [name for name, lines in found.items() if "Black C" in lines] == with_black_c
+    assert (new_plates(scene, "Black C") == 0) is bool(with_black_c)
+
+
+def test_a_weighing_after_both_prints_frees_the_other_spool(scene: Scene) -> None:
+    two_confirmed(scene)
+    put(scene, 1, "Black C", None)
+
+    weighed = NewReading(gross_g=Decimal(376), measured_at=at("11:30"))
+    spools.record_reading(scene.session, OWNER, scene.spools["Black C"], weighed)
+
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_prints_before_the_last_known_content_are_not_asked(scene: Scene) -> None:
+    earlier = clip(scene, started="09:10", ended="09:40")
+    confirm(scene, earlier, ("Black A", "4"))
+    scene.add("White", 584)
+    put(scene, 1, "White", "09:50")
+    print_ = clip(scene)
+    confirm(scene, print_, ("White", "9"))
+
+    put(scene, 1, "Black C", None)
+
+    assert booked(scene, earlier) == {"Black A": 4}
+    assert booked(scene, print_) == {"White": 9, "Black C": None}
+
+
+# --- Confirmed while the slot change was undone ---------------------------------------------------
+
+
+@pytest.mark.parametrize("named_first", [None, "12:00"])
+def test_a_print_confirmed_while_the_change_was_undone_is_asked_when_it_is_put_back(
+    scene: Scene, named_first: str | None
+) -> None:
+    """``named_first``: Black C had a known start, and only that became "I don't know"."""
+    print_ = clip(scene)
+
+    if named_first is not None:
+        put(scene, 1, "Black C", named_first)
+
+    changed = put(scene, 1, "Black C", None)
+    [put_back] = undo(scene, changed.event_id)
+    confirm(scene, print_, ("Black A", "9"))
+    assert booked(scene, print_) == {"Black A": 9}
+
+    [undo_again] = undo(scene, put_back)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert new_plates(scene, "Black C") == 0
+    assert waits(scene, print_)
+
+    [put_back] = undo(scene, undo_again)
+    assert booked(scene, print_) == {"Black A": 9}
+    assert new_plates(scene, "Black C") == 176
+
+    undo(scene, put_back)
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+    put(scene, 1, "Black C", "12:30")
+    assert booked(scene, print_) == {"Black A": 9}
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_a_known_start_that_freed_the_spool_stays_once_the_print_is_confirmed(
+    scene: Scene,
+) -> None:
+    """So "I don't know" can't come back for a print that was confirmed without Black C."""
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+    changed = put(scene, 1, "Black C", "12:00")
+    confirm(scene, print_, ("Black A", "9"))
+    assert booked(scene, print_) == {"Black A": 9}
+
+    with pytest.raises(ConflictError) as refusal:
+        undo(scene, changed.event_id)
+
+    assert refusal.value.code == "cannot_be_undone"
+    assert booked(scene, print_) == {"Black A": 9}
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_an_answer_given_while_the_change_was_undone_is_kept(scene: Scene) -> None:
+    print_ = clip(scene)
+    changed = put(scene, 1, "Black C", None)
+    confirm(scene, print_, ("Black A", "9"), ("Black C", "0"))
+
+    undo(scene, *undo(scene, changed.event_id))
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": 0}
+    assert new_plates(scene, "Black C") == 176
 
 
 # --- The content before it is since "I don't know" as well ----------------------------------------

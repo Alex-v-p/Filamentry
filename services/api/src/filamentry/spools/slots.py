@@ -26,11 +26,12 @@ from filamentry.spools.models import SlotInterval, Spool
 from filamentry.spools.open_lines import NOTHING_REOPENED, SpoolsThatLeft, joined_prints
 from filamentry.spools.reopened_prints import (
     PrintsAtStart,
-    last_print_before,
     lines_opened_by,
     lock_prints_during,
+    maybe_swapped_lines,
     open_maybe_swapped,
     prints_during,
+    prints_maybe_swapped,
 )
 from filamentry.spools.slot_history import (
     ReplacedIntervals,
@@ -189,8 +190,8 @@ def assign_slot(
         if is_new_start and current is not None and current.spool_id is not None
         else None
     )
-    # Another spool since nobody knows when: the swap may lie in the last print before it.
-    maybe_swapped = last_print_before(session, change)
+    # A spool since nobody knows when: the swap may lie in every print on the one before it.
+    maybe_swapped = prints_maybe_swapped(session, change)
     left_prints = SpoolsThatLeft(session, prints, only_by_hand=True)
     replaced = ReplacedIntervals()
     watch = StockWatch(session)
@@ -229,9 +230,15 @@ def assign_slot(
 
         if at_start is not None and current is not None:
             reopened = at_start.follow(
-                lines_opened_by(session, current), since_unknown=change.since_unknown
+                lines_opened_by(session, current),
+                since_unknown=change.since_unknown,
+                maybe_swapped=(
+                    maybe_swapped_lines(session, maybe_swapped, change, current.spool_id)
+                    if current.spool_id is not None
+                    else ()
+                ),
             )
-        elif spool is not None and maybe_swapped is not None:
+        elif spool is not None and maybe_swapped:
             reopened = open_maybe_swapped(session, maybe_swapped, change, spool.id)
 
     if too_early is None:

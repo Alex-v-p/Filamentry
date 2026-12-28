@@ -4,7 +4,7 @@ Every writer locks the settings row first, so hours and dates are always checked
 other as they are stored. The rules are in ``setting_rules``. Services never commit.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import asdict, fields, replace
 from decimal import Decimal
 from typing import Any
@@ -29,10 +29,12 @@ from filamentry.core.quantities import format_decimal
 from filamentry.planner import history_text
 from filamentry.planner.contracts import HourLine, HoursOwner, PlannerSettings, PlannerValues
 from filamentry.planner.models import SETTINGS_ID, SettingsRow
+from filamentry.planner.plan_contracts import PlanState
+from filamentry.planner.plan_models import PlanRow, PlanRunRow
 from filamentry.planner.setting_rules import check_values
 from filamentry.planner.stored_dates import current_dates, today
 from filamentry.spools import service as spools
-from filamentry.spools.margin import SpareFilament
+from filamentry.spools.margin import SpareFilament, SpareWanted
 from filamentry.spools.preferences import SpareAsked
 
 HOUR_FIELDS = (*history_text.SWAP_HOURS, history_text.SLEEP_HOURS)
@@ -49,9 +51,45 @@ def setting_value_name(field: str) -> str:
 
 
 def answer_spare(session: Session, asked: SpareAsked) -> None:
-    """The spools hold prints outside the plan by the present setting."""
+    """The spools hold prints outside the plan by the present setting, and a planned print by the
+    one of its plan."""
     settings = read_settings(session)
-    asked.spare = SpareFilament(1 + settings.extra_percent / 100, settings.extra_g)
+    asked.spare = SpareWanted(
+        now=_spare(settings.extra_percent, settings.extra_g),
+        of_plan=_spare_of_plans(session, asked.planned_run_ids),
+    )
+
+
+def _spare_of_plans(
+    session: Session, planned_run_ids: Collection[UUID]
+) -> dict[UUID, SpareFilament]:
+    """By the last accepted plan in which each of these prints still had to start: that one made its
+    reservation. A later plan only lists it as started."""
+    if not planned_run_ids:
+        return {}
+
+    rows = session.execute(
+        select(PlanRunRow.run_id, PlanRow.settings)
+        .join(PlanRow, PlanRow.id == PlanRunRow.plan_id)
+        .where(
+            PlanRunRow.run_id.in_(planned_run_ids),
+            PlanRunRow.place.is_not(None),
+            PlanRunRow.had_started.is_(False),
+            PlanRow.number.is_not(None),
+            PlanRow.state != PlanState.UNDONE,
+        )
+        .order_by(PlanRow.number)
+    )
+
+    # The last one of each print counts.
+    return {
+        run_id: _spare(Decimal(stored["extra_percent"]), Decimal(stored["extra_g"]))
+        for run_id, stored in rows
+    }
+
+
+def _spare(extra_percent: Decimal, extra_g: Decimal) -> SpareFilament:
+    return SpareFilament(1 + extra_percent / 100, extra_g)
 
 
 def get_preferences(session: Session) -> PlannerSettings:
