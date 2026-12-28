@@ -55,7 +55,8 @@ jobs:
   api-tests:
     name: API tests (part ${{ matrix.part }} of 16)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The files are divided by size, so the part with the planner's calculations takes much longer.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

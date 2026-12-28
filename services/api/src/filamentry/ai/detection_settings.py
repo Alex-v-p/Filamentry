@@ -75,6 +75,17 @@ def settings(session: Session, *, lock: bool = False) -> DetectionSettings:
     return session.get_one(DetectionSettings, _SINGLE_ROW, with_for_update=lock or None)
 
 
+def rule_now(session: Session) -> tuple[str, int]:
+    """Sensitivity and duration, without making the row: loading the demo data leaves nothing of its
+    own behind."""
+    row = session.get(DetectionSettings, _SINGLE_ROW)
+
+    if row is None:
+        return _START_VALUES["sensitivity"], _START_VALUES["persistence_s"]
+
+    return row.sensitivity, row.persistence_s
+
+
 def update_settings(
     session: Session, actor: Actor, wanted: DetectionSettingsUpdate
 ) -> DetectionSettings:

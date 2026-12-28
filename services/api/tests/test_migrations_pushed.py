@@ -25,6 +25,7 @@ PUSHED = {
     "0010_demo": "0dcf26a2c127b6ef",
     "0011_storage": "243dfec7c7dc9a00",
     "0012_own_slots": "f6f8b1ed6a0b9020",
+    "0013_trial_uploads": "60f586bb47c33334",
 }
 
 
