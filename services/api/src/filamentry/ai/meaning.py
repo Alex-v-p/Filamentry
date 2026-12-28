@@ -450,7 +450,8 @@ def _finish_comparison(
 
         if error is None:
             reasons = {
-                item.reason for item in runs.items_of(session, run_id)
+                item.reason
+                for item in runs.items_of(session, run_id)
                 if item.state != RunItemState.DONE
             }
             if reasons == {_MODEL_UNAVAILABLE}:
