@@ -191,6 +191,56 @@ it('brings typed grams back when the owner returns to "Yes"', async () => {
   }
 });
 
+it('never empties typed grams in silence, whichever answer came first', async () => {
+  await askedAfterTyping();
+  radios()[0].click();
+  await settle();
+  radios()[1].click();
+  await settle();
+
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 30 g for the whole print.');
+
+  await press('Save print');
+  http.expectNone(LOG);
+  expect(element.textContent).toContain('Fill in the grams');
+
+  radios()[2].click();
+  await settle();
+
+  expect(gramsField().value).toBe('30');
+});
+
+it('keeps grams that were typed before the question was answered', async () => {
+  await askedAfterTyping();
+  await type('5');
+  radios()[1].click();
+  await settle();
+
+  expect(gramsField().value).toBe('');
+  expect(element.textContent).toContain('You entered 5 g for the whole print.');
+
+  radios()[0].click();
+  await settle();
+
+  expect(gramsField().value).toBe('5');
+});
+
+it('fills in what the weighing measured when "No, 6 g" becomes "Yes"', async () => {
+  await open(
+    confirm,
+    facts({ lines: [{ ...line, suggested_g: null, question: question(AT_18_12) }] }),
+  );
+  radios()[1].click();
+  await settle();
+  await type('6');
+  radios()[0].click();
+  await settle();
+
+  expect(Number(gramsField().value)).toBe(20);
+  expect(element.textContent).not.toContain('You entered 6 g');
+});
+
 it('asks about every chosen or added spool before it is confirmed', async () => {
   await open(confirm, facts({ lines: [{ ...unknownLine, channel: 1 }] }));
   await chooseSpool(button('Choose'), blackC);
