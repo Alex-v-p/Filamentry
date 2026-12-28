@@ -24,6 +24,8 @@ _STOPPED = {
     MissReason.AI_OFF: "AI was off",
     MissReason.NO_PICTURE_MODEL: "There was no model that reads pictures",
     MissReason.MODEL_TIMEOUT: "The model answered too late",
+    MissReason.INVALID_REPLY: "The model gave no usable answer",
+    MissReason.NO_FRAME: "There were no pictures to look at",
     MissReason.NOT_RUN: "Filamentry stopped unexpectedly",
 }
 

@@ -6,7 +6,8 @@ result stays until the new one is ready.
 """
 
 import time
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -327,7 +328,14 @@ def _next_step(job: JobContext, run_id: UUID) -> _Step | None:
         unanswered = _unanswered(rows[:waiting], scores)
 
         if len(unanswered) >= detection_rules.UNANSWERED_IN_A_ROW:
-            _stop_unanswered(session, trial, run, rows, unanswered)
+            reason = MissReason(unanswered[0].reason or MissReason.MODEL_UNAVAILABLE)
+            _stop_unanswered(session, trial, run, rows, unanswered, reason)
+            return None
+
+        if waiting is None and all(score.scores is None for score in scores.values()):
+            # Nothing was checked, so there is no result to put in the place of the old one.
+            reason = _usual_reason(scores.values())
+            _stop_unanswered(session, trial, run, rows, scores.values(), reason)
             return None
 
         if waiting is None:
@@ -484,16 +492,22 @@ def _unanswered(rows: Sequence[TrialPicture], scores: dict[UUID, TrialScore]) ->
     return found
 
 
+def _usual_reason(scores: Iterable[TrialScore]) -> MissReason:
+    """Why most pictures weren't checked. Without any, the owner skipped them all meanwhile."""
+    reasons = Counter(sorted(score.reason for score in scores if score.reason is not None))
+
+    return MissReason(reasons.most_common(1)[0][0]) if reasons else MissReason.NO_FRAME
+
+
 def _stop_unanswered(
     session: Session,
     trial: Trial,
     run: TrialRun,
     rows: Sequence[TrialPicture],
-    unanswered: Sequence[TrialScore],
+    unanswered: Iterable[TrialScore],
+    reason: MissReason,
 ) -> None:
     """What was checked stays. These pictures get another chance when it goes on."""
-    reason = MissReason(unanswered[0].reason or MissReason.MODEL_UNAVAILABLE)
-
     for score in unanswered:
         session.delete(score)
 
