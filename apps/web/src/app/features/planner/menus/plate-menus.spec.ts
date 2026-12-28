@@ -1,6 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
@@ -63,6 +64,23 @@ describe('PlateMenus', () => {
     await press('Undo');
 
     expect(http.expectOne('/api/v1/planner/draft').request.body.changes[0].times).toBe(1);
+  });
+
+  it('opens the log of a print with the name of the plate', async () => {
+    const origin = document.body.appendChild(document.createElement('button'));
+    const row = plateRow({ ...ROW, status: 'planned' } as ServerRow);
+    const open = vi
+      .spyOn(TestBed.inject(PrintResultForms), 'open')
+      .mockResolvedValue({ kind: 'cancelled' });
+
+    void TestBed.inject(PlateMenus).open({ row, origin });
+    await answer(http, '/api/v1/planner/draft', { changes: [] });
+    await press('Mark as printed');
+
+    expect(open.mock.calls[0][0]).toEqual({
+      use: 'log',
+      about: { plannedRunId: 'run-1', plateId: 'holder', name: 'Holder' },
+    });
   });
 
   const BLACK = { channel: 1, material: 'PETG', colour_name: 'Black' };

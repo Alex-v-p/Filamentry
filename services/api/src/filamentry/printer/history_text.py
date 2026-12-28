@@ -116,7 +116,7 @@ def _unseen_end(end: SeenEnd) -> str:
 def print_marked_started(
     actor: Actor, subject: PrintSubject, started_at: datetime | None, spools: Sequence[LinkedItem]
 ) -> Words:
-    """``spools``: what was in the slots of the plate, when that is known for all of them."""
+    """``spools``: those it prints from, when all of them are known."""
     what: Wording = subject.called
     in_model: Wording = f"{who(actor)} marked a print as started"
 

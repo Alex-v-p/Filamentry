@@ -1,5 +1,6 @@
 """What the owner does with attempts: logging by hand, editing, merging and listing."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -30,19 +31,18 @@ from filamentry.printer import (
     slots_reported,
 )
 from filamentry.printer.answers import answers_of
-from filamentry.printer.contents import known_plate, replace_contents, used_channels
+from filamentry.printer.contents import replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, SourceKind
-from filamentry.printer.form_lines import places_of_form
+from filamentry.printer.form_lines import draft_lines, places_of_form
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
-from filamentry.printer.own_slots import slots_id
 from filamentry.printer.print_filaments import note_logged
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import Confirmation, PrintTimes, WaitingForm, keep_form
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, SlotKind, UsageLine
+from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, UsageLine
 
 
 @dataclass(frozen=True)
@@ -273,12 +273,27 @@ def _save_form(
         attempt.notes = new.form.notes if new.form.notes.strip() else None
 
     if new.form.lines:
-        lines = tuple(
-            UsageLine(line.spool_id, line.channel, None, Provenance.MANUAL)
-            for line in places.with_open_lines(new.form.lines)
-        )
+        lines = _spools_in_use(places.with_open_lines(new.form.lines))
         keep_form(attempt, WaitingForm(result=None, lines=lines), because=None)
         filament_use.report(session, attempt)
+
+
+def _spools_in_use(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
+    """Without the number on the line of a known spool. "Mark as started" goes by the colours of the
+    file, and colour 1 can be in slot 3. ``spools`` looks up which slot a named spool was in, so a
+    wrong number would only hide the print from a late swap of the right slot."""
+    in_use = (
+        UsageLine(
+            spool_id=line.spool_id,
+            channel=line.channel if line.spool_id is None else None,
+            grams=None,
+            provenance=Provenance.MANUAL,
+        )
+        for line in lines
+    )
+
+    # One spool can be on two colours.
+    return tuple(dict.fromkeys(in_use))
 
 
 def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
@@ -305,9 +320,9 @@ def _record_logged(session: Session, actor: Actor, attempt: Attempt) -> None:
         entry_facts[history.RESULT_FACT] = outcome_of(attempt).value
 
     if attempt.state == AttemptState.RUNNING:
-        loaded = _spools_of_plate(session, attempt, attempt.started_at)
-        about = About(subject, loaded, planned)
-        words = history_text.print_marked_started(actor, subject, attempt.started_at, loaded)
+        in_use = _known_spools(session, attempt)
+        about = About(subject, in_use, planned)
+        words = history_text.print_marked_started(actor, subject, attempt.started_at, in_use)
         # Until it has a result.
         undo = history.while_unchanged(history.outcome(attempt.id))
     else:
@@ -346,27 +361,18 @@ def _used_in_words(session: Session, attempt: Attempt) -> Wording:
     return not_counted or used or "Grams unknown."
 
 
-def _spools_of_plate(
-    session: Session, attempt: Attempt, at: datetime | None
-) -> tuple[LinkedItem, ...]:
-    """What was in the slots that the plate uses. Nothing when that is not known for all of them."""
-    plate = known_plate(session, attempt.plate_id)
+def _known_spools(session: Session, attempt: Attempt) -> tuple[LinkedItem, ...]:
+    """The spools that it prints from: those the owner named, else the loaded ones that its plate
+    needs. Nothing when one of them is unknown."""
+    lines = draft_lines(session, attempt)
+    spool_ids = [line.stock.spool_id for line in lines if line.stock is not None]
 
-    if plate is None or at is None:
+    if len(spool_ids) != len(lines):
         return ()
 
-    slots = slots_id(attempt.printer_id, simulated=attempt.simulated)
-    loaded = {
-        slot.channel: slot.spool_id
-        for slot in spools.slots_at(session, slots, at)
-        if slot.slot_kind is SlotKind.FEEDER
-    }
-    wanted = [loaded.get(channel.channel) for channel in used_channels(plate)]
+    items = history.spool_items(session, spool_ids)
 
-    if None in wanted:
-        return ()
-
-    return tuple(history.spool_items(session, {one for one in wanted if one}).values())
+    return tuple(items[spool_id] for spool_id in dict.fromkeys(spool_ids))
 
 
 def listing(*, state: AttemptState | None, printer_id: UUID | None) -> Select[Attempt]:
