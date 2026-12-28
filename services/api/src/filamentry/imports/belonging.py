@@ -87,6 +87,49 @@ def question_about_place(
     return found
 
 
+# --- Another shape than the revision, on the page of a model ---
+
+
+def question_about_other_shape(
+    session: Session, record: ImportRecord, model_id: UUID, revision_id: UUID | None
+) -> QuestionOut | None:
+    """ "It's a new revision" or "Add it to revision b" (D2 M28.27), with nothing chosen.
+
+    For a file with one shape that the model, which has one part, doesn't have. ``revision_id``:
+    the one the form was opened on; null takes the one in use. ``None``: nothing to ask, also
+    when the shape of the file or of the model isn't known.
+    """
+    parsed = parsed_of(record)
+
+    if parsed is None or parsed.geometry is None:
+        return None
+
+    [model] = KnownLibrary(session, [model_id]).models
+    groups = group_objects(file_objects(parsed, record.file_name))
+
+    if len(model.parts) != 1 or len(groups) != 1 or not model.shapes:
+        return None
+
+    fingerprint = groups[0].fingerprint
+
+    if fingerprint is None or fingerprint in model.shapes:
+        return None
+
+    ref = model.parts[0].best_revision
+
+    if revision_id is not None:
+        ref = library.revision_refs(session, [revision_id]).get(revision_id, ref)
+
+    if ref is None:
+        return None
+
+    choices = [
+        _of_revision(model, ref, kind, []) for kind in (Belongs.NEW_REVISION, Belongs.REVISION)
+    ]
+
+    return _question(QuestionCode.CLOSE_SHAPE, choices, suggest=False)
+
+
 # --- 1. The same file -----------------------------------------------------------------------------
 
 

@@ -345,3 +345,28 @@ def test_typed_grams_of_nothing_are_refused(incoming: Incoming, grams: list[str]
     assert refused.status_code == 422, refused.text
     assert "Leave the grams empty when you do not know them." in refused.text
     assert _get(incoming, draft)["draft"]["estimates"] == []
+
+
+@pytest.mark.parametrize("answer", ["revision", "new_revision"])
+def test_a_new_shape_asks_whether_it_is_a_new_revision(incoming: Incoming, answer: str) -> None:
+    """D2 M28.27, D3 E22: nothing is chosen beforehand."""
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    [part] = incoming.client.get(f"/api/v1/library/models/{model_id}").json()["parts"]
+    [revision] = part["revisions"]
+    draft = _with_file(incoming, _open(incoming, model_id), "wide.3mf", one_part("s-wide"))
+    [question] = draft["questions"]
+
+    assert (question["code"], question["suggested"]) == ("close_shape", None)
+    assert [(one["kind"], one["revision_id"]) for one in question["choices"]] == [
+        ("new_revision", revision["id"]),
+        ("revision", revision["id"]),
+    ]
+    assert (draft["can_save"], draft["waiting_for"], draft["revisions"]) == (False, ["answer"], [])
+
+    chosen = {"kind": answer, "revision_id": revision["id"]}
+    draft = _say(incoming, draft, belongs_to=chosen)
+    assert draft["can_save"], draft
+    saved = _save(incoming, draft)
+
+    assert saved.status_code == 200, saved.text
+    assert len(saved.json()["revision_ids"]) == (1 if answer == "new_revision" else 0)

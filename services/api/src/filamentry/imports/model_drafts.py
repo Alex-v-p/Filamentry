@@ -264,6 +264,13 @@ def _place(
 
     question = belonging.question_about_place(session, record, only_model_id=draft.model_id)
 
+    # A shape that is neither equal nor close to one of the model: the owner says what it is.
+    if question is None or not any(choice.match for choice in question.choices):
+        other = belonging.question_about_other_shape(session, record, draft.model_id, revision_id)
+
+        if other is not None:
+            return whole_model, other
+
     if question is None:
         # A shape that looks like nothing here: a new revision or part, asked per shape.
         kind = Belongs.WHOLE_MODEL if filing.is_slice_only(parsed) else Belongs.NEW_REVISION
