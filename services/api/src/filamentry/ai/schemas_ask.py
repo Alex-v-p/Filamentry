@@ -14,6 +14,8 @@ from filamentry.ai.schemas_detection import PrintCoverageOut
 from filamentry.ai.text import PlainText
 from filamentry.core.clock import local_timezone
 from filamentry.core.quantities import Seconds, UtcInstant, format_decimal
+from filamentry.printer.contracts import OwnerResult
+from filamentry.printer.schemas import HeaderResult
 
 
 # ── Text with named places ──────────────────────────────────────────────────────────────────────
@@ -208,6 +210,22 @@ class PrinterReport(BaseModel):
     ended_at: UtcInstant | None
 
 
+class EndedPrint(BaseModel):
+    """How the print of the answer ended: what was reported, beside what the owner says."""
+
+    # Without a record of the print, the name that the printer gave.
+    name: str | None
+    # As the printer reported it; for a print logged by hand as the owner entered it.
+    result: HeaderResult
+    # None: nobody noted yet how it went.
+    owner_result: OwnerResult | None
+    # False: it ended somewhere between the next two moments, or nobody knows when.
+    end_seen: bool
+    last_printing_at: UtcInstant | None
+    # The first status after it, or the end itself when that was seen.
+    first_after_at: UtcInstant | None
+
+
 class PrintCheckOut(BaseModel):
     """``print_check_rules.PrintCheck`` with the facts it was made from."""
 
@@ -215,7 +233,10 @@ class PrintCheckOut(BaseModel):
     about: AnswerLink | None
     picture_taken_at: UtcInstant | None
     has_picture: bool  # False with a time: it is no longer kept
+    # Of the printer now, or of an older print by its own records.
     printer: PrinterReport
+    # None: the print still goes on, or no print is known.
+    ended: EndedPrint | None
     coverage: PrintCoverageOut | None
     open_problems: list[CheckedProblem]
     earlier_problems: list[CheckedProblem]

@@ -45,7 +45,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundErr
 from filamentry.core.idempotency import known_outcome, try_to_hold_key
 from filamentry.core.undo import UndoEffect, UndoHandler, UndoRegistry
 from filamentry.library import service as library
-from filamentry.library.contracts import CollectionInfo, LibraryQuery
+from filamentry.library.contracts import CollectionInfo, LibraryQuery, ResultLayout
 from filamentry.library.schemas_browse import ModelSummary
 
 OPEN_FOR = timedelta(hours=24)
@@ -112,8 +112,15 @@ def _models_with(session: Session, words: str | None, *, only_sample: bool) -> l
     if words is None:
         return []
 
-    found = library.ranked_models(session, LibraryQuery(text=words)).model_ids[:_MOST_MODELS]
-    models = library.model_summaries(session, found)
+    found = library.ranked_models(session, LibraryQuery(text=words))
+
+    # A model with only some of the words isn't what was asked for.
+    if found.search is None or found.search.layout is ResultLayout.SOME_WORDS:
+        return []
+
+    # After one clear match come related models, which nobody named.
+    is_one = found.search.layout is ResultLayout.ONE
+    models = library.model_summaries(session, found.model_ids[: 1 if is_one else _MOST_MODELS])
 
     return [one for one in models if one.is_demo or not only_sample]
 

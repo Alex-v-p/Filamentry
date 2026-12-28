@@ -17,6 +17,7 @@ from filamentry.core.database import unit_of_work
 from filamentry.core.idempotency import hold_key
 from filamentry.core.undo import UndoRegistry
 from filamentry.library import service as library
+from filamentry.library.contracts import LibraryQuery, ResultLayout
 from tests.test_ai_ask_support import API, Demo, Factory, Node, load
 
 pytestmark = pytest.mark.postgres
@@ -167,6 +168,24 @@ def test_a_tag_and_models_out_of_a_collection_are_proposed_and_undone(
     assert _collections(demo)["Workshop"] == before - 1
     _post(demo, out, "undo")
     assert _collections(demo)["Workshop"] == before
+
+
+def test_a_change_of_one_named_model_leaves_the_related_ones_out(demo: Demo, node: Node) -> None:
+    # The sleeve has the word cable too, so it is shown as related.
+    node.chooses("change_library", change="tag_models", name="tidy", models_text="cable comb")
+    change = demo.ask("Tag the cable comb with tidy")["change"]
+
+    assert [item["name"] for item in change["items"]] == ["Cable comb, 7 slots"]
+
+
+def test_models_with_only_some_of_the_words_are_not_proposed(demo: Demo, node: Node) -> None:
+    with unit_of_work(demo.factory) as session:
+        found = library.ranked_models(session, LibraryQuery(text="cable zebra"))
+        assert found.search is not None and found.search.layout is ResultLayout.SOME_WORDS
+
+    node.chooses("change_library", change="tag_models", name="tidy", models_text="cable zebra")
+
+    assert demo.ask("Tag the cable zebra with tidy")["change"] is None
 
 
 # ── How it ends (criteria 26 and 31) ────────────────────────────────────────────────────────────
