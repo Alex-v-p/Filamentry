@@ -44,6 +44,21 @@ describe('a saved print check', () => {
     );
   });
 
+  it('omits current printer progress from an ended print’s evidence', () => {
+    expect(
+      printerReport({
+        ...UNKNOWN,
+        printer: {
+          ended_at: '2026-01-15T17:00:00Z',
+          is_fresh: true,
+          last_status_at: '2026-01-15T17:21:00Z',
+          percent: 84,
+          says: 'printing',
+        },
+      }),
+    ).toBeNull();
+  });
+
   it('names a handled finding as earlier and keeps its time', () => {
     expect(
       problemWords(

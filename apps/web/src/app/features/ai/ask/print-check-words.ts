@@ -67,7 +67,15 @@ export function printCheckTitle(check: PrintCheck): string {
   return TITLES[title];
 }
 
-export function printerReport(check: PrintCheck): string {
+export function printHasEnded(check: PrintCheck): boolean {
+  return check.printer.ended_at !== null || check.coverage?.end_known === true;
+}
+
+export function printerReport(check: PrintCheck): string | null {
+  if (printHasEnded(check)) {
+    return null;
+  }
+
   const { printer } = check;
 
   if (check.title === 'no_printer') {
@@ -89,7 +97,7 @@ export function printerReport(check: PrintCheck): string {
       : `, ${printer.percent} %`;
   const report = `${STATUS[printer.says]}${progress}`;
 
-  if (!printer.is_fresh || check.coverage?.end_known) {
+  if (!printer.is_fresh) {
     return time ? `At ${time} the printer reported ${report}.` : 'The printer’s status is unknown.';
   }
 

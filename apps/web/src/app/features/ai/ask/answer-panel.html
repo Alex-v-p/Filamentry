@@ -67,7 +67,9 @@
         }
       }
 
-      @if (loading() || active()) {
+      @if (startUnanswered()) {
+        <p class="note warn" role="status">No answer. Your question may have been sent.</p>
+      } @else if (loading() || active()) {
         <div class="col g12" aria-hidden="true">
           <div class="skel h-5 w-4/5"></div>
           <div class="skel h-5 w-3/5"></div>
@@ -130,6 +132,10 @@
     @if (needsBottomActions()) {
       <footer class="row g8 wrap border-t border-line px-4 py-3 sm:px-6">
         @if (active()) {
+          @if (startUnanswered()) {
+            <button appButton (click)="checkQuestion()">Check again</button>
+          }
+
           <button appButton [busy]="cancelling()" busyText="Cancelling" (click)="cancel()">
             Cancel
           </button>

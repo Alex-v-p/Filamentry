@@ -62,9 +62,9 @@ async function setup() {
     providers: [...saving.providers, { provide: ChangeActions, useValue: actions }],
   });
 
-  const open = async () => {
+  const open = async (initial = INITIAL) => {
     const fixture = TestBed.createComponent(ChangeForm);
-    fixture.componentRef.setInput('initial', INITIAL);
+    fixture.componentRef.setInput('initial', initial);
     fixture.detectChanges();
     await settle();
     return fixture;
@@ -156,6 +156,56 @@ describe('a proposed library change', () => {
     expect(page.closePanel).toHaveBeenCalledOnce();
     page.fixture.componentInstance.end();
     expect(page.closePanel).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a different draft open when an earlier turn-down is confirmed', async () => {
+    const page = await setup();
+    let confirm!: () => void;
+
+    page.actions.turnDown.mockImplementationOnce(async (_change, done) => {
+      confirm = done;
+      return 'no_answer';
+    });
+
+    const decline = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes('Don’t change anything'),
+    );
+    expect(decline).toBeDefined();
+    decline?.click();
+    await settle();
+
+    expect(page.fixture.componentInstance.noAnswer()).toBe(true);
+    page.fixture.componentInstance.end();
+    page.fixture.destroy();
+    expect(page.closePanel).not.toHaveBeenCalled();
+
+    const next = await page.open({ ...INITIAL, id: 'other-change', name: 'Labels' });
+    rename('Workshop labels');
+    confirm();
+    await settle();
+
+    expect(page.actions.dismiss).not.toHaveBeenCalled();
+    const name = (next.nativeElement as HTMLElement).querySelector('input[type="text"]');
+    expect((name as HTMLInputElement).value).toBe('Workshop labels');
+  });
+
+  it('requires activation of the approval button after editing the name', async () => {
+    const page = await setup();
+    rename('Network');
+    const name = find('input[type="text"]');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+
+    name.dispatchEvent(enter);
+    await settle();
+
+    expect(enter.defaultPrevented).toBe(true);
+    page.api.expectNone(`${PATH}/accept`);
+
+    submit();
+    const approval = page.api.expectOne({ method: 'POST', url: `${PATH}/accept` });
+    expect(approval.request.body.name).toBe('Network');
+    approval.flush(SAVED);
+    await settle();
   });
 
   it('looks up a lost reply using the same key and finishes once (D8.29)', async () => {

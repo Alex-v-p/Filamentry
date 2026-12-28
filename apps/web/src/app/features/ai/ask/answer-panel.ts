@@ -41,6 +41,7 @@ import { formatDate, formatDateTime, localDay } from '../../../core/format/insta
 import { ServerClock } from '../../../core/format/server-clock';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { Connection } from '../../../core/shell/connection';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import { Viewport } from '../../../core/shell/viewport';
@@ -58,7 +59,7 @@ import { ChangeForm } from '../changes/change-form';
 import { AnswerLine } from './answer-line';
 import { keptSubject, questionMessage } from './answer-words';
 import { PrintCheckView } from './print-check';
-import { printCheckTitle } from './print-check-words';
+import { printCheckTitle, printHasEnded } from './print-check-words';
 import { WrittenAnswer } from './written-answer';
 
 interface AnswerHistory {
@@ -106,6 +107,7 @@ export class AnswerPanel {
 
   private readonly runId = signal<string | null>(null);
   private readonly starting = signal<QuestionRequest | null>(null);
+  private readonly startSave = signal<TrackedSave<Question> | null>(null);
   private readonly startFailure = signal<QuestionRequest | null>(null);
   private readonly readFailure = signal<'gone' | 'missed' | null>(null);
   private reading: Subscription | undefined;
@@ -119,6 +121,7 @@ export class AnswerPanel {
   protected readonly search = inject(ShellSearch);
   protected readonly viewport = inject(Viewport);
   protected readonly offline = inject(Connection).isOffline;
+  protected readonly startUnanswered = computed(() => this.startSave()?.isWaiting() ?? false);
   protected readonly links = aiLinks;
   protected readonly result = signal<Question | null>(null);
   protected readonly reopened = computed(() => this.runId() !== this.freshRun);
@@ -146,6 +149,10 @@ export class AnswerPanel {
 
   protected readonly title = computed(() => {
     const run = this.result();
+
+    if (this.startUnanswered()) {
+      return 'Waiting for a reply';
+    }
 
     if (this.startFailure()) {
       return 'The question didn’t start';
@@ -251,7 +258,7 @@ export class AnswerPanel {
       ? [{ link: this.router.parseUrl(aiLinks.print(check.about.id)), label: 'Show the print' }]
       : [];
 
-    if (!check.coverage?.end_known && check.title !== 'no_printer') {
+    if (!printHasEnded(check) && check.title !== 'no_printer') {
       actions.push({ link: this.router.parseUrl(aiLinks.printer), label: 'See the live camera' });
     }
 
@@ -468,6 +475,14 @@ export class AnswerPanel {
     }
   }
 
+  protected checkQuestion(): void {
+    const save = this.startSave();
+
+    if (save?.isWaiting()) {
+      void this.pendingSaves.lookUp(save);
+    }
+  }
+
   protected async cancel(): Promise<void> {
     if (this.starting()) {
       await this.close();
@@ -529,6 +544,7 @@ export class AnswerPanel {
     this.startFailure.set(null);
     this.readFailure.set(null);
     this.result.set(null);
+    this.startSave.set(null);
     this.starting.set(request);
     this.search.setText(request.question);
     this.focusHeading();
@@ -556,6 +572,7 @@ export class AnswerPanel {
       },
     });
 
+    this.startSave.set(started);
     void started.send();
     const end = await started.ended;
 
@@ -565,6 +582,8 @@ export class AnswerPanel {
       }
       return;
     }
+
+    this.startSave.set(null);
 
     if (end.kind !== 'done' || !end.saved) {
       this.starting.set(null);
@@ -730,6 +749,7 @@ export class AnswerPanel {
     this.watchingChange?.unsubscribe();
     this.runId.set(null);
     this.result.set(null);
+    this.startSave.set(null);
     this.starting.set(null);
     this.startFailure.set(null);
     this.readFailure.set(null);

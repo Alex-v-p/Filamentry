@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
+import { map } from 'rxjs';
 
 import { aiLinks } from '../../../core/ai/ai-links';
 import { ApiClient } from '../../../core/api/api-client';
@@ -137,6 +138,13 @@ export class ChangeActions {
           path: { change_id: change.id },
           idempotencyKey,
         }),
+      readStored: () =>
+        this.read(change.id).pipe(
+          map((current) => ({
+            change: current,
+            kept: created && current.collection ? [current.collection] : [],
+          })),
+        ),
       done: (result) => {
         this.library.refresh();
         this.library.refreshContents();
@@ -145,7 +153,7 @@ export class ChangeActions {
           return { text: `Undone. Kept ${result.kept.map((item) => item.name).join(', ')}.` };
         }
 
-        if (created && change.collection && !result?.change.collection) {
+        if (created && change.collection && result?.change.collection === null) {
           const address = aiLinks.collection(change.collection.id);
 
           if (this.router.url.split('?')[0] === address) {

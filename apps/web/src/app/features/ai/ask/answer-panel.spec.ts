@@ -6,6 +6,7 @@ import { Router } from '@angular/router';
 
 import { AiState } from '../../../core/ai/ai-state';
 import { Ask, Question } from '../../../core/ai/ask';
+import { fakeSaving } from '../../../core/saves/save-testing';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import {
   cleanUpPage,
@@ -47,6 +48,7 @@ const RUN: Question = {
 class TestPage {}
 
 async function openPanel() {
+  const saving = fakeSaving();
   const available = signal(true);
   const refresh = vi.fn(() => available.set(false));
   const closeChange = vi.fn(async () => undefined);
@@ -56,6 +58,7 @@ async function openPanel() {
   await setUpSurfaces({
     routes: [{ path: '', component: TestPage }],
     providers: [
+      ...saving.providers,
       { provide: AiState, useValue: { answers: available, refresh } },
       { provide: ChangeActions, useValue: changes },
     ],
@@ -71,6 +74,7 @@ async function openPanel() {
     search: TestBed.inject(ShellSearch),
     available,
     refresh,
+    lookUps: saving.lookUps,
     closeChange,
     text: () => (fixture.nativeElement as HTMLElement).textContent ?? '',
   };
@@ -101,6 +105,38 @@ describe('the answer panel', () => {
     page.ask.open(WORDS);
     await settle();
     page.api.expectNone({ method: 'POST', url: QUESTION });
+  });
+
+  it('offers to check an unanswered question using its original request key', async () => {
+    const page = await openPanel();
+    page.ask.open(WORDS);
+    await settle();
+
+    const start = page.api.expectOne({ method: 'POST', url: QUESTION });
+    const key = start.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    start.flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    expect(page.text()).toContain('No answer. Your question may have been sent.');
+    expect(page.text()).not.toContain('Making an answer');
+    const lookupsBefore = page.lookUps.asked.length;
+    const check = [...document.querySelectorAll<HTMLButtonElement>('.ai-answer button')].find(
+      (button) => button.textContent?.includes('Check again'),
+    );
+    expect(check).toBeDefined();
+
+    page.lookUps.answer = { state: 'done', result: { run_id: RUN_ID } };
+    check?.click();
+    await settle();
+
+    expect(page.lookUps.asked.slice(lookupsBefore)).toEqual([key]);
+    page.api.expectNone({ method: 'POST', url: QUESTION });
+    page.api.expectOne({ method: 'GET', url: `${QUESTION}/${RUN_ID}` }).flush(RUN);
+    await settle();
+
+    expect(page.router.url).toContain(`answer=${RUN_ID}`);
+    expect(page.text()).not.toContain('Your question may have been sent');
   });
 
   it('keeps an existing answer readable with AI off and closes on Escape', async () => {

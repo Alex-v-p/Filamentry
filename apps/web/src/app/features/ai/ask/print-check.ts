@@ -1,8 +1,9 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { map } from 'rxjs';
+import { Observable, map, of, switchMap } from 'rxjs';
 
 import { aiLinks } from '../../../core/ai/ai-links';
+import type { components } from '../../../core/api/generated/api';
 import { ApiClient, fillPath } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import {
@@ -15,7 +16,9 @@ import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Surfaces } from '../../../shared/ui/surface';
-import { PrintCheck, printerReport, problemWords } from './print-check-words';
+import { PrintCheck, printHasEnded, printerReport, problemWords } from './print-check-words';
+
+type Sample = components['schemas']['SampleOut'];
 
 const PICTURE_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -40,6 +43,9 @@ export class PrintCheckView {
 
   protected readonly links = aiLinks;
   protected readonly report = computed(() => printerReport(this.check()));
+  protected readonly statusUnknown = computed(
+    () => !printHasEnded(this.check()) && !this.check().printer.is_fresh,
+  );
   protected readonly problemWords = problemWords;
   protected readonly formatTime = formatTime;
   protected readonly failedPicture = signal<string | null>(null);
@@ -64,30 +70,52 @@ export class PrintCheckView {
         : undefined;
     },
     load: ({ attemptId, at }) =>
-      this.api
-        .get('/api/v1/ai/detection/samples', { query: { attempt_id: attemptId, limit: 24 } })
-        .pipe(
-          map(({ items }) =>
-            items.find(
-              (sample) =>
-                sample.has_picture &&
-                sample.attempt_id === attemptId &&
-                parseInstant(sample.frame_at) === parseInstant(at),
-            ),
-          ),
-          map((sample) =>
-            sample
-              ? {
-                  id: sample.id,
-                  url: fillPath('/api/v1/ai/detection/samples/{sample_id}/frame', {
-                    sample_id: sample.id,
-                  }),
-                  takenAt: at,
-                }
-              : null,
-          ),
+      this.findFrame(attemptId, parseInstant(at)).pipe(
+        map((sample) =>
+          sample
+            ? {
+                id: sample.id,
+                url: fillPath('/api/v1/ai/detection/samples/{sample_id}/frame', {
+                  sample_id: sample.id,
+                }),
+                takenAt: at,
+              }
+            : null,
         ),
+      ),
   });
+
+  private findFrame(
+    attemptId: string,
+    instant: number | null,
+    offset = 0,
+  ): Observable<Sample | null> {
+    if (instant === null) {
+      return of(null);
+    }
+
+    return this.api
+      .get('/api/v1/ai/detection/samples', {
+        query: { attempt_id: attemptId, limit: 24, offset },
+      })
+      .pipe(
+        switchMap((page) => {
+          const frame = page.items.find(
+            (sample) =>
+              sample.has_picture &&
+              sample.attempt_id === attemptId &&
+              parseInstant(sample.frame_at) === instant,
+          );
+          const next = page.offset + page.items.length;
+
+          if (frame || next <= offset || next >= page.total) {
+            return of(frame ?? null);
+          }
+
+          return this.findFrame(attemptId, instant, next);
+        }),
+      );
+  }
 
   protected view(event: MouseEvent): void {
     const picture = this.picture.data();

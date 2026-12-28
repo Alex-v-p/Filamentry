@@ -58,10 +58,12 @@
     }
   </div>
 
-  <div class="tile col g8 p-3">
-    <h4 class="b">Printer</h4>
-    <p>{{ report() }}</p>
-  </div>
+  @if (report(); as reading) {
+    <div class="tile col g8 p-3">
+      <h4 class="b">Printer</h4>
+      <p>{{ reading }}</p>
+    </div>
+  }
 
   <div class="tile col g8 p-3">
     <h4 class="b">What was checked</h4>
@@ -78,11 +80,11 @@
   </div>
 </section>
 
-@if (check().coverage?.percent == null || !check().printer.is_fresh) {
+@if (check().coverage?.percent == null || statusUnknown()) {
   <section class="col g4">
     <h3 class="t3">Not known</h3>
 
-    @if (!check().printer.is_fresh && !check().coverage?.end_known) {
+    @if (statusUnknown()) {
       <p>The printer’s current status is unknown.</p>
     }
 

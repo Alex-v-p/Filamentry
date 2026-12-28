@@ -23,7 +23,11 @@
       "
     >
       @if (creating()) {
-        <app-text-field label="Name of the new collection" [formField]="edit.fields.name" />
+        <app-text-field
+          label="Name of the new collection"
+          [formField]="edit.fields.name"
+          (keydown.enter)="keepEditingName($event)"
+        />
 
         @if (sameName(); as existing) {
           <div class="note warn flex-wrap">

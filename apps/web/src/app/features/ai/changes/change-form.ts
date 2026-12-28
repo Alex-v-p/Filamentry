@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   Injector,
   computed,
   effect,
@@ -52,6 +53,7 @@ export class ChangeForm {
   private readonly actions = inject(ChangeActions);
   private readonly router = inject(Router);
   private readonly unsaved = inject(UnsavedChanges);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly updated = signal<LibraryChange | null>(null);
   protected readonly change = computed(() => this.updated() ?? this.latest() ?? this.initial());
@@ -140,6 +142,13 @@ export class ChangeForm {
     return same && current?.toLowerCase() === same.name.toLowerCase() ? same : null;
   });
 
+  protected keepEditingName(event: KeyboardEvent): void {
+    // The approval button is the only control that submits this change.
+    if (!event.isComposing) {
+      event.preventDefault();
+    }
+  }
+
   protected toggle(id: string, checked: boolean): void {
     const value = this.editor()?.fields.modelIds().value;
     const ids = this.change().items.map((item) => item.model_id);
@@ -166,6 +175,7 @@ export class ChangeForm {
     }
 
     const change = this.change();
+    const answerAddress = this.router.url;
     this.turningDown.set(true);
     const first = await this.actions.turnDown(
       change,
@@ -173,7 +183,9 @@ export class ChangeForm {
         this.turningDown.set(false);
         this.waitingForDecision.set(false);
         this.reportPanelClose();
-        this.actions.dismiss();
+        if (!this.destroyRef.destroyed && this.router.url === answerAddress) {
+          this.actions.dismiss();
+        }
       },
       () => {
         this.turningDown.set(false);
