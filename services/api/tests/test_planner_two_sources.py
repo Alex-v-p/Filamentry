@@ -1,7 +1,7 @@
 """The owner's own plan when the printer source changes (docs/design/D9.md, "Which clock")."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityFilter
+from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import AlertCategory, VisitForecast
 from filamentry.alerts.models import Incident
@@ -18,15 +18,18 @@ from filamentry.demo import removal
 from filamentry.demo.data import at
 from filamentry.demo.seed import NOTHING_MADE
 from filamentry.demo.state import mark_loaded
+from filamentry.library.models import Model
 from filamentry.planner import plan_store
 from filamentry.planner import service as planner
+from filamentry.planner.accepting import accept as accepting
+from filamentry.planner.calculating import previews
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.page import read_page
 from filamentry.planner.follow.plan_clock import PlanClock, clock_of_plan, with_clock
 from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import CauseCode, PlanState
 from filamentry.planner.plan_models import PlanRow, PlanRunRow
-from filamentry.planner.versions import list_versions
+from filamentry.planner.versions import list_versions, read_version
 from filamentry.printer.contracts import SourceKind
 from filamentry.spools.models import ReservationRow, Spool
 from tests.filament_scene import follow
@@ -35,13 +38,14 @@ from tests.test_demo_plan import accept, own_thing
 from tests.test_planner_accept_support import new_desk
 from tests.test_planner_accept_undo import undo
 from tests.test_planner_builds_support import enclosure_with_parts
-from tests.test_planner_calculate_support import PLANNER, calculate, reservations
+from tests.test_planner_calculate_support import PLANNER, add_model, calculate, reservations
 
 pytestmark = pytest.mark.postgres
 type Factory = sessionmaker[Session]
 
 # From the recording to a day on which the owner made his plan.
 _LATER = timedelta(days=347)
+_ACCEPTED_AT: datetime = at("2026-01-15 18:00") + _LATER
 
 
 @pytest.fixture
@@ -65,8 +69,9 @@ def runs_of(session: Session) -> list[PlanRunRow]:
     return list(session.scalars(select(PlanRunRow).order_by(PlanRunRow.id)))
 
 
-def made_on(scene: PlannerScene, clock: PlanClock) -> None:
-    """The real plan is of another day than the recording, as it always is."""
+def made_on(scene: PlannerScene, clock: PlanClock, *, is_written_down: bool = True) -> None:
+    """The real plan is of another day than the recording, as it always is. Accepting has the real
+    time on both. ``is_written_down`` False: a plan from before its clock was stored with it."""
     session = scene.session
 
     if clock is PlanClock.REAL:
@@ -80,8 +85,9 @@ def made_on(scene: PlannerScene, clock: PlanClock) -> None:
 
         session.flush()
 
-    causes = [{"code": CauseCode.FIRST_PLAN, "facts": {"clock": clock.value}}]
-    session.execute(update(PlanRow).values(causes=causes))
+    facts = {"clock": clock.value} if is_written_down else {}
+    causes = [{"code": CauseCode.FIRST_PLAN, "facts": facts}]
+    session.execute(update(PlanRow).values(causes=causes, accepted_at=_ACCEPTED_AT))
     session.commit()
     session.expire_all()
 
@@ -101,6 +107,7 @@ def open_visits(session: Session) -> list[Incident]:
     )
 
 
+@pytest.mark.parametrize("is_written_down", [True, False])
 @pytest.mark.parametrize(
     ("clock", "is_demo_now"), [(PlanClock.REAL, True), (PlanClock.RECORDING, False)]
 )
@@ -110,9 +117,10 @@ def test_a_plan_of_another_source_keeps_its_dates_and_asks_nothing_about_time(
     monkeypatch: pytest.MonkeyPatch,
     clock: PlanClock,
     is_demo_now: bool,
+    is_written_down: bool,
 ) -> None:
     session = own_plan.session
-    made_on(own_plan, clock)
+    made_on(own_plan, clock, is_written_down=is_written_down)
     before, held = stored(session), reservations(session)
     last_end = session.get_one(PlanRow, own_plan.plan_id).last_print_ends_at
 
@@ -125,6 +133,8 @@ def test_a_plan_of_another_source_keeps_its_dates_and_asks_nothing_about_time(
     assert (page.is_demo, page.headline, page.panel) == (False, None, None)
     assert page.totals is not None
     assert page.totals.last_print_ends_at == last_end
+    # From now on one clock to an end on the other there is no time to wait.
+    assert page.totals.waiting_s is None
 
     session.commit()
     follow_round.follow_plan(session_factory)
@@ -134,13 +144,48 @@ def test_a_plan_of_another_source_keeps_its_dates_and_asks_nothing_about_time(
     assert (stored(session), reservations(session)) == (before, held)
 
 
-def test_a_plan_of_this_source_is_followed(own_plan: PlannerScene) -> None:
-    made_on(own_plan, PlanClock.RECORDING)
+@pytest.mark.parametrize("is_written_down", [True, False])
+@pytest.mark.parametrize("clock", list(PlanClock))
+def test_a_plan_of_this_source_is_followed(
+    own_plan: PlannerScene,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: PlanClock,
+    is_written_down: bool,
+) -> None:
+    made_on(own_plan, clock, is_written_down=is_written_down)
 
-    assert read_page(own_plan.session).headline is not None
+    if clock is PlanClock.REAL:
+        follow(monkeypatch, is_demo=False)
+
+    page = read_page(own_plan.session)
+
+    assert page.headline is not None
+    assert page.totals is not None and page.totals.waiting_s is not None
+
+
+def test_a_plan_accepted_just_after_its_first_start_is_not_of_the_recording(
+    own_plan: PlannerScene,
+) -> None:
+    """Accepting comes some seconds after the look at the clock."""
+    made_on(own_plan, PlanClock.REAL, is_written_down=False)
+    first_start = runs_of(own_plan.session)[0].starts_at
+    assert first_start is not None
+    own_plan.session.execute(
+        update(PlanRow).values(accepted_at=first_start + timedelta(seconds=10))
+    )
+    own_plan.session.commit()
+    plan = plan_store.accepted_plan(own_plan.session)
+
+    assert plan is not None and clock_of_plan(plan) is PlanClock.REAL
 
 
 def test_a_plan_without_a_known_source_goes_on_as_before(own_plan: PlannerScene) -> None:
+    """Without times nothing says on which clock it was made."""
+    own_plan.session.execute(
+        update(PlanRunRow).values(starts_at=None, ends_at=None, off_bed_at=None)
+    )
+    own_plan.session.commit()
+    own_plan.session.expire_all()
     plan = plan_store.accepted_plan(own_plan.session)
 
     assert plan is not None and clock_of_plan(plan) is None
@@ -195,6 +240,39 @@ def test_the_new_plan_never_compares_the_times_of_two_clocks(
     new = plan_store.open_proposal(session)
     assert new is not None and clock_of_plan(new) is PlanClock.RECORDING
     assert reservations(session) == held
+
+
+def test_a_change_that_is_accepted_at_once_says_that_its_times_are_not_compared(
+    own_plan: PlannerScene,
+) -> None:
+    """Such as after weighing a spool: there is no proposal in between."""
+    session = own_plan.session
+    made_on(own_plan, PlanClock.REAL)
+    offer = previews.preview_now(session).offer
+    assert offer is not None
+
+    accepted = accepting.accept_change(session, OWNER, offer)
+    version = read_version(session, accepted.plan_id)
+
+    assert version.is_first is False
+    assert version.causes[0].facts["compares_two_clocks"] is True
+
+
+def test_what_starts_now_has_an_unknown_effect_on_a_plan_of_another_source(
+    own_plan: PlannerScene, client: TestClient
+) -> None:
+    made_on(own_plan, PlanClock.REAL)
+    add_model(own_plan, "Cable clip", "2", 5)
+    session = own_plan.session
+    # The spools of the scene are the owner's, so his plate it is.
+    session.execute(update(Model).values(is_demo=False))
+    session.commit()
+    view = client.get(f"{PLANNER}/start-now", params={"back": "22:00", "limit": 50}).json()
+    [clip] = [one for one in view["fits"] if one["name"] == "Cable clip"]
+
+    # Without a number, as for every delay that nobody knows.
+    assert (clip["effect"], clip["delays_plan_s"]) == ("delays_plan", None)
+    assert (clip["plan_ends_before_at"], clip["plan_ends_now_at"]) == (None, None)
 
 
 def test_an_open_proposal_of_another_source_is_calculated_again(

@@ -171,7 +171,10 @@ def totals_now(now: PlanNow, forecast: Forecast, rows: PlanRows, calendar: Calen
     has_times = forecast.has_clock_times and end is not None and left_s is not None
     waiting_s = None
 
-    if has_times and end is not None and left_s is not None:
+    # The end of a plan from another source is on another clock than now.
+    is_on_this_clock = now.is_followed and not now.needs_new_plan
+
+    if is_on_this_clock and has_times and end is not None and left_s is not None:
         waiting_s = max(int((end - now.now).total_seconds()) - left_s - swap_s, 0)
 
     return TotalsView(
