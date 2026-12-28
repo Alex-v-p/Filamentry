@@ -212,7 +212,7 @@ export class ResultFields implements FormChecks {
     this.changeAmount(entry, { isUnknown });
   }
 
-  /** Typed grams of the whole print stay between "Yes" and "I don't know" only. */
+  /** Typed grams of the whole print fill the field for "Yes" and "I don't know" only. */
   protected chooseWeighed(entry: LineEntry, answer: WeighedAnswer): void {
     const { state } = entry;
 
@@ -220,12 +220,17 @@ export class ResultFields implements FormChecks {
       return;
     }
 
-    // Grams that a new question left out are kept: an answer that asks for them brings them back.
-    const isAboutOther = state.leftOut === null && (answer === 'no') !== state.isAfterOnly;
+    // Typed grams stay with the line: when this answer asks for something else they stand under the
+    // field, and an answer that asks for them brings them back.
+    // Only a measured amount takes the place of grams for after the weighing.
+    const isMeasured =
+      answer === 'yes' &&
+      state.question.first_part_g !== null &&
+      (this.amountOf(entry)?.after ?? null) !== null;
 
     this.changeLine(entry, {
       weighed: { answer, weighedAt: state.question.weighed_at },
-      ...(isAboutOther && { amount: undefined }),
+      ...(isMeasured && { amount: undefined }),
     });
   }
 
