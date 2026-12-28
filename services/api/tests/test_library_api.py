@@ -241,6 +241,7 @@ def test_a_scripted_attachment_is_only_ever_downloaded(
     preview = client.get(f"{BASE}/files/{stored_id}/thumbnail")
 
     assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["content-disposition"].startswith("attachment;")
     assert response.headers["content-disposition"].endswith(
         "filename*=UTF-8''" + quote("drawing _é_ <b>.svg", safe="")

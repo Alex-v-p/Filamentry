@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import CHANGED_SINCE, NOT_OFFERED, OWNER, Actor
+from filamentry.activity.contracts import CHANGED_SINCE, NOT_OFFERED, OWNER, ActivityEntry, Actor
 from filamentry.alerts import grouping, history, history_text, inbox, mutes, pictures, service
 from filamentry.alerts.models import Incident
 from filamentry.alerts.owner_state import OwnerState, read, state_of
@@ -29,13 +29,18 @@ def register(registry: UndoRegistry) -> None:
             "alerts.all_seen",
             "alerts.marked_new",
         ),
-        _handler(_undo_on_alerts),
+        _handler(_undo_on_alerts, supports_entry=lambda entry: bool(entry.facts.get("alerts"))),
     )
     registry.add(("alerts.picture_keeping_changed",), _handler(_undo_picture_keeping))
-    registry.add(("alert_kind.muted", "alert_kind.unmuted"), _handler(mutes.undo))
+    registry.add(
+        ("alert_kind.muted", "alert_kind.unmuted"),
+        _handler(mutes.undo, supports_entry=lambda entry: mutes.has_undo_facts(entry.facts)),
+    )
 
 
-def _handler(undo: _Undo) -> UndoHandler:
+def _handler(
+    undo: _Undo, *, supports_entry: Callable[[ActivityEntry], bool] | None = None
+) -> UndoHandler:
     def preview(session: Session, event_id: UUID) -> UndoEffect:
         """The undo itself, taken back, so it can't say something else than the undo."""
         savepoint = session.begin_nested()
@@ -47,7 +52,7 @@ def _handler(undo: _Undo) -> UndoHandler:
 
         return UndoEffect(None, effect.changes, effect.facts)
 
-    return UndoHandler(preview=preview, undo=undo)
+    return UndoHandler(preview=preview, undo=undo, supports_entry=supports_entry)
 
 
 def _undo_on_alerts(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:

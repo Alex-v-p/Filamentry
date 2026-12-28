@@ -21,6 +21,12 @@ First version in progress. The library, filament, the live printer page, activit
 - The planner names what to take off and what to start in OrcaSlicer when the bed and fit are ready, names optional plate counts, and drops repeated demo marks.
 - Started plates use recorded slot information, and links to the current plan say Open plan.
 - Print details show filled observation bars. Same print labels estimated grams and shows amounts after weighing when the total is unknown. Future times on your own logged prints are flagged beside the fields.
+- Demo slots explain when your own slots come back.
+- Camera detection keeps earlier print names and dates above their results. Alert and camera dates follow the recording clock when selected. Alerts keep numbers with their units and state finish changes in time order.
+- Dates and times use a consistent short format. AI settings explains setup, offers the sample AI when available, and shows a saved “Use AI” value while the sample AI is off.
+- Storage groups missing-backup status, makes sizes easier to read, and distinguishes missing measurements and watched folders.
+- Activity finds single and grouped print settlements under Filament, records monitoring resuming only for the watched printer, and hides Undo on older alerts without undo details.
+- Downloads ask the browser not to cache originals. AI requests time out while waiting for response headers as well as while reading replies.
 
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.

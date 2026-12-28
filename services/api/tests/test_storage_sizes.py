@@ -94,6 +94,20 @@ def test_a_row_that_cannot_be_read_is_unknown_until_it_can(
 
 
 @pytest.mark.postgres
+def test_the_empty_count_is_unknown_after_adding_originals_until_the_next_count(
+    client: TestClient, session_factory: Factory
+) -> None:
+    count_everything(session_factory)
+    assert _sizes(client)[0]["originals"] == 0
+
+    add_model(session_factory, content=b"12345")
+    assert _sizes(client)[0]["originals"] is None
+
+    count_everything(session_factory)
+    assert _sizes(client)[0]["originals"] == 5
+
+
+@pytest.mark.postgres
 def test_originals_on_a_share_that_is_not_connected_are_not_0(
     client: TestClient, session_factory: Factory
 ) -> None:

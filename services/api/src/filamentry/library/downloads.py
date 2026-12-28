@@ -25,6 +25,7 @@ from filamentry.library.records import get_model, get_model_file
 from filamentry.library.zipping import zipped
 
 MAX_FILE_NAME = 180
+DOWNLOAD_CACHE_CONTROL = "private, no-store"
 # Even if a browser were to show an attached file, it could run no script and load nothing.
 SAFE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -69,6 +70,7 @@ def original_download(session: Session, model_file_id: UUID) -> FileResponse:
     headers = {
         **SAFE_HEADERS,
         "Content-Disposition": content_disposition(reference.display_name),
+        "Cache-Control": DOWNLOAD_CACHE_CONTROL,
     }
 
     return FileResponse(path, media_type="application/octet-stream", headers=headers)
@@ -108,7 +110,11 @@ def files_as_zip(
 
         files[_free_name(safe_file_name(reference.display_name), files)] = path
 
-    headers = {**SAFE_HEADERS, "Content-Disposition": content_disposition(f"{model.name}.zip")}
+    headers = {
+        **SAFE_HEADERS,
+        "Content-Disposition": content_disposition(f"{model.name}.zip"),
+        "Cache-Control": DOWNLOAD_CACHE_CONTROL,
+    }
 
     return StreamingResponse(zipped(files), media_type="application/zip", headers=headers)
 

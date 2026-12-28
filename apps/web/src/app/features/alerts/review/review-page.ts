@@ -12,6 +12,7 @@ import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { EmptyState, LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { Surfaces } from '../../../shared/ui/surface';
 import { SurfaceHistory, untilRouterAnswered } from '../../../shared/ui/surface/surface-history';
 import { AlertActions } from '../data/alert-actions';
@@ -21,7 +22,7 @@ import type { InboxDetail } from '../data/alert-types';
 import { openAlertMenu } from '../details/alert-menu';
 import { AlertAction } from '../inbox/alert-action';
 import { pictureUrl } from '../inbox/alert-row';
-import { fullTime } from '../text/alert-time';
+import { keepAlertUnits } from '../text/alert-text';
 import {
   Answer,
   answerOf,
@@ -60,6 +61,7 @@ function shownPictures(alert: InboxDetail) {
     LoadSkeleton,
     LoadState,
     RouterLink,
+    TimeText,
   ],
   host: { class: 'col g16' },
   template: `
@@ -93,12 +95,19 @@ function shownPictures(alert: InboxDetail) {
           <div class="col g24">
             <div class="row g12 wrap">
               <div class="grow">
-                <h1 class="t1 [overflow-wrap:anywhere]" tabindex="-1">{{ data.title }}</h1>
+                <h1 class="t1 [overflow-wrap:anywhere]" tabindex="-1">
+                  {{ keepUnits(data.title) }}
+                </h1>
 
-                <p class="m">{{ data.text }}</p>
+                <p class="m">{{ keepUnits(data.text) }}</p>
 
                 <p class="s m row g8 wrap">
-                  <span>{{ startedAt() }}</span>
+                  <app-time
+                    [value]="data.started_at"
+                    [demo]="data.is_demo"
+                    timeStyle="moment"
+                    withTime
+                  />
 
                   <app-demo-mark [demo]="data.is_demo" />
                 </p>
@@ -267,7 +276,7 @@ function shownPictures(alert: InboxDetail) {
                 @for (fact of facts(); track fact.name) {
                   <div class="row sp g12 border-b border-line pb-2">
                     <dt class="m">{{ fact.name }}</dt>
-                    <dd class="b r [overflow-wrap:anywhere]">{{ fact.value }}</dd>
+                    <dd class="b r [overflow-wrap:anywhere]">{{ keepUnits(fact.value) }}</dd>
                   </div>
                 }
               </dl>
@@ -283,6 +292,8 @@ function shownPictures(alert: InboxDetail) {
   `,
 })
 export class ReviewPage {
+  protected readonly keepUnits = keepAlertUnits;
+
   private readonly api = inject(ApiClient);
 
   private readonly actions = inject(AlertActions);
@@ -414,8 +425,6 @@ export class ReviewPage {
   protected readonly seenText = computed(() => seenItTooText(this.alert.data()!));
 
   protected readonly fineText = computed(() => looksFineText(this.alert.data()!));
-
-  protected readonly startedAt = computed(() => fullTime(this.alert.data()!.started_at));
 
   protected readonly facts = computed(() => {
     const data = this.alert.data()!;

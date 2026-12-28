@@ -69,14 +69,14 @@ const CLEAR_LABELS: Record<Clearable, string> = {
       <li class="s m hidden gap-6 py-2.5 min-[900px]:flex" aria-hidden="true">
         <span class="grow">What</span>
 
-        <span class="w-24 text-right">Size</span>
+        <span class="w-28 text-right">Size</span>
 
         <span class="w-40"></span>
       </li>
 
       @for (row of rows(); track row.kind) {
         <li
-          class="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 border-line py-4 not-first:border-t min-[900px]:grid-cols-[1fr_9.5rem_6rem_10rem]"
+          class="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 border-line py-4 not-first:border-t min-[900px]:grid-cols-[minmax(0,1fr)_minmax(2rem,9.5rem)_7rem_10rem]"
         >
           <p class="b col-start-1 row-start-1">{{ row.name }}</p>
 
@@ -95,7 +95,7 @@ const CLEAR_LABELS: Record<Clearable, string> = {
           </div>
 
           <p
-            class="col-start-2 row-start-1 text-right min-[900px]:col-start-3 min-[900px]:row-span-2"
+            class="col-start-2 row-start-1 text-right whitespace-nowrap min-[900px]:col-start-3 min-[900px]:row-span-2"
           >
             {{ row.size }}
           </p>
@@ -113,7 +113,7 @@ const CLEAR_LABELS: Record<Clearable, string> = {
               >
                 {{ label(what) }}
               </button>
-            } @else {
+            } @else if (row.backup) {
               <p class="s m">{{ row.backup }}</p>
             }
           </div>
@@ -196,7 +196,10 @@ export class SpaceSection {
       size: size === null ? 'Unknown' : sizeText(size),
       percent,
       clears,
-      backup: clears ? '' : rowBackupText(row, backups, this.nowMs()),
+      backup:
+        clears || (!backups.last_good && backups.can_read_folder)
+          ? ''
+          : rowBackupText(row, backups, this.nowMs()),
     };
   }
 }

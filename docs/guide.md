@@ -214,6 +214,20 @@ you turn it on:
 3. Set `FILAMENTRY_CC2_ACCESS_CODE` to the access code that the printer shows. Keep it to yourself.
 4. Start Filamentry again.
 
+<!-- section: ai -->
+## Set up AI
+
+Ask whoever looks after your Filamentry server to connect it to an OpenAI-compatible AI server on
+your own network. If you have loaded the example data, you can try the sample AI from AI settings.
+
+1. In Filamentry's installation settings, set `FILAMENTRY_AI_PROVIDER=openai_compatible`.
+2. Set `FILAMENTRY_AI_BASE_URL` to the AI server's API address, including its API path (often
+   `/v1`). If the server requires a key, set `FILAMENTRY_AI_API_KEY` and keep it private.
+3. Set the models you want to use. `FILAMENTRY_AI_TEXT_MODEL` enables text features,
+   `FILAMENTRY_AI_VISION_MODEL` is for camera pictures, and `FILAMENTRY_AI_EMBEDDING_MODEL` is for
+   search by meaning.
+4. Start Filamentry again. In AI settings, turn on **Use AI** and choose **Test connection**.
+
 <!-- section: timezone -->
 ## Time zone
 

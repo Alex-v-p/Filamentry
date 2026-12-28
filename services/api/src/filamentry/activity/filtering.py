@@ -8,7 +8,12 @@ from sqlalchemy import ARRAY, ColumnElement, Uuid, any_, case, func, literal, or
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from filamentry.activity.contracts import ActivityFilter, ActivityOutcome, ActivityResult
+from filamentry.activity.contracts import (
+    ActivityFilter,
+    ActivityOutcome,
+    ActivityResult,
+    ActivityTopic,
+)
 from filamentry.activity.models import ActivityRecord
 from filamentry.activity.topics import topic_column
 from filamentry.activity.undo import is_corrected, is_undone
@@ -71,7 +76,24 @@ def conditions_of(wanted: ActivityFilter, known: KnownResults) -> list[ColumnEle
         conditions.append(ActivityRecord.action.in_(wanted.actions))
 
     if wanted.topics:
-        conditions.append(topic_column().in_([topic.value for topic in wanted.topics]))
+        by_topic: ColumnElement[bool] = topic_column().in_([topic.value for topic in wanted.topics])
+
+        if ActivityTopic.FILAMENT in wanted.topics:
+            # One settlement belongs to both the print and the stock it changes.
+            by_topic = or_(
+                by_topic,
+                ActivityRecord.action.in_(
+                    (
+                        "ledger.consumed",
+                        "ledger.consumed_together",
+                        "ledger.corrected",
+                        "ledger.undone",
+                        "ledger.put_back",
+                    )
+                ),
+            )
+
+        conditions.append(by_topic)
 
     if wanted.target_types:
         conditions.append(ActivityRecord.target_type.in_(wanted.target_types))

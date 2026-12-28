@@ -18,7 +18,7 @@ function row(health: Health, name: string) {
 
 describe('system health', () => {
   it('has six rows, all working', () => {
-    const rows = healthRows(HEALTH, { source: 'demo', nowMs: NOW });
+    const rows = healthRows(HEALTH, { source: 'demo', nowMs: NOW, folderCount: 1 });
 
     expect(rows.map((found) => found.words)).toEqual(Array(6).fill('Working'));
     expect(rows.map((found) => found.name)).toEqual([
@@ -62,6 +62,17 @@ describe('system health', () => {
 
     expect(row(off, 'Printer connection')).toMatchObject({ kind: 'none', words: 'Off' });
     expect(row(off, 'AI')).toMatchObject({ kind: 'none', words: 'Off' });
+  });
+
+  it('distinguishes no watched folder from an unavailable count', () => {
+    const [empty, unknown] = [0, undefined].map((folderCount) =>
+      healthRows(HEALTH, { nowMs: NOW, folderCount }).find(
+        (found) => found.name === 'Watched folders',
+      ),
+    );
+
+    expect(empty).toMatchObject({ kind: 'none', words: 'No watched folder' });
+    expect(unknown).toMatchObject({ kind: 'warn', words: 'Unknown' });
   });
 
   it('counts the folders that are offline', () => {

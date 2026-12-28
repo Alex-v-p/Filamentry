@@ -9,7 +9,10 @@ import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
-import { formatDate, formatTime } from '../../../core/format/instant';
+import { Clock } from '../../../core/format/clock';
+import { calendarDate, formatTime } from '../../../core/format/instant';
+import { ServerClock } from '../../../core/format/server-clock';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { shortCoverageWords } from '../../../shared/coverage/coverage-text';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
@@ -165,14 +168,18 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
                   <ul>
                     @for (print of earlier(); track print.id) {
                       <li class="border-b border-line py-2 last:border-b-0">
-                        <a class="row g12 s" [routerLink]="links.print(print.id)">
-                          <span class="m">{{ print.day }}</span>
+                        <a class="col g4 s link min-h-11" [routerLink]="links.print(print.id)">
+                          <span class="flex min-w-0 items-center gap-2">
+                            <span class="b min-w-0 flex-1 truncate" [title]="print.name">
+                              {{ print.name }}
+                            </span>
 
-                          <span class="b grow [overflow-wrap:anywhere]">{{ print.name }}</span>
+                            <app-demo-mark class="shrink-0" [demo]="print.isDemo" />
 
-                          <app-demo-mark [demo]="print.isDemo" />
+                            <span class="m shrink-0 whitespace-nowrap">{{ print.day }}</span>
+                          </span>
 
-                          <span class="text-right">
+                          <span>
                             @if (print.hasProblem) {
                               <span class="block text-warn">Possible problem</span>
                             }
@@ -201,6 +208,12 @@ export class DetectionPage {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly clock = inject(Clock);
+
+  private readonly serverClock = inject(ServerClock);
+
+  private readonly printer = inject(PRINTER_STATUS_SOURCE);
+
   private readonly tryKey = new RequestKey();
 
   private isTrying = false;
@@ -214,18 +227,31 @@ export class DetectionPage {
     load: () => this.api.get('/api/v1/ai/detection/page'),
   });
 
-  protected readonly earlier = computed(() =>
-    (this.page.data()?.earlier_prints ?? []).map((print) => ({
-      id: print.attempt_id,
-      name: print.name,
-      day: formatDate(print.started_at) ?? '',
-      isDemo: print.is_demo,
-      hasProblem: print.alerts.length > 0,
-      // Demo numbers keep their mark in a short row too.
-      coverageText:
-        shortCoverageWords(print.coverage) + (print.coverage?.is_demo ? ', demo numbers' : ''),
-    })),
-  );
+  protected readonly earlier = computed(() => {
+    const data = this.page.data();
+    const now = this.clock.now();
+    const recordingOffset =
+      data?.source === 'demo' ? this.printer.snapshot()?.clockOffsetMs : undefined;
+    const realNow = now + this.serverClock.offsetMs();
+
+    return (data?.earlier_prints ?? []).map((print) => {
+      const offset = print.is_demo ? recordingOffset : undefined;
+      const date = calendarDate(print.started_at, offset === undefined ? realNow : now + offset, {
+        full: print.is_demo && offset === undefined,
+      });
+
+      return {
+        id: print.attempt_id,
+        name: print.name,
+        day: date ?? 'Date unknown',
+        isDemo: print.is_demo,
+        hasProblem: print.alerts.length > 0,
+        // Demo numbers keep their mark in a short row too.
+        coverageText:
+          shortCoverageWords(print.coverage) + (print.coverage?.is_demo ? ', demo numbers' : ''),
+      };
+    });
+  });
 
   constructor() {
     keepFresh(this.page);

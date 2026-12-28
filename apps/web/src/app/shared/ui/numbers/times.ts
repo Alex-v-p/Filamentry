@@ -4,9 +4,12 @@
  */
 import { CLOCK_TOLERANCE_S } from '../../../core/format/age';
 import {
-  DISPLAY_TIME_ZONE,
+  calendarDate,
+  calendarDay,
+  calendarDistance,
   formatDate,
   formatTime,
+  joinDayAndTime,
   localDay,
   parseInstant,
 } from '../../../core/format/instant';
@@ -29,13 +32,13 @@ export interface WhenOptions {
    * printer source is set, because its dates are those of the recording.
    */
   fullDate?: boolean;
-  /** The text starts a line: `"Today 19:01"`. */
+  /** The text starts a line: `"Today, 19:01"`. */
   capital?: boolean;
 }
 
 export interface WhenText {
   text: string;
-  /** `"Thu 15 Jan 2026, 18:16"`, shown on hover and focus of a relative time. */
+  /** `"Thu 15 Jan, 18:16"`, shown on hover and focus of a relative time. */
   full: string;
   isRelative: boolean;
 }
@@ -48,22 +51,7 @@ export interface WeightAge {
   isOld: boolean;
 }
 
-const DAY_MS = 86_400_000;
-
 export const DEFAULT_OLD_AFTER_DAYS = 30;
-
-const WEEKDAY_FORMAT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: DISPLAY_TIME_ZONE,
-  weekday: 'short',
-});
-
-/** Whole local days from `now` to the instant; negative is in the past. */
-function dayDifference(value: string, nowMs: number): number {
-  const day = Date.parse(localDay(value)!);
-  const today = Date.parse(localDay(new Date(nowMs).toISOString())!);
-
-  return Math.round((day - today) / DAY_MS);
-}
 
 function relativeText(secondsAgo: number, style: TimeStyle): string | null {
   if (style === 'moment' || secondsAgo < -CLOCK_TOLERANCE_S || secondsAgo >= 3600) {
@@ -79,36 +67,19 @@ function relativeText(secondsAgo: number, style: TimeStyle): string | null {
 
 function momentText(value: string, nowMs: number, options: WhenOptions): string {
   const time = formatTime(value)!;
-  const days = dayDifference(value, nowMs);
+  const days = calendarDistance(value, nowMs)!;
 
-  if (days === 0) {
-    return options.expected ? time : `today ${time}`;
+  if (days === 0 && options.expected) {
+    return time;
   }
 
-  if (days === 1) {
-    return `tomorrow ${time}`;
-  }
+  const day =
+    Math.abs(days) <= 1
+      ? calendarDay(value, nowMs)!
+      : calendarDate(value, nowMs, { nearFuture: true })!;
+  const soon = days >= -1 && days <= 6;
 
-  if (days === -1) {
-    return `yesterday ${time}`;
-  }
-
-  const date = formatDate(value)!;
-  const weekdayAndDate = `${WEEKDAY_FORMAT.format(parseInstant(value)!)} ${date.slice(0, -5)}`;
-
-  // Comes before the year: a plan moment keeps its hours across New Year.
-  if (days > 0 && days <= 6) {
-    return `${weekdayAndDate} ${time}`;
-  }
-
-  // "12 Nov 2025" for another year, "Mon 19 Jan" within this one.
-  const thisYear = localDay(new Date(nowMs).toISOString())!.slice(0, 4);
-
-  if (localDay(value)!.slice(0, 4) !== thisYear) {
-    return date;
-  }
-
-  return options.withTime ? `${weekdayAndDate} ${time}` : weekdayAndDate;
+  return soon || options.withTime ? joinDayAndTime(day, time)! : day;
 }
 
 export function formatWhen(
@@ -122,7 +93,10 @@ export function formatWhen(
     return null;
   }
 
-  const full = `${WEEKDAY_FORMAT.format(instant)} ${formatDate(value)}, ${formatTime(value)}`;
+  const full = joinDayAndTime(
+    calendarDate(value, nowMs, { full: options.fullDate }),
+    formatTime(value),
+  )!;
   const written = (text: string) =>
     options.capital ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 
@@ -155,7 +129,7 @@ export function weightAge(
     return null;
   }
 
-  const days = Math.max(0, -dayDifference(measuredAt!, nowMs));
+  const days = Math.max(0, -calendarDistance(measuredAt, nowMs)!);
   let text = `${days} days ago`;
 
   if (days === 0) {

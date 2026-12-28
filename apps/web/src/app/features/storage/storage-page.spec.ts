@@ -63,7 +63,7 @@ async function openPage(storage = STORAGE) {
 
   const text = () => element.textContent!.replace(/\s+/g, ' ');
 
-  return { http, text };
+  return { http, text, element };
 }
 
 afterEach(() => {
@@ -80,8 +80,44 @@ describe('storage and backup', () => {
     // One row that can't be read isn't still being added up.
     expect(text()).not.toContain('Adding up the space used.');
     expect(text()).toContain('free space on the disk unknown');
-    expect(text()).toContain('Not in any backup yet');
+    expect(text().match(/Not in any backup yet/g)).toEqual(['Not in any backup yet']);
     expect(text()).not.toContain('Backed up');
+  });
+
+  it('uses the watched-folder list to distinguish an empty list from an unknown one', async () => {
+    const { http, element } = await openPage();
+    const health: components['schemas']['HealthOut'] = {
+      checked_at: '2026-01-15T17:00:00Z',
+      version: '0.1.0',
+      worker: { state: 'working', stopped_at: null, not_done: [], waiting_jobs: 0 },
+      offline_folders: [],
+      printer: { state: 'off', since: null, paused_until: null },
+      ai: { state: 'off', since: null, paused_until: null },
+      is_all_well: true,
+    };
+    const folderRow = () =>
+      [...element.querySelectorAll('app-health-section li')].find((item) =>
+        item.textContent?.includes('Watched folders'),
+      );
+
+    http.expectOne('/api/v1/storage/health').flush(health);
+    await vi.waitFor(() => expect(folderRow()?.textContent).toContain('Unknown'));
+
+    http.expectOne('/api/v1/imports/folders').flush([]);
+    await vi.waitFor(() => expect(folderRow()?.textContent).toContain('No watched folder'));
+  });
+
+  it('keeps the small size together in the size column', async () => {
+    const rows = STORAGE.rows.map((row) =>
+      row.kind === 'originals' ? { ...row, size_bytes: 500 } : row,
+    );
+    const { element } = await openPage({ ...STORAGE, rows });
+    const size = [...element.querySelectorAll('app-space-section li p')].find(
+      (part) => part.textContent?.trim() === 'Less than 1 MB',
+    );
+
+    expect(size?.classList.contains('whitespace-nowrap')).toBe(true);
+    expect(size?.classList.contains('min-[900px]:col-start-3')).toBe(true);
   });
 
   it('says that it is adding up until the first count is done', async () => {
@@ -99,7 +135,7 @@ describe('storage and backup', () => {
     );
 
     expect(names.filter((name) => /back ?up|restore|remove|delete/i.test(name))).toEqual([
-      'How to back up',
+      'How to make a backup',
       'How to restore',
     ]);
   });

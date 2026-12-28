@@ -14,6 +14,7 @@ import { Surfaces } from '../../../shared/ui/surface';
 import { UnsavedToast } from '../../../shared/ui/toast/unsaved-toast';
 import { button, press, pressEscape } from '../testing';
 import { changedText, openPasswordDialog } from './password-dialog';
+import { momentWords } from './when-words';
 
 const CURRENT = 'MARKER-password-now';
 
@@ -99,6 +100,14 @@ const REFUSED = {
 };
 
 describe('changing the password', () => {
+  it('uses the supplied clock for the sign-in date', () => {
+    const now = Date.parse('2026-03-29T22:30:00Z');
+
+    expect(momentWords('2026-03-29T21:45:00Z', now, ', ')).toBe('yesterday, 23:45');
+    expect(momentWords('2026-03-29T22:45:00Z', now, ', ')).toBe('today, 00:45');
+    expect(momentWords('2026-03-25T18:00:00Z', now, ', ')).toBe('Wed 25 Mar, 19:00');
+  });
+
   it('empties the fields and keeps the reason when the look-up says it was refused', async () => {
     const { app, inputs, loseAnswer } = await openDialog();
     const lookUp = await loseAnswer();

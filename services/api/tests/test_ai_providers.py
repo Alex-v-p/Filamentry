@@ -1,5 +1,6 @@
 """Where data may be sent, and what counts as a usable reply."""
 
+import asyncio
 import json
 import logging
 import socket
@@ -115,6 +116,35 @@ def test_one_bad_reply_is_repaired_and_a_second_one_fails(
     assert len(sent) == 4
     assert "previous reply" in json.loads(sent[1].content)["messages"][0]["content"]
     assert KEY not in caplog.text
+
+
+def test_a_response_still_waiting_for_headers_is_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolve_to(monkeypatch, "127.0.0.1")
+    cancelled = False
+
+    async def slow_headers(_: httpx.Request) -> httpx.Response:
+        nonlocal cancelled
+
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled = True
+
+        return _reply("{}")
+
+    provider = OpenAiCompatibleProvider(
+        Settings(ai_base_url="http://ai.home.arpa/v1", ai_text_model="llama3"),
+        httpx.MockTransport(slow_headers),
+    )
+
+    with pytest.raises(base.TimedOut):
+        provider.chat(
+            base.ChatRequest("tags", "Suggest.", {}, {}), timeout_s=0.05, checkpoint=lambda: None
+        )
+
+    assert cancelled
 
 
 def test_a_sleeping_server_is_unreachable_and_has_no_other_provider(

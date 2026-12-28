@@ -4,7 +4,7 @@ A time limit is read when needed, so no job has to end a mute. It is a time of t
 that was on when the owner chose it.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -219,6 +219,10 @@ def _stored(choice: KindChoice | None) -> dict[str, bool | str | None]:
     return {**_values(choice), "until_on_recording": on_recording}
 
 
+def has_undo_facts(facts: Mapping[str, Any]) -> bool:
+    return {"kind", "before", "after"} <= facts.keys()
+
+
 def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     """Takes back muting a kind or turning it on again. Undoing that one puts it back.
 
@@ -229,7 +233,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> UndoEffect:
     facts = activity.get_event(session, event_id).facts
 
     # An entry from before these facts were kept.
-    if "after" not in facts:
+    if not has_undo_facts(facts):
         raise history.cannot_be_undone(NOT_OFFERED)
 
     kind = AlertKind(facts["kind"])
