@@ -7,7 +7,7 @@ stored nowhere.
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from filamentry.core.pagination import Page
 from filamentry.core.plan_schemas import FiguresEffectOut
@@ -184,6 +184,18 @@ class DraftChangeIn(BaseModel):
     version: int
     changes: ImportDraft
     clear: Annotated[list[str], Field(max_length=50)] = []
+
+    # Here and not on ``TypedEstimateIn``: a draft that is stored already must still open.
+    @field_validator("changes")
+    @classmethod
+    def typed_total_is_not_nothing(cls, changes: ImportDraft) -> ImportDraft:
+        for typed in changes.estimates:
+            used = [one.grams for one in typed.channels if one.channel not in typed.not_used]
+
+            if used and all(grams == 0 for grams in used):
+                raise ValueError("Leave the grams empty when you do not know them.")
+
+        return changes
 
 
 # --- Questions and outcomes -----------------------------------------------------------------------

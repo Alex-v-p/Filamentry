@@ -12,7 +12,7 @@ import { PartPerShape } from '../../../shared/adding/part-per-shape';
 import { PlatePerFile } from '../../../shared/adding/plate-per-file';
 import { ProjectQuestion } from '../../../shared/adding/project-question';
 import { UploadList, UploadRow } from '../../../shared/adding/upload-list';
-import { WhichPlate } from '../../../shared/adding/which-plate';
+import { WhichPlate, toBelongsTo } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
 import { SlicedAsNow } from '../../../shared/figures/sliced-as-now';
@@ -314,11 +314,40 @@ class AddDrawer {
 
   protected readonly figurePlates = computed(() => this.platesOf('keep_or_new_figures'));
 
-  protected readonly unsaved = computed(() =>
-    this.store.files().length > 0 || this.store.queue.items().length > 0
+  /**
+   * A shape that the revision doesn't have (D2 M28.27). The server asks it like a close shape,
+   * with no likeness named; the words here are its own.
+   */
+  protected readonly otherShape = computed(() => {
+    const question = this.placeQuestion();
+    const choices = question?.choices ?? [];
+
+    if (question?.code !== 'close_shape' || choices.some((choice) => choice.match)) {
+      return null;
+    }
+
+    const asNew = choices.find((choice) => choice.kind === 'new_revision');
+    const addTo = choices.find((choice) => choice.kind === 'revision');
+
+    if (!asNew || !addTo) {
+      return null;
+    }
+
+    return [
+      { words: 'It’s a new revision', belongsTo: toBelongsTo(asNew) },
+      { words: `Add it to revision ${addTo.revision_label}`, belongsTo: toBelongsTo(addTo) },
+    ];
+  });
+
+  protected readonly unsaved = computed(() => {
+    if (this.store.isInDoubt()) {
+      return 'These files may be added already. Look at the model before you add them again.';
+    }
+
+    return this.store.files().length > 0 || this.store.queue.items().length > 0
       ? 'These files aren’t added yet.'
-      : null,
-  );
+      : null;
+  });
 
   constructor() {
     const { purpose, modelId, revisionId, plateId } = this.data;
@@ -331,7 +360,14 @@ class AddDrawer {
 
     this.store.begin(start);
     this.store.add(this.data.files ?? []);
-    inject(DestroyRef).onDestroy(() => this.store.destroy());
+    inject(DestroyRef).onDestroy(() => {
+      // The page behind shows what was saved, if it was.
+      if (this.store.isInDoubt()) {
+        this.changes.note();
+      }
+
+      this.store.destroy();
+    });
   }
 
   protected choose(input: HTMLInputElement): void {
