@@ -111,13 +111,15 @@ export class TrialWrongPage {
     params: () => {
       const trial = this.trial();
 
-      return trial ? {
-        id: trial.id,
-        sensitivity: this.level(),
-        filter: this.filter(),
-        offset: (this.pageNumber() - 1) * PAGE_SIZE,
-        revision: this.data.revision(),
-      } : undefined;
+      return trial
+        ? {
+            id: trial.id,
+            sensitivity: this.level(),
+            filter: this.filter(),
+            offset: (this.pageNumber() - 1) * PAGE_SIZE,
+            revision: this.data.revision(),
+          }
+        : undefined;
     },
     load: ({ id, sensitivity, filter, offset }) =>
       this.api.get('/api/v1/ai/trial/{trial_id}/mistakes', {
@@ -218,12 +220,15 @@ export class TrialWrongPage {
   }
 
   private async changeLabel(trial: Trial, row: Mistake, origin: HTMLElement): Promise<void> {
-    const label = await this.surfaces.open<TrialChangeLabel, Label | null, Label>(TrialChangeLabel, {
-      kind: 'dialog',
-      title: `Change label for ${these(row.pictures.length)}`,
-      data: row.labels.length === 1 ? row.labels[0] : null,
-      origin,
-    }).closed;
+    const label = await this.surfaces.open<TrialChangeLabel, Label | null, Label>(
+      TrialChangeLabel,
+      {
+        kind: 'dialog',
+        title: `Change label for ${these(row.pictures.length)}`,
+        data: row.labels.length === 1 ? row.labels[0] : null,
+        origin,
+      },
+    ).closed;
 
     if (label) {
       this.data.label(trial, row.pictures, label, undefined, true);

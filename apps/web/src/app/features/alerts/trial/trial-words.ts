@@ -81,16 +81,21 @@ export function trialWords(trial: Trial) {
   const own = trial.kind === 'own' && !example;
   const differentGap = usual_gap_s !== null && (usual_gap_s < 20 || usual_gap_s > 45);
   const rate = usual_gap_s !== null && usual_gap_s < 20 ? 'higher' : 'lower';
-  const warning = own && differentGap
-    ? `Counted as 30 s per picture. Yours are about ${usual_gap_s} s apart, ` +
-      `so the real rate of false alarms is ${rate}.`
-    : null;
+  const warning =
+    own && differentGap
+      ? `Counted as 30 s per picture. Yours are about ${usual_gap_s} s apart, ` +
+        `so the real rate of false alarms is ${rate}.`
+      : null;
 
   return {
     example,
     own,
     model: example ? null : result?.run.model_version,
-    where: example ? 'In the example trial' : own ? 'in your own pictures' : 'in the sample pictures',
+    where: example
+      ? 'In the example trial'
+      : own
+        ? 'in your own pictures'
+        : 'in the sample pictures',
     caution: own
       ? null
       : 'Not on your printer. Drawn sample pictures show how the trial works. ' +

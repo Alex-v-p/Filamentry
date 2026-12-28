@@ -134,11 +134,7 @@ export class TrialData {
     });
   }
 
-  prepare(
-    kind: Trial['kind'],
-    done?: (trial: Trial) => void,
-    refused?: () => void,
-  ): void {
+  prepare(kind: Trial['kind'], done?: (trial: Trial) => void, refused?: () => void): void {
     const setPage = this.page.setter();
 
     this.save({
@@ -343,10 +339,13 @@ export class TrialData {
 
   private async undoLabels(trialId: string, rows: readonly Picture[]): Promise<void> {
     // The label route accepts one label per request. A false alarm can span several labels.
-    const groups = new Map<string, { label: Label | null; skipped: boolean; picture_ids: string[] }>();
+    const groups = new Map<
+      string,
+      { label: Label | null; skipped: boolean; picture_ids: string[] }
+    >();
 
     for (const row of rows) {
-      const key = row.skipped ? 'skipped' : row.label ?? 'unlabelled';
+      const key = row.skipped ? 'skipped' : (row.label ?? 'unlabelled');
       const group = groups.get(key);
 
       if (group) {

@@ -139,7 +139,9 @@ export class TrialResult {
     }
 
     const own = this.words().own;
-    const what = own ? `This result and its ${pictures(this.trial().counts.pictures)}` : 'This result';
+    const what = own
+      ? `This result and its ${pictures(this.trial().counts.pictures)}`
+      : 'This result';
     const deleted = own ? 'Then they’re deleted.' : 'Then it’s deleted. The sample pictures stay.';
     const yes = await this.data.ask('Start a new trial?', {
       text: `${what} ${own ? 'stay' : 'stays'} until the new trial has a result. ${deleted}`,

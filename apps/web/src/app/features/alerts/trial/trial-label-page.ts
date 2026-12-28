@@ -12,7 +12,16 @@ import { Button } from '../../../shared/ui/button/button';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
 import { Surfaces } from '../../../shared/ui/surface';
 import { TrialData } from './trial-data';
-import { BLOCKS, LABELS, TRIAL, Label, Picture, choices, pictureUrl, trialWords } from './trial-words';
+import {
+  BLOCKS,
+  LABELS,
+  TRIAL,
+  Label,
+  Picture,
+  choices,
+  pictureUrl,
+  trialWords,
+} from './trial-words';
 
 const PAGE_SIZE = 200;
 

@@ -57,13 +57,15 @@ describe('what a trial number may claim', () => {
 
   it('names exactly the pictures that would go, and only the result for sample pictures', () => {
     expect(trialWords(example).deleteTitle).toBe('Delete the result of the sample trial?');
-    expect(trialWords({
-      ...example,
-      kind: 'own',
-      is_example: false,
-      result: withModel,
-      counts: { ...example.counts, pictures: 124 },
-    }).deleteTitle).toBe('Delete the trial and 124 pictures?');
+    expect(
+      trialWords({
+        ...example,
+        kind: 'own',
+        is_example: false,
+        result: withModel,
+        counts: { ...example.counts, pictures: 124 },
+      }).deleteTitle,
+    ).toBe('Delete the trial and 124 pictures?');
   });
 });
 
@@ -88,10 +90,12 @@ describe('trial figures and exclusions', () => {
   });
 
   it('names skipped files by reason and shows at most two names', () => {
-    expect(skippedWords({ reason: 'demo_picture', names: ['one.jpg'] }))
-      .toBe('1 is a demo picture, not from your printer (one.jpg)');
-    expect(skippedWords({ reason: 'same_second', names: ['one.jpg', 'two.jpg', 'three.jpg'] }))
-      .toBe('3 have the same time as another picture (one.jpg, two.jpg and 1 more)');
+    expect(skippedWords({ reason: 'demo_picture', names: ['one.jpg'] })).toBe(
+      '1 is a demo picture, not from your printer (one.jpg)',
+    );
+    expect(
+      skippedWords({ reason: 'same_second', names: ['one.jpg', 'two.jpg', 'three.jpg'] }),
+    ).toBe('3 have the same time as another picture (one.jpg, two.jpg and 1 more)');
   });
 
   it('keeps wholly unchecked, partly checked and fully checked mistakes distinct', () => {
@@ -109,11 +113,14 @@ describe('trial figures and exclusions', () => {
     };
 
     expect(detectionSaid(row)).toBe('Not checked, the model answered too late.');
-    expect(detectionSaid({ ...row, said: 'partly_checked', not_checked: 1, said_in: 1 }))
-      .toBe('Detection said: nothing wrong in 1 picture, 1 wasn’t checked.');
-    expect(detectionSaid({ ...row, said: 'too_short', not_checked: 1, said_in: 1 }))
-      .toBe('Seen in 1 of 2 pictures, too short for an alert. 1 wasn’t checked.');
-    expect(detectionSaid({ ...row, said: 'nothing_wrong', not_checked: 0 }))
-      .toBe('Detection said: nothing wrong.');
+    expect(detectionSaid({ ...row, said: 'partly_checked', not_checked: 1, said_in: 1 })).toBe(
+      'Detection said: nothing wrong in 1 picture, 1 wasn’t checked.',
+    );
+    expect(detectionSaid({ ...row, said: 'too_short', not_checked: 1, said_in: 1 })).toBe(
+      'Seen in 1 of 2 pictures, too short for an alert. 1 wasn’t checked.',
+    );
+    expect(detectionSaid({ ...row, said: 'nothing_wrong', not_checked: 0 })).toBe(
+      'Detection said: nothing wrong.',
+    );
   });
 });

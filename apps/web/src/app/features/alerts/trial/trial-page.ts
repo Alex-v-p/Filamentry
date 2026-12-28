@@ -81,8 +81,8 @@ export class TrialPage {
     return this.adding() ? page?.with_result : page?.new;
   });
 
-  protected readonly showResult = computed(() =>
-    !!this.result() && !this.adding() && this.new() !== '1' && !this.saved(),
+  protected readonly showResult = computed(
+    () => !!this.result() && !this.adding() && this.new() !== '1' && !this.saved(),
   );
 
   private readonly sourceChoice = signal<Source | null>(null);
@@ -90,7 +90,7 @@ export class TrialPage {
   protected readonly source = computed<Source>(() =>
     this.adding()
       ? 'own'
-      : this.sourceChoice() ?? (this.saved() ? 'saved' : this.preparing()?.kind ?? 'own'),
+      : (this.sourceChoice() ?? (this.saved() ? 'saved' : (this.preparing()?.kind ?? 'own'))),
   );
 
   protected readonly sourceChoices = computed(() => {
@@ -107,25 +107,29 @@ export class TrialPage {
   });
 
   protected readonly savedPrints = createResource({
-    params: () => !this.showResult() && this.source() === 'saved' ? true : undefined,
+    params: () => (!this.showResult() && this.source() === 'saved' ? true : undefined),
     load: () => this.api.get('/api/v1/ai/saved-prints'),
   });
 
-  protected readonly readyPrints = computed(() =>
-    this.savedPrints.data()?.items.filter((one) =>
-      one.pictures > 0 && one.state !== 'waiting' && one.state !== 'saving',
-    ) ?? [],
+  protected readonly readyPrints = computed(
+    () =>
+      this.savedPrints
+        .data()
+        ?.items.filter(
+          (one) => one.pictures > 0 && one.state !== 'waiting' && one.state !== 'saving',
+        ) ?? [],
   );
 
-  protected readonly locked = computed(() =>
-    this.data.saving() ||
-    !!this.upload.progress() ||
-    this.upload.sending() ||
-    !!this.upload.waiting(),
+  protected readonly locked = computed(
+    () =>
+      this.data.saving() ||
+      !!this.upload.progress() ||
+      this.upload.sending() ||
+      !!this.upload.waiting(),
   );
 
-  protected readonly changeBlock = computed(() =>
-    this.preparing()?.change_blocked_by ?? this.result()?.change_blocked_by,
+  protected readonly changeBlock = computed(
+    () => this.preparing()?.change_blocked_by ?? this.result()?.change_blocked_by,
   );
 
   constructor() {
@@ -210,6 +214,8 @@ export class TrialPage {
           if (result?.skipped.length) {
             return { text: 'The saved pictures couldn’t be added to this trial.' };
           }
+
+          return undefined;
         },
       });
     });
@@ -239,7 +245,7 @@ export class TrialPage {
     }
   }
 
-  protected escape(event: KeyboardEvent): void {
+  protected escape(event: Event): void {
     if (this.upload.progress()) {
       event.preventDefault();
       void this.leave();

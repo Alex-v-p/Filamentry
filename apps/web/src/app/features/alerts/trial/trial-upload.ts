@@ -74,7 +74,9 @@ export class TrialUpload {
   constructor() {
     const unregister = inject(UnsavedChanges).register({
       sentence: () =>
-        this.progress() ? 'Pictures are still being added. Pictures already added will stay.' : null,
+        this.progress()
+          ? 'Pictures are still being added. Pictures already added will stay.'
+          : null,
       lastField: () => null,
       discard: () => this.stop(),
     });
@@ -168,9 +170,10 @@ export class TrialUpload {
 
           return of({
             outcome,
-            reason: typeof reason === 'string' && Object.hasOwn(SKIP_WORDS, reason)
-              ? reason as SkipReason
-              : null,
+            reason:
+              typeof reason === 'string' && Object.hasOwn(SKIP_WORDS, reason)
+                ? (reason as SkipReason)
+                : null,
             picture_id: typeof id === 'string' ? id : null,
           });
         },

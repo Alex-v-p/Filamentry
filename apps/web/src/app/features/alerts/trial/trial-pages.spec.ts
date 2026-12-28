@@ -142,7 +142,13 @@ describe('the camera detection trial', () => {
 
   it('shows progress for a sample trial and replaces it with the stored result', async () => {
     const { answer, button, content, http } = await open(TRIAL);
-    const prepared = { ...example, id: 'samples', is_example: false, state: 'preparing', result: null };
+    const prepared = {
+      ...example,
+      id: 'samples',
+      is_example: false,
+      state: 'preparing',
+      result: null,
+    };
     const page = { ...examplePage, new: prepared, with_result: null };
     const run = {
       ...example.result!.run,
@@ -206,7 +212,8 @@ describe('the camera detection trial', () => {
     expect(button('Run trial')?.getAttribute('aria-disabled')).toBe('true');
 
     const setting = TestBed.inject(ShortcutsSetting);
-    const key = () => root().dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
+    const key = () =>
+      root().dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
 
     setting.set(false);
     key();
@@ -215,7 +222,11 @@ describe('the camera detection trial', () => {
     setting.set(true);
     key();
 
-    const sent = await answer(API + '/own-draft/labels', { changed: 1, picture_ids: ['first'] }, 'PUT');
+    const sent = await answer(
+      API + '/own-draft/labels',
+      { changed: 1, picture_ids: ['first'] },
+      'PUT',
+    );
 
     expect(sent.headers.has('Idempotency-Key')).toBe(true);
     expect(sent.body).toEqual({ picture_ids: ['first'], label: 'loose_strands', skipped: false });
@@ -305,17 +316,20 @@ describe('the camera detection trial', () => {
     await answer(wrongUrl, mistakes);
     await vi.waitFor(() => expect(content()).toContain('2 pictures'));
 
-    root().querySelector<HTMLButtonElement>('button[aria-label="More for these pictures"]')!.click();
+    root()
+      .querySelector<HTMLButtonElement>('button[aria-label="More for these pictures"]')!
+      .click();
 
-    const inSurface = (words: string) => vi.waitFor(() => {
-      const match = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-        (one) => one.textContent?.trim() === words,
-      );
+    const inSurface = (words: string) =>
+      vi.waitFor(() => {
+        const match = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+          (one) => one.textContent?.trim() === words,
+        );
 
-      expect(match).toBeDefined();
+        expect(match).toBeDefined();
 
-      return match!;
-    });
+        return match!;
+      });
 
     (await inSurface('Delete these 2 pictures')).click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('Delete these 2 pictures?'));

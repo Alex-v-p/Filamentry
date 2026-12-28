@@ -12,7 +12,9 @@
             <div class="note row wrap g12">
               <p class="grow">{{ pendingLine(pending) }}</p>
 
-              @if (pending.state === 'preparing' && pending.kind === 'own' && pending.counts.pictures) {
+              @if (
+                pending.state === 'preparing' && pending.kind === 'own' && pending.counts.pictures
+              ) {
                 <a class="btn" [routerLink]="labelLink">Go on</a>
               } @else {
                 <a
@@ -251,7 +253,8 @@
 
               @if (trial.counts.without_time) {
                 <p class="s m">
-                  {{ pictures(trial.counts.without_time) }} without a time, in name order at the end.
+                  {{ pictures(trial.counts.without_time) }} without a time, in name order at the
+                  end.
                 </p>
               }
             </div>

@@ -81,9 +81,13 @@
             <div>
               <dt class="s m">Usual delay</dt>
               <dd>
-                {{ figure.usual_delay_s === null
-                  ? (!figure.failures_found ? 'None found' : 'Unknown')
-                  : duration(figure.usual_delay_s) }}
+                {{
+                  figure.usual_delay_s === null
+                    ? !figure.failures_found
+                      ? 'None found'
+                      : 'Unknown'
+                    : duration(figure.usual_delay_s)
+                }}
               </dd>
             </div>
           </dl>

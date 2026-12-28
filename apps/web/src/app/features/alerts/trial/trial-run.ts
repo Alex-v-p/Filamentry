@@ -52,9 +52,7 @@ import { BLOCKS, Trial, reason } from './trial-words';
             Continue from {{ run.done }}
           </button>
 
-          <button appButton [unavailable]="saving()" (click)="leave.emit()">
-            Leave it
-          </button>
+          <button appButton [unavailable]="saving()" (click)="leave.emit()">Leave it</button>
         } @else {
           <button appButton [unavailable]="saving()" (click)="action.emit('cancel')">
             {{ trial().result ? 'Cancel this run' : 'Cancel trial' }}
