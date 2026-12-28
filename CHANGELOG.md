@@ -8,7 +8,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Saves:** when the answer to a save gets lost, the API can look up whether it was stored, was refused (and why) or never arrived.
 - **Activity:** a searchable history of what changed, when and by whom.
 - **Library:** models with one or more parts, revisions, fit results, sources, tags, collections, favourites, files stored once, and search in English and Dutch that shows why something matched.
-- **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder. iPhone photos (HEIC) get a preview; the original stays as it is.
+- **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder. iPhone photos (HEIC) get a preview; the original stays as it is. A file with another shape asks where it belongs. When the answer to Add is lost, the app looks up whether the files were saved. A removed file can be chosen again, a typed 0 g is refused, and a full disk is named.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
 - **Slots by hand:** say which spool is in slots 1 to 4 and on the spool holder, also without a printer. Connecting a printer, or loading and removing the example data, leaves them as they are.
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay. No finish time is given from an old reading.
@@ -29,7 +29,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Planner page:** your accepted plan on one page: when to be back and what to do then, a timeline day by day, the plates in order, the filament it reserves and your rules.
 - **What to print:** choose models from your library for the plan, also models with several parts, and set copies, order, filament and deadlines. Every change is kept until you accept a new plan. Answers about parts and colours are kept, and typed changes stay when something changed on another device.
 - **A new plan is a proposal:** see what moves, what it reserves and what doesn't fit, with the smallest changes that would help. You accept it, change it or keep the plan you had. When a deadline can't be met, it only offers to leave out a plate that really solves it.
-- **All plates of the plan:** search, filter and choose several; pin a plate, choose its spool, leave it out, print it again, or write down that you started or printed it. Filamentry never starts a print itself.
+- **All plates of the plan:** search, filter and choose several; pin a plate, choose its spool, leave it out, print it again, or write down that you started or printed it. Filamentry never starts a print itself. The log of a planned print opens with its plate and spools.
 - **Your plan on the other pages:** the library, a model, the printer, prints and spools say what is planned and when, how many pieces of a build are ready, and what a new result, weighing or estimate changes in your plan. When the plan is the reason something can't be archived, they lead to it.
 - **Print again:** when a save gets no answer, the page remembers it, also after a reload, and sending it again adds nothing twice. The same holds for "I sliced it as it is now", "Use these figures" and adding an estimate.
 - **No dead ends:** menus, links and texts no longer lead to pages this version doesn't have.

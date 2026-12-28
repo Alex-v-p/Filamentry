@@ -419,7 +419,8 @@ def test_add_it_to_the_revision_gives_it_the_shape_of_the_file(
     """D3 E22."""
     model_id = incoming.new_model("sleeve.3mf", _sliced_sleeve())
     [revision] = _revisions(incoming, model_id)
-    assert _plate_of(incoming, model_id).state.state is EstimateState.CURRENT
+    before = _plate_of(incoming, model_id).state
+    assert before is not None and before.state is EstimateState.CURRENT
     name = "wide.stl" if parsed.kind is ImportKind.PLAIN_MESH else "wide.3mf"
     draft = _with_file(incoming, _open(incoming, model_id), name, parsed)
     chosen = {"kind": "revision", "revision_id": revision["id"]}
@@ -428,7 +429,8 @@ def test_add_it_to_the_revision_gives_it_the_shape_of_the_file(
     assert saved.status_code == 200, saved.text
     assert len(_revisions(incoming, model_id)) == 1
     assert _shapes_of(incoming, revision["id"]) == ("s-wide",)
-    assert _plate_of(incoming, model_id).state.state is not EstimateState.CURRENT
+    after = _plate_of(incoming, model_id).state
+    assert after is not None and after.state is not EstimateState.CURRENT
 
 
 @pytest.mark.parametrize("answer", ["revision", "new_revision"])
