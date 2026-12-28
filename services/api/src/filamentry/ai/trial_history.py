@@ -15,6 +15,9 @@ from filamentry.ai.contracts import MissReason, Sensitivity
 from filamentry.ai.models import Trial, TrialRun
 from filamentry.ai.trial_figures import TrialFigures
 
+# There is one at a time and it has no name of its own.
+_THE_TRIAL = "the trial"
+
 _SENSITIVITY = {Sensitivity.LOW: "Low", Sensitivity.NORMAL: "Medium", Sensitivity.HIGH: "High"}
 
 _STOPPED = {
@@ -42,7 +45,7 @@ def pictures_added(session: Session, actor: Actor, trial: Trial, count: int) -> 
         actor,
         trial,
         "detection.trial_pictures_added",
-        t"Added {counted(count, 'picture')} to the trial",
+        t"Added {counted(count, 'picture')} to {_THE_TRIAL}",
     )
 
 
@@ -52,7 +55,7 @@ def cancelled(session: Session, actor: Actor, trial: Trial, run: TrialRun) -> No
         actor,
         trial,
         "detection.trial_cancelled",
-        "Cancelled the trial",
+        t"Cancelled {_THE_TRIAL}",
         outcome=ActivityOutcome.CANCELLED,
         run=run,
     )
@@ -80,7 +83,7 @@ def finished(
         APP,
         trial,
         "detection.trial_finished",
-        "Finished the trial",
+        t"Finished {_THE_TRIAL}",
         detail=result_in_words(figures, sensitivity),
         run=run,
     )
@@ -93,7 +96,7 @@ def stopped(session: Session, trial: Trial, run: TrialRun, reason: MissReason) -
         APP,
         trial,
         "detection.trial_failed",
-        "Couldn't finish the trial",
+        t"Couldn't finish {_THE_TRIAL}",
         detail=f"{why}, at {run.done:,} of {run.total:,} pictures.",
         outcome=ActivityOutcome.FAILED,
         run=run,
