@@ -328,16 +328,17 @@ def test_a_print_without_a_known_end_gives_no_times(
     monkeypatch.setattr(stored_dates, "local_now", lambda _: local("2026-01-15T18:16"))
     ends = None if why == "no_end" else local("2026-01-15T19:01")
     scene = running(session, monkeypatch, ends=ends)
+    seen = signals.printer_now(scene.printer)
 
     if why == "missing_remaining":
         # The stored job still has its earlier ETA, and the printer still reports printing.
-        missing = {**signal(None, signals.utc_now()), "reported": SignalState.UNKNOWN}
+        missing = {**signal(None, seen), "reported": SignalState.UNKNOWN}
         scene.printer.signals = {**scene.printer.signals, "remaining": missing}
         session.flush()
     elif why == "paused":
-        scene.report_status(PrinterStatus.PAUSED, seen=signals.utc_now())
+        scene.report_status(PrinterStatus.PAUSED, seen=seen)
     elif why == "old_status":
-        scene.report_status(PrinterStatus.PRINTING, seen=signals.utc_now() - timedelta(hours=1))
+        scene.report_status(PrinterStatus.PRINTING, seen=seen - timedelta(hours=1))
 
     assert planner.first_moment(session, [3600], copies=1) == PlanTimes(
         limited=TimesLimit.END_UNKNOWN

@@ -61,9 +61,7 @@ def _preview_figures(session: Session, event_id: UUID) -> UndoEffect:
     return UndoEffect(None, effect.changes)
 
 
-def _plate_values(
-    session: Session, plate_ids: Sequence[UUID]
-) -> dict[str, tuple[str, str]]:
+def _plate_values(session: Session, plate_ids: Sequence[UUID]) -> dict[str, tuple[str, str]]:
     """The project choice and the estimate in use as they appear to the owner."""
     plates = session.scalars(
         select(Plate).where(Plate.id.in_(plate_ids)).order_by(Plate.position, Plate.id)
