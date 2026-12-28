@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
+    NOT_OFFERED,
     OWNER,
     ActivityEntry,
     ActivityEvent,
@@ -79,10 +80,10 @@ def test_an_empty_form_confirms_the_print_as_it_was_reported_once(
     confirm(client, saved)
 
     assert saved["owner_result"] == "good"
-    assert [entry.action for entry in history_of(session_factory, attempt)] == [
-        "attempt.logged",
-        "attempt.updated",
-    ]
+    logged, updated = history_of(session_factory, attempt)
+    assert (logged.action, updated.action) == ("attempt.logged", "attempt.updated")
+    assert logged.undo.availability is UndoAvailability.IMPOSSIBLE
+    assert logged.undo.reason == NOT_OFFERED
 
 
 def test_a_duration_is_not_the_result_yet(

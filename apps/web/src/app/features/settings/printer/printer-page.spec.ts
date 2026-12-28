@@ -23,7 +23,11 @@ function feeder(channel: number, content: string): Slot {
   return { slot_kind: 'feeder', channel, content };
 }
 
-async function openPage(isPaused: boolean, slots: Slot[] = UNKNOWN_SLOTS) {
+async function openPage(
+  isPaused: boolean,
+  slots: Slot[] = UNKNOWN_SLOTS,
+  source: 'demo' | 'cc2' = 'cc2',
+) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -37,7 +41,7 @@ async function openPage(isPaused: boolean, slots: Slot[] = UNKNOWN_SLOTS) {
   const harness = await RouterTestingHarness.create();
 
   await harness.navigateByUrl('/settings/printer');
-  http.expectOne('/api/v1/printer/demo-state').flush({ printer_source: 'cc2' });
+  http.expectOne('/api/v1/printer/demo-state').flush({ printer_source: source });
   http.expectOne('/api/v1/printer/page').flush({
     watching_paused_until: isPaused ? '2026-01-15T18:00:00Z' : null,
     printer: {
@@ -49,7 +53,10 @@ async function openPage(isPaused: boolean, slots: Slot[] = UNKNOWN_SLOTS) {
       channels: { state: 'unknown', observed_at: null, value: null },
     },
   });
-  http.expectOne('/api/v1/filament/slots').flush({ slots });
+  http.expectOne('/api/v1/filament/slots').flush({
+    slots,
+    source: source === 'demo' ? 'demo' : 'own',
+  });
   await app.whenStable();
 
   const monitoring = () => http.expectOne('/api/v1/printer/printers/printer-1/monitoring');
@@ -113,6 +120,12 @@ describe('the printer settings without a printer', () => {
 
 describe('the slots in the printer settings', () => {
   const shown = () => document.body.textContent!.replace(/\s+/g, ' ');
+
+  it.each(['demo', 'cc2'] as const)('explains whose slots are shown for %s', async (source) => {
+    await openPage(false, UNKNOWN_SLOTS, source);
+
+    expect(shown().includes('Your own slots are kept')).toBe(source === 'demo');
+  });
 
   it('counts what the owner set, also before the printer reported its slots', async () => {
     await openPage(false, [

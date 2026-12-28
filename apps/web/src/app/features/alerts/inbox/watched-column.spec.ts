@@ -1,5 +1,6 @@
 import type { Watched } from '../data/alert-types';
-import { detectionWords, kindsWords } from './watched-column';
+import { kindsWords } from '../text/alert-text';
+import { detectionWords } from './watched-column';
 
 const watched = (changes: Partial<Watched> = {}): Watched => ({
   printer: { state: 'printing', since: null, paused_until: null },
@@ -42,6 +43,19 @@ describe('what is watched', () => {
     const detection = { is_on: false, blocked_by: 'not_set_up' as const, attempt_id: 'print' };
 
     expect(detectionWords(watched({ detection }))?.title).toBe('Needs AI');
+  });
+
+  it.each([
+    { blockedBy: 'ai_off', reason: 'Needs AI, which is off.' },
+    { blockedBy: 'no_camera', reason: 'This printer has no camera.' },
+    { blockedBy: null, reason: 'Possible problem on camera needs detection, which is off.' },
+  ] as const)('explains why the camera kind is off ($blockedBy)', ({ blockedBy, reason }) => {
+    const detection = { is_on: false, blocked_by: blockedBy, attempt_id: null };
+
+    expect(kindsWords(watched({ detection }))).toEqual({
+      title: '8 of 9 kinds are on',
+      lines: [reason],
+    });
   });
 
   it('counts the kinds that are on', () => {

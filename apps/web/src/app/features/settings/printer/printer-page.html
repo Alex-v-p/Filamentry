@@ -83,6 +83,10 @@
               </div>
             }
 
+            @if (data.slotsSource === 'demo') {
+              <p class="s m">{{ demoSlotsNote }}</p>
+            }
+
             @if (printer.monitoring_paused) {
               <div class="note mt-3">
                 <app-icon name="minus" />

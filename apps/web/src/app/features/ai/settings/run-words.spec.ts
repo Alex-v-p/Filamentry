@@ -24,6 +24,17 @@ describe('AI run words', () => {
     expect(actionBlock(STOPPED, true)).toBe('Needs AI');
   });
 
+  it('names a missing sample answer in Latest runs', () => {
+    expect(
+      runStatus({
+        ...STOPPED,
+        sort: 'question',
+        status: 'failed',
+        stop_reason: 'no_sample_answer',
+      }),
+    ).toBe('The sample AI has no answer for this');
+  });
+
   it('uses the given progress for a partly finished run', () => {
     const run: RunRow = { ...STOPPED, done: 3, total: 8, button: 'continue' };
 

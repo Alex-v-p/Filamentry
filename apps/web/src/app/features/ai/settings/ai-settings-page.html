@@ -132,7 +132,9 @@
         @if (settings.data(); as current) {
           <div class="col g16">
             <div class="col g4">
-              <h3 class="t3">{{ current.has_sample_ai ? 'Sample AI' : current.node.name }}</h3>
+              @if (current.has_sample_ai || current.node.state !== 'not_configured') {
+                <h3 class="t3">{{ current.has_sample_ai ? 'Sample AI' : current.node.name }}</h3>
+              }
               <p class="b">{{ health() }}</p>
 
               @if (dateTime(current.node.checked_at); as checked) {

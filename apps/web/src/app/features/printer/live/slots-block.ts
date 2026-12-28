@@ -6,6 +6,7 @@ import { FilamentDot } from '../../../shared/ui/filament';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { FilamentStore } from '../../filament/data/filament-store';
 import { onSpoolText } from '../../filament/text/amount-text';
+import { DEMO_SLOTS_NOTE } from '../../filament/text/slot-text';
 import { printerLinks } from '../printer-links';
 import type { LastReadings } from './last-status';
 import type { PrinterData as Printer, PrinterPageData, SlotData } from './page-types';
@@ -66,6 +67,10 @@ function detailOf(place: SlotData): string | null {
 
     <div>
       <h2 class="t3">Slots</h2>
+
+      @if (slots()?.source === 'demo') {
+        <p class="s m">{{ demoSlotsNote }}</p>
+      }
 
       @if (!hasSlots()) {
         <p class="s m">Not supported, set the spool yourself.</p>
@@ -132,6 +137,10 @@ export class SlotsBlock {
 
   protected readonly links = printerLinks;
 
+  protected readonly slots = this.store.slots;
+
+  protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
+
   private readonly printer = computed<Printer | null>(() => this.page().printer);
 
   protected readonly isOffline = computed(() => this.state() === 'app_not_reached');
@@ -155,7 +164,7 @@ export class SlotsBlock {
   });
 
   protected readonly rows = computed<SlotRow[]>(() => {
-    const slots = this.store.slots();
+    const slots = this.slots();
 
     if (!slots) {
       return [];

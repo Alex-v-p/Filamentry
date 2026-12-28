@@ -108,6 +108,26 @@ describe('the Printer page', () => {
     expect(element.querySelector('app-progress-block')).not.toBeNull();
   });
 
+  it.each(['demo', 'own'] as const)('explains the slot source for %s', async (source) => {
+    const element = await show({
+      ...PAGE,
+      printer: { ...PRINTER, simulated: source === 'demo' },
+    });
+    const http = TestBed.inject(HttpTestingController);
+
+    http.expectOne('/api/v1/filament/slots').flush({
+      source,
+      active_is_fresh: false,
+      slots: [],
+      holder: { content: 'unknown' },
+    });
+    TestBed.tick();
+
+    const slots = element.querySelector('app-slots-block')?.textContent;
+
+    expect(slots?.includes('Your own slots are kept')).toBe(source === 'demo');
+  });
+
   it('shows the first use without a printer', async () => {
     const element = await show({ ...PAGE, state: 'no_printer' });
 
@@ -153,6 +173,13 @@ function open(page: PrinterPageData) {
 
   return {
     element,
+    answerFor: async (seconds: number, reply = page) => {
+      for (let second = 0; second < seconds; second += 1) {
+        await vi.advanceTimersByTimeAsync(1000);
+        requests().forEach((request) => request.flush(reply));
+        TestBed.tick();
+      }
+    },
     /** Moves on in steps, so that every new question gets the same failure. */
     failFor: async (seconds: number, status: number) => {
       for (let second = 0; second < seconds; second += 1) {
@@ -180,6 +207,31 @@ function buttonNames(element: HTMLElement): string[] {
 
 describe('the Printer page without fresh readings', () => {
   afterEach(() => vi.useRealTimers());
+
+  it('ends the first wait for the simulated printer and recovers when it reports', async () => {
+    const { element, answerFor } = open({
+      ...PAGE,
+      state: 'connecting',
+      printer: {
+        ...PRINTER,
+        status: { state: 'unknown' },
+        camera: { ...CAMERA, state: 'unknown', age_s: null, received_at: null, has_frame: false },
+      },
+    });
+
+    await answerFor(29);
+    expect(element.textContent).toContain('Connecting to the printer');
+    expect(element.textContent).toContain('Waiting for the first picture');
+
+    await answerFor(1);
+    expect(element.textContent).toContain('The simulated printer isn’t running');
+    expect(element.textContent).toContain('--profile demo');
+    expect(element.textContent).not.toContain('Waiting for the first picture');
+
+    await answerFor(5, PRINTING);
+    expect(element.textContent).toContain('Done about 20:01');
+    expect(element.textContent).not.toContain('The simulated printer isn’t running');
+  });
 
   it('keeps the end of a print, and says that the status and the camera are gone', () => {
     const at = '2026-01-15T18:10:00Z';

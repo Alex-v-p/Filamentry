@@ -32,7 +32,7 @@ const found = (name: string, spool: object | null = null) => ({
 describe('the suggestions of the search field', () => {
   afterEach(() => vi.useRealTimers());
 
-  function setup(answers?: WritableSignal<boolean>) {
+  function setup(answers?: WritableSignal<boolean>, sample = false) {
     vi.useFakeTimers();
     const ask = vi.fn();
 
@@ -42,7 +42,7 @@ describe('the suggestions of the search field', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: Ask, useValue: { open: ask } },
-        ...(answers ? [{ provide: AiState, useValue: { answers, sample: signal(false) } }] : []),
+        ...(answers ? [{ provide: AiState, useValue: { answers, sample: signal(sample) } }] : []),
       ],
     });
 
@@ -80,6 +80,73 @@ describe('the suggestions of the search field', () => {
       .find((row) => row.id === 'ask-example-0')
       ?.run?.();
     expect(ask).toHaveBeenLastCalledWith('What did I print last?');
+  });
+
+  it('opens every example the search field offers with demo data', () => {
+    const { suggestions, http, ask } = setup(signal(true), true);
+
+    suggestions.typed('');
+    TestBed.tick();
+    http
+      .expectOne((request) => request.url === '/api/v1/catalogue/models')
+      .flush({
+        items: [
+          {
+            name: 'Split Ethernet sleeve',
+            last_opened_at: '2026-01-15T17:00:00Z',
+            revisions_with_file: 2,
+            is_demo: true,
+          },
+        ],
+        offset: 0,
+        total: 1,
+      });
+    http
+      .expectOne((request) => request.url === '/api/v1/printer/prints')
+      .flush({
+        items: [{ is_demo: false, spools: [{ colour_name: 'Orange', material: 'PLA' }] }],
+      });
+
+    const examples = suggestions
+      .list()
+      .groups.flatMap((group) => group.rows)
+      .filter((row) => row.id.startsWith('ask-example-'));
+
+    for (const example of examples) {
+      example.run?.();
+    }
+
+    expect(ask.mock.calls.map(([question]) => question)).toEqual([
+      'Which revision of Split Ethernet sleeve fits?',
+      'What can I print with less than 50 g?',
+      'Why can’t I fit this job?',
+    ]);
+  });
+
+  it('uses the fallback when the sample model name is too long for the answer', () => {
+    const { suggestions, http, labels } = setup(signal(true), true);
+    const name = 'x'.repeat(110);
+
+    suggestions.typed('');
+    TestBed.tick();
+    http
+      .expectOne((request) => request.url === '/api/v1/catalogue/models')
+      .flush({
+        items: [
+          {
+            name,
+            last_opened_at: '2026-01-15T17:00:00Z',
+            revisions_with_file: 2,
+            is_demo: true,
+          },
+        ],
+        offset: 0,
+        total: 1,
+      });
+    http.expectOne((request) => request.url === '/api/v1/printer/prints').flush({ items: [] });
+
+    expect(labels()).toContain('What did I print last?');
+    expect(labels()).not.toContain(`Which revision of ${name} fits?`);
   });
 
   it('takes away the Ask row and examples when answers become unavailable', () => {

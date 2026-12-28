@@ -154,6 +154,16 @@ afterEach(() => {
 });
 
 describe('AI settings and runs', () => {
+  it('identifies an unconfigured connection without using its install name', async () => {
+    const { page } = await openPage({
+      ...READY,
+      node: { ...READY.node, state: 'not_configured', name: 'Demo AI', checked_at: null },
+    });
+
+    expect(page.textContent).toContain('Not set up');
+    expect(page.textContent).not.toContain('Demo AI');
+  });
+
   it('refuses 300 s and keeps it typed in the limits dialog (D8 criterion 11)', async () => {
     const { http } = await openPage();
 

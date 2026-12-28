@@ -11,6 +11,9 @@ import type { SearchRow } from '../../../core/shell/search-suggestions';
 
 const RECENT_AT_ONCE = 24;
 
+// The API’s model_text argument is shorter than the question field.
+const MAX_MODEL_NAME = 100;
+
 @Injectable({ providedIn: 'root' })
 export class LibraryAi {
   private readonly ai = inject(AiState);
@@ -69,10 +72,16 @@ export class LibraryAi {
       return [];
     }
 
+    const sample = this.sample();
     const model = this.recentModel.data();
-    const spools = this.lastPrint.data()?.spools;
+    const print = this.lastPrint.data();
+    const spools = !sample || print?.is_demo ? print?.spools : undefined;
     const filament = spools?.length === 1 ? spools[0] : null;
-    const revision = model && `Which revision of ${model.name} fits?`;
+    const revision =
+      model &&
+      (!sample || model.is_demo) &&
+      [...model.name].length <= MAX_MODEL_NAME &&
+      `Which revision of ${model.name} fits?`;
     const grams =
       filament?.colour_name &&
       `What can I print with less than 50 g of ${filament.colour_name} ${filament.material}?`;
@@ -118,7 +127,10 @@ export class LibraryAi {
 
   private withRevisions(page: components['schemas']['CatalogueList']) {
     return page.items.find(
-      (model) => model.last_opened_at && (model.revisions_with_file ?? 0) >= 2,
+      (model) =>
+        model.last_opened_at &&
+        (model.revisions_with_file ?? 0) >= 2 &&
+        (!this.sample() || model.is_demo),
     );
   }
 

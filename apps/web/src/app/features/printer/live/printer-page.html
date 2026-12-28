@@ -104,6 +104,18 @@
         [ages]="ages()"
       />
 
+      @if (state() === 'demo_unavailable') {
+        <div class="col g8" role="status">
+          <p>On the computer that runs Filamentry, open a terminal in the Filamentry folder.</p>
+          <p>Add <code>--profile demo</code> before <code>up</code> in your usual start command.</p>
+          <p class="s m">For an installation you open on that computer, run</p>
+          <code class="break-words">
+            docker compose -f compose.yaml -f compose.dev.yaml --env-file .env --profile demo up -d
+            --build --wait
+          </code>
+        </div>
+      }
+
       @if (printer()?.monitoring_paused) {
         <button appButton class="self-start" [unavailable]="isOffline()" (click)="watchAgain()">
           <app-icon name="eye" />
