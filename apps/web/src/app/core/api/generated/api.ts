@@ -5664,6 +5664,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planner/estimate-reality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Estimate Reality */
+        get: operations["planner_get_estimate_reality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planner/fit": {
         parameters: {
             query?: never;
@@ -7532,6 +7549,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        _ActualSource: "measured" | "manual";
         /**
          * AbilityState
          * @description Whether the printer gives something. An old value counts as unavailable now.
@@ -10036,6 +10055,26 @@ export interface components {
             /** Material */
             material?: string | null;
         };
+        /** ComparedPrint */
+        ComparedPrint: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Estimate G */
+            estimate_g: string;
+            /** Name */
+            name: string;
+            /** Short G */
+            short_g: string;
+            /** Sources */
+            sources: components["schemas"]["_ActualSource"][];
+            /** Used G */
+            used_g: string;
+        };
         /**
          * ComparedRow
          * @enum {string}
@@ -11362,6 +11401,38 @@ export interface components {
             state: components["schemas"]["EstimateState"] | null;
             /** Total Grams */
             total_grams: string | null;
+        };
+        /** EstimateRealityView */
+        EstimateRealityView: {
+            /** Difference Percent */
+            difference_percent?: number | null;
+            /** Enough Count */
+            enough_count?: number | null;
+            /**
+             * Exceeds Limit
+             * @default false
+             */
+            exceeds_limit: boolean;
+            /**
+             * Extra Percent
+             * Format: decimal
+             * @example 12.5
+             */
+            extra_percent: string;
+            /**
+             * Fixed G
+             * Format: decimal
+             * @example 12.5
+             */
+            fixed_g: string;
+            /** Has Accepted Plan */
+            has_accepted_plan: boolean;
+            /** Offered Enough Count */
+            offered_enough_count?: number | null;
+            /** Offered Percent */
+            offered_percent?: number | null;
+            /** Prints */
+            prints: components["schemas"]["ComparedPrint"][];
         };
         /**
          * EstimateState
@@ -35822,6 +35893,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EditView"];
+                };
+            };
+            /** @description Any failure */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    planner_get_estimate_reality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateRealityView"];
                 };
             };
             /** @description Any failure */
