@@ -1,9 +1,9 @@
 """What the pages send and get when the parts of a model are edited."""
 
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from filamentry.core.quantities import UtcInstant
 from filamentry.core.text import VisibleName
@@ -40,8 +40,19 @@ class MergeIn(BaseModel):
 
 
 class PlatePartIn(BaseModel):
-    part_id: UUID
+    """A part of the model, or with ``revision_id`` a line that is on the plate already. That is how
+    a removed part, or a part of another model, stays on it."""
+
+    part_id: UUID | None = None
+    revision_id: UUID | None = None
     copies: Copies
+
+    @model_validator(mode="after")
+    def _names_one(self) -> Self:
+        if (self.part_id is None) == (self.revision_id is None):
+            raise ValueError("Name a part or a revision, not both.")
+
+        return self
 
 
 class PlateContentsSaidIn(BaseModel):

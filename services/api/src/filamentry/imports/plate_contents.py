@@ -4,9 +4,9 @@ What was known and changes makes every set of figures be compared again (D3, E11
 nobody knew is no change. When a part is split, its plates get the revision of their own part here.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -86,7 +86,10 @@ def _copies(contents: Sequence[PlateContent]) -> dict[UUID, int]:
 def _in_use_of(
     session: Session, plate: Plate, before: Sequence[PlateContent], wanted: Sequence[PartCopies]
 ) -> list[PlateContent]:
-    """Parts of other models can share the plate, but only the ones that are there already."""
+    """Parts of other models can share the plate, but only the ones that are there already.
+
+    A part that was removed, or that has no revision to print any more, can stay on its plate too.
+    """
     if not wanted:
         raise InvalidInputError("Put at least one piece on the plate.")
 
@@ -103,13 +106,21 @@ def _in_use_of(
         for of_model in library.parts_of_models(session, model_ids).values()
         for part in of_model
     }
-    channels = {
-        refs[one.revision_id].part_id: one.channels for one in before if one.revision_id in refs
-    }
-    contents = []
+    on_plate: defaultdict[UUID, list[PlateContent]] = defaultdict(list)
+
+    for line in before:
+        if line.revision_id in refs:
+            on_plate[refs[line.revision_id].part_id].append(line)
+
+    contents: list[PlateContent] = []
 
     for one in wanted:
         part = parts.get(one.part_id)
+        there = on_plate[one.part_id]
+
+        if there and (part is None or part.best_revision is None):
+            contents += _kept(there, one.copies)
+            continue
 
         if part is None:
             raise InvalidInputError("One of these parts is not a part of this model.")
@@ -118,10 +129,20 @@ def _in_use_of(
             raise ConflictError("This part has no revision to print yet.", code="no_revision")
 
         contents.append(
-            PlateContent(part.best_revision.revision_id, one.copies, channels.get(one.part_id))
+            PlateContent(
+                part.best_revision.revision_id, one.copies, there[-1].channels if there else None
+            )
         )
 
     return plates.merged_contents(contents)
+
+
+def _kept(lines: Sequence[PlateContent], copies: int) -> list[PlateContent]:
+    """With the revisions that are there: nothing else says which one is printed."""
+    if sum(line.copies for line in lines) == copies:
+        return list(lines)
+
+    return [replace(lines[0], copies=copies)]
 
 
 def _in_words(

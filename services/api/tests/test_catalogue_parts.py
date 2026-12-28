@@ -319,6 +319,51 @@ def test_other_contents_make_the_figures_of_that_plate_old(rails: Parts) -> None
     assert (rails.on("07"), rails.state("07")) == ({"Drive rail": 2}, "current")
 
 
+def test_a_removed_part_can_stay_on_its_plate(parts: Parts) -> None:
+    """W8-16."""
+    shapes = {"rail": "rail", "clip": "clip", "frame": "frame"}
+    plates = [a_plate("1", "rail", "clip"), a_plate("2", "frame")]
+    names = {"Rail": ["rail"], "Clip": ["clip"], "Frame": ["frame"]}
+    parts.add(a_project(plates, shapes), names)
+    clip_id = parts.ids["Clip"]
+    rail_id = parts.ids["Rail"]
+
+    with parts.factory() as session:
+        refs = library.revision_refs(
+            session, [one.revision_id for one in parts.plates["1"].contents]
+        )
+
+    clip = next(one for one, ref in refs.items() if ref.part_id == clip_id)
+    rows = [
+        {"id": str(part_id), "name": name, "quantity": 1, "kind": "needed"}
+        | {"is_removed": name == "Clip"}
+        for name, part_id in parts.ids.items()
+    ]
+    parts.call("PUT", f"/catalogue/models/{parts.model_id}/parts", {"parts": rows})
+
+    def say(number: str, *contents: dict[str, Any], status: int | None = None) -> Any:
+        path = f"/catalogue/plates/{parts.plates[number].plate_id}/contents"
+        body = {"version": parts.version(number), "contents": contents}
+
+        return parts.call("PUT", path, body, status=status)
+
+    kept = {"revision_id": str(clip), "copies": 1}
+    said = say("1", {"part_id": str(rail_id), "copies": 3}, kept)
+    assert parts.on("1") == {"Rail": 3, "Clip": 1}
+
+    say("1", {"part_id": str(rail_id), "copies": 3}, {**kept, "copies": 2})
+    assert parts.on("1") == {"Rail": 3, "Clip": 2}
+    assert said["event_id"] is not None
+
+    # A plate that doesn't have it can't get it.
+    frame = {"part_id": str(parts.ids["Frame"]), "copies": 1}
+    say("2", frame, {"part_id": str(clip_id), "copies": 1}, status=422)
+    assert say("2", frame, kept, status=409)["code"] == "line_gone"
+
+    say("1", {"part_id": str(rail_id), "copies": 3})
+    assert parts.on("1") == {"Rail": 3}
+
+
 def test_the_plate_holds_the_revision_in_use_so_saving_it_moves_none(
     rails: Parts, session_factory: sessionmaker[Session]
 ) -> None:
