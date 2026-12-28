@@ -1,0 +1,196 @@
+@if (open()) {
+  <div class="ai-answer-shade" (click)="close()" aria-hidden="true"></div>
+
+  <section class="ai-answer" role="dialog" aria-labelledby="ai-answer-title">
+    @if (viewport.isPhone()) {
+      <div class="flex items-center gap-2 px-4 pt-3">
+        <label class="search min-w-0 flex-1">
+          <app-icon name="search" />
+
+          <input
+            #phoneSearch
+            type="search"
+            aria-label="Search your library"
+            maxlength="200"
+            [value]="search.text()"
+            (input)="search.setText(phoneSearch.value)"
+            (keydown.enter)="submitSearch()"
+          />
+        </label>
+
+        <button appButton icon aria-label="Clear search" (click)="clearSearch()">
+          <app-icon name="x" />
+        </button>
+      </div>
+    }
+
+    <header class="row g12 sp min-w-0 items-start border-b border-line px-4 py-3 sm:px-6">
+      <div class="min-w-0">
+        @if (viewport.isPhone() && words()) {
+          <p class="s m mb-1">{{ words() }}</p>
+        }
+
+        <h2 #heading id="ai-answer-title" class="t1" tabindex="-1">
+          @if (answer(); as written) {
+            <app-answer-line [line]="written.title" />
+          } @else {
+            {{ title() }}
+          }
+        </h2>
+      </div>
+
+      <button
+        appButton
+        icon
+        kind="quiet"
+        class="shrink-0"
+        [unavailable]="changeSaving()"
+        aria-label="Close answer"
+        (click)="close()"
+      >
+        <app-icon [name]="viewport.isPhone() ? 'left' : 'x'" />
+      </button>
+    </header>
+
+    <div class="ai-answer-body col g16 px-4 py-4 sm:px-6">
+      @if (offline()) {
+        <p class="note warn" role="status">No connection. The answer stays here.</p>
+      }
+
+      @if (result(); as run) {
+        @if (run.sample) {
+          <app-sample-mark class="self-start" words="Sample answer, no real AI" />
+        }
+
+        @if (run.refused_printer_command && run.outcome !== 'printer_command') {
+          <p class="note warn">Filamentry only watches the printer.</p>
+        }
+      }
+
+      @if (loading() || active()) {
+        <div class="col g12" aria-hidden="true">
+          <div class="skel h-5 w-4/5"></div>
+          <div class="skel h-5 w-3/5"></div>
+          <div class="skel h-5 w-2/3"></div>
+        </div>
+
+        <p class="sr" role="status">{{ title() }}</p>
+      } @else if (answer(); as written) {
+        @if (result(); as run) {
+          <app-written-answer [answer]="written" [question]="run">
+            <ng-container answerSubject [ngTemplateOutlet]="subject" />
+            <ng-container answerCredit [ngTemplateOutlet]="credit" />
+          </app-written-answer>
+        }
+      } @else if (result()?.print_check; as check) {
+        <app-print-check [check]="check" [reopened]="reopened()" />
+        <ng-container [ngTemplateOutlet]="credit" />
+      } @else if (result()?.change; as change) {
+        @if (showChangeForm()) {
+          <app-change-form
+            [initial]="change"
+            [latest]="change"
+            (updatedChange)="updateChange($event)"
+          />
+        } @else {
+          <p class="b">{{ changeOutcome() }}</p>
+
+          @if (change.decided_at; as decided) {
+            <p class="s m">{{ formatDateTime(decided) }}</p>
+          }
+
+          @if (change.collection && change.state === 'accepted') {
+            <a
+              class="link min-h-11 content-center"
+              [routerLink]="links.collection(change.collection.id)"
+            >
+              {{ change.collection.name }}
+            </a>
+          }
+        }
+      } @else if (result()?.outcome === 'which_one') {
+        <ul class="col g8">
+          @for (model of result()?.candidates?.slice(0, 6); track model.id) {
+            @if (canChoose()) {
+              <li>
+                <button appButton (click)="pick({ kind: 'model', id: model.id })">
+                  <app-answer-line [line]="[model]" />
+                </button>
+              </li>
+            }
+          }
+        </ul>
+      } @else if (result()?.outcome === 'filters') {
+        <p>I couldn’t turn this question into filters.</p>
+      } @else if (result()?.outcome === 'suggest_tags') {
+        <p>I can suggest tags for models.</p>
+      }
+    </div>
+
+    @if (needsBottomActions()) {
+      <footer class="row g8 wrap border-t border-line px-4 py-3 sm:px-6">
+        @if (active()) {
+          <button appButton [busy]="cancelling()" busyText="Cancelling" (click)="cancel()">
+            Cancel
+          </button>
+        } @else if (expired()) {
+          <button appButton kind="primary" (click)="typeQuestion()">Type a question</button>
+        } @else if (canChoose() && result()?.outcome === 'which_one') {
+          <button appButton (click)="chooseAnother($event)">Another model</button>
+        } @else if (answerActions().length) {
+          @for (action of answerActions(); track $index; let first = $first) {
+            <a class="btn" [class.pri]="first" [routerLink]="action.link">{{ action.label }}</a>
+          }
+        } @else if (retryReading() || (showAgain() && !answer() && !result()?.print_check)) {
+          <button appButton (click)="retry()">
+            {{ result()?.change ? 'Ask again' : 'Try again' }}
+          </button>
+        }
+      </footer>
+    }
+  </section>
+}
+
+<ng-template #subject>
+  @if (result(); as run) {
+    @if (run.subject; as named) {
+      <p class="s m">
+        @switch (run.subject_from) {
+          @case ('open') {
+            I took this as the <app-answer-line [line]="[named]" />, which was open.
+          }
+          @case ('chosen') {
+            You chose <app-answer-line [line]="[named]" />.
+          }
+          @case ('last_opened') {
+            I took this as <app-answer-line [line]="[named]" />, the last model you opened.
+          }
+        }
+
+        @if (canChoose() && run.subject_from === 'last_opened') {
+          <button type="button" class="link min-h-11" (click)="chooseAnother($event)">
+            Choose another
+          </button>
+        }
+      </p>
+    }
+  }
+</ng-template>
+
+<ng-template #credit>
+  <div class="row g8 wrap s m">
+    @if (answer()?.text_by === 'ai') {
+      <span>Written by AI</span>
+    } @else {
+      <span>Written by Filamentry</span>
+    }
+
+    @if (date(); as day) {
+      <span>{{ day }}</span>
+    }
+
+    @if (showAgain()) {
+      <button type="button" class="link min-h-11" (click)="retry()">Ask again</button>
+    }
+  </div>
+</ng-template>

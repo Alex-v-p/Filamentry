@@ -1,0 +1,93 @@
+@if (check().about; as print) {
+  <p class="s m row g8 wrap">
+    {{ print.name }}
+    <app-demo-mark [demo]="print.is_demo" />
+  </p>
+}
+
+@if (pictureTime(); as time) {
+  <figure class="col g4">
+    @if (picture.data(); as frame) {
+      @if (failedPicture() !== frame.id) {
+        <button
+          type="button"
+          class="tile block w-full overflow-hidden"
+          [attr.aria-label]="'Picture at ' + time + ', show large'"
+          (click)="view($event)"
+        >
+          <img
+            class="max-h-64 w-full object-contain"
+            alt=""
+            [src]="frame.url"
+            (error)="failedPicture.set(frame.id)"
+          />
+        </button>
+      } @else {
+        <p class="s m">The picture is no longer kept</p>
+      }
+    } @else if (picture.data() === null) {
+      <p class="s m">The picture is no longer kept</p>
+    }
+
+    <figcaption class="s m">Picture at {{ time }}</figcaption>
+  </figure>
+}
+
+@for (problem of check().open_problems; track problem.alert_id) {
+  <p class="b">{{ problemWords(problem, false) }}</p>
+}
+
+@for (problem of check().earlier_problems; track problem.alert_id) {
+  <p>{{ problemWords(problem, true) }}</p>
+}
+
+<section class="col g8">
+  <h3 class="t3">Where this comes from</h3>
+
+  <div class="tile col g8 p-3">
+    <h4 class="b">Pictures</h4>
+
+    @if (check().open_problems[0] ?? check().earlier_problems[0]; as problem) {
+      <a class="link min-h-11 content-center" [routerLink]="links.review(problem.alert_id)">
+        Look at the pictures
+      </a>
+    }
+
+    @if (check().not_checked_since; as time) {
+      <p>Not checked since {{ formatTime(time) }}</p>
+    }
+  </div>
+
+  <div class="tile col g8 p-3">
+    <h4 class="b">Printer</h4>
+    <p>{{ report() }}</p>
+  </div>
+
+  <div class="tile col g8 p-3">
+    <h4 class="b">What was checked</h4>
+
+    @if (check().coverage; as coverage) {
+      <app-coverage-bar [coverage]="coverage" />
+
+      @if (coverage.last_checked_at) {
+        <p>Last checked {{ formatTime(coverage.last_checked_at) }}</p>
+      }
+    } @else {
+      <p>Not checked</p>
+    }
+  </div>
+</section>
+
+@if (check().coverage?.percent == null || !check().printer.is_fresh) {
+  <section class="col g4">
+    <h3 class="t3">Not known</h3>
+
+    @if (!check().printer.is_fresh && !check().coverage?.end_known) {
+      <p>The printer’s current status is unknown.</p>
+    }
+
+    @if (check().coverage?.percent == null) {
+      <p>There isn’t a checked picture to answer from.</p>
+    }
+  </section>
+}

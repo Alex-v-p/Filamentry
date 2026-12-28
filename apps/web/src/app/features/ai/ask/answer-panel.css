@@ -1,0 +1,47 @@
+app-shell[data-answer-open] > app-demo-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 36;
+}
+
+app-shell[data-answer-open] > app-header {
+  position: fixed;
+  inset: var(--answer-strip-height, 0) 0 auto;
+  z-index: 36;
+}
+
+.ai-answer-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  background: rgb(0 0 0 / 36%);
+}
+
+.ai-answer {
+  position: fixed;
+  inset: calc(var(--answer-strip-height, 0px) + var(--answer-header-height, 0px)) 40px 0 auto;
+  z-index: 35;
+  display: flex;
+  width: min(640px, calc(100vw - 80px));
+  min-width: 0;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 20%);
+}
+
+.ai-answer-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (width < 900px) {
+  .ai-answer {
+    inset: var(--answer-strip-height, 0px) 0 0;
+    width: auto;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--ground);
+  }
+}

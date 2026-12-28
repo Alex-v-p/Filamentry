@@ -1,0 +1,199 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import { NO_CONNECTION, fakeSaving } from '../../../core/saves/save-testing';
+import {
+  cleanUpPage,
+  find,
+  setUpSurfaces,
+  settle,
+} from '../../../shared/ui/surface/surface-testing';
+import { ChangeActions, LibraryChange } from './change-actions';
+import { ChangeForm } from './change-form';
+
+const INITIAL: LibraryChange = {
+  id: 'change',
+  run_id: 'run',
+  sort: 'new_collection',
+  state: 'open',
+  name: 'Cables',
+  items: [
+    { model_id: 'comb', name: 'Cable comb', is_removed: false, is_demo: false },
+    { model_id: 'clip', name: 'Cable clip', is_removed: false, is_demo: false },
+  ],
+  collection: null,
+  same_name: null,
+  sample: false,
+  made_at: '2026-01-15T17:00:00Z',
+  ends_at: '2026-01-16T17:00:00Z',
+  decided_at: null,
+};
+const SAVED: LibraryChange = {
+  ...INITIAL,
+  state: 'accepted',
+  decided_at: '2026-01-15T17:00:01Z',
+  collection: {
+    type: 'link',
+    kind: 'collection',
+    id: 'cables',
+    name: 'Cables',
+    code: null,
+    is_demo: false,
+  },
+};
+const PATH = '/api/v1/ai/changes/change';
+
+async function setup() {
+  const saving = fakeSaving();
+  const closePanel = vi.fn(async () => undefined);
+  const actions = {
+    open: vi.fn(() => closePanel),
+    accepted: vi.fn(),
+    dismiss: vi.fn(),
+    read: vi.fn(() => of(SAVED)),
+    turnDown: vi.fn(),
+  };
+
+  await setUpSurfaces({
+    providers: [
+      ...saving.providers,
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: ChangeActions, useValue: actions },
+    ],
+  });
+
+  const open = async () => {
+    const fixture = TestBed.createComponent(ChangeForm);
+    fixture.componentRef.setInput('initial', INITIAL);
+    fixture.detectChanges();
+    await settle();
+    return fixture;
+  };
+
+  const fixture = await open();
+
+  return {
+    api: TestBed.inject(HttpTestingController),
+    pending: TestBed.inject(PendingSaves),
+    lookUps: saving.lookUps,
+    closePanel,
+    actions,
+    open,
+    fixture,
+  };
+}
+
+function submit(): void {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (element) => element.type === 'submit' && element.textContent?.includes('Create with'),
+  );
+
+  expect(button).toBeDefined();
+  button?.click();
+}
+
+function rename(name: string): void {
+  const field = find('input[type="text"]') as HTMLInputElement;
+  field.value = name;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+describe('a proposed library change', () => {
+  afterEach(() => cleanUpPage());
+
+  it('reports a deliberate close and turns down only on the explicit button (D8.26)', async () => {
+    const page = await setup();
+
+    expect(page.actions.open).toHaveBeenCalledWith(INITIAL.id);
+    expect(page.closePanel).not.toHaveBeenCalled();
+
+    const decline = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Don’t change anything'),
+    ) as HTMLButtonElement;
+    rename('Network');
+    decline.click();
+    await settle();
+
+    expect(document.body.textContent).toContain('Leave without saving?');
+    expect(page.actions.turnDown).not.toHaveBeenCalled();
+    const dialogButtons = document.querySelectorAll<HTMLButtonElement>('.cdk-overlay-pane button');
+    const discard = [...dialogButtons].find((button) =>
+      button.textContent?.includes('Discard changes'),
+    );
+    expect(discard).toBeDefined();
+    discard?.click();
+    await settle();
+
+    expect(page.actions.turnDown).toHaveBeenCalledOnce();
+    expect(page.closePanel).not.toHaveBeenCalled();
+    page.fixture.componentInstance.end();
+    expect(page.closePanel).toHaveBeenCalledOnce();
+  });
+
+  it('looks up a lost reply using the same key and finishes once (D8.29)', async () => {
+    const page = await setup();
+    submit();
+    submit();
+
+    const request = page.api.expectOne(`${PATH}/accept`);
+    const key = request.request.headers.get('Idempotency-Key');
+
+    expect(key).toBeTruthy();
+    expect(request.request.body).toEqual({
+      name: 'Cables',
+      model_ids: ['comb', 'clip'],
+      collection_id: null,
+    });
+
+    request.flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+    expect(document.body.textContent).toContain('No answer. It may have worked.');
+
+    page.lookUps.answer = { state: 'done' };
+    await page.pending.lookUpNow();
+    await settle();
+
+    expect(page.lookUps.asked).toContain(key);
+    expect(page.actions.accepted).toHaveBeenCalledExactlyOnceWith(SAVED, true, true);
+    page.api.expectNone(`${PATH}/accept`);
+  });
+
+  it('keeps an unanswered save open and restores its name and boxes (D8.31)', async () => {
+    const page = await setup();
+
+    rename('Network');
+    find('input[type="checkbox"]').click();
+    await settle();
+    submit();
+    page.api
+      .expectOne(`${PATH}/accept`)
+      .flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    expect(page.fixture.componentInstance.noAnswer()).toBe(true);
+    page.fixture.componentInstance.end();
+    page.fixture.destroy();
+    expect(page.closePanel).not.toHaveBeenCalled();
+    expect(page.pending.unsaved()).toHaveLength(0);
+
+    page.lookUps.answer = NO_CONNECTION;
+    await page.pending.lookUpNow();
+    expect(page.pending.unsaved()).toHaveLength(0);
+    expect(page.closePanel).not.toHaveBeenCalled();
+
+    page.lookUps.answer = { state: 'closed' };
+    await page.pending.lookUpNow();
+    await settle();
+
+    expect(page.pending.unsaved()[0].name).toBe('“Network”');
+    await page.open();
+
+    expect((find('input[type="text"]') as HTMLInputElement).value).toBe('Network');
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes.map((box) => box.checked)).toEqual([false, true]);
+  });
+});
