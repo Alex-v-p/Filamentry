@@ -305,3 +305,23 @@ def test_a_refused_file_names_its_reason(incoming: Incoming) -> None:
 
     assert (refused.status_code, refused.json()["code"]) == (422, "type_not_accepted")
     assert incoming.client.get(f"{API}/files").json()["counts"]["turned_down"] == 0
+
+
+def test_a_file_that_was_taken_out_can_be_chosen_again(incoming: Incoming) -> None:
+    model_id = incoming.new_model("sleeve.3mf", one_part())
+    parsed = one_part("s-b")
+    draft = _open(incoming, model_id, "revision")
+    url = f"{API}/uploads/model-drafts/{draft['id']}"
+    assert incoming.send("b.3mf", parsed, url=url, content=b"PK\x03\x04b").status_code == 201
+    incoming.read()
+    draft = _get(incoming, draft)
+    [file] = draft["files"]
+    draft = _say(incoming, draft, left_out_files=[file["id"]])
+    assert not draft["can_save"]
+
+    assert incoming.send("b.3mf", parsed, url=url, content=b"PK\x03\x04b").status_code == 201
+    again = _get(incoming, draft)
+
+    assert again["draft"]["left_out_files"] == []
+    assert [one["id"] for one in again["files"]] == [file["id"]]
+    assert again["can_save"], again

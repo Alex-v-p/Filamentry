@@ -121,6 +121,7 @@ def add_file(session: Session, draft_id: UUID, stream: BinaryIO, found: LookedAt
     # The same file twice in one form is one file.
     for record in _records(session, draft):
         if record.stored_file_id == stored.id:
+            _take_back_in(draft, record)
             return HandedIn(id=record.id)
 
     record = receiving.new_record(
@@ -129,6 +130,18 @@ def add_file(session: Session, draft_id: UUID, stream: BinaryIO, found: LookedAt
     draft.updated_at = utc_now()
 
     return HandedIn(id=record.id)
+
+
+def _take_back_in(draft: ModelDraft, record: ImportRecord) -> None:
+    """A file that was taken out of the form and is chosen again counts again."""
+    left_out = draft.draft.get("left_out_files", [])
+
+    if str(record.id) not in left_out:
+        return
+
+    others = [one for one in left_out if one != str(record.id)]
+    draft.draft = {**draft.draft, "left_out_files": others}
+    draft.updated_at = utc_now()
 
 
 def change(session: Session, draft_id: UUID, change: DraftChangeIn) -> None:
