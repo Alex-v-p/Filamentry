@@ -133,7 +133,12 @@ export class AiSettingsActions {
 
     return this.api.get('/api/v1/ai/latest-runs', { query: { all_waiting: allWaiting } }).pipe(
       switchMap((queue) => {
-        const shown = [...queue.running, ...queue.waiting, ...queue.stopped_by_ai_off, ...queue.recent];
+        const shown = [
+          ...queue.running,
+          ...queue.waiting,
+          ...queue.stopped_by_ai_off,
+          ...queue.recent,
+        ];
         const reads = [...retries].flatMap(([original, retry]) => {
           if (!retry) {
             return [];
@@ -148,7 +153,9 @@ export class AiSettingsActions {
 
           // A run can be beyond the waiting limit or already out of the recent list.
           return [
-            withAnswerLimit(this.api.get('/api/v1/ai/runs/{run_id}', { path: { run_id: retry } })).pipe(
+            withAnswerLimit(
+              this.api.get('/api/v1/ai/runs/{run_id}', { path: { run_id: retry } }),
+            ).pipe(
               tap((run) => this.unlockFinishedRetry(original, retry, run)),
               catchError(() => EMPTY),
               ignoreElements(),

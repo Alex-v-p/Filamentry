@@ -285,88 +285,96 @@ describe('AI settings and runs', () => {
     });
   });
 
-  it.each(['reply', 'look-up'])('locks a retry until its replacement finishes (%s)', async (answer) => {
-    const failed: RunRow = { ...RUNNING, sort: 'question', status: 'failed', button: 'try_again' };
-    const { answerPage, harness, http } = await openPage(READY, RECORDED, [failed]);
-    const retry = button('Try again for Written answer')!;
-    const path = `/api/v1/ai/runs/${failed.id}/retry`;
-    const nextId = 'c5634cea-4fb9-47a5-b76a-2bcedf9dd810';
+  it.each(['reply', 'look-up'])(
+    'locks a retry until its replacement finishes (%s)',
+    async (answer) => {
+      const failed: RunRow = {
+        ...RUNNING,
+        sort: 'question',
+        status: 'failed',
+        button: 'try_again',
+      };
+      const { answerPage, harness, http } = await openPage(READY, RECORDED, [failed]);
+      const retry = button('Try again for Written answer')!;
+      const path = `/api/v1/ai/runs/${failed.id}/retry`;
+      const nextId = 'c5634cea-4fb9-47a5-b76a-2bcedf9dd810';
 
-    await press(retry);
+      await press(retry);
 
-    const queued: components['schemas']['RunOut'] = {
-      id: nextId,
-      correlation_id: nextId,
-      created_at: failed.asked_at,
-      error: null,
-      error_code: null,
-      feature: 'ask',
-      finished_at: null,
-      inputs: {},
-      model_id: null,
-      model_name: null,
-      provider_kind: 'fake',
-      retry_of: failed.id,
-      sample: false,
-      started_at: null,
-      status: 'queued',
-    };
-    const request = http.expectOne({ method: 'POST', url: path });
+      const queued: components['schemas']['RunOut'] = {
+        id: nextId,
+        correlation_id: nextId,
+        created_at: failed.asked_at,
+        error: null,
+        error_code: null,
+        feature: 'ask',
+        finished_at: null,
+        inputs: {},
+        model_id: null,
+        model_name: null,
+        provider_kind: 'fake',
+        retry_of: failed.id,
+        sample: false,
+        started_at: null,
+        status: 'queued',
+      };
+      const request = http.expectOne({ method: 'POST', url: path });
 
-    if (answer === 'reply') {
-      request.flush(queued);
-    } else {
-      const key = request.request.headers.get('Idempotency-Key');
-      request.error(new ProgressEvent('error'));
-      const outcome = await vi.waitFor(() =>
-        http.expectOne({ method: 'POST', url: `/api/v1/system/saves/${key}/outcome` }),
-      );
-      outcome.flush({ state: 'done', result: { id: nextId } });
-    }
+      if (answer === 'reply') {
+        request.flush(queued);
+      } else {
+        const key = request.request.headers.get('Idempotency-Key');
+        request.error(new ProgressEvent('error'));
+        const outcome = await vi.waitFor(() =>
+          http.expectOne({ method: 'POST', url: `/api/v1/system/saves/${key}/outcome` }),
+        );
+        outcome.flush({ state: 'done', result: { id: nextId } });
+      }
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain('Another try queued'));
-    harness.detectChanges();
-
-    expect(retry.getAttribute('aria-disabled')).toBe('true');
-    await press(retry);
-    http.expectNone({ method: 'POST', url: path });
-
-    answerPage(READY, {
-      running: [RUNNING],
-      waiting: [{ ...WAITING, id: nextId, sort: 'question' }],
-      waiting_total: 1,
-      stopped_by_ai_off: [],
-      recent: [failed],
-    });
-
-    expect(retry.getAttribute('aria-disabled')).toBe('true');
-    await press(retry);
-    http.expectNone({ method: 'POST', url: path });
-
-    const refreshWithoutReplacement = () => {
-      TestBed.inject(AiSettingsActions).changed();
+      await vi.waitFor(() => expect(document.body.textContent).toContain('Another try queued'));
       harness.detectChanges();
+
+      expect(retry.getAttribute('aria-disabled')).toBe('true');
+      await press(retry);
+      http.expectNone({ method: 'POST', url: path });
+
       answerPage(READY, {
         running: [RUNNING],
-        waiting: [WAITING],
-        waiting_total: 21,
+        waiting: [{ ...WAITING, id: nextId, sort: 'question' }],
+        waiting_total: 1,
         stopped_by_ai_off: [],
         recent: [failed],
       });
 
-      return http.expectOne({ method: 'GET', url: `/api/v1/ai/runs/${nextId}` });
-    };
+      expect(retry.getAttribute('aria-disabled')).toBe('true');
+      await press(retry);
+      http.expectNone({ method: 'POST', url: path });
 
-    refreshWithoutReplacement().flush({ ...queued, status: 'running' });
-    harness.detectChanges();
-    expect(retry.getAttribute('aria-disabled')).toBe('true');
-    await press(retry);
-    http.expectNone({ method: 'POST', url: path });
+      const refreshWithoutReplacement = () => {
+        TestBed.inject(AiSettingsActions).changed();
+        harness.detectChanges();
+        answerPage(READY, {
+          running: [RUNNING],
+          waiting: [WAITING],
+          waiting_total: 21,
+          stopped_by_ai_off: [],
+          recent: [failed],
+        });
 
-    refreshWithoutReplacement().flush({ ...queued, status: 'succeeded' });
-    harness.detectChanges();
-    expect(retry.getAttribute('aria-disabled')).toBeNull();
-  });
+        return http.expectOne({ method: 'GET', url: `/api/v1/ai/runs/${nextId}` });
+      };
+
+      refreshWithoutReplacement().flush({ ...queued, status: 'running' });
+      harness.detectChanges();
+      expect(retry.getAttribute('aria-disabled')).toBe('true');
+      await press(retry);
+      http.expectNone({ method: 'POST', url: path });
+
+      refreshWithoutReplacement().flush({ ...queued, status: 'succeeded' });
+      harness.detectChanges();
+      expect(retry.getAttribute('aria-disabled')).toBeNull();
+    },
+  );
 
   it('opens the limits dialog with the kept value from Open again after reload', async () => {
     const before = await openPage();
