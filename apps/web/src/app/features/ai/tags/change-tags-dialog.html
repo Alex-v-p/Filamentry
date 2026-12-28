@@ -17,7 +17,9 @@
     } @else {
       @for (target of targets; track target.tag.id; let index = $index) {
         <label class="col g8">
-          <span class="[overflow-wrap:anywhere]">{{ target.model.model_name }} · {{ target.tag.tag }}</span>
+          <span class="[overflow-wrap:anywhere]"
+            >{{ target.model.model_name }} · {{ target.tag.tag }}</span
+          >
           <input
             #word
             class="field w-full"

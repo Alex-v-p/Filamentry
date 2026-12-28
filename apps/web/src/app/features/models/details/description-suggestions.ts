@@ -259,7 +259,7 @@ export class DescriptionSuggestions {
     id: string,
     decision: DescriptionChoice,
     about: HTMLElement,
-  ): SaveAction<Suggestion> {
+  ): SaveAction<unknown> {
     const modelId = this.store.modelId();
 
     return {

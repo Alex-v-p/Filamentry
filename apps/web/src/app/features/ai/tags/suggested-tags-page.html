@@ -62,7 +62,11 @@
         (click)="runCommand(run, $event)"
       >
         {{
-          run.button === 'try_again' ? 'Try again' : run.button === 'continue' ? 'Continue' : 'Cancel'
+          run.button === 'try_again'
+            ? 'Try again'
+            : run.button === 'continue'
+              ? 'Continue'
+              : 'Cancel'
         }}
       </button>
     }
@@ -207,7 +211,9 @@
                         </div>
 
                         @if (tag.changed_to) {
-                          <p class="s m [overflow-wrap:anywhere]">Changed by you to “{{ tag.changed_to }}”</p>
+                          <p class="s m [overflow-wrap:anywhere]">
+                            Changed by you to “{{ tag.changed_to }}”
+                          </p>
                         } @else if (date(tag.decided_at); as day) {
                           <p class="s m">Rejected on {{ day }}</p>
                         }

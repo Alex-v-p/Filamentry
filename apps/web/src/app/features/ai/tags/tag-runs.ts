@@ -96,9 +96,7 @@ export class TagRuns {
     }
 
     const url =
-      command === 'cancel'
-        ? '/api/v1/ai/runs/{run_id}/cancel'
-        : '/api/v1/ai/runs/{run_id}/retry';
+      command === 'cancel' ? '/api/v1/ai/runs/{run_id}/cancel' : '/api/v1/ai/runs/{run_id}/retry';
 
     this.save<Schema['RunOut']>(
       command === 'cancel' ? 'cancelling the AI run' : 'retrying the tag run',

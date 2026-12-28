@@ -16,7 +16,13 @@ import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
-import { EmptyState, LoadContent, LoadSkeleton, LoadState, ShowNew } from '../../../shared/ui/feedback';
+import {
+  EmptyState,
+  LoadContent,
+  LoadSkeleton,
+  LoadState,
+  ShowNew,
+} from '../../../shared/ui/feedback';
 import { Pager, SelectionBar, TagList, createSelection } from '../../../shared/ui/lists';
 import { DemoMark, SampleMark } from '../../../shared/ui/numbers';
 import { MenuEntry, PhoneForm, Surfaces, focusPage, openMenu } from '../../../shared/ui/surface';
@@ -94,7 +100,9 @@ export class SuggestedTagsPage {
   protected readonly runs = inject(TagRuns);
   protected readonly phone = inject(PhoneForm).isPhone;
   protected readonly narrow = toSignal(
-    inject(BreakpointObserver).observe('(width < 600px)').pipe(map(({ matches }) => matches)),
+    inject(BreakpointObserver)
+      .observe('(width < 600px)')
+      .pipe(map(({ matches }) => matches)),
     { requireSync: true },
   );
   protected readonly offline = this.connection.isOffline;
@@ -146,8 +154,9 @@ export class SuggestedTagsPage {
   protected readonly selectionLimit = signal(false);
   private readonly selectedDetails = new Map<string, SuggestionTarget>();
 
-  protected readonly review = computed(() =>
-    this.view().show === 'review' || this.view().show === 'ai' || this.view().show === 'rules',
+  protected readonly review = computed(
+    () =>
+      this.view().show === 'review' || this.view().show === 'ai' || this.view().show === 'rules',
   );
   protected readonly selectable = computed(() => this.view().show !== 'rejected');
   protected readonly selectedBusy = computed(() =>
@@ -206,7 +215,7 @@ export class SuggestedTagsPage {
     const progress = this.progress();
     const completed = progress?.status === 'succeeded' && progress.done === progress.total;
 
-    return started && pendingRun(started) ? started : listed ?? (completed ? progress : null);
+    return started && pendingRun(started) ? started : (listed ?? (completed ? progress : null));
   });
 
   private readonly followedId = computed(() => {
@@ -410,7 +419,10 @@ export class SuggestedTagsPage {
       done: () => {
         this.keepModel(model);
         this.locked.update((ids) => new Set([...ids, model.model_id]));
-        this.selection.finishAction([], model.suggestions.map((tag) => tag.id));
+        this.selection.finishAction(
+          [],
+          model.suggestions.map((tag) => tag.id),
+        );
         this.tags.refresh();
 
         return {

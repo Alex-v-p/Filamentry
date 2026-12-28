@@ -5,13 +5,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Toasts } from '../../../shared/ui/toast';
-import {
-  DecisionResult,
-  TagDecision,
-  canUndo,
-  decisionError,
-  decisionText,
-} from './tag-words';
+import { DecisionResult, TagDecision, canUndo, decisionError, decisionText } from './tag-words';
 
 type Schema = components['schemas'];
 type AutomaticAction = 'undo' | 'put-back' | 'keep';
@@ -94,7 +88,7 @@ export class TagActions {
     decisions: TagDecision[],
     about?: HTMLElement,
     finished?: (results: DecisionResult[]) => void,
-  ): SaveAction<Schema['TagDecisionResults']> {
+  ): SaveAction<unknown> {
     return {
       doing: 'the tag decisions',
       notDone: 'Couldn’t save the tag decisions.',
@@ -104,14 +98,15 @@ export class TagActions {
           body: { decisions },
           idempotencyKey,
         }),
-      readStored: (result) => of(result as unknown as Schema['TagDecisionResults']),
+      readStored: (result) => of(result),
       done: (answer) => {
-        if (!answer?.results) {
+        const results = (answer as Schema['TagDecisionResults'] | null)?.results;
+
+        if (!Array.isArray(results)) {
           this.refresh();
           return;
         }
 
-        const results = answer.results;
         finished?.(results);
 
         const saved = results.filter((result) => result.error_code === null);
@@ -248,8 +243,8 @@ export class TagActions {
 
         return message;
       },
-      refused: () => {
-        action.refused?.();
+      refused: (problem) => {
+        action.refused?.(problem);
         finish();
       },
     });

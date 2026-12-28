@@ -187,9 +187,9 @@ export class TagSection {
   }
 
   protected automaticSample(tag: TagView): boolean {
-    const suggestion = this.suggestions.data()?.tags.find(
-      (one) => one.is_automatic && one.tag === tag.tag,
-    );
+    const suggestion = this.suggestions
+      .data()
+      ?.tags.find((one) => one.is_automatic && one.tag === tag.tag);
 
     return suggestion?.sample ?? tag.origin === 'sample_ai';
   }
@@ -334,7 +334,6 @@ export class TagSection {
       } else {
         this.closed.update((ids) => new Set([...ids, result.suggestion_id]));
       }
-
     });
   }
 

@@ -56,12 +56,7 @@
             <button appButton small type="submit" [saving]="saving()" [unavailable]="offline()">
               Save description
             </button>
-            <button
-              appButton
-              small
-              [unavailable]="saving()"
-              (click)="cancelEdit($event)"
-            >
+            <button appButton small [unavailable]="saving()" (click)="cancelEdit($event)">
               Cancel
             </button>
           </div>
@@ -96,12 +91,7 @@
 
               @if (proposed.changed_since) {
                 @if (canSuggest() && !running()) {
-                  <button
-                    appButton
-                    small
-                    [unavailable]="saving()"
-                    (click)="start($event)"
-                  >
+                  <button appButton small [unavailable]="saving()" (click)="start($event)">
                     Look again
                   </button>
                 }
