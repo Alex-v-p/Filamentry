@@ -182,7 +182,10 @@ export function askPartChoice(
 }
 
 export interface PlateRow {
-  partId: string;
+  /** Null for a line of the plate that is no part of this model now. `revisionId` names it. */
+  partId: string | null;
+
+  revisionId: string | null;
 
   name: string;
 
@@ -195,10 +198,9 @@ interface ContentsData {
   rows: PlateRow[];
 
   unrecognised: number;
-
-  /** What is on the plate, when it holds something that the rows can't list. Then no saving. */
-  blocked: string | null;
 }
+
+const keyOf = (row: PlateRow): string => (row.partId ?? row.revisionId)!;
 
 /** Saving names everything on the plate, so the owner has to know about the unnamed pieces. */
 function unrecognisedText(count: number): string {
@@ -221,59 +223,53 @@ function unrecognisedText(count: number): string {
       [unsaved]="isChanged() ? 'What’s on ' + surface.data.plateName + ' isn’t saved.' : null"
     >
       <div class="col g16">
-        @if (surface.data.blocked; as onIt) {
-          <p class="m">On this plate: {{ onIt }}.</p>
+        <p class="m">How many of each part are on this plate? 0 means it isn’t on it.</p>
 
-          <p class="err-t">
-            It holds a part that was removed, or a part of another model. Saving here would take
-            that off the plate, so this plate can’t be changed yet.
+        @if (hasUnlisted) {
+          <p class="m">
+            It also holds a part that was removed, or a part of another model. That stays, unless
+            you make it 0.
           </p>
-        } @else {
-          <p class="m">How many of each part are on this plate? 0 means it isn’t on it.</p>
+        }
 
-          @if (unrecognisedText) {
-            <p class="m">{{ unrecognisedText }}</p>
-          }
+        @if (unrecognisedText) {
+          <p class="m">{{ unrecognisedText }}</p>
+        }
 
-          @for (row of surface.data.rows; track row.partId) {
-            <app-stepper-field
-              [label]="row.name"
-              [least]="0"
-              [most]="99"
-              [value]="copies()[row.partId]"
-              (valueChange)="set(row.partId, $event)"
-            />
-          }
+        @for (row of surface.data.rows; track keyOf(row)) {
+          <app-stepper-field
+            [label]="row.name"
+            [least]="0"
+            [most]="99"
+            [value]="copies()[keyOf(row)]"
+            (valueChange)="set(keyOf(row), $event)"
+          />
+        }
 
-          @if (isTried() && !chosen()) {
-            <p class="err-t" role="alert">Say at least one part, with 0 to 99 of each.</p>
-          }
+        @if (isTried() && !chosen()) {
+          <p class="err-t" role="alert">Say at least one part, with 0 to 99 of each.</p>
         }
       </div>
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        [unavailable]="!!surface.data.blocked"
-        (click)="save()"
-      >
-        Save
-      </button>
+      <button surfaceMain appButton kind="primary" (click)="save()">Save</button>
     </app-surface-frame>
   `,
 })
 class PlateContentsDialog {
   protected readonly surface = injectSurface<ContentsData, PlateRow[]>();
 
+  protected readonly keyOf = keyOf;
+
+  protected readonly hasUnlisted = this.surface.data.rows.some((row) => row.partId === null);
+
   protected readonly copies = signal<Record<string, number | null>>(
-    Object.fromEntries(this.surface.data.rows.map((row) => [row.partId, row.copies])),
+    Object.fromEntries(this.surface.data.rows.map((row) => [keyOf(row), row.copies])),
   );
 
   protected readonly isChanged = computed(() =>
-    this.surface.data.rows.some((row) => this.copies()[row.partId] !== row.copies),
+    this.surface.data.rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
   );
 
   protected readonly isTried = signal(false);
@@ -284,7 +280,7 @@ class PlateContentsDialog {
   protected readonly chosen = computed<PlateRow[] | null>(() => {
     const rows = this.surface.data.rows.map((row) => ({
       ...row,
-      copies: this.copies()[row.partId] ?? -1,
+      copies: this.copies()[keyOf(row)] ?? -1,
     }));
     const isValid = rows.every((row) => row.copies >= 0 && row.copies <= 99);
     const onPlate = rows.filter((row) => row.copies > 0);
@@ -292,8 +288,8 @@ class PlateContentsDialog {
     return isValid && onPlate.length > 0 ? onPlate : null;
   });
 
-  protected set(partId: string, value: number | null): void {
-    this.copies.update((copies) => ({ ...copies, [partId]: value }));
+  protected set(key: string, value: number | null): void {
+    this.copies.update((copies) => ({ ...copies, [key]: value }));
   }
 
   protected save(): void {
@@ -301,7 +297,7 @@ class PlateContentsDialog {
 
     const chosen = this.chosen();
 
-    if (chosen && !this.surface.data.blocked) {
+    if (chosen) {
       this.surface.close(chosen);
     }
   }
