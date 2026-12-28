@@ -180,6 +180,7 @@
       text="Kept free for a print that takes more than the slicer expects."
     >
       <app-number-field
+        #extraPercent
         label="Spare percentage"
         unit="%"
         decimal
@@ -201,6 +202,13 @@
         [formField]="editForm.fields.extraGrams"
       />
     </app-setting-row>
+
+    <app-estimate-reality
+      [settingsVersion]="view().version"
+      [typedExtra]="editForm.values().extraPercent"
+      [locked]="editForm.saving() || editForm.noAnswer()"
+      (extraChosen)="editForm.fields.extraPercent().value.set($event); extraPercent.focus()"
+    />
 
     <app-setting-row
       title="Call a weighing old after"

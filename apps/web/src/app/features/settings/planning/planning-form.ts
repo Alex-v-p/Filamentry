@@ -34,6 +34,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { MovesFocusOn } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
+import { EstimateReality } from '../../planner/figures/estimate-reality';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
 import { shortRange } from './date-words';
@@ -83,6 +84,7 @@ const SERVER_FIELDS: Readonly<Record<string, keyof PlanningValues>> = {
     DatesSection,
     DemoMark,
     EditFormDirective,
+    EstimateReality,
     FormField,
     HoursField,
     Icon,
