@@ -75,7 +75,10 @@ describe('printerStatus', () => {
   });
 
   it('asks for a printer when none is set up', () => {
-    expect(lines(null)).toEqual(['No printer connected', 'set one up in Settings']);
+    expect(lines(null)).toEqual(['No printer connected', 'set in the server’s .env file']);
+    expect(printerStatus({ snapshot: null, nowMs: 0, serverReachable: true }).link).toBe(
+      '/settings/printer',
+    );
   });
 
   it('shows the pause in watching, but not one that has passed', () => {

@@ -78,7 +78,7 @@ describe('the printer status from the API', () => {
 
     answer(null);
 
-    expect(lines()).toEqual(['No printer connected', 'set one up in Settings']);
+    expect(lines()).toEqual(['No printer connected', 'set in the server’s .env file']);
   });
 
   it('is unknown, not loading, when the first answer is a failure', () => {

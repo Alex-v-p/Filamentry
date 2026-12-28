@@ -72,3 +72,28 @@ describe('monitoring in the printer settings', () => {
     expect(monitoring().request.body).toEqual({ paused: false });
   });
 });
+
+describe('the printer settings without a printer', () => {
+  it('say where the printer is set', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'settings/printer', component: PrinterPage }]),
+      ],
+    });
+
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+
+    await harness.navigateByUrl('/settings/printer');
+    http.expectOne('/api/v1/printer/demo-state').flush({ printer_source: 'none' });
+    http.expectOne('/api/v1/printer/page').flush({ watching_paused_until: null, printer: null });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    const page = harness.routeNativeElement!;
+
+    expect(page.textContent).toContain('set in the server’s .env file');
+    expect(page.querySelector('a[href="/guide#printer"]')).not.toBeNull();
+  });
+});

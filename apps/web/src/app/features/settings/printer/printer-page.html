@@ -37,6 +37,20 @@
               <p class="s">You can log prints by hand. What was recorded before stays.</p>
             </div>
           </div>
+        } @else if (!data.page.printer) {
+          <div class="note">
+            <app-icon name="nolink" />
+
+            <div>
+              <p class="b">No printer connected</p>
+
+              <p class="s">
+                The printer is set in the server’s .env file, not here. Your library, filament and
+                planner work without it.
+                <app-guide-link section="printer">How to set it up</app-guide-link>
+              </p>
+            </div>
+          </div>
         } @else if (data.page.printer; as printer) {
           <div class="col">
             <div class="row sp wrap pb-2">
