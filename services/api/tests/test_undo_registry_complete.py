@@ -39,7 +39,6 @@ STILL_MISSING = {
     # --- imports ---
     "estimate.accepted": _IMPORTS,
     "estimate.attached": _IMPORTS,
-    "estimate.set": _IMPORTS,
     "estimate.shape_answered": _IMPORTS,
     "file.duplicate_linked": _IMPORTS,
     "file.forgotten": _IMPORTS,
@@ -155,6 +154,7 @@ def test_the_reader_tells_undoable_from_not() -> None:
         "alert_kind.muted",
         "alerts.all_seen",
         "dates.added",
+        "estimate.set",
         "settings.changed",
         "spool.weighed",
         "tag.accepted",
