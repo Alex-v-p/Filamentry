@@ -1,6 +1,6 @@
 """The times of a print that was logged by hand. Those of an observed print are the printer's."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,8 @@ from filamentry.printer.models import Attempt, Printer
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import PrintTimes
 from filamentry.printer.schemas import MAX_ELAPSED_S
+
+_RUNNING_START_SKEW = timedelta(minutes=5)
 
 
 def present_for(session: Session, *, is_demo: bool, printer: Printer | None) -> datetime:
@@ -24,8 +26,18 @@ def present_for(session: Session, *, is_demo: bool, printer: Printer | None) -> 
     return slots_reported.demo_moment(session) or utc_now()
 
 
-def check(times: PrintTimes, now: datetime, *, is_running: bool) -> None:
-    if any(moment is not None and moment > now for moment in (times.started_at, times.ended_at)):
+def check(
+    times: PrintTimes,
+    now: datetime,
+    *,
+    is_running: bool,
+    allow_running_start_skew: bool = False,
+) -> None:
+    latest_start = now + _RUNNING_START_SKEW if is_running and allow_running_start_skew else now
+
+    if (times.started_at is not None and times.started_at > latest_start) or (
+        times.ended_at is not None and times.ended_at > now
+    ):
         raise InvalidInputError("A print cannot be logged in the future.", code="in_the_future")
 
     if times.started_at and times.ended_at and times.ended_at < times.started_at:

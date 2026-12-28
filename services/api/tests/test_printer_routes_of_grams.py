@@ -345,15 +345,20 @@ def test_route_19_still_printing_holds_its_spool_until_it_is_finished(workshop: 
 
 
 @pytest.mark.parametrize(
-    "times",
+    "fields",
     [
-        {"started_at": at("19:28").isoformat(), "ended_at": at("19:31").isoformat()},
-        {"started_at": at("19:31").isoformat()},
+        {
+            "result": "good",
+            "started_at": at("19:28").isoformat(),
+            "ended_at": at("19:31").isoformat(),
+        },
+        {"result": "good", "started_at": at("19:31").isoformat()},
+        {"status": "started", "started_at": at("19:31").isoformat()},
     ],
-    ids=["future-end", "future-start-without-end"],
+    ids=["future-end", "future-start-without-end", "future-start-still-printing"],
 )
 def test_logging_a_future_time_leaves_the_print_and_spool_unchanged(
-    workshop: Workshop, monkeypatch: pytest.MonkeyPatch, times: dict[str, str]
+    workshop: Workshop, monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
 ) -> None:
     monkeypatch.setattr(print_times, "utc_now", lambda: at("19:30"))
     before = workshop.everything()
@@ -362,9 +367,8 @@ def test_logging_a_future_time_leaves_the_print_and_spool_unchanged(
         headers=key(),
         json={
             "name": "Synthetic hook",
-            "result": "good",
-            **times,
-            "lines": [workshop.line("Black C", "1")],
+            **fields,
+            "lines": [workshop.line("Black C", None if "status" in fields else "1")],
         },
     )
 
