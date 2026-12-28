@@ -1,6 +1,6 @@
 """How far a project is, worked out at every read (docs/design/D10-data.md, "Derived")."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -15,7 +15,12 @@ from filamentry.library.contracts import PartKind
 from filamentry.planner.builds.counted import CountedPieces
 from filamentry.planner.builds.stored import OPEN, find_project, runs_in_accepted_plan
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, RunRow
-from filamentry.planner.plan_contracts import BuildProgress, PartProgress, RevisionQuestion
+from filamentry.planner.plan_contracts import (
+    BuildProgress,
+    GoodPrint,
+    PartProgress,
+    RevisionQuestion,
+)
 from filamentry.planner.plan_models import ProjectRevisionRow
 from filamentry.printer.contracts import AttemptState
 
@@ -385,7 +390,15 @@ class ProjectStanding:
             is_complete=is_complete,
             parts=parts,
             revision_questions=self.revision_questions(),
+            good_prints=self._good_prints(),
         )
+
+    def _good_prints(self) -> tuple[GoodPrint, ...]:
+        pieces = Counter(
+            (key.attempt_id, key.revision_id) for key in self.counted.of_project(self.project.id)
+        )
+
+        return tuple(GoodPrint(*print_, pieces=number) for print_, number in pieces.items())
 
     def _part_progress(self, part: ProjectPartRow, count: _PartCount) -> PartProgress:
         needed = self.needed(part)

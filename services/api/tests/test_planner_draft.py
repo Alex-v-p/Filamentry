@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
@@ -20,7 +20,7 @@ from filamentry.planner.builds import links, undoing
 from filamentry.planner.builds.adding import add_projects
 from filamentry.planner.builds.editing import read_edit_page
 from filamentry.planner.builds.stored import find_project
-from filamentry.planner.models import ProjectPlateRow, RunRow
+from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, RunRow
 from filamentry.planner.schemas_builds import DraftView, EditPlateView, NewProject
 from filamentry.planner.schemas_draft import DraftChange
 from filamentry.printer import service as printer
@@ -428,6 +428,43 @@ def test_parts_and_colours_choose_other_plates(
     assert (copies[parts.plates["04"]], copies[parts.plates["01"]]) == (2, 1)
     # The project itself doesn't change before a plan is accepted.
     assert parts.project(project_id).sets == 1
+
+
+def included_on_page(parts: PartsScene, project_id: UUID) -> dict[str, bool]:
+    [project] = [
+        one for one in read_edit_page(parts.session).projects if one.project_id == project_id
+    ]
+    name_of = {part_id: name for name, part_id in parts.parts.items()}
+
+    return {name_of[one.part_id]: one.is_included for one in project.parts}
+
+
+def test_the_page_says_which_parts_the_project_prints(parts: PartsScene) -> None:
+    project_id = parts.build("Grille")
+    stored = included_on_page(parts, project_id)
+    assert {name for name, is_included in stored.items() if not is_included} == {
+        "Grille",
+        "Nut holder",
+    }
+
+    choose_parts(parts, project_id, "Rear sleeve")
+    drafted = included_on_page(parts, project_id)
+    assert {name for name, is_included in drafted.items() if not is_included} == {
+        "Rear sleeve",
+        "Nut holder",
+    }
+
+
+def test_a_part_without_a_stored_choice_stays_unknown(parts: PartsScene) -> None:
+    project_id = parts.build()
+    parts.session.execute(
+        delete(ProjectPartRow).where(
+            ProjectPartRow.project_id == project_id,
+            ProjectPartRow.part_id == parts.parts["Grille"],
+        )
+    )
+
+    assert "Grille" not in included_on_page(parts, project_id)
 
 
 # --- Parts and colours of a project that the owner changed ----------------------------------------

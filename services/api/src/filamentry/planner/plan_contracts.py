@@ -436,6 +436,15 @@ class RevisionQuestion:
 
 
 @dataclass(frozen=True)
+class GoodPrint:
+    """Good pieces of one print that belong to this project, also those that don't count now."""
+
+    attempt_id: UUID
+    revision_id: UUID
+    pieces: int
+
+
+@dataclass(frozen=True)
 class BuildProgress:
     """Worked out at every read. Only pieces the owner called good count.
 
@@ -452,6 +461,7 @@ class BuildProgress:
     parts: tuple[PartProgress, ...] = ()
     # Only of an open project: a closed one keeps the count it had.
     revision_questions: tuple[RevisionQuestion, ...] = ()
+    good_prints: tuple[GoodPrint, ...] = ()
 
 
 # --- While the plan runs --------------------------------------------------------------------------

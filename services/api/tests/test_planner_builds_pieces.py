@@ -19,7 +19,7 @@ from filamentry.planner.builds.counted import PieceKey, good_piece_rows
 from filamentry.planner.builds.progress import progress_of
 from filamentry.planner.builds.revisions import set_counts
 from filamentry.planner.models import ProjectPartRow
-from filamentry.planner.plan_contracts import PieceReason, PlanRefusal, PrintedBefore
+from filamentry.planner.plan_contracts import GoodPrint, PieceReason, PlanRefusal, PrintedBefore
 from filamentry.planner.plan_models import PieceRow
 from filamentry.planner.schemas_builds import PieceMove, PiecesFailed
 from filamentry.printer import attempts, completion, contents
@@ -92,6 +92,20 @@ def test_a_left_out_part_that_came_along_counts(scene: PartsScene) -> None:
 
     assert scene.part(project_id, "Grille").ready == 1
     assert scene.progress(project_id).pieces_needed == 14
+
+
+def test_the_good_prints_are_those_of_the_build_itself(scene: PartsScene) -> None:
+    """W8-23: "This one doesn't work" offers only these."""
+    first_id = scene.build()
+    first = scene.print_plate("05", first_id)
+    second_id = scene.build(another=True)
+    assert scene.progress(second_id).good_prints == ()
+
+    second = scene.print_plate("05", second_id, started="2026-01-15 14:00")
+    sleeve = scene.revisions["Rear sleeve"]
+
+    assert scene.progress(first_id).good_prints == (GoodPrint(first.id, sleeve, 1),)
+    assert scene.progress(second_id).good_prints == (GoodPrint(second.id, sleeve, 1),)
 
 
 # --- Keep or print again --------------------------------------------------------------------------
