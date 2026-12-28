@@ -4,10 +4,10 @@ The address comes from the deployment settings only. No redirects, no proxy from
 and nothing about the request is logged.
 """
 
+import asyncio
 import base64
 import json
 import math
-import time
 from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -41,7 +41,9 @@ MAX_VECTORS_BYTES = 16_000_000
 class OpenAiCompatibleProvider:
     kind = ProviderKind.OPENAI_COMPATIBLE
 
-    def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         self.settings = settings
         self.transport = transport
 
@@ -105,13 +107,31 @@ class OpenAiCompatibleProvider:
         # Also renews the job's lease and notices a cancel before the model starts working.
         checkpoint()
         url, headers, extensions = self._target(path)
-        deadline = time.monotonic() + timeout_s
+        return asyncio.run(
+            self._read(method, url, headers, extensions, body, timeout_s, checkpoint, max_bytes)
+        )
+
+    async def _read(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        extensions: dict[str, Any],
+        body: dict[str, Any] | None,
+        timeout_s: float,
+        checkpoint: Callable[[], None],
+        max_bytes: int,
+    ) -> Any:
         timeout = httpx.Timeout(timeout_s, connect=min(CONNECT_TIMEOUT_S, timeout_s))
         received = bytearray()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
 
         try:
-            with (
-                httpx.Client(
+            # The HTTP read timeout is per read. This deadline also covers trickled headers.
+            async with (
+                asyncio.timeout_at(deadline),
+                httpx.AsyncClient(
                     transport=self.transport,
                     trust_env=False,
                     follow_redirects=False,
@@ -121,6 +141,9 @@ class OpenAiCompatibleProvider:
                     method, url, headers=headers, json=body, extensions=extensions
                 ) as response,
             ):
+                if loop.time() >= deadline:
+                    raise TimedOut("The AI took too long to answer.")
+
                 if response.is_redirect:
                     raise Refused("The AI address redirects elsewhere, which is not followed.")
 
@@ -129,11 +152,11 @@ class OpenAiCompatibleProvider:
                         f"The AI server answered with error {response.status_code}."
                     )
 
-                for chunk in response.iter_bytes():
+                for chunk in response.aiter_bytes():
                     received.extend(chunk)
                     checkpoint()
 
-                    if time.monotonic() > deadline:
+                    if loop.time() >= deadline:
                         raise TimedOut("The AI took too long to answer.")
 
                     if len(received) > max_bytes:
@@ -142,7 +165,7 @@ class OpenAiCompatibleProvider:
             raise Unreachable("The AI server is not reachable. It may be asleep.") from error
         except httpx.ConnectTimeout as error:
             raise Unreachable("The AI server is not reachable. It may be asleep.") from error
-        except httpx.TimeoutException as error:
+        except (httpx.TimeoutException, TimeoutError) as error:
             raise TimedOut("The AI took too long to answer.") from error
         except httpx.HTTPError as error:
             raise Unreachable("The connection to the AI server broke off.") from error

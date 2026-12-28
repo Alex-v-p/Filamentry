@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { alertLinks } from '../data/alert-links';
 import type { AlertCategory, InboxRow } from '../data/alert-types';
+import { keepAlertUnits } from '../text/alert-text';
 import { rowTime } from '../text/alert-time';
 import { AlertAction } from './alert-action';
 import { pictureUrl } from './alert-row';
@@ -34,11 +35,13 @@ const KICKERS: Partial<Record<AlertCategory, string>> = {
     <div class="col g8 min-w-64 flex-1 items-start">
       <p class="s b">{{ kicker() }}</p>
 
-      <h2 class="t1 [overflow-wrap:anywhere]">{{ row().title }}</h2>
+      <h2 class="t1 [overflow-wrap:anywhere]">{{ keepUnits(row().title) }}</h2>
 
       <app-demo-mark [demo]="row().is_demo" />
 
-      <p>{{ row().text }}</p>
+      @if (row().text) {
+        <p>{{ keepUnits(row().text) }}</p>
+      }
 
       <p class="s m">{{ aside() }}</p>
 
@@ -57,6 +60,8 @@ const KICKERS: Partial<Record<AlertCategory, string>> = {
   `,
 })
 export class LargeAlert {
+  protected readonly keepUnits = keepAlertUnits;
+
   readonly row = input.required<InboxRow>();
 
   readonly details = output<HTMLElement>();

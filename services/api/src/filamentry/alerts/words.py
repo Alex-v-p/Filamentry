@@ -285,23 +285,19 @@ def _finish_moved(facts: AlertFacts, names: AlertNames) -> Told:
     ]
     began = facts.stretches[-1].began_at
     now = clock_time(finishes[-1], began)
-    title = f"Finish moved to {now}"
+
+    if len(finishes) > 1:
+        previous = clock_time(finishes[-2], began)
+        title = f"Expected finish moved from {previous} to {now}."
+    else:
+        title = f"Expected finish moved to {now}."
 
     if _has_left(facts):
         return title, _LEFT
 
-    earlier = [clock_time(finish, began) for finish in finishes[:-1]]
-
-    if not earlier:
-        was = None
-    elif len(earlier) == 1:
-        was = f"It was {earlier[0]}."
-    else:
-        was = f"It was {earlier[0]}, then {earlier[-1]}."
-
     has_ended = "The print has ended." if facts.evidence.get("print_ended") else None
 
-    return title, _join([was, _hours(facts, began), has_ended]) or "The printer expects it now."
+    return title, _join([_hours(facts, began), has_ended])
 
 
 def _hours(facts: AlertFacts, began: datetime) -> str | None:

@@ -6,7 +6,10 @@
   <h1 class="t1" data-page-title tabindex="-1">AI settings</h1>
 </header>
 
-<div class="grid min-w-0 items-start gap-8 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+<div
+  class="grid min-w-0 items-start gap-8"
+  [class]="needsSetup() ? '' : 'min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]'"
+>
   <app-load-state
     variant="part"
     [resource]="settings"
@@ -20,20 +23,62 @@
 
     <ng-template appLoadContent>
       @if (settings.data(); as current) {
+        @if (needsSetup()) {
+          <section class="panel col g12 mb-4 p-4" aria-labelledby="ai-setup">
+            <h2 class="t2" id="ai-setup">AI is not set up</h2>
+
+            <p>
+              AI can answer questions about your models, suggest tags and summaries, help you search
+              by meaning, and look for possible problems in camera pictures.
+            </p>
+
+            @if (current.has_sample_ai) {
+              <p class="s m">
+                The sample AI runs inside Filamentry and only knows the sample models.
+              </p>
+
+              <button
+                appButton
+                class="self-start"
+                [unavailable]="offline() || actions.busy() || settings.refreshFailed()"
+                [busy]="actions.isSaving('sample_ai_on')"
+                [busyText]="null"
+                (click)="changeSample(current)"
+              >
+                Turn on the sample AI
+              </button>
+            } @else {
+              <app-guide-link section="ai" look="button">How to set up AI</app-guide-link>
+            }
+          </section>
+
+          <section class="col g4 mb-4" aria-labelledby="needs-ai">
+            <h2 class="t3" id="needs-ai">Available after setup</h2>
+
+            <ul class="s m list-disc ps-5">
+              @for (feature of inactiveFeatures(); track feature.key) {
+                <li>{{ feature.label }}</li>
+              }
+            </ul>
+          </section>
+        }
+
         <section aria-label="AI features" class="col g8">
           @for (row of switches(); track row.key) {
-            <app-setting-row [title]="row.label" [text]="row.hint ?? ''" stacks>
-              <app-switch-field
-                #control
-                [label]="row.label"
-                hideLabel
-                [checked]="current[row.key]"
-                [disabled]="actions.busy() || confirmation() || settings.refreshFailed()"
-                [unavailable]="offline() ? 'Needs a connection' : row.reason"
-                [saveStatus]="actions.isSaving(row.key) ? actions.status() : 'idle'"
-                (checkedChange)="changeSwitch(current, row, $event, control)"
-              />
-            </app-setting-row>
+            @if (!needsSetup() || row.key === 'tags_for_new_models') {
+              <app-setting-row [title]="row.label" [text]="row.hint ?? ''" stacks>
+                <app-switch-field
+                  #control
+                  [label]="row.label"
+                  hideLabel
+                  [checked]="current[row.key]"
+                  [disabled]="actions.busy() || confirmation() || settings.refreshFailed()"
+                  [unavailable]="offline() ? 'Needs a connection' : row.reason"
+                  [saveStatus]="actions.isSaving(row.key) ? actions.status() : 'idle'"
+                  (checkedChange)="changeSwitch(current, row, $event, control)"
+                />
+              </app-setting-row>
+            }
           }
 
           <app-load-state
@@ -54,24 +99,28 @@
                   text="Only the recorded print. Its findings come with the recording."
                 />
               } @else if (camera(); as cameraSwitch) {
-                <app-setting-row title="Camera detection" stacks>
-                  <div class="col g8">
-                    <app-switch-field
-                      #cameraControl
-                      label="Camera detection"
-                      hideLabel
-                      [checked]="cameraSwitch.is_on"
-                      [disabled]="actions.busy() || confirmation() || detection.refreshFailed()"
-                      [unavailable]="cameraReason()"
-                      [saveStatus]="actions.isSaving('detection') ? actions.status() : 'idle'"
-                      (checkedChange)="changeCamera($event, cameraControl)"
-                    />
+                @if (needsSetup() && !cameraSwitch.is_on) {
+                  <app-setting-row title="Camera detection" text="Needs AI." />
+                } @else {
+                  <app-setting-row title="Camera detection" stacks>
+                    <div class="col g8">
+                      <app-switch-field
+                        #cameraControl
+                        label="Camera detection"
+                        hideLabel
+                        [checked]="cameraSwitch.is_on"
+                        [disabled]="actions.busy() || confirmation() || detection.refreshFailed()"
+                        [unavailable]="cameraReason()"
+                        [saveStatus]="actions.isSaving('detection') ? actions.status() : 'idle'"
+                        (checkedChange)="changeCamera($event, cameraControl)"
+                      />
 
-                    @if (canStartTrial() && links.trial) {
-                      <a class="link s" [routerLink]="links.trial">Try camera detection</a>
-                    }
-                  </div>
-                </app-setting-row>
+                      @if (canStartTrial() && links.trial) {
+                        <a class="link s" [routerLink]="links.trial">Try camera detection</a>
+                      }
+                    </div>
+                  </app-setting-row>
+                }
               }
             </ng-template>
           </app-load-state>
@@ -111,130 +160,130 @@
     </ng-template>
   </app-load-state>
 
-  <aside
-    class="col g16 rounded-lg border border-line p-4 [overflow-wrap:anywhere] min-[900px]:col-start-2 min-[900px]:row-span-2 min-[900px]:row-start-1"
-    aria-labelledby="ai-server"
-  >
-    <h2 class="t2" id="ai-server">AI connection</h2>
-
-    <app-load-state
-      variant="part"
-      [resource]="settings"
-      failedTitle="The AI connection status didn’t load"
-      safeText="You can still see the latest runs."
-      what="Loading AI connection status"
+  @if (!needsSetup()) {
+    <aside
+      class="col g16 rounded-lg border border-line p-4 [overflow-wrap:anywhere] min-[900px]:col-start-2 min-[900px]:row-span-2 min-[900px]:row-start-1"
+      aria-labelledby="ai-server"
     >
-      <ng-template appLoadSkeleton>
-        <app-skeleton-rows [count]="3" />
-      </ng-template>
+      <h2 class="t2" id="ai-server">AI connection</h2>
 
-      <ng-template appLoadContent>
-        @if (settings.data(); as current) {
-          <div class="col g16">
-            <div class="col g4">
-              @if (current.has_sample_ai || current.node.state !== 'not_configured') {
-                <h3 class="t3">{{ current.has_sample_ai ? 'Sample AI' : current.node.name }}</h3>
-              }
-              <p class="b">{{ health() }}</p>
+      <app-load-state
+        variant="part"
+        [resource]="settings"
+        failedTitle="The AI connection status didn’t load"
+        safeText="You can still see the latest runs."
+        what="Loading AI connection status"
+      >
+        <ng-template appLoadSkeleton>
+          <app-skeleton-rows [count]="3" />
+        </ng-template>
 
-              @if (dateTime(current.node.checked_at); as checked) {
-                <p class="s m">Last checked · {{ checked }}</p>
+        <ng-template appLoadContent>
+          @if (settings.data(); as current) {
+            <div class="col g16">
+              <div class="col g4">
+                @if (current.has_sample_ai || current.node.state !== 'not_configured') {
+                  <h3 class="t3">{{ current.has_sample_ai ? 'Sample AI' : current.node.name }}</h3>
+                }
+                <p class="b">{{ health() }}</p>
+
+                @if (dateTime(current.node.checked_at); as checked) {
+                  <p class="s m">Last checked · {{ checked }}</p>
+                }
+              </div>
+
+              @if (current.has_sample_ai) {
+                <p class="s m">
+                  The sample AI runs inside Filamentry and only knows the sample models.
+                </p>
+
+                <div>
+                  <button
+                    appButton
+                    [unavailable]="offline() || actions.busy() || settings.refreshFailed()"
+                    [busy]="actions.isSaving('sample_ai_on')"
+                    [busyText]="null"
+                    (click)="changeSample(current)"
+                  >
+                    @if (current.sample_ai_on && current.ai_on) {
+                      Turn off the sample AI
+                    } @else {
+                      Turn on the sample AI
+                    }
+                  </button>
+                </div>
+              } @else {
+                <dl class="col g8">
+                  @if (current.node.text_model; as model) {
+                    <div>
+                      <dt class="s m">Text model</dt>
+                      <dd>{{ model }}</dd>
+                    </div>
+                  }
+
+                  @if (current.node.picture_model; as model) {
+                    <div>
+                      <dt class="s m">Picture model</dt>
+                      <dd>{{ model }}</dd>
+                    </div>
+                  }
+
+                  @if (current.node.embedding_model; as model) {
+                    <div>
+                      <dt class="s m">Meaning model</dt>
+                      <dd>{{ model }}</dd>
+                    </div>
+                  }
+                </dl>
+
+                <div class="col g8 items-start">
+                  <button
+                    appButton
+                    [unavailable]="offline() || !current.ai_on || actions.busy()"
+                    [busy]="actions.isSaving('test')"
+                    busyText="Testing connection"
+                    [reasonId]="!current.ai_on ? 'test-needs-ai' : null"
+                    (click)="actions.testConnection()"
+                  >
+                    Test connection
+                  </button>
+
+                  @if (!current.ai_on) {
+                    <p class="s m" id="test-needs-ai">Needs AI</p>
+                  }
+                </div>
+
+                @if (current.node.test; as test) {
+                  <div class="col g8">
+                    <h3 class="t3">Last connection test</h3>
+
+                    @if (dateTime(test.tested_at); as tested) {
+                      <p class="s m">{{ tested }}</p>
+                    }
+
+                    <ol class="col g8">
+                      @for (step of test.steps; track step.step) {
+                        <li>
+                          <div class="row wrap sp g8">
+                            <span>{{ stepLabel[step.step] }}</span>
+                            <span class="b">{{ stepOutcome[step.outcome] }}</span>
+                          </div>
+
+                          @if (providerReason(step.reason); as reason) {
+                            <p class="s m">{{ reason }}</p>
+                          }
+                        </li>
+                      }
+                    </ol>
+                  </div>
+                }
               }
             </div>
-
-            @if (current.has_sample_ai) {
-              <p class="s m">
-                The sample AI runs inside Filamentry and only knows the sample models.
-              </p>
-
-              <div>
-                <button
-                  appButton
-                  [unavailable]="offline() || actions.busy() || settings.refreshFailed()"
-                  [busy]="actions.isSaving('sample_ai_on')"
-                  [busyText]="null"
-                  (click)="changeSample(current)"
-                >
-                  @if (current.sample_ai_on && current.ai_on) {
-                    Turn off the sample AI
-                  } @else {
-                    Turn on the sample AI
-                  }
-                </button>
-              </div>
-            } @else if (current.node.state === 'not_configured') {
-              <p class="s m">The AI server and models are set up when installing Filamentry.</p>
-            } @else {
-              <dl class="col g8">
-                @if (current.node.text_model; as model) {
-                  <div>
-                    <dt class="s m">Text model</dt>
-                    <dd>{{ model }}</dd>
-                  </div>
-                }
-
-                @if (current.node.picture_model; as model) {
-                  <div>
-                    <dt class="s m">Picture model</dt>
-                    <dd>{{ model }}</dd>
-                  </div>
-                }
-
-                @if (current.node.embedding_model; as model) {
-                  <div>
-                    <dt class="s m">Meaning model</dt>
-                    <dd>{{ model }}</dd>
-                  </div>
-                }
-              </dl>
-
-              <div class="col g8 items-start">
-                <button
-                  appButton
-                  [unavailable]="offline() || !current.ai_on || actions.busy()"
-                  [busy]="actions.isSaving('test')"
-                  busyText="Testing connection"
-                  [reasonId]="!current.ai_on ? 'test-needs-ai' : null"
-                  (click)="actions.testConnection()"
-                >
-                  Test connection
-                </button>
-
-                @if (!current.ai_on) {
-                  <p class="s m" id="test-needs-ai">Needs AI</p>
-                }
-              </div>
-
-              @if (current.node.test; as test) {
-                <div class="col g8">
-                  <h3 class="t3">Last connection test</h3>
-
-                  @if (dateTime(test.tested_at); as tested) {
-                    <p class="s m">{{ tested }}</p>
-                  }
-
-                  <ol class="col g8">
-                    @for (step of test.steps; track step.step) {
-                      <li>
-                        <div class="row wrap sp g8">
-                          <span>{{ stepLabel[step.step] }}</span>
-                          <span class="b">{{ stepOutcome[step.outcome] }}</span>
-                        </div>
-
-                        @if (providerReason(step.reason); as reason) {
-                          <p class="s m">{{ reason }}</p>
-                        }
-                      </li>
-                    }
-                  </ol>
-                </div>
-              }
-            }
-          </div>
-        }
-      </ng-template>
-    </app-load-state>
-  </aside>
+          }
+        </ng-template>
+      </app-load-state>
+    </aside>
+  }
 
   <section aria-labelledby="latest-ai-runs" class="col g16 min-w-0">
     <div class="row wrap sp g12">

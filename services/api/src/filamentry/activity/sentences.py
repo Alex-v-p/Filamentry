@@ -74,12 +74,14 @@ def shortened(text: str, limit: int = 80) -> str:
 
 
 def moment(instant: datetime) -> str:
-    """``13 January, 20:14`` in the time zone of the app; with the year when that is another one."""
+    """A fixed date for saved history, with the weekday this year and the year otherwise."""
     zone = local_timezone()
     local = instant.astimezone(zone)
-    year = "" if local.year == utc_now().astimezone(zone).year else f" {local.year}"
 
-    return f"{local.day} {local:%B}{year}, {local:%H:%M}"
+    if local.year == utc_now().astimezone(zone).year:
+        return f"{local:%a} {local.day} {local:%b}, {local:%H:%M}"
+
+    return f"{local.day} {local:%b} {local.year}, {local:%H:%M}"
 
 
 def change(old: Any, new: Any, unit: str | None = None) -> dict[str, Any]:

@@ -178,6 +178,7 @@ def test_all_files_of_a_model_in_one_zip(
         files = {name: archive.read(name) for name in archive.namelist()}
 
     assert files == {"comb.stl": large, "comb (2).stl": b"small"}
+    assert answer.headers["cache-control"] == "private, no-store"
     assert "attachment" in answer.headers["content-disposition"]
     assert ".zip" in answer.headers["content-disposition"]
 

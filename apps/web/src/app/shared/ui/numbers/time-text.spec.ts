@@ -1,5 +1,8 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { DemoState } from '../../../core/demo/demo-state';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { TimeText } from './time-text';
 
 describe('TimeText', () => {
@@ -21,6 +24,37 @@ describe('TimeText', () => {
     fixture.detectChanges();
 
     expect(time.textContent).toBe('2 min ago');
+  });
+
+  it('uses the recording clock for demo items and gives full dates under another source', () => {
+    const now = Date.parse('2026-12-28T17:16:00Z');
+    const recording = Date.parse('2026-01-15T17:16:00Z');
+    const usesFullDates = signal(false);
+
+    vi.useFakeTimers({ now });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: DemoState, useValue: { usesFullDates } },
+        {
+          provide: PRINTER_STATUS_SOURCE,
+          useValue: { snapshot: signal({ clockOffsetMs: recording - now }) },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(TimeText);
+    fixture.componentRef.setInput('value', '2026-01-15T18:45:00Z');
+    fixture.componentRef.setInput('demo', true);
+    fixture.detectChanges();
+
+    const time = fixture.nativeElement.querySelector('time') as HTMLElement;
+
+    expect(time.textContent).toBe('today, 19:45');
+
+    usesFullDates.set(true);
+    fixture.detectChanges();
+
+    expect(time.textContent).toBe('Thu 15 Jan 2026, 19:45');
   });
 
   it('shows the full time for a mouse or keyboard, not for a finger, and outside the page', () => {

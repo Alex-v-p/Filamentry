@@ -30,6 +30,45 @@ const PAGE: DetectionPageView = {
 describe('the page Camera detection', () => {
   afterEach(() => forgetKeptSaves());
 
+  it('keeps the model name and date together above the result', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(DetectionPage);
+    const http = TestBed.inject(HttpTestingController);
+    const element: HTMLElement = fixture.nativeElement;
+    const name = 'Long multipart model for workshop storage';
+
+    fixture.detectChanges();
+    const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+    request.flush({
+      ...PAGE,
+      earlier_prints: [
+        {
+          attempt_id: 'earlier',
+          alerts: [],
+          coverage: null,
+          is_demo: false,
+          name,
+          started_at: '2025-01-15T18:00:00Z',
+        },
+      ],
+    } satisfies DetectionPageView);
+    fixture.detectChanges();
+
+    const link = [...element.querySelectorAll('a')].find((item) =>
+      item.textContent?.includes(name),
+    );
+    const [heading, result] = Array.from(link?.children ?? []);
+
+    expect(link?.classList.contains('min-h-11')).toBe(true);
+    expect(heading?.classList.contains('flex')).toBe(true);
+    expect(heading?.querySelector('.min-w-0.truncate')?.textContent?.trim()).toBe(name);
+    expect(heading?.querySelector('.whitespace-nowrap')?.textContent).toMatch(/15 Jan/);
+    expect(result?.textContent).toContain('Not checked');
+  });
+
   it('says that the demo supplies its findings when detection is on', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

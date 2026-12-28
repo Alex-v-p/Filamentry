@@ -167,7 +167,7 @@ def test_an_amount_is_never_rounded(grams: str, text: str) -> None:
 def test_a_moment_is_local_and_names_another_year(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sentences, "utc_now", lambda: datetime(2026, 7, 1, tzinfo=UTC))
 
-    assert sentences.moment(datetime(2026, 1, 13, 19, 14, tzinfo=UTC)) == "13 January, 20:14"
+    assert sentences.moment(datetime(2026, 1, 13, 19, 14, tzinfo=UTC)) == "Tue 13 Jan, 20:14"
     # Already the new year in Brussels.
-    assert sentences.moment(datetime(2025, 12, 31, 23, 30, tzinfo=UTC)) == "1 January, 00:30"
-    assert sentences.moment(datetime(2025, 6, 2, 8, 5, tzinfo=UTC)) == "2 June 2025, 10:05"
+    assert sentences.moment(datetime(2025, 12, 31, 23, 30, tzinfo=UTC)) == "Thu 1 Jan, 00:30"
+    assert sentences.moment(datetime(2025, 6, 2, 8, 5, tzinfo=UTC)) == "2 Jun 2025, 10:05"

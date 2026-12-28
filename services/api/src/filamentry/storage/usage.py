@@ -102,4 +102,15 @@ def counted(session: Session) -> dict[StoredKind, StorageUsage]:
     """Empty until the first count is done. A kind whose size is unknown is left out."""
     rows = session.scalars(select(StorageUsage).execution_options(populate_existing=True))
 
-    return {StoredKind(row.kind): row for row in rows}
+    counted_rows = {StoredKind(row.kind): row for row in rows}
+    originals = counted_rows.get(StoredKind.ORIGINALS)
+
+    # A cached empty count cannot describe a library that now has originals.
+    if (
+        originals is not None
+        and originals.size_bytes == 0
+        and borrowed.has_nonempty_originals(session)
+    ):
+        del counted_rows[StoredKind.ORIGINALS]
+
+    return counted_rows

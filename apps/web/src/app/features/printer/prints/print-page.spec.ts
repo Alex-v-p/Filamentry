@@ -78,7 +78,10 @@ async function openPrint() {
 }
 
 describe('the page of one print', () => {
-  afterEach(() => cleanUpPage());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanUpPage();
+  });
 
   it('shows the saved fit before the print page reload answers', async () => {
     const { fixture, http } = await openPrint();
@@ -163,6 +166,8 @@ describe('the page of one print', () => {
   });
 
   it('shows the saved start and calls each slot by its filament number', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-20T12:00:00Z'));
+
     const params = convertToParamMap({ id: 'print-1' });
 
     TestBed.configureTestingModule({
@@ -195,7 +200,7 @@ describe('the page of one print', () => {
       [...one.children].map(textOf),
     );
 
-    expect(textOf(element)).toContain('Started 15 Jan 2026, 19:00');
+    expect(textOf(element)).toContain('Started Thu 15 Jan, 19:00');
     expect(used[0]).toMatch(/^Black A B-04.*Slot 1Before/);
     expect(used[1]).toMatch(/^White W-01.*Slot 2Before/);
     expect(loaded).toEqual([

@@ -9,7 +9,7 @@ import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
-import { formatDate, formatTime } from '../../../core/format/instant';
+import { calendarDate, formatTime } from '../../../core/format/instant';
 import { CoverageBar } from '../../../shared/coverage/coverage-bar';
 import { shortCoverageWords } from '../../../shared/coverage/coverage-text';
 import { LoadContent, LoadSkeleton, LoadState } from '../../../shared/ui/feedback';
@@ -165,14 +165,18 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
                   <ul>
                     @for (print of earlier(); track print.id) {
                       <li class="border-b border-line py-2 last:border-b-0">
-                        <a class="row g12 s" [routerLink]="links.print(print.id)">
-                          <span class="m">{{ print.day }}</span>
+                        <a class="col g4 s link min-h-11" [routerLink]="links.print(print.id)">
+                          <span class="flex min-w-0 items-center gap-2">
+                            <span class="b min-w-0 flex-1 truncate" [title]="print.name">
+                              {{ print.name }}
+                            </span>
 
-                          <span class="b grow [overflow-wrap:anywhere]">{{ print.name }}</span>
+                            <app-demo-mark class="shrink-0" [demo]="print.isDemo" />
 
-                          <app-demo-mark [demo]="print.isDemo" />
+                            <span class="m shrink-0 whitespace-nowrap">{{ print.day }}</span>
+                          </span>
 
-                          <span class="text-right">
+                          <span>
                             @if (print.hasProblem) {
                               <span class="block text-warn">Possible problem</span>
                             }
@@ -218,7 +222,10 @@ export class DetectionPage {
     (this.page.data()?.earlier_prints ?? []).map((print) => ({
       id: print.attempt_id,
       name: print.name,
-      day: formatDate(print.started_at) ?? '',
+      day:
+        calendarDate(print.started_at, Date.now(), {
+          full: print.is_demo && this.page.data()?.source !== 'demo',
+        }) ?? 'Date unknown',
       isDemo: print.is_demo,
       hasProblem: print.alerts.length > 0,
       // Demo numbers keep their mark in a short row too.

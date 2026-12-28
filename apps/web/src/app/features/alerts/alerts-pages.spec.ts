@@ -135,7 +135,12 @@ describe('the Alerts pages', () => {
 
   it('shows the groups of the normal view and marks all with their periods', async () => {
     const { answer, page, button } = await open('/alerts');
-    const open_ = row({ id: 'finish', title: 'Finish moved to 19:05', group: 'also' });
+    const open_ = row({
+      id: 'finish',
+      title: 'Expected finish moved from 19:16 to 19:05.',
+      text: '',
+      group: 'also',
+    });
 
     await answer(INBOX, inbox([open_, row()]));
     await answer(WATCHED, watched);
@@ -145,6 +150,7 @@ describe('the Alerts pages', () => {
     expect(headings).toContain('Also today');
     expect(headings).toContain('Closed');
     expect(page().textContent).toContain('Camera is back');
+    expect(page().textContent).toContain('Expected finish moved from 19:16 to 19:05.');
 
     button('Mark all as seen')!.click();
 

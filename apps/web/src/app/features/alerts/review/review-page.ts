@@ -2,6 +2,7 @@
 import { Component, computed, effect, inject, input, linkedSignal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
@@ -21,6 +22,7 @@ import type { InboxDetail } from '../data/alert-types';
 import { openAlertMenu } from '../details/alert-menu';
 import { AlertAction } from '../inbox/alert-action';
 import { pictureUrl } from '../inbox/alert-row';
+import { keepAlertUnits } from '../text/alert-text';
 import { fullTime } from '../text/alert-time';
 import {
   Answer,
@@ -93,9 +95,11 @@ function shownPictures(alert: InboxDetail) {
           <div class="col g24">
             <div class="row g12 wrap">
               <div class="grow">
-                <h1 class="t1 [overflow-wrap:anywhere]" tabindex="-1">{{ data.title }}</h1>
+                <h1 class="t1 [overflow-wrap:anywhere]" tabindex="-1">
+                  {{ keepUnits(data.title) }}
+                </h1>
 
-                <p class="m">{{ data.text }}</p>
+                <p class="m">{{ keepUnits(data.text) }}</p>
 
                 <p class="s m row g8 wrap">
                   <span>{{ startedAt() }}</span>
@@ -267,7 +271,7 @@ function shownPictures(alert: InboxDetail) {
                 @for (fact of facts(); track fact.name) {
                   <div class="row sp g12 border-b border-line pb-2">
                     <dt class="m">{{ fact.name }}</dt>
-                    <dd class="b r [overflow-wrap:anywhere]">{{ fact.value }}</dd>
+                    <dd class="b r [overflow-wrap:anywhere]">{{ keepUnits(fact.value) }}</dd>
                   </div>
                 }
               </dl>
@@ -283,6 +287,10 @@ function shownPictures(alert: InboxDetail) {
   `,
 })
 export class ReviewPage {
+  private readonly demoState = inject(DemoState);
+
+  protected readonly keepUnits = keepAlertUnits;
+
   private readonly api = inject(ApiClient);
 
   private readonly actions = inject(AlertActions);
@@ -415,7 +423,11 @@ export class ReviewPage {
 
   protected readonly fineText = computed(() => looksFineText(this.alert.data()!));
 
-  protected readonly startedAt = computed(() => fullTime(this.alert.data()!.started_at));
+  protected readonly startedAt = computed(() => {
+    const alert = this.alert.data();
+
+    return alert ? fullTime(alert.started_at, alert.is_demo && this.demoState.usesFullDates()) : '';
+  });
 
   protected readonly facts = computed(() => {
     const data = this.alert.data()!;

@@ -54,7 +54,14 @@ describe('formatDuration', () => {
 // The results must not depend on the zone of the machine that runs this.
 describe('Europe/Brussels instants', () => {
   it('converts from UTC and finds the local day', () => {
-    expect(formatDateTime('2026-01-15T17:01:00Z')).toBe('15 Jan 2026, 18:01');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-15T17:45:00Z'));
+    try {
+      expect(formatDateTime('2026-01-15T17:01:00Z')).toBe('today, 18:01');
+      expect(formatDateTime('2026-01-13T17:01:00Z')).toBe('Tue 13 Jan, 18:01');
+      expect(formatDateTime('2025-12-20T17:01:00Z')).toBe('20 Dec 2025, 18:01');
+    } finally {
+      now.mockRestore();
+    }
     expect(localDay('2026-01-15T23:30:00Z')).toBe('2026-01-16');
   });
 

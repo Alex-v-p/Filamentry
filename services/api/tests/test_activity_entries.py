@@ -174,6 +174,23 @@ def test_every_kind_in_use_is_shown_and_found_under_its_topic(
     assert found == {choice: [topic] if choice == topic else [] for choice in ActivityTopic}
 
 
+def test_print_settlements_are_found_under_prints_and_filament(
+    client: TestClient, session_factory: Factory
+) -> None:
+    actions = ("ledger.consumed", "ledger.corrected", "ledger.undone", "ledger.put_back")
+    _record(
+        session_factory,
+        *(ActivityEvent(OWNER, action, "attempt", None, "Synthetic.") for action in actions),
+        ActivityEvent(OWNER, "attempt.started", "attempt", None, "Synthetic."),
+    )
+
+    assert {row["action"] for row in _get(client, topic="filament")["items"]} == set(actions)
+    assert {row["action"] for row in _get(client, topic="prints")["items"]} == {
+        *actions,
+        "attempt.started",
+    }
+
+
 def test_one_request_is_one_group_with_its_steps_in_order(
     client: TestClient, session_factory: Factory
 ) -> None:

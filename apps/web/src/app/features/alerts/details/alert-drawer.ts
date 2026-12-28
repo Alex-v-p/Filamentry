@@ -2,6 +2,7 @@
 import { Component, computed, effect, inject, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { DemoState } from '../../../core/demo/demo-state';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { CoverageBar } from '../../../shared/coverage/coverage-bar';
@@ -19,7 +20,7 @@ import {
 import { AlertAction } from '../inbox/alert-action';
 import { AlertActions } from '../data/alert-actions';
 import { alertLinks } from '../data/alert-links';
-import { rowState } from '../text/alert-text';
+import { keepAlertUnits, rowState } from '../text/alert-text';
 import { factsOf } from '../text/alert-facts';
 import { fullTime } from '../text/alert-time';
 import { openAlertMenu } from './alert-menu';
@@ -44,7 +45,7 @@ export interface AlertDrawerData {
     SurfaceOther,
   ],
   template: `
-    <app-surface-frame [heading]="alert.data()?.title ?? null">
+    <app-surface-frame [heading]="alert.data() ? keepUnits(alert.data()!.title) : null">
       <app-load-state
         variant="part"
         [resource]="alert"
@@ -75,14 +76,16 @@ export interface AlertDrawerData {
                 <span class="s m ml-auto">{{ startedAt() }}</span>
               </div>
 
-              <p>{{ data.text }}</p>
+              @if (data.text) {
+                <p>{{ keepUnits(data.text) }}</p>
+              }
 
               @if (facts().rows.length) {
                 <dl class="col g8">
                   @for (fact of facts().rows; track $index) {
                     <div class="row sp g12 border-b border-line pb-2">
                       <dt class="m">{{ fact.name }}</dt>
-                      <dd class="b r [overflow-wrap:anywhere]">{{ fact.value }}</dd>
+                      <dd class="b r [overflow-wrap:anywhere]">{{ keepUnits(fact.value) }}</dd>
                     </div>
                   }
                 </dl>
@@ -132,6 +135,10 @@ export interface AlertDrawerData {
   `,
 })
 export class AlertDrawer {
+  private readonly demoState = inject(DemoState);
+
+  protected readonly keepUnits = keepAlertUnits;
+
   protected readonly surface = injectSurface<AlertDrawerData>();
 
   private readonly api = inject(ApiClient);
@@ -174,7 +181,11 @@ export class AlertDrawer {
     return data ? rowState(data) : null;
   });
 
-  protected readonly startedAt = computed(() => fullTime(this.alert.data()?.started_at ?? ''));
+  protected readonly startedAt = computed(() => {
+    const alert = this.alert.data();
+
+    return alert ? fullTime(alert.started_at, alert.is_demo && this.demoState.usesFullDates()) : '';
+  });
 
   constructor() {
     // An alert that changes while its drawer is open changes in place.

@@ -13,6 +13,7 @@ from datetime import datetime
 from uuid import UUID
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
+from filamentry.activity.sentences import moment
 from filamentry.core.clock import utc_now
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.history_format import clock, joined, quoted, who
@@ -342,7 +343,10 @@ def _held(plate: PlateHeld, unclear: set[UUID], unknown: str) -> Wording:
 # --- Watching the printer -------------------------------------------------------------------------
 
 
-def monitoring_changed(*, paused: bool) -> Words:
+def monitoring_changed(*, paused: bool, until: datetime | None = None) -> Words:
+    if paused and until is not None:
+        return Words(sentence=f"Paused monitoring until {moment(until)}")
+
     return Words(sentence="Paused monitoring" if paused else "Started monitoring again")
 
 

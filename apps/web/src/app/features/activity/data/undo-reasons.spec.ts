@@ -57,7 +57,7 @@ describe('why an entry can’t be undone', () => {
 
     expect(textOf(newer)).toBe('Can’t be undone: White has a newer weight from 18:15.');
     expect(textOf(newer, '2026-01-16')).toBe(
-      'Can’t be undone: White has a newer weight from 15 January, 18:15.',
+      'Can’t be undone: White has a newer weight from 15 Jan, 18:15.',
     );
     expect(textOf({ ...newer, by_measured_at: null })).toBe(
       'Can’t be undone: White has a newer weight from 20:00.',
@@ -78,7 +78,7 @@ describe('why an entry can’t be undone', () => {
       after: '. Undo the correction first.',
     });
     expect(textOf(corrected, '2026-01-16')).toBe(
-      'Can’t be undone: this was corrected on 15 January at 18:05. Undo the correction first.',
+      'Can’t be undone: this was corrected on 15 Jan at 18:05. Undo the correction first.',
     );
   });
 
@@ -91,7 +91,7 @@ describe('why an entry can’t be undone', () => {
 
     expect(textOf(renamed)).toBe('Can’t be undone: the name was changed again at 17:55.');
     expect(textOf(renamed, '2026-01-16')).toBe(
-      'Can’t be undone: the name was changed again on 15 January at 17:55.',
+      'Can’t be undone: the name was changed again on 15 Jan at 17:55.',
     );
   });
 
@@ -102,6 +102,6 @@ describe('why an entry can’t be undone', () => {
 
   it('gives the day of an undo that isn’t of today', () => {
     expect(undoneAtText('2026-01-15T17:02:00Z', TODAY)).toBe('Undone at 18:02');
-    expect(undoneAtText('2026-01-14T17:02:00Z', TODAY)).toBe('Undone on 14 January at 18:02');
+    expect(undoneAtText('2026-01-14T17:02:00Z', TODAY)).toBe('Undone on 14 Jan at 18:02');
   });
 });

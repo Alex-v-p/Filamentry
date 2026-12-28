@@ -1,5 +1,6 @@
 import type { InboxOutcome, InboxStatus } from '../data/alert-types';
-import { actionWords, mutedUntilWords, rowMark, rowState } from './alert-text';
+import { keepAlertUnits, actionWords, mutedUntilWords, rowMark, rowState } from './alert-text';
+import { fullTime, rowTime } from './alert-time';
 
 /** One line per row of board C39, then the ends of C19. */
 const ROWS: [string, InboxStatus, InboxOutcome | null, string | null][] = [
@@ -62,4 +63,25 @@ describe('how long a kind stays muted', () => {
     expect(muted(null, 'print')).toBe('until this print ends');
     expect(muted(null)).toBe('until you turn it on');
   });
+});
+
+it('keeps a number with its unit in alert prose', () => {
+  expect(keepAlertUnits('At 51 % the nozzle dropped 30 °C and 16 g was missing.')).toBe(
+    'At 51\u00a0% the nozzle dropped 30\u00a0°C and 16\u00a0g was missing.',
+  );
+});
+
+it('writes alert days with the year only when needed, retaining full demo dates', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-15T17:00:00Z'));
+
+  try {
+    const row = { started_at: '2026-01-13T17:00:00Z', is_today: false, is_demo: false };
+
+    expect(rowTime(row)).toBe('Tue 13 Jan');
+    expect(rowTime({ ...row, started_at: '2025-12-20T17:00:00Z' })).toBe('20 Dec 2025');
+    expect(rowTime({ ...row, is_demo: true })).toBe('Tue 13 Jan 2026');
+    expect(fullTime(row.started_at, true)).toBe('Tue 13 Jan 2026, 18:00');
+  } finally {
+    now.mockRestore();
+  }
 });

@@ -27,6 +27,8 @@ export interface HealthContext {
 
   ai?: components['schemas']['StatusOut'];
 
+  folderCount?: number;
+
   nowMs: number;
 }
 
@@ -46,7 +48,7 @@ export function healthRows(health: Health, context: HealthContext): HealthRow[] 
     workerRow(health.worker, context.nowMs),
     // When the database is away, there is no health answer at all.
     { name: 'Database', detail: 'Up to date', ...WORKING },
-    foldersRow(health.offline_folders, context.nowMs),
+    foldersRow(health.offline_folders, context),
     printerRow(health.printer, context),
     aiRow(health.ai, context),
   ];
@@ -87,10 +89,21 @@ function workerRow(worker: Health['worker'], nowMs: number): HealthRow {
   };
 }
 
-function foldersRow(offline: Health['offline_folders'], nowMs: number): HealthRow {
+function foldersRow(
+  offline: Health['offline_folders'],
+  { folderCount, nowMs }: HealthContext,
+): HealthRow {
   const name = 'Watched folders';
 
   if (offline.length === 0) {
+    if (folderCount === undefined) {
+      return { name, detail: '', kind: 'warn', icon: 'warn', words: 'Unknown' };
+    }
+
+    if (folderCount === 0) {
+      return { name, detail: '', kind: 'none', icon: 'info', words: 'No watched folder' };
+    }
+
     return { name, detail: '', ...WORKING };
   }
 

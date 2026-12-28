@@ -75,6 +75,11 @@ export class StoragePage {
     load: () => this.api.get('/api/v1/storage/health'),
   });
 
+  protected readonly folders = createResource({
+    params: () => 'storage-folders',
+    load: () => this.api.get('/api/v1/imports/folders'),
+  });
+
   protected readonly printer = createResource({
     params: () => 'storage-printer',
     load: () => this.api.get('/api/v1/printer/demo-state'),
@@ -148,11 +153,16 @@ export class StoragePage {
       send: (idempotencyKey) =>
         this.api.post('/api/v1/storage/health/check', { idempotencyKey }).pipe(tap(store)),
       done: (health): ActionDone | undefined => {
+        const foldersKnown = this.folders.data() !== undefined && !this.folders.refreshFailed();
+
         this.isChecking.set(false);
         this.refresh();
 
-        // With something wrong, only the rows change.
-        return health?.is_all_well ? { text: 'Everything works. Checked just now.' } : undefined;
+        // With something wrong or unknown, only the rows change.
+
+        return health?.is_all_well && foldersKnown
+          ? { text: 'Everything works. Checked just now.' }
+          : undefined;
       },
       refused: () => this.isChecking.set(false),
     });
@@ -160,7 +170,7 @@ export class StoragePage {
 
   /** A request still on its way is left alone, so that a slow server can answer. */
   private refresh(): void {
-    for (const resource of [this.storage, this.health, this.printer, this.ai]) {
+    for (const resource of [this.storage, this.health, this.folders, this.printer, this.ai]) {
       if (!resource.busy()) {
         resource.reload();
       }

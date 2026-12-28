@@ -3,8 +3,8 @@
  * (docs/design/D9.md, "Backup"). What isn't known is called unknown, and never reads as fine.
  */
 import type { components } from '../../core/api/generated/api';
-import { formatTime, localDay, parseInstant } from '../../core/format/instant';
-import { dateWords, dayWords, daysAgo, momentText, sizeText } from '../../core/status/words';
+import { formatTime, joinDayAndTime, localDay, parseInstant } from '../../core/format/instant';
+import { dateWords, daysAgo, momentText, sizeText } from '../../core/status/words';
 import type { NoteKind } from '../../shared/ui/feedback';
 import type { IconName } from '../../shared/ui/icon/icons';
 
@@ -218,7 +218,7 @@ export function rowBackupText(row: UsageRow, backups: Backups, nowMs: number): s
   }
 
   const inBackup = good.at
-    ? `In the backup of ${momentText(good.at, nowMs, ' ')}`
+    ? `In the backup of ${momentText(good.at, nowMs)}`
     : 'In a backup of unknown time';
 
   if (row.has_newer_changes === null) {
@@ -305,11 +305,13 @@ function timeOrMoment(value: string, nowMs: number): string {
   return isToday(value, nowMs) ? (formatTime(value) ?? '') : momentText(value, nowMs);
 }
 
-/** "18:05" today, else "15 January, 18:05", also for yesterday. */
+/** "18:05" today, else "Thu 15 Jan, 18:05", also for yesterday. */
 function timeOrDate(value: string, nowMs: number): string {
-  const time = formatTime(value) ?? '';
+  const time = formatTime(value);
 
-  return isToday(value, nowMs) ? time : `${dateWords(value, nowMs)}, ${time}`;
+  return (
+    (isToday(value, nowMs) ? time : joinDayAndTime(dateWords(value, nowMs), time)) ?? 'Unknown'
+  );
 }
 
 function isToday(value: string, nowMs: number): boolean {
@@ -318,9 +320,9 @@ function isToday(value: string, nowMs: number): boolean {
 
 /** "Today, 03:00" */
 export function choiceTitle(choice: BackupChoice, nowMs: number): string {
-  const day = dayWords(choice.at, nowMs);
+  const moment = momentText(choice.at, nowMs);
 
-  return `${day.charAt(0).toUpperCase()}${day.slice(1)}, ${formatTime(choice.at)}`;
+  return moment.charAt(0).toUpperCase() + moment.slice(1);
 }
 
 export function choiceDetail(choice: BackupChoice, nowMs: number): string {

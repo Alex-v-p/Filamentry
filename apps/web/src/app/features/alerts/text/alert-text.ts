@@ -15,6 +15,10 @@ import type {
 } from '../data/alert-types';
 import { settingsBlock } from '../detection/detection-words';
 
+export function keepAlertUnits(text: string): string {
+  return text.replace(/(\d) (?=(?:%|°C|g\b|kg\b|mm\b|s\b|min\b|h\b))/g, '$1\u00a0');
+}
+
 export type Tone = 'ok' | 'warn' | 'bad' | 'none';
 
 export interface Mark {

@@ -155,13 +155,46 @@ afterEach(() => {
 
 describe('AI settings and runs', () => {
   it('identifies an unconfigured connection without using its install name', async () => {
+    const { page } = await openPage(
+      {
+        ...READY,
+        node: { ...READY.node, state: 'not_configured', name: 'Demo AI', checked_at: null },
+      },
+      {
+        ...RECORDED,
+        source: 'own',
+        switches: [
+          { source: 'own', is_on: false, blocked_by: 'not_set_up', changed_at: null, version: 1 },
+        ],
+      },
+    );
+
+    const setup = page.querySelector('[aria-labelledby="ai-setup"]');
+    const inactive = page.querySelector('[aria-labelledby="needs-ai"]');
+
+    expect(setup?.textContent).toContain('AI is not set up');
+    expect(setup?.textContent).toContain('AI can answer questions');
+    expect(setup?.querySelector('a[href="/guide#ai"]')).not.toBeNull();
+    expect(inactive?.querySelectorAll('li')).toHaveLength(5);
+    expect(inactive?.querySelector('[role=switch]')).toBeNull();
+    expect(page.querySelectorAll('[role=switch]')).toHaveLength(1);
+    expect(page.textContent).toContain('Needs AI.');
+    expect(page.textContent).not.toContain('Demo AI');
+  });
+
+  it('offers the sample AI in the setup card when the example data is loaded', async () => {
     const { page } = await openPage({
       ...READY,
-      node: { ...READY.node, state: 'not_configured', name: 'Demo AI', checked_at: null },
+      ai_on: false,
+      has_sample_ai: true,
+      node: { ...READY.node, state: 'not_configured' },
     });
 
-    expect(page.textContent).toContain('Not set up');
-    expect(page.textContent).not.toContain('Demo AI');
+    const setup = page.querySelector('[aria-labelledby="ai-setup"]');
+
+    expect(setup?.querySelector('button')?.textContent).toContain('Turn on the sample AI');
+    expect(setup?.querySelector('a[href="/guide#ai"]')).toBeNull();
+    expect(page.querySelectorAll('[role=switch]')).toHaveLength(1);
   });
 
   it('refuses 300 s and keeps it typed in the limits dialog (D8 criterion 11)', async () => {
