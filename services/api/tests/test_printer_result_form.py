@@ -281,6 +281,20 @@ def test_a_photo_is_attached_when_the_form_is_saved(workshop: Workshop, printed:
     assert (photo.headers["content-type"], photo.content) == ("image/jpeg", JPG)
 
 
+def test_an_unreadable_heic_stays_attached(workshop: Workshop, printed: UUID) -> None:
+    # A phone can send HEIC bytes with a JPG name.
+    broken = b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00heicsynthetic"
+    uploaded = _upload(workshop.client, broken)
+    assert uploaded.status_code == 201
+
+    saved = workshop.confirm(printed, photo={"upload_id": uploaded.json()["id"]})
+
+    assert saved["has_photo"]
+    preview = workshop.client.get(f"{ATTEMPTS}/{printed}/photo")
+    assert (preview.status_code, preview.json()["code"]) == (404, "no_picture")
+    assert workshop.get(printed)["has_photo"]
+
+
 def test_a_discarded_photo_cannot_be_attached(workshop: Workshop, printed: UUID) -> None:
     uploaded = _upload(workshop.client, PNG + b"synthetic").json()
     assert workshop.client.delete(f"{PHOTOS}/{uploaded['id']}", headers=key()).status_code == 204
@@ -309,13 +323,11 @@ def test_a_photo_of_25_mb_is_taken_and_one_byte_more_is_not(client: TestClient) 
     ("name", "content"),
     [
         ("clip.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 synthetic"),
-        # An iPhone photo with the wrong ending: the content decides.
-        ("clip.jpg", b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00synthetic"),
         ("clip.png", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
         ("clip.jpg", b""),
     ],
 )
-def test_only_jpg_and_png_are_photos(client: TestClient, name: str, content: bytes) -> None:
+def test_other_files_are_not_photos(client: TestClient, name: str, content: bytes) -> None:
     refused = _upload(client, content, name)
 
     assert (refused.status_code, refused.json()["code"]) == (422, "photo_not_readable")

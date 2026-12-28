@@ -219,11 +219,14 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
 def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path: Path) -> None:
     """The small copy of a photo. A photo that can't be used is still kept."""
     output_dir = get_settings().derived_dir / _folder(stored_file_id)
+    limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
 
     try:
-        is_drawn = reader.draw_photo(path, output_dir, while_waiting=context.report_progress)
+        thumbnail = reader.draw_photo(
+            path, output_dir, limits, while_waiting=context.report_progress
+        )
     except ParseRefused:
-        is_drawn = False
+        thumbnail = None
 
     with unit_of_work(context.session_factory) as session:
         locks.lock_drop(session, record_id)
@@ -238,13 +241,13 @@ def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path
 
         folder = _folder(stored_file_id)
 
-        if is_drawn:
+        if thumbnail is not None:
             library.record_derivative(
                 session,
                 stored_file_id,
                 DerivativeKind.THUMBNAIL,
-                f"{folder}/{reader.THUMBNAIL_NAME}",
-                "image/webp",
+                f"{folder}/{thumbnail}",
+                "image/jpeg" if thumbnail == reader.JPEG_THUMBNAIL_NAME else "image/webp",
             )
         else:
             _record_no_thumbnail(session, stored_file_id, folder, failed=True)

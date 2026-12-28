@@ -152,6 +152,14 @@ describe('the drawer of one print', () => {
     await answer(RECORD_URL, { attempt, cost: '0.279', cost_is_minimum: false });
 
     expect(button(element(), 'Remove from history')).toBeDefined();
-    expect(element().querySelector('img')!.getAttribute('src')).toBe(`${ATTEMPT_URL}/photo`);
+    const photo = element().querySelector('img')!;
+
+    expect(photo.getAttribute('src')).toBe(`${ATTEMPT_URL}/photo#1`);
+
+    photo.dispatchEvent(new Event('error'));
+    await settle();
+
+    expect(element().querySelector('img')).toBeNull();
+    expect(element().textContent).toContain('Photo saved. No preview available.');
   });
 });

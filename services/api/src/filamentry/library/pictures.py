@@ -14,11 +14,14 @@ from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import NotFoundError
+from filamentry.core.heic import HEIC_HEADER_BYTES, is_heic
+from filamentry.core.settings import get_settings
+from filamentry.imports.parsing.reader import heic_preview
 from filamentry.library.downloads import SAFE_HEADERS
 from filamentry.library.files import get_stored_file, stored_file_path
 from filamentry.library.records import get_model_file
 
-# The content decides, never the name. An SVG can hold active content, and HEIC can't be read here.
+# An SVG can hold active content. HEIC is decoded in the limited reader.
 _READABLE = ("JPEG", "PNG", "WEBP")
 
 _LARGE_SIDE = 2400
@@ -48,6 +51,24 @@ def picture(
     if not path.is_file():
         raise NotFoundError("The stored file is not on disk. Restore it from a backup.")
 
+    longest_side = _SMALL_SIDE if small else _LARGE_SIDE
+
+    with path.open("rb") as source:
+        heic = is_heic(source.read(HEIC_HEADER_BYTES))
+
+    if heic:
+        data = heic_preview(
+            path,
+            longest_side=longest_side,
+            max_pixels=_MOST_PIXELS,
+            max_bytes=get_settings().max_upload_bytes,
+        )
+
+        if data is None:
+            raise _no_picture()
+
+        return Response(data, media_type="image/jpeg", headers=headers)
+
     try:
         with warnings.catch_warnings():
             # The limit below decides, not the warning of the library.
@@ -58,7 +79,7 @@ def picture(
                     raise _no_picture()
 
                 with _DRAWING:
-                    data = _drawn_anew(image, _SMALL_SIDE if small else _LARGE_SIDE)
+                    data = _drawn_anew(image, longest_side)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise _no_picture() from error
 

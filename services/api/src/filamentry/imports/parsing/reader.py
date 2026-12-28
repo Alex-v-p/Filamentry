@@ -18,8 +18,10 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from threading import BoundedSemaphore
 
 import filamentry
+from filamentry.core.heic import HEIC_HEADER_BYTES, is_heic
 from filamentry.imports.contracts_adding import ShapeMatch
 from filamentry.imports.parsing import isolation
 from filamentry.imports.parsing.types import ParsedFile, ParseLimits, ParseRefused
@@ -28,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 PREVIEW_NAME = "preview.glb"
 THUMBNAIL_NAME = "thumbnail.webp"
+JPEG_THUMBNAIL_NAME = "thumbnail.jpg"
+
+_HTTP_PHOTOS = BoundedSemaphore(2)
 
 # Far more than a result with every text field at its cap needs.
 _MAX_ANSWER_BYTES = 64 * 1024 * 1024
@@ -84,21 +89,49 @@ def draw_photo(
     limits: ParseLimits | None = None,
     *,
     while_waiting: Callable[[], None] = lambda: None,
-) -> bool:
-    """A small copy of a PNG, JPG or WebP as the thumbnail. False: it can't be used."""
+    longest_side: int | None = None,
+    max_pixels: int | None = None,
+) -> str | None:
+    """Make a thumbnail in the limited reader and return its file name if published."""
     limits = limits or ParseLimits()
+    with path.open("rb") as source:
+        heic = is_heic(source.read(HEIC_HEADER_BYTES))
+
+    name = JPEG_THUMBNAIL_NAME if heic else THUMBNAIL_NAME
     output_dir.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(dir=output_dir, prefix=_WORKING_PREFIX) as working_dir:
         job = {
             "kind": "picture",
             "path": str(path.resolve()),
-            "target": str(Path(working_dir).resolve() / THUMBNAIL_NAME),
+            "target": str(Path(working_dir).resolve() / name),
             "limits": limits.model_dump(),
+            "longest_side": longest_side,
+            "max_pixels": max_pixels,
         }
-        _run_child(job, limits.timeout_s, while_waiting)
+        if _run_child(job, limits.timeout_s, while_waiting) is not True:
+            return None
 
-        return THUMBNAIL_NAME in _publish(Path(working_dir), output_dir)
+        return name if name in _publish(Path(working_dir), output_dir, (name,)) else None
+
+
+def heic_preview(path: Path, *, longest_side: int, max_pixels: int, max_bytes: int) -> bytes | None:
+    """Draw a JPEG for a photo URL, including originals attached before HEIC support."""
+    limits = ParseLimits(max_file_bytes=max_bytes)
+
+    try:
+        with _HTTP_PHOTOS, tempfile.TemporaryDirectory() as working_dir:
+            folder = Path(working_dir)
+            name = draw_photo(
+                path, folder, limits, longest_side=longest_side, max_pixels=max_pixels
+            )
+
+            if name == JPEG_THUMBNAIL_NAME:
+                return (folder / name).read_bytes()
+    except (OSError, ParseRefused):
+        return None
+
+    return None
 
 
 def compare_shapes(
@@ -136,11 +169,15 @@ def compare_shapes(
     return [ShapeMatch(one) if one in known else ShapeMatch.NOT_COMPARED for one in answer]
 
 
-def _publish(working_dir: Path, output_dir: Path) -> set[str]:
+def _publish(
+    working_dir: Path,
+    output_dir: Path,
+    names: Sequence[str] = (PREVIEW_NAME, THUMBNAIL_NAME),
+) -> set[str]:
     """Moves the derived files into place, each in one step, and says which there were."""
     published = set()
 
-    for name in (PREVIEW_NAME, THUMBNAIL_NAME):
+    for name in names:
         made = working_dir / name
 
         # A link could point anywhere, and the app serves what stands here.

@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 from typing import BinaryIO
 
 from filamentry.core.errors import DomainError
+from filamentry.core.heic import is_heic
 from filamentry.imports.parsing.stl import (
     HEADER_BYTES,
     binary_size,
@@ -28,8 +29,8 @@ KEPT_KINDS = {
     ".jpg": FileRole.IMAGE,
     ".jpeg": FileRole.IMAGE,
     ".webp": FileRole.IMAGE,
-    # Without a preview for now, so it is no image here.
-    ".heic": FileRole.OTHER,
+    ".heic": FileRole.IMAGE,
+    ".heif": FileRole.IMAGE,
     # It can hold active content: only ever a download.
     ".svg": FileRole.OTHER,
     ".pdf": FileRole.DOCUMENT,
@@ -147,7 +148,7 @@ def role_of(stream: BinaryIO, name: str, max_bytes: int) -> FileRole:
 def _is_picture(head: bytes) -> bool:
     is_webp = head[:4] == b"RIFF" and head[8:12] == b"WEBP"
 
-    return is_webp or head.startswith((b"\x89PNG", b"\xff\xd8\xff"))
+    return is_webp or head.startswith((b"\x89PNG", b"\xff\xd8\xff")) or is_heic(head)
 
 
 def _look(stream: BinaryIO) -> _Content:
@@ -182,7 +183,7 @@ def _last_text(stream: BinaryIO, size: int) -> bytes:
 
 
 def _is_something_else(head: bytes) -> bool:
-    return head.lstrip().startswith((*_OTHER_CONTENT, _ZIP))
+    return head.lstrip().startswith((*_OTHER_CONTENT, _ZIP)) or is_heic(head)
 
 
 def _check_stl(content: _Content) -> None:

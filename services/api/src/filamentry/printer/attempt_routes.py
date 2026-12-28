@@ -5,13 +5,15 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.errors import InvalidInputError, NotFoundError
+from filamentry.core.heic import HEIC_MEDIA_TYPE
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
+from filamentry.imports.parsing.reader import heic_preview
 from filamentry.library import service as library
 from filamentry.printer import (
     attempts,
@@ -23,6 +25,7 @@ from filamentry.printer import (
     print_edits,
     views,
 )
+from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.schemas import (
@@ -314,14 +317,33 @@ def add_attempt_photo(
 
 
 @router.get("/attempts/{attempt_id}/photo", response_class=FileResponse)
-def get_attempt_photo(session: SessionDep, attempt_id: UUID) -> FileResponse:
+def get_attempt_photo(session: SessionDep, attempt_id: UUID) -> Response:
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
 
     if attempt.photo_file_id is None:
         raise NotFoundError("This print has no photo.")
 
+    path = library.stored_file_path(session, attempt.photo_file_id)
+
+    if attempt.photo_media_type == HEIC_MEDIA_TYPE:
+        data = heic_preview(
+            path,
+            longest_side=2400,
+            max_pixels=51_000_000,
+            max_bytes=get_printer_settings().max_photo_bytes,
+        )
+
+        if data is None:
+            raise NotFoundError("This photo has no preview.", code="no_picture")
+
+        return Response(
+            data,
+            media_type="image/jpeg",
+            headers=frames.safe_headers("image/jpeg", "private, no-cache"),
+        )
+
     return FileResponse(
-        library.stored_file_path(session, attempt.photo_file_id),
+        path,
         media_type=attempt.photo_media_type,
         headers=frames.safe_headers(attempt.photo_media_type, "private, no-cache"),
     )

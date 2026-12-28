@@ -1,4 +1,4 @@
-"""The photo of a print: one per print, JPG or PNG, up to 25 MB (D6, "Result form", field 9).
+"""The photo of a print: one per print, JPG, PNG or HEIC, up to 25 MB (D6, "Result form", field 9).
 
 A photo is uploaded when it is chosen and attached when the form is saved. Until then it is loose:
 no record holds its bytes, and it is forgotten when the form is discarded or after a day.
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError, PayloadTooLargeError
+from filamentry.core.heic import HEIC_HEADER_BYTES, HEIC_MEDIA_TYPE, is_heic
 from filamentry.library import service as library
 from filamentry.printer import kept_pictures
 from filamentry.printer.config import get_printer_settings
@@ -33,10 +34,6 @@ def store_photo(session: Session, stream: BinaryIO) -> Photo:
     max_bytes = get_printer_settings().max_photo_bytes
     limit = f"{max_bytes // (1024 * 1024)} MB"
     size = stream.seek(0, 2)
-    stream.seek(0)
-    head = stream.read(8)
-    stream.seek(0)
-    media_type = next((kind for start, kind in _SIGNATURES.items() if head.startswith(start)), None)
 
     if size > max_bytes:
         raise PayloadTooLargeError(
@@ -44,9 +41,18 @@ def store_photo(session: Session, stream: BinaryIO) -> Photo:
             code="photo_too_large",
         )
 
+    stream.seek(0)
+    head = stream.read(HEIC_HEADER_BYTES)
+    stream.seek(0)
+    media_type = next((kind for start, kind in _SIGNATURES.items() if head.startswith(start)), None)
+
+    if is_heic(head):
+        media_type = HEIC_MEDIA_TYPE
+
     if media_type is None:
         raise InvalidInputError(
-            f"This photo can't be read. Use a JPG or PNG up to {limit}.", code="photo_not_readable"
+            f"This photo can't be read. Use a JPG, PNG or HEIC up to {limit}.",
+            code="photo_not_readable",
         )
 
     return Photo(library.store_file(session, stream, max_bytes).id, media_type)

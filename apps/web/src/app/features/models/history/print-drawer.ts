@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Connection } from '../../../core/shell/connection';
+import { PrintPhoto } from '../../../shared/prints/print-photo';
 import { Button } from '../../../shared/ui/button/button';
 import { DemoMark, formatPrintTime, formatWhen } from '../../../shared/ui/numbers';
 import {
@@ -30,7 +31,7 @@ interface Data {
 
 @Component({
   selector: 'app-one-print',
-  imports: [Button, DemoMark, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, DemoMark, PrintPhoto, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame>
       @if (facts(); as facts) {
@@ -46,8 +47,12 @@ interface Data {
           }
         </dl>
 
-        @if (photoUrl(); as url) {
-          <img class="mt-4 w-full rounded-m" alt="Photo of this print" [src]="url" />
+        @if (photoAttempt(); as attempt) {
+          <app-print-photo
+            class="mt-4 block"
+            [attemptId]="attempt.id"
+            [version]="attempt.version"
+          />
         }
 
         @if (mayRemove()) {
@@ -150,9 +155,11 @@ class OnePrint {
 
   protected readonly isUnconfirmed = computed(() => this.row()?.print.outcome === 'unknown');
 
-  protected readonly photoUrl = computed(() =>
-    this.record.data()?.attempt.has_photo ? `/api/v1/printer/attempts/${this.printId}/photo` : null,
-  );
+  protected readonly photoAttempt = computed(() => {
+    const attempt = this.record.data()?.attempt;
+
+    return attempt?.has_photo ? attempt : null;
+  });
 
   protected readonly mayRemove = computed(() => {
     const record = this.record.data();

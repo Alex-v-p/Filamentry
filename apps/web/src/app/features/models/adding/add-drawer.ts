@@ -16,6 +16,7 @@ import { WhichPlate } from '../../../shared/adding/which-plate';
 import { ChooseFigures } from '../../../shared/figures/choose-figures';
 import { OutcomeBlock } from '../../../shared/figures/outcome-block';
 import { SlicedAsNow } from '../../../shared/figures/sliced-as-now';
+import { HEIC_FILE_TYPES, PREFERRED_PHOTO_TYPES } from '../../../shared/pictures/photo-types';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
 import {
@@ -57,7 +58,13 @@ const TITLES: Record<AddPurpose, string> = {
 };
 
 const ACCEPTED: Record<AddPurpose, string> = {
-  files: '',
+  files: [
+    '.gcode,.3mf,.stl',
+    PREFERRED_PHOTO_TYPES,
+    '.jpeg,.jpg,.png,.webp',
+    HEIC_FILE_TYPES,
+    '.svg,.pdf,.txt,.md,.step,.stp,.f3d,.fcstd,.scad,.dxf,.obj,.zip',
+  ].join(','),
   revision: '.stl,.3mf,.gcode',
   attach: '.3mf,.gcode',
 };

@@ -21,9 +21,10 @@ const PHOTOS = '/api/v1/printer/uploads/print-photos';
 
 setUpResultForm();
 
-async function choosePhoto(): Promise<TestRequest> {
+async function choosePhoto(
+  photo = new File(['x'], 'clip.jpg', { type: 'image/jpeg' }),
+): Promise<TestRequest> {
   const picker = element.querySelector<HTMLInputElement>('input[type=file]')!;
-  const photo = new File(['x'], 'clip.jpg', { type: 'image/jpeg' });
 
   Object.defineProperty(picker, 'files', { value: [photo], configurable: true });
   picker.dispatchEvent(new Event('change'));
@@ -31,6 +32,19 @@ async function choosePhoto(): Promise<TestRequest> {
 
   return http.expectOne(PHOTOS);
 }
+
+it('keeps a HEIC upload when the picker has no MIME type for it', async () => {
+  await open(confirm);
+
+  const photo = new File(['synthetic'], 'clip.HEIC');
+  const upload = await choosePhoto(photo);
+
+  expect(upload.request.body.get('photo')).toEqual(photo);
+  upload.flush({ id: 'photo' });
+  await settle();
+
+  expect(element.textContent).toContain('clip.HEIC');
+});
 
 it('saves what was checked when a photo is still uploading', async () => {
   await open(confirm);

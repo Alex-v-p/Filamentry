@@ -414,7 +414,7 @@ def test_files_stand_in_the_order_of_the_design(session: Session) -> None:
     assert [row.kind for row in rows[1:]] == [
         "gcode_3mf",
         "stl",
-        "picture_without_view",
+        "picture",
         "picture",
     ]
 

@@ -19,6 +19,7 @@ import { ApiProblem } from '../../../core/api/problem';
 import { Connection } from '../../../core/shell/connection';
 import { createResource } from '../../../core/data/resource';
 import { formatFileSize } from '../../../shared/adding/file-size';
+import { viewPictures } from '../../../shared/pictures/picture-viewer';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { MenuEntry, Surfaces, confirmDelete, openMenu } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
@@ -50,7 +51,24 @@ const PRINTABLE = /\.(stl|3mf|gcode)$/i;
         <ul class="panel col" aria-live="polite">
           @for (row of rows(); track row.file.id) {
             <li class="row g12 border-line px-4 py-3 not-first:border-t">
-              <app-icon [name]="row.file.state === 'ready' ? 'file' : 'warn'" />
+              @if (row.picture && !previewFailures().has(row.file.id)) {
+                <button
+                  type="button"
+                  class="btn quiet shrink-0 p-0"
+                  [attr.aria-label]="'View ' + row.file.name"
+                  (click)="view(row.file, row.picture, $event)"
+                >
+                  <img
+                    class="h-10 w-12 rounded object-cover"
+                    alt=""
+                    loading="lazy"
+                    [src]="row.picture"
+                    (error)="previewFailed(row.file.id)"
+                  />
+                </button>
+              } @else {
+                <app-icon [name]="row.file.state === 'ready' ? 'file' : 'warn'" />
+              }
 
               <span class="min-w-0 grow [overflow-wrap:anywhere]">
                 <b class="block">{{ row.file.name }}</b>
@@ -59,6 +77,10 @@ const PRINTABLE = /\.(stl|3mf|gcode)$/i;
 
                 @for (note of row.notes; track $index) {
                   <span class="s block">{{ note }}</span>
+                }
+
+                @if (row.picture && previewFailures().has(row.file.id)) {
+                  <span class="s block">No preview for this type</span>
                 }
               </span>
 
@@ -128,6 +150,8 @@ export class ModelFiles {
 
   protected readonly isAllOpen = signal(false);
 
+  protected readonly previewFailures = signal<ReadonlySet<string>>(new Set());
+
   protected readonly data = createResource({
     params: () => ({ id: this.modelId(), at: this.store?.page.updatedAt() ?? 0 }),
     load: ({ id }) =>
@@ -139,7 +163,12 @@ export class ModelFiles {
     const files = this.data.data()?.files ?? [];
     const shown = this.isAllOpen() ? files : files.slice(0, SHOWN_AT_FIRST);
 
-    return shown.map((file) => ({ file, details: detailsOf(file), notes: notesOf(file) }));
+    return shown.map((file) => ({
+      file,
+      details: detailsOf(file),
+      notes: notesOf(file),
+      picture: file.kind === 'picture' ? `/api/v1/library/files/${file.id}/picture` : null,
+    }));
   });
 
   protected readonly hiddenCount = computed(
@@ -195,6 +224,18 @@ export class ModelFiles {
 
   protected addFile(): void {
     openAddFiles(this.surfaces, { modelId: this.modelId(), revisionId: null });
+  }
+
+  protected view(file: FileRow, url: string, event: Event): void {
+    void viewPictures(
+      this.surfaces,
+      { pictures: [{ id: file.id, url, takenAt: null, note: file.name }], startAt: file.id },
+      event.currentTarget as HTMLElement,
+    );
+  }
+
+  protected previewFailed(fileId: string): void {
+    this.previewFailures.update((failures) => new Set([...failures, fileId]));
   }
 
   protected more(file: FileRow, event: Event): void {

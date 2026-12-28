@@ -399,7 +399,13 @@ def test_a_picture_that_claims_to_be_huge_is_never_read(
 
 
 @pytest.mark.parametrize(
-    "content", [b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"solid", _photo("JPEG")[:400]]
+    "content",
+    [
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"solid",
+        _photo("JPEG")[:400],
+        b"\x00\x00\x00\x14ftypheic\x00\x00\x00\x00mif1",
+    ],
 )
 def test_any_other_file_is_no_picture(
     client: TestClient, session_factory: sessionmaker[Session], saved: Sleeve, content: bytes
