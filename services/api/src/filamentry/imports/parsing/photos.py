@@ -46,7 +46,7 @@ def save_small_copy(
         clean = Image.new(picture.mode, picture.size)
         clean.paste(picture)
         clean.save(target, "JPEG" if heic else "WEBP", quality=85)
-    except (ImportError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+    except ImportError, OSError, ValueError, SyntaxError, Image.DecompressionBombError:
         return False
 
     return True

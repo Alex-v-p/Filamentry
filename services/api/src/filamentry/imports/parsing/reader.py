@@ -128,7 +128,7 @@ def heic_preview(path: Path, *, longest_side: int, max_pixels: int, max_bytes: i
 
             if name == JPEG_THUMBNAIL_NAME:
                 return (folder / name).read_bytes()
-    except (OSError, ParseRefused):
+    except OSError, ParseRefused:
         return None
 
     return None

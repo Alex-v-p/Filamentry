@@ -33,7 +33,8 @@ def parse_job(job: Job) -> ParsedFile:
 
 def draw_picture(job: Job) -> bool:
     """Draw a preview for a model or print photo."""
-    from filamentry.imports.parsing.photos import MAX_PIXELS, SIZE, save_small_copy
+    from filamentry.imports.parsing.photos import MAX_PIXELS, save_small_copy
+    from filamentry.imports.parsing.thumbnail import SIZE
 
     path = Path(job["path"])
     limits = ParseLimits.model_validate(job["limits"])
