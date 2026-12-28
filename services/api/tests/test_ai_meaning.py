@@ -26,6 +26,7 @@ from filamentry.core.settings import get_settings
 from filamentry.demo.library_data import MODELS
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, TagState
+from filamentry.library.meaning_texts import last_changes
 from filamentry.library.models import Model, Part, Tag
 from tests.test_ai_routes import _answer_with, _set_up_node
 
@@ -436,7 +437,6 @@ def test_a_model_archived_between_reads_does_not_create_a_run(
     session_factory: Factory, node: _Node, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     [model_id] = _add(session_factory, "Cable")
-    last_changes = meaning.last_changes
 
     def archive_then_read(session: Session) -> dict[UUID, datetime]:
         with unit_of_work(session_factory) as other_session:

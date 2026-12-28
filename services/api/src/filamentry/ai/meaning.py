@@ -215,7 +215,7 @@ def _waiting_work(
     timed_out = {
         model_id: finished
         for model_id, finished in session.execute(timeouts)
-        if model_id in changed_at and finished >= changed_at[model_id]
+        if finished is not None and model_id in changed_at and finished >= changed_at[model_id]
     }
     live = waiting.keys() & changed_at.keys()
     # Changed models go first. A model that timed out on a single text goes behind the others.
