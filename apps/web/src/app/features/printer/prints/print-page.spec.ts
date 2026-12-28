@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 
+import type { AttemptView } from '../../../shared/prints/result-form/api-types';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import { cleanUpPage, setUpSurfaces, settle } from '../../../shared/ui/surface/surface-testing';
 import { PrintPage } from './print-page';
 
@@ -56,6 +58,57 @@ const line = (spool: typeof BLACK, channel: number) => ({
 
 describe('the page of one print', () => {
   afterEach(() => cleanUpPage());
+
+  it('shows the saved fit before the print page reload answers', async () => {
+    const params = convertToParamMap({ id: 'print-1' });
+    await setUpSurfaces({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(PrintPage);
+    const http = TestBed.inject(HttpTestingController);
+    const attempt = {
+      ...PRINT.attempt,
+      owner_result: 'good',
+      confirmed_at: '2026-01-15T18:31:00Z',
+      contents: [{ model_name: 'Clip', copies: 1, good: 1, fit: 'fit_confirmed' }],
+    };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt });
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    await settle();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('1 of 1 good, Fits');
+
+    const saved = {
+      ...attempt,
+      version: 3,
+      contents: [{ ...attempt.contents[0], fit: 'poor_fit' }],
+    } as unknown as AttemptView;
+    TestBed.inject(SavedMessages).saved({
+      use: 'change',
+      name: 'Clip',
+      view: saved,
+      effect: null,
+      isPhone: false,
+    });
+    await settle();
+
+    expect(element.textContent).toContain('1 of 1 good, Doesn’t fit');
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt: saved });
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    fixture.destroy();
+  });
 
   it('calls every slot by the number that the filament pages use', async () => {
     const params = convertToParamMap({ id: 'print-1' });

@@ -17,6 +17,7 @@ import {
   setUpResultForm,
   settle,
   type,
+  typeIn,
 } from './result-form-testing';
 
 setUpResultForm();
@@ -117,6 +118,18 @@ it('never lets an older "What this does" replace a newer one', async () => {
   await settle();
 
   expect(element.textContent).toContain('to 173 g');
+});
+
+it('waits for the print name before previewing spool effects', async () => {
+  await open({ use: 'log' });
+  await settle(AFTER_TYPING_MS);
+
+  const preview = '/api/v1/printer/attempts/preview';
+  http.expectNone(preview);
+
+  const name = element.querySelector<HTMLInputElement>('app-printed-field input')!;
+  await typeIn(name, 'Desk hook');
+  http.expectOne(preview).flush(effect());
 });
 
 it('logs a print that still runs with its spool and no grams', async () => {

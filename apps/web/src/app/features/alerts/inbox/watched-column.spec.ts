@@ -34,8 +34,14 @@ describe('what is watched', () => {
         ?.title;
 
     expect(titleFor('idle')).toBe('Nothing is printing');
-    expect(titleFor('status_unknown')).toBe('Not known');
+    expect(titleFor('status_unknown')).toBe('Detection is on');
     expect(titleFor('watching_paused')).toBe('Not checked, you paused watching');
+  });
+
+  it('says when detection needs AI before looking at print coverage', () => {
+    const detection = { is_on: false, blocked_by: 'not_set_up' as const, attempt_id: 'print' };
+
+    expect(detectionWords(watched({ detection }))?.title).toBe('Needs AI');
   });
 
   it('counts the kinds that are on', () => {

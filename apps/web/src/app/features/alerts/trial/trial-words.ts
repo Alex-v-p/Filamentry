@@ -35,10 +35,10 @@ export const choices = (Object.keys(LABELS) as Label[]).map((value) => ({
 }));
 
 export const BLOCKS: Record<Block, string> = {
-  ai_off: 'Needs AI',
-  not_set_up: 'Needs AI',
-  no_answer: 'Needs AI. The model didn’t answer.',
-  no_picture_model: 'Needs AI. No model that reads pictures.',
+  ai_off: 'Needs AI. Turn on “Use AI” in Settings.',
+  not_set_up: 'Needs AI. Set up an AI node with a model that reads pictures.',
+  no_answer: 'Needs AI. The model didn’t answer. Check the AI connection and try again.',
+  no_picture_model: 'Needs AI. Set up a model that reads pictures.',
   sample_ai: 'The sample AI can’t check your own pictures.',
   too_few_labels: 'Label at least 50 pictures, including 3 failures.',
   too_few_failures: 'Needs 3 failures of at least 2 pictures each.',
@@ -48,6 +48,22 @@ export const BLOCKS: Record<Block, string> = {
   no_printer: 'Detection needs a printer with a camera.',
   no_camera: 'This printer has no camera.',
 };
+
+/** Explanations supplied with the drawn sample pictures (D7, C27). */
+export function sampleExplanation(code: string | null): string | null {
+  switch (code) {
+    case 'corner_rose_slowly':
+      return 'The corner lifted slowly.';
+    case 'corner_out_of_view':
+      return 'The lifted corner was out of view.';
+    case 'behind_print_head':
+      return 'The part moved behind the print head.';
+    case 'window_light':
+      return 'Light from the window.';
+    default:
+      return null;
+  }
+}
 
 export function selectedLevel(trial: Trial, value?: string): Sensitivity {
   if (value === 'low' || value === 'normal' || value === 'high') {

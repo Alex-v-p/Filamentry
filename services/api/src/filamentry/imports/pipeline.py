@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import APP, OWNER, ActivityOutcome
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.core.errors import DiskFullError
+from filamentry.core.errors import DiskFullError, NotFoundError
 from filamentry.core.heic import HEIC_HEADER_BYTES
 from filamentry.core.jobs import (
     Job,
@@ -109,6 +109,7 @@ def pictures_job(context: JobContext, payload: dict[str, Any]) -> None:
             thumbnail = _make_photo_thumbnail(context, stored_file_id, path)
 
             with unit_of_work(context.session_factory) as session:
+                library.stored_file_path(session, stored_file_id, lock=True)
                 _record_photo_thumbnail(session, stored_file_id, thumbnail)
 
             return
@@ -116,19 +117,29 @@ def pictures_job(context: JobContext, payload: dict[str, Any]) -> None:
         parsed = _read(context, stored_file_id, path, payload["file_name"])
 
         with unit_of_work(context.session_factory) as session:
+            library.stored_file_path(session, stored_file_id, lock=True)
             _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
     except JobCancelled, JobReleased:
         raise
     except DiskFullError:
         # The storage loop queues another rebuild once there is room.
         return
+    except NotFoundError as error:
+        raise JobCancelled from error
     except Exception as error:
-        if is_lost_run(error) or context.attempt < MAX_ATTEMPTS:
+        if is_lost_run(error):
             raise
 
-        logger.exception("No pictures of stored file %s", stored_file_id)
-
         with unit_of_work(context.session_factory) as session:
+            try:
+                library.stored_file_path(session, stored_file_id, lock=True)
+            except NotFoundError as removed:
+                raise JobCancelled from removed
+
+            if context.attempt < MAX_ATTEMPTS:
+                raise
+
+            logger.exception("No pictures of stored file %s", stored_file_id)
             _record_no_thumbnail(session, stored_file_id, _folder(stored_file_id), failed=True)
 
 

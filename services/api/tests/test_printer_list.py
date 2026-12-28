@@ -15,10 +15,10 @@ from filamentry.core.database import get_engine
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
-from tests.test_printer_results_support import Workshop, workshop
+from tests.test_printer_results_support import Workshop, demo_workshop, workshop
 
 pytestmark = pytest.mark.postgres
-__all__ = ["workshop"]
+__all__ = ["demo_workshop", "workshop"]
 
 PRINTS = "/api/v1/printer/prints"
 
@@ -254,6 +254,19 @@ def test_one_page_is_as_many_questions_with_two_thousand_prints(workshop: Worksh
 
 
 # --- One print ------------------------------------------------------------------------------------
+
+
+def test_running_recording_shows_current_slots_of_its_printer(demo_workshop: Workshop) -> None:
+    printed = demo_workshop.observed("Example clip", started="19:00")
+    own = demo_workshop.log(None, status="started", name="Own clip")
+    demo_workshop.reached("19:10")
+    demo_workshop.swap(1, "Black C", "19:05")
+
+    shown = _open(demo_workshop, printed)
+
+    assert shown["slots_at_start"][0]["spool"]["spool_id"] == str(demo_workshop.spools["Black C"])
+    owner_slots = _open(demo_workshop, own["id"])["slots_at_start"]
+    assert [slot["content"] for slot in owner_slots] == ["unknown"] * 4
 
 
 def test_one_print_says_what_was_in_the_slots_and_what_it_costs(workshop: Workshop) -> None:

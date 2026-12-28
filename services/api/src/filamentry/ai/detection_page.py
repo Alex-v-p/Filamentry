@@ -32,18 +32,14 @@ from filamentry.ai.schemas_detection import (
 )
 from filamentry.core.errors import NotFoundError
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import SourceKind
 
 _EARLIER_PRINTS = 3
 # The choices for "Keep recent pictures": 10 min, 30 min and 2 h.
 _KEEP_CHOICES_S = (600, 1800, 7200)
 
-_SOURCES = {SourceKind.DEMO: DetectionSource.DEMO, SourceKind.OWN: DetectionSource.OWN}
-
 
 def page(session: Session) -> DetectionPage:
-    followed = printer.source_state(session)
-    source = None if followed.printer_id is None else _SOURCES.get(followed.kind)
+    source = detection_settings.followed_source(printer.source_state(session))
     recent = _recent_pictures(session)
 
     return DetectionPage(

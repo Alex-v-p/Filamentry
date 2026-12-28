@@ -29,7 +29,7 @@ _ESTIMATE_WORDS = {
 def register(registry: UndoRegistry) -> None:
     registry.add(plate_contents.UNDOABLE_ACTIONS, plate_contents.UNDO_HANDLER)
     registry.add(
-        ("estimate.confirmed", "plate.project_chosen", "plate.project_replaced"),
+        ("estimate.set", "estimate.confirmed", "plate.project_chosen", "plate.project_replaced"),
         UndoHandler(preview=_preview_figures, undo=_undo_figures),
     )
 

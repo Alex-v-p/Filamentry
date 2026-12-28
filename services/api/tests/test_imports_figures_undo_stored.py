@@ -7,7 +7,8 @@ from uuid import UUID
 import pytest
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import OWNER
+from filamentry.activity import undo_requests
+from filamentry.activity.contracts import OWNER, UndoAvailability
 from filamentry.imports import decisions, service
 from filamentry.imports.contracts import EstimateState, PlateChange, PlateContent
 from filamentry.imports.figures.facts import ShapeAnswer
@@ -21,6 +22,7 @@ from filamentry.imports.parsing.types import (
 )
 from filamentry.library import service as library
 from filamentry.library.contracts import NewPart, NewRevision
+from filamentry.modules import build_undo_registry
 from tests.test_activity_sentences_support import written_out
 from tests.test_imports_figures_history import read
 from tests.test_imports_figures_plate_changes import (
@@ -51,6 +53,27 @@ pytestmark = pytest.mark.postgres
 REPLACED = "plate.project_replaced"
 HALF_SIZE = (Decimal("0.5"),) * 3
 UP = (Decimal(0), Decimal(0), Decimal(1))
+
+
+def test_activity_can_undo_and_put_back_a_typed_estimate(story: Story) -> None:
+    story.file("a.3mf", three_mf(grams="20"))
+    before = story.plate.estimate_id
+    typed = type_figures(story, replace(BLACK, grams=Decimal("30")))
+    assert story.plate.estimate_id == typed
+    event_id = story.last_entry("estimate.set")
+    registry = build_undo_registry()
+
+    entry = story.do(activity.get_event, event_id, registry=registry)
+    assert entry.undo.availability is UndoAvailability.POSSIBLE
+    assert story.do(undo_requests.preview_undo, registry, event_id).changes
+    assert story.plate.estimate_id == typed
+
+    undone = story.do(undo_requests.undo_entry, registry, OWNER, event_id)
+    assert undone.event_id is not None
+    assert story.plate.estimate_id == before
+
+    story.do(undo_requests.undo_entry, registry, OWNER, undone.event_id)
+    assert story.plate.estimate_id == typed
 
 
 # --- Helpers --------------------------------------------------------------------------------------

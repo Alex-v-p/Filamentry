@@ -39,7 +39,7 @@ from filamentry.ai.schemas_detection import (
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import SourceKind
+from filamentry.printer.contracts import SourceKind, SourceState
 
 _SINGLE_ROW = 1
 
@@ -139,6 +139,16 @@ class Switch:
     changed_at: datetime | None  # None: never touched
     trial_model: str | None
     version: int
+
+
+def followed_source(followed: SourceState) -> DetectionSource | None:
+    if followed.printer_id is None:
+        return None
+
+    return {
+        SourceKind.DEMO: DetectionSource.DEMO,
+        SourceKind.OWN: DetectionSource.OWN,
+    }.get(followed.kind)
 
 
 def _start_of(source: DetectionSource) -> Switch:

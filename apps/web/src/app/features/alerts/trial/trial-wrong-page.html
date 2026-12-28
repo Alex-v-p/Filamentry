@@ -105,8 +105,10 @@
                           <p>{{ words }}</p>
                         }
 
-                        @if (trial.kind === 'sample' && row.explanation) {
-                          <p class="s m">{{ row.explanation }}</p>
+                        @if (trial.kind === 'sample') {
+                          @if (sampleExplanation(row.explanation); as explanation) {
+                            <p class="s m">{{ explanation }}</p>
+                          }
                         }
                       </div>
 

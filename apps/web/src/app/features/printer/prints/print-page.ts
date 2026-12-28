@@ -505,6 +505,21 @@ export class PrintPage {
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
 
     effect(() => {
+      const saved = this.messages.lastSaved();
+
+      if (saved) {
+        untracked(() => {
+          const page = this.page.data();
+
+          if (page?.attempt.id === saved.id && page.attempt.version < saved.version) {
+            this.page.change((current) => ({ ...current, attempt: saved }));
+            this.page.reload();
+          }
+        });
+      }
+    });
+
+    effect(() => {
       const changes = this.forms.closed() + this.messages.revision();
 
       if (changes) {

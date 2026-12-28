@@ -20,6 +20,7 @@ from filamentry.ai import trial_state
 from filamentry.core.clock import utc_now
 from filamentry.core.database import Base
 from filamentry.core.errors import ConflictError
+from filamentry.core.jobs import Job, JobRegistry, JobStatus, Lane, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance
 from filamentry.demo import removal
@@ -28,6 +29,7 @@ from filamentry.demo.loading import load
 from filamentry.demo.seed import NOTHING_MADE, load_demo
 from filamentry.demo.spool_data import SPOOLS, spool_id_of
 from filamentry.demo.state import mark_loaded
+from filamentry.imports.pipeline import PICTURES_JOB, pictures_job
 from filamentry.library import demo_removal
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -227,6 +229,28 @@ def test_the_example_of_a_camera_trial_comes_and_goes_with_the_demo(own_things: 
 
     with own_things.factory() as session:
         assert trial_state.with_result(session) is None
+
+
+def test_removing_examples_ends_their_queued_picture_jobs(own_things: Workshop) -> None:
+    factory = own_things.factory
+    load(factory)
+
+    with factory() as session:
+        jobs = session.scalars(select(Job).where(Job.kind == PICTURES_JOB)).all()
+        job_ids = [one.id for one in jobs]
+        assert job_ids
+
+    remove(factory)
+    registry = JobRegistry()
+    registry.handler(PICTURES_JOB, pictures_job, Lane.PARSING)
+
+    while run_next_job(factory, registry, Lane.PARSING):
+        pass
+
+    with factory() as session:
+        jobs = session.scalars(select(Job).where(Job.id.in_(job_ids))).all()
+        assert len(jobs) == len(job_ids)
+        assert all(one.status == JobStatus.CANCELLED for one in jobs)
 
 
 def test_removing_twice_and_loading_again(own_things: Workshop) -> None:

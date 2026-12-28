@@ -105,9 +105,16 @@ def get_stored_file(session: Session, stored_file_id: UUID) -> StoredFile:
     return row
 
 
-def stored_file_path(session: Session, stored_file_id: UUID) -> Path:
+def stored_file_path(session: Session, stored_file_id: UUID, *, lock: bool = False) -> Path:
     """The original on disk, for reading only."""
-    return storage.original_path(get_stored_file(session, stored_file_id).sha256)
+    sha256 = get_stored_file(session, stored_file_id).sha256
+
+    if lock:
+        hold_bytes(session, sha256)
+        if session.scalar(select(StoredFile.id).where(StoredFile.id == stored_file_id)) is None:
+            raise NotFoundError("This file is not in the library.")
+
+    return storage.original_path(sha256)
 
 
 def hold_file(session: Session, stored_file_id: UUID, holder_type: str, holder_id: UUID) -> None:
