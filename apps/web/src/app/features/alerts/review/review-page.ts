@@ -102,7 +102,12 @@ function shownPictures(alert: InboxDetail) {
                 <p class="m">{{ keepUnits(data.text) }}</p>
 
                 <p class="s m row g8 wrap">
-                  <app-time [value]="data.started_at" [demo]="data.is_demo" timeStyle="moment" withTime />
+                  <app-time
+                    [value]="data.started_at"
+                    [demo]="data.is_demo"
+                    timeStyle="moment"
+                    withTime
+                  />
 
                   <app-demo-mark [demo]="data.is_demo" />
                 </p>

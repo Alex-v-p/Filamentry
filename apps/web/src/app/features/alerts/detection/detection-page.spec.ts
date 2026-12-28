@@ -98,50 +98,53 @@ describe('the page Camera detection', () => {
   it.each([
     ['demo', 'Thu 15 Jan'],
     ['own', 'Thu 15 Jan 2026'],
-  ] as const)('uses the right year for earlier demo prints with source %s', async (source, date) => {
-    const now = Date.parse('2027-01-16T18:00:00Z');
-    const recordedNow = Date.parse('2026-01-15T18:00:00Z');
+  ] as const)(
+    'uses the right year for earlier demo prints with source %s',
+    async (source, date) => {
+      const now = Date.parse('2027-01-16T18:00:00Z');
+      const recordedNow = Date.parse('2026-01-15T18:00:00Z');
 
-    TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        provideRouter([]),
-        { provide: Clock, useValue: { now: signal(now) } },
-        {
-          provide: PRINTER_STATUS_SOURCE,
-          useValue: { snapshot: signal({ clockOffsetMs: recordedNow - now }) },
-        },
-      ],
-    });
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          { provide: Clock, useValue: { now: signal(now) } },
+          {
+            provide: PRINTER_STATUS_SOURCE,
+            useValue: { snapshot: signal({ clockOffsetMs: recordedNow - now }) },
+          },
+        ],
+      });
 
-    const fixture = TestBed.createComponent(DetectionPage);
-    const http = TestBed.inject(HttpTestingController);
-    const element: HTMLElement = fixture.nativeElement;
+      const fixture = TestBed.createComponent(DetectionPage);
+      const http = TestBed.inject(HttpTestingController);
+      const element: HTMLElement = fixture.nativeElement;
 
-    fixture.detectChanges();
-    const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
-    request.flush({
-      ...PAGE,
-      source,
-      earlier_prints: [
-        {
-          attempt_id: 'earlier',
-          alerts: [],
-          coverage: null,
-          is_demo: true,
-          name: 'Recorded print',
-          started_at: '2026-01-15T17:00:00Z',
-        },
-      ],
-    } satisfies DetectionPageView);
-    fixture.detectChanges();
+      fixture.detectChanges();
+      const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+      request.flush({
+        ...PAGE,
+        source,
+        earlier_prints: [
+          {
+            attempt_id: 'earlier',
+            alerts: [],
+            coverage: null,
+            is_demo: true,
+            name: 'Recorded print',
+            started_at: '2026-01-15T17:00:00Z',
+          },
+        ],
+      } satisfies DetectionPageView);
+      fixture.detectChanges();
 
-    const link = [...element.querySelectorAll('a')].find((item) =>
-      item.textContent?.includes('Recorded print'),
-    );
-    expect(link?.querySelector('.whitespace-nowrap')?.textContent?.trim()).toBe(date);
-  });
+      const link = [...element.querySelectorAll('a')].find((item) =>
+        item.textContent?.includes('Recorded print'),
+      );
+      expect(link?.querySelector('.whitespace-nowrap')?.textContent?.trim()).toBe(date);
+    },
+  );
 
   it('says that a trial with sample pictures was not tried on the camera', async () => {
     TestBed.configureTestingModule({
