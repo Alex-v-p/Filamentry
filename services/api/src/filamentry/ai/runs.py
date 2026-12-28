@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
@@ -82,6 +82,7 @@ class StopReason(StrEnum):
     FEATURE_OFF = "feature_off"
     SAMPLE_AI_OFF = "sample_ai_off"
     RESTARTED = "restarted"
+    REPLACED = "earlier_comparison_restored"
 
 
 STOP_DETAILS = {
@@ -89,6 +90,7 @@ STOP_DETAILS = {
     StopReason.FEATURE_OFF: "This part of AI was turned off.",
     StopReason.SAMPLE_AI_OFF: "The sample AI was turned off.",
     StopReason.RESTARTED: "Filamentry restarted.",
+    StopReason.REPLACED: "The earlier comparison was restored.",
 }
 
 
@@ -110,8 +112,12 @@ def create(
 
     ``correlation_id`` puts the background runs of one request in one group of the history.
     """
-    provider = service.provider_for(session, feature)
     controls = service.controls(session, lock=True)
+    provider = service.provider_for(session, feature)
+
+    if feature == Feature.MEANING and (comparison := open_comparison(session)) is not None:
+        return comparison
+
     items = tuple(dict.fromkeys(model_ids))
     sample_scope.require_models(session, provider, _asked_about(request, model_id, items))
 
@@ -186,6 +192,20 @@ def create(
     session.flush()
 
     return run
+
+
+def open_comparison(session: Session, *, lock: bool = False) -> Run | None:
+    """Call under the controls lock when scheduling or restoring a comparison."""
+    query = (
+        select(Run)
+        .where(Run.feature == Feature.MEANING, Run.status.in_(OPEN))
+        .order_by(Run.created_at, Run.id)
+        .limit(1)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+
+    return session.scalar(query)
 
 
 def _model_name(feature: str, provider: AiProvider) -> str | None:
@@ -463,12 +483,55 @@ def put_back(session: Session, run_ids: Sequence[UUID]) -> int:
         .execution_options(populate_existing=True)
     ).all()
 
+    restored = 0
+    restored_comparison = False
+
     for run in cancelled:
+        if run.feature == Feature.MEANING and restored_comparison:
+            continue
+
         # Refuses all of them while AI or their part of it is off.
         service.provider_for(session, Feature(run.feature))
-        _put_back(session, run)
 
-    return len(cancelled)
+        if run.feature == Feature.MEANING:
+            restored_comparison = True
+            while (replacement := open_comparison(session, lock=True)) is not None:
+                _fold_comparison(session, run, replacement)
+
+        _put_back(session, run)
+        restored += 1
+
+    return restored
+
+
+def _fold_comparison(session: Session, original: Run, replacement: Run) -> None:
+    """Move pending work before stopping the replacement and restoring the original job."""
+    original_items = {item.model_id: item for item in items_of(session, original.id)}
+    position = max((item.position for item in original_items.values()), default=0)
+
+    for item in items_of(session, replacement.id):
+        if item.state != RunItemState.WAITING:
+            continue
+
+        existing = original_items.get(item.model_id)
+        if existing is None:
+            position += 1
+            session.add(
+                RunItem(
+                    run_id=original.id,
+                    model_id=item.model_id,
+                    position=position,
+                    state=RunItemState.WAITING,
+                )
+            )
+        else:
+            # A model completed by the original may have changed before the replacement.
+            existing.state = RunItemState.WAITING
+            existing.reason = None
+            existing.started_at = None
+            existing.finished_at = None
+
+    _stop(session, replacement, StopReason.REPLACED)
 
 
 def _put_back(session: Session, run: Run, *, look_at: datetime | None = None) -> None:
@@ -563,7 +626,13 @@ def drop_expired(session: Session) -> int:
     """Runs that waited longer than allowed, also when nothing could start them."""
     expired = session.scalars(
         select(Run)
-        .where(Run.status == RunStatus.QUEUED, Run.expires_at < utc_now())
+        .where(
+            Run.expires_at <= utc_now(),
+            or_(
+                Run.status == RunStatus.QUEUED,
+                (Run.feature == Feature.MEANING) & (Run.status == RunStatus.RUNNING),
+            ),
+        )
         .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
     ).all()
@@ -684,7 +753,11 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
         finish(session, run, RunStatus.FAILED, error=stopped(StopReason.RESTARTED))
         return None
 
-    if run.status == RunStatus.QUEUED and run.expires_at and run.expires_at < utc_now():
+    if (
+        (run.status == RunStatus.QUEUED or run.feature == Feature.MEANING)
+        and run.expires_at is not None
+        and run.expires_at <= utc_now()
+    ):
         _drop(session, run)
         return None
 

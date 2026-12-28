@@ -2,7 +2,8 @@
 embedding model: none was tried."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from filamentry.activity.contracts import OWNER
 from filamentry.activity.models import ActivityRecord
 from filamentry.ai import jobs_meaning, meaning, meaning_check, runs, service, turns
-from filamentry.ai.contracts import Feature, RunStarter, RunStatus
+from filamentry.ai.contracts import AiState, Feature, RunItemState, RunStarter, RunStatus
 from filamentry.ai.meaning_models import MeaningText
 from filamentry.ai.models import Controls, Run
 from filamentry.ai.providers.sample import SampleProvider
@@ -578,3 +579,176 @@ def test_consecutive_rejections_back_off_and_keep_owner_text_private(
     _compare(session_factory)
 
     assert len(_compared(session_factory)) == 5
+
+
+@pytest.mark.parametrize("already_done", [False, True])
+def test_undo_restores_the_original_and_folds_in_replacement_work(
+    session_factory: Factory, client: TestClient, node: _Node, already_done: bool
+) -> None:
+    [original_model] = _add(session_factory, "Cord" if already_done else "Cable")
+    meaning.compare(session_factory)
+    [original] = _meaning_runs(session_factory)
+    if already_done:
+        with unit_of_work(session_factory) as session:
+            [item] = runs.items_of(session, original.id)
+            item.state = RunItemState.DONE
+            item.finished_at = utc_now()
+
+    assert client.post(f"/api/v1/ai/runs/{original.id}/cancel").status_code == 200
+    if already_done:
+        _rename(session_factory, original_model, "Cable")
+
+    [added_model] = _add(session_factory, "Tray")
+    meaning.compare(session_factory)
+    _, replacement = _meaning_runs(session_factory)
+
+    undo = client.post("/api/v1/ai/runs/put-back", json={"run_ids": [str(original.id)]})
+
+    assert undo.status_code == 200
+    assert undo.json()["put_back"] == 1
+    restored, replaced = _meaning_runs(session_factory)
+    assert (restored.id, replaced.id) == (original.id, replacement.id)
+    assert (restored.status, replaced.status) == (RunStatus.QUEUED, RunStatus.CANCELLED)
+    with session_factory() as session:
+        items = runs.items_of(session, original.id)
+        assert [(item.model_id, item.state) for item in items] == [
+            (original_model, RunItemState.WAITING),
+            (added_model, RunItemState.WAITING),
+        ]
+
+    assert _run_comparison(session_factory)
+    assert _compared(session_factory) == [("Cable", "embed-one"), ("Tray", "embed-one")]
+    assert not _run_comparison(session_factory)
+
+
+def test_retry_reuses_an_open_comparison(
+    session_factory: Factory, client: TestClient, node: _Node
+) -> None:
+    _add(session_factory, "Cable")
+    meaning.compare(session_factory)
+    [original] = _meaning_runs(session_factory)
+    assert client.post(f"/api/v1/ai/runs/{original.id}/cancel").status_code == 200
+    meaning.compare(session_factory)
+    _, replacement = _meaning_runs(session_factory)
+
+    retry = client.post(f"/api/v1/ai/runs/{original.id}/retry")
+
+    assert retry.status_code == 200
+    assert retry.json()["id"] == str(replacement.id)
+    assert [run.status for run in _meaning_runs(session_factory)] == [
+        RunStatus.CANCELLED,
+        RunStatus.QUEUED,
+    ]
+
+
+@pytest.mark.parametrize("cleanup", [False, True])
+def test_a_comparison_that_never_gets_a_turn_expires(
+    session_factory: Factory, node: _Node, monkeypatch: pytest.MonkeyPatch, cleanup: bool
+) -> None:
+    _add(session_factory, "Cable")
+    monkeypatch.setattr(meaning, "_TURN_WAIT_S", 0)
+    _compare(session_factory)
+    [running] = _meaning_runs(session_factory)
+    assert running.status == RunStatus.RUNNING
+
+    with unit_of_work(session_factory) as session:
+        session.get_one(Run, running.id).expires_at = utc_now() - timedelta(seconds=1)
+        if cleanup:
+            assert runs.drop_expired(session) == 1
+
+    assert _run_comparison(session_factory) == (not cleanup)
+
+    [expired] = _meaning_runs(session_factory)
+    assert expired.status == RunStatus.TIMED_OUT
+    assert expired.error_code == "ai_timed_out"
+    assert node.asked == []
+    meaning.compare(session_factory)
+    assert [run.status for run in _meaning_runs(session_factory)] == [
+        RunStatus.TIMED_OUT,
+        RunStatus.QUEUED,
+    ]
+
+
+def test_a_failed_meaning_test_blocks_a_waiting_comparison(
+    session_factory: Factory, node: _Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _add(session_factory, "Cable")
+    turn = turns.turn
+
+    @contextmanager
+    def fail_before_turn(
+        queue: turns.Queue,
+        *,
+        until: datetime,
+        run_id: UUID | None = None,
+        checkpoint: Callable[[], None] = lambda: None,
+    ) -> Iterator[None]:
+        with unit_of_work(session_factory) as session:
+            service.store_health(session, AiState.READY, None)
+            service.store_test(
+                session,
+                [{"step": "meaning", "outcome": "failed", "reason": "ai_invalid_reply"}],
+                utc_now(),
+            )
+        with turn(queue, until=until, run_id=run_id, checkpoint=checkpoint):
+            yield
+
+    with monkeypatch.context() as patch:
+        patch.setattr(turns, "turn", fail_before_turn)
+        _compare(session_factory)
+
+    [blocked] = _meaning_runs(session_factory)
+    assert (blocked.status, blocked.error_code) == (RunStatus.CANCELLED, "ai_test_failed")
+    assert node.asked == []
+    meaning.compare(session_factory)
+    assert len(_meaning_runs(session_factory)) == 1
+
+    with unit_of_work(session_factory) as session:
+        service.store_test(session, [{"step": "meaning", "outcome": "passed"}], utc_now())
+
+    _compare(session_factory)
+    assert _compared(session_factory) == [("Cable", "embed-one")]
+
+
+def test_timeout_splitting_shares_one_model_deadline(
+    session_factory: Factory, node: _Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with unit_of_work(session_factory) as session:
+        library.create_model(session, OWNER, NewModel("Cable", aliases=("Cord",)))
+        service.controls(session).run_timeout_s = 5
+
+    now = utc_now()
+    timeouts: list[float] = []
+
+    def takes_time(request: httpx.Request, texts: list[str]) -> None:
+        nonlocal now
+        timeouts.append(request.extensions["timeout"]["read"])
+        now += timedelta(seconds=2.5 if len(texts) > 1 else 1)
+        if texts != ["Cable"]:
+            raise httpx.ReadTimeout("too slow", request=request)
+
+    monkeypatch.setattr(meaning, "utc_now", lambda: now)
+    node.before_answer = takes_time
+    _compare(session_factory)
+
+    assert timeouts == [2.5, 2.5, 1.5]
+    assert node.batches == [["Cable", "Cord"], ["Cable"], ["Cord"]]
+    [timed_out] = _meaning_runs(session_factory)
+    assert timed_out.status == RunStatus.TIMED_OUT
+    assert _compared(session_factory) == [("Cable", "embed-one")]
+
+
+def test_an_archived_queued_model_leaves_an_incomplete_run(
+    session_factory: Factory, node: _Node
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    meaning.compare(session_factory)
+
+    with unit_of_work(session_factory) as session:
+        session.get_one(Model, model_id).archived_at = utc_now()
+
+    assert _run_comparison(session_factory)
+    [run] = _meaning_runs(session_factory)
+    assert (run.status, run.error_code) == (RunStatus.FAILED, "model_unavailable")
+    assert run.error is not None and "archived or deleted" in run.error
+    assert node.asked == []
