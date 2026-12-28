@@ -11,7 +11,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
 - **Slots by hand:** say which spool is in slots 1 to 4 and on the spool holder, also without a printer. Connecting a printer, or loading and removing the example data, leaves them as they are.
-- **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay.
+- **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay. No finish time is given from an old reading.
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted. It can be searched and filtered, and it keeps up to ten pictures of a possible problem, for 7 days unless you choose otherwise. Undoing the result of a print brings its alert back.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.
 - **AI:** optional, with an OpenAI-compatible or a sample provider: questions, suggestions to review and visual detection. One request goes to your AI computer at a time, questions first.
@@ -21,7 +21,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Web app:** the frame around every page: navigation for desktop and phone, printer status, offline notice, keyboard shortcuts, light and dark. Pages that aren't built yet say so.
 - **Library pages:** browse, search, filter, sort and organise your models, with "Fits filament on hand" and "Filament needed". Without a connection the models kept on this device can still be searched and filtered, and filament answers say how old they are.
 - **Sign-in pages:** the web app has its own sign-in and setup pages. When a session ends while something is typed, "Sign in again" opens over the page and nothing typed is lost or saved by itself.
-- **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why.
+- **Activity page:** the history by day: search and filter it, and undo from it, also AI settings, answers to alerts, muting and planner settings. The window shows first what comes back, and a refusal says why. Confirmed estimates and choices of a project can be undone too.
 - **Model page:** one model with its 3D view, revisions to compare, files, sources, details and print history. Changes made on another device are shown before yours are saved.
 - **Prints pages:** all prints, prints to confirm, one print with its result and filament, linking a print to a model and logging one by hand. A print that ended before you accepted your plan leaves the plate planned and its filament reserved.
 - **Projects page:** the open, finished and stopped projects. Stop a project, open it again, or take a plate out with Undo; a print that runs or waits for its result is left alone and keeps its filament.
