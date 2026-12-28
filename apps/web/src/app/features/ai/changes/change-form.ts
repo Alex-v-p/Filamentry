@@ -142,9 +142,9 @@ export class ChangeForm {
     return same && current?.toLowerCase() === same.name.toLowerCase() ? same : null;
   });
 
-  protected keepEditingName(event: KeyboardEvent): void {
+  protected keepEditingName(event: Event): void {
     // The approval button is the only control that submits this change.
-    if (!event.isComposing) {
+    if (event instanceof KeyboardEvent && !event.isComposing) {
       event.preventDefault();
     }
   }
