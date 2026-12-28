@@ -79,7 +79,7 @@ describe('shell routes', () => {
   it('lets the printer overview render the only page title on a phone', async () => {
     const { page, title } = await open('/printer');
 
-    expect(page.hideBarTitle).toBe(true);
+    expect(page?.hideBarTitle).toBe(true);
     expect(title).toBe('Printer, Filamentry');
   });
 

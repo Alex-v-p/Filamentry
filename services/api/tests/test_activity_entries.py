@@ -200,7 +200,7 @@ def test_print_settlements_are_found_under_prints_and_filament(
 def test_logging_and_removing_a_print_are_found_under_filament_when_a_spool_is_linked(
     client: TestClient, session_factory: Factory
 ) -> None:
-    spool = LinkedItem("spool", WHITE, "Black D")
+    spool = LinkedItem("spool", WHITE, "Black D", "B-04")
     _record(
         session_factory,
         ActivityEvent(
