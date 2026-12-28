@@ -162,9 +162,6 @@ describe('the page of one print', () => {
     fixture.destroy();
   });
 
-  it('calls every slot by the number that the filament pages use', async () => {
-    const { fixture, http } = await openPrint();
-
   it('shows the saved start and calls each slot by its filament number', async () => {
     const params = convertToParamMap({ id: 'print-1' });
 
