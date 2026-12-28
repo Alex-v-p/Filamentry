@@ -26,6 +26,7 @@ from filamentry.printer.fact_schemas import (
 from filamentry.printer.form_facts import end_view
 from filamentry.printer.form_lines import as_form_lines, draft_lines, spool_ref
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
 from filamentry.printer.print_list import length_of, model_names_of
 from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
 from filamentry.printer.results import is_by_hand
@@ -271,17 +272,20 @@ def _slots_at_start(
     session: Session, attempt: Attempt, lines: Sequence[FormLine]
 ) -> list[SlotAtStart]:
     """What the owner said was in every slot then. Empty and unknown are not the same."""
-    if attempt.printer_id is None or attempt.started_at is None:
+    if attempt.started_at is None:
         return []
 
-    printer = session.get_one(Printer, attempt.printer_id)
+    printer = None if attempt.printer_id is None else session.get(Printer, attempt.printer_id)
+    slots_there = slots_id(attempt.printer_id, simulated=attempt.simulated)
     loaded = {
         one.channel: one
-        for one in spools.slots_at(session, printer.id, attempt.started_at)
+        for one in spools.slots_at(session, slots_there, attempt.started_at)
         if one.slot_kind is SlotKind.FEEDER and one.channel is not None
     }
-    reported = (printer.signals.get("channels") or {}).get("value") or ()
-    channels = sorted({*loaded, *(one["channel"] for one in reported)})
+    signals = {} if printer is None else printer.signals
+    reported = (signals.get("channels") or {}).get("value") or ()
+    always_there = () if attempt.simulated else OWN_CHANNELS
+    channels = sorted({*loaded, *always_there, *(one["channel"] for one in reported)})
     spool_ids = [one.spool_id for one in loaded.values() if one.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, spool_ids)}
     before = {

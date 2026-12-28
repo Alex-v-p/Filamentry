@@ -221,6 +221,8 @@ class SlotInterval(IdMixin, CreatedMixin, Base):
         ),
     )
 
+    # The set of slots: ``contracts.OWN_SLOTS``, or the printer of the recorded demo. So it is in
+    # every table here.
     printer_id: Mapped[UUID]
     slot_kind: Mapped[str]
     channel: Mapped[int | None]

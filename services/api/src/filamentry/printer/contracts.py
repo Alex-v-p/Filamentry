@@ -18,6 +18,7 @@ from filamentry.activity.contracts import LinkedItem
 from filamentry.alerts.contracts import CameraProblem
 from filamentry.core.quantities import Seconds, UtcInstant
 from filamentry.core.signals import Reading, SignalState
+from filamentry.printer.own_slots import slots_id
 from filamentry.spools.administration import ReadingResult
 
 
@@ -295,6 +296,11 @@ class ActiveAttempt:
         default_factory=lambda: Reading[float](state=SignalState.UNKNOWN)
     )
 
+    @property
+    def slots_id(self) -> UUID:
+        """The slots that it prints from."""
+        return slots_id(self.printer_id, simulated=self.simulated)
+
 
 @dataclass(frozen=True)
 class AttemptSummary:
@@ -408,10 +414,17 @@ class SourceState:
     printer_id: UUID | None  # None: off, or never looked at yet
     # The time there: the step a recording is at, the real time otherwise.
     now: datetime
-    # The slots it last reported, also when it is offline. Empty: it has none, or never said.
+    # The slots there are. The owner's four always, with those that the printer last reported
+    # beyond them, also when it is offline. Of the recorded demo: what its recording reported.
     channels: tuple[int, ...] = ()
-    # It has slots, or may have, but never said which. What is in them is unknown then, not empty.
+    # Only of the recorded demo: it has slots, or may have, but never said which. What is in them
+    # is unknown then, not empty.
     has_unreported_slots: bool = False
+
+    @property
+    def slots_id(self) -> UUID:
+        """For every question to ``spools`` about what is in the slots."""
+        return slots_id(self.printer_id, simulated=self.kind is SourceKind.DEMO)
 
 
 @dataclass(frozen=True)

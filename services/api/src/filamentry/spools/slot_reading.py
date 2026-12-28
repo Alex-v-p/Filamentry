@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import (
+    OWN_SLOTS,
     SlotAssignment,
     SlotChange,
     SlotContent,
@@ -17,10 +18,6 @@ from filamentry.spools.contracts import (
 )
 from filamentry.spools.models import SlotInterval
 from filamentry.spools.print_contracts import KnownContent
-
-# ASSUMPTION(holder-without-printer): the spool holder also exists without a printer (D4). What is
-# on it then stands under this ID, because every place belongs to a printer.
-NO_PRINTER = UUID(int=0)
 
 
 def slots_at(session: Session, printer_id: UUID, at: datetime) -> list[SlotAssignment]:
@@ -67,8 +64,8 @@ def slots_during(
 def contents_so_far(session: Session, printer_id: UUID | None) -> list[KnownContent]:
     """Everything that the owner has entered about the slots by now. Without a limit in time: what
     is said later about when a print ran, or what was in a slot, can reach back to any of it.
-    ``printer_id`` None: no printer is connected."""
-    rows = slots_during(session, printer_id or NO_PRINTER, datetime.min.replace(tzinfo=UTC), None)
+    ``printer_id`` None: the owner's own slots."""
+    rows = slots_during(session, printer_id or OWN_SLOTS, datetime.min.replace(tzinfo=UTC), None)
     began = {(one.slot_kind, one.channel, one.loaded_from) for one in rows}
     found = {
         KnownContent(
@@ -93,12 +90,12 @@ def slot_states(
 ) -> SlotStates:
     """What the owner said is in each place now. Unknown is never the same as empty.
 
-    ``channels`` are the slots that the printer last reported. A slot that the owner filled in is
-    there too, whether or not the printer ever reported it. A spool that is in the printer in an
-    unknown place stands behind the slots, as a place of the kind ``unknown``. ``printer_id`` None:
-    no printer is connected.
+    ``channels`` are the slots that are there for sure. A slot that the owner filled in is there
+    too, whether or not the printer ever reported it. A spool that is in the printer in an unknown
+    place stands behind the slots, as a place of the kind ``unknown``. ``printer_id`` None: the
+    owner's own slots.
     """
-    printer_id = printer_id or NO_PRINTER
+    printer_id = printer_id or OWN_SLOTS
     rows = session.scalars(
         select(SlotInterval)
         .where(

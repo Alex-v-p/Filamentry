@@ -82,6 +82,8 @@ class PrintReport:
     """
 
     attempt_id: UUID
+    # The slots that it follows: ``OWN_SLOTS`` or those of the recorded demo. None of a print of the
+    # owner counts as his own slots.
     printer_id: UUID | None
     label: str | None
     simulated: bool

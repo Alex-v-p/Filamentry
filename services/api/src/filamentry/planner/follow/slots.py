@@ -71,7 +71,7 @@ class SlotSteps:
 
 
 def _slots_now(now: PlanNow) -> dict[int, _Slot]:
-    states = spools.slot_states(now.session, now.source.printer_id, now.source.channels)
+    states = spools.slot_states(now.session, now.source.slots_id, now.source.channels)
 
     return {
         one.channel: _Slot(one.spool_id, one.content is SlotContent.UNKNOWN)

@@ -77,7 +77,7 @@ class FilamentNow:
         self._session = session
         self.reported: ReportedSlots = printer.reported_slots(session)
         self.places: SlotStates = spools.slot_states(
-            session, self.reported.source.printer_id, self.reported.source.channels
+            session, self.reported.source.slots_id, self.reported.source.channels
         )
         demo_now = demo_age_clock(session, self.reported)
 

@@ -5,10 +5,9 @@ the spool can be used up; then moving the grams no longer applies (D4, "The situ
 the drawer was open").
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from dataclasses import replace
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.spools.contracts import SlotKind
@@ -98,7 +97,7 @@ def _applies(session: Session, rows: PrintRows, move: UsageMove, place: Place | 
 
     in_print = [
         row
-        for row in _slots_of(session, rows, attempt, move)
+        for row in rows.slots_of(attempt)
         if _may_be_used(attempt, row)
         and move.channel in (None, row.channel)
         and place in (None, (SlotKind(row.slot_kind), row.channel))
@@ -112,26 +111,6 @@ def _applies(session: Session, rows: PrintRows, move: UsageMove, place: Place | 
         and (row.loaded_from <= start or not was_there_before)
         for row in in_print
     )
-
-
-def _slots_of(
-    session: Session, rows: PrintRows, attempt: AttemptUsage, move: UsageMove
-) -> Sequence[SlotInterval]:
-    """A print that was logged while no printer was connected belongs to none, but slots can be
-    filled in all the same. The two spools then say where they were: each is in one place at a
-    time."""
-    if attempt.printer_id is not None:
-        return rows.slots_of(attempt)
-
-    return session.scalars(
-        select(SlotInterval)
-        .where(
-            SlotInterval.spool_id.in_((move.from_spool_id, move.to_spool_id)),
-            SlotInterval.voided_at.is_(None),
-        )
-        .order_by(SlotInterval.loaded_from, SlotInterval.id)
-        .execution_options(populate_existing=True)
-    ).all()
 
 
 def _may_be_used(attempt: AttemptUsage, row: SlotInterval) -> bool:

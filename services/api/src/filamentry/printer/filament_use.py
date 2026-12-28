@@ -28,11 +28,13 @@ from filamentry.printer.contracts import (
     PrinterObservation,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
 from filamentry.printer.print_filaments import uses_of
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import as_stored
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
+    OWN_SLOTS,
     AttemptTimes,
     SettledLine,
     SettledUsageLine,
@@ -80,7 +82,7 @@ def report(session: Session, attempt: Attempt) -> bool:
         session,
         PrintReport(
             attempt_id=attempt.id,
-            printer_id=attempt.printer_id,
+            printer_id=slots_id(attempt.printer_id, simulated=attempt.simulated),
             label=attempt.label,
             simulated=attempt.simulated,
             planned_run_id=None if is_removed else attempt.planned_run_id,
@@ -256,13 +258,14 @@ def read_open_usage(
     session: Session,
     also: Collection[UUID] = (),
     *,
-    printer_id: UUID | None = None,
+    slots: UUID | None = None,
     since: datetime | None = None,
 ) -> None:
     """After a weighing, a slot change or an undo: which confirmed prints are complete now.
 
-    Looks at the prints with unknown grams or an open line and at ``also``. With ``printer_id``
-    also at that printer's prints that ended after ``since``: a slot change can open a line there.
+    Looks at the prints with unknown grams or an open line and at ``also``. With ``slots``, a set of
+    slots, also at the prints from those that ended after ``since``: a slot change can open a line
+    there.
     """
     session.flush()
     conditions = [
@@ -271,8 +274,11 @@ def read_open_usage(
         Attempt.id.in_(also),
     ]
 
-    if printer_id is not None and since is not None:
-        conditions.append(and_(Attempt.printer_id == printer_id, Attempt.ended_by > since))
+    if slots is not None and since is not None:
+        prints_from_them = (
+            Attempt.simulated.is_(False) if slots == OWN_SLOTS else Attempt.printer_id == slots
+        )
+        conditions.append(and_(prints_from_them, Attempt.ended_by > since))
 
     attempts = session.scalars(
         select(Attempt)
@@ -313,19 +319,29 @@ def stored_line(line: SettledLine | SettledUsageLine | UsageLine) -> dict[str, A
 
 
 def end_missing_slots(session: Session, printer: Printer, observation: PrinterObservation) -> None:
-    """The printer reports fewer slots: what the owner said is in the others left them now."""
-    reported = observation.channels
+    """The printer reports fewer slots: what the owner said is in the others left them now.
 
-    if reported.state is not SignalState.FRESH or reported.value is None:
+    The owner's own four always stay, so of an own printer only the slots beyond those can go.
+    """
+    reported = observation.channels
+    is_own = not printer.simulated
+    says_no_slots = is_own and reported.state is SignalState.UNSUPPORTED
+
+    if not says_no_slots and (reported.state is not SignalState.FRESH or reported.value is None):
         return
 
-    there = {channel.channel for channel in reported.value}
+    there = {channel.channel for channel in reported.value or ()}
+
+    if is_own:
+        there |= set(OWN_CHANNELS)
+
+    slots = slots_id(printer.id, simulated=printer.simulated)
     at = observation.observed_at
     filled_in = {
         slot.channel
-        for slot in spools.slots_at(session, printer.id, at)
+        for slot in spools.slots_at(session, slots, at)
         if slot.slot_kind is SlotKind.FEEDER
     }
 
     if filled_in - there:
-        spools.end_slots(session, printer.id, there, at)
+        spools.end_slots(session, slots, there, at)

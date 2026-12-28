@@ -14,26 +14,22 @@ from filamentry.catalogue.schemas import (
 from filamentry.library import service as library
 from filamentry.planner.contracts import SpoolRef
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import SourceKind
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotContent, SlotState, SpoolStock
+from filamentry.spools.contracts import SlotState, SpoolStock
 
 
 def loaded_spools(session: Session) -> LoadedSpools:
     """What the owner set, also while the printer is offline."""
     source = printer.source_state(session)
-    places = spools.slot_states(session, source.printer_id, source.channels)
+    places = spools.slot_states(session, source.slots_id, source.channels)
     named = [place.spool_id for place in (*places.slots, places.holder) if place.spool_id]
     stock = {one.spool_id: _ref(one) for one in spools.list_stock(session, named)}
-    has_printer = source.kind is not SourceKind.OFF
 
     return LoadedSpools(
         source=source.kind,
-        has_printer=has_printer,
         slots=[_slot(place, stock) for place in places.slots],
         slots_known=not source.has_unreported_slots,
         holder=_slot(places.holder, stock),
-        can_be_chosen=has_printer or places.holder.content is SlotContent.SPOOL,
     )
 
 
