@@ -91,9 +91,7 @@ export class LibraryAi {
   }
 
   about(words: string): SearchRow[] {
-    return this.canAsk(words)
-      ? [this.row('ask-about', `Ask AI about “${words}”`, words)]
-      : [];
+    return this.canAsk(words) ? [this.row('ask-about', `Ask AI about “${words}”`, words)] : [];
   }
 
   canAsk(words: string): boolean {

@@ -70,11 +70,15 @@ describe('the suggestions of the search field', () => {
 
     const rows = () => suggestions.list().groups.flatMap((group) => group.rows);
 
-    rows().find((row) => row.id === 'ask-about')?.run?.();
+    rows()
+      .find((row) => row.id === 'ask-about')
+      ?.run?.();
     expect(ask).toHaveBeenLastCalledWith(words);
 
     suggestions.typed('');
-    rows().find((row) => row.id === 'ask-example-0')?.run?.();
+    rows()
+      .find((row) => row.id === 'ask-example-0')
+      ?.run?.();
     expect(ask).toHaveBeenLastCalledWith('What did I print last?');
   });
 
