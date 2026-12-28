@@ -329,7 +329,7 @@ def test_asking_what_a_late_swap_would_do_moves_nothing(
         session,
         OWNER,
         SlotChangeRequest(
-            printer_id=scene.printer.id,
+            printer_id=scene.slots_id,
             slot_kind=SlotKind.FEEDER,
             channel=1,
             content=SlotContent.SPOOL,

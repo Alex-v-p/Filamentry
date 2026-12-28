@@ -50,7 +50,7 @@ def request(
     printer_id: UUID | None = None,
 ) -> SlotChangeRequest:
     return SlotChangeRequest(
-        printer_id=printer_id or scene.printer.id,
+        printer_id=printer_id or scene.slots_id,
         slot_kind=SlotKind.EXTERNAL if channel is None else SlotKind.FEEDER,
         channel=channel,
         content=content or (SlotContent.EMPTY if spool is None else SlotContent.SPOOL),
@@ -138,7 +138,7 @@ def test_c25_colours_are_compared_by_name_and_the_answer_stands(scene: Scene) ->
     assert report("black") == "Black"
 
     answer = ColourAnswerRequest(
-        printer_id=scene.printer.id,
+        printer_id=scene.slots_id,
         slot_kind=SlotKind.FEEDER,
         channel=2,
         spool_id=scene.spools["White"],

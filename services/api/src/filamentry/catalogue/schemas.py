@@ -218,8 +218,8 @@ class LoadedSpools(BaseModel):
 
     source: SourceKind
     slots: list[SlotOut]  # in slot order
-    # False: the recorded demo never said which slots it has. ``slots`` are those that the owner filled
-    # in, and with none of them "All slots are unknown."
+    # False: the recorded demo never said which slots it has. ``slots`` are those that the owner
+    # filled in, and with none of them "All slots are unknown."
     slots_known: bool
     holder: SlotOut
 

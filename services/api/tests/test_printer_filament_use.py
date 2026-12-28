@@ -522,7 +522,7 @@ def test_fewer_slots_end_what_was_in_the_others(scene: Scene) -> None:
     one_slot = (ObservedChannel(channel=1, condition="loaded"),)
     _track(scene, seen.model_copy(update={"channels": reading(one_slot, seen.observed_at)}))
 
-    states = spools.slot_states(scene.session, scene.printer.id, [1])
+    states = spools.slot_states(scene.session, scene.slots_id, [1])
     assert [(slot.channel, slot.spool_id) for slot in states.slots] == [
         (1, scene.spools["Black A"])
     ]
@@ -536,7 +536,7 @@ def test_a_look_that_reports_a_print_leaves_missing_slots_to_the_next_one(scene:
         one_slot = (ObservedChannel(channel=1, condition="loaded"),)
         seen = seen.model_copy(update={"channels": reading(one_slot, seen.observed_at)})
         _track(scene, seen, after_s=after_s)
-        loaded = spools.slots_at(scene.session, scene.printer.id, seen.observed_at)
+        loaded = spools.slots_at(scene.session, scene.slots_id, seen.observed_at)
 
         return len([slot for slot in loaded if slot.spool_id is not None])
 
@@ -552,7 +552,7 @@ def test_slots_that_cannot_be_read_end_nothing(scene: Scene, state: SignalState)
     seen = _look(600, PrinterStatus.IDLE, progress=0)
     _track(scene, seen.model_copy(update={"channels": reading(None, seen.observed_at, state)}))
 
-    assert len(spools.slot_states(scene.session, scene.printer.id).slots) == 3
+    assert len(spools.slot_states(scene.session, scene.slots_id).slots) == 3
 
 
 # --- What the camera thinks -----------------------------------------------------------------------

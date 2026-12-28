@@ -44,7 +44,7 @@ def test_undo_takes_back_exactly_the_answer_about_that_colour(
         scene.report_slots(
             {"channel": 1, "colour_name": "#C2362C"}, {"channel": 2, "colour_name": "#C2362C"}
         )
-        printer_id = str(scene.printer.id)
+        printer_id = str(scene.slots_id)
         in_slots = {1: str(scene.spools["Black A"]), 2: str(scene.spools["White"])}
 
     def keep(channel: int) -> object:
@@ -95,7 +95,7 @@ def late_swap(session_factory: sessionmaker[Session]) -> tuple[str, list[Confirm
             session,
             OWNER,
             SlotChangeRequest(
-                printer_id=scene.printer.id,
+                printer_id=scene.slots_id,
                 slot_kind=SlotKind.FEEDER,
                 channel=1,
                 content=SlotContent.SPOOL,

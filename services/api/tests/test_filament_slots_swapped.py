@@ -58,7 +58,7 @@ def wanted(scene: Scene, slot: int, content: str, since: str = "09:00") -> SlotC
     is_spool = content in scene.spools
 
     return SlotChangeRequest(
-        printer_id=scene.printer.id,
+        printer_id=scene.slots_id,
         slot_kind=SlotKind.FEEDER,
         channel=slot,
         content=SlotContent.SPOOL if is_spool else SlotContent(content),

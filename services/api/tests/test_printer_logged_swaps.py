@@ -44,7 +44,7 @@ class Case:
         if content == "empty":
             with self.workshop.factory.begin() as session:
                 change = SlotChange(
-                    self.workshop.printer_id, SlotKind.FEEDER, slot, None, at(since)
+                    self.workshop.slots_id, SlotKind.FEEDER, slot, None, at(since)
                 )
                 spools.assign_slot(session, OWNER, change)
         else:
@@ -715,7 +715,7 @@ def test_every_named_spool_stays_held_when_nobody_knows_the_start(case: Case) ->
 
     with workshop.factory.begin() as session:
         change = SlotChange(
-            workshop.printer_id, SlotKind.FEEDER, 1, workshop.spools["White"], None, move=True
+            workshop.slots_id, SlotKind.FEEDER, 1, workshop.spools["White"], None, move=True
         )
         spools.assign_slot(session, OWNER, change)
 
@@ -737,7 +737,7 @@ def test_a_swap_counts_from_the_logging_when_nobody_knows_the_start(case: Case) 
 
     with workshop.factory.begin() as session:
         change = SlotChange(
-            workshop.printer_id, SlotKind.FEEDER, 1, workshop.spools["Black C"], None, move=True
+            workshop.slots_id, SlotKind.FEEDER, 1, workshop.spools["Black C"], None, move=True
         )
         spools.assign_slot(session, OWNER, change)
 

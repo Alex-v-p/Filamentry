@@ -27,7 +27,7 @@ def ids(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch)
 
         return {
             **{name: str(spool_id) for name, spool_id in scene.spools.items()},
-            "printer": str(scene.printer.id),
+            "printer": str(scene.slots_id),
         }
 
 
