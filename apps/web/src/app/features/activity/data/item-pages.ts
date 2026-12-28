@@ -5,8 +5,8 @@ import { filamentLinks } from '../../filament/data/filament-links';
 import { printerLinks } from '../../printer/printer-links';
 
 /**
- * A page that isn't built yet says so itself. Null: there is no address for this kind, such as a
- * part, whose page needs the model too; its name is then plain.
+ * Null: there is no page for this kind, such as a run of AI, or a part, whose page needs the model
+ * too; its name is then plain.
  */
 export function itemPage(kind: string, id: string): string | null {
   switch (kind) {
@@ -22,8 +22,6 @@ export function itemPage(kind: string, id: string): string | null {
       return printerLinks.print(id);
     case 'alert':
       return `${printerLinks.alerts}/${id}`;
-    case 'ai_run':
-      return `/ai/runs/${id}`;
     case 'folder':
       return `/folders/${id}`;
     case 'import':

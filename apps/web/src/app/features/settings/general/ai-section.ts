@@ -1,5 +1,4 @@
 import { Component, inject, linkedSignal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { firstValueFrom, map, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -30,14 +29,10 @@ function switchesOf(controls: Controls | undefined): Switches {
 /** The two AI switches of the settings; the rest is on the AI settings page. */
 @Component({
   selector: 'app-ai-section',
-  imports: [LoadContent, LoadState, RouterLink, SectionTitle, SettingRow, SwitchField],
+  imports: [LoadContent, LoadState, SectionTitle, SettingRow, SwitchField],
   host: { class: 'col g8' },
   template: `
-    <div class="row sp">
-      <h2 class="t2" appSectionTitle="ai">AI</h2>
-
-      <a class="link" routerLink="/ai/settings">All AI settings</a>
-    </div>
+    <h2 class="t2" appSectionTitle="ai">AI</h2>
 
     <app-load-state
       variant="part"

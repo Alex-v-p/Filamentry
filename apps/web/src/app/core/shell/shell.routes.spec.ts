@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { RouterOutlet, provideRouter, withComponentInputBinding } from '@angular/router';
+import { Route, RouterOutlet, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { leavePageGuard } from '../../shared/ui/surface';
 import { guardPages } from './guard-pages';
+import { MENU_ENTRIES } from './menu-entries';
 import { PageChrome } from './page-chrome';
 import { shellRoutes } from './shell.routes';
 
@@ -57,12 +58,21 @@ describe('shell routes', () => {
     };
   }
 
-  it('says that an empty destination is not built yet, with its own title', async () => {
+  it('says that an empty destination is not part of this version, with its own title', async () => {
     const { text, title, page } = await open('/ai');
 
-    expect(text).toContain('isn’t built yet');
+    expect(text).toContain('isn’t part of this version');
     expect(title).toBe('AI, Filamentry');
     expect(page?.destination).toBe('more');
+  });
+
+  it('leads from no menu entry to a page that isn’t there', async () => {
+    for (const entry of MENU_ENTRIES) {
+      const route = shellRoutes.find((one) => `/${one.path}` === entry.path)!;
+      const pages = (await route.loadChildren!()) as Route[];
+
+      expect(pages[0].data?.['built'], entry.label).not.toBe(false);
+    }
   });
 
   it('offers no dead end on the stand-in', async () => {

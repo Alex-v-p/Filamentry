@@ -47,7 +47,7 @@ async function openSection() {
     await vi.waitFor(() => expect(button('Keep AI on')).toBeTruthy());
   };
 
-  return { http, switches, states, turnOff };
+  return { element: fixture.nativeElement as HTMLElement, http, switches, states, turnOff };
 }
 
 afterEach(() => {
@@ -56,6 +56,12 @@ afterEach(() => {
 });
 
 describe('the AI switches in the settings', () => {
+  it('lead to no page that isn’t there', async () => {
+    const { element } = await openSection();
+
+    expect(element.querySelectorAll('a')).toHaveLength(0);
+  });
+
   it('go back when the owner decides against it', async () => {
     const { http, switches, states, turnOff } = await openSection();
 

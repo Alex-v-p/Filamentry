@@ -31,7 +31,6 @@ export const MENU_ENTRIES: readonly ShellMenuEntry[] = [
     hint: 'Models you put away',
     showsArchivedCount: true,
   },
-  { label: 'AI', icon: 'ai', path: '/ai' },
   { label: 'Settings', icon: 'cog', path: '/settings', hint: 'Hours, filament, printer, alerts' },
   { label: 'Storage and backup', icon: 'parts', pageIcon: 'drive', path: '/storage' },
 ];
