@@ -25,6 +25,7 @@ from filamentry.catalogue.schemas import (
     OnHandCounts,
     SavedSearchCount,
 )
+from filamentry.catalogue.typed_colours import with_typed_filaments
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.library import service as library
 from filamentry.library.contracts import (
@@ -219,7 +220,9 @@ def list_models(session: Session, page: CataloguePage) -> CatalogueList:
     shown = ranking.model_ids[page.offset : page.offset + page.limit]
 
     return CatalogueList(
-        items=library.model_summaries(session, shown, ranking.reasons),
+        items=with_typed_filaments(
+            session, library.model_summaries(session, shown, ranking.reasons)
+        ),
         total=len(ranking.model_ids),
         limit=page.limit,
         offset=page.offset,
