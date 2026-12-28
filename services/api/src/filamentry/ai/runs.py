@@ -58,9 +58,10 @@ JOB_KIND = {
     Feature.ASK: "ai.ask",
     Feature.TAGS: "ai.tags",
     Feature.SUMMARIES: "ai.summaries",
+    Feature.MEANING: "ai.meaning",
 }
 # Comparing the texts of the library for search by meaning (``Run.feature``).
-COMPARING = "meaning"
+COMPARING = Feature.MEANING
 OPEN = (RunStatus.QUEUED, RunStatus.RUNNING)
 UNSUCCESSFUL = (RunStatus.FAILED, RunStatus.TIMED_OUT, RunStatus.CANCELLED)
 
@@ -162,7 +163,7 @@ def create(
             feature=feature,
             status=RunStatus.QUEUED,
             provider_kind=provider.kind,
-            model_name=provider.model_name(),
+            model_name=_model_name(feature, provider),
             sample=provider.kind == ProviderKind.FAKE,
             model_id=model_id,
             request=request,
@@ -185,6 +186,13 @@ def create(
     session.flush()
 
     return run
+
+
+def _model_name(feature: str, provider: AiProvider) -> str | None:
+    if feature == Feature.MEANING:
+        return provider.embedding_model_name()
+
+    return provider.model_name()
 
 
 def _asked_about(
@@ -282,10 +290,12 @@ def _record(
     first = runs[0]
     items = [history.run_item(run.id, Feature(run.feature)) for run in runs]
 
-    for run in runs:
-        for model_id in _models_of(session, run):
-            model = history.model_item(session, model_id)
-            items.append(history.with_own_words(actor.type, model, words))
+    # The library texts used by a meaning comparison stay out of Activity.
+    if first.feature != Feature.MEANING:
+        for run in runs:
+            for model_id in _models_of(session, run):
+                model = history.model_item(session, model_id)
+                items.append(history.with_own_words(actor.type, model, words))
 
     with correlation(first.correlation_id):
         activity.record(
@@ -316,7 +326,7 @@ def note_request(session: Session, actor: Actor, started: Sequence[Run]) -> None
     models = [
         history.model_item(session, model_id)
         for run in started
-        if run.feature != Feature.ASK
+        if run.feature not in (Feature.ASK, Feature.MEANING)
         for model_id in _models_of(session, run)
     ]
     words = history_text.run_requested(Feature(started[0].feature), models)
@@ -688,10 +698,12 @@ def start(session: Session, context: JobContext, run_id: UUID) -> tuple[Run, AiP
         return None
 
     run.status = RunStatus.RUNNING
-    run.started_at = utc_now()
+    if run.started_at is None or run.feature != Feature.MEANING:
+        run.started_at = utc_now()
+
     # The configuration may have changed while the run waited. Record who really answers.
     run.provider_kind = provider.kind
-    run.model_name = provider.model_name()
+    run.model_name = _model_name(run.feature, provider)
     run.sample = provider.kind == ProviderKind.FAKE
 
     return run, provider
@@ -750,7 +762,7 @@ def fail(session: Session, run_id: UUID, error: AiError) -> Run | None:
 
 
 # ── One job over several models ─────────────────────────────────────────────────────────────────
-def _switched_off(session: Session, run_id: UUID, provider: AiProvider) -> StopReason | None:
+def switched_off(session: Session, run_id: UUID, provider: AiProvider) -> StopReason | None:
     """Why a run may ask nothing more. Undoing a setting in Activity cancels no run, so a job over
     several models looks for itself.
 
@@ -810,7 +822,7 @@ class ModelStep:
 
     def switched_off(self) -> StopReason | None:
         with unit_of_work(self.job.session_factory) as session:
-            return _switched_off(session, self.run_id, self.provider)
+            return switched_off(session, self.run_id, self.provider)
 
     def node_is_gone(self, failure: AiError) -> Unreachable | None:
         """After a call that failed: whether the address itself still answers."""
@@ -862,7 +874,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
 
         try:
             save = ask(step)
-            is_going_on = _store(job, run_id, item_id, save)
+            is_going_on = save_item(job, run_id, item_id, save)
         except _NODE_ERRORS as error:
             _end_without_node(job, run_id, error)
             return
@@ -874,7 +886,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
                 return
 
             failure = error
-            is_going_on = _mark_not_done(job, run_id, item_id, error.code)
+            is_going_on = mark_item_not_done(job, run_id, item_id, error.code)
 
         if not is_going_on:
             return
@@ -887,7 +899,7 @@ def execute_over_models(job: JobContext, payload: dict[str, Any], ask: AskAboutM
     _finish_models(job, run_id)
 
 
-def _own_running(session: Session, job: JobContext, run_id: UUID) -> Run | None:
+def own_running(session: Session, job: JobContext, run_id: UUID) -> Run | None:
     """The run, unless it was cancelled, or put back for another job, in the meantime."""
     run = get(session, run_id, lock=True)
 
@@ -899,8 +911,8 @@ def _next_item(job: JobContext, run_id: UUID, provider: AiProvider) -> tuple[UUI
     job.checkpoint()
 
     with unit_of_work(job.session_factory) as session:
-        reason = _switched_off(session, run_id, provider)
-        run = _own_running(session, job, run_id)
+        reason = switched_off(session, run_id, provider)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return None
@@ -925,10 +937,10 @@ def _next_item(job: JobContext, run_id: UUID, provider: AiProvider) -> tuple[UUI
         return item.id, item.model_id
 
 
-def _store(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> bool:
+def save_item(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> bool:
     """The reply and "done" together. False: the run is over and the reply is thrown away."""
     with unit_of_work(job.session_factory) as session:
-        if _own_running(session, job, run_id) is None:
+        if own_running(session, job, run_id) is None:
             return False
 
         save(session)
@@ -939,9 +951,9 @@ def _store(job: JobContext, run_id: UUID, item_id: UUID, save: SaveReply) -> boo
     return True
 
 
-def _mark_not_done(job: JobContext, run_id: UUID, item_id: UUID, reason: str) -> bool:
+def mark_item_not_done(job: JobContext, run_id: UUID, item_id: UUID, reason: str) -> bool:
     with unit_of_work(job.session_factory) as session:
-        if _own_running(session, job, run_id) is None:
+        if own_running(session, job, run_id) is None:
             return False
 
         item = session.get_one(RunItem, item_id)
@@ -976,7 +988,7 @@ def _waits_for_node(session: Session, job: JobContext, run_id: UUID) -> bool:
 
 def _end_without_node(job: JobContext, run_id: UUID, error: AiError) -> None:
     with unit_of_work(job.session_factory) as session:
-        run = _own_running(session, job, run_id)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return
@@ -994,7 +1006,7 @@ def _end_without_node(job: JobContext, run_id: UUID, error: AiError) -> None:
 
 def _finish_models(job: JobContext, run_id: UUID) -> None:
     with unit_of_work(job.session_factory) as session:
-        run = _own_running(session, job, run_id)
+        run = own_running(session, job, run_id)
 
         if run is None:
             return

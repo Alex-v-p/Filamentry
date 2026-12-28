@@ -41,11 +41,15 @@ TASKS = {
     Feature.ASK: "Written answer",
     Feature.TAGS: "Suggest tags",
     Feature.SUMMARIES: "Suggest a description",
+    Feature.MEANING: "Compare models for search by meaning",
 }
 
 
 def run_requested(feature: Feature, models: Sequence[LinkedItem]) -> Words:
     """The title of the group. Never holds the question or the answer."""
+    if feature is Feature.MEANING:
+        return Words(sentence="Started comparing models for search by meaning")
+
     if feature is Feature.ASK or not models:
         a_question = "a question"
 

@@ -29,7 +29,6 @@ AN_ID = uuid4()
     [
         f"/ai/questions/{AN_ID}",
         f"/ai/changes/{AN_ID}",
-        "/ai/meaning?q=wires",
     ],
 )
 def test_a_part_that_is_not_built_says_so(client: TestClient, path: str) -> None:
