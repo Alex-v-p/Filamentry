@@ -288,8 +288,8 @@ def test_a_print_that_is_one_of_the_plates_is_linked(scene: PlannerScene) -> Non
         OWNER,
         NewAttempt(
             AttemptState.RUNNING,
-            # With its plate it would be the planned print already.
-            name="Front hood",
+            # Of another model: with its plate it would be the planned print already.
+            revision_id=scene.label_revision_id,
             started_at=at("2026-01-16 07:15"),
         ),
         str(uuid4()),
