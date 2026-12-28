@@ -301,7 +301,7 @@ export class DetectionSettings {
   protected readonly persistence = PERSISTENCE;
 
   protected readonly watchText = computed(() =>
-    watchWords(this.watch.state(), this.current()?.changed_at ?? null),
+    watchWords(this.watch.state(), this.current()?.changed_at ?? null, this.page().source),
   );
 
   protected readonly sensitivityName = computed(

@@ -1,6 +1,7 @@
 """All prints and one print: filters, counts, order and what was known (D6, "One print and all
 prints"; criterion 56)."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -9,12 +10,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, insert
+from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import get_engine
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
 from filamentry.spools import service as spools
+from filamentry.spools.contracts import AmountState, SpoolStock
 from tests.test_printer_results_support import Workshop, demo_workshop, workshop
 
 pytestmark = pytest.mark.postgres
@@ -267,6 +270,31 @@ def test_running_recording_shows_current_slots_of_its_printer(demo_workshop: Wor
     assert shown["slots_at_start"][0]["spool"]["spool_id"] == str(demo_workshop.spools["Black C"])
     owner_slots = _open(demo_workshop, own["id"])["slots_at_start"]
     assert [slot["content"] for slot in owner_slots] == ["unknown"] * 4
+
+
+def test_running_print_does_not_send_an_upper_bound_as_slot_grams(
+    demo_workshop: Workshop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    printed = demo_workshop.observed("Example clip", started="19:00")
+    demo_workshop.reached("19:10")
+    stock = spools.list_stock
+    spool_id = demo_workshop.spools["Black A"]
+
+    def list_stock(
+        session: Session, spool_ids: Sequence[UUID] | None = None, *, demo_now: datetime | None = None
+    ) -> list[SpoolStock]:
+        return [
+            replace(one, amount_state=AmountState.AT_MOST, net_g=Decimal("176"))
+            if one.spool_id == spool_id
+            else one
+            for one in stock(session, spool_ids, demo_now=demo_now)
+        ]
+
+    monkeypatch.setattr(spools, "list_stock", list_stock)
+    slot = _open(demo_workshop, printed)["slots_at_start"][0]
+
+    assert slot["spool"]["spool_id"] == str(spool_id)
+    assert slot["net_g"] is None
 
 
 def test_one_print_says_what_was_in_the_slots_and_what_it_costs(workshop: Workshop) -> None:

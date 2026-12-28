@@ -68,6 +68,28 @@ async function checkAgain(): Promise<void> {
 describe('the row Save pictures of my next print', () => {
   afterEach(() => cleanUpPage());
 
+  it('links to Storage after saving stops for lack of space', async () => {
+    const { element, http } = await openRow();
+
+    http.expectOne(URL).flush({
+      blocked_by: 'disk_full',
+      items: [
+        {
+          id: 'saved-print',
+          state: 'disk_full',
+          name: 'Test clip',
+          last_day: '2026-01-31',
+          pictures: 2,
+          size_bytes: 10_000,
+          in_trial: 0,
+        },
+      ],
+    });
+    await settle();
+
+    expect(element.querySelector('a[href="/storage"]')?.textContent?.trim()).toBe('Storage');
+  });
+
   it('never says Off while it is not known', async () => {
     const { element, http } = await openRow();
 

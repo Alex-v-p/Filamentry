@@ -17,5 +17,5 @@ export const detectionLinks = {
 
   connection: alertLinks.connection,
 
-  storage: null as string | null,
+  storage: '/storage',
 };

@@ -33,6 +33,7 @@ import { SavedMessages } from '../../../shared/prints/result-form/saved-messages
 import { LoadContent, LoadSkeleton, LoadState, Status } from '../../../shared/ui/feedback';
 import { FilamentDot } from '../../../shared/ui/filament/filament-dot';
 import { Icon } from '../../../shared/ui/icon/icon';
+import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { ModelLinkCard } from '../link/model-link-card';
@@ -512,7 +513,10 @@ export class PrintPage {
           const page = this.page.data();
 
           if (page?.attempt.id === saved.id && page.attempt.version < saved.version) {
-            this.page.change((current) => ({ ...current, attempt: saved }));
+            // The refresh brings the new slot snapshot when the print stops running.
+            if ((page.attempt.state === 'running') === (saved.state === 'running')) {
+              this.page.change((current) => ({ ...current, attempt: saved }));
+            }
             this.page.reload();
           }
         });
@@ -684,12 +688,9 @@ export class PrintPage {
 
   protected readonly slots = computed(() =>
     this.page.data()!.slots_at_start.map((slot) => {
-      const amount =
-        slot.net_g === null || slot.net_g === undefined
-          ? ''
-          : `, ${Math.round(Number(slot.net_g))} g`;
+      const amount = formatGramsAmount(slot.net_g);
       const text = slot.spool
-        ? `${slot.spool.label} ${slot.spool.code ?? ''}${amount}`
+        ? `${slot.spool.label} ${slot.spool.code ?? ''}${amount ? `, ${amount}` : ''}`
         : slot.content === 'empty'
           ? 'Empty'
           : 'Unknown';

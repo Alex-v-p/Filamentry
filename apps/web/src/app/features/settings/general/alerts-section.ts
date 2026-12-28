@@ -71,12 +71,8 @@ export class AlertsSection {
       return detection.source === null ? 'No printer is watched.' : 'Detection state is unknown.';
     }
 
-    if (current.is_on && current.source === 'demo') {
-      return 'On for the demo recording. Its findings come with the recording.';
-    }
-
     const block = settingsBlock(current.blocked_by);
 
-    return block?.text ?? watchWords(current.is_on, current.changed_at);
+    return block?.text ?? watchWords(current.is_on, current.changed_at, current.source);
   }
 }

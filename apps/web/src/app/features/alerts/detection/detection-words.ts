@@ -57,7 +57,15 @@ function needsAi(why: string): Block {
   };
 }
 
-export function watchWords(isOn: boolean, changedAt: string | null): string {
+export function watchWords(
+  isOn: boolean,
+  changedAt: string | null,
+  source: DetectionPageView['source'],
+): string {
+  if (isOn && source === 'demo') {
+    return 'On for the demo recording. Its findings come with the recording.';
+  }
+
   if (isOn) {
     return 'Checks one picture every 30 s while something is printing.';
   }

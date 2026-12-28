@@ -105,20 +105,26 @@ def pictures_job(context: JobContext, payload: dict[str, Any]) -> None:
         with path.open("rb") as source:
             is_photo = gate.is_picture(source.read(HEIC_HEADER_BYTES))
 
-        if is_photo:
-            thumbnail = _make_photo_thumbnail(context, stored_file_id, path)
+        output_dir = get_settings().derived_dir / _folder(stored_file_id)
+
+        with reader.working_folder(output_dir) as staging:
+            if is_photo:
+                thumbnail = _make_photo_thumbnail(context, path, staging)
+
+                with unit_of_work(context.session_factory) as session:
+                    library.stored_file_path(session, stored_file_id, lock=True)
+                    _record_photo_thumbnail(session, stored_file_id, thumbnail)
+                    if thumbnail is not None:
+                        reader.publish(staging, output_dir, (thumbnail,))
+
+                return
+
+            parsed = _read(context, path, payload["file_name"], staging)
 
             with unit_of_work(context.session_factory) as session:
                 library.stored_file_path(session, stored_file_id, lock=True)
-                _record_photo_thumbnail(session, stored_file_id, thumbnail)
-
-            return
-
-        parsed = _read(context, stored_file_id, path, payload["file_name"])
-
-        with unit_of_work(context.session_factory) as session:
-            library.stored_file_path(session, stored_file_id, lock=True)
-            _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
+                _record_derivatives(session, stored_file_id, parsed, _folder(stored_file_id))
+                reader.publish(staging, output_dir)
     except JobCancelled, JobReleased:
         raise
     except DiskFullError:
@@ -148,9 +154,7 @@ def _folder(stored_file_id: UUID) -> str:
     return f"imports/{stored_file_id}"
 
 
-def _read(context: JobContext, stored_file_id: UUID, path: Path, file_name: str) -> ParsedFile:
-    output_dir = get_settings().derived_dir / _folder(stored_file_id)
-    output_dir.mkdir(parents=True, exist_ok=True)
+def _read(context: JobContext, path: Path, file_name: str, output_dir: Path) -> ParsedFile:
     limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
     parsed = reader.read_file(
         path, file_name, output_dir, limits, while_waiting=context.report_progress
@@ -200,7 +204,8 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         _draw_photo(context, record_id, stored_file_id, path)
         return
 
-    parsed = _read(context, stored_file_id, path, file_name)
+    output_dir = get_settings().derived_dir / _folder(stored_file_id)
+    parsed = _read(context, path, file_name, output_dir)
 
     with unit_of_work(context.session_factory) as session:
         shape_matches.note_shapes(session, parsed, stored_file_id, file_name)
@@ -247,8 +252,10 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
 def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path: Path) -> None:
     """The small copy of a photo. A photo that can't be used is still kept."""
     skipped = False
+    output_dir = get_settings().derived_dir / _folder(stored_file_id)
+
     try:
-        thumbnail = _make_photo_thumbnail(context, stored_file_id, path)
+        thumbnail = _make_photo_thumbnail(context, path, output_dir)
     except DiskFullError:
         thumbnail = None
         skipped = True
@@ -270,10 +277,8 @@ def _draw_photo(context: JobContext, record_id: UUID, stored_file_id: UUID, path
         _wait_for_owner(session, record, ImportStatus.READY)
 
 
-def _make_photo_thumbnail(context: JobContext, stored_file_id: UUID, path: Path) -> str | None:
-    settings = get_settings()
-    output_dir = settings.derived_dir / _folder(stored_file_id)
-    limits = ParseLimits(max_file_bytes=settings.max_upload_bytes)
+def _make_photo_thumbnail(context: JobContext, path: Path, output_dir: Path) -> str | None:
+    limits = ParseLimits(max_file_bytes=get_settings().max_upload_bytes)
 
     try:
         return reader.draw_photo(path, output_dir, limits, while_waiting=context.report_progress)

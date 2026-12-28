@@ -32,7 +32,7 @@ from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotContent, SlotKind
+from filamentry.spools.contracts import AmountState, SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
 
 # Far more than one spool ever has.
@@ -311,9 +311,12 @@ def _print_slots(
             )
         else:
             spool = stock[slot.spool_id]
-            net_g = (
-                spool.net_g if running else _grams_then(session, attempt, spool.spool_id, before)
-            )
+            if running:
+                # The slot response has no field for the certainty of a current amount.
+                net_g = spool.net_g if spool.amount_state == AmountState.MEASURED else None
+            else:
+                net_g = _grams_then(session, attempt, spool.spool_id, before)
+
             slots.append(
                 SlotAtStart(
                     channel=channel,
