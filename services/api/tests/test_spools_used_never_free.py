@@ -15,7 +15,7 @@ from filamentry.activity.contracts import OWNER
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
 from filamentry.filament.schemas_slots import SlotChanged, SlotChangeRequest
-from filamentry.printer import attempts, completion
+from filamentry.printer import attempts, completion, removing
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt
@@ -137,14 +137,150 @@ def test_an_unknown_start_opens_nothing_in_a_print_from_another_slot(scene: Scen
     assert new_plates(scene, "Black C") == 176
 
 
-@pytest.mark.xfail(strict=True, reason="S23, not confirmed yet: only the slots' own times count")
 def test_another_spool_since_unknown_is_held_by_a_print_that_waits(scene: Scene) -> None:
     print_ = clip(scene)
+    assert in_print(scene, print_) == ["Black A"]
 
+    changed = put(scene, 1, "Black C", None)
+
+    assert in_print(scene, print_) == ["Black A", "Black C"]
+    assert new_plates(scene, "Black A") == new_plates(scene, "Black C") == 0
+    assert waits(scene, print_)
+
+    undo(scene, changed.event_id)
+
+    assert in_print(scene, print_) == ["Black A"]
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_an_answer_in_an_older_print_does_not_free_what_a_waiting_one_holds(scene: Scene) -> None:
+    earlier = clip(scene, started="09:10", ended="09:40")
+    confirm(scene, earlier, ("Black A", "4"))
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+
+    confirm(scene, earlier, ("Black A", "4"), ("Black C", "0"))
+    assert new_plates(scene, "Black C") == 0
+
+    confirm(scene, print_, ("Black A", "9"), ("Black C", "0"))
+    assert new_plates(scene, "Black C") == 176
+    assert not waits(scene, print_)
+
+
+def test_a_form_without_the_other_spool_leaves_it_held(scene: Scene) -> None:
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+
+    confirm(scene, print_, ("Black A", "9"))
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert new_plates(scene, "Black C") == 0
+
+
+@pytest.mark.parametrize(("since", "is_held"), [("12:00", False), ("10:30", True)])
+def test_a_later_start_decides_for_a_print_that_waits(
+    scene: Scene, since: str, *, is_held: bool
+) -> None:
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+
+    put(scene, 1, "Black C", since)
+
+    assert ("Black C" in in_print(scene, print_)) is is_held
+    assert (new_plates(scene, "Black C") == 0) is is_held
+
+
+def test_a_weighing_after_the_waiting_print_frees_the_other_spool(scene: Scene) -> None:
+    clip(scene)
+    weighed = NewReading(gross_g=Decimal(376), measured_at=at("11:30"))
+    spools.record_reading(scene.session, OWNER, scene.spools["Black C"], weighed)
+
+    put(scene, 1, "Black C", None)
+
+    assert new_plates(scene, "Black C") == 176
+
+
+def test_a_print_that_is_put_back_asks_about_the_other_spool(scene: Scene) -> None:
+    """Black C was named while the print was removed, so no form had it."""
+    print_ = log(scene, ("Black A", "9"))
+    removing.remove(scene.session, OWNER, print_.id, print_.version, str(uuid4()))
+    put(scene, 1, "Black C", None)
+
+    removing.put_back(scene.session, OWNER, print_.id, None, str(uuid4()))
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+    assert new_plates(scene, "Black C") == 0
+
+
+def test_just_now_corrected_to_unknown_is_held_by_a_print_that_waits(scene: Scene) -> None:
+    print_ = clip(scene)
+    put(scene, 1, "Black C", "12:00")
+    assert in_print(scene, print_) == ["Black A"]
+
+    put(scene, 1, "Black C", None)
+
+    assert in_print(scene, print_) == ["Black A", "Black C"]
+    assert new_plates(scene, "Black C") == 0
+
+
+# --- The content before it is since "I don't know" as well ----------------------------------------
+
+
+def test_a_second_spool_since_unknown_is_held_too(scene: Scene) -> None:
+    """Naming Black C only said when it was saved, so Black D can have been in the print as well."""
+    scene.add("Black D", 150)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    put(scene, 1, "Black C", None)
+
+    put(scene, 1, "Black D", None)
+
+    assert booked(scene, print_) == {"Black A": 9, "Black C": None, "Black D": None}
+    assert new_plates(scene, "Black D") == 0
+
+
+def test_a_second_spool_since_unknown_is_held_by_a_print_that_waits(scene: Scene) -> None:
+    scene.add("Black D", 150)
+    print_ = clip(scene)
+    put(scene, 1, "Black C", None)
+
+    put(scene, 1, "Black D", None)
+
+    assert in_print(scene, print_) == ["Black A", "Black C", "Black D"]
+    assert new_plates(scene, "Black D") == 0
+
+
+@pytest.mark.parametrize("is_confirmed", [True, False])
+def test_a_spool_after_a_start_that_became_unknown_is_held(
+    scene: Scene, *, is_confirmed: bool
+) -> None:
+    print_ = clip(scene)
+
+    if is_confirmed:
+        confirm(scene, print_, ("Black A", "9"))
+
+    put(scene, 1, "Black A", None)
     put(scene, 1, "Black C", None)
 
     assert new_plates(scene, "Black C") == 0
     assert waits(scene, print_)
+
+    if is_confirmed:
+        assert booked(scene, print_) == {"Black A": 9, "Black C": None}
+
+
+def test_a_known_change_after_the_print_ends_the_doubt(scene: Scene) -> None:
+    scene.add("Black D", 150)
+    print_ = clip(scene)
+    confirm(scene, print_, ("Black A", "9"))
+    waiting = clip(scene, started="11:05", ended="11:20")
+    put(scene, 1, "Black C", "11:30")
+
+    put(scene, 1, "Black D", None)
+
+    assert booked(scene, print_) == {"Black A": 9}
+    assert in_print(scene, waiting) == ["Black A"]
+    assert new_plates(scene, "Black D") == 150
 
 
 def test_another_spool_since_unknown_is_held_by_a_logged_print(scene: Scene) -> None:

@@ -1,7 +1,7 @@
 """The prints that matter for what is on the spools, loaded together."""
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -21,7 +21,12 @@ from filamentry.spools.models import (
     Spool,
 )
 from filamentry.spools.print_contracts import PrintUse
-from filamentry.spools.print_spools import PrintStretch, certain_spools
+from filamentry.spools.print_spools import (
+    PrintStretch,
+    certain_spools,
+    with_named_since_unknown,
+)
+from filamentry.spools.slot_starts import last_known_start
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
 
@@ -101,6 +106,7 @@ class PrintRows:
     ``ended_before`` has the spool and colour of every line whose grams were known before a
     correction made them unknown: the reservation that ended then doesn't come back.
     ``not_before`` is for unconfirmed prints with an unknown start (``PrintStretch``).
+    ``known_starts`` too: when a content went in, by what was said before "I don't know".
     """
 
     attempts: dict[UUID, AttemptUsage]
@@ -110,6 +116,7 @@ class PrintRows:
     settlements: dict[UUID, list[SettlementRow]]
     not_before: dict[UUID, datetime]
     slots: dict[UUID, list[SlotInterval]]
+    known_starts: dict[UUID, datetime]
     stock: Sequence[Spool]
 
     def filaments_of(self, attempt: AttemptUsage) -> list[Filament]:
@@ -118,11 +125,22 @@ class PrintRows:
         slots, stock = self.slots_of(attempt), self.stock_for(attempt)
 
         if any(use.known_when_named is not None for use in uses):
-            return spools_of_logged(uses, stretch, slots, stock)
+            found = spools_of_logged(uses, stretch, slots, stock)
+        else:
+            stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
+            found = [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
 
-        stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
+        # A confirmed print has a line for such a spool (``reopened_prints``).
+        if attempt.is_settled:
+            return found
 
-        return [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
+        return [
+            (
+                use,
+                with_named_since_unknown(use, of_use, stretch, slots, stock, self.known_starts),
+            )
+            for use, of_use in found
+        ]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """Only the filaments themselves."""
@@ -194,6 +212,7 @@ def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
     }
     lines = _current_lines(session, attempts)
     found_lines = [line for of_attempt in lines.values() for line in of_attempt]
+    slots = _slots(session, attempts.values())
 
     return PrintRows(
         attempts=attempts,
@@ -202,7 +221,8 @@ def load_prints(session: Session, conditions: Iterable[object]) -> PrintRows:
         ended_before=_ended_before(session, found_lines),
         settlements=_settlements(session, attempts),
         not_before=_not_before(session, attempts.values()),
-        slots=_slots(session, attempts.values()),
+        slots=slots,
+        known_starts=_known_starts(session, attempts.values(), slots),
         stock=session.scalars(select(Spool).order_by(Spool.code)).all() if attempts else [],
     )
 
@@ -319,6 +339,28 @@ def _ended_before(
         for line, number in earlier
         if number > voided_at.get(line.attempt_id, 0)
     }
+
+
+def _known_starts(
+    session: Session,
+    attempts: Iterable[AttemptUsage],
+    slots: Mapping[UUID, Sequence[SlotInterval]],
+) -> dict[UUID, datetime]:
+    waiting = {
+        attempt.printer_id
+        for attempt in attempts
+        if attempt.printer_id is not None and not attempt.is_settled
+    }
+    found: dict[UUID, datetime] = {}
+
+    for printer_id in waiting:
+        for row in slots.get(printer_id, ()):
+            known = last_known_start(session, row)
+
+            if known is not row:
+                found[row.id] = known.loaded_from
+
+    return found
 
 
 def _slots(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID, list[SlotInterval]]:
