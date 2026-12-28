@@ -18,7 +18,24 @@ from filamentry.core.settings import get_settings
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.demo import removal
 from filamentry.demo.loading import load
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
+from filamentry.library import service as library
+from filamentry.library.contracts import NewModel, NewRevision
+from filamentry.planner import service as planner
+from filamentry.planner.explain import plan_views
 from filamentry.planner.follow.slots import SlotStep, SlotSteps
+from filamentry.planner.plan_contracts import (
+    Cause,
+    CauseCode,
+    NewPlan,
+    PlanBasis,
+    PlanLine,
+    PlanMadeWith,
+    PlanRun,
+    PlanTotals,
+    StoredPlan,
+)
 from filamentry.planner.problem.build import ask
 from filamentry.planner.shelf import Shelf
 from filamentry.printer import filament_use, signals
@@ -26,7 +43,7 @@ from filamentry.printer import service as printer
 from filamentry.printer.contracts import ObservedChannel, PrinterStatus
 from filamentry.printer.models import Printer
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import OWN_SLOTS, SlotChange, SlotKind
+from filamentry.spools.contracts import OWN_SLOTS, SlotChange, SlotContent, SlotKind
 from tests.filament_scene import Scene, at, empty_scene
 from tests.test_filament_late_swap_routes import Desk, grams, keyed
 from tests.test_printer_results_support import Workshop, workshop
@@ -403,6 +420,104 @@ def test_the_planner_uses_the_own_slots_and_not_the_holder(owner: Owner) -> None
         # "Check that slot 3 is empty, then load White": Unknown is not empty.
         SlotStep(3, is_unknown=True),
     ]
+
+
+@pytest.mark.parametrize("source", ["off", "own"])
+def test_the_plan_says_what_is_in_the_own_slots(owner: Owner, source: str) -> None:
+    """With the own printer it said "Check that slot 1 is empty, then load Black A"."""
+    owner.put(1, "spool", owner.spools["Black A"])
+    owner.put(2, "empty")
+
+    if source == "own":
+        owner.connect()
+        owner.reports(1, 2, 3, 4)
+
+    with owner.factory() as session:
+        rows = plan_views.rows_of(session, _plan(session, owner.spools))
+
+    [first] = [row.lines for row in rows]
+    assert [(line.slot, line.slot_is_loaded, line.slot_is_unknown) for line in first] == [
+        (1, True, False),
+        (2, False, False),
+        (3, False, True),
+    ]
+
+
+def _plan(session: Session, spool_ids: dict[str, UUID]) -> StoredPlan:
+    """One print from three slots."""
+    settings = planner.get_preferences(session)
+    lines = tuple(
+        PlanLine(slot, spool_ids[spool], slot, None, Decimal(9), Decimal(13))
+        for slot, spool in ((1, "Black A"), (2, "Black C"), (3, "White"))
+    )
+    run = PlanRun(uuid4(), uuid4(), None, 1, 1, is_demo=False, place=1, lines=lines)
+    plan = NewPlan(
+        causes=(Cause(CauseCode.FIRST_PLAN),),
+        basis=PlanBasis("the basis of the test", {}),
+        made_with=PlanMadeWith(settings.version, settings),
+        totals=PlanTotals(plates_planned=1, plates_total=1, reserved_g=Decimal(39)),
+        runs=(run,),
+        is_proven=True,
+        is_demo=False,
+        draft_version=0,
+    )
+
+    return plan_views.not_stored(plan, None, utc_now())
+
+
+def test_start_now_never_takes_an_unknown_slot_for_a_loaded_or_an_empty_one(owner: Owner) -> None:
+    with owner.factory.begin() as session:
+        planner.load_sample_hours(session)
+        _add_black_plate(session)
+
+    def black_plate() -> dict[str, Any]:
+        response = owner.client.get("/api/v1/planner/start-now", params={"limit": 50})
+        assert response.status_code == 200, response.text
+        view: dict[str, list[dict[str, Any]]] = response.json()
+        [found] = view["fits"] + view["does_not_fit"]
+
+        return {"reason": found.get("reason"), "spools": found["spools"]}
+
+    not_loaded = {"reason": "spool_not_loaded", "spools": []}
+    assert owner.page()["source"] == "off"
+    assert owner.slots()[1] == UNKNOWN
+    assert black_plate() == not_loaded
+
+    owner.put(1, "spool", owner.spools["Black A"])
+    loaded = black_plate()
+    assert loaded["reason"] is None
+    assert [one["label"] for one in loaded["spools"]] == ["Black A"]
+
+    # Set to Unknown again: the spool may still be there, but nobody knows.
+    owner.put(1, "unknown")
+    assert black_plate() == not_loaded
+    assert owner.slots()[1][:2] == ("unknown", None)
+
+    with owner.factory() as session:
+        [first, *_] = ask(session, utc_now()).slots.slots
+
+    assert (first.channel, first.content) == (1, SlotContent.UNKNOWN)
+
+
+def _add_black_plate(session: Session) -> None:
+    """10 minutes and 9 g of black PETG."""
+    model = library.create_model(session, OWNER, NewModel("Clip"))
+    revision_id = library.add_revision(session, OWNER, NewRevision(model.part_id, "1"))
+    grams = Decimal(9)
+    imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model.model_id,
+            name="Clip",
+            contents=(PlateContent(revision_id, 1),),
+            channels=(ChannelRequirement(1, "PETG", "Black", None, grams),),
+            total_grams=grams,
+            duration_s=600,
+            slicer_plate_id="1",
+            provenance=Provenance.MANUAL,
+        ),
+    )
 
 
 def _run(spool_id: UUID, slot: int) -> Any:

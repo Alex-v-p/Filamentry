@@ -3,8 +3,12 @@
 What the owner said about the slots stood under the ID of the own printer, or under a fixed ID
 while no printer was connected. It is one set now, under that fixed ID (D4, "Your own slots"). Where
 both say something about the same slot at the same time, the change that was saved last counts. The
-other content is cut there, or voided when nothing of it is left. No weighing, settlement or booked
-gram is touched.
+other content is cut there, or voided when nothing of it is left. Only during a print whose grams
+aren't all known, what was said for the source of that print counts in its slots: a spool that it
+holds never becomes free here. No weighing, settlement or booked gram is touched.
+
+Running it again after a downgrade changes nothing: only prints that don't follow the one set yet
+are told what the other source had.
 
 Revision ID: 0012_own_slots
 Revises: 0011_storage
@@ -27,6 +31,7 @@ branch_labels = None
 depends_on = None
 
 _OWN_SLOTS = UUID(int=0)
+_START_OF_TIME = datetime.min.replace(tzinfo=UTC)
 _END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
 type _Place = tuple[str, int | None]
@@ -46,7 +51,26 @@ class _Content:
     since: datetime
     until: datetime
     said_at: datetime
+    # From then on an undo gave this content back (``spools.models.SlotInterval``).
+    came_back_from: datetime | None
     is_new: bool = False
+
+
+@dataclass(frozen=True)
+class _OpenPrint:
+    """A print that runs, or whose grams aren't all known.
+
+    ``since``: the earliest moment at which it can have begun, and ``seen_from`` when it was
+    certainly there. ``until``: the end of time while nobody knows that it ended. ``places``: the
+    slots that it prints from, None for a print that was logged by hand: any slot can bring it
+    another spool.
+    """
+
+    source: UUID
+    since: datetime
+    seen_from: datetime
+    until: datetime
+    places: frozenset[_Place] | None
 
 
 @dataclass(frozen=True)
@@ -70,11 +94,16 @@ def upgrade() -> None:
     }
     joined, shared = _joined(rows, _implied(connection), _set_to_unknown(connection))
 
+    for one in _open_prints(connection, sources):
+        joined, changed = _with_contents_of_print(joined, rows, one)
+        shared |= changed
+
     _store(connection, rows, joined)
     _move_colour_answers(connection, printers)
+    # Before the prints move: which ones still have to is how it knows whom to tell.
+    _tell_logged_prints(connection, known_before, _contents(joined))
     _move_prints(connection)
     _move_history(connection, printers, shared)
-    _tell_logged_prints(connection, known_before, _contents(joined))
 
 
 def downgrade() -> None:
@@ -88,7 +117,7 @@ def _rows(connection: sa.Connection, sources: Sequence[UUID]) -> list[_Content]:
     found = connection.execute(
         sa.text(
             "SELECT id, printer_id, slot_kind, channel, spool_id, loaded_from, loaded_until,"
-            " created_at FROM spools_slot_intervals"
+            " created_at, came_back_from FROM spools_slot_intervals"
             " WHERE voided_at IS NULL AND printer_id = ANY(:sources) ORDER BY loaded_from, id"
         ),
         {"sources": list(sources)},
@@ -103,6 +132,49 @@ def _rows(connection: sa.Connection, sources: Sequence[UUID]) -> list[_Content]:
             since=row.loaded_from,
             until=row.loaded_until or _END_OF_TIME,
             said_at=row.created_at,
+            came_back_from=row.came_back_from,
+        )
+        for row in found
+    ]
+
+
+def _open_prints(connection: sa.Connection, sources: Sequence[UUID]) -> list[_OpenPrint]:
+    """Those that the printer reported last, so that they win from one that was logged by hand for
+    the same time. A print whose start nobody knows began after the end of the one before it, as
+    ``spools`` reads it."""
+    found = connection.execute(
+        sa.text(
+            "SELECT coalesce(used.printer_id, :own) AS source, used.reported_ended_by AS until,"
+            " print.origin = 'manual' AS is_by_hand, used.uses,"
+            " coalesce(used.reported_started_at, least(used.first_seen_at,"
+            "   used.reported_ended_after, used.reported_ended_by)) AS seen_from,"
+            " coalesce(used.reported_started_at,"
+            "   (SELECT max(coalesce(other.reported_ended_after, other.ended_after,"
+            "      other.reported_ended_by, other.effective_at))"
+            "    FROM spools_attempts AS other"
+            "    WHERE other.printer_id = used.printer_id AND other.attempt_id <> used.attempt_id"
+            "    AND NOT other.is_removed"
+            "    AND coalesce(other.reported_ended_by, other.effective_at)"
+            "      <= least(used.first_seen_at, used.reported_ended_after,"
+            "        used.reported_ended_by))) AS since"
+            " FROM spools_attempts AS used JOIN printer_attempts AS print"
+            " ON print.id = used.attempt_id"
+            " WHERE NOT used.simulated AND NOT used.is_removed AND used.uses IS NOT NULL"
+            " AND (print.state = 'running' OR NOT print.usage_confirmed"
+            "   OR NOT print.settlement_complete)"
+            " AND coalesce(used.printer_id, :own) = ANY(:sources)"
+            " ORDER BY print.origin <> 'manual', print.id"
+        ),
+        {"own": _OWN_SLOTS, "sources": list(sources)},
+    )
+
+    return [
+        _OpenPrint(
+            row.source,
+            row.since or _START_OF_TIME,
+            row.seen_from or _START_OF_TIME,
+            row.until or _END_OF_TIME,
+            None if row.is_by_hand else _places_of(row.uses),
         )
         for row in found
     ]
@@ -143,6 +215,12 @@ def _set_to_unknown(connection: sa.Connection) -> dict[tuple[UUID, _Place], list
         cleared[one.target_id, (one.kind, one.channel)].append((one.since, one.recorded_at))
 
     return cleared
+
+
+def _places_of(uses: Iterable[dict[str, Any]]) -> frozenset[_Place]:
+    return frozenset(
+        (use["slot_kind"], use.get("channel")) for use in uses if use.get("slot_kind") is not None
+    )
 
 
 # --- Joining --------------------------------------------------------------------------------------
@@ -247,6 +325,88 @@ def _without(content: _Content, since: datetime, until: datetime) -> list[_Conte
     return parts
 
 
+# --- What a print holds ---------------------------------------------------------------------------
+
+
+def _with_contents_of_print(
+    joined: Sequence[_Content], rows: Sequence[_Content], one: _OpenPrint
+) -> tuple[list[_Content], set[_Place]]:
+    """During the print, what was said for its own source counts in the slots that it uses. Another
+    content could free a spool that it holds. Returns the slots that this changed too.
+
+    Was the spool in such a slot unknown for a part of the print, then it may be any spool that was
+    in no other known slot. So what the other source said about the other slots doesn't count then.
+    """
+    # From when it went in, so that it is still the same change of the slot.
+    own = [
+        replace(row, until=min(row.until, one.until))
+        for row in rows
+        if row.source == one.source
+        # Several spools can be in "some slot, unknown which", so those never exclude each other.
+        and row.place[0] != "unknown"
+        and row.since < one.until
+        and row.until > one.since
+    ]
+    used = {row.place for row in own} if one.places is None else one.places
+    is_unclear = any(_has_gap([row for row in own if row.place == place], one) for place in used)
+    by_place: dict[_Place, list[_Content]] = defaultdict(list)
+
+    for content in joined:
+        by_place[content.place].append(content)
+
+    changed = set()
+
+    for place in {*by_place, *used}:
+        if place[0] == "unknown" or not (is_unclear or place in used):
+            continue
+
+        before = by_place[place]
+        own_here = [row for row in own if row.place == place]
+        times = [(row.since, row.until) for row in own_here]
+        beside = list(before)
+
+        if is_unclear:
+            times.append((one.seen_from, one.until))
+
+        for since, until in times:
+            beside = [part for content in beside for part in _without(content, since, until)]
+
+        by_place[place] = _parts_in_order([*beside, *own_here])
+
+        if by_place[place] != _parts_in_order(before):
+            changed.add(place)
+
+    return [content for here in by_place.values() for content in here], changed
+
+
+def _has_gap(own: Iterable[_Content], one: _OpenPrint) -> bool:
+    """Whether for a part of the print nobody named a spool in this slot."""
+    known_until = one.seen_from
+
+    for row in sorted(own, key=lambda row: row.since):
+        if row.spool_id is not None and row.since <= known_until:
+            known_until = max(known_until, row.until)
+
+    return known_until < one.until
+
+
+def _parts_in_order(contents: Iterable[_Content]) -> list[_Content]:
+    """Of one slot. Parts of one row that touch are one part again, and the first of the parts that
+    are left is the row itself."""
+    found: list[_Content] = []
+
+    for content in sorted(contents, key=lambda one: one.since):
+        last = found[-1] if found else None
+
+        if last is not None and last.row_id == content.row_id and last.until == content.since:
+            found[-1] = replace(last, until=content.until)
+        else:
+            is_new = any(one.row_id == content.row_id for one in found)
+            found.append(replace(content, is_new=is_new))
+
+    return found
+
+
 # --- Writing --------------------------------------------------------------------------------------
 
 
@@ -268,10 +428,14 @@ def _store(
             connection.execute(
                 sa.text(
                     "UPDATE spools_slot_intervals SET loaded_from = :since, loaded_until = :until,"
-                    " came_back_from = CASE WHEN came_back_from < :until THEN came_back_from END"
-                    " WHERE id = :id"
+                    " came_back_from = :came_back_from WHERE id = :id"
                 ),
-                {"id": row.row_id, "since": now.since, "until": _or_none(now.until)},
+                {
+                    "id": row.row_id,
+                    "since": now.since,
+                    "until": _or_none(now.until),
+                    "came_back_from": _came_back_from(now),
+                },
             )
 
     # Also the rows that were voided before: they tell what was corrected.
@@ -288,8 +452,9 @@ def _store(
             connection.execute(
                 sa.text(
                     "INSERT INTO spools_slot_intervals (id, printer_id, slot_kind, channel,"
-                    " spool_id, loaded_from, loaded_until, created_at)"
-                    " VALUES (:id, :own, :kind, :channel, :spool_id, :since, :until, :said_at)"
+                    " spool_id, loaded_from, loaded_until, created_at, came_back_from)"
+                    " VALUES (:id, :own, :kind, :channel, :spool_id, :since, :until, :said_at,"
+                    " :came_back_from)"
                 ),
                 {
                     "id": uuid4(),
@@ -300,8 +465,16 @@ def _store(
                     "since": one.since,
                     "until": _or_none(one.until),
                     "said_at": one.said_at,
+                    "came_back_from": _came_back_from(one),
                 },
             )
+
+
+def _came_back_from(content: _Content) -> datetime | None:
+    """Stays marked as long as the content lasts beyond that moment."""
+    moment = content.came_back_from
+
+    return moment if moment is not None and moment < content.until else None
 
 
 def _or_none(until: datetime) -> datetime | None:
@@ -403,7 +576,8 @@ def _tell_logged_prints(
     connection: sa.Connection, before: dict[UUID, set[_Known]], after: set[_Known]
 ) -> None:
     """The spools that the owner named stay the answer. So what comes from the other source is no
-    news about a print, or it would ask again about grams that were confirmed long ago."""
+    news about a print, or it would ask again about grams that were confirmed long ago. A print that
+    follows the one set already was told before, and what was entered since is news about it."""
     added = {}
 
     for source, contents in before.items():
@@ -413,9 +587,13 @@ def _tell_logged_prints(
 
     prints = connection.execute(
         sa.text(
-            "SELECT id, printer_id, known_when_named FROM printer_attempts"
-            " WHERE origin = 'manual' AND NOT simulated"
-        )
+            "SELECT print.id, print.printer_id, print.known_when_named"
+            " FROM printer_attempts AS print JOIN spools_attempts AS used"
+            " ON used.attempt_id = print.id"
+            " WHERE print.origin = 'manual' AND NOT print.simulated AND used.uses IS NOT NULL"
+            " AND used.printer_id IS DISTINCT FROM :own"
+        ),
+        {"own": _OWN_SLOTS},
     ).all()
 
     for one in prints:

@@ -2541,7 +2541,8 @@ export interface paths {
         };
         /**
          * Get Slots
-         * @description What is in the printer that is followed. Without one there is only the spool holder.
+         * @description What is in the slots and on the spool holder of the source that is followed. "Off" and the
+         *     own printer share the owner's own slots, which are always there.
          */
         get: operations["filament_get_slots"];
         /** Change Slot */

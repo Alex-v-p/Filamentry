@@ -11,7 +11,19 @@ import { PrinterPage } from './printer-page';
 
 const NOW = '2026-01-15T17:00:00Z';
 
-async function openPage(isPaused: boolean) {
+interface Slot {
+  slot_kind: string;
+  channel: number | null;
+  content: string;
+}
+
+const UNKNOWN_SLOTS = [1, 2, 3, 4].map((channel) => feeder(channel, 'unknown'));
+
+function feeder(channel: number, content: string): Slot {
+  return { slot_kind: 'feeder', channel, content };
+}
+
+async function openPage(isPaused: boolean, slots: Slot[] = UNKNOWN_SLOTS) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -37,7 +49,7 @@ async function openPage(isPaused: boolean) {
       channels: { state: 'unknown', observed_at: null, value: null },
     },
   });
-  http.expectOne((request) => request.url === '/api/v1/spools/slots').flush({ slots: [] });
+  http.expectOne('/api/v1/filament/slots').flush({ slots });
   await app.whenStable();
 
   const monitoring = () => http.expectOne('/api/v1/printer/printers/printer-1/monitoring');
@@ -95,5 +107,29 @@ describe('the printer settings without a printer', () => {
 
     expect(page.textContent).toContain('set in the server’s .env file');
     expect(page.querySelector('a[href="/guide#printer"]')).not.toBeNull();
+  });
+});
+
+describe('the slots in the printer settings', () => {
+  const shown = () => document.body.textContent!.replace(/\s+/g, ' ');
+
+  it('counts what the owner set, also before the printer reported its slots', async () => {
+    await openPage(false, [
+      feeder(1, 'spool'),
+      feeder(2, 'spool'),
+      feeder(3, 'empty'),
+      feeder(4, 'unknown'),
+      // A spool that is somewhere in the printer is in none of the slots.
+      { slot_kind: 'unknown', channel: null, content: 'spool' },
+    ]);
+
+    expect(shown()).toContain('2 set, 1 empty, 1 unknown');
+  });
+
+  it('says that all four are unknown when none was set', async () => {
+    await openPage(false);
+
+    expect(shown()).toContain('4 unknown');
+    expect(shown()).not.toContain('empty');
   });
 });

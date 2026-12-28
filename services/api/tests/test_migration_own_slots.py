@@ -92,9 +92,15 @@ class Before:
                 session, OWNER, SlotChange(source, FEEDER, slot, None, at(since))
             )
 
-    def logs(self, name: str, used: dict[str, str], *, with_printer: bool) -> UUID:
+    def logs(self, name: str, used: dict[str, str | None], *, with_printer: bool) -> UUID:
+        """Grams None: nobody knows them yet."""
         lines = tuple(
-            UsageLine(self.spools[spool], None, Decimal(grams), Provenance.MANUAL)
+            UsageLine(
+                self.spools[spool],
+                None,
+                None if grams is None else Decimal(grams),
+                Provenance.MANUAL,
+            )
             for spool, grams in used.items()
         )
 
@@ -127,15 +133,37 @@ class Before:
         used.uses = [{**use, "known_when_named": known} for use in used.uses]
         session.flush()
 
-    def upgrade(self) -> None:
+    def prints(self, *channels: int, runs: bool = False, start_is_known: bool = True) -> UUID:
+        """The printer prints from 10:00 to 11:00, and nobody confirmed it yet. Without channels it
+        doesn't say from which slots."""
         with self.factory.begin() as session:
-            # As it was stored then: the printer itself, or none.
+            printer = session.get_one(Printer, self.printer_id)
+            scene = Scene(session, printer, dict(self.spools))
+            attempt = scene.start_print("Clip", *channels, started="10:00", seen="10:15")
+
+            if not start_is_known:
+                attempt.joined_late = True
+                scene.tell(attempt)
+
+            if not runs:
+                scene.end(attempt, "11:00")
+
+            return attempt.id
+
+    def store_as_before(self) -> None:
+        """A print had the ID of the printer itself then, or none."""
+        with self.factory.begin() as session:
             session.execute(
                 text(
                     "UPDATE spools_attempts AS used SET printer_id = print.printer_id"
                     " FROM printer_attempts AS print WHERE print.id = used.attempt_id"
                 )
             )
+
+    def upgrade(self) -> None:
+        self.store_as_before()
+
+        with self.factory() as session:
             rows_before = everything(session)
 
         command.upgrade(self._config, "head")
@@ -145,6 +173,11 @@ class Before:
             assert not session.scalar(
                 select(SlotInterval.id).where(SlotInterval.printer_id != OWN_SLOTS).limit(1)
             )
+
+    def upgrade_again(self) -> None:
+        """Back to the version before it, and to this one again."""
+        command.downgrade(self._config, "0011_storage")
+        command.upgrade(self._config, "head")
 
     # --- After it ---
 
@@ -376,6 +409,160 @@ def test_an_observed_print_and_the_answer_about_a_colour_move_along(before: Befo
         assert spools.prints_with_open_lines(session) == set()
 
     assert _new_plates(before)["White"] == 575
+
+
+# --- Twice, and what an undo brought back ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("with_printer", [True, False])
+def test_running_it_twice_changes_nothing(before: Before, with_printer: bool) -> None:
+    before.says(OWN_SLOTS, 1, "Black A", "08:00")
+    before.says(before.printer_id, 1, "Black C", "08:30")
+    before.logs("Clip", {"Black A": "9"}, with_printer=with_printer)
+    before.prints(2)
+    before.upgrade()
+
+    # Entered since, so it is news about the print that was logged.
+    before.says(OWN_SLOTS, 1, "Red", "10:40")
+    free, rows = _new_plates(before), _all_rows(before)
+    assert free["Red"] == 0
+
+    before.upgrade_again()
+
+    assert _all_rows(before) == rows
+    assert _new_plates(before) == free
+
+
+def _all_rows(before: Before) -> dict[str, list[str]]:
+    with before.factory() as session:
+        return {
+            table.name: sorted(str(row) for row in session.execute(select(table)))
+            for table in Base.metadata.sorted_tables
+        }
+
+
+def test_what_an_undo_brought_back_stays_marked(before: Before) -> None:
+    """In a row that is still open, and in both parts of one that is cut in two."""
+    for slot, spool in ((1, "Black A"), (2, "White")):
+        before.says(before.printer_id, slot, spool, "08:00")
+        entry_id = before.says(before.printer_id, slot, None, "09:00")
+
+        with before.factory.begin() as session:
+            spools.undo(session, OWNER, entry_id)
+
+    before.says(OWN_SLOTS, 1, "Black C", "07:00")
+    before.says(OWN_SLOTS, 2, "Black C", "10:00", move=True)
+    before.says(OWN_SLOTS, 3, "Black C", "10:30", move=True)
+
+    with before.factory.begin() as session:
+        session.execute(text("DELETE FROM spools_slot_intervals WHERE spool_id IS NULL"))
+        # "Off" had it in slot 1 for the first half hour only.
+        session.execute(
+            text(
+                "UPDATE spools_slot_intervals SET loaded_until = :until"
+                " WHERE printer_id = :own AND channel = 1"
+            ),
+            {"own": OWN_SLOTS, "until": at("08:30")},
+        )
+
+    before.upgrade()
+
+    assert before.stays(1)[1:] == [("Black A", _utc("08:30"), None)]
+    assert before.stays(2) == [
+        ("White", _utc("08:00"), _utc("10:00")),
+        ("Black C", _utc("10:00"), _utc("10:30")),
+        ("White", _utc("10:30"), None),
+    ]
+
+    with before.factory() as session:
+        rows = session.scalars(select(SlotInterval).where(SlotInterval.voided_at.is_(None))).all()
+        marked = {(row.spool_id, row.came_back_from) for row in rows}
+
+    assert marked == {
+        (before.spools["Black A"], at("09:00")),
+        (before.spools["White"], at("09:00")),
+        (before.spools["Black C"], None),
+    }
+
+
+# --- Prints that hold filament --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("said_last", ["another spool", "empty", "unknown", "the printer"])
+@pytest.mark.parametrize("print_is", ["ended", "running", "without a known start"])
+def test_a_spool_of_an_observed_print_stays_held(
+    before: Before, said_last: str, print_is: str
+) -> None:
+    def off_says() -> None:
+        if said_last == "unknown":
+            before.says(OWN_SLOTS, 1, "Red", "07:00")
+            before.forgets(OWN_SLOTS, 1, "07:30")
+        else:
+            before.says(OWN_SLOTS, 1, None if said_last == "empty" else "Black A", "07:30")
+
+    if said_last == "the printer":
+        off_says()
+
+    before.says(before.printer_id, 1, "Black C", "08:00")
+
+    if said_last != "the printer":
+        off_says()
+
+    before.prints(1, runs=print_is == "running", start_is_known=print_is != "without a known start")
+
+    assert "Black C" in _stay_held(before)
+
+
+def test_after_the_print_what_was_said_last_counts(before: Before) -> None:
+    before.says(before.printer_id, 1, "Black C", "08:00")
+    entry_id = before.says(OWN_SLOTS, 1, "Black A", "09:00")
+    before.prints(1)
+
+    assert _stay_held(before) == {"Black C"}
+    assert before.stays(1) == [
+        ("Black C", _utc("08:00"), _utc("11:00")),
+        ("Black A", _utc("11:00"), None),
+    ]
+
+    with before.factory() as session:
+        undo = activity.get_event(session, entry_id).undo
+        assert undo.availability is UndoAvailability.IMPOSSIBLE
+
+
+@pytest.mark.parametrize("runs", [True, False])
+@pytest.mark.parametrize("channels", [(1,), ()])
+def test_every_spool_that_a_print_may_have_used_stays_held(
+    before: Before, channels: tuple[int, ...], runs: bool
+) -> None:
+    """Nobody said for the printer what is in slot 1. With "Off", Red was in slot 3: a spool in
+    another known slot can't be the one."""
+    before.says(OWN_SLOTS, 3, "Red", "09:00")
+    before.prints(*channels, runs=runs)
+
+    assert _stay_held(before) == set(before.spools)
+
+
+def test_both_spools_of_a_logged_print_stay_held(before: Before) -> None:
+    before.says(before.printer_id, 1, "Black A", "08:00")
+    before.logs("Clip", {"Black A": None}, with_printer=True)
+    before.says(before.printer_id, 1, "Black C", "10:30")
+    before.says(OWN_SLOTS, 1, "Red", "09:00")
+
+    assert _stay_held(before) >= {"Black A", "Black C"}
+
+
+def _stay_held(before: Before) -> set[str]:
+    """The spools that new plates get nothing of, which are the same or more after it."""
+    before.store_as_before()
+    free = _new_plates(before)
+    before.upgrade()
+    after = _new_plates(before)
+
+    held = {name for name, grams in free.items() if grams == 0}
+    assert held
+    assert held <= {name for name, grams in after.items() if grams == 0}
+
+    return held
 
 
 def _new_plates(before: Before) -> dict[str, Decimal | None]:

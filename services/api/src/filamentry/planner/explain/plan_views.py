@@ -563,7 +563,7 @@ def _look_around(session: Session, plan: StoredPlan) -> _Around:
     }
     places = [
         place
-        for place in spools.slot_states(session, source.printer_id, source.channels).slots
+        for place in spools.slot_states(session, source.slots_id, source.channels).slots
         if place.slot_kind is SlotKind.FEEDER and place.channel is not None
     ]
 
