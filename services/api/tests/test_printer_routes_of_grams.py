@@ -344,8 +344,16 @@ def test_route_19_still_printing_holds_its_spool_until_it_is_finished(workshop: 
     assert workshop.to_confirm() == {}
 
 
-def test_logging_a_future_end_leaves_the_print_and_spool_unchanged(
-    workshop: Workshop, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "times",
+    [
+        {"started_at": at("19:28").isoformat(), "ended_at": at("19:31").isoformat()},
+        {"started_at": at("19:31").isoformat()},
+    ],
+    ids=["future-end", "future-start-without-end"],
+)
+def test_logging_a_future_time_leaves_the_print_and_spool_unchanged(
+    workshop: Workshop, monkeypatch: pytest.MonkeyPatch, times: dict[str, str]
 ) -> None:
     monkeypatch.setattr(print_times, "utc_now", lambda: at("19:30"))
     before = workshop.everything()
@@ -355,8 +363,7 @@ def test_logging_a_future_end_leaves_the_print_and_spool_unchanged(
         json={
             "name": "Synthetic hook",
             "result": "good",
-            "started_at": at("19:28").isoformat(),
-            "ended_at": at("19:31").isoformat(),
+            **times,
             "lines": [workshop.line("Black C", "1")],
         },
     )

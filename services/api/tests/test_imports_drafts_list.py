@@ -187,6 +187,24 @@ def test_the_list_counts_figures_from_the_matched_sliced_plates(incoming: Incomi
     assert row["found"]["known_grams"] == "12.7"
 
 
+def test_a_duration_only_slice_keeps_the_projects_known_estimate(incoming: Incoming) -> None:
+    sliced = a_sliced_3mf("15")
+    duration_only = sliced.plates[0].model_copy(
+        update={"channels": (), "total_grams": None, "duration_s": 7200}
+    )
+    incoming.drop(
+        {
+            "rail.3mf": a_project("15", grams="20"),
+            "rail.gcode.3mf": sliced.model_copy(update={"plates": (duration_only,)}),
+        }
+    )
+
+    [row] = _list(incoming)["items"]
+    assert row["found"]["plates_without_grams"] == 0
+    assert row["found"]["known_grams"] == "20"
+    assert row["found"]["known_duration_s"] == 3600
+
+
 def test_kept_apart_files_are_two_imports(incoming: Incoming) -> None:
     first, second = incoming.drop(
         {

@@ -165,6 +165,11 @@ def test_36_the_plates_without_a_file_stay_unknown(incoming: Incoming) -> None:
     known = {n: one["total_grams"] for n, one in plates.items() if one["total_grams"] is not None}
     assert (len(plates), known) == (12, {"03": "1", "05": "2"})
 
+    [row] = incoming.client.get(f"{API}/files", params={"status": "added"}).json()["items"]
+    assert row["found"]["plates"] == 12
+    assert row["found"]["plates_without_grams"] == 10
+    assert row["found"]["known_grams"] == "3"
+
 
 def test_47_a_file_that_is_too_detailed_loses_only_its_shape(incoming: Incoming) -> None:
     terrain = ParsedFile(
