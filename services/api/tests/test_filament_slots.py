@@ -111,13 +111,14 @@ def test_the_slot_in_use_says_whether_that_is_now(scene: Scene) -> None:
     assert (found.active_is_fresh, found.active_seen_at) == (False, at("18:16"))
 
 
-def test_without_a_printer_there_is_only_the_holder(
+def test_without_a_printer_the_own_slots_are_there_and_can_be_changed(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("FILAMENTRY_CC2_ENABLED")
     get_settings.cache_clear()
     found = show(scene)
-    assert (found.source, found.slots) == (SourceKind.OFF, [])
+    assert (found.source, [one.channel for one in found.slots]) == (SourceKind.OFF, [1, 2, 3, 4])
+    assert slot(found, 4).content is SlotContent.UNKNOWN
 
     change(scene, None, "Black B", printer_id=found.printer_id)
     holder = show(scene).holder
@@ -160,7 +161,7 @@ def test_c25_colours_are_compared_by_name_and_the_answer_stands(scene: Scene) ->
 def test_an_unknown_colour_or_an_empty_slot_gives_no_note(scene: Scene) -> None:
     scene.report_slots({"channel": 1}, {"channel": 3, "colour_name": "#FFFFFF"})
 
-    assert [one.colour_note for one in show(scene).slots] == [None, None, None]
+    assert [one.colour_note for one in show(scene).slots] == [None] * 4
 
 
 # --- Changing a slot ------------------------------------------------------------------------------

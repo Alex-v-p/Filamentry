@@ -40,7 +40,6 @@ class Desk:
 
     client: TestClient
     factory: sessionmaker[Session]
-    has_printer: bool
     spools: dict[str, UUID] = field(default_factory=dict)
 
     def slots(self) -> dict[str, Any]:
@@ -231,7 +230,7 @@ def desk(
     if request.param == "with a printer":
         follow(monkeypatch)
 
-    desk = Desk(client, session_factory, request.param == "with a printer", spool_ids)
+    desk = Desk(client, session_factory, spool_ids)
     desk.put_in(1, "Black", "08:05")
     desk.put_in(2, "White", "08:05")
 
@@ -275,8 +274,7 @@ def test_a_print_without_a_start_moves_too(desk: Desk) -> None:
 
     assert (result["moved"], result["left_out"]) == ([print_id], [])
     assert desk.used(print_id) == grams(White=None)
-    # Without a printer nobody knows that White joined after its own weighing, so it is "at most".
-    assert desk.left() == grams(Black=980, White=464 if desk.has_printer else 470)
+    assert desk.left() == grams(Black=980, White=464)
     assert desk.is_at_most("White")
 
     desk.undo(*result["event_ids"])
@@ -349,9 +347,6 @@ def test_two_swapped_spools_of_one_print_each_move_their_own_grams(
     desk: Desk, order: tuple[str, str]
 ) -> None:
     """5 g from slot 1 and 3 g from slot 2, while the two spools were in each other's slot."""
-    if not desk.has_printer:
-        pytest.skip("Without a printer no line has a slot.")
-
     print_id = desk.log(desk.line("Black", "5", channel=1), desk.line("White", "3", channel=2))
     new_slot = {"White": 1, "Black": 2}
     moves = [desk.move(desk.put_in(new_slot[name], name, "09:00")) for name in order]
@@ -496,9 +491,6 @@ def test_moved_grams_join_the_line_of_a_spool_that_was_in_that_slot_too(
 
 
 def test_a_line_with_a_slot_joins_one_without_from_that_slot(swapped: Desk) -> None:
-    if not swapped.has_printer:
-        pytest.skip("Without a printer no line has a slot.")
-
     print_id = swapped.log(swapped.line("Black", "4", channel=1), swapped.line("White", "5"))
 
     swapped.move(swapped.put_in(1, "White", "09:00"))
@@ -518,9 +510,6 @@ def test_a_line_that_can_be_from_two_slots_is_not_joined(desk: Desk) -> None:
 
 def test_two_lines_of_one_print_move_in_one_step(desk: Desk) -> None:
     """Two colours from Black, one of them entered with its slot. It was Red in slot 1."""
-    if not desk.has_printer:
-        pytest.skip("Without a printer no line has a slot.")
-
     desk.add_spool("Red", 500)
     print_id = desk.log(
         desk.line("Black", "4", channel=1), desk.line("Black", "5"), desk.line("White", "3")

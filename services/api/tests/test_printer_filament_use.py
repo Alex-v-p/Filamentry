@@ -517,19 +517,24 @@ def test_after_it_ended_is_refuted_by_a_print_that_goes_on(scene: Scene) -> None
     assert scene.free("White").new_plates_g == 0
 
 
-def test_fewer_slots_end_what_was_in_the_others(scene: Scene) -> None:
+def test_fewer_slots_of_an_own_printer_only_end_those_beyond_the_owners_four(scene: Scene) -> None:
+    """D4, "Your own slots"."""
+    scene.load(5, "Black B")
     seen = _look(600, PrinterStatus.IDLE, progress=0)
     one_slot = (ObservedChannel(channel=1, condition="loaded"),)
     _track(scene, seen.model_copy(update={"channels": reading(one_slot, seen.observed_at)}))
 
-    states = spools.slot_states(scene.session, scene.slots_id, [1])
-    assert [(slot.channel, slot.spool_id) for slot in states.slots] == [
-        (1, scene.spools["Black A"])
-    ]
+    in_slots = {
+        slot.channel: slot.spool_id
+        for slot in spools.slots_at(scene.session, scene.slots_id, seen.observed_at)
+    }
+    assert in_slots == {1: scene.spools["Black A"], 2: scene.spools["White"], 3: None}
+    assert scene.free("Black B").net_g == 158
 
 
-def test_a_look_that_reports_a_print_leaves_missing_slots_to_the_next_one(scene: Scene) -> None:
+def test_a_look_that_reports_a_print_leaves_missing_slots_to_the_next_one(session: Session) -> None:
     """Slots are locked before spools, and the report of the print can have locked those."""
+    scene = enclosure_scene(session, is_demo=True)
 
     def look_with_one_slot(seconds: int, *, after_s: int) -> int:
         seen = _look(seconds, PrinterStatus.PRINTING, 1, progress=9)

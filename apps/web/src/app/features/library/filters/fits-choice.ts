@@ -14,11 +14,10 @@ import { LoadedSpools, slotLine } from './slot-line';
   selector: 'app-fits-choice',
   host: { class: 'block' },
   template: `
-    <label class="check items-start py-2" [class.text-ink-2]="isUnavailable()">
+    <label class="check items-start py-2">
       <input
         type="checkbox"
         [checked]="draft().filters().loaded"
-        [disabled]="isUnavailable()"
         aria-describedby="slot-line"
         (change)="draft().change({ loaded: !draft().filters().loaded })"
       />
@@ -54,9 +53,4 @@ export class FitsChoice {
 
     return loaded ? slotLine(loaded) : null;
   });
-
-  /** Nothing to choose; one that is already on can still be taken off. */
-  protected readonly isUnavailable = computed(
-    () => this.slots.data()?.can_be_chosen === false && !this.draft().filters().loaded,
-  );
 }

@@ -43,9 +43,7 @@ class Case:
     def set_slot(self, slot: int, content: str, since: str) -> None:
         if content == "empty":
             with self.workshop.factory.begin() as session:
-                change = SlotChange(
-                    self.workshop.slots_id, SlotKind.FEEDER, slot, None, at(since)
-                )
+                change = SlotChange(self.workshop.slots_id, SlotKind.FEEDER, slot, None, at(since))
                 spools.assign_slot(session, OWNER, change)
         else:
             self.workshop.swap(slot, None if content == "unknown" else content, since)

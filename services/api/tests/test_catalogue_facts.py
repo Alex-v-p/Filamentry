@@ -25,8 +25,7 @@ from filamentry.printer.contracts import (
     UnsettledPrint,
 )
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotChange, SlotKind
-from filamentry.spools.slots import NO_PRINTER
+from filamentry.spools.contracts import OWN_SLOTS, SlotChange, SlotKind
 from tests.test_catalogue_support import BLACK, WHITE, MadeLibrary, made_library
 from tests.test_spools_support import add_spool
 
@@ -165,7 +164,7 @@ def test_at_most_100_models_are_asked_at_once(client: TestClient) -> None:
 def set_source(
     monkeypatch: pytest.MonkeyPatch, kind: SourceKind, printer_id: UUID | None = None
 ) -> None:
-    channels = (1, 2) if printer_id else ()
+    channels = (1, 2) if printer_id else (1, 2, 3, 4)
     source = SourceState(kind, printer_id, NOW, channels)
     monkeypatch.setattr(printer, "source_state", lambda session: source)
 
@@ -176,7 +175,7 @@ def test_c47_the_slots_in_their_order_with_what_is_unknown(
     printer_id = uuid4()
     set_source(monkeypatch, SourceKind.OWN, printer_id)
     spool_id = add_spool(session, "Black A", 192)
-    change = SlotChange(printer_id, SlotKind.FEEDER, 1, spool_id)
+    change = SlotChange(OWN_SLOTS, SlotKind.FEEDER, 1, spool_id)
     spools.assign_slot(session, OWNER, change)
     session.commit()
 
@@ -192,35 +191,33 @@ def test_c47_the_slots_in_their_order_with_what_is_unknown(
         "code": "B-01",
     }
     assert answer["holder"]["content"] == "unknown"
-    assert answer["can_be_chosen"]
 
 
 def test_slots_that_were_never_reported_are_said_to_be_unknown(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = SourceState(SourceKind.OWN, uuid4(), NOW, has_unreported_slots=True)
+    source = SourceState(SourceKind.DEMO, uuid4(), NOW, has_unreported_slots=True)
     monkeypatch.setattr(printer, "source_state", lambda session: source)
 
     answer = client.get(f"{URL}/slots").json()
 
     assert (answer["slots"], answer["slots_known"]) == ([], False)
-    assert answer["can_be_chosen"]
 
 
-def test_c48_without_a_printer_only_a_spool_on_the_holder_can_be_chosen(
+def test_c48_with_the_source_off_the_own_slots_are_told(
     client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_source(monkeypatch, SourceKind.OFF)
     answer = client.get(f"{URL}/slots").json()
-    assert (answer["has_printer"], answer["can_be_chosen"]) == (False, False)
+    assert [slot["content"] for slot in answer["slots"]] == ["unknown"] * 4
+    assert (answer["slots_known"], answer["holder"]["content"]) == (True, "unknown")
 
     spool_id = add_spool(session, "Black A", 192)
-    change = SlotChange(NO_PRINTER, SlotKind.EXTERNAL, None, spool_id)
+    change = SlotChange(OWN_SLOTS, SlotKind.EXTERNAL, None, spool_id)
     spools.assign_slot(session, OWNER, change)
     session.commit()
 
     answer = client.get(f"{URL}/slots").json()
-    assert (answer["has_printer"], answer["can_be_chosen"]) == (False, True)
     assert answer["holder"]["spool"]["label"] == "Black A"
 
 
