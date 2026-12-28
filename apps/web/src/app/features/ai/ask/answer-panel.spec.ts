@@ -110,42 +110,39 @@ describe('the answer panel', () => {
   it.each([
     { label: 'words only', additional: [] },
     { label: 'words and material', additional: [{ name: 'material', values: ['PETG'] }] },
-  ])(
-    'opens a library search from the question with $label',
-    async ({ additional }) => {
-      const page = await openPanel();
-      const question = 'Find the PETG brackets in my collection';
+  ])('opens a library search from the question with $label', async ({ additional }) => {
+    const page = await openPanel();
+    const question = 'Find the PETG brackets in my collection';
 
-      page.ask.open(question);
-      await settle();
+    page.ask.open(question);
+    await settle();
 
-      const start = page.api.expectOne({ method: 'POST', url: QUESTION });
+    const start = page.api.expectOne({ method: 'POST', url: QUESTION });
 
-      expect(start.request.body.question).toBe(question);
-      expect(start.request.urlWithParams).toBe(QUESTION);
+    expect(start.request.body.question).toBe(question);
+    expect(start.request.urlWithParams).toBe(QUESTION);
 
-      start.flush({
-        ...RUN,
-        question,
-        status: 'succeeded',
-        outcome: 'filters',
-        filters: {
-          filters: [{ name: 'q', values: ['brackets'] }, ...additional],
-          taken_for: [],
-          unused_words: [],
-        },
-      });
-      await settle();
+    start.flush({
+      ...RUN,
+      question,
+      status: 'succeeded',
+      outcome: 'filters',
+      filters: {
+        filters: [{ name: 'q', values: ['brackets'] }, ...additional],
+        taken_for: [],
+        unused_words: [],
+      },
+    });
+    await settle();
 
-      const address = page.router.parseUrl(page.router.url).queryParamMap;
+    const address = page.router.parseUrl(page.router.url).queryParamMap;
 
-      expect(address.get('q')).toBe('brackets');
-      expect(address.get('material')).toBe(additional.length ? 'PETG' : null);
-      expect(address.get('question')).toBe(RUN_ID);
-      expect(address.has('answer')).toBe(false);
-      expect(decodeURIComponent(page.router.url)).not.toContain(question);
-    },
-  );
+    expect(address.get('q')).toBe('brackets');
+    expect(address.get('material')).toBe(additional.length ? 'PETG' : null);
+    expect(address.get('question')).toBe(RUN_ID);
+    expect(address.has('answer')).toBe(false);
+    expect(decodeURIComponent(page.router.url)).not.toContain(question);
+  });
 
   it('offers to check an unanswered question using its original request key', async () => {
     const page = await openPanel();

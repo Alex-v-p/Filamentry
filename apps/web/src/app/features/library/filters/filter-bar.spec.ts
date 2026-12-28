@@ -108,7 +108,9 @@ describe('the filters of the library', () => {
 
   it('keeps question words when clearing the other filters removes the question line', async () => {
     const id = '46d4a591-1767-496d-a8d2-798157ab519d';
-    const { harness, answer, list, button, address } = await open(`/?material=PETG&q=brackets&question=${id}`);
+    const { harness, answer, list, button, address } = await open(
+      `/?material=PETG&q=brackets&question=${id}`,
+    );
     await answer(`/api/v1/ai/questions/${id}`, {
       run_id: id,
       question: 'small brackets',
