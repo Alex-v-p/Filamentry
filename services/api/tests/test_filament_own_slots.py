@@ -400,7 +400,6 @@ def test_the_planner_uses_the_own_slots_and_not_the_holder(owner: Owner) -> None
 
     with owner.factory() as session:
         question = ask(session, utc_now())
-        now = SimpleNamespace(session=session, source=printer.source_state(session))
         order = [
             _run(spool_id, slot)
             for spool_id, slot in (
@@ -409,6 +408,11 @@ def test_the_planner_uses_the_own_slots_and_not_the_holder(owner: Owner) -> None
                 (owner.spools["White"], 3),
             )
         ]
+        now = SimpleNamespace(
+            session=session,
+            source=printer.source_state(session),
+            plan=SimpleNamespace(runs=order),
+        )
         steps = SlotSteps(now, order)  # type: ignore[arg-type]
 
     [engine_printer] = question.problem.printers
