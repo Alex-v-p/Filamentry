@@ -178,47 +178,56 @@ describe('Fits filament on hand', () => {
     expect(link('Add spool')).toBe('/filament/add');
   });
 
-  it.each([false, true])('opens the estimate form with ambiguous figures: %s', async (ambiguous) => {
-    const page = await openFilteredPage('/?fits=free');
-    const plate = { plate_id: 'plate-2', name: 'Cover', number: '2' };
+  it.each([false, true])(
+    'opens the estimate form with ambiguous figures: %s',
+    async (ambiguous) => {
+      const page = await openFilteredPage('/?fits=free');
+      const plate = { plate_id: 'plate-2', name: 'Cover', number: '2' };
 
-    await page.list([]);
-    await page.answer('/api/v1/catalogue/fits', {
-      fits: [],
-      cannot_judge: [
-        fitRow('cover', { reason: { code: 'incomplete_estimate', is_only_spool: false, plate } }),
-        fitRow('base', { reason: { code: 'no_estimate', is_only_spool: false } }),
-      ],
-      does_not_fit: [],
-    });
+      await page.list([]);
+      await page.answer('/api/v1/catalogue/fits', {
+        fits: [],
+        cannot_judge: [
+          fitRow('cover', { reason: { code: 'incomplete_estimate', is_only_spool: false, plate } }),
+          fitRow('base', { reason: { code: 'no_estimate', is_only_spool: false } }),
+        ],
+        does_not_fit: [],
+      });
 
-    const buttons = () =>
-      [...document.querySelectorAll('button')].filter(
-        (one) => one.textContent?.trim() === 'Add estimate',
+      const buttons = () =>
+        [...document.querySelectorAll('button')].filter(
+          (one) => one.textContent?.trim() === 'Add estimate',
+        );
+
+      await vi.waitFor(() => expect(buttons()).toHaveLength(1));
+      buttons()[0].click();
+      const figures = {
+        summary: { place: 'in_use', state: 'incomplete', for_filaments: null },
+        channels: [{ channel: 1, grams: '12.50', material: 'PLA', colour_name: 'Sage' }],
+        duration_s: null,
+        not_used: [],
+        grams_include_waste: null,
+      };
+      const petg = {
+        ...figures,
+        summary: {
+          ...figures.summary,
+          for_filaments: [{ material: 'PETG', colour_name: 'Black' }],
+        },
+        channels: [{ channel: 1, grams: '20.00', material: 'PETG', colour_name: 'Black' }],
+      };
+      await page.answer(
+        '/api/v1/imports/plates/plate-2/figures',
+        ambiguous ? [petg, figures] : [figures],
       );
 
-    await vi.waitFor(() => expect(buttons()).toHaveLength(1));
-    buttons()[0].click();
-    const figures = {
-      summary: { place: 'in_use', state: 'incomplete', for_filaments: null },
-      channels: [{ channel: 1, grams: '12.50', material: 'PLA', colour_name: 'Sage' }],
-      duration_s: null,
-      not_used: [],
-      grams_include_waste: null,
-    };
-    const petg = {
-      ...figures,
-      summary: { ...figures.summary, for_filaments: [{ material: 'PETG', colour_name: 'Black' }] },
-      channels: [{ channel: 1, grams: '20.00', material: 'PETG', colour_name: 'Black' }],
-    };
-    await page.answer('/api/v1/imports/plates/plate-2/figures', ambiguous ? [petg, figures] : [figures]);
+      await vi.waitFor(() => {
+        const field = document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]');
 
-    await vi.waitFor(() => {
-      const field = document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]');
-
-      expect(field?.value).toBe(ambiguous ? '' : '12.50');
-    });
-  });
+        expect(field?.value).toBe(ambiguous ? '' : '12.50');
+      });
+    },
+  );
 
   it('checks every model that ran out of time, and moves each to its section', async () => {
     const { answer, list, names, button } = await open('/?fits=free&loaded=1');

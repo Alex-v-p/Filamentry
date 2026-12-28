@@ -327,34 +327,37 @@ describe('a save of Print again without an answer', () => {
     },
   );
 
-  it.each(['done', 'closed'])('reopens the draft after confirmation settles as %s', async (state) => {
-    const answer = decisionAnswer('confirm');
+  it.each(['done', 'closed'])(
+    'reopens the draft after confirmation settles as %s',
+    async (state) => {
+      const answer = decisionAnswer('confirm');
 
-    await load('/m1');
-    await answerAll();
-    await TestBed.inject(Router).navigateByUrl('/m1/print');
-    await answerAll(answer);
-    await press('Enter estimate');
-    await type('Grams of', '18');
-    await answerAll(answer);
+      await load('/m1');
+      await answerAll();
+      await TestBed.inject(Router).navigateByUrl('/m1/print');
+      await answerAll(answer);
+      await press('Enter estimate');
+      await type('Grams of', '18');
+      await answerAll(answer);
 
-    const first = await pressAndLose(
-      'I sliced it as it is now',
-      '/api/v1/imports/figures/e1/confirm',
-    );
-    await press('Close');
-    void TestBed.inject(PendingSaves).lookUpNow();
-    const key = first.headers.get('Idempotency-Key');
+      const first = await pressAndLose(
+        'I sliced it as it is now',
+        '/api/v1/imports/figures/e1/confirm',
+      );
+      await press('Close');
+      void TestBed.inject(PendingSaves).lookUpNow();
+      const key = first.headers.get('Idempotency-Key');
 
-    http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state });
-    await settle();
-    await press('Open again');
-    await answerAll();
+      http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state });
+      await settle();
+      await press('Open again');
+      await answerAll();
 
-    expect(document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')?.value).toBe(
-      '18',
-    );
-  });
+      expect(document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')?.value).toBe(
+        '18',
+      );
+    },
+  );
 
   it('blocks another choice from Details while a drawer decision for that plate is pending', async () => {
     await load('/m1');

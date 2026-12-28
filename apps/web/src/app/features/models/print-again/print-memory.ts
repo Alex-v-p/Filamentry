@@ -233,9 +233,9 @@ export class PrintMemory {
       plateId:
         form.contents.plateId ??
         (isDecision(request)
-          ? shown.answer.plates.find(
+          ? (shown.answer.plates.find(
               (plate) => plate.figures?.summary.estimate_id === request.estimateId,
-            )?.plate_id ?? undefined
+            )?.plate_id ?? undefined)
           : undefined),
       save: form.save,
       shown,
@@ -356,9 +356,7 @@ export class PrintMemory {
       });
     }
 
-    const options = reopen
-      ? { action: { label: 'Open again', run: openAgain } }
-      : undefined;
+    const options = reopen ? { action: { label: 'Open again', run: openAgain } } : undefined;
 
     if (problem) {
       this.toasts.error(`${notSaved} ${problem.detail}`, options);
