@@ -498,6 +498,30 @@ def test_a_line_with_a_slot_joins_one_without_from_that_slot(swapped: Desk) -> N
     assert swapped.lines(print_id) == {("White", 1, Decimal(9))}
 
 
+@pytest.mark.parametrize(("weighed", "is_known"), [(458, True), (455, False)])
+def test_a_joined_line_is_known_with_the_grams_of_the_other_slot(
+    desk: Desk, weighed: int, *, is_known: bool
+) -> None:
+    """White gave 3 g from slot 2 and, by the form, an unknown part from slot 1 beside Black's 9 g.
+    The scale says 12 g in all, so nothing else came off; with 15 g something did."""
+    desk.put_in(1, "White", "10:30")
+    print_id = desk.log(
+        desk.line("Black", "9", channel=1),
+        desk.line("White", None, channel=1),
+        desk.line("White", "3", channel=2),
+    )
+    desk.weigh("White", weighed, "12:00")
+
+    result = desk.move(desk.put_in(1, "White", "09:00"))
+
+    assert result["moved"] == [print_id]
+    assert desk.lines(print_id) == {
+        ("White", 1, Decimal(9) if is_known else None),
+        ("White", 2, Decimal(3)),
+    }
+    assert desk.left()["White"] == weighed
+
+
 def test_a_line_that_can_be_from_two_slots_is_not_joined(desk: Desk) -> None:
     """White went from slot 2 to slot 1 while the print ran."""
     desk.put_in(1, "White", "10:30")
