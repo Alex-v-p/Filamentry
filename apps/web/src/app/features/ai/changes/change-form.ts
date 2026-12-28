@@ -230,8 +230,8 @@ export class ChangeForm {
           noun: 'the checked models',
           plural: true,
           show: (ids) =>
-            this.change().items
-              .filter((item) => ids.includes(item.model_id))
+            this.change()
+              .items.filter((item) => ids.includes(item.model_id))
               .map((item) => item.name)
               .join(', '),
         },
@@ -304,7 +304,9 @@ export class ChangeForm {
 
         if (problem.code === 'change_list_changed') {
           const stillAvailable = latest.items.filter((item) => chosen.has(item.model_id));
-          this.editor()?.fields.modelIds().value.set(stillAvailable.map((item) => item.model_id));
+          this.editor()
+            ?.fields.modelIds()
+            .value.set(stillAvailable.map((item) => item.model_id));
         }
       }),
       catchError(() => of(undefined)),

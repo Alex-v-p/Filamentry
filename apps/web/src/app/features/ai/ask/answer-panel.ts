@@ -386,7 +386,7 @@ export class AnswerPanel {
       void this.begin({
         question: run.question,
         subject: subject ?? history?.subject ?? null,
-        is_chosen: subject ? run.is_subject_chosen : history?.isChosen ?? false,
+        is_chosen: subject ? run.is_subject_chosen : (history?.isChosen ?? false),
       });
     }
   }
