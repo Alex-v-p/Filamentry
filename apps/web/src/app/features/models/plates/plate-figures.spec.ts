@@ -4,12 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { Surfaces } from '../../../shared/ui/surface';
 import {
   cleanUpPage,
   find,
   settle,
   setUpSurfaces,
 } from '../../../shared/ui/surface/surface-testing';
+import { openEstimate } from './estimate-dialog';
 import { PlateFigureList, PlateFigures } from './plate-figures';
 
 const TOTAL = {
@@ -20,6 +22,52 @@ const TOTAL = {
   plates_without_grams: 0,
   plates_without_time: 0,
 };
+
+describe('saving a manual estimate without an answer', () => {
+  afterEach(cleanUpPage);
+
+  it('locks the values and resolves the original save by its key', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const { opener } = await setUpSurfaces();
+    const http = TestBed.inject(HttpTestingController);
+    const saved = vi.fn();
+
+    openEstimate(
+      TestBed.inject(Surfaces),
+      { plate: { key: 'p1', title: 'Cover', colours: [] }, typed: [], saved },
+      opener,
+    );
+    await settle();
+
+    const field = document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')!;
+    const save = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Save figures',
+    )!;
+    const url = '/api/v1/imports/plates/p1/estimates';
+
+    field.value = '12.50';
+    field.dispatchEvent(new Event('input'));
+    save.click();
+    const sent = http.expectOne(url);
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    expect(sent.request.body.channels[0].grams).toBe('12.50');
+    sent.error(new ProgressEvent('error'));
+    await settle();
+
+    expect(field.matches(':disabled')).toBe(true);
+    expect(field.value).toBe('12.50');
+    save.click();
+    http.expectNone(url);
+    http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state: 'done' });
+    await settle();
+
+    expect(saved).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain('Figures saved');
+  });
+});
 
 async function totalOf(changes: object): Promise<string> {
   TestBed.configureTestingModule({

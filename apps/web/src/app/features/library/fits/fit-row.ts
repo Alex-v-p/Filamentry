@@ -285,7 +285,10 @@ export class FitRowView {
             return;
           }
 
-          const figures = sets.find((set) => set.summary.place === 'in_use');
+          const inUse = sets.filter((set) => set.summary.place === 'in_use');
+          // A fit reason names the plate, without identifying a filament-specific estimate.
+          const figures =
+            inUse.length === 1 && inUse[0].summary.for_filaments === null ? inUse[0] : null;
           const typed = figures
             ? [
                 {

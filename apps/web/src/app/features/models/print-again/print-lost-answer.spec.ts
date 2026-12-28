@@ -11,6 +11,7 @@ import { SessionStore } from '../../../core/auth/session-store';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { modelsRoutes } from '../models.routes';
+import { PrintMemory } from './print-memory';
 import { answerOf } from './print-testing';
 import type { FigureSet, PrintAgain } from './print-types';
 
@@ -253,6 +254,51 @@ describe('a save of Print again without an answer', () => {
     expect(buttons.textContent).toContain('Check again');
   });
 
+  function decisionAnswer(action: 'confirm' | 'use'): PrintAgain {
+    const base = answerOf();
+    const state = action === 'confirm' ? 'not_confirmed' : 'current';
+    const figures: FigureSet = {
+      asks_shape: false,
+      channels: base.plates[0].lines,
+      colour_change_waste: null,
+      conflicts: [],
+      duration_s: 3120,
+      grams_include_waste: null,
+      is_confirmed: false,
+      more_file_ids: [],
+      not_used: [],
+      outcome_key: 'plate-basis',
+      shape_not_checked: true,
+      summary: {
+        estimate_id: 'e1',
+        for_filaments: null,
+        model_file_id: 'f1',
+        origin: 'gcode',
+        place: action === 'confirm' ? 'in_use' : 'beside',
+        state,
+        waits_for_revision_id: null,
+      },
+      total_grams: '12.50',
+      verdict: {
+        by_date: null,
+        differences: [],
+        has_project: false,
+        missing_in_both: [],
+        not_checked: [],
+        not_compared: [],
+        reason: null,
+        shape_reading: 'read',
+        state,
+      },
+    };
+    return {
+      ...base,
+      plates: [{ ...base.plates[0], figures, state }],
+      still_needed: action === 'use' ? [{ code: 'figures_not_in_use', plate_id: 'p1' }] : [],
+      can_add: false,
+    };
+  }
+
   it.each([
     ['confirm', 'I sliced it as it is now', 'Estimate confirmed'],
     ['use', 'Use these figures', 'These figures are in use'],
@@ -260,48 +306,7 @@ describe('a save of Print again without an answer', () => {
     'recovers the %s request by its key after a reload',
     async (action, label, message) => {
       const url = `/api/v1/imports/figures/e1/${action}`;
-      const base = answerOf();
-      const state = action === 'confirm' ? 'not_confirmed' : 'current';
-      const figures: FigureSet = {
-        asks_shape: false,
-        channels: base.plates[0].lines,
-        colour_change_waste: null,
-        conflicts: [],
-        duration_s: 3120,
-        grams_include_waste: null,
-        is_confirmed: false,
-        more_file_ids: [],
-        not_used: [],
-        outcome_key: 'plate-basis',
-        shape_not_checked: true,
-        summary: {
-          estimate_id: 'e1',
-          for_filaments: null,
-          model_file_id: 'f1',
-          origin: 'gcode',
-          place: action === 'confirm' ? 'in_use' : 'beside',
-          state,
-          waits_for_revision_id: null,
-        },
-        total_grams: '12.50',
-        verdict: {
-          by_date: null,
-          differences: [],
-          has_project: false,
-          missing_in_both: [],
-          not_checked: [],
-          not_compared: [],
-          reason: null,
-          shape_reading: 'read',
-          state,
-        },
-      };
-      const answer: PrintAgain = {
-        ...base,
-        plates: [{ ...base.plates[0], figures, state }],
-        still_needed: action === 'use' ? [{ code: 'figures_not_in_use', plate_id: 'p1' }] : [],
-        can_add: false,
-      };
+      const answer = decisionAnswer(action);
 
       await load('/m1/print');
       await answerAll(answer);
@@ -321,6 +326,81 @@ describe('a save of Print again without an answer', () => {
       expect(document.body.textContent).not.toContain(NO_ANSWER_FIGURES);
     },
   );
+
+  it.each(['done', 'closed'])('reopens the draft after confirmation settles as %s', async (state) => {
+    const answer = decisionAnswer('confirm');
+
+    await load('/m1');
+    await answerAll();
+    await TestBed.inject(Router).navigateByUrl('/m1/print');
+    await answerAll(answer);
+    await press('Enter estimate');
+    await type('Grams of', '18');
+    await answerAll(answer);
+
+    const first = await pressAndLose(
+      'I sliced it as it is now',
+      '/api/v1/imports/figures/e1/confirm',
+    );
+    await press('Close');
+    void TestBed.inject(PendingSaves).lookUpNow();
+    const key = first.headers.get('Idempotency-Key');
+
+    http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state });
+    await settle();
+    await press('Open again');
+    await answerAll();
+
+    expect(document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')?.value).toBe(
+      '18',
+    );
+  });
+
+  it('blocks another choice from Details while a drawer decision for that plate is pending', async () => {
+    await load('/m1');
+    await answerAll();
+    await TestBed.inject(Router).navigateByUrl('/m1/print');
+    await answerAll(decisionAnswer('use'));
+    const first = await pressAndLose('Use these figures', '/api/v1/imports/figures/e1/use');
+
+    await press('Close');
+    await load('/m1');
+    const memory = TestBed.inject(PrintMemory);
+
+    memory.resumePlateDecision('m1', 'p1', () => undefined);
+    memory.savePlateDecision('m1', 'p1', { action: 'use', estimateId: 'e2' }, () => undefined);
+    http.expectNone('/api/v1/imports/figures/e2/use');
+    expect(memory.isPlateSaving('p1')).toBe(true);
+
+    const key = first.headers.get('Idempotency-Key');
+
+    http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state: 'done' });
+    await settle();
+    expect(memory.isPlateSaving('p1')).toBe(false);
+  });
+
+  it('blocks a drawer choice for a plate with a pending decision from Details', async () => {
+    await load('/m1');
+    await answerAll();
+    const memory = TestBed.inject(PrintMemory);
+
+    memory.savePlateDecision('m1', 'p1', { action: 'use', estimateId: 'e2' }, () => undefined);
+    http.expectOne('/api/v1/imports/figures/e2/use').error(new ProgressEvent('error'));
+    await settle();
+    await TestBed.inject(Router).navigateByUrl('/m1/print');
+    await answerAll(decisionAnswer('use'));
+
+    const use = button('Use these figures');
+
+    expect(use.getAttribute('aria-disabled')).toBe('true');
+    await press('Use these figures');
+    http.expectNone('/api/v1/imports/figures/e1/use');
+
+    http.expectOne((request) => request.url.endsWith('/outcome')).flush({ state: 'done' });
+    await settle();
+
+    expect(use.hasAttribute('aria-disabled')).toBe(false);
+  });
 
   it('reads the plates of the model page again once the figures are saved', async () => {
     await openChosen();

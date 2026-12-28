@@ -67,6 +67,7 @@ import {
   FigureDecision,
   PrintMemory,
   PrintRequest,
+  Shown,
   TypedAgainst,
   UnsettledSave,
   figureDecisionText,
@@ -356,6 +357,19 @@ export class PrintDrawer {
 
     this.askAfterChanges();
     this.takeOverAfterReload();
+    effect(() => {
+      if (this.memory.restored()) {
+        const plates = this.answer()?.plates ?? [];
+
+        untracked(() => {
+          for (const { plate_id } of plates) {
+            if (plate_id) {
+              this.memory.resumePlateDecision(this.modelId, plate_id, () => this.ask());
+            }
+          }
+        });
+      }
+    });
     this.showSaveNote();
     this.keepFormsOpen();
     this.refreshWhileVisible();
@@ -899,16 +913,16 @@ export class PrintDrawer {
     const plate = this.answer()!.plates.find((one) => one.plate_id === need.plate_id);
     const id = plate?.figures?.summary.estimate_id;
 
-    if (id) {
-      void this.saveDecision({ action: 'use', estimateId: id });
+    if (plate?.plate_id && id) {
+      void this.saveDecision(plate.plate_id, { action: 'use', estimateId: id });
     }
   }
 
   protected confirmFigures(plate: PrintPlate): void {
     const figures = plate.figures;
 
-    if (figures) {
-      void this.saveDecision({
+    if (plate.plate_id && figures) {
+      void this.saveDecision(plate.plate_id, {
         action: 'confirm',
         estimateId: figures.summary.estimate_id,
         body: { outcome_key: figures.outcome_key, also: [] },
@@ -916,14 +930,20 @@ export class PrintDrawer {
     }
   }
 
-  private async saveDecision(request: FigureDecision): Promise<void> {
+  protected isPlateSaving(plateId?: string | null): boolean {
+    return !!plateId && this.memory.isPlateSaving(plateId);
+  }
+
+  private async saveDecision(plateId: string, request: FigureDecision): Promise<void> {
     const answer = this.answer();
 
-    if (!answer || this.isSaving() || this.unanswered()) {
+    this.memory.resumePlateDecision(this.modelId, plateId, () => undefined);
+
+    if (!answer || this.isSaving() || this.unanswered() || this.isPlateSaving(plateId)) {
       return;
     }
 
-    const held = this.start(this.figuresKey.keyFor(request), request, answer);
+    const held = this.start(this.figuresKey.keyFor(request), request, answer, plateId);
 
     this.addProblem.set(null);
     this.isSaving.set(true);
@@ -939,9 +959,16 @@ export class PrintDrawer {
     }
   }
 
-  private decisionEnded(action: FigureDecision['action'], end: SaveEnd<unknown>): boolean {
+  private decisionEnded(
+    action: FigureDecision['action'],
+    end: SaveEnd<unknown>,
+    shown: Shown,
+  ): boolean {
     const { savedText, notSaved } = figureDecisionText(action);
-    const isOpen = this.surface.isOpen();
+
+    if (!this.surface.isOpen()) {
+      return this.memory.reportClosedDrawer(this.modelId, action, end, shown);
+    }
 
     this.unanswered.set(null);
     this.figuresKey.reset();
@@ -949,12 +976,8 @@ export class PrintDrawer {
     if (end.kind === 'refused' || end.kind === 'closed') {
       const text = `${notSaved} ${end.problem.detail}`;
 
-      if (isOpen) {
-        this.addProblem.set(text);
-        this.ask();
-      } else {
-        this.toasts.error(text);
-      }
+      this.addProblem.set(text);
+      this.ask();
 
       return false;
     }
@@ -964,9 +987,7 @@ export class PrintDrawer {
     this.memory.noteStored();
     this.toasts.success(savedText);
 
-    if (isOpen) {
-      this.ask();
-    }
+    this.ask();
 
     return true;
   }
@@ -1068,7 +1089,12 @@ export class PrintDrawer {
 
   // --- A save of which the outcome isn't known ----------------------------------------------------
 
-  private start(key: string, request: PrintRequest, answer: PrintAgain): UnsettledSave {
+  private start(
+    key: string,
+    request: PrintRequest,
+    answer: PrintAgain,
+    plateId?: string,
+  ): UnsettledSave {
     const shown = {
       answer,
       choices: this.choices(),
@@ -1079,19 +1105,19 @@ export class PrintDrawer {
     return this.memory.start(
       this.modelId,
       key,
-      { request, shown },
-      this.tellerOf(request.action, answer),
+      { request, shown, plateId },
+      this.tellerOf(request.action, shown),
     );
   }
 
-  private tellerOf(action: UnsettledSave['action'], answer: PrintAgain): UnsettledSave['tell'] {
+  private tellerOf(action: UnsettledSave['action'], shown: Shown): UnsettledSave['tell'] {
     switch (action) {
       case 'add':
-        return (end) => this.addEnded(end, answer);
+        return (end) => this.addEnded(end, shown.answer);
       case 'figures':
-        return (end) => this.figuresEnded(end, answer);
+        return (end) => this.figuresEnded(end, shown.answer);
       default:
-        return (end) => this.decisionEnded(action, end);
+        return (end) => this.decisionEnded(action, end, shown);
     }
   }
 
@@ -1136,7 +1162,7 @@ export class PrintDrawer {
   private showUnsettled(held: UnsettledSave): void {
     clearTimeout(this.timer);
     this.request?.unsubscribe();
-    held.tell = this.tellerOf(held.action, held.shown.answer);
+    held.tell = this.tellerOf(held.action, held.shown);
     this.unanswered.set(held);
     this.answeredFor.set(untracked(this.wishText));
 

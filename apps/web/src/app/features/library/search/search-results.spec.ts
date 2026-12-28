@@ -282,7 +282,7 @@ describe('the results of a search', () => {
     });
   });
 
-  it('keeps focus in the results after returning to Put back during the save', async () => {
+  it('keeps focus after returning to Put back between the reply and the refreshed results', async () => {
     const { answer, button, harness, list, page } = await open('/?q=bracket');
 
     await list([], 'none');
@@ -299,12 +299,16 @@ describe('the results of a search', () => {
     restore.focus();
     restore.click();
     button('Clear search')!.focus();
-    restore.focus();
     await answer('/api/v1/catalogue/archive', {
       changed: 1,
       event_id: null,
       items: [{ id: 'a', name: 'NAS drive rail', state: 'done', problem: null }],
     });
+    await vi.waitFor(() =>
+      expect(TestBed.inject(ToastQueue).current()?.text).toContain('back in the library'),
+    );
+    restore.focus();
+    expect(document.activeElement).toBe(restore);
     await list([model({ id: 'a' })], 'several');
 
     await vi.waitFor(() => {

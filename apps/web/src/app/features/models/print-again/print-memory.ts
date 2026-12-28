@@ -3,6 +3,7 @@
  * place, and a save of which the outcome isn't known yet.
  */
 import { Injectable, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { Observable, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -14,7 +15,7 @@ import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { keepFocusNear } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { modelLinks } from '../data/model-links';
-import type { Choices } from './print-choices';
+import { Choices, closingSentence } from './print-choices';
 import type { PrintAgain, PrintWish } from './print-types';
 
 /** The figures that were on screen when the owner started typing. */
@@ -52,6 +53,8 @@ export type Shown = Kept & { answer: PrintAgain };
 export interface UnsettledSave<Snapshot = Shown> {
   action: PrintRequest['action'];
 
+  plateId?: string;
+
   /** It holds the key, and `PendingSaves` looks it up. */
   save: TrackedSave<unknown>;
 
@@ -67,6 +70,8 @@ export interface UnsettledSave<Snapshot = Shown> {
 /** What a reload keeps of it, as text. */
 interface KeptPrintSave<Snapshot = Shown> {
   request: PrintRequest;
+
+  plateId?: string;
 
   shown: Snapshot;
 }
@@ -114,6 +119,8 @@ export class PrintMemory {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly router = inject(Router);
+
   private readonly timesStored = signal(0);
 
   /** Rises when a drawer has stored something that the model page shows. */
@@ -152,7 +159,13 @@ export class PrintMemory {
 
     this.pending.keepOverReload(textOf(id, modelId, key, kept));
 
-    return this.hold(id, { action: kept.request.action, save, shown: kept.shown, tell });
+    return this.hold(id, {
+      action: kept.request.action,
+      plateId: kept.plateId,
+      save,
+      shown: kept.shown,
+      tell,
+    });
   }
 
   private hold<Snapshot extends Shown | null>(
@@ -217,14 +230,26 @@ export class PrintMemory {
     // The drawer that asks for it sets its own `tell` at once.
     return this.hold(id, {
       action: request.action,
+      plateId:
+        form.contents.plateId ??
+        (isDecision(request)
+          ? shown.answer.plates.find(
+              (plate) => plate.figures?.summary.estimate_id === request.estimateId,
+            )?.plate_id ?? undefined
+          : undefined),
       save: form.save,
       shown,
-      tell: () => false,
+      tell: (end) => this.reportClosedDrawer(modelId, request.action, end, shown),
     });
   }
 
   isPlateSaving(plateId: string): boolean {
-    return !!this.active(plateSaveId(plateId));
+    return (
+      !!this.active(plateSaveId(plateId)) ||
+      [...this.unsettled().values()].some(
+        (held) => held.plateId === plateId && !held.save.isForgotten,
+      )
+    );
   }
 
   savePlateDecision(
@@ -236,7 +261,9 @@ export class PrintMemory {
   ): void {
     const id = plateSaveId(plateId);
 
-    if (this.active(id)) {
+    this.resumePlateDecision(modelId, plateId, changed);
+
+    if (this.isPlateSaving(plateId)) {
       return;
     }
 
@@ -264,7 +291,10 @@ export class PrintMemory {
   resumePlateDecision(modelId: string, plateId: string, changed: () => void): void {
     const id = plateSaveId(plateId);
 
-    if (this.active(id)) {
+    // The drawer can have started the decision before the Details page or a reload.
+    this.unsettledOf(modelId);
+
+    if (this.isPlateSaving(plateId)) {
       return;
     }
 
@@ -293,6 +323,52 @@ export class PrintMemory {
     if (save.isWaiting()) {
       withoutAnswer();
     }
+  }
+
+  reportClosedDrawer(
+    modelId: string,
+    action: PrintRequest['action'],
+    end: SaveEnd<unknown>,
+    shown: Shown,
+  ): boolean {
+    const { savedText, notSaved } = TEXTS[action];
+    const problem = end.kind === 'refused' || end.kind === 'closed' ? end.problem : null;
+    const changed = closingSentence(shown.choices, shown.started, {
+      revision: shown.answer.revision.label,
+      spool: null,
+    });
+    const isDecision = action === 'confirm' || action === 'use';
+    const reopen = !!problem || (isDecision && !!changed);
+    const openAgain = () => void this.router.navigateByUrl(modelLinks.printAgain(modelId));
+
+    if (reopen) {
+      this.pending.keep({
+        id: printDraftId(modelId),
+        name: 'your choices for Print again',
+        title: 'Print again',
+        about: 'Print again',
+        contents: { ...shown, problem: problem?.detail },
+        save: null,
+        problem,
+        reopen: openAgain,
+        saved: () => undefined,
+        released: () => undefined,
+      });
+    }
+
+    const options = reopen
+      ? { action: { label: 'Open again', run: openAgain } }
+      : undefined;
+
+    if (problem) {
+      this.toasts.error(`${notSaved} ${problem.detail}`, options);
+      return false;
+    }
+
+    this.noteStored();
+    this.toasts.success(savedText, options);
+
+    return true;
   }
 
   private reportPlateDecision(
@@ -387,7 +463,10 @@ export class PrintMemory {
 
   /** Only once: a drawer that is opened later starts anew. */
   take(modelId: string): Kept | null {
-    const value = this.kept.get(modelId) ?? null;
+    const value =
+      this.pending.take<Kept, unknown>(printDraftId(modelId))?.contents ??
+      this.kept.get(modelId) ??
+      null;
 
     this.kept.delete(modelId);
 
@@ -401,6 +480,10 @@ function keptId(modelId: string): string {
 
 function plateSaveId(plateId: string): string {
   return `plate-figures-${plateId}`;
+}
+
+function printDraftId(modelId: string): string {
+  return `print-draft-${modelId}`;
 }
 
 function textOf(

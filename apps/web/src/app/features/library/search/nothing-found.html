@@ -135,7 +135,8 @@
                 type="button"
                 class="btn sm"
                 [disabled]="connection.isOffline()"
-                (click)="acceptTag(tag, accept)"
+                (focus)="followFocus(accept)"
+                (click)="acceptTag(tag)"
               >
                 Accept tag
               </button>
@@ -165,7 +166,8 @@
         type="button"
         class="btn sm flex-none"
         [disabled]="connection.isOffline()"
-        (click)="putBack(model, restore)"
+        (focus)="followFocus(restore)"
+        (click)="putBack(model)"
       >
         Put back
       </button>
