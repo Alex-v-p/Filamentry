@@ -1,17 +1,19 @@
 """Shapes of a question, its answer, and the changes that AI proposes."""
 
+from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from filamentry.ai.answers import LibraryFilter, PlateFilter
 from filamentry.ai.contracts import ChangeSort, ChangeState, RunStatus
 from filamentry.ai.print_check_rules import Handling, PrintCheckTitle, PrinterSays
 from filamentry.ai.schemas_detection import PrintCoverageOut
 from filamentry.ai.text import PlainText
-from filamentry.core.quantities import Seconds, UtcInstant
+from filamentry.core.clock import local_timezone
+from filamentry.core.quantities import Seconds, UtcInstant, format_decimal
 
 
 # ── Text with named places ──────────────────────────────────────────────────────────────────────
@@ -50,6 +52,30 @@ class AnswerLink(BaseModel):
 
 
 AnswerPart = Annotated[AnswerText | AnswerValue | AnswerLink, Field(discriminator="type")]
+type Line = list[AnswerPart]
+
+
+def line(*parts: str | AnswerValue | AnswerLink) -> Line:
+    """Plain words and the values and names that the app filled in."""
+    return [AnswerText(text=part) if isinstance(part, str) else part for part in parts]
+
+
+def grams_value(grams: Decimal) -> AnswerValue:
+    return AnswerValue(kind=ValueKind.GRAMS, value=format_decimal(grams))
+
+
+def words_value(words: str) -> AnswerValue:
+    return AnswerValue(kind=ValueKind.WORDS, value=words)
+
+
+def count_value(count: int) -> AnswerValue:
+    return AnswerValue(kind=ValueKind.COUNT, value=str(count))
+
+
+def day_value(moment: datetime) -> AnswerValue:
+    day = moment.astimezone(local_timezone()).date()
+
+    return AnswerValue(kind=ValueKind.DAY, value=day.isoformat())
 
 
 # ── Asking ──────────────────────────────────────────────────────────────────────────────────────
@@ -62,6 +88,15 @@ class SubjectKind(StrEnum):
 class QuestionSubject(BaseModel):
     kind: SubjectKind
     id: UUID
+
+
+class SubjectFrom(StrEnum):
+    """Why the question was taken for its subject."""
+
+    OPEN = "open"  # "which was open"
+    CHOSEN = "chosen"  # "You chose X."
+    NAMED = "named"  # by the words of the question
+    LAST_OPENED = "last_opened"  # "the last model you opened"
 
 
 class QuestionRequest(BaseModel):
@@ -95,33 +130,48 @@ class QuestionOutcome(StrEnum):
 class AnswerSource(BaseModel):
     kind: str
     id: UUID | None
-    line: list[AnswerPart]
+    line: Line
 
 
 class SpoolAmount(BaseModel):
-    """A row of the planner's numbers under "Why doesn't it fit"."""
+    """A row of the planner's numbers under "Why doesn't it fit". None: unknown."""
 
     spool: AnswerLink
     on_spool: AnswerValue | None
+    weighed_at: UtcInstant | None
     reserved: AnswerValue | None
     needed: AnswerValue | None
+    together: AnswerValue | None  # reserved and needed
     short: AnswerValue | None
     is_at_least: bool
     plates: list[AnswerLink]
 
 
+class AnswerWarning(BaseModel):
+    """A sentence that never leaves the figures, such as "The label is using Black A"."""
+
+    code: str
+    line: Line
+
+
+class TextBy(StrEnum):
+    AI = "ai"
+    APP = "app"  # "Worked out by the planner, not by AI", and the prepared text of the sample AI
+
+
 class WrittenAnswer(BaseModel):
     """Always with a source. ``not_known`` is empty when nothing is missing."""
 
-    title: list[AnswerPart]
-    sentences: list[list[AnswerPart]]
+    title: Line
+    sentences: list[Line]
     amounts: list[SpoolAmount]
-    # Codes of sentences about a spool in use and what else goes with the figures.
-    warnings: list[str]
+    # About a spool in use, and what else goes with the figures.
+    warnings: list[AnswerWarning]
     sources: list[AnswerSource]
-    not_known: list[list[AnswerPart]]
+    not_known: list[Line]
     main_link: AnswerLink | None
     other_link: AnswerLink | None
+    text_by: TextBy
 
 
 class ChosenFilter(BaseModel):
@@ -234,6 +284,7 @@ class AskedQuestion(BaseModel):
     question: str | None
     subject: AnswerLink | None
     is_subject_chosen: bool
+    subject_from: SubjectFrom | None
     asked_at: UtcInstant
     finished_at: UtcInstant | None
 
@@ -256,14 +307,3 @@ class AskedQuestion(BaseModel):
     candidates: list[AnswerLink]
     model_name: str | None
     sample: bool
-
-
-# ── The older routes, until the ones above take over ────────────────────────────────────────────
-class AskRequest(BaseModel):
-    question: Annotated[PlainText, Field(min_length=1, max_length=500)]
-    model_id: UUID | None = None  # the model the owner is looking at
-
-
-class FiltersRequest(BaseModel):
-    library_filter: LibraryFilter | None = None
-    plate_filter: PlateFilter | None = None
