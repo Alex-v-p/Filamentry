@@ -107,6 +107,7 @@ def test_t5_a_spool_in_two_slots_is_refused_until_it_is_moved(
         "Black A",
         "White",
         None,
+        None,
     ]
 
 
