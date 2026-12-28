@@ -165,7 +165,10 @@ describe('LibraryPage', () => {
 
     const tiles = [...page().querySelectorAll('app-tile-grid app-model-tile')];
 
-    tiles[0].querySelector<HTMLElement>('[data-tile-tick]')!.click();
+    const checkbox = (tile: Element) =>
+      tile.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+    checkbox(tiles[0]).click();
     harness.detectChanges();
 
     tiles[1]
@@ -173,12 +176,7 @@ describe('LibraryPage', () => {
       .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
     harness.detectChanges();
 
-    expect(tiles.map((tile) => tile.querySelector('input[type="checkbox"]')?.checked)).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect(tiles.map((tile) => checkbox(tile).checked)).toEqual([true, true, false, false]);
   });
 
   it('keeps all tiles the same size without a picture', async () => {
