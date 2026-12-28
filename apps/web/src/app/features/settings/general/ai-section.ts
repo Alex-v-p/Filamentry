@@ -1,8 +1,11 @@
 import { Component, inject, linkedSignal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom, map, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { Connection } from '../../../core/shell/connection';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
 import { SwitchField, createImmediateSave } from '../../../shared/ui/forms';
@@ -11,13 +14,44 @@ import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
 
-/** The one AI switch of this version: no screen asks AI for anything new yet. */
+type Controls = components['schemas']['ControlsOut'];
+
+interface Switches {
+  enabled: boolean;
+  autoAccept: boolean;
+}
+
+function switchesOf(controls: Controls | undefined): Switches {
+  return {
+    enabled: controls?.enabled ?? false,
+    autoAccept: controls?.auto_accept_tags ?? false,
+  };
+}
+
+/** What the switch can’t bring yet; empty when everything is there. */
+function missingText(): string {
+  const missing = [
+    BUILT_PAGES.ai ? null : 'written answers',
+    BUILT_PAGES.searchByMeaning ? null : 'search by meaning',
+    BUILT_PAGES.suggestedTags ? null : 'new tag suggestions',
+  ].filter((name) => name !== null);
+
+  return missing.length === 0 ? '' : `Not part of this version: ${missing.join(', ')}.`;
+}
+
+/** The two AI switches of the settings; the rest is on the AI settings page. */
 @Component({
   selector: 'app-ai-section',
-  imports: [LoadContent, LoadState, SectionTitle, SettingRow, SwitchField],
+  imports: [LoadContent, LoadState, RouterLink, SectionTitle, SettingRow, SwitchField],
   host: { class: 'col g8' },
   template: `
-    <h2 class="t2" appSectionTitle="ai">AI</h2>
+    <div class="row sp">
+      <h2 class="t2" appSectionTitle="ai">AI</h2>
+
+      @if (pages.aiSettings) {
+        <a class="link" routerLink="/ai/settings">All AI settings</a>
+      }
+    </div>
 
     <app-load-state
       variant="part"
@@ -27,25 +61,45 @@ import { SettingRow } from '../setting-row';
       what="Loading your AI settings"
     >
       <ng-template appLoadContent>
-        <app-setting-row
-          title="Use AI"
-          text="Search, filament and planning work without it. Written answers, search by meaning and new tag suggestions aren’t part of this version."
-        >
+        <app-setting-row title="Use AI" [text]="useText">
           <app-switch-field
             label="Use AI"
             hideLabel
             [(checked)]="showsEnabled"
-            [saveStatus]="enabled.status()"
-            [saveProblem]="enabled.problem()"
+            [saveStatus]="switches.status()"
+            [saveProblem]="switches.problem()"
             [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
             (checkedChange)="setEnabled($event)"
           />
         </app-setting-row>
+
+        @if (pages.suggestedTags) {
+          <app-setting-row
+            title="Accept AI tags by themselves"
+            text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
+          >
+            <app-switch-field
+              label="Accept AI tags by themselves"
+              hideLabel
+              [(checked)]="showsAutoAccept"
+              [saveStatus]="switches.status()"
+              [saveProblem]="switches.problem()"
+              [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+              (checkedChange)="setAutoAccept($event)"
+            />
+          </app-setting-row>
+        }
       </ng-template>
     </app-load-state>
   `,
 })
 export class AiSection {
+  protected readonly pages = BUILT_PAGES;
+
+  protected readonly useText = ['Search, filament and planning work without it.', missingText()]
+    .filter(Boolean)
+    .join(' ');
+
   private readonly api = inject(ApiClient);
 
   private readonly surfaces = inject(Surfaces);
@@ -57,14 +111,21 @@ export class AiSection {
     load: () => this.api.get('/api/v1/ai/controls'),
   });
 
-  protected readonly enabled = createImmediateSave<boolean>({
+  /** One queue for both switches: they are one record with one version. */
+  protected readonly switches = createImmediateSave<Switches>({
     id: 'settings-ai-switches',
     name: 'Your AI settings',
-    current: () => this.controls.data()?.enabled ?? false,
+    current: () => switchesOf(this.controls.data()),
     version: () => this.controls.data()?.version ?? null,
-    send: (isEnabled, idempotencyKey) => {
+    same: (first, second) =>
+      first.enabled === second.enabled && first.autoAccept === second.autoAccept,
+    send: (state, idempotencyKey) => {
       const store = this.controls.setter();
-      const body = { ...this.controls.data()!, enabled: isEnabled };
+      const body = {
+        ...this.controls.data()!,
+        enabled: state.enabled,
+        auto_accept_tags: state.autoAccept,
+      };
 
       return this.api.put('/api/v1/ai/controls', { body, idempotencyKey }).pipe(tap(store));
     },
@@ -73,22 +134,45 @@ export class AiSection {
 
       return this.api.get('/api/v1/ai/controls').pipe(
         tap(store),
-        map((controls) => controls.enabled),
+        map((controls) => switchesOf(controls)),
       );
     },
   });
 
-  /** What the switch shows. It flips before the question, so "no" has to put it back. */
-  protected readonly showsEnabled = linkedSignal(() => this.enabled.state());
+  /** What the switches show. They flip before the question, so "no" has to put them back. */
+  protected readonly showsEnabled = linkedSignal(() => this.switches.state().enabled);
+
+  protected readonly showsAutoAccept = linkedSignal(() => this.switches.state().autoAccept);
 
   /** Turning AI off asks first, because running work stops (F23.11). */
-  protected async setEnabled(isEnabled: boolean): Promise<void> {
-    if (!isEnabled && !(await this.askToTurnOff())) {
-      this.showsEnabled.set(this.enabled.state());
+  protected async setEnabled(enabled: boolean): Promise<void> {
+    if (!enabled && !(await this.askToTurnOff())) {
+      this.showsEnabled.set(this.switches.state().enabled);
       return;
     }
 
-    this.enabled.set(isEnabled);
+    this.switches.set({ ...this.switches.state(), enabled });
+  }
+
+  protected async setAutoAccept(autoAccept: boolean): Promise<void> {
+    const agreed =
+      !autoAccept ||
+      (await ask(this.surfaces, {
+        title: 'Accept AI tags without asking?',
+        paragraphs: [
+          'New tags from AI are added at once. Each one is marked as AI and can be undone. ' +
+            'Tags you typed or locked never change. It only covers tags.',
+        ],
+        stay: 'Keep asking me',
+        go: 'Accept them',
+      }));
+
+    if (!agreed) {
+      this.showsAutoAccept.set(this.switches.state().autoAccept);
+      return;
+    }
+
+    this.switches.set({ ...this.switches.state(), autoAccept });
   }
 
   private async askToTurnOff(): Promise<boolean> {

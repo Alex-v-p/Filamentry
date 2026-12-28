@@ -1,6 +1,8 @@
 /** The header menu and the phone's More list, in the order of docs/design/D0.md. */
 import type { IconName } from '../../shared/ui/icon/icons';
 
+import { BUILT_PAGES } from './built-pages';
+
 export interface ShellMenuEntry {
   label: string;
 
@@ -31,6 +33,7 @@ export const MENU_ENTRIES: readonly ShellMenuEntry[] = [
     hint: 'Models you put away',
     showsArchivedCount: true,
   },
+  ...(BUILT_PAGES.ai ? [{ label: 'AI', icon: 'ai', path: '/ai' } as const] : []),
   { label: 'Settings', icon: 'cog', path: '/settings', hint: 'Hours, filament, printer, alerts' },
   { label: 'Storage and backup', icon: 'parts', pageIcon: 'drive', path: '/storage' },
 ];

@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
@@ -34,14 +35,22 @@ import { Kind, alertsText } from './summaries';
           [text]="
             data.ai.enabled && data.ai.detection_enabled
               ? 'On. Checks one picture every 30 s while something is printing.'
-              : 'Off. Setting it up isn’t part of this version.'
+              : pages.cameraDetection
+                ? 'Off.'
+                : 'Off. Setting it up isn’t part of this version.'
           "
-        />
+        >
+          @if (pages.cameraDetection) {
+            <a class="btn" routerLink="/alerts/detection">Open</a>
+          }
+        </app-setting-row>
       </ng-template>
     </app-load-state>
   `,
 })
 export class AlertsSection {
+  protected readonly pages = BUILT_PAGES;
+
   private readonly api = inject(ApiClient);
 
   private readonly clock = inject(Clock);

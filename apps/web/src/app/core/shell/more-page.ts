@@ -6,8 +6,14 @@ import { ApiClient } from '../api/api-client';
 import { createResource } from '../data/resource';
 import { DemoState } from '../demo/demo-state';
 import { Clock } from '../format/clock';
-import { lastBackupLine, offlineFoldersLine, storageProblemLine } from '../status/short-lines';
+import {
+  aiStatusLine,
+  lastBackupLine,
+  offlineFoldersLine,
+  storageProblemLine,
+} from '../status/short-lines';
 import { StorageStatus } from '../status/storage-status';
+import { BUILT_PAGES } from './built-pages';
 import { jobLine } from './job-line';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import { MENU_ENTRIES, ShellMenuEntry } from './menu-entries';
@@ -53,6 +59,11 @@ export class MorePage {
     load: () => this.api.get('/api/v1/storage/health'),
   });
 
+  private readonly ai = createResource({
+    params: () => (BUILT_PAGES.ai ? 'more-ai' : undefined),
+    load: () => this.api.get('/api/v1/ai/status'),
+  });
+
   /** "Filamentry 0.1.0, with demo data"; empty until the version is known. */
   protected readonly version = computed(() => {
     const version = this.health.data()?.version;
@@ -74,6 +85,7 @@ export class MorePage {
     const folders = offlineFoldersLine(health);
 
     return {
+      '/ai': aiStatusLine(this.ai.data()),
       '/storage': problem ?? lastBackupLine(backups, this.clock.now()),
       ...(folders ? { '/settings': folders } : {}),
     };
