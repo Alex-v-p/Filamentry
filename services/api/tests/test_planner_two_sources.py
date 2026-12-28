@@ -1,5 +1,6 @@
 """The owner's own plan when the printer source changes (docs/design/D9.md, "Which clock")."""
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -18,16 +19,21 @@ from filamentry.demo.data import at
 from filamentry.demo.seed import NOTHING_MADE
 from filamentry.demo.state import mark_loaded
 from filamentry.planner import plan_store
+from filamentry.planner import service as planner
 from filamentry.planner.follow import round as follow_round
 from filamentry.planner.follow.page import read_page
 from filamentry.planner.follow.plan_clock import PlanClock, clock_of_plan
 from filamentry.planner.models import RunRow
 from filamentry.planner.plan_contracts import PlanState
 from filamentry.planner.plan_models import PlanRow, PlanRunRow
+from filamentry.planner.versions import list_versions
 from filamentry.spools.models import ReservationRow, Spool
 from tests.filament_scene import follow
 from tests.planner_scene import PlannerScene, accepted_plan, open_project
 from tests.test_demo_plan import accept, own_thing
+from tests.test_planner_accept_support import new_desk
+from tests.test_planner_accept_undo import undo
+from tests.test_planner_builds_support import enclosure_with_parts
 from tests.test_planner_calculate_support import PLANNER, calculate, reservations
 
 pytestmark = pytest.mark.postgres
@@ -242,3 +248,51 @@ def test_planning_a_model_is_not_told_as_a_print_that_started(
     )
 
     assert added.summary.startswith("Added NAS enclosure to your planning list")
+
+
+# --- What stands outside the files of this slice --------------------------------------------------
+
+
+@pytest.mark.xfail(strict=True, reason="w8 point 6: planner/builds/adding.py says 'Started'")
+def test_adding_a_model_with_parts_is_not_told_as_a_print_that_started(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enclosure_with_parts(session, monkeypatch).build()
+    [added], _ = activity.list_events(
+        session, ActivityFilter(actions=("project.started",)), limit=5
+    )
+
+    assert added.summary.startswith("Added NAS enclosure to your planning list")
+
+
+@pytest.mark.xfail(strict=True, reason="w8 point 13b: planner/demo_plan.py turns it down")
+def test_a_proposal_that_goes_with_the_demo_was_not_turned_down_by_the_owner(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = open_project(session, monkeypatch)
+    own, sample = own_thing(scene).run, scene.new_plan().runs[0]
+    accept(scene, own)
+    plan = replace(scene.new_plan(), runs=(own, sample), is_demo=False)
+    plan_store.store_proposal(session, plan, at("2026-01-15 18:05"))
+
+    planner.remove_demo(session)
+    versions, _ = list_versions(session, limit=24, offset=0)
+
+    assert [one.state for one in versions] == [PlanState.ACCEPTED]
+
+
+@pytest.mark.xfail(strict=True, reason="w8 point 9: planner/accepting/undo.py drops the clock")
+def test_a_plan_that_is_open_again_after_undo_keeps_its_clock(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = new_desk(session, monkeypatch)
+    plan = replace(desk.plan, is_demo=False)
+    proposal_id = desk.propose(plan)
+    row = session.get_one(PlanRow, proposal_id)
+    row.basis = {**row.basis, "clock": PlanClock.RECORDING.value}
+    session.flush()
+
+    undo(desk, desk.accept(proposal_id))
+    copy = plan_store.open_proposal(session)
+
+    assert copy is not None and clock_of_plan(copy) is PlanClock.RECORDING
