@@ -1,5 +1,7 @@
-""" "Is something wrong with this print?" at the steps of the recording, and beside a printer that is
-off, paused or silent. The order of the titles has its own tests (``test_ai_rules_print_check``)."""
+"""The print check at the steps of the recording, and at a printer that is off, paused or silent.
+
+The order of the titles has its own tests (``test_ai_rules_print_check``).
+"""
 
 from datetime import datetime
 
