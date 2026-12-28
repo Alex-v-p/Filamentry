@@ -8,8 +8,6 @@ import type { ModelSummary } from './library-types';
 export const libraryLinks = {
   model: (modelId: string): string => `/models/${modelId}`,
 
-  part: (modelId: string, partId: string): string => `/models/${modelId}/parts/${partId}`,
-
   /** The drawer on the model page (D2). */
   printAgain: (modelId: string): string | null => `/models/${modelId}/print`,
 

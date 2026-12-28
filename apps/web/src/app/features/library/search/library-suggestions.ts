@@ -62,13 +62,10 @@ export class LibrarySuggestions implements SearchSuggestionSource {
 
   private readonly actions: SuggestionActions = {
     openModel: (model) => {
-      const partId = model.reason.part_id;
-      const link = partId
-        ? libraryLinks.part(model.model_id, partId)
-        : libraryLinks.model(model.model_id);
-
       this.openings.chose(model.model_id, this.words());
-      void this.router.navigateByUrl(link);
+
+      // A part has no page of its own: the model page shows the parts.
+      void this.router.navigateByUrl(libraryLinks.model(model.model_id));
     },
     openTag: (tagId) => void this.router.navigate(['/'], { queryParams: { tag: tagId } }),
     openCollection: (id) => void this.router.navigateByUrl(libraryLinks.collection(id)),
