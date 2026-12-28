@@ -5,7 +5,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionStore } from '../../../core/auth/session-store';
 import { PendingSaves } from '../../../core/saves/pending-saves';
@@ -64,6 +64,10 @@ const page = {
   can: { print_again: null, archive: null, delete_revision: 'last_revision' },
   button: 'print_again',
 };
+
+// Each test loads the whole model page several times. One that ran out of time would go on in the
+// document of the next test file.
+vi.setConfig({ testTimeout: 20_000 });
 
 describe('a save of Print again without an answer', () => {
   let http: HttpTestingController;
