@@ -68,7 +68,7 @@ def _compared(factory: Factory) -> list[tuple[str, str | None]]:
     with factory() as session:
         rows = session.execute(select(MeaningText.text, MeaningText.embedding_model))
 
-        return sorted(rows.tuples())
+        return sorted((text, model) for text, model in rows)
 
 
 def _search(client: TestClient, question: str) -> dict[str, object]:
@@ -186,7 +186,7 @@ def test_switched_off_nothing_leaves_and_the_word_search_works(
     found = _search(client, "wires")
 
     assert (found["state"], found["items"], node.asked) == (state, [], [])
-    assert client.get("/api/v1/library/models", params={"q": "cable"}).status_code == 200
+    assert client.get("/api/v1/library/models", params={"text": "cable"}).status_code == 200
 
 
 def test_without_an_embedding_model_it_is_not_set_up(

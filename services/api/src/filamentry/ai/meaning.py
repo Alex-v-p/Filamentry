@@ -147,13 +147,12 @@ def _waiting_work(session: Session) -> _Work | None:
     if embedding_model is None:
         return None
 
-    stored = set(
-        session.execute(
-            select(MeaningText.model_id, MeaningText.field, MeaningText.text_sha256).where(
-                MeaningText.embedding_model == embedding_model, MeaningText.vector.is_not(None)
-            )
-        ).tuples()
+    compared = select(MeaningText.model_id, MeaningText.field, MeaningText.text_sha256).where(
+        MeaningText.embedding_model == embedding_model, MeaningText.vector.is_not(None)
     )
+    stored: set[Key] = {
+        (model_id, field, sha256) for model_id, field, sha256 in session.execute(compared)
+    }
     compared_models = {key[0] for key in stored}
     waiting: dict[UUID, list[MeaningSource]] = defaultdict(list)
 
@@ -176,7 +175,7 @@ def _forget_gone(session: Session, wanted: set[Key]) -> None:
     """Texts that were changed or removed, and those of models that are archived or deleted."""
     rows = session.execute(
         select(MeaningText.id, MeaningText.model_id, MeaningText.field, MeaningText.text_sha256)
-    ).tuples()
+    )
     gone = [row_id for row_id, *key in rows if tuple(key) not in wanted]
 
     if gone:
@@ -360,7 +359,7 @@ def _read_compared(session: Session, provider: AiProvider, embedding_model: str)
         select(
             MeaningText.model_id, MeaningText.field, MeaningText.text_sha256, MeaningText.vector
         ).where(MeaningText.embedding_model == embedding_model, MeaningText.vector.is_not(None))
-    ).tuples()
+    )
     texts: list[MeaningSource] = []
     vectors: list[Vector] = []
     stored: set[Key] = set()
