@@ -1,5 +1,6 @@
 """The module's own settings."""
 
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -9,14 +10,32 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import InvalidInputError
+from filamentry.core.listeners import announce
 from filamentry.spools.administration import DEFAULT_WEIGHT_OLD_AFTER_DAYS, SpoolPreferences
 from filamentry.spools.inputs import exact_grams
+from filamentry.spools.margin import SpareFilament
 from filamentry.spools.models import SpoolSettings
 
 # ASSUMPTION(low-stock-threshold): the handover names no number, so the owner starts at 100 g.
 DEFAULT_LOW_STOCK_G = Decimal(100)
 _SETTINGS_ID = 1
 _LONGEST_WEIGHT_AGE_DAYS = 365
+
+
+@dataclass
+class SpareAsked:
+    """A question: how much spare does the owner want now? The planner has that setting, and the
+    spools may not call it. It listens (``core/listeners.py``) and puts the answer in ``spare``."""
+
+    spare: SpareFilament = field(default_factory=SpareFilament)
+
+
+def spare_now(session: Session) -> SpareFilament:
+    """For prints outside the plan. An accepted plan keeps the values it was made with."""
+    asked = SpareAsked()
+    announce(session, asked)
+
+    return asked.spare
 
 
 def get_preferences(session: Session) -> SpoolPreferences:
