@@ -12,7 +12,7 @@ export type PrinterView = components['schemas']['PrinterView'];
 
 type SignalState = components['schemas']['SignalState'];
 
-export type Slot = components['schemas']['SlotAssignmentView'];
+export type Slot = components['schemas']['FilamentSlots']['slots'][number];
 
 export interface LiveValue {
   kind: StatusKind;
@@ -58,9 +58,9 @@ export function signalValue(
 /** "2 set, 1 empty, 1 unknown". A slot that isn't listed is unknown. */
 export function slotsValue(slots: readonly Slot[], channels: number | null): LiveValue {
   const feeder = slots.filter((slot) => slot.slot_kind === 'feeder');
-  const set = feeder.filter((slot) => slot.spool_id !== null).length;
-  const empty = feeder.length - set;
-  const unknown = Math.max(0, (channels ?? USUAL_SLOTS) - feeder.length);
+  const set = feeder.filter((slot) => slot.content === 'spool').length;
+  const empty = feeder.filter((slot) => slot.content === 'empty').length;
+  const unknown = Math.max(feeder.length, channels ?? USUAL_SLOTS) - set - empty;
   const words = [
     set > 0 ? `${set} set` : '',
     empty > 0 ? `${empty} empty` : '',
