@@ -29,6 +29,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **A new plan is a proposal:** see what moves, what it reserves and what doesn't fit, with the smallest changes that would help. You accept it, change it or keep the plan you had. When a deadline can't be met, it only offers to leave out a plate that really solves it.
 - **All plates of the plan:** search, filter and choose several; pin a plate, choose its spool, leave it out, print it again, or write down that you started or printed it. Filamentry never starts a print itself.
 - **Your plan on the other pages:** the library, a model, the printer, prints and spools say what is planned and when, how many pieces of a build are ready, and what a new result, weighing or estimate changes in your plan. When the plan is the reason something can't be archived, they lead to it.
+- **Print again:** when a save gets no answer, the page remembers it, also after a reload, and sending it again adds nothing twice.
 - **A plate in another colour or material:** needs your OK for that one print. For another colour you enter the new grams and print time; another material needs a file that was sliced for it. The old figures are never used.
 - **From a plate in the planner:** enter an estimate, confirm one that wasn't checked, or add a sliced file that goes straight to that plate.
 - **Hours and rules, fit check, nights, earlier versions and "What can I start now?"** have their pages, with a calendar file of the plan.
