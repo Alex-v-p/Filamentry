@@ -4,10 +4,18 @@ from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from filamentry.ai import trials
+from filamentry.ai import (
+    pictures,
+    trial_mistakes,
+    trial_page,
+    trial_pictures,
+    trial_runs,
+    trial_sample,
+    trials,
+)
 from filamentry.ai.answers import MAX_DURATION_S
 from filamentry.ai.contracts import DetectionKind, Sensitivity
 from filamentry.ai.models import Trial
@@ -29,9 +37,10 @@ from filamentry.ai.schemas_trials import (
     TrialRunOut,
     UploadedPicture,
 )
-from filamentry.alerts.contracts import not_built_yet
+from filamentry.ai.trial_intake import MAX_PICTURE_BYTES
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
+from filamentry.core.errors import NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 
@@ -42,7 +51,7 @@ router = APIRouter()
 @router.get("/trial")
 def get_trial_page(session: SessionDep) -> TrialPage:
     """The trial with a result and the new one beside it, with all three sensitivities."""
-    not_built_yet()
+    return trial_page.page(session)
 
 
 @router.post("/trial", status_code=201)
@@ -55,7 +64,7 @@ def start_new_trial(
         key=key,
         request=body,
         result_type=TrialPage,
-        operation=not_built_yet,
+        operation=lambda: trial_page.start_new(session, body.kind),
     )
 
 
@@ -70,7 +79,7 @@ def remove_trial(
         key=key,
         request={},
         result_type=TrialPage,
-        operation=not_built_yet,
+        operation=lambda: trial_page.delete(session, actor, trial_id),
     )
 
 
@@ -83,7 +92,7 @@ def list_trial_mistakes(
     limit: Limit = 24,
     offset: Offset = 0,
 ) -> TrialMistakes:
-    not_built_yet()
+    return trial_mistakes.listed(session, trial_id, sensitivity, show, limit=limit, offset=offset)
 
 
 # ── Its pictures. Every way in goes through one gate, which looks at where a picture came from ───
@@ -94,15 +103,19 @@ def upload_trial_picture(
     actor: OwnerDep,
     key: IdempotencyKey,
     file: Annotated[UploadFile, File()],
+    upload_id: Annotated[UUID | None, Form()] = None,
 ) -> UploadedPicture:
-    """One file. A picture that isn't used is an answer too, with its reason."""
+    """One file. A picture that isn't used is an answer too, with its reason. Files that were chosen
+    together have the same ``upload_id``: the history has one line for them."""
+    data = file.file.read(MAX_PICTURE_BYTES + 1)
+
     return run_once(
         session,
         scope=f"ai.trial_picture:{trial_id}",
         key=key,
-        request={},
+        request={"sha256": sha256(data).hexdigest(), "upload_id": upload_id},
         result_type=UploadedPicture,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.upload(session, trial_id, data, file.filename, upload_id),
     )
 
 
@@ -120,7 +133,7 @@ def add_pictures_of_alert(
         key=key,
         request=body,
         result_type=AddedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.add_from_alert(session, actor, trial_id, body.alert_id),
     )
 
 
@@ -138,7 +151,9 @@ def add_pictures_of_saved_print(
         key=key,
         request=body,
         result_type=AddedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.add_from_saved_print(
+            session, actor, trial_id, body.saved_print_id
+        ),
     )
 
 
@@ -151,12 +166,32 @@ def list_trial_pictures(
     offset: Offset = 0,
 ) -> Page[TrialPictureOut]:
     """In the order of the trial."""
-    not_built_yet()
+    rows = trial_pictures.listed(session, trial_id, show)
+
+    return Page(items=rows[offset : offset + limit], total=len(rows), limit=limit, offset=offset)
 
 
 @router.get("/trial/{trial_id}/pictures/{picture_id}/file", response_class=FileResponse)
-def get_trial_picture_file(trial_id: UUID, picture_id: UUID, session: SessionDep) -> FileResponse:
-    not_built_yet()
+def get_trial_picture_file(trial_id: UUID, picture_id: UUID, session: SessionDep) -> Response:
+    row = trial_pictures.picture(session, trial_id, picture_id)
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        # Without this a browser may still show the picture after sign-out.
+        "Cache-Control": "private, no-store",
+    }
+
+    # A sample picture comes with the app.
+    if row.path is None:
+        data = trial_sample.data_of(row.file_name or "")
+
+        return Response(data, media_type=row.media_type, headers=headers)
+
+    path = pictures.path_of(row.path)
+
+    if not path.is_file():
+        raise NotFoundError("This picture is no longer kept.")
+
+    return FileResponse(path, media_type=row.media_type, headers=headers)
 
 
 @router.put("/trial/{trial_id}/labels")
@@ -169,7 +204,7 @@ def label_trial_pictures(
         key=key,
         request=body,
         result_type=ChangedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.label(session, trial_id, body),
     )
 
 
@@ -183,7 +218,7 @@ def leave_out_trial_pictures(
         key=key,
         request=body,
         result_type=ChangedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.leave_out(session, trial_id, body.picture_ids),
     )
 
 
@@ -198,7 +233,7 @@ def remove_new_trial_pictures(
         key=key,
         request={},
         result_type=ChangedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.remove_new(session, trial_id),
     )
 
 
@@ -212,7 +247,7 @@ def put_back_trial_pictures(
         key=key,
         request=body,
         result_type=ChangedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.put_back(session, trial_id, body.picture_ids),
     )
 
 
@@ -227,7 +262,7 @@ def delete_trial_pictures(
         key=key,
         request=body,
         result_type=ChangedPictures,
-        operation=not_built_yet,
+        operation=lambda: trial_pictures.delete(session, trial_id, body.picture_ids),
     )
 
 
@@ -243,7 +278,7 @@ def run_trial_again(
         key=key,
         request={},
         result_type=TrialRunOut,
-        operation=not_built_yet,
+        operation=lambda: trial_runs.start(session, actor, trial_id),
     )
 
 
@@ -257,7 +292,7 @@ def cancel_trial_run(
         key=key,
         request={},
         result_type=TrialRunOut,
-        operation=not_built_yet,
+        operation=lambda: trial_runs.cancel(session, actor, trial_id),
     )
 
 
@@ -271,7 +306,7 @@ def continue_trial_run(
         key=key,
         request={},
         result_type=TrialRunOut,
-        operation=not_built_yet,
+        operation=lambda: trial_runs.go_on(session, trial_id),
     )
 
 

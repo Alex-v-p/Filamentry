@@ -13,6 +13,7 @@ from filamentry.ai import (
     detection_status,
     frames,
     service,
+    trial_page,
 )
 from filamentry.ai.contracts import DetectionSource
 from filamentry.ai.detection_status import CheckedCoverage
@@ -54,8 +55,7 @@ def page(session: Session) -> DetectionPage:
         this_print=_this_print(session, source),
         earlier_prints=_earlier_prints(session, source),
         model=_model(session),
-        # Its figures come from the trial's own module (slice trials-api).
-        trial=None,
+        trial=trial_page.note(session),
         recent_pictures=recent,
         expected_sizes=_expected_sizes(recent),
     )
