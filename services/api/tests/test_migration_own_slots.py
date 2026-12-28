@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import TypeAdapter
 from sqlalchemy import create_engine, make_url, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -30,6 +31,7 @@ from filamentry.spools.contracts import (
     UsageLine,
 )
 from filamentry.spools.models import AttemptUsage, SlotInterval
+from filamentry.spools.print_contracts import KnownContent
 from tests.conftest import API_ROOT
 from tests.filament_scene import Scene, at, empty_scene
 
@@ -106,7 +108,24 @@ class Before:
                 form=completion.Confirmation(lines=lines),
             )
 
-            return attempts.log(session, OWNER, new).id
+            attempt = attempts.log(session, OWNER, new)
+
+            if with_printer:
+                self._knew_only_its_own_slots(session, attempt)
+
+            return attempt.id
+
+    def _knew_only_its_own_slots(self, session: Session, attempt: Attempt) -> None:
+        """A print that was logged with the printer connected was told of its slots, and not of
+        those that were set with "Off"."""
+        known = TypeAdapter(list[KnownContent]).dump_python(
+            spools.contents_so_far(session, self.printer_id), mode="json"
+        )
+        attempt.known_when_named = known
+        used = session.get_one(AttemptUsage, attempt.id)
+        assert used.uses
+        used.uses = [{**use, "known_when_named": known} for use in used.uses]
+        session.flush()
 
     def upgrade(self) -> None:
         with self.factory.begin() as session:

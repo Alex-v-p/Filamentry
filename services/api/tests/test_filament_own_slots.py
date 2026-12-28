@@ -236,7 +236,8 @@ def test_c67_loading_and_removing_the_demo_leaves_the_own_slots_alone(owner: Own
     load(owner.factory)
     owner.source("demo")
     of_demo = owner.slots()
-    assert (of_demo[1][1], of_demo[2][1], of_demo[3][0]) == ("Black A", "White", "empty")
+    # The names "Black A" and "White" are the owner's already.
+    assert (of_demo[1][1], of_demo[2][1], of_demo[3][0]) == ("Black A 2", "White 2", "empty")
     assert of_demo[1] != mine[1]
 
     owner.put(1, "empty")
@@ -294,10 +295,15 @@ def test_c64_both_spools_of_a_print_logged_with_off_are_swapped_late(
         owner.reports(1, 2, 3, 4)
 
     new_slot = {"White": 1, "Black": 2}
-    asked = [desk.put_in(new_slot[name], name, "09:00") for name in order]
-    grams_asked = [[one["grams"] for one in each["confirmed_prints"]] for each in asked]
-    assert [len(each) for each in grams_asked] == [1, 1]
-    moves = [desk.move(each) for each in asked]
+    asked, moves = [], []
+
+    for name in order:
+        change = desk.put_in(new_slot[name], name, "09:00")
+        [question] = change["confirmed_prints"]
+        # Never 15 g, also after the first ones moved.
+        assert Decimal(question["grams"]) == {"White": 9, "Black": 6}[name]
+        asked.append(change)
+        moves.append(desk.move(change))
 
     assert desk.used(print_id) == grams(Black=6, White=9)
 
@@ -305,14 +311,11 @@ def test_c64_both_spools_of_a_print_logged_with_off_are_swapped_late(
         owner.connect()
         owner.reports(1, 2, 3, 4)
 
-    for moved in reversed(moves):
+    for change, moved in reversed(list(zip(asked, moves, strict=True))):
         desk.undo(*moved["event_ids"])
+        desk.undo(change["event_id"])
 
     assert desk.lines(print_id) == before
-    assert desk.left() == left
-
-    for change in reversed(asked):
-        desk.undo(change["event_id"])
 
     assert [owner.slots()[slot][1] for slot in (1, 2)] == ["Black A", "White"]
     assert desk.left() == left
