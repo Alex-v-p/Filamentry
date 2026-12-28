@@ -400,7 +400,6 @@ def upgrade() -> None:
         _text("pixel_sha256"),
         _text("path", nullable=True),
         _uuid("added_after_run_id", nullable=True),
-        _uuid("upload_id", nullable=True),
         _instant("removed_at", nullable=True),
         _instant("created_at"),
         sa.UniqueConstraint("trial_id", "sha256", name="uq_ai_trial_pictures_trial_id_sha256"),
