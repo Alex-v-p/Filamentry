@@ -24,7 +24,7 @@ WORTH_WARNING_G = Decimal(50)
 def read_risk(session: Session, plate_id: UUID | None) -> RiskView:
     now = read_plan_now(session)
 
-    if now is None or not now.is_followed:
+    if now is None or not now.is_followed or now.needs_new_plan:
         return _NO_RISK
 
     forecast = forecast_of(now)

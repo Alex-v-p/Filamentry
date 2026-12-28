@@ -73,7 +73,7 @@ def panel_of(source: PanelSource) -> PanelView | None:
 
     panels = _Panels(source)
 
-    for question in panels.in_order:
+    for question in panels.without_times if source.now.needs_new_plan else panels.in_order:
         panel = question()
 
         if panel is not None:
@@ -95,7 +95,8 @@ class AgainstRules:
 
 def first_against_rules(source: PanelSource) -> AgainstRules | None:
     """Whether or not the owner has read the panel about it."""
-    return _Panels(source).against_rules()
+    # The hours of today say nothing about times on another clock.
+    return None if source.now.needs_new_plan else _Panels(source).against_rules()
 
 
 def _panel(
@@ -154,6 +155,11 @@ class _Panels:
             self._longer_print,
             self._clock_change,
         )
+
+    @property
+    def without_times(self) -> tuple[Callable[[], PanelView | None], ...]:
+        """For a plan of another source: only what has nothing to do with its times."""
+        return (self._print_failed, self._grams_missing, self._new_plan_ready)
 
     # --- A print that failed ---
 

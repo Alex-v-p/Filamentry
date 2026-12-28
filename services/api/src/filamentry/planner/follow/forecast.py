@@ -62,7 +62,7 @@ def forecast(session: Session, *, first: Sequence[ExtraPrint] = ()) -> Forecast 
 
 def forecast_of(now: PlanNow, *, first: Sequence[ExtraPrint] = ()) -> Forecast:
     """For who has read the plan already."""
-    if not now.is_followed:
+    if not now.is_followed or now.needs_new_plan:
         return _as_planned(now)
 
     if any(one.ends_at is None for one in now.running):
@@ -503,7 +503,7 @@ def _without_times(now: PlanNow) -> Forecast:
 
 
 def _as_planned(now: PlanNow) -> Forecast:
-    """A sample plan beside another source: the times it was accepted with, and nothing is due."""
+    """A plan from another source: the times it was accepted with, and nothing is due."""
     plan = now.plan
     swap_time = timedelta(seconds=plan.made_with.settings.swap_time_s)
     placed = [run for run in plan.runs if run.place is not None]

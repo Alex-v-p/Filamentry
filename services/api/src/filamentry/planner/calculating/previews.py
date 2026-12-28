@@ -29,6 +29,8 @@ from filamentry.planner.explain.changes import no_plan_view
 from filamentry.planner.explain.names import PlanNames
 from filamentry.planner.explain.plan_views import PlanReader, moves_of, not_stored
 from filamentry.planner.explain.sentences import compared_headline, end_headline
+from filamentry.planner.explain.two_sources import moves_without_times
+from filamentry.planner.follow.plan_clock import are_on_two_clocks, with_clock
 from filamentry.planner.models import ProjectPlateRow, ProjectRow
 from filamentry.planner.plan_contracts import (
     Cause,
@@ -163,7 +165,10 @@ def _plan(
 ) -> NewPlan:
     plan = make_plan(session, question, result, _about(change))
 
-    return plan if basis_before is None else replace(plan, basis=basis_before)
+    if basis_before is None:
+        return plan
+
+    return replace(plan, basis=with_clock(basis_before, question.source.kind))
 
 
 def _about(change: PreviewChange | None) -> About:
@@ -214,14 +219,19 @@ def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
 
     shown = not_stored(plan, accepted, question.now)
     found.is_same_as_accepted = is_same_plan(question, plan)
+    has_two_clocks = accepted is not None and are_on_two_clocks(accepted, plan)
     found.headline = (
         end_headline(plan.totals, question.now)
-        if accepted is None
+        if accepted is None or has_two_clocks
         else compared_headline(accepted.totals, plan.totals)
     )
     found.totals = TotalsView.model_validate(plan.totals)
     found.late_s = late_s(result) or None
     found.moves = [] if accepted is None else moves_of(names, accepted, shown)
+
+    if has_two_clocks:
+        found.moves = moves_without_times(found.moves)
+
     found.rows = PlanReader(session, shown, names=names).rows()
     found.offer = _offer(change, plan)
 

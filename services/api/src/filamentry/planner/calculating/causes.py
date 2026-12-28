@@ -1,10 +1,12 @@
 """Why a plan is calculated, with the names that its title needs."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
 from filamentry.planner.contracts import PlannerValues
+from filamentry.planner.follow.plan_clock import COMPARES_TWO_CLOCKS, is_on_other_clock
 from filamentry.planner.plan_contracts import Cause, CauseCode, DraftKind
 from filamentry.planner.problem.build import PlanQuestion
 from filamentry.planner.schemas_calculate import CalculationRequest
@@ -33,6 +35,16 @@ _WITHOUT_A_NAME = (CauseCode.CALCULATED_AGAIN, CauseCode.PLATES_CHANGED)
 
 def causes_of(question: PlanQuestion, request: CalculationRequest) -> tuple[Cause, ...]:
     """What was asked first, then whatever else differs from the accepted plan."""
+    first, *others = _causes(question, request)
+
+    # Who shows this plan beside the accepted one may not subtract their times.
+    if question.accepted is not None and is_on_other_clock(question.accepted, question.source.kind):
+        first = replace(first, facts={**first.facts, COMPARES_TWO_CLOCKS: True})
+
+    return (first, *others)
+
+
+def _causes(question: PlanQuestion, request: CalculationRequest) -> tuple[Cause, ...]:
     asked = Cause(request.cause, _facts(question, request.project_id, request.plate_id))
     found = [*_from_draft(question), *_from_rules(question), *_from_projects(question)]
 

@@ -21,6 +21,18 @@ from filamentry.planner.explain.sentences import (
     title_of,
     why_plates_move,
 )
+from filamentry.planner.explain.two_sources import (
+    TIMES_NOT_COMPARED,
+    SlotsShown,
+    moves_without_times,
+)
+from filamentry.planner.follow.plan_clock import (
+    PlanClock,
+    are_on_two_clocks,
+    clock_of_plan,
+    clock_of_source,
+    is_on_other_clock,
+)
 from filamentry.planner.plan_contracts import (
     CauseCode,
     ChangedInput,
@@ -42,7 +54,8 @@ from filamentry.planner.schemas_calculate import (
     ProposalView,
     SmallestChangeView,
 )
-from filamentry.planner.schemas_plan import CauseView, NightSwitchesView, TotalsView
+from filamentry.planner.schemas_plan import CauseView, MoveView, NightSwitchesView, TotalsView
+from filamentry.printer import service as printer
 from filamentry.spools.contracts import SpoolStock
 
 # These can still be accepted, as long as nothing changed (D5, "The address of an old proposal").
@@ -90,6 +103,9 @@ class _Proposal:
             if run.left_out is not None and run.left_out.by is LeftOutBy.PLANNER
         ]
         self._result = self._calculated()
+        self._has_two_clocks = before is not None and are_on_two_clocks(before, plan)
+        self._source = printer.source_state(session).kind
+        self._refused = self._spools_no_slot_takes()
         self._about = self._what_it_is_about()
 
     def _calculated(self) -> dict[str, Any]:
@@ -113,6 +129,7 @@ class _Proposal:
         # Only then the page has something else to compare with.
         accepted_elsewhere = plan.state in _ACCEPTABLE and accepted_id != plan.previous_plan_id
         newest = plan_store.open_proposal(self._session)
+        slots = SlotsShown(self._refused)
         about = self._about
         late_s = self._result.get("late_s")
 
@@ -125,7 +142,7 @@ class _Proposal:
             cause=cause_line(plan.causes),
             causes=[CauseView(code=one.code, facts=one.facts) for one in plan.causes],
             headline=self._headline(layout),
-            why=[] if before is None else why_plates_move(self._names, before, plan),
+            why=self._why(),
             made_at=plan.made_at,
             basis=plan.basis.fingerprint,
             changed=list(changed),
@@ -140,16 +157,16 @@ class _Proposal:
             has_accepted_plan=accepted is not None,
             is_proven=plan.is_proven,
             is_demo=plan.is_demo,
-            totals=TotalsView.model_validate(plan.totals),
+            totals=self._totals(),
             totals_before=None if before is None else TotalsView.model_validate(before.totals),
             ends_later_s=self._ends_later_s(),
             late_s=late_s or None,
-            rows=reader.rows(),
+            rows=slots.rows(reader.rows()),
             days=reader.days(),
-            visits=reader.visits(),
+            visits=slots.visits(reader.visits()),
             rows_before=[] if old is None else old.rows(),
             days_before=[] if old is None else old.days(),
-            moves=[] if before is None else moves_of(self._names, before, plan),
+            moves=self._moves(),
             projects=self._projects(),
             notes=self._notes(),
             about=None if about is None else self._names.plate(about),
@@ -291,7 +308,50 @@ class _Proposal:
         if self._plan.state not in _ACCEPTABLE:
             return ()
 
-        return changed_since(self._session, self._plan)
+        changed = changed_since(self._session, self._plan)
+
+        # Its slots and times are those of the source it was made with.
+        if not changed and is_on_other_clock(self._plan, self._source):
+            return (ChangedInput.SLOT,)
+
+        return changed
+
+    def _why(self) -> list[str]:
+        if self._before is None:
+            return []
+
+        if self._has_two_clocks:
+            return [TIMES_NOT_COMPARED]
+
+        return why_plates_move(self._names, self._before, self._plan)
+
+    def _moves(self) -> list[MoveView]:
+        if self._before is None:
+            return []
+
+        moves = moves_of(self._names, self._before, self._plan)
+
+        return moves_without_times(moves) if self._has_two_clocks else moves
+
+    def _spools_no_slot_takes(self) -> frozenset[UUID]:
+        """The slots of the recorded demo take sample spools only, and your own printer yours."""
+        clock = clock_of_plan(self._plan) or clock_of_source(self._source)
+        takes_samples = clock is PlanClock.RECORDING
+
+        return frozenset(
+            line.spool_id
+            for run in self._plan.runs
+            for line in run.lines
+            if line.spool_id is not None
+            and (stock := self._names.stock.get(line.spool_id)) is not None
+            and stock.simulated != takes_samples
+        )
+
+    def _totals(self) -> TotalsView:
+        totals = TotalsView.model_validate(self._plan.totals)
+
+        # Nobody can count what to load where a spool can't go.
+        return totals.model_copy(update={"spool_loads": None}) if self._refused else totals
 
     def _headline(self, layout: ProposalLayout) -> str:
         about = self._about
@@ -299,7 +359,7 @@ class _Proposal:
         if layout in _ABOUT_ONE_PLATE and about is not None and about.left_out is not None:
             return left_out_text(self._names, about, about.left_out)
 
-        if self._before is None:
+        if self._before is None or self._has_two_clocks:
             return end_headline(self._plan.totals, self._now)
 
         return compared_headline(self._before.totals, self._plan.totals)
@@ -308,7 +368,7 @@ class _Proposal:
         off_bed_at = self._plan.totals.off_bed_at
         before_at = None if self._before is None else self._before.totals.off_bed_at
 
-        if off_bed_at is None or before_at is None:
+        if off_bed_at is None or before_at is None or self._has_two_clocks:
             return None
 
         return int((off_bed_at - before_at).total_seconds())

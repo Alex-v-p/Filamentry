@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.alerts import service as alerts
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.ids import new_id
@@ -217,8 +218,15 @@ def _is_first_time(session: Session, about: object) -> bool:
 def _tell_alerts(session: Session) -> None:
     now = read_plan_now(session)
 
-    if now is not None and now.is_followed:
-        plan_alerts.report_plan(session, forecast_of(now))
+    if now is None or not now.is_followed:
+        return
+
+    if now.needs_new_plan:
+        # Its visits are on another clock, so there is none to be in time for.
+        alerts.close_other_visits(session, now.source.printer_id, None, now.now)
+        return
+
+    plan_alerts.report_plan(session, forecast_of(now))
 
 
 def _follow_reminders(session: Session) -> None:

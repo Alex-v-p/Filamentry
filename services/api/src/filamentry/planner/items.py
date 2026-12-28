@@ -694,7 +694,8 @@ def _record_added(
     prints = counted(sum(after.values()), "print")
 
     if is_new:
-        sentence = t"Started {item}"
+        # Nothing prints yet: a print that starts says "Started printing".
+        sentence = t"Added {item} to your planning list"
         detail = f"{prints}."
     else:
         sentence = t"Changed {item}"

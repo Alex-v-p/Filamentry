@@ -186,7 +186,9 @@ class _Page:
             is_demo=now.plan.is_demo,
             title=_title(now),
             plan=summary_of(self._session, now.plan),
-            headline=self._headline() if now.is_followed else None,
+            # An own plan without a headline is one of another source: the page then says that it
+            # needs a new plan.
+            headline=self._headline() if now.is_followed and not now.needs_new_plan else None,
             panel=panel_of(source),
             running=self._running(),
             open_proposal_id=_open_proposal_id(self._session),
