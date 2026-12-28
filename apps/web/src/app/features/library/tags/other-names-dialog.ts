@@ -26,7 +26,6 @@ import {
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryChanges } from './library-changes';
 import { LONGEST_NAME } from './name-form';
-import { sameTag } from './tag-suggestions';
 
 export type ModelDetail = components['schemas']['ModelDetail'];
 
@@ -50,12 +49,29 @@ function typedNames(word: string): string[] {
     .filter(Boolean);
 }
 
+/** Match the library alias key for case, accents, compatibility forms, spaces and units. */
+function aliasKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ς/g, 'σ')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/(\p{Nd})\s*(mm|cm|kg|g|m)(?![\p{L}\p{N}_])/gu, '$1 $2')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 /** Keep existing names as they are and split the new text on commas. */
 export function withName(names: readonly string[], word: string): string[] {
   const combined = [...names];
+  const keys = new Set(names.map(aliasKey));
 
   for (const name of typedNames(word)) {
-    if (!combined.some((other) => sameTag(other, name))) {
+    const key = aliasKey(name);
+
+    if (!keys.has(key)) {
+      keys.add(key);
       combined.push(name);
     }
   }

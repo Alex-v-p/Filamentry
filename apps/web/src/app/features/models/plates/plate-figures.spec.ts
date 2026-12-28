@@ -269,21 +269,29 @@ describe('the plan beside the figures of a plate', () => {
     },
   };
 
-  it('keeps figures and an attention reason visible while Details is closed', async () => {
+  async function compactPlate(plate: PlateFiguresData): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     await setUpSurfaces();
 
     const fixture = TestBed.createComponent(PlateFigureList);
-    const plate = plateOf('15.00');
-    const page = fixture.nativeElement as HTMLElement;
 
     fixture.componentRef.setInput('modelId', 'm1');
     fixture.componentRef.setInput('revisionId', 'r1');
     fixture.componentRef.setInput('files', []);
     fixture.componentRef.setInput('compact', true);
-    fixture.componentRef.setInput('plate', {
+    fixture.componentRef.setInput('plate', plate);
+    await settle();
+    TestBed.inject(HttpTestingController).expectOne(PLAN).flush({ plan: null });
+    await settle();
+
+    return fixture.nativeElement;
+  }
+
+  it('keeps figures and an attention reason visible while Details is closed', async () => {
+    const plate = plateOf('15.00');
+    const page = await compactPlate({
       ...plate,
       figures: {
         ...plate.figures,
@@ -292,10 +300,6 @@ describe('the plan beside the figures of a plate', () => {
         verdict: { ...plate.figures.verdict, state: 'old', reason: 'another_shape_was_sliced' },
       },
     });
-    await settle();
-    TestBed.inject(HttpTestingController).expectOne(PLAN).flush({ plan: null });
-    await settle();
-
     const details = page.querySelector('details')!;
 
     expect(details.open).toBe(false);
@@ -315,6 +319,98 @@ describe('the plan beside the figures of a plate', () => {
     await settle();
 
     expect(find('[data-surface-title]').textContent).toContain('Add print time');
+  });
+
+  it('keeps the slicer grams and waste flag when only a print time is entered', async () => {
+    const plate = plateOf('12.345');
+    const black = plate.figures.channels[0];
+    const page = await compactPlate({
+      ...plate,
+      figures: {
+        ...plate.figures,
+        summary: { ...plate.figures.summary, origin: 'sliced_3mf', state: 'incomplete' },
+        verdict: { ...plate.figures.verdict, state: 'incomplete' },
+        duration_s: null,
+        total_grams: '15.845',
+        channels: [
+          black,
+          { ...black, channel: 2, colour_name: 'White', grams: '3.50' },
+          { ...black, channel: 3, colour_name: 'Red', grams: null },
+        ],
+        not_used: [3],
+        grams_include_waste: true,
+      },
+    });
+
+    [...page.querySelectorAll('button')]
+      .find((button) => button.textContent?.trim() === 'Add print time')!
+      .click();
+    await settle();
+
+    const time = find('app-duration-field input[aria-label="Hours"]') as HTMLInputElement;
+    time.value = '1';
+    time.dispatchEvent(new Event('input'));
+    await settle();
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent?.trim() === 'Save figures')!
+      .click();
+
+    const save = TestBed.inject(HttpTestingController).expectOne(`${PLAN}/estimates`);
+    expect(save.request.body).toMatchObject({
+      duration_s: 3600,
+      channels: [
+        { channel: 1, grams: '12.345' },
+        { channel: 2, grams: '3.50' },
+        { channel: 3, grams: null },
+      ],
+      not_used: [3],
+      grams_include_waste: true,
+    });
+    save.flush({});
+    await settle();
+  });
+
+  it('flags an estimate awaiting confirmation beside the estimate in use', async () => {
+    const plate = plateOf('15.00');
+    const next = figuresOf('16.00');
+    const page = await compactPlate({
+      ...plate,
+      beside: [{
+        ...next,
+        summary: { ...next.summary, estimate_id: 'e2', origin: 'gcode', place: 'beside', state: 'not_confirmed' },
+        verdict: { ...next.verdict, state: 'not_confirmed' },
+      }],
+    });
+
+    const details = page.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(page.querySelector(':scope > .row')?.textContent).toContain('Estimated');
+    expect(page.querySelector(':scope > .text-warn')?.textContent).toContain(
+      'Confirm the new estimate in Details.',
+    );
+    expect(details.textContent).toContain('I sliced it as it is now');
+  });
+
+  it('shows grams per colour and the shape warning before opening Details', async () => {
+    const plate = plateOf('12.50');
+    const black = plate.figures.channels[0];
+    const page = await compactPlate({
+      ...plate,
+      figures: {
+        ...plate.figures,
+        summary: { ...plate.figures.summary, origin: 'gcode' },
+        channels: [black, { ...black, channel: 2, colour_name: 'White', grams: '3.50' }],
+        total_grams: null,
+        is_confirmed: true,
+        shape_not_checked: true,
+      },
+    });
+
+    expect(page.querySelector('details')?.open).toBe(false);
+    const summary = page.querySelector(':scope > .row')?.textContent;
+    expect(summary).toContain('Black PLA: 12.50 g');
+    expect(summary).toContain('White PLA: 3.50 g');
+    expect(summary).toContain('Shape not checked');
   });
 
   it('never leaves the old sentence beside new figures when the plan does not load', async () => {

@@ -91,21 +91,30 @@ describe('other names of a model', () => {
   });
 
   it('does not send or announce a save for a duplicate-only entry', async () => {
-    await type('app-text-field input', 'Kabelkam, kabelkam');
+    await type('app-text-field input', 'Kábelkam, Kabelkam');
     await press('Save names');
 
     http.expectNone(MODEL);
     expect(toastText()).not.toContain('Other names saved');
   });
 
-  it('does not announce success when the server keeps its previous names', async () => {
-    await type('app-text-field input', 'Kábelkam');
+  it('keeps the first spelling of a name with the same alias key and offers Undo', async () => {
+    await type('app-text-field input', 'Kábelkam, wire comb, 25mm clip, 25 mm clip');
     await press('Save names');
 
-    http.expectOne(MODEL).flush(detail());
+    const saved = http.expectOne(MODEL);
+    expect(saved.request.body.aliases).toEqual(['kabelkam', 'wire comb', '25mm clip']);
+    saved.flush(detail({ version: 2, aliases: ['25mm clip', 'kabelkam', 'wire comb'] }));
     await settle();
 
-    expect(toastText()).not.toContain('Other names saved');
+    expect(toastText()).toContain('Other names saved');
+    await press('Undo');
+
+    const undone = http.expectOne(MODEL);
+    expect(undone.request.body).toMatchObject({ version: 2, aliases: ['kabelkam'] });
+    undone.flush(detail({ version: 3 }));
+    await settle();
+    expect(toastText()).toContain('Undone');
   });
 
   it('keeps the focus in the dialog when a name is taken off', async () => {

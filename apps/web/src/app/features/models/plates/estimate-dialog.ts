@@ -11,6 +11,7 @@ import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { EstimateForm } from '../../../shared/estimate/estimate-form';
 import type { EstimatePlate } from '../../../shared/estimate/estimate-values';
 import { Button } from '../../../shared/ui/button/button';
+import { DurationField } from '../../../shared/ui/forms/fields/duration-field';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -26,7 +27,9 @@ interface Data {
 
   addTime?: boolean;
 
-  /** The owner's own figures, to change them; empty to start from nothing. */
+  keepGrams?: boolean;
+
+  /** Existing figures for this plate, or empty when starting from nothing. */
   typed: components['schemas']['TypedEstimateIn'][];
 
   saved: () => void;
@@ -34,11 +37,16 @@ interface Data {
 
 @Component({
   selector: 'app-estimate-dialog',
-  imports: [Button, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, DurationField, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
       <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="!!attempt()">
-        <app-estimate-form [plates]="plates" [typed]="typed" />
+        @if (keepGrams) {
+          <app-duration-field label="Print time" [(value)]="printTime" (input)="timeEdited.set(true)" />
+          <p class="s m mt-2">The existing grams stay the same.</p>
+        } @else {
+          <app-estimate-form [plates]="plates" [typed]="typed" />
+        }
       </fieldset>
 
       <button surfaceOther appButton (click)="surface.requestClose()">
@@ -81,6 +89,12 @@ class EstimateDialog {
 
   protected readonly typed = this.kept?.contents ?? this.surface.data.typed;
 
+  protected readonly keepGrams = !!this.surface.data.keepGrams;
+
+  protected readonly printTime = signal(this.typed[0]?.duration_s ?? null);
+
+  protected readonly timeEdited = signal(false);
+
   protected readonly attempt = signal<TrackedSave<unknown> | null>(null);
 
   private readonly refusal = signal<SurfaceProblem | null>(
@@ -99,7 +113,7 @@ class EstimateDialog {
   private readonly isDrawn = signal(false);
 
   protected readonly unsaved = computed(() =>
-    this.isDrawn() && !this.attempt() && (this.kept || this.form()?.isChanged())
+    this.isDrawn() && !this.attempt() && (this.kept || this.timeEdited() || this.form()?.isChanged())
       ? 'You haven’t saved these figures.'
       : null,
   );
@@ -125,7 +139,16 @@ class EstimateDialog {
       return;
     }
 
-    const typed = this.form()?.read() ?? null;
+    const printTime = this.printTime();
+
+    if (this.keepGrams && printTime === null) {
+      this.refusal.set({ title: 'Enter a print time.' });
+      return;
+    }
+
+    const typed = this.keepGrams
+      ? [{ ...this.typed[0], duration_s: printTime }]
+      : (this.form()?.read() ?? null);
 
     if (typed === null) {
       return;

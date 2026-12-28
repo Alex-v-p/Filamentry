@@ -4,8 +4,9 @@
 
 - The library’s large tile goes to a pictured model. Empty searches offer no save, and queued previews say “Preview pending”.
 - Build and plate lists are shorter. Part actions are in menus, plate details open in place, and the build shows pieces still needed.
-- Print again shows what blocks “Add to plan”, with a shortcut for missing print time and clearer spool figures.
-- Other names accepts comma-separated entries and offers Undo when names change.
+- Adding a missing print time keeps known slicer grams. Plate rows show when another estimate needs confirmation, grams by colour when there is no total, and “Shape not checked”.
+- Print again shows what blocks “Add to plan” and labels filament needs per copy.
+- Other names accepts comma-separated entries, keeps the first spelling of duplicates and offers Undo when names change.
 - Imports keep extra filaments reported by embedded G-code, use a stated total for a sole filament, and keep both ends of long filenames.
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.

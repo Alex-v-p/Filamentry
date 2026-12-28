@@ -46,10 +46,6 @@ export function figureRows(set: FigureSet, files: readonly FileRow[]): FigureRow
     lines.push('Filament flushed between colours is probably not included.');
   }
 
-  if (set.shape_not_checked) {
-    lines.push('Shape not checked.');
-  }
-
   const forFilaments = set.summary.for_filaments;
 
   if (forFilaments) {

@@ -70,6 +70,9 @@ describe('words of Print again', () => {
     expect(spoolText(lineOf({ spools: [spool], need_g: '23.00' }), 1)).toBe(
       'Orange 1 has 612 g free. This needs 23 g, spare included.',
     );
+    expect(spoolText(lineOf({ spools: [{ ...spool, copies: 2 }], need_g: '23.00' }), 2)).toBe(
+      'Orange 1 has 612 g free. Chosen for 2 copies. Each copy needs 23 g, spare included.',
+    );
     expect(spoolText(lineOf({ spools: [{ ...spool, free_g: null }], need_g: null }), 1)).toBe(
       'The amount free on Orange 1 is unknown.',
     );

@@ -54,7 +54,9 @@ export const PLATE_FIGURES_IS_BUILT = true;
         @if (figures.total) {
           <b class="num">{{ figures.total }}</b>
         } @else if (compact()) {
-          <span class="s m">See grams by colour in Details</span>
+          @for (line of figures.colours; track $index) {
+            <span class="s num">{{ line }}</span>
+          }
         }
 
         @if (figures.set.duration_s === null) {
@@ -68,6 +70,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
           [icon]="figures.state.icon"
           [words]="figures.state.word"
         />
+
+        @if (figures.set.shape_not_checked) {
+          <span class="s text-warn">Shape not checked</span>
+        }
       </div>
     </ng-template>
 
@@ -83,6 +89,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
       @if (attention(); as reason) {
         <p class="s text-warn">{{ reason }}</p>
+      }
+
+      @if (hasUnconfirmedBeside()) {
+        <p class="s text-warn">Confirm the new estimate in Details.</p>
       }
 
       @if (isTimeMissing()) {
@@ -122,8 +132,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
             />
           }
 
-          @for (line of figures.colours; track $index) {
-            <span class="s num">{{ line }}</span>
+          @if (!compact() || figures.total) {
+            @for (line of figures.colours; track $index) {
+              <span class="s num">{{ line }}</span>
+            }
           }
 
           <span class="s m [overflow-wrap:anywhere]">{{ figures.source }}</span>
@@ -150,6 +162,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
             <span [class]="figures.set.duration_s === null ? 's m' : 'num'">{{
               figures.time
             }}</span>
+
+            @if (figures.set.shape_not_checked) {
+              <span class="s text-warn">Shape not checked</span>
+            }
           </div>
 
           @for (line of figures.colours; track $index) {
@@ -314,6 +330,10 @@ export class PlateFigureList {
     this.plate().beside.map((set) => figureRows(set, this.files())),
   );
 
+  protected readonly hasUnconfirmedBeside = computed(() =>
+    this.plate().beside.some((set) => set.summary.state === 'not_confirmed'),
+  );
+
   protected readonly currentNotConfirmed = computed(() => {
     const figures = this.current();
 
@@ -361,6 +381,10 @@ export class PlateFigureList {
     }
 
     if (!set) {
+      if (this.hasUnconfirmedBeside()) {
+        return null;
+      }
+
       return this.others().length ? 'Choose or confirm an estimate in Details.' : null;
     }
 
@@ -494,13 +518,20 @@ export class PlateFigureList {
   protected enter(event: Event, addTime: boolean): void {
     const plate = this.plate();
 
-    // Slicer figures are replaced from an empty start; the owner's own are changed.
-    const figures = plate.figures?.summary.origin === 'typed' ? plate.figures : null;
+    const before = plate.figures;
+    // Adding the missing time can complete valid slicer grams. Old or disputed figures
+    // still start empty, so entering a time cannot make those grams usable.
+    const canKeepSlicerGrams =
+      addTime &&
+      before?.summary.state === 'incomplete' &&
+      before.conflicts.length === 0;
+    const figures = before?.summary.origin === 'typed' || canKeepSlicerGrams ? before : null;
 
     openEstimate(
       this.surfaces,
       {
         addTime,
+        keepGrams: canKeepSlicerGrams && before?.summary.origin !== 'typed',
         typed: figures
           ? [
               {

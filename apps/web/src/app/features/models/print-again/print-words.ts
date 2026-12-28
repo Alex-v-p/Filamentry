@@ -314,7 +314,7 @@ export function spoolText(line: CheckedLine, copies: number): string {
   const need = formatGramsAmount(line.need_g, 'used');
 
   if (need !== null) {
-    amounts.push(`This needs ${need}, spare included.`);
+    amounts.push(`${copies > 1 ? 'Each copy needs' : 'This needs'} ${need}, spare included.`);
   }
 
   return amounts.join(' ');
