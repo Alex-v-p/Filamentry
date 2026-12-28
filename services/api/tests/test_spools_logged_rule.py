@@ -150,6 +150,7 @@ def held(case: Case) -> set[str]:
         known_starts={},
         settlements={},
         slots={PRINTER: sorted(map(_row, case.slots), key=lambda row: row.loaded_from)},
+        known_starts={},
         stock=stock,
     )
     names = {spool_id: name for name, spool_id in IDS.items()}
