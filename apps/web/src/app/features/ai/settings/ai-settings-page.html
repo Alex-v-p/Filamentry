@@ -153,11 +153,11 @@
                   [busyText]="null"
                   (click)="changeSample(current)"
                 >
-                  {{
-                    current.sample_ai_on && current.ai_on
-                      ? 'Turn off the sample AI'
-                      : 'Turn on the sample AI'
-                  }}
+                  @if (current.sample_ai_on && current.ai_on) {
+                    Turn off the sample AI
+                  } @else {
+                    Turn on the sample AI
+                  }
                 </button>
               </div>
             } @else if (current.node.state === 'not_configured') {
@@ -273,9 +273,7 @@
 
                   <ul>
                     @for (run of group.runs; track run.id ?? run.subject?.id ?? run.asked_at) {
-                      <li
-                        class="flex flex-wrap items-start justify-between gap-3 border-b border-line py-3"
-                      >
+                      <li class="row sp top wrap border-b border-line py-3">
                         <div class="min-w-0 grow [overflow-wrap:anywhere]">
                           <div class="row wrap g8">
                             @if (run.id || run.sort === 'camera_checks') {
@@ -356,12 +354,7 @@
               }
             }
 
-            @if (
-              !list.running.length &&
-              !list.waiting.length &&
-              !list.stopped_by_ai_off.length &&
-              !list.recent.length
-            ) {
+            @if (!hasRuns()) {
               <p class="m">No AI runs yet.</p>
             }
           </div>

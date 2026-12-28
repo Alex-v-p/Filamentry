@@ -118,6 +118,8 @@ export class AiSettingsPage {
       : [];
   });
 
+  protected readonly hasRuns = computed(() => this.groups().some((group) => group.runs.length > 0));
+
   protected readonly recorded = computed(() => this.detection.data()?.source === 'demo');
 
   protected readonly camera = computed(() => {
@@ -201,7 +203,7 @@ export class AiSettingsPage {
     keepFresh(this.detection, { everyMs: 60_000 });
     keepFresh(
       {
-        busy: () => this.latest.busy(),
+        busy: this.latest.busy,
         reload: () => {
           if (this.groups().some((group) => group.runs.some(pendingRun))) {
             this.latest.reload();

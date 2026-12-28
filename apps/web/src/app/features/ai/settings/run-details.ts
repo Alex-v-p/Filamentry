@@ -97,7 +97,7 @@ export class AiRunDetails {
   constructor() {
     keepFresh(
       {
-        busy: () => this.details.busy(),
+        busy: this.details.busy,
         reload: () => {
           const run = this.details.data();
 
@@ -114,6 +114,10 @@ export class AiRunDetails {
         untracked(() => this.details.reload());
       }
     });
+  }
+
+  protected started(run: RunRow): string {
+    return formatDateTime(run.started_at) ?? (run.status === 'queued' ? 'Not started' : 'Unknown');
   }
 
   protected showResult(): void {

@@ -181,7 +181,7 @@ describe('AI settings and runs', () => {
 
     await press(button('Turn AI off'));
 
-    const save = http.expectOne({ method: 'PUT', url: SETTINGS });
+    const save = await vi.waitFor(() => http.expectOne({ method: 'PUT', url: SETTINGS }));
     expect(save.request.body).toMatchObject({
       ai_on: false,
       tags_for_new_models: true,
@@ -261,6 +261,7 @@ describe('AI settings and runs', () => {
 
     await press(accept);
     await press(button('Keep asking me'));
+    await vi.waitFor(() => expect(accept?.getAttribute('aria-disabled')).toBeNull());
 
     expect(accept?.getAttribute('aria-checked')).toBe('false');
     http.expectNone((request) => request.method === 'PUT');
@@ -268,7 +269,7 @@ describe('AI settings and runs', () => {
     await press(accept);
     await press(button('Accept them'));
 
-    const save = http.expectOne({ method: 'PUT', url: SETTINGS });
+    const save = await vi.waitFor(() => http.expectOne({ method: 'PUT', url: SETTINGS }));
 
     expect(save.request.body).toMatchObject({ accept_ai_tags: true, version: 3 });
     expect(save.request.headers.has('Idempotency-Key')).toBe(true);

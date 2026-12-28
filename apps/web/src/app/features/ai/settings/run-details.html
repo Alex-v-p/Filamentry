@@ -66,9 +66,8 @@
               <div class="row sp g12 border-b border-line pb-2">
                 <dt class="m">Started</dt>
                 <dd class="b r">
-                  {{
-                    dateTime(run.started_at) ?? (run.status === 'queued' ? 'Not started' : 'Unknown')
-                  }}
+                  {{ started(run) }}
+
                   @if (run.started_by === 'import') {
                     <span class="block s m">after adding models</span>
                   }
@@ -113,12 +112,9 @@
             </dl>
 
             @if (run.first_try_id; as first) {
-              <p class="s">
-                This run follows
-                <button type="button" class="link" (click)="showFirstTry(first)">
-                  the first try
-                </button>.
-              </p>
+              <button type="button" class="link self-start" (click)="showFirstTry(first)">
+                See the first try
+              </button>
             }
 
             @if (run.items.length) {
@@ -160,7 +156,7 @@
   }
 
   @if (actionRun(); as run) {
-    <app-ai-run-action surfaceMain inDetails [run]="run" />
+    <app-ai-run-action surfaceMain [inDetails]="true" [run]="run" />
   } @else if (result()) {
     <button appButton surfaceMain kind="primary" (click)="showResult()">Show result</button>
   }
