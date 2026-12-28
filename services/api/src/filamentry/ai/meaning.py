@@ -11,7 +11,7 @@ import time
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
@@ -90,6 +90,8 @@ _STOP_ERRORS = (TimedOut, Unreachable, Refused, NotConfigured)
 _REJECTION_LIMIT = 3
 _REJECTION_BACKOFF = timedelta(minutes=2)
 _REJECTION_CODE = "ai_meaning_rejected"
+_MODEL_UNAVAILABLE = "model_unavailable"
+_TEST_FAILED = "ai_test_failed"
 # Which of two equally close texts is the reason: the one the owner sees first.
 _FIELD_ORDER = tuple(MeaningField)
 
@@ -129,9 +131,7 @@ def compare(factory: sessionmaker[Session]) -> None:
     with unit_of_work(factory) as session:
         service.controls(session, lock=True)
 
-        open_comparison = exists().where(Run.feature == Feature.MEANING, Run.status.in_(runs.OPEN))
-
-        if session.scalar(select(open_comparison)):
+        if runs.open_comparison(session) is not None:
             return
 
         backoff = exists().where(
@@ -263,40 +263,54 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
         texts, compared_before = _current_sources(session)
         waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
-        live = {source.model_id for source in texts}
         items = [
             (item.id, item.model_id)
             for item in runs.items_of(session, run_id)
             if item.state == RunItemState.WAITING
         ]
+        without_work = [model_id for _, model_id in items if model_id not in waiting]
+        already_compared = set()
+        if without_work:
+            already_compared = {
+                model.id
+                for model in library.model_summaries(session, without_work)
+                if model.archived_at is None
+            }
         timeout_s = min(service.controls(session).run_timeout_s, _CALL_LIMIT_S)
+        expires_at = run.expires_at
 
     round_ends = time.monotonic() + _WORK_SLICE_S
-    comparison = _Comparison(job, run_id, provider, embedding_model, timeout_s)
+    comparison = _Comparison(job, run_id, provider, embedding_model, timeout_s, expires_at)
     failure: AiError | None = None
 
     for item_id, model_id in items:
+        if expires_at is not None and utc_now() >= expires_at:
+            failure = TimedOut("The comparison waited too long and was dropped.")
+            break
+
         if time.monotonic() >= round_ends:
             if failure is None:
                 raise JobGivesWay
 
             break
 
-        if model_id not in live:
-            if not runs.mark_item_not_done(job, run_id, item_id, "model_unavailable"):
+        if model_id not in waiting and model_id not in already_compared:
+            if not runs.mark_item_not_done(job, run_id, item_id, _MODEL_UNAVAILABLE):
                 return
             continue
 
         try:
             comparison.compare_model(waiting.get(model_id, []))
         except turns.NoTurnError:
-            if failure is None:
+            if expires_at is not None and utc_now() >= expires_at:
+                failure = TimedOut("The comparison waited too long and was dropped.")
+            elif failure is None:
                 raise JobGivesWay from None
 
             break
         except AiError as error:
-            if error.code in runs.STOP_DETAILS:
-                _finish_comparison(job, run_id, RunStatus.CANCELLED, error)
+            if error.code in runs.STOP_DETAILS or error.code == _TEST_FAILED:
+                _finish_comparison(job, run_id, error, cancelled=True)
                 return
 
             failure = _comparison_error(error)
@@ -319,14 +333,7 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
             if not runs.save_item(job, run_id, item_id, lambda _: None):
                 return
 
-    status = RunStatus.SUCCEEDED
-    if isinstance(failure, TimedOut):
-        status = RunStatus.TIMED_OUT
-    elif failure is not None:
-        status = RunStatus.FAILED
-
-    if _finish_comparison(job, run_id, status, failure) and failure is not None:
-        logger.warning("A search by meaning comparison was incomplete (%s)", failure.code)
+    _finish_comparison(job, run_id, failure)
 
 
 @dataclass
@@ -336,9 +343,14 @@ class _Comparison:
     provider: AiProvider
     embedding_model: str
     timeout_s: int
+    expires_at: datetime | None
     rejections: int = 0
 
     def compare_model(self, texts: list[MeaningSource]) -> None:
+        deadline = utc_now() + timedelta(seconds=self.timeout_s)
+        if self.expires_at is not None:
+            deadline = min(deadline, self.expires_at)
+
         start = 0
         size = _BATCH
 
@@ -346,7 +358,7 @@ class _Comparison:
             batch = texts[start : start + size]
 
             try:
-                self._compare_batch(batch)
+                self._compare_batch(batch, deadline)
             except TimedOut:
                 if len(batch) == 1:
                     raise
@@ -356,23 +368,40 @@ class _Comparison:
                 self.rejections = 0
                 start += len(batch)
 
-    def _compare_batch(self, batch: list[MeaningSource]) -> None:
+    def _compare_batch(self, batch: list[MeaningSource], deadline: datetime) -> None:
+        def remaining() -> float:
+            seconds = (deadline - utc_now()).total_seconds()
+            if seconds <= 0:
+                raise TimedOut("The AI server took too long to compare this model.")
+
+            return seconds
+
+        remaining()
         with turns.turn(
             turns.Queue.BACKGROUND,
-            until=utc_now() + timedelta(seconds=_TURN_WAIT_S),
+            until=min(deadline, utc_now() + timedelta(seconds=_TURN_WAIT_S)),
             run_id=self.run_id,
             checkpoint=self.job.checkpoint,
         ):
             with unit_of_work(self.job.session_factory) as session:
                 self._check_run(session)
 
+            def checkpoint() -> None:
+                self.job.checkpoint()
+                remaining()
+
+            # Keep part of the model's budget for a smaller request if this batch times out.
+            timeout_s = remaining()
+            if len(batch) > 1:
+                timeout_s /= 2
+
             vectors = self.provider.embeddings(
                 [one.text for one in batch],
-                timeout_s=self.timeout_s,
-                checkpoint=self.job.checkpoint,
+                timeout_s=timeout_s,
+                checkpoint=checkpoint,
             )
 
-        self.job.checkpoint()
+        checkpoint()
 
         with unit_of_work(self.job.session_factory) as session:
             self._check_run(session)
@@ -387,11 +416,16 @@ class _Comparison:
         if reason is not None:
             raise runs.stopped(reason)
 
+        if service.failed_step(session, Feature.MEANING):
+            raise runs._with_code(
+                "The last connection test failed for search by meaning.", _TEST_FAILED
+            )
+
 
 def _comparison_error(error: AiError) -> AiError:
     # Provider details never become part of a comparison's history.
     if isinstance(error, TimedOut):
-        return TimedOut("The AI server took too long to compare one text.")
+        return TimedOut("The AI server took too long to compare this model.")
 
     if isinstance(error, Unreachable):
         return Unreachable("The AI server is not reachable.")
@@ -406,20 +440,43 @@ def _comparison_error(error: AiError) -> AiError:
 
 
 def _finish_comparison(
-    job: JobContext, run_id: UUID, status: RunStatus, error: AiError | None
-) -> bool:
+    job: JobContext, run_id: UUID, error: AiError | None, *, cancelled: bool = False
+) -> None:
     with unit_of_work(job.session_factory) as session:
         run = runs.own_running(session, job, run_id)
 
         if run is None:
-            return False
+            return
+
+        if error is None:
+            reasons = {
+                item.reason for item in runs.items_of(session, run_id)
+                if item.state != RunItemState.DONE
+            }
+            if reasons == {_MODEL_UNAVAILABLE}:
+                error = runs._with_code(
+                    "Some models were archived or deleted before comparison.", _MODEL_UNAVAILABLE
+                )
+            elif TimedOut.code in reasons:
+                error = TimedOut("The AI server took too long to compare a model.")
+            elif reasons:
+                error = AiError("Some models could not be compared.")
+
+        status = RunStatus.SUCCEEDED
+        if cancelled:
+            status = RunStatus.CANCELLED
+        elif isinstance(error, TimedOut):
+            status = RunStatus.TIMED_OUT
+        elif error is not None:
+            status = RunStatus.FAILED
 
         runs.finish(session, run, status, error=error)
 
-        if error is not None and status != RunStatus.CANCELLED:
+        if error is not None and not cancelled:
             service.note_failure(session, error)
 
-    return True
+    if error is not None and not cancelled:
+        logger.warning("A search by meaning comparison was incomplete (%s)", error.code)
 
 
 def _store(
