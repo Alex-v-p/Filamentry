@@ -120,7 +120,7 @@ def _plain_name(name: str | None) -> str | None:
     last = PurePath((name or "").replace("\\", "/")).name
     printable = "".join(letter for letter in last if letter.isprintable()).strip()
 
-    return printable[:MAX_NAME_LENGTH] or None
+    return None if printable in ("", "..") else printable[:MAX_NAME_LENGTH]
 
 
 def taken_time(data: bytes) -> datetime | None:
