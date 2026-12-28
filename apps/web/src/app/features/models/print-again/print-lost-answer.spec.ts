@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SessionStore } from '../../../core/auth/session-store';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { modelLinks } from '../data/model-links';
 import { modelsRoutes } from '../models.routes';
 import { PrintMemory } from './print-memory';
 import { answerOf } from './print-testing';
@@ -20,6 +21,10 @@ const PRINT_AGAIN = '/api/v1/catalogue/models/m1/print-again';
 const PAGE = '/api/v1/catalogue/models/m1/page';
 
 const PLATES = '/api/v1/imports/revisions/b/plates';
+
+const MODEL_URL = modelLinks.model('m1');
+
+const DRAWER_URL = modelLinks.printAgain('m1');
 
 const NO_ANSWER = 'No answer. It may have worked.';
 
@@ -86,7 +91,10 @@ describe('a save of Print again without an answer', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([...modelsRoutes, { path: 'other/page', component: AnotherPage }]),
+        provideRouter([
+          { path: 'models', children: modelsRoutes },
+          { path: 'other/page', component: AnotherPage },
+        ]),
         { provide: SessionStore, useValue: { state: signal('signed_in') } },
       ],
     });
@@ -163,9 +171,9 @@ describe('a save of Print again without an answer', () => {
   }
 
   async function openChosen(): Promise<void> {
-    await load('/m1');
+    await load(MODEL_URL);
     await answerAll();
-    await goTo('/m1/print');
+    await goTo(DRAWER_URL);
     await press('+');
     await answerAll();
   }
@@ -195,8 +203,8 @@ describe('a save of Print again without an answer', () => {
     await press('Close');
     await settle();
     await goTo('/other/page');
-    await goTo('/m1');
-    await goTo('/m1/print');
+    await goTo(MODEL_URL);
+    await goTo(DRAWER_URL);
     await loseLookUps();
     await expectSameAdd(first);
   });
@@ -207,16 +215,16 @@ describe('a save of Print again without an answer', () => {
     const first = await pressAndLose('Add to plan', `${PRINT_AGAIN}/plan-item`);
 
     await press('Close');
-    await load('/m1');
+    await load(MODEL_URL);
     await loseLookUps();
     await answerAll();
-    await goTo('/m1/print');
+    await goTo(DRAWER_URL);
     await expectSameAdd(first);
 
     // Its outcome is known now, so the next drawer starts anew.
-    await load('/m1');
+    await load(MODEL_URL);
     await answerAll();
-    await goTo('/m1/print');
+    await goTo(DRAWER_URL);
 
     expect(document.body.textContent).not.toContain(NO_ANSWER);
     expect(button('Add to plan')).toBeDefined();
@@ -230,7 +238,7 @@ describe('a save of Print again without an answer', () => {
     await press('Cancel');
 
     await pressAndLose('Save figures', `${PRINT_AGAIN}/figures`);
-    await load('/m1/print');
+    await load(DRAWER_URL);
     await loseLookUps();
     await answerAll();
 
@@ -308,12 +316,12 @@ describe('a save of Print again without an answer', () => {
       const url = `/api/v1/imports/figures/e1/${action}`;
       const answer = decisionAnswer(action);
 
-      await load('/m1/print');
+      await load(DRAWER_URL);
       await answerAll(answer);
       const first = await pressAndLose(label, url);
       const key = first.headers.get('Idempotency-Key');
 
-      await load('/m1/print');
+      await load(DRAWER_URL);
       const outcome = http.expectOne(`/api/v1/system/saves/${key}/outcome`);
 
       expect(document.body.textContent).toContain(NO_ANSWER_FIGURES);
@@ -332,9 +340,9 @@ describe('a save of Print again without an answer', () => {
     async (state) => {
       const answer = decisionAnswer('confirm');
 
-      await load('/m1');
+      await load(MODEL_URL);
       await answerAll();
-      await TestBed.inject(Router).navigateByUrl('/m1/print');
+      await TestBed.inject(Router).navigateByUrl(DRAWER_URL);
       await answerAll(answer);
       await press('Enter estimate');
       await type('Grams of', '18');
@@ -351,6 +359,7 @@ describe('a save of Print again without an answer', () => {
       http.expectOne(`/api/v1/system/saves/${key}/outcome`).flush({ state });
       await settle();
       await press('Open again');
+      expect(TestBed.inject(Router).url).toBe(DRAWER_URL);
       await answerAll();
 
       expect(document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]')?.value).toBe(
@@ -360,14 +369,14 @@ describe('a save of Print again without an answer', () => {
   );
 
   it('blocks another choice from Details while a drawer decision for that plate is pending', async () => {
-    await load('/m1');
+    await load(MODEL_URL);
     await answerAll();
-    await TestBed.inject(Router).navigateByUrl('/m1/print');
+    await TestBed.inject(Router).navigateByUrl(DRAWER_URL);
     await answerAll(decisionAnswer('use'));
     const first = await pressAndLose('Use these figures', '/api/v1/imports/figures/e1/use');
 
     await press('Close');
-    await load('/m1');
+    await load(MODEL_URL);
     const memory = TestBed.inject(PrintMemory);
 
     memory.resumePlateDecision('m1', 'p1', () => undefined);
@@ -383,14 +392,14 @@ describe('a save of Print again without an answer', () => {
   });
 
   it('blocks a drawer choice for a plate with a pending decision from Details', async () => {
-    await load('/m1');
+    await load(MODEL_URL);
     await answerAll();
     const memory = TestBed.inject(PrintMemory);
 
     memory.savePlateDecision('m1', 'p1', { action: 'use', estimateId: 'e2' }, () => undefined);
     http.expectOne('/api/v1/imports/figures/e2/use').error(new ProgressEvent('error'));
     await settle();
-    await TestBed.inject(Router).navigateByUrl('/m1/print');
+    await TestBed.inject(Router).navigateByUrl(DRAWER_URL);
     await answerAll(decisionAnswer('use'));
 
     const use = button('Use these figures');
@@ -453,11 +462,11 @@ describe('a save of Print again without an answer', () => {
 
     const first = await pressAndLose('Add to plan', `${PRINT_AGAIN}/plan-item`);
 
-    await load('/m1');
+    await load(MODEL_URL);
     http.expectOne((one) => one.url.endsWith('/outcome')).flush({ state: 'closed' });
     await settle();
     await answerAll();
-    await goTo('/m1/print');
+    await goTo(DRAWER_URL);
     await answerAll();
 
     expect(document.body.textContent).toContain('Not added.');
