@@ -1,20 +1,23 @@
 """Adding files on the page of a model (1.7 of the D3 plan)."""
 
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.imports import discarding
-from filamentry.imports.models import ModelDraft
-from filamentry.imports.parsing.types import FileContainer, ParsedFile
+from filamentry.imports import discarding, service, shapes
+from filamentry.imports.contracts import EstimateState, PlateRequirement
+from filamentry.imports.models import ImportRecord, ModelDraft
+from filamentry.imports.parsing.types import FileContainer, ImportKind, ParsedFile
 from filamentry.library import service as library
 from tests.test_imports_drafts_rules import add_enclosure, gcode, kit, one_part
 from tests.test_imports_drafts_support import API, Incoming, fake_reader, incoming
+from tests.test_imports_figures_story import stl
 from tests.test_imports_support import channel, plate, project
 
 __all__ = ["fake_reader", "incoming"]
@@ -370,3 +373,96 @@ def test_a_new_shape_asks_whether_it_is_a_new_revision(incoming: Incoming, answe
 
     assert saved.status_code == 200, saved.text
     assert len(saved.json()["revision_ids"]) == (1 if answer == "new_revision" else 0)
+
+
+def _sliced_sleeve() -> ParsedFile:
+    """The model's project, with figures of its own."""
+    parsed = one_part()
+    [only] = parsed.plates
+    sliced = only.model_copy(
+        update={"channels": (channel("20"),), "total_grams": Decimal(20), "duration_s": 3600}
+    )
+
+    return parsed.model_copy(update={"plates": (sliced,)})
+
+
+def _revisions(incoming: Incoming, model_id: str) -> list[dict[str, Any]]:
+    [part] = incoming.client.get(f"/api/v1/library/models/{model_id}").json()["parts"]
+    found: list[dict[str, Any]] = sorted(part["revisions"], key=lambda one: one["id"])
+
+    return found
+
+
+def _revision_of(incoming: Incoming, name: str) -> str:
+    with incoming.factory() as session:
+        [record] = session.scalars(select(ImportRecord).where(ImportRecord.file_name == name))
+
+        return str(record.revision_id)
+
+
+def _plate_of(incoming: Incoming, model_id: str) -> PlateRequirement:
+    with incoming.factory() as session:
+        [found] = service.plates_for_model(session, UUID(model_id))
+
+    return found
+
+
+def _shapes_of(incoming: Incoming, revision_id: str) -> tuple[str, ...]:
+    with incoming.factory() as session:
+        return shapes.shapes_of(session, [UUID(revision_id)])[UUID(revision_id)].fingerprints
+
+
+@pytest.mark.parametrize("parsed", [stl("s-wide"), one_part("s-wide")], ids=["stl", "3mf"])
+def test_add_it_to_the_revision_gives_it_the_shape_of_the_file(
+    incoming: Incoming, parsed: ParsedFile
+) -> None:
+    """D3 E22."""
+    model_id = incoming.new_model("sleeve.3mf", _sliced_sleeve())
+    [revision] = _revisions(incoming, model_id)
+    assert _plate_of(incoming, model_id).state.state is EstimateState.CURRENT
+    name = "wide.stl" if parsed.kind is ImportKind.PLAIN_MESH else "wide.3mf"
+    draft = _with_file(incoming, _open(incoming, model_id), name, parsed)
+    chosen = {"kind": "revision", "revision_id": revision["id"]}
+    saved = _save(incoming, _say(incoming, draft, belongs_to=chosen))
+
+    assert saved.status_code == 200, saved.text
+    assert len(_revisions(incoming, model_id)) == 1
+    assert _shapes_of(incoming, revision["id"]) == ("s-wide",)
+    assert _plate_of(incoming, model_id).state.state is not EstimateState.CURRENT
+
+
+@pytest.mark.parametrize("answer", ["revision", "new_revision"])
+def test_a_sliced_file_goes_with_the_shape_that_was_asked_about(
+    incoming: Incoming, answer: str
+) -> None:
+    model_id = incoming.new_model("sleeve.3mf", _sliced_sleeve())
+    [first] = _revisions(incoming, model_id)
+    draft = _with_file(incoming, _open(incoming, model_id), "new.stl", stl("s-wide"))
+    draft = _with_file(incoming, draft, "new.gcode", gcode(channel("25")))
+    chosen = {"kind": answer, "revision_id": first["id"]}
+    [_, sliced] = draft["files"]
+    on_plate = {"import_id": sliced["id"], "sliced_plate": None, "role": "plate", "plate": "1"}
+    saved = _save(incoming, _say(incoming, draft, belongs_to=chosen, files=[on_plate]))
+
+    assert saved.status_code == 200, saved.text
+    [*_, last] = _revisions(incoming, model_id)
+    assert (last["id"] == first["id"]) == (answer == "revision")
+    assert _revision_of(incoming, "new.stl") == last["id"]
+    assert _revision_of(incoming, "new.gcode") == last["id"]
+
+
+def test_the_answer_is_not_about_a_shape_that_the_model_knows(incoming: Incoming) -> None:
+    model_id = incoming.new_model("sleeve.3mf", _sliced_sleeve())
+    [first] = _revisions(incoming, model_id)
+    draft = _with_file(incoming, _open(incoming, model_id, "revision"), "b.3mf", one_part("s-b"))
+    assert _save(incoming, draft, revision={"label": "b", "use_now": True}).status_code == 200
+    [_, second] = _revisions(incoming, model_id)
+
+    draft = _with_file(incoming, _open(incoming, model_id), "new.stl", stl("s-wide"))
+    draft = _with_file(incoming, draft, "old.stl", stl("shape-sleeve"))
+    chosen = {"kind": "revision", "revision_id": second["id"]}
+    saved = _save(incoming, _say(incoming, draft, belongs_to=chosen))
+
+    assert saved.status_code == 200, saved.text
+    assert _revision_of(incoming, "new.stl") == second["id"]
+    assert _revision_of(incoming, "old.stl") == first["id"]

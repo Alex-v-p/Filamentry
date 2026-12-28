@@ -103,7 +103,9 @@ def attach(
         _keep_links(session, project.id, links)
 
     derived_plate_ids = _plates_known_by_objects(session, project) if project else set()
-    revision_id = _file_revision(session, actor, model_id, project, rules, links)
+    revision_id = _file_revision(
+        session, actor, model_id, project, rules, links, has_no_meshes=parsed.geometry is None
+    )
 
     model_file_id = attach_reference(
         session, record, model_id, revision_id, actor, is_new_model=rules.is_new_model
@@ -197,6 +199,8 @@ def _file_revision(
     project: SlicerProject | None,
     rules: LinkRules,
     links: Links,
+    *,
+    has_no_meshes: bool,
 ) -> UUID | None:
     """The revision the file as a whole belongs to; None when it covers several parts."""
     linked = set(links.revision_of_key.values())
@@ -207,6 +211,11 @@ def _file_revision(
 
     if len(library.parts_of(session, model_id)) != 1 or not links.complete:
         return None
+
+    # A file without meshes, given to a revision: the objects of the plate's project are those of
+    # the revision that the project was made for, and don't say where this file goes.
+    if has_no_meshes and rules.target_revision_id is not None:
+        return rules.target_revision_id
 
     if len(linked) == 1:
         return linked.pop()
