@@ -235,9 +235,7 @@ def test_a_photo_is_kept_and_must_be_a_picture(client: TestClient, others: Other
     data = {"version": str(attempt["version"])}
 
     refused = client.put(url, data=data, files={"photo": ("a.svg", BytesIO(b"<svg/>"))})
-    saved = client.put(
-        url, data=data, files={"photo": ("a.png", BytesIO(picture()))}
-    )
+    saved = client.put(url, data=data, files={"photo": ("a.png", BytesIO(picture()))})
 
     assert refused.status_code == 422
     assert saved.json()["has_photo"]

@@ -1,3 +1,4 @@
+import tempfile
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from importlib import import_module
@@ -131,7 +132,7 @@ def test_http_preview_can_retry_after_the_temporary_disk_has_room(
     temporary_root = tmp_path / "temporary"
     temporary_root.mkdir()
     free = 900 * disk.MB
-    monkeypatch.setattr(reader.tempfile, "gettempdir", lambda: str(temporary_root))
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temporary_root))
 
     def free_in(path: Path) -> int:
         return free if path == temporary_root else 2 * disk.GB
