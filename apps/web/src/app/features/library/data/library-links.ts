@@ -1,3 +1,5 @@
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
+
 import type { ModelSummary } from './library-types';
 
 /**
@@ -27,6 +29,10 @@ export const libraryLinks = {
   savedSearch: (searchId: string): string => `/searches/${searchId}`,
 
   tagsAndNames: '/tags',
+
+  get suggestedTags(): string | null {
+    return BUILT_PAGES.suggestedTags ? '/library/suggested-tags' : null;
+  },
 
   archive: '/archive',
 

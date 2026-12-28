@@ -53,3 +53,19 @@
     />
   }
 }
+
+@if (!answer.isSearching() && !answer.hasFailed()) {
+  <app-meaning-results />
+
+  @if (!viewport.isPhone() && ai.canAsk(answer.text())) {
+    <app-note class="mt-8" icon="ai" heading="Want a written answer?" [quiet]="true">
+      <div noteAction class="row g8 wrap">
+        <button type="button" class="btn" (click)="ai.open(answer.text())">Ask AI</button>
+
+        @if (ai.sample()) {
+          <app-sample-mark />
+        }
+      </div>
+    </app-note>
+  }
+}

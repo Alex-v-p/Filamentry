@@ -9,7 +9,7 @@ export const BUILT_PAGES: Record<
   'ai' | 'aiRuns' | 'aiSettings' | 'suggestedTags' | 'searchByMeaning' | 'cameraDetection',
   boolean
 > = {
-  /** /ai: asking questions, with its menu entry. */
+  /** The standalone /ai destination and its menu entry. The answer panel is in the shell. */
   ai: false,
 
   /** /ai/runs/<id>: one answer, from Activity. */
@@ -21,8 +21,8 @@ export const BUILT_PAGES: Record<
   /** Asking AI for tags, and accepting them without a question. */
   suggestedTags: false,
 
-  /** The choice "by meaning" in the library's search. */
-  searchByMeaning: false,
+  /** Search by meaning in the library. */
+  searchByMeaning: true,
 
   /** /alerts/detection: setting up the camera checks. */
   cameraDetection: false,

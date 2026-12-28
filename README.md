@@ -123,4 +123,4 @@ The database is upgraded by itself. Compare `.env.example` for new settings. To 
 
 ### Not in this version
 
-Asking questions to the AI, search by meaning and the AI settings have no page yet, so nothing in the app leads to them.
+The dedicated AI settings, AI run details and suggested-tag review pages are still to come.

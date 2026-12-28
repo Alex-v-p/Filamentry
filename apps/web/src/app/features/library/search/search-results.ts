@@ -2,10 +2,13 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { Viewport } from '../../../core/shell/viewport';
-import { ProblemBlock } from '../../../shared/ui/feedback';
+import { Note, ProblemBlock } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
+import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MovesFocusOn } from '../../../shared/ui/surface';
+import { LibraryAi } from '../../ai/library/library-ai';
+import { MeaningResults } from '../../ai/library/meaning-results';
 import { LibraryAddress } from '../data/library-address';
 import { LibraryStore } from '../data/library-store';
 import { ModelTable } from '../list/model-table';
@@ -24,11 +27,14 @@ const MOST_RELATED = 6;
   imports: [
     Icon,
     LargeMatch,
+    MeaningResults,
     ModelTable,
     ModelTile,
     MovesFocusOn,
+    Note,
     NothingFound,
     ProblemBlock,
+    SampleMark,
     ShowMore,
   ],
   templateUrl: './search-results.html',
@@ -43,6 +49,8 @@ export class SearchResults {
   protected readonly store = inject(LibraryStore);
 
   protected readonly viewport = inject(Viewport);
+
+  protected readonly ai = inject(LibraryAi);
 
   private readonly openings = inject(SearchOpenings);
 

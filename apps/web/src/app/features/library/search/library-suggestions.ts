@@ -9,6 +9,7 @@ import { randomId } from '../../../core/api/random-id';
 import { SessionCache } from '../../../core/data/session-cache';
 import { SaveActions } from '../../../core/saves/save-actions';
 import type { SearchList, SearchSuggestionSource } from '../../../core/shell/search-suggestions';
+import { LibraryAi } from '../../ai/library/library-ai';
 import { libraryLinks } from '../data/library-links';
 import { filtersFromSaved } from '../data/library-query';
 import { LibraryStore } from '../data/library-store';
@@ -35,7 +36,7 @@ interface Answer {
 const LIBRARY_LIST = /^\/(favourites|recent|collections\/[^/]+|searches\/[^/]+)$/;
 
 /** Names of the address that belong to the list left behind, not to its filters. */
-const LEFT_BEHIND = ['q', 'shown', 'changed', 'was', 'exact'];
+const LEFT_BEHIND = ['q', 'shown', 'changed', 'was', 'exact', 'question'];
 
 @Injectable({ providedIn: 'root' })
 export class LibrarySuggestions implements SearchSuggestionSource {
@@ -46,6 +47,8 @@ export class LibrarySuggestions implements SearchSuggestionSource {
   private readonly saves = inject(SaveActions);
 
   private readonly openings = inject(SearchOpenings);
+
+  private readonly ai = inject(LibraryAi);
 
   private readonly words = signal('');
 
@@ -83,6 +86,7 @@ export class LibrarySuggestions implements SearchSuggestionSource {
       return emptyFieldList(
         { recent: recent ?? [], saved: saved ?? [], isKnown: recent !== null && saved !== null },
         this.actions,
+        this.ai.examples(),
       );
     }
 
@@ -92,7 +96,7 @@ export class LibrarySuggestions implements SearchSuggestionSource {
     // A failure of earlier words says nothing about these.
     const found = answer && (isCurrent || answer.found !== 'failed') ? answer.found : null;
 
-    return typedList(words, found, isCurrent, this.actions);
+    return typedList(words, found, isCurrent, this.actions, this.ai.about(words));
   });
 
   constructor() {
@@ -124,6 +128,7 @@ export class LibrarySuggestions implements SearchSuggestionSource {
     this.asking?.unsubscribe();
 
     if (!asked) {
+      this.ai.readExamples();
       this.answer.set(null);
       return;
     }

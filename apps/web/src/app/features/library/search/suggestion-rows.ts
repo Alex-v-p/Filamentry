@@ -44,13 +44,22 @@ export interface EmptyFieldData {
 
 const count = (number: number) => `${number} ${number === 1 ? 'model' : 'models'}`;
 
-const group = (label: string | null, rows: SearchRow[], isSeparated = false): SearchGroup[] =>
-  rows.length === 0 ? [] : [{ label, rows, isSeparated }];
+function group(
+  label: string | null,
+  rows: readonly SearchRow[],
+  isSeparated = false,
+): SearchGroup[] {
+  return rows.length === 0 ? [] : [{ label, rows, isSeparated }];
+}
 
 const text = (value: string) => ({ text: value, ranges: [] });
 
 /** The list of an empty field: recent and saved searches, or examples the first time. */
-export function emptyFieldList(data: EmptyFieldData, actions: SuggestionActions): SearchList {
+export function emptyFieldList(
+  data: EmptyFieldData,
+  actions: SuggestionActions,
+  questions: readonly SearchRow[] = [],
+): SearchList {
   const recent = data.recent.slice(0, RECENT_SHOWN).map((search) => ({
     id: `recent-${search.id}`,
     label: text(search.text),
@@ -72,6 +81,8 @@ export function emptyFieldList(data: EmptyFieldData, actions: SuggestionActions)
     run: actions.clearRecent,
   };
 
+  const ask = group('Example questions', questions, true);
+
   if (data.isKnown && recent.length === 0 && saved.length === 0) {
     const examples = EXAMPLES.map((words) => ({
       id: `example-${words}`,
@@ -82,7 +93,7 @@ export function emptyFieldList(data: EmptyFieldData, actions: SuggestionActions)
 
     return {
       hint: 'Try a name, a tag, a size or a note',
-      groups: group(null, examples),
+      groups: [...group(null, examples), ...ask],
       announcement: '',
     };
   }
@@ -93,6 +104,7 @@ export function emptyFieldList(data: EmptyFieldData, actions: SuggestionActions)
       ...group('Recent searches', recent),
       ...group('Saved searches', saved),
       ...group(null, recent.length > 0 ? [clear] : [], true),
+      ...ask,
     ],
     announcement: '',
   };
@@ -174,11 +186,13 @@ export function typedList(
   answer: CatalogueSuggestions | 'failed' | null,
   isCurrent: boolean,
   actions: SuggestionActions,
+  questions: readonly SearchRow[] = [],
 ): SearchList {
+  const ask = group(null, questions, true);
   const all = searchRow(words, `Show all results for “${words}”`);
 
   if (answer === null) {
-    return { hint: null, groups: group(null, [all]), announcement: '' };
+    return { hint: null, groups: [...group(null, [all]), ...ask], announcement: '' };
   }
 
   if (answer === 'failed') {
@@ -191,7 +205,7 @@ export function typedList(
 
     return {
       hint: null,
-      groups: group(null, [failure, searchRow(words, `Search for “${words}”`)]),
+      groups: [...group(null, [failure, searchRow(words, `Search for “${words}”`)]), ...ask],
       announcement: 'Suggestions didn’t load',
     };
   }
@@ -224,14 +238,14 @@ export function typedList(
 
     return {
       hint: `No model, tag or collection starts with “${words}”`,
-      groups: group(null, [everywhere]),
+      groups: [...group(null, [everywhere]), ...ask],
       announcement: 'No suggestions',
     };
   }
 
   return {
     hint: null,
-    groups: [...groups, ...group(null, [all], groups.length > 0)],
+    groups: [...groups, ...group(null, [all], groups.length > 0), ...ask],
     announcement: [
       ...spools.map(spoolSentence),
       `${found} ${found === 1 ? 'suggestion' : 'suggestions'}`,

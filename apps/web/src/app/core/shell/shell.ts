@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
 
+import { AnswerPanel } from '../../features/ai/ask/answer-panel';
 import type { SurfaceRef } from '../../shared/ui/surface';
 import { SessionStore } from '../auth/session-store';
 import { Clock } from '../format/clock';
@@ -27,7 +28,7 @@ import { Viewport } from './viewport';
 /** Everything around the signed-in pages: docs/design/D0.md, "Shell". */
 @Component({
   selector: 'app-shell',
-  imports: [BottomTabs, DemoStrip, Header, PhoneTopBar, RouterOutlet, ShellBanner],
+  imports: [AnswerPanel, BottomTabs, DemoStrip, Header, PhoneTopBar, RouterOutlet, ShellBanner],
   templateUrl: './shell.html',
   host: {
     class: 'block',
