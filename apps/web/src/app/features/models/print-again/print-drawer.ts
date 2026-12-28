@@ -4,9 +4,21 @@
  * nothing in it starts a print.
  */
 import { DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Observable, Subscription, firstValueFrom, of } from 'rxjs';
+import { Observable, Subscription, firstValueFrom } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { RequestKey } from '../../../core/api/idempotency';
@@ -51,7 +63,7 @@ import {
   withFilament,
   wishOf,
 } from './print-choices';
-import { Kept, PrintMemory, TypedAgainst, UnsettledSave } from './print-memory';
+import { PrintMemory, PrintRequest, TypedAgainst, UnsettledSave } from './print-memory';
 import type {
   CheckedLine,
   FilamentQuestion,
@@ -144,6 +156,11 @@ export class PrintDrawer {
 
   private readonly document = inject(DOCUMENT);
 
+  private readonly injector = inject(Injector);
+
+  /** What there is to say about a save, beside the buttons. */
+  private readonly saveNote = viewChild<ElementRef<HTMLElement>>('saveNote');
+
   protected readonly connection = inject(Connection);
 
   /** A save from before the drawer was closed, of which the outcome isn't known. */
@@ -151,7 +168,7 @@ export class PrintDrawer {
 
   private readonly kept = this.earlier?.shown ?? this.memory.take(this.modelId);
 
-  private readonly started: Choices = this.kept?.started ?? startChoices(this.surface.data.query);
+  private started: Choices = this.kept?.started ?? startChoices(this.surface.data.query);
 
   protected readonly choices = signal<Choices>(
     this.kept?.choices ?? startChoices(this.surface.data.query),
@@ -182,7 +199,7 @@ export class PrintDrawer {
 
   protected readonly added = signal<{ answer: PrintAgain; plates: number } | null>(null);
 
-  protected readonly addProblem = signal<string | null>(null);
+  protected readonly addProblem = signal<string | null>(this.kept?.problem ?? null);
 
   protected readonly showsAllTimes = signal(false);
 
@@ -331,6 +348,8 @@ export class PrintDrawer {
     }
 
     this.askAfterChanges();
+    this.takeOverAfterReload();
+    this.showSaveNote();
     this.keepFormsOpen();
     this.refreshWhileVisible();
 
@@ -906,6 +925,7 @@ export class PrintDrawer {
         this.figuresKey.reset();
         // The owner's own change of the figures is no reason to warn.
         this.typedAgainst = null;
+        this.memory.noteStored();
         this.toasts.success(message);
         this.ask();
       },
@@ -926,23 +946,11 @@ export class PrintDrawer {
     }
 
     const body = { wish: this.wish(), figures_basis: answer.figures_basis };
-    const api = this.api;
-    const modelId = this.modelId;
-    const save = this.pending.start<unknown>({
-      key: this.figuresKey.keyFor(body),
-      send: (idempotencyKey) =>
-        api.post('/api/v1/catalogue/models/{model_id}/print-again/figures', {
-          path: { model_id: modelId },
-          body,
-          idempotencyKey,
-        }),
-      readSaved: (result) => of(result),
-    });
-    const held = this.hold('figures', save, answer);
+    const held = this.start(this.figuresKey.keyFor(body), { action: 'figures', body }, answer);
 
     this.isSaving.set(true);
 
-    const end = await save.send();
+    const end = await held.save.send();
 
     this.isSaving.set(false);
 
@@ -984,6 +992,7 @@ export class PrintDrawer {
     }
 
     this.figuresKey.reset();
+    this.memory.noteStored();
 
     // A look-up can know that it is saved without the answer: then there is no Undo.
     const saved = end.kind === 'done' ? (end.saved as SavedFigures | null) : null;
@@ -1025,29 +1034,62 @@ export class PrintDrawer {
 
   // --- A save of which the outcome isn't known ----------------------------------------------------
 
-  private hold(
-    action: UnsettledSave['action'],
-    save: UnsettledSave['save'],
-    answer: PrintAgain,
-  ): UnsettledSave {
-    const shown: Kept & { answer: PrintAgain } = {
+  private start(key: string, request: PrintRequest, answer: PrintAgain): UnsettledSave {
+    const shown = {
       answer,
       choices: this.choices(),
       started: this.started,
       typedAgainst: this.typedAgainst,
     };
 
-    return this.memory.hold(this.modelId, {
-      action,
-      save,
-      shown,
-      tell: this.tellerOf(action, answer),
-    });
+    return this.memory.start(
+      this.modelId,
+      key,
+      { request, shown },
+      this.tellerOf(request.action, answer),
+    );
   }
 
   private tellerOf(action: UnsettledSave['action'], answer: PrintAgain): UnsettledSave['tell'] {
     return (end) =>
       action === 'add' ? this.addEnded(end, answer) : this.figuresEnded(end, answer);
+  }
+
+  /**
+   * Opened before the session was known, such as offline: the save from before the reload is only
+   * back by now.
+   */
+  private takeOverAfterReload(): void {
+    effect(() => {
+      if (!this.memory.restored()) {
+        return;
+      }
+
+      untracked(() => {
+        const earlier = this.unanswered() ? null : this.memory.unsettledOf(this.modelId);
+
+        if (earlier) {
+          this.answer.set(earlier.shown.answer);
+          this.choices.set(earlier.shown.choices);
+          this.started = earlier.shown.started;
+          this.typedAgainst = earlier.shown.typedAgainst;
+          this.showUnsettled(earlier);
+        }
+      });
+    });
+  }
+
+  /** On a phone the buttons are at the end of the page, so a new drawer has to scroll to them. */
+  private showSaveNote(): void {
+    effect(() => {
+      // While the question about closing shows, it stands in the place of the note.
+      if (this.unanswered() && !this.surface.asking()) {
+        afterNextRender(
+          () => this.saveNote()?.nativeElement.scrollIntoView?.({ block: 'nearest' }),
+          { injector: this.injector },
+        );
+      }
+    });
   }
 
   /** Nothing is asked or sent anew; this drawer now says how it ends. */
@@ -1078,6 +1120,7 @@ export class PrintDrawer {
         : `revision ${answer.revision.label}`;
     const api = this.api;
     const toasts = this.toasts;
+    const memory = this.memory;
 
     toasts.success(`Estimate saved for ${what}`, {
       action:
@@ -1095,6 +1138,7 @@ export class PrintDrawer {
                     );
                   }
 
+                  memory.noteStored();
                   toasts.success('The figures from before are back');
                 } catch {
                   toasts.error('Couldn’t undo this');
@@ -1135,20 +1179,8 @@ export class PrintDrawer {
     }
 
     const body = { wish: this.wish(), basis: answer.basis };
-    const api = this.api;
-    const modelId = this.modelId;
-    // It also looks the result up by the key, until it knows.
-    const save = this.pending.start<unknown>({
-      key: this.addKey.keyFor(body),
-      send: (idempotencyKey) =>
-        api.post('/api/v1/catalogue/models/{model_id}/print-again/plan-item', {
-          path: { model_id: modelId },
-          body,
-          idempotencyKey,
-        }),
-    });
 
-    return this.hold('add', save, answer);
+    return this.start(this.addKey.keyFor(body), { action: 'add', body }, answer);
   }
 
   /** Also after the drawer was closed without an answer: then a message says how it ended. */
@@ -1160,6 +1192,8 @@ export class PrintDrawer {
 
     if (end.kind === 'done' || end.kind === 'removed') {
       this.addKey.reset();
+      // Adding stores the typed figures too.
+      this.memory.noteStored();
 
       if (isOpen) {
         this.added.set({ answer, plates: answer.plates.filter((one) => one.is_ticked).length });

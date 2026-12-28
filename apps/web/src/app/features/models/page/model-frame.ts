@@ -19,6 +19,7 @@ import { openFit } from '../fit/fit-drawer';
 import { HistoryPage } from '../history/history-page';
 import { openOnePrint } from '../history/print-drawer';
 import { openPrintAgain } from '../print-again/open-print-again';
+import { PrintMemory } from '../print-again/print-memory';
 import { ModelPage } from './model-page';
 
 interface OpenDrawer {
@@ -70,6 +71,8 @@ export class ModelFrame {
 
   private readonly results = inject(PrintResultForms);
 
+  private readonly printMemory = inject(PrintMemory);
+
   private readonly drawer = signal<ModelDrawer | null>(null);
 
   private open: OpenDrawer | null = null;
@@ -118,6 +121,15 @@ export class ModelFrame {
       if (this.store.data()?.rev_missing && !this.hasSaidRevisionIsGone) {
         this.hasSaidRevisionIsGone = true;
         untracked(() => this.toasts.success('That revision isn’t there any more'));
+      }
+    });
+
+    // Print again stored something, also when its answer came after the drawer was closed.
+    const storedBefore = this.printMemory.stored();
+
+    effect(() => {
+      if (this.printMemory.stored() !== storedBefore) {
+        untracked(() => this.store.reload());
       }
     });
 

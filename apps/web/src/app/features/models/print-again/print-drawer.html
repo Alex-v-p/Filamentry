@@ -27,16 +27,6 @@
       }
     </div>
   } @else if (answer(); as answer) {
-    @if (unanswered()?.action === 'figures') {
-      <app-note
-        kind="warn"
-        heading="No answer about saving the figures"
-        body="It may have worked. Nothing else is saved until that is known."
-      >
-        <button noteAction type="button" class="btn sm" (click)="checkAgain()">Check again</button>
-      </app-note>
-    }
-
     <!-- Without an answer to a save what was chosen can be read, not changed. -->
     <fieldset
       class="col g16 m-0 min-w-0 border-0 p-0"
@@ -510,10 +500,6 @@
           </ul>
         </section>
       }
-
-      @if (addProblem(); as text) {
-        <p class="err-t" role="alert">{{ text }}</p>
-      }
     </fieldset>
   } @else if (problem(); as problem) {
     <p role="alert">Couldn’t work this out. {{ problem }}</p>
@@ -522,6 +508,23 @@
   } @else {
     <p class="s m" role="status">Working it out</p>
   }
+
+  <!-- Beside the button that was pressed: the drawer can be scrolled anywhere. -->
+  <div surfaceNote #saveNote class="w-full empty:hidden">
+    @if (unanswered()?.action === 'figures') {
+      <app-note
+        kind="warn"
+        heading="No answer about saving the figures"
+        body="It may have worked. Nothing else is saved until that is known."
+      >
+        <button noteAction type="button" class="btn sm" (click)="checkAgain()">Check again</button>
+      </app-note>
+    }
+
+    @if (addProblem(); as text) {
+      <p class="err-t" role="alert">{{ text }}</p>
+    }
+  </div>
 
   @if (added()) {
     <button surfaceOther appButton (click)="surface.close()">Done</button>
