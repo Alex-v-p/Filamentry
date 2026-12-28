@@ -322,9 +322,12 @@ describe('the drawer of Print again', () => {
     await settle();
     ref.beforeClosed(closed);
 
-    [...document.querySelectorAll('a')]
-      .find((one) => one.textContent!.includes('planner'))!
-      .click();
+    const openPlan = [...document.querySelectorAll('a')].find(
+      (link) => link.textContent?.trim() === 'Open plan',
+    );
+
+    expect(openPlan?.getAttribute('href')).toBe('/planner');
+    openPlan!.click();
     await settle();
 
     // Closing steps back in the history, which would cancel the way to the planner.

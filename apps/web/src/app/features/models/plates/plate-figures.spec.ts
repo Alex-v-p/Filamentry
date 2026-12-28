@@ -12,6 +12,7 @@ import {
   setUpSurfaces,
 } from '../../../shared/ui/surface/surface-testing';
 import { openEstimate } from './estimate-dialog';
+import type { PlateFiguresData } from './plate-data';
 import { PlateFigureList, PlateFigures } from './plate-figures';
 
 const TOTAL = {
@@ -195,30 +196,56 @@ describe('the plan beside the figures of a plate', () => {
 
   const PLAN = '/api/v1/imports/plates/p1';
 
-  const figuresOf = (grams: string) => ({
-    summary: { estimate_id: 'e1', origin: 'typed', state: 'current', for_filaments: null },
-    channels: [{ channel: 1, grams, material: 'PLA', colour_name: 'Black', colour_hex: null }],
-    not_used: [],
-    total_grams: grams,
-    duration_s: 4800,
-    verdict: {
-      state: 'current',
-      differences: [],
-      not_checked: [],
-      not_compared: [],
-      missing_in_both: [],
-    },
-  });
+  const figuresOf = (grams: string) =>
+    ({
+      summary: {
+        estimate_id: 'e1',
+        origin: 'typed',
+        state: 'current',
+        for_filaments: null,
+        model_file_id: null,
+        place: 'in_use',
+        waits_for_revision_id: null,
+      },
+      asks_shape: false,
+      channels: [{ channel: 1, grams, material: 'PLA', colour_name: 'Black', colour_hex: null }],
+      colour_change_waste: null,
+      conflicts: [],
+      grams_include_waste: null,
+      is_confirmed: false,
+      more_file_ids: [],
+      not_used: [],
+      outcome_key: 'plate-basis',
+      shape_not_checked: false,
+      total_grams: grams,
+      duration_s: 4800,
+      verdict: {
+        by_date: null,
+        has_project: false,
+        reason: null,
+        shape_reading: 'read',
+        state: 'current',
+        differences: [],
+        not_checked: [],
+        not_compared: [],
+        missing_in_both: [],
+      },
+    }) satisfies NonNullable<PlateFiguresData['figures']>;
 
-  const plateOf = (grams: string) => ({
-    plate_id: 'p1',
-    name: 'Plate 05',
-    number: '05',
-    beside: [],
-    project_questions: [],
-    slice_first: null,
-    figures: figuresOf(grams),
-  });
+  const plateOf = (grams: string) =>
+    ({
+      plate_id: 'p1',
+      name: 'Plate 05',
+      number: '05',
+      beside: [],
+      contents: [],
+      contents_known: false,
+      project: null,
+      project_questions: [],
+      slice_first: null,
+      unassigned_objects: [],
+      figures: figuresOf(grams),
+    }) satisfies PlateFiguresData;
 
   const stillEnough = {
     plan: {
@@ -265,6 +292,8 @@ describe('the plan beside the figures of a plate', () => {
         verdict: { ...plate.figures.verdict, state: 'old', reason: 'another_shape_was_sliced' },
       },
     });
+    await settle();
+    TestBed.inject(HttpTestingController).expectOne(PLAN).flush({ plan: null });
     await settle();
 
     const details = page.querySelector('details')!;
