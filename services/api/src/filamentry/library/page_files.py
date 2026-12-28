@@ -24,8 +24,8 @@ _KINDS = {
     ".jpeg": FileKind.PICTURE,
     ".png": FileKind.PICTURE,
     ".webp": FileKind.PICTURE,
-    ".heic": FileKind.PICTURE_WITHOUT_VIEW,
-    ".heif": FileKind.PICTURE_WITHOUT_VIEW,
+    ".heic": FileKind.PICTURE,
+    ".heif": FileKind.PICTURE,
     ".svg": FileKind.PICTURE_WITHOUT_VIEW,
 }
 _TO_PRINT = {FileKind.PROJECT, FileKind.SLICED, FileKind.GCODE, FileKind.STL}

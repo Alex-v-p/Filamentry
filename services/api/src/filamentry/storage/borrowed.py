@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.ai.models import (
@@ -126,11 +126,17 @@ def files_never_drawn(session: Session, added_before: datetime) -> list[tuple[UU
     was_drawn = select(Derivative.id).where(Derivative.stored_file_id == ModelFile.stored_file_id)
     names = session.execute(
         select(ModelFile.stored_file_id, func.min(ModelFile.display_name))
-        .join(FileFacts, FileFacts.stored_file_id == ModelFile.stored_file_id)
+        .outerjoin(FileFacts, FileFacts.stored_file_id == ModelFile.stored_file_id)
         .where(
-            ModelFile.role == FileRole.MODEL,
+            or_(
+                ModelFile.role == FileRole.IMAGE,
+                and_(
+                    ModelFile.role == FileRole.MODEL,
+                    FileFacts.stored_file_id.is_not(None),
+                    FileFacts.problem.is_(None),
+                ),
+            ),
             ModelFile.created_at < added_before,
-            FileFacts.problem.is_(None),
             ~was_drawn.exists(),
         )
         .group_by(ModelFile.stored_file_id)

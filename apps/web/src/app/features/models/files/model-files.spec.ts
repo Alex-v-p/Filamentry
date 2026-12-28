@@ -42,3 +42,59 @@ describe('dropping files on the page of a model', () => {
     expect(purposes).toEqual(['revision', 'files']);
   });
 });
+
+it('keeps the HEIC file and retries a preview that failed to load', async () => {
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: Surfaces, useValue: { open: vi.fn() } },
+    ],
+  });
+
+  const fixture = TestBed.createComponent(ModelFiles);
+
+  fixture.componentRef.setInput('modelId', 'm1');
+  fixture.componentRef.setInput('revisionId', null);
+  fixture.detectChanges();
+
+  TestBed.inject(HttpTestingController)
+    .expectOne('/api/v1/catalogue/models/m1/files')
+    .flush({
+      files: [
+        {
+          id: 'photo',
+          name: 'clip.HEIC',
+          kind: 'picture',
+          size_bytes: 500,
+          state: 'ready',
+          project_of: [],
+        },
+      ],
+      is_being_added: false,
+    });
+
+  await fixture.whenStable();
+  fixture.detectChanges();
+
+  const list = fixture.nativeElement as HTMLElement;
+  const image = list.querySelector('img')!;
+
+  expect(image.getAttribute('src')).toBe('/api/v1/library/files/photo/picture');
+
+  image.dispatchEvent(new Event('error'));
+  fixture.detectChanges();
+
+  expect(list.querySelector('img')).toBeNull();
+  expect(list.textContent).toContain('clip.HEIC');
+  expect(list.textContent).toContain('The preview couldn’t load.');
+  expect(list.querySelector('[aria-label="More for clip.HEIC"]')).not.toBeNull();
+
+  list.querySelector<HTMLButtonElement>('[aria-label="Try again for clip.HEIC"]')!.click();
+  fixture.detectChanges();
+
+  const retried = list.querySelector('img');
+
+  expect(retried?.getAttribute('src')).toBe('/api/v1/library/files/photo/picture');
+  expect(list.textContent).not.toContain('The preview couldn’t load.');
+});

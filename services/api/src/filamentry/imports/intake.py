@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.heic import is_heic
 from filamentry.core.ids import new_id
 from filamentry.imports import attaching, history, history_text, pipeline
 from filamentry.imports.contracts import ImportStatus, ImportTarget, ImportTargetKind
@@ -64,7 +65,9 @@ def classify(path: Path, name: str) -> FileRole:
 
         return FileRole.DOCUMENT if suffix in DOCUMENT_SUFFIXES else FileRole.OTHER
 
-    if head.startswith(IMAGE_STARTS) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"):
+    is_webp = head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+
+    if head.startswith(IMAGE_STARTS) or is_webp or is_heic(head):
         return FileRole.IMAGE
 
     if head.startswith(b"%PDF"):
