@@ -1,18 +1,23 @@
-/** First use of the Printer page (J21). "Connect a printer" and the demo come with their pages. */
+/** First use of the Printer page (J21). The printer is set at installation, not in the app. */
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Icon } from '../../../shared/ui/icon/icon';
+import { GuideLink } from '../../guide/guide-link';
 import { printerLinks } from '../printer-links';
 
 @Component({
   selector: 'app-no-printer',
-  imports: [Icon, RouterLink],
+  imports: [GuideLink, Icon, RouterLink],
   host: { class: 'col g32' },
   template: `
     <div class="col g8 py-10">
       <h2 class="t2">No printer connected</h2>
       <p class="m">Filamentry only watches. It can’t start, pause or stop a print.</p>
+      <p class="s m">
+        The printer is set in the server’s .env file.
+        <app-guide-link section="printer">How to set it up</app-guide-link>
+      </p>
       <p class="s m">
         The connection for a real Centauri Carbon 2 hasn’t been tested on a real printer yet.
       </p>

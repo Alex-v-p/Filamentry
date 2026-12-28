@@ -18,6 +18,7 @@ import {
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
+import { GuideLink } from '../../guide/guide-link';
 import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingsFrame } from '../settings-frame';
@@ -35,6 +36,7 @@ const PAUSE_MS = 60 * 60_000;
   selector: 'app-printer-settings-page',
   imports: [
     Button,
+    GuideLink,
     Icon,
     LoadContent,
     LoadSkeleton,

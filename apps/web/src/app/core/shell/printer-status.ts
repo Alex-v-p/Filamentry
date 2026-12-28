@@ -117,10 +117,10 @@ export function printerStatus(input: PrinterStatusInput): PrinterStatus {
   }
 
   if (snapshot === null) {
-    // ASSUMPTION(printer-settings): they are part of Settings until they have their own address.
+    // The printer is set at installation; the settings page says how.
     return {
-      ...status('no-printer', 'nolink', 'No printer connected', 'set one up in Settings'),
-      link: '/settings',
+      ...status('no-printer', 'nolink', 'No printer connected', 'set in the server’s .env file'),
+      link: '/settings/printer',
     };
   }
 

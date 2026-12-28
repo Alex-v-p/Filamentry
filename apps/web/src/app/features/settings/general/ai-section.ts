@@ -5,6 +5,7 @@ import { firstValueFrom, map, tap } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { Connection } from '../../../core/shell/connection';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
 import { SwitchField, createImmediateSave } from '../../../shared/ui/forms';
@@ -27,6 +28,17 @@ function switchesOf(controls: Controls | undefined): Switches {
   };
 }
 
+/** What the switch can’t bring yet; empty when everything is there. */
+function missingText(): string {
+  const missing = [
+    BUILT_PAGES.ai ? null : 'written answers',
+    BUILT_PAGES.searchByMeaning ? null : 'search by meaning',
+    BUILT_PAGES.suggestedTags ? null : 'new tag suggestions',
+  ].filter((name) => name !== null);
+
+  return missing.length === 0 ? '' : `Not part of this version: ${missing.join(', ')}.`;
+}
+
 /** The two AI switches of the settings; the rest is on the AI settings page. */
 @Component({
   selector: 'app-ai-section',
@@ -36,7 +48,9 @@ function switchesOf(controls: Controls | undefined): Switches {
     <div class="row sp">
       <h2 class="t2" appSectionTitle="ai">AI</h2>
 
-      <a class="link" routerLink="/ai/settings">All AI settings</a>
+      @if (pages.aiSettings) {
+        <a class="link" routerLink="/ai/settings">All AI settings</a>
+      }
     </div>
 
     <app-load-state
@@ -47,7 +61,7 @@ function switchesOf(controls: Controls | undefined): Switches {
       what="Loading your AI settings"
     >
       <ng-template appLoadContent>
-        <app-setting-row title="Use AI" text="Search, filament and planning work without it.">
+        <app-setting-row title="Use AI" [text]="useText">
           <app-switch-field
             label="Use AI"
             hideLabel
@@ -59,25 +73,33 @@ function switchesOf(controls: Controls | undefined): Switches {
           />
         </app-setting-row>
 
-        <app-setting-row
-          title="Accept AI tags by themselves"
-          text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
-        >
-          <app-switch-field
-            label="Accept AI tags by themselves"
-            hideLabel
-            [(checked)]="showsAutoAccept"
-            [saveStatus]="switches.status()"
-            [saveProblem]="switches.problem()"
-            [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
-            (checkedChange)="setAutoAccept($event)"
-          />
-        </app-setting-row>
+        @if (pages.suggestedTags) {
+          <app-setting-row
+            title="Accept AI tags by themselves"
+            text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
+          >
+            <app-switch-field
+              label="Accept AI tags by themselves"
+              hideLabel
+              [(checked)]="showsAutoAccept"
+              [saveStatus]="switches.status()"
+              [saveProblem]="switches.problem()"
+              [unavailable]="connection.isOffline() ? 'Needs a connection' : null"
+              (checkedChange)="setAutoAccept($event)"
+            />
+          </app-setting-row>
+        }
       </ng-template>
     </app-load-state>
   `,
 })
 export class AiSection {
+  protected readonly pages = BUILT_PAGES;
+
+  protected readonly useText = ['Search, filament and planning work without it.', missingText()]
+    .filter(Boolean)
+    .join(' ');
+
   private readonly api = inject(ApiClient);
 
   private readonly surfaces = inject(Surfaces);
@@ -165,8 +187,8 @@ export class AiSection {
     return ask(this.surfaces, {
       title: 'Turn AI off?',
       paragraphs: [
-        'Written answers, suggested tags by AI, search by meaning and camera detection stop. ' +
-          'The print running now is not checked further.',
+        'AI stops working. If it is checking the camera picture, the print running now is not ' +
+          'checked further.',
         `Tags and summaries you accepted stay.${cancelled}`,
       ],
       stay: 'Keep AI on',

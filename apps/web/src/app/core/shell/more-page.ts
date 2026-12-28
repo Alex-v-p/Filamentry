@@ -13,6 +13,7 @@ import {
   storageProblemLine,
 } from '../status/short-lines';
 import { StorageStatus } from '../status/storage-status';
+import { BUILT_PAGES } from './built-pages';
 import { jobLine } from './job-line';
 import { KeyboardShortcuts } from './keyboard-shortcuts';
 import { MENU_ENTRIES, ShellMenuEntry } from './menu-entries';
@@ -59,7 +60,7 @@ export class MorePage {
   });
 
   private readonly ai = createResource({
-    params: () => 'more-ai',
+    params: () => (BUILT_PAGES.ai ? 'more-ai' : undefined),
     load: () => this.api.get('/api/v1/ai/status'),
   });
 

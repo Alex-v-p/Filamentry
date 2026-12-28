@@ -1,4 +1,4 @@
-/** One lazy route file per destination; later slices fill them. */
+/** One lazy route file per destination. */
 import { inject } from '@angular/core';
 import { CanActivateFn, Route, Router, Routes } from '@angular/router';
 
@@ -24,8 +24,8 @@ const addModelActions = libraryLinks.addModel
   : [];
 
 /**
- * A destination with its page information. While its route file is empty, the "not built yet"
- * page stands in; after that, an unknown address below it falls through to P10.8.
+ * A destination with its page information. While its route file is empty, the "not part of this
+ * version" page stands in; after that, an unknown address below it falls through to P10.8.
  */
 function destination(
   path: string,
