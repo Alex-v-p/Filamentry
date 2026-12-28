@@ -116,6 +116,7 @@ class PrintSpool:
     # Only for one spool during the whole print, and for the filament that is on it.
     estimate_g: Decimal | None = None
     waste_missing: bool = False
+    from_uncertain_swap: bool = False
 
 
 # --- What a weighing says about a print ----------------------------------------------------------

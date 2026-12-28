@@ -50,7 +50,13 @@ def note_booked_again(
         again = _row(session, attempt_id, number)
         again.forms_shown = [form for row in found for form in row.forms_shown]
         again.opened_lines = [
-            line for row in found for line in row.opened_lines if UNCERTAIN_LINE_FACT not in line
+            *again.opened_lines,
+            *(
+                line
+                for row in found
+                for line in row.opened_lines
+                if UNCERTAIN_LINE_FACT not in line
+            ),
         ]
         prior_ids = uncertain_line_ids(found)
 
@@ -75,12 +81,16 @@ def note_booked_again(
 
 
 def uncertain_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
-    """The actual lines opened by uncertainty, including those from an omitted form field."""
+    """The actual lines opened by uncertainty, including those from an omitted form field.
+
+    Old slot edits tagged any unanswered line they found. An older tag on a form settlement
+    alone is insufficient evidence that the slot added the line.
+    """
     return {
         UUID(line[UNCERTAIN_LINE_FACT])
         for row in rows
         for line in row.opened_lines
-        if UNCERTAIN_LINE_FACT in line
+        if UNCERTAIN_LINE_FACT in line and (line.get("recorded_at_booking") or not row.forms_shown)
     }
 
 
@@ -94,7 +104,7 @@ def note_uncertain_lines(session: Session, lines: Iterable[SettlementLine]) -> N
             continue
 
         row = session.get_one(SettlementRow, line.settlement_id)
-        fact = {UNCERTAIN_LINE_FACT: str(line.id)}
+        fact = {UNCERTAIN_LINE_FACT: str(line.id), "recorded_at_booking": True}
 
         if fact not in row.opened_lines:
             row.opened_lines = [*row.opened_lines, fact]

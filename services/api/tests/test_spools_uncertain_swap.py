@@ -6,10 +6,20 @@ from uuid import UUID
 
 import pytest
 
-from filamentry.spools.contracts import SlotKind, SlotStart
+from filamentry.core.signals import Provenance
+from filamentry.printer.form_places import FormPlaces
+from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
+from filamentry.spools.forms_shown import UNCERTAIN_LINE_FACT, uncertain_line_ids
 from filamentry.spools.logged_uses import spools_of_logged
-from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval, Spool
-from filamentry.spools.print_contracts import KnownContent, PrintUse
+from filamentry.spools.models import (
+    AttemptUsage,
+    SettlementLine,
+    SettlementRow,
+    SlotInterval,
+    Spool,
+)
+from filamentry.spools.open_lines import OpenLine, as_open_usage
+from filamentry.spools.print_contracts import KnownContent, PrintSpool, PrintUse
 from filamentry.spools.print_rows import PrintRows, stored_uses
 from filamentry.spools.print_spools import PrintStretch, certain_spools
 
@@ -27,12 +37,12 @@ def interval(
     start: int,
     end: int | None,
     *,
-    channel: int = 1,
+    channel: int | None = 1,
     given: SlotStart = SlotStart.ENTERED,
 ) -> SlotInterval:
     return SlotInterval(
         printer_id=PRINTER,
-        slot_kind=SlotKind.FEEDER,
+        slot_kind=SlotKind.EXTERNAL if channel is None else SlotKind.FEEDER,
         channel=channel,
         spool_id=spool_id,
         loaded_from=hour(start),
@@ -179,3 +189,102 @@ def test_booking_again_uses_the_logged_spool_before_the_next_printer_report() ->
 
     assert [spool.spool_id for _, of_use in found for spool in of_use.spools] == [BLACK_A, BLACK_C]
     assert [spool_id for _, of_use in found for spool_id in of_use.unanswered_swaps] == [BLACK_C]
+
+
+@pytest.mark.parametrize("emptied", [SlotStart.ENTERED, SlotStart.UNKNOWN])
+def test_the_same_unknown_move_dates_both_leaving_and_joining(emptied: SlotStart) -> None:
+    use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
+    stretch = PrintStretch(hour(10), hour(10), hour(11))
+    from_holder = interval(BLACK_C, 8, 12, channel=None)
+    empty_holder = interval(None, 12, None, channel=None, given=emptied)
+    slots = [
+        interval(BLACK_A, 9, 12),
+        interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN),
+        from_holder,
+        empty_holder,
+    ]
+    stock = [Spool(id=spool_id) for spool_id in (BLACK_A, BLACK_C)]
+
+    found = certain_spools(use, stretch, slots, stock, answered={BLACK_A})
+
+    assert found.unanswered_swaps == ((BLACK_C,) if emptied is SlotStart.UNKNOWN else ())
+    if emptied is SlotStart.UNKNOWN:
+        [incoming] = [spool for spool in found.spools if spool.spool_id == BLACK_C]
+        assert incoming.began_at == hour(10)
+
+
+def test_an_unknown_move_keeps_an_earlier_definite_bound_on_the_source() -> None:
+    third = UUID(int=3)
+    stock = [Spool(id=spool_id) for spool_id in (BLACK_A, BLACK_C, third)]
+    slots = [
+        interval(BLACK_A, 9, 13),
+        interval(third, 11, 12, channel=None),
+        interval(BLACK_C, 12, 13, channel=None, given=SlotStart.UNKNOWN),
+        interval(None, 13, None, channel=None, given=SlotStart.UNKNOWN),
+        interval(BLACK_C, 13, None, given=SlotStart.UNKNOWN),
+    ]
+    use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
+    stretch = PrintStretch(hour(10), hour(10), hour(11))
+
+    found = certain_spools(use, stretch, slots, stock)
+
+    assert [spool.spool_id for spool in found.spools] == [BLACK_A]
+    later = certain_spools(use, PrintStretch(hour(11), hour(11), hour(12)), slots, stock)
+    assert [spool.spool_id for spool in later.spools] == [BLACK_A, BLACK_C]
+
+
+def test_a_submitted_unknown_amount_and_an_omitted_slot_have_different_origins() -> None:
+    form = FormPlaces(
+        in_print=tuple(
+            PrintSpool(spool, SlotKind.FEEDER, 1, None, None, from_uncertain_swap=True)
+            for spool in (BLACK_A, BLACK_C)
+        ),
+    )
+    owner_line = UsageLine(BLACK_A, 1, None, Provenance.MANUAL)
+
+    named, omitted = form.with_open_lines((owner_line,))
+
+    assert (named.spool_id, named.grams, named.from_slot_uncertainty) == (BLACK_A, None, False)
+    assert (omitted.spool_id, omitted.grams, omitted.from_slot_uncertainty) == (BLACK_C, None, True)
+    carried = FormPlaces(in_print=form.in_print, saved=(owner_line,))
+    _, saved = carried.with_open_lines((UsageLine(BLACK_C, 1, Decimal(9), Provenance.MANUAL),))
+    assert saved.spool_id == BLACK_A and not saved.from_slot_uncertainty
+
+    carried = FormPlaces(in_print=form.in_print, saved=(owner_line, omitted))
+    _, saved = carried.with_open_lines((owner_line,))
+    assert saved.spool_id == BLACK_C and saved.from_slot_uncertainty
+
+
+def test_a_historical_tag_on_an_owner_form_alone_does_not_prove_its_origin() -> None:
+    row = SettlementRow(
+        forms_shown=[[{"spool_id": str(BLACK_A), "is_answered": False, "channel": 1}]],
+        opened_lines=[
+            {UNCERTAIN_LINE_FACT: str(BLACK_A)},
+            {UNCERTAIN_LINE_FACT: str(BLACK_C), "recorded_at_booking": True},
+        ],
+    )
+
+    assert uncertain_line_ids([row]) == {BLACK_C}
+
+
+@pytest.mark.parametrize(("earliest", "plausible"), [(9, [BLACK_A, BLACK_C]), (10, [BLACK_C])])
+def test_first_seen_can_be_later_than_a_definite_swap(
+    earliest: int,
+    plausible: list[UUID],
+) -> None:
+    use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
+    stretch = PrintStretch(hour(11), None, hour(12), not_before=hour(earliest))
+    slots = [interval(BLACK_A, 8, 10), interval(BLACK_C, 10, None)]
+    stock = [Spool(id=spool_id) for spool_id in (BLACK_A, BLACK_C)]
+
+    found = certain_spools(use, stretch, slots, stock)
+
+    assert [spool.spool_id for spool in found.spools] == plausible
+
+
+def test_a_replayed_provisional_opening_retains_its_origin() -> None:
+    opened = OpenLine(UUID(int=4), BLACK_C, 1, from_uncertainty=True)
+
+    restored = OpenLine.from_fact(opened.as_fact())
+
+    assert as_open_usage(restored).from_slot_uncertainty

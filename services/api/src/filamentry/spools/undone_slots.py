@@ -47,11 +47,10 @@ class _Said:
     spool_id: UUID | None
     since: datetime
     until: datetime | None
-    start_given: str | None
 
     @classmethod
     def by(cls, row: SlotInterval) -> _Said:
-        return cls(slot_of(row), row.spool_id, row.loaded_from, row.loaded_until, row.start_given)
+        return cls(slot_of(row), row.spool_id, row.loaded_from, row.loaded_until)
 
 
 class SlotsBefore:
@@ -64,22 +63,6 @@ class SlotsBefore:
     def of_rows(cls, rows: Sequence[SlotInterval]) -> SlotsBefore:
         """``rows``: those of a change, as they are before its undo."""
         return cls(_Said.by(row) for row in rows if row.voided_at is None)
-
-    def rows_of(self, printer_id: UUID | None) -> list[SlotInterval]:
-        """The old slot facts, as input for the same rule used on the current rows."""
-        return [
-            SlotInterval(
-                printer_id=said.slot[0],
-                slot_kind=said.slot[1],
-                channel=said.slot[2],
-                spool_id=said.spool_id,
-                loaded_from=said.since,
-                loaded_until=said.until,
-                start_given=said.start_given,
-            )
-            for said in self._said
-            if said.slot[0] == printer_id
-        ]
 
     def is_longer_now(self, row: SlotInterval, start: datetime, end: datetime | None) -> bool:
         """Whether this spool was in the slot at a moment of the print at which it wasn't then."""

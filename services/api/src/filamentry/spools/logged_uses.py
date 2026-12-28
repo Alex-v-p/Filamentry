@@ -503,7 +503,7 @@ def _joined(
         spool_id,
         in_slot,
         is_certain=True,
-        began_at=_earliest_start(row, in_slot, stretch, slots) if went_in_during else began_at,
+        began_at=_earliest_start(row, stretch, slots) if went_in_during else began_at,
         joined_during=went_in_during or left_at is not None or came_back_during,
         in_slot_from=row.loaded_from if went_in_during else None,
         in_slot_until=left_at,
@@ -511,7 +511,7 @@ def _joined(
 
 
 def _earliest_start(
-    row: SlotInterval, in_slot: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval]
+    row: SlotInterval, stretch: PrintStretch, slots: Sequence[SlotInterval]
 ) -> datetime | None:
     """The earliest moment at which this spool can have joined. None: that is unknown.
 
@@ -532,7 +532,7 @@ def _earliest_start(
     if row.has_entered_start or unknown_since == row.loaded_from:
         return row.loaded_from
 
-    left_at = left_another_slot(row, in_slot, slots)
+    left_at = left_another_slot(row, slots)
     was_elsewhere = left_at is not None and (unknown_since is None or left_at > unknown_since)
 
     return left_at if was_elsewhere else unknown_since

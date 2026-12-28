@@ -1,7 +1,8 @@
 """The six unknown swap-time regressions and equivalent orders of owner answers."""
 
+from dataclasses import replace
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session
@@ -11,16 +12,20 @@ from filamentry.activity.contracts import OWNER, ActivityFilter
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
+from filamentry.filament.schemas_slots import SlotChanged, SlotChangeRequest
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import ChannelRequirement, NewPlate, PlateContent
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel, NewRevision
-from filamentry.printer import completion
+from filamentry.printer import attempts, completion
 from filamentry.printer import service as printer
+from filamentry.printer.attempts import NewAttempt
+from filamentry.printer.contracts import AttemptState, Capability, CapabilitySupport, OwnerResult
 from filamentry.printer.models import Attempt
+from filamentry.printer.saved_form import PrintTimes
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
-from filamentry.spools.contracts import UsageLine
+from filamentry.spools.contracts import SlotContent, SlotKind, UsageLine
 from filamentry.spools.free_filament_types import HeldAs
 from tests.filament_scene import Scene, at, follow
 from tests.test_filament_slots_later import (
@@ -29,6 +34,7 @@ from tests.test_filament_slots_later import (
     confirm,
     correct,
     fill_slot,
+    in_print,
     new_scene,
     request,
     undo,
@@ -312,3 +318,181 @@ def test_equivalent_owner_answers_have_the_same_ledger(
             taken=(9, 0),
             available=(183 if second is None else 179, 174 if weighed else 176),
         )
+
+
+@pytest.mark.parametrize(
+    ("case", "steps"),
+    [
+        ("owner named", "confirm, unknown, definite"),
+        ("owner named", "confirm, unknown, undo, redo, definite"),
+        ("move", "confirm, unknown"),
+        ("move", "unknown, confirm"),
+        ("unknown print start", "unknown, confirm, definite"),
+        ("unknown print start", "unknown, definite, confirm"),
+        ("omitted", "unknown, confirm, definite"),
+        ("omitted", "unknown, confirm, definite, undo, redo"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("logged", "channel", "first", "second"),
+    [
+        pytest.param(False, 1, "Black A", "Black C", id="reported-feeder-a"),
+        pytest.param(True, 1, "Black C", "Black A", id="logged-feeder-c"),
+        pytest.param(False, None, "Black C", "Black A", id="reported-holder-c"),
+        pytest.param(True, None, "Black A", "Black C", id="logged-holder-a"),
+    ],
+)
+def test_original_and_provisional_lines_in_equivalent_orders(
+    scene: Scene,
+    case: str,
+    steps: str,
+    *,
+    logged: bool,
+    channel: int | None,
+    first: str,
+    second: str,
+) -> None:
+    if channel is None:
+        scene.printer.capabilities = {
+            **scene.printer.capabilities,
+            Capability.CHANNELS: CapabilitySupport.UNSUPPORTED,
+        }
+
+    if case == "owner named":
+        scene.load(channel, second, "08:05")
+    elif case == "move":
+        scene.load(1 if channel is None else None, second, "08:05")
+
+    scene.load(channel, first, "09:00")
+    print_start = None if case == "unknown print start" else at("10:00")
+
+    def say(*lines: tuple[str, int | None]) -> completion.Confirmation:
+        return completion.Confirmation(
+            lines=tuple(
+                UsageLine(
+                    scene.spools[spool],
+                    channel,
+                    None if grams is None else Decimal(grams),
+                    Provenance.MANUAL,
+                )
+                for spool, grams in lines
+            ),
+        )
+
+    if logged:
+        printed = attempts.log(
+            scene.session,
+            OWNER,
+            NewAttempt(
+                AttemptState.RUNNING,
+                name="Clip",
+                printer_id=scene.printer.id,
+                started_at=print_start,
+                form=say((first, None)),
+            ),
+        )
+    else:
+        printed = scene.start_print(
+            "Clip",
+            *((channel,) if channel is not None else ()),
+            started="10:30" if print_start is None else "10:00",
+            seen="10:30",
+        )
+        printed.started_at = print_start
+        scene.end(printed, "11:00")
+
+    saved_spool, grams = {
+        "owner named": (first, None),
+        "unknown print start": (second, 9),
+    }.get(case, (first, 9))
+    moved_spool = first if case == "owner named" else second
+    definite = "10:00" if case == "unknown print start" else "12:00"
+
+    def change(since: str | None) -> SlotChanged:
+        return filament.change_slot(
+            scene.session,
+            OWNER,
+            SlotChangeRequest(
+                printer_id=scene.slots_id,
+                channel=channel,
+                slot_kind=SlotKind.EXTERNAL if channel is None else SlotKind.FEEDER,
+                content=SlotContent.SPOOL,
+                spool_id=scene.spools[moved_spool],
+                since=None if since is None else at(since),
+                since_unknown=since is None,
+                move=case == "move",
+            ),
+        )
+
+    undo_ids: tuple[UUID, ...] = ()
+    changed = None
+
+    for step in steps.split(", "):
+        if step == "confirm":
+            form = say((saved_spool, grams))
+
+            if logged:
+                if case == "unknown print start":
+                    # The owner had already named the first spool when logging the running print.
+                    form = say((saved_spool, grams), (first, None))
+
+                form = replace(
+                    form, result=OwnerResult.GOOD, times=PrintTimes(print_start, at("11:00"))
+                )
+
+            completion.confirm(scene.session, OWNER, printed, form, str(uuid4()))
+        elif step in ("undo", "redo"):
+            assert undo_ids
+            undo_ids = tuple(undo(scene, *undo_ids))
+        else:
+            change_result = change(None if step == "unknown" else definite)
+            assert change_result.event_id is not None
+            undo_ids = (change_result.event_id,)
+
+            if step == "definite":
+                changed = change_result
+
+    expected: dict[str, int | None] = {first: None, second: None}
+    expected[saved_spool] = grams
+    if case == "omitted":
+        expected = {first: 9}
+        assert changed is not None and changed.confirmed_prints == []
+    elif case == "owner named":
+        assert changed is not None
+        [review] = changed.confirmed_prints
+        assert review.attempt_id == printed.id
+        assert review.from_spool.label == first and review.grams is None
+    elif case == "unknown print start":
+        assert set(in_print(scene, printed)) == {first, second}
+
+    initial = {"Black A": 192, "Black C": 176}
+    taken = dict.fromkeys(initial, 0)
+    taken[saved_spool] = grams or 0
+    free = {
+        spool: 0 if spool in expected and expected[spool] is None else amount - taken[spool]
+        for spool, amount in initial.items()
+    }
+    check(
+        scene,
+        printed,
+        expected,
+        taken=(taken["Black A"], taken["Black C"]),
+        available=(free["Black A"], free["Black C"]),
+    )
+    completion.confirm(
+        scene.session,
+        OWNER,
+        printed,
+        replace(
+            say(*((spool, amount or 0) for spool, amount in expected.items())),
+            corrects=printed.settlement_number,
+        ),
+        str(uuid4()),
+    )
+    check(
+        scene,
+        printed,
+        {spool: amount or 0 for spool, amount in expected.items()},
+        taken=(taken["Black A"], taken["Black C"]),
+        available=(192 - taken["Black A"], 176 - taken["Black C"]),
+    )

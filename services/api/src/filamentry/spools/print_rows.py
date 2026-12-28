@@ -108,7 +108,7 @@ class PrintRows:
     ``settlements`` are those since everything was last taken back, with the forms of the owner.
     ``ended_before`` has the spool and colour of every line whose grams were known before a
     correction made them unknown: the reservation that ended then doesn't come back.
-    ``not_before`` is for unconfirmed prints with an unknown start (``PrintStretch``).
+    ``not_before`` is for prints with an unknown start (``PrintStretch``).
     """
 
     attempts: dict[UUID, AttemptUsage]
@@ -124,12 +124,12 @@ class PrintRows:
         self,
         attempt: AttemptUsage,
         *,
-        slots: Sequence[SlotInterval] | None = None,
         answers: Sequence[UsageLine] | None = None,
     ) -> list[Filament]:
         """The candidate spools and which still need an answer, by the given slot history."""
-        uses, stretch = uses_of(attempt), stretch_of(attempt)
-        slots = self.slots_of(attempt) if slots is None else slots
+        uses = uses_of(attempt)
+        stretch = replace(stretch_of(attempt), not_before=self.not_before.get(attempt.attempt_id))
+        slots = self.slots_of(attempt)
         stock = self.stock_for(attempt)
         lines: Sequence[UsageLine | SettlementLine] = (
             self.lines.get(attempt.attempt_id, []) if answers is None else answers
@@ -168,8 +168,6 @@ class PrintRows:
                     )
 
             return spools_of_logged(named, stretch, slots, stock, answered=answered)
-
-        stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
 
         return [
             (use, certain_spools(use, stretch, slots, stock, answered=answered(use)))
@@ -280,14 +278,10 @@ def _not_before(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID
     found: dict[UUID, datetime] = {}
 
     for attempt in attempts:
-        looked_from = stretch_of(attempt).looked_from
+        stretch = stretch_of(attempt)
+        looked_from = stretch.looked_from
 
-        if (
-            attempt.is_settled
-            or attempt.reported_started_at is not None
-            or attempt.printer_id is None
-            or looked_from is None
-        ):
+        if stretch.began_at is not None or attempt.printer_id is None or looked_from is None:
             continue
 
         ended_by = func.coalesce(AttemptUsage.reported_ended_by, AttemptUsage.effective_at)

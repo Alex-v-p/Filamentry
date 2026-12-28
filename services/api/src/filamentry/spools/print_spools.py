@@ -151,7 +151,7 @@ def _in_slot(
 
             if unknown_from is not None and not row.has_entered_start:
                 unknown_since = stretch.began_at if unknown_from <= looked_from else unknown_from
-                left_at = left_another_slot(row, use, all_slots)
+                left_at = left_another_slot(row, all_slots)
                 # Naming the spool doesn't say when it went in: it can have been there since nobody
                 # knew. So a weighing in between isn't surely from before it joined.
                 was_elsewhere = left_at is not None and left_at > unknown_from
@@ -340,16 +340,9 @@ def with_uncertain_swaps(
     for row in here:
         connected = previous is not None and previous.loaded_until == row.loaded_from
         beside = previous.spool_id if connected and previous is not None else None
-        if not connected:
-            earliest_swap = None if previous is None else previous.loaded_until
+        earliest_swap = _earliest_slot_start(row, previous, earliest_swap, slots)
 
-        if not row.since_unknown or (connected and beside is None):
-            # A definitely empty slot is evidence too.
-            earliest_swap = row.loaded_from
-        elif row.spool_id is not None and row.spool_id in stock_ids:
-            left = left_another_slot(row, use, slots)
-            limits = [moment for moment in (earliest_swap, left) if moment is not None]
-            earliest_swap = max(limits, default=None)
+        if row.since_unknown and row.spool_id is not None and row.spool_id in stock_ids:
             began_at = None
             if stretch.began_at is not None or (
                 earliest_swap is not None and earliest_swap > start
@@ -401,21 +394,78 @@ def with_uncertain_swaps(
     )
 
 
-def left_another_slot(
-    joined: SlotInterval, use: PrintUse, slots: Sequence[SlotInterval]
+def _earliest_slot_start(
+    row: SlotInterval,
+    previous: SlotInterval | None,
+    previous_bound: datetime | None,
+    slots: Sequence[SlotInterval],
 ) -> datetime | None:
-    """When this spool left the last known other slot that it was in before this one."""
-    left = [
-        row.loaded_until
+    """The lower bound implied by adjacent slot facts, including a move from another slot."""
+    connected = previous is not None and previous.loaded_until == row.loaded_from
+
+    if not row.since_unknown or (connected and previous is not None and previous.spool_id is None):
+        return row.loaded_from
+
+    before = previous_bound if connected else (None if previous is None else previous.loaded_until)
+    left = left_another_slot(row, slots)
+
+    return max((moment for moment in (before, left) if moment is not None), default=None)
+
+
+def _same_place(one: SlotInterval, other: SlotInterval) -> bool:
+    return (one.printer_id, one.slot_kind, one.channel) == (
+        other.printer_id,
+        other.slot_kind,
+        other.channel,
+    )
+
+
+def left_another_slot(joined: SlotInterval, slots: Sequence[SlotInterval]) -> datetime | None:
+    """The earliest plausible departure from the last other known slot."""
+    if joined.spool_id is None:
+        return None
+
+    previous = [
+        row
         for row in slots
         if row.spool_id == joined.spool_id
         and row.slot_kind != SlotKind.UNKNOWN
-        and not _is_slot(row, use)
+        and not _same_place(row, joined)
         and row.loaded_until is not None
         and row.loaded_until <= joined.loaded_from
     ]
+    if not previous:
+        return None
 
-    return max(left, default=None)
+    source = max(previous, key=lambda row: row.loaded_until or row.loaded_from)
+    left_at = source.loaded_until
+    moved_at_an_unknown_time = (
+        joined.since_unknown
+        and left_at == joined.loaded_from
+        and any(
+            row.spool_id is None
+            and row.since_unknown
+            and row.loaded_from == left_at
+            and _same_place(row, source)
+            for row in slots
+        )
+    )
+    if not moved_at_an_unknown_time:
+        return left_at
+
+    # The paired Empty and loaded rows place the move in history. If the source's start was
+    # uncertain too, walk its older facts to find what still bounds the departure.
+    if not source.since_unknown:
+        return source.loaded_from
+
+    bound = None
+    prior = None
+    for row in sorted(slots, key=lambda one: one.loaded_from):
+        if _same_place(row, source) and row.loaded_from <= source.loaded_from:
+            bound = _earliest_slot_start(row, prior, bound, slots)
+            prior = row
+
+    return bound
 
 
 def _was_there_at_the_end(row: SlotInterval, end: datetime | None) -> bool:

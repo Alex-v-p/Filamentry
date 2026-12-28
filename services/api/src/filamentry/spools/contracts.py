@@ -187,6 +187,8 @@ class UsageLine:
     waste_missing: bool = field(default=False, compare=False)
     estimate_g: Decimal | None = field(default=None, compare=False)  # when the print started
     estimate_was_current: bool | None = field(default=None, compare=False)
+    # The slot rule or form added this line. Kept in the settlement's line facts.
+    from_slot_uncertainty: bool = field(default=False, compare=False)
 
     @property
     def is_at_least(self) -> bool:

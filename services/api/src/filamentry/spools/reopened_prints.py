@@ -40,7 +40,6 @@ from filamentry.spools.forms_shown import (
     drop_opened_after,
     has_form,
     note_opened,
-    note_uncertain_lines,
     opened_after,
     opened_when_booked_again,
     taken_back_at,
@@ -112,11 +111,11 @@ def with_open_lines(
     """
     charged = {line.spool_id for line in lines if line.spool_id is not None}
     projection = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
-    saved = [as_usage(line) for line in lines]
+    tagged = uncertain_line_ids(projection.settlements.get(attempt.attempt_id, []))
+    saved = [replace(as_usage(line), from_slot_uncertainty=line.id in tagged) for line in lines]
     filaments = projection.filaments_of(attempt, answers=saved)
     possible = {spool.spool_id for _, found in filaments for spool in found.spools}
-    tagged = uncertain_line_ids(projection.settlements.get(attempt.attempt_id, []))
-    ruled_out = {line.spool_id for line in lines if line.id in tagged} - possible
+    ruled_out = {line.spool_id for line in saved if line.from_slot_uncertainty} - possible
     ended_at = attempt.effective_at
     assert ended_at is not None  # noqa: S101 - set at the first settlement
     start = attempt.started_at or attempt.first_seen_at or ended_at
@@ -141,7 +140,9 @@ def with_open_lines(
         )
         .order_by(SlotInterval.loaded_from, SlotInterval.id)
     ).all()
-    found = [line for line in saved if line.spool_id not in ruled_out or line.grams is not None]
+    found = [
+        line for line in saved if not line.from_slot_uncertainty or line.spool_id not in ruled_out
+    ]
 
     for row in rows:
         for line in lines_opened_by(session, row):
@@ -158,7 +159,7 @@ def with_open_lines(
 
     for use, of_use in filaments:
         for spool_id in of_use.unanswered_swaps:
-            opened = OpenLine(attempt.attempt_id, spool_id, use.channel)
+            opened = OpenLine(attempt.attempt_id, spool_id, use.channel, from_uncertainty=True)
 
             if not opened.is_said_in(found):
                 found.append(as_open_usage(opened))
@@ -308,7 +309,7 @@ def open_in_print(session: Session, attempt_id: UUID, number: int) -> bool:
 
     if since is None:
         rows = load_prints(session, [AttemptUsage.attempt_id == attempt_id])
-        swaps = _SlotCandidates().follow(session, rows)
+        swaps = _SlotCandidates.of(rows).book(session)
         is_changed = is_changed or bool(swaps.booked_in)
 
     if opened:
@@ -358,7 +359,7 @@ def _open_after_changes(
 
     if not steps:
         rows = load_prints(session, [AttemptUsage.attempt_id == attempt_id])
-        swaps = _SlotCandidates().follow(session, rows)
+        swaps = _SlotCandidates.of(rows).book(session)
 
         return [], bool(swaps.booked_in)
 
@@ -388,9 +389,8 @@ def _open_after_changes(
         opened += [{**one, CHANGE_FACT: str(step.change.id)} for one in _facts_of_row(booked, row)]
         is_changed = is_changed or bool(booked.booked_in)
 
-    uncertain = _SlotCandidates.of(rows, [attempt], before=before_all)
     current = load_prints(session, [AttemptUsage.attempt_id == attempt_id])
-    swaps = uncertain.follow(session, current)
+    swaps = _SlotCandidates.of(current).book(session)
 
     return opened, is_changed or bool(swaps.booked_in)
 
@@ -629,26 +629,23 @@ class _SlotCandidates:
     tracked: frozenset[OpenLine] = frozenset()
 
     @classmethod
-    def of(
-        cls, rows: PrintRows, attempts: Iterable[AttemptUsage], *, before: SlotsBefore | None = None
-    ) -> _SlotCandidates:
+    def of(cls, rows: PrintRows) -> _SlotCandidates:
         possible: set[OpenLine] = set()
         uncertain: set[OpenLine] = set()
         unanswered: set[OpenLine] = set()
         tracked: set[OpenLine] = set()
 
-        for attempt in attempts:
+        for attempt in rows.attempts.values():
             if not attempt.is_settled or attempt.is_removed:
                 continue
 
             recorded_ids = uncertain_line_ids(rows.settlements.get(attempt.attempt_id, []))
             tracked.update(
-                OpenLine(attempt.attempt_id, line.spool_id, line.channel)
+                OpenLine(attempt.attempt_id, line.spool_id, line.channel, from_uncertainty=True)
                 for line in rows.lines.get(attempt.attempt_id, [])
                 if line.id in recorded_ids
             )
-            slots = None if before is None else before.rows_of(attempt.printer_id)
-            for use, found in rows.filaments_of(attempt, slots=slots):
+            for use, found in rows.filaments_of(attempt):
                 possible.update(
                     OpenLine(attempt.attempt_id, spool.spool_id, use.channel)
                     for spool in found.spools
@@ -658,7 +655,7 @@ class _SlotCandidates:
                     for spool_id in found.uncertain_swaps
                 )
                 unanswered.update(
-                    OpenLine(attempt.attempt_id, spool_id, use.channel)
+                    OpenLine(attempt.attempt_id, spool_id, use.channel, from_uncertainty=True)
                     for spool_id in found.unanswered_swaps
                 )
 
@@ -666,38 +663,20 @@ class _SlotCandidates:
             frozenset(possible), frozenset(uncertain), frozenset(unanswered), frozenset(tracked)
         )
 
-    def follow(self, session: Session, rows: PrintRows) -> ReopenedPrints:
-        now = self.of(rows, rows.attempts.values())
-        # The form can use another channel, or have no channel, for the same spool.
-        still_possible = {(line.attempt_id, line.spool_id) for line in now.possible}
-        previously_held = {
-            (line.attempt_id, line.spool_id) for line in self.uncertain | self.tracked | now.tracked
-        }
-        gone = previously_held - still_possible
+    def book(self, session: Session) -> ReopenedPrints:
+        # A spool can have another channel, or no channel, on the form.
+        still_possible = {(line.attempt_id, line.spool_id) for line in self.possible}
         to_close = [
-            OpenLine(line.attempt_id, line.spool_id, line.channel)
-            for attempt_id in {one[0] for one in gone}
-            for line in rows.lines.get(attempt_id, [])
-            if (attempt_id, line.spool_id) in gone
+            line for line in self.tracked if (line.attempt_id, line.spool_id) not in still_possible
         ]
         booked = book_lines(
-            session, None, close=to_close, open_=sorted(now.unanswered, key=_line_order)
+            session,
+            None,
+            close=sorted(to_close, key=_line_order),
+            open_=sorted(self.unanswered, key=_line_order),
         )
         for line in booked.closed:
             forget_open_spool(session, line)
-
-        followed = {
-            (line.attempt_id, line.spool_id) for line in self.unanswered | now.unanswered
-        } & still_possible
-        note_uncertain_lines(
-            session,
-            [
-                line
-                for attempt_id in {one[0] for one in followed}
-                for line in active_lines(session, attempt_id)
-                if (line.attempt_id, line.spool_id) in followed
-            ],
-        )
 
         return booked
 
@@ -724,8 +703,7 @@ class UncertainSlotLines:
     def __init__(self, session: Session, attempt_ids: Collection[UUID]) -> None:
         self._session = session
         self._attempt_ids = attempt_ids
-        rows = self._rows()
-        self._before = _SlotCandidates.of(rows, rows.attempts.values())
+        self._before = _SlotCandidates.of(self._rows())
 
     def has(self, line: OpenLine) -> bool:
         return line in self._before.uncertain or line in self._before.tracked
@@ -733,7 +711,7 @@ class UncertainSlotLines:
     def follow(self) -> ReopenedPrints:
         self._session.flush()
 
-        return self._before.follow(self._session, self._rows())
+        return _SlotCandidates.of(self._rows()).book(self._session)
 
     def _rows(self) -> PrintRows:
         return load_prints(self._session, [AttemptUsage.attempt_id.in_(self._attempt_ids)])

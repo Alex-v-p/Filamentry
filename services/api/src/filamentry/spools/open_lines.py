@@ -1,7 +1,7 @@
 """Open lines in confirmed prints, "Don't know yet", that a change of a slot books or takes away."""
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -16,9 +16,9 @@ from filamentry.spools.contracts import (
     Settlement,
     UsageLine,
 )
-from filamentry.spools.forms_shown import spools_named_first
+from filamentry.spools.forms_shown import spools_named_first, uncertain_line_ids
 from filamentry.spools.logged_uses import Filament, spools_of_logged
-from filamentry.spools.models import AttemptUsage
+from filamentry.spools.models import AttemptUsage, SettlementRow
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
     PrintRows,
@@ -41,6 +41,7 @@ class OpenLine:
     attempt_id: UUID
     spool_id: UUID | None
     channel: int | None
+    from_uncertainty: bool = field(default=False, compare=False)
 
     def is_said_in(self, lines: Iterable[UsageLine]) -> bool:
         """Whether one of these lines is about this spool already."""
@@ -54,6 +55,7 @@ class OpenLine:
             "attempt_id": str(self.attempt_id),
             "spool_id": None if self.spool_id is None else str(self.spool_id),
             "channel": self.channel,
+            **({"from_uncertainty": True} if self.from_uncertainty else {}),
         }
 
     @classmethod
@@ -64,6 +66,7 @@ class OpenLine:
             UUID(stored["attempt_id"]),
             None if spool_id is None else UUID(spool_id),
             stored["channel"],
+            from_uncertainty=stored.get("from_uncertainty", False),
         )
 
 
@@ -135,7 +138,8 @@ def book_lines(
         if not attempt.is_settled:
             continue
 
-        lines = [as_usage(line) for line in active_lines(session, attempt_id)]
+        active = active_lines(session, attempt_id)
+        lines = [as_usage(line) for line in active]
         wanted_open = [line for line in open_ if line.attempt_id == attempt_id]
         wanted_close = [line for line in close if line.attempt_id == attempt_id]
         is_charged = beside is None or any(
@@ -150,6 +154,17 @@ def book_lines(
             wanted_close = [line for line in wanted_close if line.spool_id == beside]
 
         to_close = {(line.spool_id, line.channel): line for line in wanted_close}
+        for line in active:
+            key = (line.spool_id, line.channel)
+            closing = to_close.get(key)
+
+            if closing is not None and closing.from_uncertainty:
+                origin = session.get_one(SettlementRow, line.settlement_id)
+
+                if line.id not in uncertain_line_ids((origin,)):
+                    # Undo can replay a provisional opening after the owner has named the spool.
+                    del to_close[key]
+
         kept = [
             line
             for line in lines
@@ -188,7 +203,13 @@ def book_lines(
 
 
 def as_open_usage(line: OpenLine) -> UsageLine:
-    return UsageLine(line.spool_id, line.channel, None, Provenance.MANUAL)
+    return UsageLine(
+        line.spool_id,
+        line.channel,
+        None,
+        Provenance.MANUAL,
+        from_slot_uncertainty=line.from_uncertainty,
+    )
 
 
 # --- Spools that left the print -------------------------------------------------------------------

@@ -50,6 +50,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
                 in_slot_until=spool.in_slot_until,
                 estimate_g=spool.estimate_g,
                 waste_missing=use.waste_missing and spool.estimate_g is not None,
+                from_uncertain_swap=spool.spool_id in of_use.uncertain_swaps,
             )
             for spool in of_use.spools
         ]
