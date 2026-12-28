@@ -77,6 +77,9 @@ export class FailedPiece {
 
   private readonly store = inject(ModelStore);
 
+  /** The build that loses the pieces, also when the print gave pieces to others. */
+  readonly projectId = input.required<string>();
+
   readonly partName = input.required<string>();
 
   /** Newest first; never empty. */
@@ -141,7 +144,12 @@ export class FailedPiece {
       return;
     }
 
-    const body = { attempt_id: print.attemptId, revision_id: print.revisionId, count };
+    const body = {
+      attempt_id: print.attemptId,
+      revision_id: print.revisionId,
+      count,
+      project_id: this.projectId(),
+    };
 
     await this.request().send(body, (idempotencyKey) =>
       this.api.post('/api/v1/planner/pieces/failed', { body, idempotencyKey }),

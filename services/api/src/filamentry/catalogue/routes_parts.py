@@ -100,13 +100,14 @@ def say_plate_contents(
     key: IdempotencyKey,
 ) -> ContentsSaidOut:
     """Also for a plate from a file. Its prints with unknown contents get them too."""
-    copies = {one.part_id: one.copies for one in body.contents}
+    parts = {one.part_id: one.copies for one in body.contents if one.part_id}
+    lines = {one.revision_id: one.copies for one in body.contents if one.revision_id}
 
-    if len(copies) != len(body.contents):
+    if len(parts) + len(lines) != len(body.contents):
         raise InvalidInputError("The same part is listed twice.", code="duplicate_part")
 
     def operation() -> ContentsSaidOut:
-        said = part_actions.say_contents(session, actor, plate_id, body.version, copies)
+        said = part_actions.say_contents(session, actor, plate_id, body.version, parts, lines)
 
         return _said(said.prints, said.event_id)
 

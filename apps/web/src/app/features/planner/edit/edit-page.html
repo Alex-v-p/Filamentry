@@ -3,21 +3,36 @@
 }
 
 @if (parts(); as project) {
-  @if (partsNow.data()?.projectId === project.project_id) {
-    <app-parts-choice
-      [modelId]="project.model_id"
-      [initial]="initialParts()"
-      [line]="(project.name ?? 'This project') + '. Your accepted plan doesn’t change yet.'"
-      actionText="Use these choices"
-      [asksPieces]="false"
-      [asksEachPart]="true"
-      (confirmed)="saveParts($event)"
-      (cancelled)="parts.set(null)"
-    />
-  } @else {
-    <p class="s m" role="status">Loading the parts</p>
+  <app-load-state
+    [resource]="partsNow"
+    failedTitle="The parts didn’t load"
+    safeText="Your plan and reserved filament are safe."
+    what="Loading the parts"
+  >
+    <ng-template appLoadSkeleton>
+      <p class="s m">Loading the parts</p>
+    </ng-template>
 
-    <button type="button" class="btn" (click)="parts.set(null)">Cancel</button>
+    <ng-template appLoadContent let-now>
+      @if (now) {
+        <app-parts-choice
+          [modelId]="project.model_id"
+          [initial]="initialParts()"
+          [line]="(project.name ?? 'This project') + '. Your accepted plan doesn’t change yet.'"
+          actionText="Use these choices"
+          [asksPieces]="false"
+          [asksEachPart]="true"
+          (confirmed)="saveParts($event)"
+          (cancelled)="parts.set(null)"
+        />
+      } @else {
+        <p class="s">This project isn’t open any more, so its parts can’t be changed.</p>
+      }
+    </ng-template>
+  </app-load-state>
+
+  @if (!partsNow.data()) {
+    <button type="button" class="btn mt-3" (click)="parts.set(null)">Cancel</button>
   }
 } @else {
   <p class="s m mb-6">Changes are saved as you make them. Your accepted plan doesn’t change yet.</p>

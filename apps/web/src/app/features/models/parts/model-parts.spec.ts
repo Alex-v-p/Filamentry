@@ -138,7 +138,7 @@ describe('changing what is on a plate', () => {
     cleanUpPage();
   });
 
-  it('can’t save a plate that holds something the dialog can’t list', async () => {
+  it('keeps what is on the plate and isn’t a part of this model now', async () => {
     await open(
       {
         contents: [
@@ -151,8 +151,12 @@ describe('changing what is on a plate', () => {
     await press('Change what is on Plate 06');
     await press('Save');
 
-    http.expectNone('/api/v1/catalogue/plates/a/contents');
-    expect(document.body.textContent).toContain('can’t be changed');
+    const saved = http.expectOne('/api/v1/catalogue/plates/a/contents');
+
+    expect(saved.request.body.contents).toEqual([
+      { part_id: 'hood', revision_id: null, copies: 1 },
+      { part_id: null, revision_id: 'gone', copies: 1 },
+    ]);
   });
 
   it('shows each plate once, with its figures and the way to attach a sliced file', async () => {

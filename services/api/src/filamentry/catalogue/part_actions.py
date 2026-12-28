@@ -4,6 +4,7 @@ The library keeps the parts. It may not ask the imports for shapes or the printe
 that is gathered here and handed to it.
 """
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -156,12 +157,23 @@ class ContentsSaid:
 
 
 def say_contents(
-    session: Session, actor: Actor, plate_id: UUID, version: int, copies: Mapping[UUID, int]
+    session: Session,
+    actor: Actor,
+    plate_id: UUID,
+    version: int,
+    parts: Mapping[UUID, int],
+    lines: Mapping[UUID, int],
 ) -> ContentsSaid:
-    """``copies`` per part: everything on the plate. A print of which the contents are known never
-    changes; one of which nobody knew them gets these."""
+    """Everything on the plate: copies per part, and per revision for the ``lines`` that are on it
+    already. A print of which the contents are known never changes; one of which nobody knew them
+    gets these."""
     # Prints are locked before plates and models, as everywhere.
     printer.lock_prints_with_unknown_contents(session, plate_id)
+    copies = Counter(parts)
+
+    for part_id, number in _parts_of_lines(session, plate_id, lines).items():
+        copies[part_id] += number
+
     event_id = imports.say_contents(
         session,
         actor,
@@ -171,6 +183,29 @@ def say_contents(
     )
 
     return ContentsSaid(event_id, printer.fill_contents(session, actor, plate_id, copies))
+
+
+def _parts_of_lines(
+    session: Session, plate_id: UUID, lines: Mapping[UUID, int]
+) -> Mapping[UUID, int]:
+    if not lines:
+        return {}
+
+    plate = imports.plate_requirements(session, [plate_id]).get(plate_id)
+    on_plate = set() if plate is None else {one.revision_id for one in plate.contents}
+    refs = library.revision_refs(session, list(lines))
+
+    if not lines.keys() <= on_plate & refs.keys():
+        raise ConflictError(
+            "What is on this plate changed in the meantime. Open it again.", code="line_gone"
+        )
+
+    copies: Counter[UUID] = Counter()
+
+    for revision_id, number in lines.items():
+        copies[refs[revision_id].part_id] += number
+
+    return copies
 
 
 def piece_named(

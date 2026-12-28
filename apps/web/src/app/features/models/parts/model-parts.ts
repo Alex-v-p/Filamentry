@@ -24,6 +24,8 @@ type ContentsSaid = components['schemas']['ContentsSaidOut'];
 
 const NO_CONNECTION = 'No connection.';
 
+const UNLISTED_PART = 'A part that isn’t in this list';
+
 @Component({
   selector: 'app-model-parts',
   imports: [Button, Icon, PlateFigureList],
@@ -311,27 +313,33 @@ export class ModelParts {
       return;
     }
 
-    const rows = this.parts().parts.map((part) => ({
+    const listed: PlateRow[] = this.parts().parts.map((part) => ({
       partId: part.id,
+      revisionId: null,
       name: part.name ?? 'Part',
       copies: plate.contents
         .filter((content) => this.partOfRevision().get(content.revision_id) === part.id)
         .reduce((sum, content) => sum + content.copies, 0),
     }));
-    // Removed parts and parts of other models have no row, and saving would drop them.
-    const isUnlisted = plate.contents.some(
-      (content) =>
-        !rows.some((row) => row.partId === this.partOfRevision().get(content.revision_id)),
-    );
-    const onIt = this.plateRows().find((row) => row.plate.plate_id === plate.plate_id)?.contents;
+    // Removed parts and parts of other models: only the line on this plate says which one it is.
+    const unlisted: PlateRow[] = plate.contents
+      .filter(
+        (content) =>
+          !listed.some((row) => row.partId === this.partOfRevision().get(content.revision_id)),
+      )
+      .map((content, index) => ({
+        partId: null,
+        revisionId: content.revision_id,
+        name: index === 0 ? UNLISTED_PART : `${UNLISTED_PART} (${index + 1})`,
+        copies: content.copies,
+      }));
     const title = `plate ${plate.slicer_plate_id}`;
     const chosen = await askPlateContents(
       this.surfaces,
       {
         plateName: title,
-        rows,
+        rows: [...listed, ...unlisted],
         unrecognised: plate.unassigned_objects.length,
-        blocked: isUnlisted ? (onIt ?? '') : null,
       },
       origin as HTMLElement,
     );
@@ -350,7 +358,11 @@ export class ModelParts {
           path: { plate_id: plate.plate_id },
           body: {
             version: plate.version,
-            contents: chosen.map((row) => ({ part_id: row.partId, copies: row.copies })),
+            contents: chosen.map((row) => ({
+              part_id: row.partId,
+              revision_id: row.revisionId,
+              copies: row.copies,
+            })),
           },
           idempotencyKey,
         }),
