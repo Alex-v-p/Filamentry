@@ -4,13 +4,13 @@ The words are those of docs/design/D9.md, "proposal". The question that led to i
 """
 
 from collections.abc import Sequence
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import (
+    NO_UNDO,
     ActivityEvent,
     ActivityOutcome,
     Actor,
@@ -121,7 +121,10 @@ def _record(
     sentence: Wording,
     detail: Wording | None,
     collection: LinkedItem | None,
-    **more: Any,
+    *,
+    outcome: ActivityOutcome = ActivityOutcome.SUCCEEDED,
+    undo: UndoRule = NO_UNDO,
+    undoes_event_id: UUID | None = None,
 ) -> UUID:
     return activity.record(
         session,
@@ -135,6 +138,8 @@ def _record(
             items=_items(change, collection),
             facts={"change_id": str(change.id), "sort": change.sort},
             ai=history.run_facts(session.get_one(Run, change.run_id)),
-            **more,
+            outcome=outcome,
+            undo=undo,
+            undoes_event_id=undoes_event_id,
         ),
     )

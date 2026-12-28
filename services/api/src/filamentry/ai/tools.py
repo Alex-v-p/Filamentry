@@ -304,13 +304,14 @@ def summary_of(session: Session, model_id: UUID) -> ModelSummary | None:
 # ── Filament: "Why can't I fit this job?" and "Is there enough?" ────────────────────────────────
 def filament_answer(session: Session, model: ModelSummary, *, is_new: bool) -> WrittenAnswer | None:
     """Every figure is the planner's or that of ``spools``. The sentences are the app's own, so
-    none of them depends on the model. None: the library knows no plate and no print of it.
+    none of them depends on the model. A model without a plate has no estimate, and the planner
+    says so. None: the model is gone.
 
     ``is_new``: asked for one more, so what the plan reserved for this model isn't free for it.
     """
     needs = planner.model_needs(session, [model.id]).get(model.id)
 
-    if needs is None or not needs.plates:
+    if needs is None:
         return None
 
     return _FilamentAnswer(session, model, needs, is_new=is_new).answer()

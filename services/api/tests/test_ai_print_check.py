@@ -18,7 +18,9 @@ from filamentry.ai.schemas_ask import PrintCheckOut
 from filamentry.alerts.models import Incident
 from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.database import unit_of_work
-from filamentry.printer.models import Attempt, Printer
+from filamentry.printer import service as printer
+from filamentry.printer.contracts import SourceKind
+from filamentry.printer.models import Attempt
 from filamentry.printer.observer import Observation
 from tests.test_ai_detection_support import turn_on
 from tests.test_printer_support import Others, others, printer_settings, replay_requests
@@ -38,10 +40,11 @@ def recording(
     return session_factory
 
 
-def _play(factory: Factory, steps: int) -> None:
+def _play(factory: Factory, step: int) -> None:
+    """Follows the recording up to and including this step; the first look is at step 0."""
     loop = Observation()
 
-    for _ in range(steps):
+    for _ in range(step + 1):
         loop.run(factory)
 
 
@@ -127,7 +130,9 @@ def test_c33_while_watching_is_paused_nobody_knows_what_the_printer_does(
     _play(recording, 8)
 
     with unit_of_work(recording) as session:
-        session.scalars(select(Printer)).one().paused = True
+        followed = printer.followed_printer(session, SourceKind.DEMO)
+        assert followed is not None
+        followed.paused = True
 
     check = _check(recording)
     assert (check.title, check.printer.says) == (
@@ -158,7 +163,8 @@ def test_with_detection_off_the_print_is_not_checked(
             DetectionSwitch(source=DetectionSource.DEMO, is_on=False, changed_at=utc_now())
         )
 
-    _play(session_factory, 2)
+    # Before the recording has a finding: an open one would be the title.
+    _play(session_factory, 1)
     check = _check(session_factory)
 
     assert check.title is PrintCheckTitle.NOT_CHECKED
