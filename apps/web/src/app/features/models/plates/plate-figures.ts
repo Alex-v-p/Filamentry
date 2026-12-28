@@ -5,6 +5,7 @@
  */
 import {
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -24,6 +25,7 @@ import { Connection } from '../../../core/shell/connection';
 import { formatDuration } from '../../../core/format/duration';
 import { formatGrams } from '../../../core/format/grams';
 import { colourWords } from '../../../shared/estimate/estimate-values';
+import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
@@ -31,6 +33,7 @@ import { openAttach } from '../adding/add-drawer';
 import { ModelStore } from '../data/model-store';
 import { ProjectAnswer, ProjectQuestion } from '../../../shared/adding/project-question';
 import { FileRow, SliceFirstNote } from '../files/file-actions';
+import { FigureDecision, PrintMemory } from '../print-again/print-memory';
 import { openEstimate } from './estimate-dialog';
 import { FiguresPlan } from './figures-plan';
 import { FigureRows, figureRows } from './figure-rows';
@@ -41,7 +44,7 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
 @Component({
   selector: 'app-plate-figure-list',
-  imports: [FiguresPlan, ProjectQuestion, SliceFirstNote, Status],
+  imports: [Button, FiguresPlan, ProjectQuestion, SliceFirstNote, Status],
   host: { class: 'col g12' },
   template: `
     @if (current(); as figures) {
@@ -100,10 +103,12 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
         @if (figures.set.summary.state === 'current') {
           <button
-            type="button"
-            class="btn sm self-start"
-            [disabled]="isBusy()"
-            (click)="use(figures)"
+            #useFigures
+            appButton
+            small
+            class="self-start"
+            [busy]="isBusy()"
+            (click)="use(figures, useFigures)"
           >
             Use these figures
           </button>
@@ -111,10 +116,12 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
         @if (figures.set.summary.state === 'not_confirmed') {
           <button
-            type="button"
-            class="btn sm self-start"
-            [disabled]="isBusy()"
-            (click)="confirm(figures)"
+            #confirmFigures
+            appButton
+            small
+            class="self-start"
+            [busy]="isBusy()"
+            (click)="confirm(figures, confirmFigures)"
           >
             I sliced it as it is now
           </button>
@@ -133,10 +140,12 @@ export const PLATE_FIGURES_IS_BUILT = true;
 
     @if (currentNotConfirmed(); as figures) {
       <button
-        type="button"
-        class="btn sm self-start"
-        [disabled]="isBusy()"
-        (click)="confirm(figures)"
+        #confirmFigures
+        appButton
+        small
+        class="self-start"
+        [busy]="isBusy()"
+        (click)="confirm(figures, confirmFigures)"
       >
         I sliced it as it is now
       </button>
@@ -161,7 +170,7 @@ export const PLATE_FIGURES_IS_BUILT = true;
       <button
         type="button"
         class="btn sm"
-        [disabled]="connection.isOffline()"
+        [disabled]="connection.isOffline() || isBusy()"
         (click)="attach($event)"
       >
         Attach sliced file
@@ -170,7 +179,7 @@ export const PLATE_FIGURES_IS_BUILT = true;
       <button
         type="button"
         class="btn sm quiet"
-        [disabled]="connection.isOffline()"
+        [disabled]="connection.isOffline() || isBusy()"
         (click)="enter($event)"
       >
         {{ current() ? 'Change' : 'Enter estimate' }}
@@ -197,7 +206,15 @@ export class PlateFigureList {
 
   private readonly toasts = inject(Toasts);
 
-  protected readonly isBusy = signal(false);
+  private readonly memory = inject(PrintMemory);
+
+  private readonly destroyRef = inject(DestroyRef);
+
+  private readonly isAnsweringQuestion = signal(false);
+
+  protected readonly isBusy = computed(
+    () => this.isAnsweringQuestion() || this.memory.isPlateSaving(this.plate().plate_id),
+  );
 
   private readonly store = inject(ModelStore, { optional: true });
 
@@ -268,25 +285,56 @@ export class PlateFigureList {
 
       lastReadAt = readAt ?? lastReadAt;
     });
+
+    effect(() => {
+      if (this.memory.restored()) {
+        const plateId = this.plate().plate_id;
+        const modelId = this.modelId();
+
+        untracked(() =>
+          this.memory.resumePlateDecision(modelId, plateId, this.afterDecision(plateId)),
+        );
+      }
+    });
   }
 
-  protected confirm(figures: FigureRows): void {
-    this.send('Figures confirmed', () =>
-      this.api.post('/api/v1/imports/figures/{estimate_id}/confirm', {
-        path: { estimate_id: figures.id },
+  protected confirm(figures: FigureRows, control: HTMLElement): void {
+    this.saveDecision(
+      {
+        action: 'confirm',
+        estimateId: figures.id,
         body: { outcome_key: figures.set.outcome_key, also: [] },
-        idempotencyKey: randomId(),
-      }),
+      },
+      control,
     );
   }
 
-  protected use(figures: FigureRows): void {
-    this.send('These figures are used now', () =>
-      this.api.post('/api/v1/imports/figures/{estimate_id}/use', {
-        path: { estimate_id: figures.id },
-        idempotencyKey: randomId(),
-      }),
+  protected use(figures: FigureRows, control: HTMLElement): void {
+    this.saveDecision({ action: 'use', estimateId: figures.id }, control);
+  }
+
+  private saveDecision(request: FigureDecision, control: HTMLElement): void {
+    if (this.isBusy() || this.connection.isOffline()) {
+      return;
+    }
+
+    const plateId = this.plate().plate_id;
+
+    this.memory.savePlateDecision(
+      this.modelId(),
+      plateId,
+      request,
+      this.afterDecision(plateId),
+      control,
     );
+  }
+
+  private afterDecision(plateId: string): () => void {
+    return () => {
+      if (!this.destroyRef.destroyed && this.plate().plate_id === plateId) {
+        this.changed.emit();
+      }
+    };
   }
 
   protected answerProject(answer: ProjectAnswer, newFileId: string): void {
@@ -361,17 +409,21 @@ export class PlateFigureList {
   }
 
   private send(done: string, request: () => Observable<unknown>): void {
-    this.isBusy.set(true);
+    if (this.isBusy()) {
+      return;
+    }
+
+    this.isAnsweringQuestion.set(true);
     request().subscribe({
       next: () => {
-        this.isBusy.set(false);
+        this.isAnsweringQuestion.set(false);
         this.toasts.success(done);
         this.changed.emit();
       },
       error: (error: unknown) => {
         const problem = ApiProblem.from(error);
 
-        this.isBusy.set(false);
+        this.isAnsweringQuestion.set(false);
         this.toasts.error(
           problem.isConnectionProblem ? 'No answer. Check and try again.' : problem.detail,
         );

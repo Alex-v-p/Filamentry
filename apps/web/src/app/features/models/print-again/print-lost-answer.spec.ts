@@ -12,6 +12,7 @@ import { PendingSaves } from '../../../core/saves/pending-saves';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { modelsRoutes } from '../models.routes';
 import { answerOf } from './print-testing';
+import type { FigureSet, PrintAgain } from './print-types';
 
 const PRINT_AGAIN = '/api/v1/catalogue/models/m1/print-again';
 
@@ -103,10 +104,10 @@ describe('a save of Print again without an answer', () => {
   }
 
   /** Waits past the 400 ms after a change, and answers the page and the drawer. */
-  async function answerAll(): Promise<void> {
+  async function answerAll(answer = answerOf()): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 450));
     open(PAGE).forEach((one) => one.flush(page));
-    open(PRINT_AGAIN).forEach((one) => one.flush(answerOf()));
+    open(PRINT_AGAIN).forEach((one) => one.flush(answer));
     await settle();
   }
 
@@ -251,6 +252,47 @@ describe('a save of Print again without an answer', () => {
     expect(buttons.textContent).toContain(NO_ANSWER_FIGURES);
     expect(buttons.textContent).toContain('Check again');
   });
+
+  it.each([
+    ['confirm', 'I sliced it as it is now', 'Estimate confirmed'],
+    ['use', 'Use these figures', 'These figures are in use'],
+  ] as const)(
+    'recovers the %s request by its key after a reload',
+    async (action, label, message) => {
+      const url = `/api/v1/imports/figures/e1/${action}`;
+      const base = answerOf();
+      const figures = {
+        summary: { estimate_id: 'e1', origin: 'sliced_3mf' },
+        verdict: { differences: [], not_checked: [], not_compared: [], missing_in_both: [] },
+        outcome_key: 'plate-basis',
+      } as FigureSet;
+      const answer: PrintAgain = {
+        ...base,
+        plates: [
+          { ...base.plates[0], figures, state: action === 'confirm' ? 'not_confirmed' : 'current' },
+        ],
+        still_needed: action === 'use' ? [{ code: 'figures_not_in_use', plate_id: 'p1' }] : [],
+        can_add: false,
+      };
+
+      await load('/m1/print');
+      await answerAll(answer);
+      const first = await pressAndLose(label, url);
+      const key = first.headers.get('Idempotency-Key');
+
+      await load('/m1/print');
+      const outcome = http.expectOne(`/api/v1/system/saves/${key}/outcome`);
+
+      expect(document.body.textContent).toContain(NO_ANSWER_FIGURES);
+      http.expectNone(url);
+      outcome.flush({ state: 'done', result: null });
+      await settle();
+      await answerAll();
+
+      expect(document.body.textContent).toContain(message);
+      expect(document.body.textContent).not.toContain(NO_ANSWER_FIGURES);
+    },
+  );
 
   it('reads the plates of the model page again once the figures are saved', async () => {
     await openChosen();

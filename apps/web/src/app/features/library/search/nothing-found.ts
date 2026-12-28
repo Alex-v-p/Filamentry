@@ -16,7 +16,7 @@ import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
-import { MovesFocusOn } from '../../../shared/ui/surface';
+import { MovesFocusOn, keepFocusNear } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { LibraryAddress } from '../data/library-address';
 import { libraryLinks } from '../data/library-links';
@@ -188,7 +188,7 @@ export class NothingFound {
   }
 
   /** Saves the tag and takes off the filters that would hide the model; Undo brings both back. */
-  protected acceptTag(tag: SuggestedTag): void {
+  protected acceptTag(tag: SuggestedTag, control: HTMLButtonElement): void {
     const filteredUrl = this.router.url;
     const wasFiltered = this.isFiltered();
     let clearedUrl: string | null = null;
@@ -204,6 +204,8 @@ export class NothingFound {
         }),
       readStored: (result) => of(result as unknown as Done),
       done: (answer) => {
+        this.keepFocusAfterSave(control);
+
         // A late answer must not change the filters of a page or a search opened since.
         if (wasFiltered && this.isSameSearch(filteredUrl)) {
           void this.address.clearFilters().then(() => (clearedUrl = this.router.url));
@@ -262,7 +264,7 @@ export class NothingFound {
     void this.router.navigateByUrl(current);
   }
 
-  protected putBack(model: Archived): void {
+  protected putBack(model: Archived, control: HTMLButtonElement): void {
     void this.saves.run({
       doing: `putting back ${model.model_name}`,
       notDone: `${model.model_name} isn’t put back.`,
@@ -280,11 +282,19 @@ export class NothingFound {
           return;
         }
 
+        this.keepFocusAfterSave(control);
         this.store.refresh();
         this.near.reload();
 
         return { text: `${model.model_name} is back in the library` };
       },
     });
+  }
+
+  private keepFocusAfterSave(control: HTMLButtonElement): void {
+    // The owner may have left the button and returned while the save was pending.
+    if (this.document.activeElement === control) {
+      keepFocusNear(control);
+    }
   }
 }

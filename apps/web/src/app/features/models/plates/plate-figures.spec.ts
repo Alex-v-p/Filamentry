@@ -221,4 +221,61 @@ describe('the plan beside the figures of a plate', () => {
     expect(text()).not.toContain('still enough');
     expect(text()).toContain('Your plan didn’t load');
   });
+
+  it.each([
+    ['confirm', 'I sliced it as it is now', 'Estimate confirmed'],
+    ['use', 'Use these figures', 'These figures are in use'],
+  ] as const)('recovers the result of %s without sending it again', async (action, words, done) => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    await setUpSurfaces();
+
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(PlateFigureList);
+    const changed = vi.fn();
+    const plate = plateOf('15.00');
+    const figures = {
+      ...plate.figures,
+      outcome_key: 'plate-basis',
+      summary: {
+        ...plate.figures.summary,
+        state: action === 'confirm' ? 'not_confirmed' : 'current',
+      },
+    };
+
+    fixture.componentRef.setInput('modelId', 'm1');
+    fixture.componentRef.setInput('revisionId', 'r1');
+    fixture.componentRef.setInput('files', []);
+    fixture.componentRef.setInput('plate', {
+      ...plate,
+      figures: null,
+      beside: [figures],
+    });
+    fixture.componentInstance.changed.subscribe(changed);
+    await settle();
+
+    const button = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+      (one) => one.textContent?.trim() === words,
+    )!;
+    const url = `/api/v1/imports/figures/e1/${action}`;
+
+    button.click();
+    const sent = http.expectOne(url);
+    const key = sent.request.headers.get('Idempotency-Key');
+
+    sent.error(new ProgressEvent('error'));
+    await settle();
+
+    const outcome = http.expectOne(`/api/v1/system/saves/${key}/outcome`);
+
+    expect(changed).not.toHaveBeenCalled();
+    button.click();
+    http.expectNone(url);
+    outcome.flush({ state: 'done', result: null });
+    await settle();
+
+    expect(changed).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain(done);
+  });
 });

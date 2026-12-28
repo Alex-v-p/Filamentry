@@ -511,7 +511,7 @@
 
   <!-- Beside the button that was pressed: the drawer can be scrolled anywhere. -->
   <div surfaceNote #saveNote class="w-full empty:hidden">
-    @if (unanswered()?.action === 'figures') {
+    @if (unanswered() && unanswered()?.action !== 'add') {
       <app-note
         kind="warn"
         heading="No answer about saving the figures"

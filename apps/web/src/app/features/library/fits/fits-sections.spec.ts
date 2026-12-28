@@ -121,6 +121,101 @@ describe('Fits filament on hand', () => {
     expect(names('does-not-fit')).toEqual(['tray']);
   });
 
+  it('links fit reasons to the existing forms and pages', async () => {
+    const { answer, list, harness } = await open('/?fits=free&loaded=1');
+
+    await list([]);
+    await answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [
+        fitRow('file', { reason: { code: 'no_file', is_only_spool: false } }),
+        fitRow('weigh', {
+          reason: {
+            code: 'never_weighed',
+            is_only_spool: true,
+            spool: { spool_id: 'sage', label: 'Sage 1', code: 'S-01' },
+          },
+        }),
+        fitRow('slot', {
+          reason: {
+            code: 'slot_unknown',
+            is_only_spool: false,
+            slot: { slot_kind: 'feeder', channel: 4 },
+          },
+        }),
+        fitRow('holder', {
+          reason: {
+            code: 'slot_unknown',
+            is_only_spool: false,
+            slot: { slot_kind: 'external', channel: null },
+          },
+        }),
+        fitRow('confirm', {
+          reason: {
+            code: 'spool_in_use',
+            is_only_spool: false,
+            print: { attempt_id: 'label', end: 'ended', name: 'Label' },
+          },
+        }),
+      ],
+      does_not_fit: [
+        fitRow('change', { state: 'does_not_fit', other_spool_has_enough: true }),
+        fitRow('add', { state: 'does_not_fit' }),
+      ],
+    });
+
+    const link = (words: string) =>
+      [...harness.routeNativeElement!.querySelectorAll('a')]
+        .find((one) => one.textContent?.trim() === words)
+        ?.getAttribute('href');
+
+    await vi.waitFor(() => expect(link('Add file')).toBe('/models/file/files/new'));
+    expect(link('Weigh Sage 1')).toBe('/filament/weigh?spool=sage');
+    expect(link('Set slot 4')).toBe('/filament/slots/4');
+    expect(link('Set the spool holder')).toBe('/filament/slots/holder');
+    expect(link('Confirm print')).toBe('/printer/confirm/label');
+    expect(link('Change slots')).toBe('/filament');
+    expect(link('Add spool')).toBe('/filament/add');
+  });
+
+  it('opens the estimate form with the figures already known for that plate', async () => {
+    const page = await openFilteredPage('/?fits=free');
+    const plate = { plate_id: 'plate-2', name: 'Cover', number: '2' };
+
+    await page.list([]);
+    await page.answer('/api/v1/catalogue/fits', {
+      fits: [],
+      cannot_judge: [
+        fitRow('cover', { reason: { code: 'incomplete_estimate', is_only_spool: false, plate } }),
+        fitRow('base', { reason: { code: 'no_estimate', is_only_spool: false } }),
+      ],
+      does_not_fit: [],
+    });
+
+    const buttons = () =>
+      [...document.querySelectorAll('button')].filter(
+        (one) => one.textContent?.trim() === 'Add estimate',
+      );
+
+    await vi.waitFor(() => expect(buttons()).toHaveLength(1));
+    buttons()[0].click();
+    await page.answer('/api/v1/imports/plates/plate-2/figures', [
+      {
+        summary: { place: 'in_use', state: 'incomplete' },
+        channels: [{ channel: 1, grams: '12.50', material: 'PLA', colour_name: 'Sage' }],
+        duration_s: null,
+        not_used: [],
+        grams_include_waste: null,
+      },
+    ]);
+
+    await vi.waitFor(() => {
+      const field = document.querySelector<HTMLInputElement>('input[aria-label^="Grams of"]');
+
+      expect(field?.value).toBe('12.50');
+    });
+  });
+
   it('checks every model that ran out of time, and moves each to its section', async () => {
     const { answer, list, names, button } = await open('/?fits=free&loaded=1');
 

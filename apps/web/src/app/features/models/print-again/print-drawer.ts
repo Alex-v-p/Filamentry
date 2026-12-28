@@ -63,7 +63,14 @@ import {
   withFilament,
   wishOf,
 } from './print-choices';
-import { PrintMemory, PrintRequest, TypedAgainst, UnsettledSave } from './print-memory';
+import {
+  FigureDecision,
+  PrintMemory,
+  PrintRequest,
+  TypedAgainst,
+  UnsettledSave,
+  figureDecisionText,
+} from './print-memory';
 import type {
   CheckedLine,
   FilamentQuestion,
@@ -193,7 +200,7 @@ export class PrintDrawer {
 
   /**
    * A save got no answer. The same request stays, with its key, until its result is known: a new
-   * question or a changed body could add the print, or store the figures, a second time.
+   * question or changed request could repeat a change before its outcome is known.
    */
   protected readonly unanswered = signal<UnsettledSave | null>(null);
 
@@ -893,48 +900,75 @@ export class PrintDrawer {
     const id = plate?.figures?.summary.estimate_id;
 
     if (id) {
-      this.send(
-        this.api.post('/api/v1/imports/figures/{estimate_id}/use', {
-          path: { estimate_id: id },
-          idempotencyKey: this.figuresKey.keyFor(['use', id]),
-        }),
-        'These figures are in use',
-      );
+      void this.saveDecision({ action: 'use', estimateId: id });
     }
   }
 
   protected confirmFigures(plate: PrintPlate): void {
-    const figures = plate.figures!;
-    const id = figures.summary.estimate_id;
+    const figures = plate.figures;
 
-    this.send(
-      this.api.post('/api/v1/imports/figures/{estimate_id}/confirm', {
-        path: { estimate_id: id },
+    if (figures) {
+      void this.saveDecision({
+        action: 'confirm',
+        estimateId: figures.summary.estimate_id,
         body: { outcome_key: figures.outcome_key, also: [] },
-        idempotencyKey: this.figuresKey.keyFor(['confirm', id, figures.outcome_key]),
-      }),
-      'Estimate confirmed',
-    );
+      });
+    }
   }
 
-  private send(call: Observable<unknown>, message: string): void {
+  private async saveDecision(request: FigureDecision): Promise<void> {
+    const answer = this.answer();
+
+    if (!answer || this.isSaving() || this.unanswered()) {
+      return;
+    }
+
+    const held = this.start(this.figuresKey.keyFor(request), request, answer);
+
+    this.addProblem.set(null);
     this.isSaving.set(true);
-    call.subscribe({
-      next: () => {
-        this.isSaving.set(false);
-        this.figuresKey.reset();
-        // The owner's own change of the figures is no reason to warn.
-        this.typedAgainst = null;
-        this.memory.noteStored();
-        this.toasts.success(message);
+    this.surface.setSaving(true);
+
+    const end = await held.save.send();
+
+    this.isSaving.set(false);
+    this.surface.setSaving(false);
+
+    if (!end && held.save.isWaiting()) {
+      this.showUnsettled(held);
+    }
+  }
+
+  private decisionEnded(action: FigureDecision['action'], end: SaveEnd<unknown>): boolean {
+    const { savedText, notSaved } = figureDecisionText(action);
+    const isOpen = this.surface.isOpen();
+
+    this.unanswered.set(null);
+    this.figuresKey.reset();
+
+    if (end.kind === 'refused' || end.kind === 'closed') {
+      const text = `${notSaved} ${end.problem.detail}`;
+
+      if (isOpen) {
+        this.addProblem.set(text);
         this.ask();
-      },
-      error: (problem: ApiProblem) => {
-        this.isSaving.set(false);
-        this.addProblem.set(problem.detail);
-        this.ask();
-      },
-    });
+      } else {
+        this.toasts.error(text);
+      }
+
+      return false;
+    }
+
+    // The owner's own change of the figures is no reason to warn.
+    this.typedAgainst = null;
+    this.memory.noteStored();
+    this.toasts.success(savedText);
+
+    if (isOpen) {
+      this.ask();
+    }
+
+    return true;
   }
 
   /** True when the figures are saved, so that the closing question may let the drawer go. */
@@ -1051,8 +1085,14 @@ export class PrintDrawer {
   }
 
   private tellerOf(action: UnsettledSave['action'], answer: PrintAgain): UnsettledSave['tell'] {
-    return (end) =>
-      action === 'add' ? this.addEnded(end, answer) : this.figuresEnded(end, answer);
+    switch (action) {
+      case 'add':
+        return (end) => this.addEnded(end, answer);
+      case 'figures':
+        return (end) => this.figuresEnded(end, answer);
+      default:
+        return (end) => this.decisionEnded(action, end);
+    }
   }
 
   /**
