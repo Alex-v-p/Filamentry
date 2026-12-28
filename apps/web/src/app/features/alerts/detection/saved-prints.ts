@@ -1,5 +1,5 @@
 /** "Save pictures of my next print for a trial" with its saved prints (C44). */
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
@@ -84,6 +84,9 @@ export class SavedPrints {
 
   private readonly connection = inject(Connection);
 
+  /** The print that runs now, which the question then names. */
+  readonly runningPrint = input<string | null>(null);
+
   protected readonly links = detectionLinks;
 
   protected readonly saved = createResource({
@@ -150,7 +153,7 @@ export class SavedPrints {
 
     openSavePicturesDialog(
       this.surfaces,
-      { runningPrint: null, saved: () => this.saved.reload() },
+      { runningPrint: this.runningPrint(), saved: () => this.saved.reload() },
       event.currentTarget as HTMLElement,
     );
   }

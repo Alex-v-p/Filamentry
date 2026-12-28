@@ -78,7 +78,7 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
                 (saved)="page.reload()"
               />
 
-              <app-saved-prints />
+              <app-saved-prints [runningPrint]="data.this_print?.name ?? null" />
 
               @if (data.trial; as trial) {
                 <div class="panel row sp g12 p-4">
