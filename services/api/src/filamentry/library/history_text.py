@@ -193,8 +193,9 @@ def model_added(model: LinkedItem, *, file_name: str | None, has_link: bool) -> 
     detail: Wording | None = None
 
     if file_name is not None:
-        # A model that was just added has its one part, and nothing was sliced yet.
-        detail = t"From {NamePart(file_name)}. 1 part, no estimate yet."
+        # Only the file: the entry is written when the model is made, and the other parts and the
+        # estimates of a project are added after that.
+        detail = t"From {NamePart(file_name)}."
     elif has_link:
         detail = "From a link, no file yet."
 
