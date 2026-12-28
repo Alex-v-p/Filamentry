@@ -20,7 +20,7 @@ from filamentry.planner.schemas_follow import StartSpool
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotChange, SlotKind
-from tests.planner_scene import PlannerScene, accepted_plan
+from tests.planner_scene import PlannerScene, accepted_plan, grams_of
 
 pytestmark = pytest.mark.postgres
 
@@ -155,3 +155,28 @@ def test_a_late_swap_is_about_the_slot_the_spool_was_in(
     if is_asked:
         assert Decimal(prints[0]["grams"]) == 147
         assert prints[0]["from_spool"]["id"] == str(scene.spools["Black C"])
+
+
+def test_the_log_of_a_planned_print_opens_with_the_spool_of_the_plan(
+    scene: PlannerScene, client: TestClient
+) -> None:
+    """Three black spools are loaded, so only the plan says which one it is."""
+
+    def filled_in() -> tuple[str | None, int | None, str | None]:
+        asked = {
+            "result": "good",
+            "plate_id": str(scene.plates["10"]),
+            "planned_run_id": str(scene.runs["10"]),
+        }
+        [line] = client.post(f"{ATTEMPTS}/draft-form", json=asked).json()["lines"]
+
+        return line["spool"] and line["spool"]["label"], line["channel"], line["suggested_g"]
+
+    assert filled_in() == ("Black C", 3, str(grams_of("10")))
+
+    # Marked, and taken back again.
+    _, event_id = mark(scene, "10", "Black C")
+    marks.undo_mark(scene.session, OWNER, event_id)
+    scene.session.commit()
+
+    assert filled_in() == ("Black C", 3, str(grams_of("10")))

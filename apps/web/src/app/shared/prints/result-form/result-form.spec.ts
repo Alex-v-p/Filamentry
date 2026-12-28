@@ -178,6 +178,24 @@ it('names the planned print it was opened from', async () => {
   });
 });
 
+it('shows the plate it was opened from by its name, without a stray comma', async () => {
+  await open({
+    use: 'log',
+    about: { plateId: 'plate-6', plannedRunId: 'run-6', name: 'Front hood and grille' },
+  });
+
+  const field = element.querySelector('app-printed-field')!;
+  const note = field.querySelector('p')!;
+
+  expect(field.querySelector<HTMLInputElement>('input')!.value).toBe('Front hood and grille');
+  expect(note.textContent.trim()).toBe('From your library');
+  expect(await savedStillPrinting()).toMatchObject({
+    name: 'Front hood and grille',
+    plate_id: 'plate-6',
+    planned_run_id: 'run-6',
+  });
+});
+
 it('drops the planned print it was opened from when another plate is chosen', async () => {
   await openLogOfModel({ modelId: 'model-1', plateId: 'plate-9', plannedRunId: 'run-9' });
   await press('Plate 03');

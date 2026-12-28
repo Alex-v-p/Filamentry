@@ -369,7 +369,11 @@ export class PlateMenus {
               ? { use: 'confirm', printId: row.attempt_id }
               : {
                   use: 'log',
-                  about: { plannedRunId: row.plate.run_id, plateId: row.plate.plate_id },
+                  about: {
+                    plannedRunId: row.plate.run_id,
+                    plateId: row.plate.plate_id,
+                    name: row.plate.name ?? undefined,
+                  },
                 },
             origin,
           )
