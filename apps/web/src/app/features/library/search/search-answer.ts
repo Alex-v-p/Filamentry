@@ -76,9 +76,7 @@ export class SearchAnswer {
     return !!fits || !!maxg;
   });
 
-  readonly meaning = injectMeaningSearch(
-    computed(() => (this.hasOwnSections() ? '' : this.text())),
-  );
+  readonly meaning = injectMeaningSearch(this.text);
 
   private readonly answeredTotal = computed(() => {
     if (this.hasOwnSections()) {

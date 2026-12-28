@@ -16,16 +16,24 @@ const CHECK: PrintCheck = {
   earlier_problems: [],
   has_picture: false,
   may_say_nothing_unusual: false,
+  ended: {
+    name: 'Clip',
+    end_seen: true,
+    result: 'cancelled',
+    owner_result: null,
+    first_after_at: '2026-01-15T17:20:00Z',
+    last_printing_at: TAKEN_AT,
+  },
   not_checked_since: null,
   nothing_new_since: null,
   open_problems: [],
   picture_taken_at: TAKEN_AT,
   printer: {
-    ended_at: '2026-01-15T17:01:00Z',
-    is_fresh: true,
-    last_status_at: '2026-01-15T17:21:00Z',
+    ended_at: '2026-01-15T17:20:00Z',
+    is_fresh: false,
+    last_status_at: '2026-01-15T17:20:00Z',
     percent: 84,
-    says: 'printing',
+    says: 'idle',
   },
 };
 const FRAME: components['schemas']['SampleOut'] = {
@@ -93,6 +101,7 @@ describe('reopening a print check', () => {
         expect(host.textContent).toContain('The picture is no longer kept');
       }
 
+      expect(host.textContent).toContain('Cancelled at 18:20');
       expect(host.textContent).not.toContain('84 %');
       api.verify();
     },

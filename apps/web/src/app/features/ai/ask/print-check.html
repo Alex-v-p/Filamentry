@@ -3,6 +3,8 @@
     {{ print.name }}
     <app-demo-mark [demo]="print.is_demo" />
   </p>
+} @else if (check().ended?.name; as name) {
+  <p class="s m">{{ name }}</p>
 }
 
 @if (pictureTime(); as time) {

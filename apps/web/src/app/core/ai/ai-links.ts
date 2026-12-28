@@ -7,6 +7,7 @@ import { libraryLinks } from '../../features/library/data/library-links';
 import { plannerLinks } from '../../features/planner/data/planner-links';
 import { printerLinks } from '../../features/printer/printer-links';
 import type { components } from '../api/generated/api';
+import { BUILT_PAGES } from '../shell/built-pages';
 
 type Link = components['schemas']['AnswerLink'];
 
@@ -19,8 +20,13 @@ export function allowedQuestionFilter(name: string): boolean {
 }
 
 export const aiLinks = {
-  settings: null as string | null,
-  suggestedTags: null as string | null,
+  get settings(): string | null {
+    return BUILT_PAGES.aiSettings ? '/settings/ai' : null;
+  },
+  get suggestedTags(): string | null {
+    return libraryLinks.suggestedTags;
+  },
+  run: (id: string) => (BUILT_PAGES.aiRuns ? `/ai/runs/${encodeURIComponent(id)}` : null),
   detection: alertLinks.detection,
   review: alertLinks.review,
   printer: printerLinks.printer,

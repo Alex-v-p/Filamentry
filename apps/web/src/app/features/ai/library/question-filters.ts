@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
@@ -6,6 +6,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { withAnswerLimit } from '../../../core/saves/answer-limit';
 import { Connection } from '../../../core/shell/connection';
+import { ShellSearch } from '../../../core/shell/shell-search';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MovesFocusOn } from '../../../shared/ui/surface';
 import { LibraryAddress } from '../../library/data/library-address';
@@ -102,6 +103,18 @@ export class QuestionFilters {
       return match ? [{ word, values: match.values.join(', ') }] : [];
     }),
   );
+
+  constructor() {
+    const search = inject(ShellSearch);
+
+    effect(() => {
+      const question = this.run()?.question;
+
+      if (question && !untracked(search.text)) {
+        search.setText(question);
+      }
+    });
+  }
 
   protected searchFor(word: string): void {
     const words = [this.address.filters().q.trim(), word].filter(Boolean).join(' ');

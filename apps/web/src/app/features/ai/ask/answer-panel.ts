@@ -251,12 +251,28 @@ export class AnswerPanel {
     }
 
     if (!check) {
-      return [];
+      const tags = aiLinks.suggestedTags;
+
+      return this.result()?.outcome === 'suggest_tags' && tags
+        ? [{ link: this.router.parseUrl(`${tags}?suggest=1`), label: 'Suggest tags' }]
+        : [];
     }
 
     const actions = check.about
       ? [{ link: this.router.parseUrl(aiLinks.print(check.about.id)), label: 'Show the print' }]
       : [];
+
+    if (
+      check.about &&
+      check.ended?.result === 'unknown' &&
+      !check.ended.end_seen &&
+      check.ended.owner_result === null
+    ) {
+      const link = answerLink('print_to_confirm', check.about.id);
+      if (link) {
+        actions.push({ link: this.router.parseUrl(link), label: 'Say how it went' });
+      }
+    }
 
     if (!printHasEnded(check) && check.title !== 'no_printer') {
       actions.push({ link: this.router.parseUrl(aiLinks.printer), label: 'See the live camera' });

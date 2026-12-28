@@ -711,7 +711,9 @@ def _undo_acceptance(session: Session, actor: Actor, row: Suggestion) -> None:
     if not library.is_same_tag(label, row.tag):
         raise _renamed_since()
 
-    was_as_accepted = library.is_as_accepted(session, library_id)
+    if not library.is_as_accepted(session, library_id):
+        raise _not_undoable("This tag was changed since it was accepted.")
+
     library.decide_tag(session, actor, library_id, accept=False)
 
     if label in library.model_context(session, row.model_id).tags:
@@ -729,7 +731,7 @@ def _undo_acceptance(session: Session, actor: Actor, row: Suggestion) -> None:
                 with_run,
                 label,
                 before=before.tags,
-                was_as_accepted=was_as_accepted,
+                was_as_accepted=True,
             )
 
     tag_closing.reopen(session, row)

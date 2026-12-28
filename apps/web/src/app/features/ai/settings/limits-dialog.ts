@@ -52,9 +52,13 @@ function recordOf(settings: AiSettings) {
   };
 }
 
-function checkLimit(path: SchemaPathTree<LimitValues>, field: keyof LimitValues): void {
+function checkLimit(
+  path: SchemaPathTree<LimitValues>,
+  field: keyof LimitValues,
+  unchanged?: () => string,
+): void {
   validate(path[field], ({ value }) => {
-    const message = limitError(field, value());
+    const message = value() === unchanged?.() ? null : limitError(field, value());
 
     return message ? { kind: 'range', message } : null;
   });
@@ -136,7 +140,7 @@ export class AiLimitsDialog {
     rules: (path) => {
       checkLimit(path, 'waiting');
       checkLimit(path, 'timeout');
-      checkLimit(path, 'dropAfter');
+      checkLimit(path, 'dropAfter', () => recordOf(this.latest).values.dropAfter);
     },
     send: ({ values, version, idempotencyKey }) =>
       this.actions.writeSettings(
@@ -145,7 +149,10 @@ export class AiLimitsDialog {
           version: version ?? this.latest.version,
           queue_limit: Number(values.waiting),
           run_timeout_s: Number(values.timeout),
-          background_expiry_s: Number(values.dropAfter) * 3_600,
+          background_expiry_s:
+            values.dropAfter === recordOf(this.latest).values.dropAfter
+              ? this.latest.background_expiry_s
+              : Number(values.dropAfter) * 3_600,
         },
         idempotencyKey,
       ),

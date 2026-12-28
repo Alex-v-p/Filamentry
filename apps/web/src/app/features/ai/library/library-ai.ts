@@ -127,6 +127,7 @@ export class LibraryAi {
       id,
       label: { text: label, ranges: [] },
       icon: 'ai',
+      isSample: this.sample(),
       run: () => this.open(words),
     };
   }

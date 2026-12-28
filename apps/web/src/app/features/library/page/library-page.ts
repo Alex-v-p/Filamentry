@@ -27,11 +27,15 @@ import {
   LoadEmpty,
   LoadSkeleton,
   LoadState,
+  Note,
   ProblemBlock,
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { ShowMore } from '../../../shared/ui/lists/show-more';
+import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MovesFocusOn } from '../../../shared/ui/surface';
+import { LibraryAi } from '../../ai/library/library-ai';
+import { MeaningResults } from '../../ai/library/meaning-results';
 import { CollectionEmpty } from '../collections/collection-empty';
 import { ContentsList } from '../contents/contents-list';
 import { LibraryAddress } from '../data/library-address';
@@ -90,14 +94,17 @@ const LARGE_FIRST_FROM = 4;
     LoadSkeleton,
     LoadState,
     LostFilters,
+    MeaningResults,
     ModelTable,
     MovesFocusOn,
     NgTemplateOutlet,
     NoModelsHere,
+    Note,
     OfflineAnswers,
     PhonePrinterBar,
     ProblemBlock,
     RouterLink,
+    SampleMark,
     SearchHeading,
     SearchResults,
     SelectionActions,
@@ -127,6 +134,10 @@ export class LibraryPage {
   private readonly injector = inject(Injector);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  protected readonly searchAnswer = inject(SearchAnswer);
+
+  protected readonly ai = inject(LibraryAi);
 
   protected readonly links = libraryLinks;
 
@@ -345,7 +356,7 @@ export class LibraryPage {
     }
 
     this.shellSearch.cleared.pipe(takeUntilDestroyed()).subscribe(() => {
-      if (this.words()) {
+      if (this.words() || this.address.questionRunId()) {
         void this.address.set({ q: '' });
       }
     });

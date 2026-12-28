@@ -146,6 +146,19 @@ def facts_of(session: Session, attempt_id: UUID) -> PrintFacts | None:
     )
 
 
+def reported_progress(
+    session: Session, attempt: Attempt
+) -> tuple[str, datetime, int | None] | None:
+    """The last report for this attempt's own job. A print logged by hand has no report."""
+    if attempt.observed_job_id is None:
+        return None
+
+    job = session.get_one(Job, attempt.observed_job_id)
+    percent = None if job.last_progress_pct is None else int(job.last_progress_pct)
+
+    return job.last_state, job.last_seen_at, percent
+
+
 def _started_at(session: Session, attempt: Attempt, job: Job) -> datetime | None:
     """The start that was settled at the first round, else what the printer says now.
 

@@ -11,7 +11,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from filamentry.ai import detection_schedule, detection_status, retention, tools
+from filamentry.ai import detection_schedule, detection_status, print_check, retention
+from filamentry.ai.print_check_rules import PrintCheckTitle
+from filamentry.ai.schemas_ask import PrintCheckOut
 from filamentry.ai.models import DetectionSample
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
@@ -93,11 +95,9 @@ def test_a_recent_picture_stays_for_its_real_half_hour(bench: Bench, others: Oth
         assert session.scalars(select(DetectionSample.evidence_path)).one() is not None
 
 
-def _picture_is_old(factory: sessionmaker[Session]) -> list[bool]:
+def _check_print(factory: sessionmaker[Session]) -> PrintCheckOut:
     with unit_of_work(factory) as session:
-        answer = tools.print_status(session, tools.NoArgs(), tools.Asked())
-
-        return [check.frame_is_old for check in answer.print_checks if check.frame_at]
+        return print_check.check_print(session, None)
 
 
 def test_a_question_about_the_recorded_print_does_not_call_its_picture_old(
@@ -107,7 +107,10 @@ def test_a_question_about_the_recorded_print_does_not_call_its_picture_old(
 ) -> None:
     _follow_recording(session_factory, 3)
 
-    assert _picture_is_old(session_factory) == [False]
+    answer = _check_print(session_factory)
+    assert answer.picture_taken_at is not None
+    assert answer.printer.is_fresh
+    assert answer.title not in (PrintCheckTitle.NO_CONTACT, PrintCheckTitle.OLD_PICTURE)
 
 
 def test_a_recording_that_is_no_longer_followed_gets_old(
@@ -116,13 +119,18 @@ def test_a_recording_that_is_no_longer_followed_gets_old(
     replay_requests: list[httpx.Request],
 ) -> None:
     _follow_recording(session_factory, 3)
+    taken_at = _check_print(session_factory).picture_taken_at
+    assert taken_at is not None
 
     with unit_of_work(session_factory) as session:
         for row in session.scalars(select(Printer)):
             if row.clock_wall_at is not None:
                 row.clock_wall_at -= timedelta(hours=1)
 
-    assert _picture_is_old(session_factory) == [True]
+    answer = _check_print(session_factory)
+    assert answer.picture_taken_at == taken_at
+    assert not answer.printer.is_fresh
+    assert answer.title == PrintCheckTitle.NO_CONTACT
 
 
 def test_a_worker_that_was_down_adds_no_looks_to_a_recorded_print(

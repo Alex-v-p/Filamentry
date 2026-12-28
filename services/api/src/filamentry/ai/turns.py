@@ -39,6 +39,7 @@ class Queue(StrEnum):
     QUESTIONS = "questions"  # also search by meaning and "Suggest one"
     CAMERA = "camera"
     BACKGROUND = "background"
+    COMPARISON = "comparison"
 
 
 class NoTurnError(Exception):

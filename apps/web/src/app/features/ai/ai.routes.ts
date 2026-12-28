@@ -1,4 +1,5 @@
-import type { Route, Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type Route, type Routes } from '@angular/router';
 
 /** Mounted by the Library and Settings route tables. Answers use the current page's address. */
 export const suggestedTagsRoute: Route = {
@@ -13,5 +14,12 @@ export const aiSettingsRoute: Route = {
     import('./settings/ai-settings-page').then((module) => module.AiSettingsPage),
 };
 
-// The old destination has no page of its own. Its menu entry moves with AI settings.
-export const aiRoutes: Routes = [];
+export const aiRoutes: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: '/settings/ai' },
+  { path: 'settings', redirectTo: '/settings/ai' },
+  {
+    path: 'runs/:id',
+    redirectTo: ({ params }) =>
+      inject(Router).createUrlTree(['/settings/ai'], { queryParams: { run: params['id'] } }),
+  },
+];

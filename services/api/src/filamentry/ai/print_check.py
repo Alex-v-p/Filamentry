@@ -35,7 +35,7 @@ from filamentry.printer import attempts, header_status
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState, OwnerResult, PrinterStatus
 from filamentry.printer.form_facts import end_view
-from filamentry.printer.models import Attempt, Job
+from filamentry.printer.models import Attempt
 from filamentry.printer.schemas import HeaderResult, HeaderState, HeaderStatus
 
 _ANSWERS = {"confirmed": Handling.SAW_IT_TOO, "dismissed": Handling.LOOKS_FINE}
@@ -206,15 +206,16 @@ def _report_of_now(session: Session, status: HeaderStatus | None) -> _Report:
 
 def _report_of_print(session: Session, attempt: Attempt) -> _Report:
     """What its printer reported of this print, whatever it does now."""
-    if attempt.observed_job_id is None:
+    reported = detection_print.reported_progress(session, attempt)
+
+    if reported is None:
         return _Report(PrinterSays.UNKNOWN, None, None)
 
-    job = session.get_one(Job, attempt.observed_job_id)
-    percent = None if job.last_progress_pct is None else int(job.last_progress_pct)
+    state, seen_at, percent = reported
 
     if attempt.state == AttemptState.RUNNING:
-        says = _SAYS_WHILE_RUNNING.get(job.last_state, PrinterSays.UNKNOWN)
-        return _Report(says, job.last_seen_at, percent)
+        says = _SAYS_WHILE_RUNNING.get(state, PrinterSays.UNKNOWN)
+        return _Report(says, seen_at, percent)
 
     # The status that said how it ended, the first one after an end that nobody saw.
     return _Report(_SAYS_AT_END[AttemptState(attempt.state)], attempt.ended_by, percent)

@@ -271,7 +271,7 @@ def waiting_runs(session: Session) -> list[Run]:
         select(Run).where(Run.status == RunStatus.QUEUED).order_by(Run.created_at, Run.id)
     ).all()
 
-    return sorted(waiting, key=lambda run: run.feature != Feature.ASK)
+    return sorted(waiting, key=lambda run: (run.feature != Feature.ASK, run.feature == COMPARING))
 
 
 def questions_before(session: Session, run: Run) -> int:
@@ -448,25 +448,35 @@ def save_settings(
     session: Session, actor: Actor, version_read: int, values: dict[str, Any]
 ) -> SavedSettings:
     """Saves the switches and limits, and cancels the work that a switch stops."""
-    saved = service.save_controls(session, actor, version_read, values)
-    turned_off = {name for name, change in saved.changes.items() if change["to"] is False}
-    cancelled: list[UUID] = []
+    saved = service.save_controls(
+        session,
+        actor,
+        version_read,
+        values,
+        cancel_affected=lambda turned_off: _cancel_switched_off(session, actor, turned_off),
+    )
+    return SavedSettings(saved.row, list(saved.cancelled), saved.event_id)
 
+
+def _cancel_switched_off(session: Session, actor: Actor, turned_off: set[str]) -> list[UUID]:
     if "enabled" in turned_off:
-        cancelled = cancel_all(session, actor, StopReason.AI_OFF)
-    else:
-        features = [_SWITCH_STOPS[name] for name in turned_off if name in _SWITCH_STOPS]
+        return cancel_all(session, actor, StopReason.AI_OFF)
 
-        if "sample_ai_on" in turned_off:
-            cancelled += cancel_all(session, actor, StopReason.SAMPLE_AI_OFF, only_sample=True)
+    cancelled: list[UUID] = []
+    features = [_SWITCH_STOPS[name] for name in turned_off if name in _SWITCH_STOPS]
 
-        if features:
-            cancelled += cancel_all(session, actor, StopReason.FEATURE_OFF, features=features)
+    if "sample_ai_on" in turned_off:
+        cancelled += cancel_all(session, actor, StopReason.SAMPLE_AI_OFF, only_sample=True)
 
-    return SavedSettings(saved.row, cancelled, saved.event_id)
+    if features:
+        cancelled += cancel_all(session, actor, StopReason.FEATURE_OFF, features=features)
+
+    return cancelled
 
 
-def put_back(session: Session, run_ids: Sequence[UUID]) -> int:
+def put_back(
+    session: Session, run_ids: Sequence[UUID], *, restoring_settings: bool = False
+) -> int:
     """Undo of cancelling: the same runs, in their old place, and their 24 hours go on.
 
     One that did several models goes on with those that are left. A run that isn't cancelled any
@@ -491,7 +501,10 @@ def put_back(session: Session, run_ids: Sequence[UUID]) -> int:
             continue
 
         # Refuses all of them while AI or their part of it is off.
-        service.provider_for(session, Feature(run.feature))
+        # A settings undo restores the queue even if the connection test has since failed.
+        # The worker applies the current settings when it takes the restored job.
+        if not restoring_settings:
+            service.provider_for(session, Feature(run.feature))
 
         if run.feature == Feature.MEANING:
             restored_comparison = True
@@ -595,16 +608,38 @@ def _models_left(session: Session, run: Run) -> list[UUID]:
     return [item.model_id for item in items_of(session, run.id) if item.state != RunItemState.DONE]
 
 
+def question_replacement(
+    session: Session, earlier_id: UUID, request: dict[str, Any]
+) -> Run | None:
+    """Find a duplicate request under the controls lock, even with a new idempotency key."""
+    candidates = session.scalars(
+        select(Run).where(
+            Run.feature == Feature.ASK,
+            Run.request["replaces_run_id"].as_string() == str(earlier_id),
+        )
+    )
+    return next((run for run in candidates if run.request == request), None)
+
+
 def _again(session: Session, actor: Actor, earlier: Run) -> Run:
     if earlier.feature == Feature.ASK and earlier.kept_until is None:
         raise ConflictError("This question is no longer kept.", code="no_longer_kept")
 
     first_id = earlier.retry_of or earlier.id
+    request = earlier.request
+
+    if earlier.feature == Feature.ASK:
+        request = {**request, "replaces_run_id": str(earlier.id)}
+        replacement = question_replacement(session, earlier.id, request)
+
+        if replacement is not None:
+            return replacement
+
     group_id = str(new_id())
     run = create(
         session,
         Feature(earlier.feature),
-        request=earlier.request,
+        request=request,
         model_id=earlier.model_id,
         model_ids=_models_left(session, earlier),
         started_by=RunStarter.OWNER,

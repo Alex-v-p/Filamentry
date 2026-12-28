@@ -51,6 +51,7 @@ from filamentry.ai.schemas_tags import (
     ModelSuggestions,
     SuggestedTags,
     SuggestionCounts,
+    SuggestionDecision,
     SuggestionsOfModel,
     SuggestionView,
     TagDecisionRequest,
@@ -833,20 +834,30 @@ def tag_out(
 def decide_several(
     session: Session, actor: Actor, decisions: Sequence[TagDecisionRequest]
 ) -> TagDecisionResults:
-    """Each is saved by itself, so some can be refused."""
+    """Accepting and rejecting can succeed in part. One Undo is a single change."""
     proposals.lock_suggestions(session, [one.suggestion_id for one in decisions])
-    # Of each decision the suggestion that it counted for, and why it was refused.
     outcomes: list[tuple[UUID, str | None]] = []
 
-    for one in decisions:
+    if any(one.decision is SuggestionDecision.UNDO for one in decisions):
         try:
             with session.begin_nested():
-                row = proposals.decide_suggestion(
-                    session, actor, one.suggestion_id, one.decision, one.tag
-                )
-                outcomes.append((row.id, None))
+                for one in decisions:
+                    row = proposals.decide_suggestion(
+                        session, actor, one.suggestion_id, one.decision, one.tag
+                    )
+                    outcomes.append((row.id, None))
         except DomainError as error:
-            outcomes.append((one.suggestion_id, error.code))
+            outcomes = [(one.suggestion_id, error.code) for one in decisions]
+    else:
+        for one in decisions:
+            try:
+                with session.begin_nested():
+                    row = proposals.decide_suggestion(
+                        session, actor, one.suggestion_id, one.decision, one.tag
+                    )
+                    outcomes.append((row.id, None))
+            except DomainError as error:
+                outcomes.append((one.suggestion_id, error.code))
 
     shown = _present(session, [suggestion_id for suggestion_id, _ in outcomes])
 

@@ -48,7 +48,7 @@ export function printCheckTitle(check: PrintCheck): string {
     return `Nothing new since ${time}`;
   }
 
-  if (title === 'not_checked' && coverage?.end_known) {
+  if (title === 'not_checked' && printHasEnded(check)) {
     return 'This print wasn’t checked';
   }
 
@@ -68,10 +68,27 @@ export function printCheckTitle(check: PrintCheck): string {
 }
 
 export function printHasEnded(check: PrintCheck): boolean {
-  return check.printer.ended_at !== null || check.coverage?.end_known === true;
+  return (
+    check.ended !== null || check.printer.ended_at !== null || check.coverage?.end_known === true
+  );
 }
 
 export function printerReport(check: PrintCheck): string | null {
+  if (check.ended) {
+    if (
+      check.printer.says === 'unknown' &&
+      check.printer.last_status_at === null &&
+      check.ended.first_after_at === null &&
+      check.ended.result !== 'unknown'
+    ) {
+      return null;
+    }
+
+    const percent = check.printer.says === 'failed' ? check.printer.percent : null;
+
+    return endedReport(check.ended, percent);
+  }
+
   if (printHasEnded(check)) {
     return null;
   }
@@ -102,6 +119,26 @@ export function printerReport(check: PrintCheck): string | null {
   }
 
   return `The printer reports ${report}.`;
+}
+
+function endedReport(ended: Schemas['EndedPrint'], percent: number | null): string {
+  if (ended.result === 'unknown') {
+    return ended.end_seen ? 'Result unknown.' : 'Its end wasn’t seen, result unknown.';
+  }
+
+  const time = formatTime(ended.first_after_at);
+  const title = { finished: 'Finished', failed: 'Failed', cancelled: 'Cancelled' }[ended.result];
+  const progress = ended.result === 'failed' && percent !== null ? ` at ${percent} %` : '';
+
+  if (!time) {
+    const when = ended.end_seen ? '' : ' Its end wasn’t seen.';
+
+    return `${title}${progress}.${when}`;
+  }
+
+  const when = ended.end_seen ? 'at' : 'before';
+
+  return `${title}${progress}${progress ? ',' : ''} ${when} ${time}.`;
 }
 
 export function problemWords(problem: CheckedProblem, earlier: boolean): string {

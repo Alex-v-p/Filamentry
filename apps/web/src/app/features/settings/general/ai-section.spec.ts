@@ -61,13 +61,19 @@ afterEach(() => {
 
 describe('the AI switches in the settings', () => {
   it('promise only what this version does', async () => {
+    Object.assign(BUILT_PAGES, {
+      ai: false,
+      aiSettings: false,
+      suggestedTags: false,
+    });
     const { element, switches } = await openSection();
 
     expect(switches()).toHaveLength(1);
     expect(element.textContent).toContain('Not part of this version: written answers');
   });
 
-  it('lead to no page that isn’t there', async () => {
+  it('leads to no AI settings page when the page is switched off', async () => {
+    BUILT_PAGES.aiSettings = false;
     const { element } = await openSection();
 
     expect(element.querySelectorAll('a')).toHaveLength(0);
@@ -84,7 +90,7 @@ describe('the AI switches in the settings', () => {
     const { element, switches } = await openSection();
 
     expect(switches()).toHaveLength(2);
-    expect(element.querySelector('a[href="/ai/settings"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/settings/ai"]')).not.toBeNull();
     expect(element.textContent).not.toContain('Not part of this version');
   });
 
@@ -93,7 +99,7 @@ describe('the AI switches in the settings', () => {
 
     await turnOff();
     await press(button('Keep AI on'));
-    await vi.waitFor(() => expect(states()).toEqual(['true']));
+    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
     http.expectNone('/api/v1/ai/controls');
   });
 

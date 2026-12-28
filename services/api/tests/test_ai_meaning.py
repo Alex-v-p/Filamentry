@@ -305,6 +305,22 @@ def test_a_compared_model_goes_before_the_waiting_ones_in_the_same_round(
     assert node.batches[0] == ["Tray"]
 
 
+def test_an_edit_after_the_comparison_was_queued_goes_before_new_models(
+    session_factory: Factory, node: _Node
+) -> None:
+    [model_id] = _add(session_factory, "Cable")
+    _compare(session_factory)
+    _add(session_factory, "Box", "Hook")
+    meaning.compare(session_factory)
+    _rename(session_factory, model_id, "Tray")
+    node.batches.clear()
+
+    _compare(session_factory)
+
+    assert node.batches[0] == ["Tray"]
+    assert {text for batch in node.batches for text in batch} == {"Box", "Hook", "Tray"}
+
+
 def test_the_sample_ai_only_compares_the_sample_models(
     session_factory: Factory, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

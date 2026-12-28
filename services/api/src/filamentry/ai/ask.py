@@ -88,21 +88,42 @@ def ask(
     service.controls(session, lock=True)
 
     if replaces_run_id is not None:
-        _cancel_replaced(session, actor, replaces_run_id)
+        earlier = session.get(Run, replaces_run_id)
+        if (
+            earlier is not None
+            and earlier.feature == Feature.ASK
+            and earlier.status in runs.UNSUCCESSFUL
+            and earlier.request.get("question") == question
+        ):
+            # A retry uses the saved subject. Tabs may have different local history.
+            replacement = runs.retry(session, actor, earlier.id)
+            return StartedQuestion(run_id=replacement.id)
 
     named_model = _model_of_subject(session, subject)
+    # This pointer contains no question text. It makes a second tab's identical retry a replay.
+    request: dict[str, Any] = {
+        "question": question,
+        "model_id": None if named_model is None else str(named_model),
+        "subject": (
+            None
+            if subject is None
+            else {"kind": subject.kind, "id": str(subject.id), "is_chosen": is_chosen}
+        ),
+    }
+
+    if replaces_run_id is not None:
+        request["replaces_run_id"] = str(replaces_run_id)
+        replacement = runs.question_replacement(session, replaces_run_id, request)
+
+        if replacement is not None:
+            return StartedQuestion(run_id=replacement.id)
+
+        _cancel_replaced(session, actor, replaces_run_id)
+
     run = runs.create(
         session,
         Feature.ASK,
-        request={
-            "question": question,
-            "model_id": None if named_model is None else str(named_model),
-            "subject": (
-                None
-                if subject is None
-                else {"kind": subject.kind, "id": str(subject.id), "is_chosen": is_chosen}
-            ),
-        },
+        request=request,
         started_by=RunStarter.OWNER,
     )
     runs.note_request(session, actor, [run])
@@ -168,6 +189,11 @@ def result_of(session: Session, run_id: UUID) -> AskedQuestion:
     result = run.result or {}
     is_kept = "question" in run.request
     is_waiting = run.status == RunStatus.QUEUED
+    print_check = result.get("print_check")
+    if print_check is not None and "ended" not in print_check:
+        # Stored checks from before the end was carried keep the facts they had.
+        print_check = {"ended": None, **print_check}
+
     change = None if not is_kept else library_changes.of_run(session, run.id)
 
     return AskedQuestion(
@@ -185,7 +211,7 @@ def result_of(session: Session, run_id: UUID) -> AskedQuestion:
         outcome=_outcome_of(run, is_kept=is_kept),
         answer=result.get("answer"),
         filters=result.get("filters"),
-        print_check=result.get("print_check"),
+        print_check=print_check,
         change=None if change is None else library_changes.view(session, change),
         refused_printer_command=result.get("refused_printer_command", False),
         candidates=result.get("candidates", []),

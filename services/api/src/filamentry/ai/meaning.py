@@ -171,7 +171,20 @@ def compare(factory: sessionmaker[Session]) -> None:
 def _current_sources(session: Session) -> tuple[list[MeaningSource], set[UUID]]:
     texts = meaning_texts(session)
     # Asked before the old texts are forgotten: a changed model may have no other row.
-    compared_before = set(session.scalars(select(MeaningText.model_id).distinct()))
+    compared_before = set(
+        session.scalars(
+            select(MeaningText.model_id).where(MeaningText.vector.is_not(None)).distinct()
+        )
+    )
+    # A previous round may have removed every old text of a model before its replacement ran.
+    compared_before.update(
+        session.scalars(
+            select(RunItem.model_id)
+            .join(Run)
+            .where(Run.feature == Feature.MEANING, RunItem.state == RunItemState.DONE)
+            .distinct()
+        )
+    )
     _forget_gone(session, {_key(one) for one in texts})
 
     return texts, compared_before
@@ -240,6 +253,40 @@ def _forget_gone(session: Session, wanted: set[Key]) -> None:
         session.execute(delete(MeaningText).where(MeaningText.id.in_(gone)))
 
 
+def _pending_items(
+    session: Session,
+    run: Run,
+    waiting: dict[UUID, list[MeaningSource]],
+    compared_before: set[UUID],
+) -> list[tuple[UUID, UUID]]:
+    """Fold in edits made since the run was queued before taking a never-compared model."""
+    items = {item.model_id: item for item in runs.items_of(session, run.id)}
+    position = max((item.position for item in items.values()), default=0)
+
+    for model_id in waiting.keys() & compared_before:
+        item = items.get(model_id)
+        if item is None:
+            position += 1
+            item = RunItem(
+                run_id=run.id, model_id=model_id, position=position, state=RunItemState.WAITING
+            )
+            session.add(item)
+            items[model_id] = item
+        elif item.state == RunItemState.DONE:
+            item.state = RunItemState.WAITING
+            item.started_at = None
+            item.finished_at = None
+
+    session.flush()
+    ordered = [*waiting, *(model_id for model_id in items if model_id not in waiting)]
+
+    return [
+        (items[model_id].id, model_id)
+        for model_id in ordered
+        if model_id in items and items[model_id].state == RunItemState.WAITING
+    ]
+
+
 def execute(job: JobContext, payload: dict[str, Any]) -> None:
     run_id = UUID(payload["run_id"])
 
@@ -263,11 +310,7 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
 
         texts, compared_before = _current_sources(session)
         waiting = _waiting_work(session, provider, embedding_model, texts, compared_before)
-        items = [
-            (item.id, item.model_id)
-            for item in runs.items_of(session, run_id)
-            if item.state == RunItemState.WAITING
-        ]
+        items = _pending_items(session, run, waiting, compared_before)
         without_work = [model_id for _, model_id in items if model_id not in waiting]
         already_compared = set()
         if without_work:
@@ -284,6 +327,9 @@ def execute(job: JobContext, payload: dict[str, Any]) -> None:
     failure: AiError | None = None
 
     for item_id, model_id in items:
+        if failure is None and job.has_priority_work():
+            raise JobGivesWay
+
         if expires_at is not None and utc_now() >= expires_at:
             failure = TimedOut("The comparison waited too long and was dropped.")
             break
@@ -378,7 +424,7 @@ class _Comparison:
 
         remaining()
         with turns.turn(
-            turns.Queue.BACKGROUND,
+            turns.Queue.COMPARISON,
             until=min(deadline, utc_now() + timedelta(seconds=_TURN_WAIT_S)),
             run_id=self.run_id,
             checkpoint=self.job.checkpoint,

@@ -5,6 +5,7 @@ Whether a request may leave at all is decided here: ``provider_for`` for the fea
 provider.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -117,6 +118,7 @@ class SavedControls:
     # name -> its old and new value. Empty: nothing changed, and there is no entry either.
     changes: dict[str, dict[str, Any]]
     event_id: UUID | None
+    cancelled: tuple[UUID, ...] = ()
 
 
 def change_controls(
@@ -127,7 +129,12 @@ def change_controls(
 
 
 def save_controls(
-    session: Session, actor: Actor, version_read: int, values: dict[str, Any]
+    session: Session,
+    actor: Actor,
+    version_read: int,
+    values: dict[str, Any],
+    *,
+    cancel_affected: Callable[[set[str]], list[UUID]] | None = None,
 ) -> SavedControls:
     row = controls(session, lock=True)
     changes = {
@@ -152,6 +159,8 @@ def save_controls(
         setattr(row, name, change["to"])
 
     session.flush()
+    turned_off = {name for name, change in changes.items() if change["to"] is False}
+    cancelled = cancel_affected(turned_off) if cancel_affected else []
     words = history_text.settings_changed(changes)
     changed_values = [history.setting_value(name) for name in changes]
     event_id = activity.record(
@@ -164,12 +173,13 @@ def save_controls(
             sentence=words.sentence,
             detail=words.detail,
             changes=changes,
+            facts={"cancelled_run_ids": [str(run_id) for run_id in cancelled]} if cancelled else {},
             undo=history.while_unchanged(changed_values),
             ends_undo=history.changed(changed_values),
         ),
     )
 
-    return SavedControls(row, changes, event_id)
+    return SavedControls(row, changes, event_id, tuple(cancelled))
 
 
 def feature_is_on(row: Controls, feature: str) -> bool:

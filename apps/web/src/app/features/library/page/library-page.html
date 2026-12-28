@@ -172,6 +172,22 @@
       }
     }
 
+    @if (words() && searchAnswer.total() !== null && !searchAnswer.hasFailed()) {
+      <app-meaning-results />
+
+      @if (!viewport.isPhone() && ai.canAsk(words())) {
+        <app-note class="mt-8" icon="ai" heading="Want a written answer?" [quiet]="true">
+          <div noteAction class="row g8 wrap">
+            <button type="button" class="btn" (click)="ai.open(words())">Ask AI</button>
+
+            @if (ai.sample()) {
+              <app-sample-mark />
+            }
+          </div>
+        </app-note>
+      }
+    }
+
     <app-selection-actions />
   </div>
 </div>

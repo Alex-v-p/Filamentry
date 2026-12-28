@@ -49,7 +49,7 @@ function missingText(): string {
       <h2 class="t2" appSectionTitle="ai">AI</h2>
 
       @if (pages.aiSettings) {
-        <a class="link" routerLink="/ai/settings">All AI settings</a>
+        <a class="link" routerLink="/settings/ai">All AI settings</a>
       }
     </div>
 

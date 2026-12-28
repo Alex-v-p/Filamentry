@@ -4,8 +4,9 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from filamentry.ai import node_test, run_details, runs, service
+from filamentry.ai import node_test, run_details, runs, sample_scope, service
 from filamentry.ai.contracts import RunStatus
+from filamentry.ai.providers import is_node_set_up
 from filamentry.ai.schemas import (
     AiSettingsPage,
     AiSettingsSaved,
@@ -23,6 +24,7 @@ from filamentry.ai.schemas import (
 )
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep, unit_of_work
+from filamentry.core.errors import InvalidInputError
 from filamentry.core.idempotency import IdempotencyKey, run_once
 from filamentry.core.pagination import Limit, Offset, Page
 
@@ -39,9 +41,18 @@ def update_ai_settings(
     body: AiSettingsUpdate, session: SessionDep, actor: OwnerDep, key: IdempotencyKey
 ) -> AiSettingsSaved:
     def save() -> AiSettingsSaved:
+        row = service.controls(session, lock=True)
+
+        if body.background_expiry_s < 3600 and body.background_expiry_s != row.background_expiry_s:
+            raise InvalidInputError("Enter a drop time of at least one hour.")
+
         values = {
             column: getattr(body, name) for name, column in run_details.SETTING_COLUMNS.items()
         }
+        if not body.ai_on and not (is_node_set_up() or sample_scope.is_on(session, row)):
+            # A switch save echoes the effective value when no AI is set up.
+            values["enabled"] = row.enabled
+
         saved = runs.save_settings(session, actor, body.version, values)
 
         return AiSettingsSaved(

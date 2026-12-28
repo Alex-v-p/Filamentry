@@ -3,6 +3,7 @@
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -126,9 +127,6 @@ def test_values_beyond_their_limits_are_refused(client: TestClient) -> None:
     too_long_expiry = client.put(
         "/api/v1/ai/controls", json={**controls, "background_expiry_s": 2**31}
     )
-    too_long_filter = client.post(
-        "/api/v1/ai/ask/filters", json={"library_filter": {"text": "x" * 501}}
-    )
     too_far_frame = client.post(
         "/api/v1/ai/uploads/trials/00000000-0000-0000-0000-000000000000/frames",
         data={"offset_s": str(2**31)},
@@ -136,7 +134,6 @@ def test_values_beyond_their_limits_are_refused(client: TestClient) -> None:
     )
 
     assert too_long_expiry.status_code == 422
-    assert too_long_filter.status_code == 422
     assert too_far_frame.status_code == 422
 
 
@@ -152,6 +149,81 @@ def _set_up_node(patch: pytest.MonkeyPatch, **models: str) -> None:
         patch.setenv(f"FILAMENTRY_AI_{name.upper()}_MODEL", model)
 
     get_settings.cache_clear()
+
+
+def test_old_drop_time_is_read_and_does_not_block_another_switch(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake_ai(monkeypatch)
+    with unit_of_work(session_factory) as session:
+        service.controls(session).background_expiry_s = 900
+
+    opened = client.get(SETTINGS)
+    assert opened.status_code == 200 and opened.json()["background_expiry_s"] == 900
+
+    saved = client.put(SETTINGS, json={**opened.json(), "answers_on": False})
+    assert saved.status_code == 200
+    settings = saved.json()["settings"]
+    assert (settings["answers_on"], settings["background_expiry_s"]) == (False, 900)
+
+    invalid = client.put(SETTINGS, json={**settings, "background_expiry_s": 1800})
+    assert invalid.status_code == 422
+    assert client.get(SETTINGS).json()["background_expiry_s"] == 900
+
+
+def test_ai_is_off_in_settings_when_neither_provider_is_set_up(
+    client: TestClient, session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FILAMENTRY_AI_PROVIDER", "off")
+    get_settings.cache_clear()
+    with unit_of_work(session_factory) as session:
+        row = service.controls(session)
+        row.enabled = True
+        row.sample_ai_on = False
+
+    settings = client.get(SETTINGS).json()
+    assert (settings["ai_on"], settings["node"]["state"]) == (False, "not_configured")
+    saved = client.put(SETTINGS, json={**settings, "answers_on": False})
+    assert saved.status_code == 200 and saved.json()["settings"]["ai_on"] is False
+    with session_factory() as session:
+        assert service.controls(session).enabled
+
+
+def test_two_tabs_retry_the_same_question_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake_ai(monkeypatch)
+    url = "/api/v1/ai/questions"
+    body = {"question": "Which version fit?"}
+    first = client.post(url, json=body)
+    assert first.status_code == 200
+    run_id = first.json()["run_id"]
+    assert client.post(f"{url}/{run_id}/cancel").status_code == 200
+    ready = threading.Barrier(2)
+
+    def try_again(key: str) -> str:
+        proposed_context = (
+            None
+            if key == "first-tab"
+            else {"kind": "model", "id": "46d4a591-1767-496d-a8d2-798157ab519d"}
+        )
+        ready.wait(timeout=10)
+        answer = client.post(
+            url,
+            json={**body, "subject": proposed_context, "replaces_run_id": run_id},
+            headers={"Idempotency-Key": key},
+        )
+        assert answer.status_code == 200
+        replacement: str = answer.json()["run_id"]
+
+        return replacement
+
+    with ThreadPoolExecutor(max_workers=2) as tabs:
+        first_tab, second_tab = list(tabs.map(try_again, ["first-tab", "second-tab"]))
+
+    assert first_tab == second_tab != run_id
+    assert client.post(f"/api/v1/ai/runs/{run_id}/retry").json()["id"] == first_tab
+    assert client.get("/api/v1/ai/latest-runs").json()["waiting_total"] == 1
 
 
 def _answer_with(
@@ -356,7 +428,8 @@ def test_with_ai_off_no_request_leaves_at_all(
     refused = client.post("/api/v1/ai/test")
     assert (refused.status_code, refused.json()["code"]) == (503, "ai_switched_off")
     assert client.post("/api/v1/ai/status/check").json()["state"] == "switched_off"
-    client.post("/api/v1/ai/ask", json={"question": "Which version fit?"})
+    question = client.post("/api/v1/ai/questions", json={"question": "Which version fit?"})
+    assert (question.status_code, question.json()["code"]) == (503, "ai_switched_off")
     client.get("/api/v1/ai/latest-runs")
 
     registry = JobRegistry()
@@ -442,9 +515,9 @@ def test_undo_after_turning_something_off_puts_back_exactly_those_runs(
     assert off["cancelled_runs"] == 24
     assert off["cancelled_run_ids"] == run_ids
 
-    client.put(SETTINGS, json={**off["settings"], switch: True})
-    body = {"run_ids": off["cancelled_run_ids"]}
-    assert client.post("/api/v1/ai/runs/put-back", json=body).json() == {"put_back": 24}
+    event_id = off["event_id"]
+    assert client.post(f"/api/v1/activity/{event_id}/undo").status_code == 200
+    assert client.get(SETTINGS).json()[switch] is True
     waiting = client.get("/api/v1/ai/latest-runs", params={"all_waiting": True}).json()["waiting"]
     assert [row["id"] for row in waiting] == run_ids
 

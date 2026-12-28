@@ -100,6 +100,7 @@ def settings_page(session: Session) -> AiSettingsPage:
     values = {name: getattr(row, column) for name, column in SETTING_COLUMNS.items()}
     # A node that was set up later ends the sample AI, whatever was saved before.
     values["sample_ai_on"] = sample_scope.is_on(session, row)
+    values["ai_on"] = row.enabled and (is_node_set_up() or values["sample_ai_on"])
 
     return AiSettingsPage(
         **values,

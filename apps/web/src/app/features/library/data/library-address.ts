@@ -7,10 +7,11 @@ import { Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
-import { choiceFilter, urlFilters } from '../../../core/data/url-filters';
+import { choiceFilter, textFilter, urlFilters } from '../../../core/data/url-filters';
 import { PreferenceStore } from '../../../core/preferences/preference-store';
 import {
   LIBRARY_FILTERS,
+  NARROWING_NAMES,
   LibraryFilters,
   SORT_ORDERS,
   emptyFilters,
@@ -55,6 +56,7 @@ export class LibraryAddress {
 
   private readonly url = urlFilters({
     ...LIBRARY_FILTERS,
+    question: { ...textFilter(), isOrder: true },
     // The order an entry showed without the owner having chosen one for it. A sort changes what
     // the browser remembers, so the entry it leaves names its order here for Back. Unlike `sort`
     // it gives way to search words, and the next step drops it.
@@ -124,6 +126,8 @@ export class LibraryAddress {
 
   /** A filter is on, apart from the search words and the list itself. */
   readonly isNarrowed = computed(() => isNarrowed(this.filters()));
+
+  readonly questionRunId = computed(() => this.url.values().question);
 
   /** The filter names of the address in the order they were added. */
   readonly namesInAddress = this.url.namesInAddress;
@@ -202,7 +206,12 @@ export class LibraryAddress {
    */
   set(changes: Partial<LibraryFilters>): Promise<boolean> {
     const saved = this.savedSearch();
-    const dropped = this.endsHeldOrder(changes) ? { was: '' as const } : {};
+    const dropped = {
+      ...(this.endsHeldOrder(changes) ? { was: '' as const } : {}),
+      ...(changes.q !== undefined || NARROWING_NAMES.some((name) => name in changes)
+        ? { question: '' }
+        : {}),
+    };
 
     if (!saved) {
       return this.url.set({ ...changes, ...dropped });

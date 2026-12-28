@@ -1,4 +1,10 @@
-import { PrintCheck, printCheckTitle, printerReport, problemWords } from './print-check-words';
+import {
+  PrintCheck,
+  printCheckTitle,
+  printHasEnded,
+  printerReport,
+  problemWords,
+} from './print-check-words';
 
 const UNKNOWN: PrintCheck = {
   title: 'printer_unknown',
@@ -7,6 +13,7 @@ const UNKNOWN: PrintCheck = {
   earlier_problems: [],
   has_picture: false,
   may_say_nothing_unusual: false,
+  ended: null,
   not_checked_since: null,
   nothing_new_since: null,
   open_problems: [],
@@ -57,6 +64,29 @@ describe('a saved print check', () => {
         },
       }),
     ).toBeNull();
+  });
+
+  it('uses the historical failure and the first status after an unseen end', () => {
+    const ended: NonNullable<PrintCheck['ended']> = {
+      name: 'Clip',
+      result: 'failed',
+      owner_result: null,
+      end_seen: false,
+      last_printing_at: '2026-01-15T17:31:00Z',
+      first_after_at: '2026-01-15T17:36:00Z',
+    };
+
+    const check: PrintCheck = {
+      ...UNKNOWN,
+      ended,
+      printer: { ...UNKNOWN.printer, percent: 51, says: 'failed' },
+    };
+
+    expect(printHasEnded(check)).toBe(true);
+    expect(printerReport(check)).toBe('Failed at 51 %, before 18:36.');
+    expect(printerReport({ ...check, ended: { ...ended, result: 'unknown' } })).toBe(
+      'Its end wasn’t seen, result unknown.',
+    );
   });
 
   it('names a handled finding as earlier and keeps its time', () => {

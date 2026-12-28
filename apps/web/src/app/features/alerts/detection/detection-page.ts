@@ -79,6 +79,10 @@ type CheckedPrint = components['schemas']['CheckedPrint'];
                 (saved)="page.reload()"
               />
 
+              @if (links.aiSettings; as settings) {
+                <a class="link self-start" [routerLink]="settings">AI settings</a>
+              }
+
               <app-saved-prints [runningPrint]="data.this_print?.name ?? null" />
 
               @if (data.trial; as trial) {

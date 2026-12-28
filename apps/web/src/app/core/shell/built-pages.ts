@@ -10,16 +10,16 @@ export const BUILT_PAGES: Record<
   boolean
 > = {
   /** The standalone /ai destination and its menu entry. The answer panel is in the shell. */
-  ai: false,
+  ai: true,
 
   /** /ai/runs/<id>: one answer, from Activity. */
-  aiRuns: false,
+  aiRuns: true,
 
-  /** /ai/settings. */
-  aiSettings: false,
+  /** /settings/ai. */
+  aiSettings: true,
 
   /** Asking AI for tags, and accepting them without a question. */
-  suggestedTags: false,
+  suggestedTags: true,
 
   /** Search by meaning in the library. */
   searchByMeaning: true,

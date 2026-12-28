@@ -54,7 +54,7 @@ export class AiSettingsActions {
         return {
           text: success,
           undo: saved?.event_id
-            ? this.undoSettings(saved.event_id, saved.cancelled_run_ids)
+            ? this.undoSettings(saved.event_id)
             : undefined,
         };
       },
@@ -234,7 +234,7 @@ export class AiSettingsActions {
     });
   }
 
-  private undoSettings(eventId: string, runIds: string[]): SaveAction<unknown> {
+  private undoSettings(eventId: string): SaveAction<unknown> {
     return {
       doing: 'undoing the AI settings change',
       notDone: 'The AI settings change couldn’t be undone.',
@@ -245,11 +245,6 @@ export class AiSettingsActions {
         }),
       done: () => {
         this.changed();
-
-        if (runIds.length) {
-          void this.saves.run(this.putBack(runIds));
-          return;
-        }
 
         return { text: 'AI settings restored' };
       },

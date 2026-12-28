@@ -4,6 +4,7 @@ import { Component, input, output, signal } from '@angular/core';
 import { SpoolGlyph } from '../../shared/ui/filament';
 import { Icon } from '../../shared/ui/icon/icon';
 import { DemoMark } from '../../shared/ui/numbers/demo-mark';
+import { SampleMark } from '../../shared/ui/numbers/sample-mark';
 import { SearchGroup, SearchRow, SearchText } from './search-suggestions';
 
 interface Piece {
@@ -14,7 +15,7 @@ interface Piece {
 
 @Component({
   selector: 'app-search-listbox',
-  imports: [DemoMark, Icon, SpoolGlyph],
+  imports: [DemoMark, Icon, SampleMark, SpoolGlyph],
   templateUrl: './search-listbox.html',
   host: { class: 'block' },
 })

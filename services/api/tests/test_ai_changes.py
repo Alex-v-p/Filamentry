@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.ai import library_changes
@@ -15,7 +14,6 @@ from filamentry.ai.models import LibraryChange
 from filamentry.core.clock import utc_now
 from filamentry.core.database import unit_of_work
 from filamentry.core.idempotency import hold_key
-from filamentry.core.undo import UndoRegistry
 from filamentry.library import service as library
 from filamentry.library.contracts import LibraryQuery, ResultLayout
 from tests.test_ai_ask_support import API, Demo, Factory, Node, load
@@ -316,23 +314,13 @@ def test_nothing_left_to_undo_is_said(demo: Demo, proposal: dict[str, Any]) -> N
 
 def test_it_is_undone_from_activity_as_one_step(demo: Demo, proposal: dict[str, Any]) -> None:
     _post(demo, proposal, "accept", _all_of(proposal))
-    registry = UndoRegistry()
-    library_changes.register(registry)
-    handler = registry.handler_for("ai.change_accepted")
-    assert handler is not None
-
-    def entry_id(session: Session) -> UUID:
+    with demo.factory() as session:
         outcome = session.get_one(LibraryChange, UUID(proposal["id"])).outcome
         assert outcome is not None
+        address = f"/api/v1/activity/{outcome['event_id']}/undo"
 
-        return UUID(outcome["event_id"])
-
-    with unit_of_work(demo.factory) as session:
-        assert handler.preview(session, entry_id(session)).event_id is None
-
+    assert demo.client.get(address).status_code == 200
     assert _collections(demo)["Cables"] == 2 and _state(demo, proposal) == "accepted"
 
-    with unit_of_work(demo.factory) as session:
-        assert handler.undo(session, OWNER, entry_id(session)).event_id is not None
-
+    assert demo.client.post(address).status_code == 200
     assert "Cables" not in _collections(demo) and _state(demo, proposal) == "undone"

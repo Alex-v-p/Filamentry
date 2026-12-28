@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -79,6 +79,51 @@ def test_undo_leaves_an_accepted_tag_that_he_renamed(node: TagNode, rail: UUID) 
 
     assert node.decide(waiting, "undo")["error_code"] == "not_undoable"
     assert node.own_tags(rail) == ["drive bracket", "fit test"]
+
+
+def test_undo_rolls_back_the_batch_when_the_owner_has_put_a_tag_back(
+    node: TagNode, rail: UUID
+) -> None:
+    waiting = node.listed()
+    for tag in ("bracket", "PETG"):
+        assert node.decide(waiting[tag], "accept")["error_code"] is None
+
+    node.remove_tag(rail, "PETG")
+    node.add_tag(rail, "PETG")
+    decisions = [
+        {"suggestion_id": waiting[tag]["id"], "decision": "undo"} for tag in ("bracket", "PETG")
+    ]
+    reply = node.post("/tag-suggestions/decide", {"decisions": decisions})
+
+    assert all(result["error_code"] for result in reply["results"])
+    assert set(node.own_tags(rail)) == {"bracket", "PETG", "fit test"}
+
+
+def test_one_undo_can_take_back_two_hundred_tag_decisions(node: TagNode) -> None:
+    models = [node.add(f"Clip {number}", colours=("Black", "White")) for number in range(100)]
+    node.ask(*models, rules=True, ai=False)
+    page = node.client.get("/api/v1/ai/tag-suggestions", params={"limit": 100}).json()
+    ids = [row["id"] for model in page["items"] for row in model["suggestions"]]
+    assert len(ids) == 200
+
+    def change(decision: str, selected: list[str]) -> list[dict[str, Any]]:
+        reply = node.post(
+            "/tag-suggestions/decide",
+            {"decisions": [{"suggestion_id": tag_id, "decision": decision} for tag_id in selected]},
+        )
+        results: list[dict[str, Any]] = reply["results"]
+
+        return results
+
+    accepted = change("accept", ids)
+    assert all(result["error_code"] is None for result in accepted)
+    refused = change("undo", [*ids[:-1], str(uuid4())])
+    assert len(refused) == 200 and all(result["error_code"] for result in refused)
+    assert all(set(node.own_tags(model)) == {"PETG", "two colours"} for model in models)
+
+    undone = change("undo", ids)
+    assert len(undone) == 200 and all(result["error_code"] is None for result in undone)
+    assert all(node.own_tags(model) == [] for model in models)
 
 
 def _reject(node: TagNode, model_id: UUID, tag: str) -> None:
