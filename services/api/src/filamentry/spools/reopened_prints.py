@@ -231,6 +231,15 @@ def open_after_undo(
             opened += _facts_of_row(booked, row)
             prints |= booked.booked_in
 
+    for row, waiting in _maybe_swapped_by(session, facts):
+        # A print that was confirmed while this row didn't count has nothing that comes back.
+        if row.voided_at is None and row.spool_id is not None:
+            booked = _open_joined(
+                session, row, row.spool_id, _without_open_line(session, waiting, row.spool_id)
+            )
+            opened += _facts_of_row(booked, row)
+            prints |= booked.booked_in
+
     if before is None:
         again, booked_in = _open_with_change(session, facts.get(_CLOSED_WITH_CHANGE_FACT, []))
         opened += again
@@ -244,6 +253,61 @@ def open_after_undo(
         _CLOSED_WITH_CHANGE_FACT: list(gone),
         PRINTS_WITH_OTHER_LINES_FACT: [str(one) for one in sorted(prints)],
     }
+
+
+def _maybe_swapped_by(
+    session: Session, facts: Mapping[str, Any]
+) -> list[tuple[SlotInterval, list[UUID]]]:
+    """Of a slot change: its rows with a spool since "I don't know", each with the confirmed prints
+    that this spool may have been in (``prints_maybe_swapped``). The same whether the change counts
+    at this moment or not, so that these prints can be locked before it does."""
+    found = []
+
+    for row in _rows_of(session, facts):
+        if row.spool_id is None or not row.since_unknown or row.slot_kind == SlotKind.UNKNOWN:
+            continue
+
+        content = _content_before(session, row)
+
+        if content is not None and content.spool_id not in (None, row.spool_id):
+            found.append((row, _confirmed_since_known(session, content)))
+
+    return found
+
+
+def _content_before(session: Session, row: SlotInterval) -> SlotInterval | None:
+    """What was in the slot before the spool of this row. When the row doesn't count now, that can
+    be there still."""
+    before = row_before(session, row) or session.scalar(
+        select(SlotInterval).where(
+            SlotInterval.printer_id == row.printer_id,
+            SlotInterval.slot_kind == row.slot_kind,
+            SlotInterval.channel.is_not_distinct_from(row.channel),
+            SlotInterval.id != row.id,
+            SlotInterval.voided_at.is_(None),
+            SlotInterval.loaded_from <= row.loaded_from,
+            SlotInterval.loaded_until.is_(None),
+        )
+    )
+
+    # The same spool with another start.
+    if before is not None and before.spool_id == row.spool_id:
+        return row_before(session, before)
+
+    return before
+
+
+def _without_open_line(
+    session: Session, attempt_ids: Collection[UUID], spool_id: UUID
+) -> list[UUID]:
+    return [
+        attempt_id
+        for attempt_id in attempt_ids
+        if not any(
+            line.spool_id == spool_id and line.grams is None
+            for line in active_lines(session, attempt_id)
+        )
+    ]
 
 
 def _open_with_change(
@@ -474,6 +538,9 @@ def prints_reopened(session: Session, change_id: UUID, facts: Mapping[str, Any])
 
     prints |= set(ids_of_confirmed_since(session, facts))
 
+    for _, maybe_swapped in _maybe_swapped_by(session, facts):
+        prints |= set(maybe_swapped)
+
     return sorted(prints)
 
 
@@ -549,10 +616,7 @@ def prints_during(session: Session, change: SlotChange, since: datetime) -> list
         )
     )
 
-    maybe_swapped = last_print_before(session, change)
-
-    if maybe_swapped is not None:
-        found.add(maybe_swapped)
+    found |= set(prints_maybe_swapped(session, change))
 
     # Any other content opens no line here.
     if current is not None:
@@ -571,17 +635,14 @@ def lock_prints_during(session: Session, change: SlotChange, since: datetime) ->
     return prints
 
 
-def last_print_before(session: Session, change: SlotChange) -> UUID | None:
-    """The confirmed print that a swap may lie in, when another spool is named in the slot with "I
-    don't know" since when (D4, "Slots"). Ask before the slot changes.
-
-    ASSUMPTION(unknown-swap): there was one swap, so only the last confirmed print from that slot
-    since its last known change asks about it. One that isn't confirmed yet has both spools by
-    itself (``with_named_since_unknown``). None when a print from that slot still runs, which has
-    both as well.
+def prints_maybe_swapped(session: Session, change: SlotChange) -> list[UUID]:
+    """The confirmed prints that a swap may lie in, when another spool is named in the slot with "I
+    don't know" since when (D4, "Slots"). The same when that spool was named with a time, and the
+    owner takes that time back: it may have been in the prints on what was there before. Ask before
+    the slot changes.
     """
     if not change.since_unknown or change.spool_id is None or change.slot_kind is SlotKind.UNKNOWN:
-        return None
+        return []
 
     current = session.scalar(
         select(SlotInterval).where(
@@ -593,15 +654,30 @@ def last_print_before(session: Session, change: SlotChange) -> UUID | None:
         )
     )
 
-    if current is None or current.spool_id in (None, change.spool_id):
-        return None
+    # Only another start of the spool in the slot, so the swap is the one before it.
+    if current is not None and current.spool_id == change.spool_id:
+        current = row_before(session, current)
 
+    if current is None or current.spool_id in (None, change.spool_id):
+        return []
+
+    return _confirmed_since_known(session, current)
+
+
+def _confirmed_since_known(session: Session, current: SlotInterval) -> list[UUID]:
+    """The confirmed prints on what this row says, or on what was there before it, since the last
+    known change of the slot. Nobody knows in which of them the next spool went in, so each asks
+    about it until it is accounted for there: an answer in one says nothing about another.
+
+    One that isn't confirmed yet has both spools by itself (``with_named_since_unknown``). None when
+    a print from that slot still runs, which has both as well.
+    """
     changed_after, spool_ids = _since_last_known(session, current)
     rows = load_prints(
         session,
         [
             and_(
-                AttemptUsage.printer_id == change.printer_id,
+                AttemptUsage.printer_id == current.printer_id,
                 AttemptUsage.is_removed.is_(False),
                 AttemptUsage.uses.is_not(None),
                 or_(_ended_by().is_(None), _ended_by() > changed_after),
@@ -622,13 +698,9 @@ def last_print_before(session: Session, change: SlotChange) -> UUID | None:
     ]
 
     if any(stretch_of(attempt).ended_by is None for attempt in used_it):
-        return None
+        return []
 
-    confirmed = [attempt for attempt in used_it if attempt.is_settled]
-    # ``effective_at`` is there since the first settlement.
-    last = max(confirmed, key=lambda one: (one.effective_at, one.attempt_id), default=None)
-
-    return None if last is None else last.attempt_id
+    return sorted(attempt.attempt_id for attempt in used_it if attempt.is_settled)
 
 
 def _since_last_known(session: Session, current: SlotInterval) -> tuple[datetime, set[UUID]]:
@@ -670,18 +742,30 @@ def _unknown_since(session: Session, row: SlotInterval) -> datetime:
 
 
 def open_maybe_swapped(
-    session: Session, attempt_id: UUID, change: SlotChange, spool_id: UUID
+    session: Session, attempt_ids: Collection[UUID], change: SlotChange, spool_id: UUID
 ) -> ReopenedPrints:
-    """The spool of the change gets an open line in the print from ``last_print_before``. It is the
-    line of the slot's own spool, so another start of it can take the line away again."""
-    slot = (change.slot_kind, change.channel)
+    """The spool of the change gets an open line in the prints of ``prints_maybe_swapped``."""
+    lines = maybe_swapped_lines(session, attempt_ids, change, spool_id)
 
-    if was_answered(session, attempt_id, slot, spool_id, beside=None):
+    if not lines:
         return NOTHING_REOPENED
 
-    line = OpenLine(attempt_id, spool_id, change.channel)
+    return book_lines(session, spool_id, close=(), open_=lines, joined_in=set(attempt_ids))
 
-    return book_lines(session, spool_id, close=(), open_=(line,), joined_in={attempt_id})
+
+def maybe_swapped_lines(
+    session: Session, attempt_ids: Collection[UUID], change: SlotChange, spool_id: UUID
+) -> list[OpenLine]:
+    """The lines for the spool of the change in the prints of ``prints_maybe_swapped``, without
+    those in which the owner answered about it already. They are lines of the slot's own spool, so
+    another start of it can take them away again."""
+    slot = (change.slot_kind, change.channel)
+
+    return [
+        OpenLine(attempt_id, spool_id, change.channel)
+        for attempt_id in attempt_ids
+        if not was_answered(session, attempt_id, slot, spool_id, beside=None)
+    ]
 
 
 def _ended_by() -> ColumnElement[datetime | None]:
@@ -756,22 +840,30 @@ class PrintsAtStart:
             {*self._attempt_ids, *_confirmed_without_start(session, current)}
         )
 
-    def follow(self, open_so_far: Sequence[OpenLine], *, since_unknown: bool) -> ReopenedPrints:
+    def follow(
+        self,
+        open_so_far: Sequence[OpenLine],
+        *,
+        since_unknown: bool,
+        maybe_swapped: Sequence[OpenLine] = (),
+    ) -> ReopenedPrints:
         """Opens and closes lines as the slot says now. ``open_so_far``: those of the old start,
         also those of its own spool, which joined by an undo.
 
         "I don't know" since when takes no spool out of a print, so every open line stays.
 
         So does a spool that was in a confirmed print by its start alone, without a line. It gets
-        one now, because it may still have been in the print (D4, "Slots").
+        one now, because it may still have been in the print (D4, "Slots"). The same goes for the
+        prints before the start that was said: ``maybe_swapped`` (``maybe_swapped_lines``).
         """
         if since_unknown:
+            to_open = list(dict.fromkeys([*self._joined_without_line, *maybe_swapped]))
             booked = book_lines(
                 self._session,
                 self._spool_id,
                 close=(),
-                open_=self._joined_without_line,
-                joined_in=joined_prints(self._joined_without_line, self._spool_id),
+                open_=to_open,
+                joined_in=joined_prints(to_open, self._spool_id),
             )
 
             return replace(booked, kept=tuple(open_so_far))

@@ -231,17 +231,20 @@ def test_a_form_with_grams_for_both_spools_stays_answered_through_i_dont_know(
 
 
 def test_a_print_confirmed_during_i_dont_know_asks_for_the_spool_from_before(scene: Scene) -> None:
-    """Its form showed only Black C, so nobody was asked how the grams are divided."""
+    """Its form showed both spools (D4, "I don't know" at Since when). Leaving Black C out of it is
+    no answer, so it is asked about from then on, and not only once the start is known again."""
     scene.load(1, "Black C")
     scene.load(1, "Black A", "10:30")
     print_ = clip(scene)
     correct(scene, None)
-    assert in_print(scene, print_) == ["Black C"]
+    assert in_print(scene, print_) == ["Black C", "Black A"]
     confirm(scene, print_, ("Black A", "9"))
+    assert booked(scene, print_) == A_AND_OPEN_C
+    assert scene.free("Black C").new_plates_g == 0
 
     changed = correct(scene, "10:40")
 
-    assert changed.reopened_prints == [print_.id]
+    assert changed.reopened_prints == []
     assert booked(scene, print_) == A_AND_OPEN_C
     assert not print_.settlement_complete
     assert scene.free("Black C").new_plates_g == 0
@@ -329,30 +332,32 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
 @pytest.mark.parametrize(
     ("steps", "lines"),
     [
-        # The form had only Black C, so the slot asks as soon as it has both.
-        ("unknown, confirm", ONLY_A),
+        # With "I don't know" the form has both spools (D4, "Slots"), and leaving Black C out of it
+        # is no answer: it stays open through everything that follows, until it has its grams.
+        ("unknown, confirm", A_AND_OPEN_C),
         ("unknown, confirm, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, 10:45", A_AND_OPEN_C),
         # Before the undo Black C was there until 10:40, and after it for the whole print.
         ("unknown, confirm, 10:40, undo slot", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, undo slot, 10:45", A_AND_OPEN_C),
         ("unknown, confirm, 10:40, undo slot, put back slot, undo slot, 10:45", A_AND_OPEN_C),
-        ("unknown, confirm, 10:40, unknown, 12:00", ONLY_A),
+        ("unknown, confirm, 10:40, unknown, 12:00", A_AND_OPEN_C),
         ("unknown, confirm, correct, 10:40", {"Black A": 8, "Black C": None}),
         ("unknown, undo slot, put back slot, confirm, 10:40", A_AND_OPEN_C),
         ("12:00, confirm, 10:40", A_AND_OPEN_C),
-        # Right after an undo as well, and putting it back takes the line away.
+        # Right after an undo as well.
         ("unknown, confirm, undo slot", A_AND_OPEN_C),
-        ("unknown, confirm, undo slot, put back slot", ONLY_A),
+        ("unknown, confirm, undo slot, put back slot", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, put back slot, undo slot", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, put back slot, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, 10:40", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, unknown, 10:40", A_AND_OPEN_C),
-        ("unknown, confirm, undo slot, 12:00", ONLY_A),
+        ("unknown, confirm, undo slot, 12:00", A_AND_OPEN_C),
         ("unknown, confirm, undo slot, 12:00, undo slot", A_AND_OPEN_C),
-        ("unknown, confirm, undo slot, 12:00, move", ONLY_C),
+        # The 9 g join the open line of Black C, so how much it gave stays unknown.
+        ("unknown, confirm, undo slot, 12:00, move", {"Black C": None}),
         ("unknown, confirm, undo slot, 12:00, move, 10:40, undo move", A_AND_OPEN_C),
-        ("unknown, confirm, undo slot, 09:30", ONLY_A),
+        ("unknown, confirm, undo slot, 09:30", A_AND_OPEN_C),
         ("clear, confirm, undo slot", A_AND_OPEN_C),
         # Of an unknown slot the form asked for Black C too, and leaving it out is no answer (D6).
         ("clear, confirm, undo slot, put back slot", A_AND_OPEN_C),
@@ -381,14 +386,14 @@ def with_black_a_since(scene: Scene, start: str) -> tuple[Attempt, PrintSteps]:
         ("confirm, 12:00, 10:40", A_AND_OPEN_C),
         ("confirm, unknown, correct, 10:40", {"Black A": 8, "Black C": None}),
         # The form of before the merge counts, whatever the slot says when that is undone.
-        ("unknown, confirm, merge, undo merge", ONLY_A),
+        ("unknown, confirm, merge, undo merge", A_AND_OPEN_C),
         ("unknown, confirm, merge, undo slot, undo merge", A_AND_OPEN_C),
         ("unknown, confirm, merge, 10:40, undo merge", A_AND_OPEN_C),
         ("unknown, confirm, merge, 10:40, undo merge, 10:45", A_AND_OPEN_C),
         ("unknown, confirm, merge, 10:40, undo merge, unknown", A_AND_OPEN_C),
-        ("unknown, confirm, merge, 10:40, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, 12:00", A_AND_OPEN_C),
         ("unknown, confirm, merge, 10:40, undo merge, 12:00, undo slot", A_AND_OPEN_C),
-        ("unknown, confirm, merge, 10:40, undo merge, merge, undo merge, 12:00", ONLY_A),
+        ("unknown, confirm, merge, 10:40, undo merge, merge, undo merge, 12:00", A_AND_OPEN_C),
         ("unknown, confirm, merge, 10:40, undo merge, answer, merge, undo merge", ONLY_A_AND_NO_C),
         ("answer, merge, undo merge", ONLY_A_AND_NO_C),
         ("answer, merge, unknown, undo merge", ONLY_A_AND_NO_C),
@@ -595,8 +600,9 @@ def test_a_time_that_contradicts_prints_in_both_directions_asks_about_one(scene:
     confirm(scene, on_a, ("Black A", "9"))
     correct(scene, None)
     on_c = clip(scene, started="12:30", ended="13:00")
-    assert in_print(scene, on_c) == ["Black C"]
-    confirm(scene, on_c, ("Black C", "5"))
+    # Nobody knows when Black A went in, so the form asks about both (D4, "Slots").
+    assert in_print(scene, on_c) == ["Black C", "Black A"]
+    confirm(scene, on_c, ("Black C", "5"), ("Black A", "0"))
 
     # The first print was from before Black A went in, the second one from after it.
     [stays] = preview(scene, "12:00").confirmed_prints_that_stay

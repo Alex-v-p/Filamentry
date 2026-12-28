@@ -8,7 +8,7 @@ The owner names the spool of a print that is logged by hand, so that has a rule 
 (``logged_uses``).
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -337,13 +337,12 @@ def with_named_since_unknown(
     stretch: PrintStretch,
     slots: Sequence[SlotInterval],
     stock: Collection[Spool],
-    known_starts: Mapping[UUID, datetime],
 ) -> UseOfSpools:
     """For a print that isn't confirmed yet: also the spools that may have joined it, because the
     owner doesn't know when they went in (D4, "I don't know" at Since when).
 
-    ``known_starts``: per row of a slot, the time that the owner gave before "I don't know". When
-    that lay before the end of the print, only the start was corrected and no other spool named.
+    It makes no difference whether another spool was named, or only the start of the one in the slot
+    was corrected: a time that the owner takes back says nothing any more.
 
     ASSUMPTION(unknown-swap-waiting): every waiting print since the last known content asks, not
     only the last one. Which of them is confirmed first then makes no difference to what is held.
@@ -361,8 +360,6 @@ def with_named_since_unknown(
         row.spool_id
         for row in named_since_unknown_after((use.slot_kind, use.channel), stretch.ended_by, slots)
         if row.spool_id is not None
-        and stretch.ended_by is not None
-        and known_starts.get(row.id, stretch.ended_by) >= stretch.ended_by
         and row.spool_id in stock_ids
         and row.spool_id not in there
         and (row.slot_kind, row.channel, row.spool_id, row.loaded_from) not in known
