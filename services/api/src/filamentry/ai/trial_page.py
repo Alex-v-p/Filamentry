@@ -97,7 +97,7 @@ def start_new(session: Session, kind: TrialKind) -> TrialPage:
 
 
 def _create(session: Session, kind: TrialKind, place: str) -> Trial:
-    settings = detection_settings.settings(session)
+    sensitivity, persistence_s = detection_settings.rule_now(session)
     trial = Trial(
         kind=kind,
         is_example=False,
@@ -106,8 +106,8 @@ def _create(session: Session, kind: TrialKind, place: str) -> Trial:
         name="",
         status="",
         interval_s=30,
-        sensitivity=settings.sensitivity,
-        persistence_s=settings.persistence_s,
+        sensitivity=sensitivity,
+        persistence_s=persistence_s,
     )
     session.add(trial)
     session.flush()
