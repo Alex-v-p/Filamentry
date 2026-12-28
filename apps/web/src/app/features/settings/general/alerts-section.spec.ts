@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 import { AlertsSection } from './alerts-section';
 
 describe('the alerts in the settings', () => {
-  it('lead only to the alert kinds, the one page there is', async () => {
+  it('lead to the alert kinds and to camera detection', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -22,6 +22,7 @@ describe('the alerts in the settings', () => {
     const element = fixture.nativeElement as HTMLElement;
     const links = [...element.querySelectorAll('a')].map((link) => link.getAttribute('href'));
 
-    expect(links).toEqual(['/alerts/settings']);
+    expect(links).toEqual(['/alerts/settings', '/alerts/detection']);
+    expect(element.textContent).not.toContain('isn’t part of this version');
   });
 });
