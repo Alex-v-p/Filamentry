@@ -52,11 +52,10 @@ async function openPanel() {
   const closeChange = vi.fn(async () => undefined);
   const changes = { open: vi.fn(() => closeChange) };
 
+  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   await setUpSurfaces({
     routes: [{ path: '', component: TestPage }],
     providers: [
-      provideHttpClient(),
-      provideHttpClientTesting(),
       { provide: AiState, useValue: { answers: available, refresh } },
       { provide: ChangeActions, useValue: changes },
     ],

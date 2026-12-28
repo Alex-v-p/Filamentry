@@ -57,13 +57,9 @@ async function setup() {
     turnDown: vi.fn(),
   };
 
+  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   await setUpSurfaces({
-    providers: [
-      ...saving.providers,
-      provideHttpClient(),
-      provideHttpClientTesting(),
-      { provide: ChangeActions, useValue: actions },
-    ],
+    providers: [...saving.providers, { provide: ChangeActions, useValue: actions }],
   });
 
   const open = async () => {

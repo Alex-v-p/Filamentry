@@ -486,12 +486,11 @@ export class AnswerPanel {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    if (
-      !this.open() ||
-      this.document.querySelector(
-        '.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane app-pick-list',
-      )
-    ) {
+    const overlay = this.document.querySelector(
+      '.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane app-pick-list',
+    );
+
+    if (!this.open() || overlay) {
       return;
     }
 

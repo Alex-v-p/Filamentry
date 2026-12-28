@@ -98,9 +98,10 @@ export class ChangeForm {
   protected readonly creating = computed(
     () => this.change().sort === 'new_collection' && !this.editor()?.values().collectionId,
   );
-  protected readonly takingOut = computed(() =>
-    this.change().items.some((item) => item.is_removed),
-  );
+  protected readonly takingOut = computed(() => {
+    const { items } = this.change();
+    return items.some((item) => item.is_removed);
+  });
   protected readonly chosen = computed(() => new Set(this.editor()?.values().modelIds ?? []));
   protected readonly models = computed(() =>
     this.expanded() ? this.change().items : this.change().items.slice(0, 20),
@@ -143,9 +144,7 @@ export class ChangeForm {
     const value = this.editor()?.fields.modelIds().value;
     const ids = this.change().items.map((item) => item.model_id);
 
-    value?.update((before) =>
-      ids.filter((one) => (one === id ? checked : before.includes(one))),
-    );
+    value?.update((before) => ids.filter((one) => (one === id ? checked : before.includes(one))));
   }
 
   protected useExisting(existing: { id: string; name: string }): void {
@@ -308,9 +307,8 @@ export class ChangeForm {
         const chosen = this.chosen();
 
         if (problem.code === 'change_list_changed') {
-          this.editor()?.fields.modelIds().value.set(
-            latest.items.filter((item) => chosen.has(item.model_id)).map((item) => item.model_id),
-          );
+          const stillAvailable = latest.items.filter((item) => chosen.has(item.model_id));
+          this.editor()?.fields.modelIds().value.set(stillAvailable.map((item) => item.model_id));
         }
       }),
       catchError(() => of(undefined)),
