@@ -136,6 +136,35 @@ describe('the Filament page', () => {
     },
   );
 
+  it.each([false, true])(
+    'offers Enter grams for a confirmed print with unknown use (also has an ended print: %s)',
+    async (hasEnded) => {
+      const held = {
+        attempt_id: 'needs-grams',
+        name: 'Test clip',
+        phase: 'grams_unknown',
+        spools: [row('1', 'Black A').spool],
+        may_use: [],
+        has_unknown_spool: false,
+        unknown_slot: null,
+      };
+      const ended = { ...held, attempt_id: 'needs-confirming', phase: 'ended' };
+
+      await open(false, list({ in_the_way: hasEnded ? [held, ended] : [held] }));
+
+      const note = page().querySelector('.note.warn')!;
+      const action = (label: string) =>
+        [...note.querySelectorAll('a')].find((link) => link.textContent.trim() === label);
+
+      expect(action('Enter grams')?.getAttribute('href')).toBe('/printer/confirm/needs-grams');
+      if (hasEnded) {
+        expect(action('Confirm print')?.getAttribute('href')).toBe('/printer/confirm/needs-confirming');
+      } else {
+        expect(action('Confirm print')).toBeUndefined();
+      }
+    },
+  );
+
   it('gives only the number of spools once the server can’t be reached', async () => {
     await open(false, list());
     query.set({ material: 'PETG', colour: 'Black' });

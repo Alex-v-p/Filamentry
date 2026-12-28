@@ -9,11 +9,11 @@ First version in progress. The library, filament, the live printer page, activit
 - Search only offers questions while written answers are available. AI settings says “Not set up” when there is no connection configured.
 - Alerts and Settings agree on how many alert kinds are on, and say why camera alerts are unavailable.
 - Printer shows a short camera placeholder with the last picture time and fits the full picture when available.
-- Filament puts spool holds and their actions at the top, explains the sample slots, and shows one Weigh action per spool page.
+- Filament puts spool holds at the top with Weigh, Confirm print or Enter grams as needed, explains the sample slots, and shows one Weigh action per spool page.
 - Spool and slot pages keep unknown amounts plain, focus loaded correction fields, and make slot choices and times clearer.
-- The planner names what to take off and what to start in OrcaSlicer, spells out fit waits and optional plate counts, and drops repeated demo marks.
+- The planner names what to take off and what to start in OrcaSlicer when the bed and fit are ready, names optional plate counts, and drops repeated demo marks.
 - Started plates use recorded slot information, and links to the current plan say Open plan.
-- Print details show filled observation bars. Same print compares grams, and future times on your own logged prints are flagged beside the fields.
+- Print details show filled observation bars. Same print labels estimated grams and shows amounts after weighing when the total is unknown. Future times on your own logged prints are flagged beside the fields.
 
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.

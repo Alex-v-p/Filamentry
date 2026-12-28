@@ -350,8 +350,29 @@ function usedGrams(print: AttemptView | undefined): string {
     return formatGrams(print.history_grams) ?? 'Unknown';
   }
 
-  const total = sumGrams(print.usage_lines.map((line) => line.grams));
+  const lines = print.usage_lines;
+  const total = sumGrams(lines.map((line) => line.grams));
   const known = formatGrams(total.known);
+  const hasEstimate = lines.some(
+    (line) => line.grams != null && (line.provenance === 'slicer' || line.provenance === 'predicted'),
+  );
+  const summary = known && hasEstimate ? `${known} including estimates` : known;
 
-  return known ? (total.unknownCount ? `${known} known, total unknown` : known) : 'Unknown';
+  if (total.unknownCount === 0) {
+    return summary ?? 'Unknown';
+  }
+
+  const afterOnly = sumGrams(
+    lines.map((line) => (line.grams === null ? line.after_weigh_in_g : null)),
+  );
+  const after = formatGrams(afterOnly.known);
+  const partial = hasEstimate ? summary : summary && `${summary} known`;
+
+  if (after !== null) {
+    const minimum = `At least ${after} after weighing`;
+
+    return partial ? `${partial}. ${minimum}, total unknown` : `${minimum}, total unknown`;
+  }
+
+  return partial ? `${partial}, total unknown` : 'Unknown';
 }

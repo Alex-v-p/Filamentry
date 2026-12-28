@@ -138,6 +138,10 @@ import { SlotSection } from './slot-section';
                           @if (held.confirm; as confirm) {
                             <a class="btn" [routerLink]="confirm">Confirm print</a>
                           }
+
+                          @if (held.enterGrams; as enterGrams) {
+                            <a class="btn" [routerLink]="enterGrams">Enter grams</a>
+                          }
                         </div>
                       }
                     </div>
@@ -260,7 +264,8 @@ export class FilamentPage {
 
   protected readonly heldSpools = computed(() => {
     const prints = this.answer()?.list.in_the_way ?? [];
-    const ended = prints.filter((print) => print.phase !== 'running');
+    const ended = prints.filter((print) => print.phase === 'ended');
+    const missingGrams = prints.filter((print) => print.phase === 'grams_unknown');
     const spools = new Set(
       prints.flatMap((print) => [...print.spools, ...print.may_use].map((spool) => spool.id)),
     );
@@ -276,6 +281,9 @@ export class FilamentPage {
       sentences: underListSentences(prints, this.offlineSince()),
       weigh: filamentLinks.weigh(spools.size === 1 ? [...spools][0] : undefined),
       confirm,
+      enterGrams: missingGrams.length === 1
+        ? filamentLinks.confirmPrint(missingGrams[0].attempt_id)
+        : missingGrams.length > 1 ? filamentLinks.confirmPrints : null,
     };
   });
 

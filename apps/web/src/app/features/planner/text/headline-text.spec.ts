@@ -49,6 +49,25 @@ describe('headlineWords', () => {
     );
   });
 
+  it('calls an unnamed planned print the print on the bed', () => {
+    const takes_off = { name: null, number: null } as HeadlineView['takes_off'];
+
+    expect(headlineWords(headline('take_it_off', { takes_off, starts: null }), null).title).toBe(
+      'Take off the print on the bed',
+    );
+  });
+
+  it.each(['start_now', 'check_bed', 'be_back_today', 'be_back_later'] as const)(
+    'makes the fit check explicit with %s',
+    (code) => {
+      const words = headlineWords(headline(code), 'Test clip', true);
+
+      expect(words.sentences).toContain('Check the fit before starting Clip tests from OrcaSlicer.');
+      expect(words.title).not.toContain('Start Clip tests now');
+      expect(words.sentences.join(' ')).not.toContain('start Clip tests');
+    },
+  );
+
   it.each([
     ['start_now', 'Start Clip tests now'],
     ['check_bed', 'Check that the bed is empty'],

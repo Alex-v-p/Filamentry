@@ -122,6 +122,57 @@ describe('AcceptedPlan', () => {
     expect(table?.textContent).not.toContain('0 %');
   });
 
+  it('waits for the fit before starting the next plate even if another run has the same plate ID', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    const fixture = TestBed.createComponent(AcceptedPlan);
+    const testPlate = { ...plate, run_id: 'test', name: 'Test clip' };
+    const next = {
+      plate,
+      status: 'waits_for_fit',
+      times: { starts_at: null, ends_at: null },
+      lines: [],
+      waits_for_fit_of: testPlate,
+    };
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        headline: { ...data.page.headline, code: 'take_it_off', takes_off: testPlate },
+      },
+      rows: [{ ...next, plate: testPlate, status: 'to_confirm', waits_for_fit_of: null }, next],
+    });
+    fixture.detectChanges();
+
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('h2.display')!;
+    expect(heading.textContent?.trim()).toBe('Take off Test clip');
+    expect(heading.parentElement?.textContent).toContain(
+      'Check the fit before starting Clip tests from OrcaSlicer.',
+    );
+  });
+
+  it('asks the owner to wait if the current print is still running at its forecast swap', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    const fixture = TestBed.createComponent(AcceptedPlan);
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        headline: { ...data.page.headline, code: 'take_it_off' },
+        running: { attempt_id: 'a1', plate: null, name: 'Test clip' },
+      },
+    });
+    fixture.detectChanges();
+
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('h2.display')!;
+    expect(heading.parentElement?.textContent?.trim()).toBe('Wait for the current print to end');
+  });
+
   it('says that times are tentative while a repeat waits for its slice', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
