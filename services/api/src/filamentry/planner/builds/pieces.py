@@ -316,7 +316,8 @@ def _record_move(
 
 
 def mark_failed(session: Session, actor: Actor, failed: PiecesFailed) -> PiecesChanged:
-    """Spares go first. The grams of the print stay as they are."""
+    """Of the chosen build only, or else the spares first. The grams of the print stay as they
+    are."""
     plan_store.lock_planner(session)
     refs = library.revision_refs(session, [failed.revision_id])
 
@@ -336,8 +337,19 @@ def mark_failed(session: Session, actor: Actor, failed: PiecesFailed) -> PiecesC
 
     project_ids = {one for key in keys if (one := counted.project_of(key)) is not None}
     projects = lock_projects(session, project_ids)
-    standings = {one.id: ProjectStanding(session, one, counted) for one in projects.values()}
-    failing = _spares_first(counted, standings, keys)[: failed.count]
+
+    if failed.project_id is None:
+        standings = {one.id: ProjectStanding(session, one, counted) for one in projects.values()}
+        candidates = _spares_first(counted, standings, keys)
+    else:
+        candidates = [key for key in reversed(keys) if counted.project_of(key) == failed.project_id]
+
+    if len(candidates) < failed.count:
+        raise ConflictError(
+            "This build doesn't have that many good pieces of this print.", code="fewer_good"
+        )
+
+    failing = candidates[: failed.count]
     _put_last(session, counted, keys, failing)
     event_id = failed_pieces.mark_in_print(
         session, actor, failed.attempt_id, failed.revision_id, failed.count

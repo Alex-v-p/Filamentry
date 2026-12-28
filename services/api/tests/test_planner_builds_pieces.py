@@ -543,6 +543,54 @@ def test_when_a_piece_fails_the_spare_goes_first(scene: PartsScene) -> None:
     assert (rail.ready, rail.spare) == (8, 1)
 
 
+def fail_rail_of(scene: PartsScene, attempt_id: UUID, project_id: UUID, count: int = 1) -> None:
+    failed = PiecesFailed(
+        attempt_id=attempt_id,
+        revision_id=scene.revisions["Drive rail"],
+        count=count,
+        project_id=project_id,
+    )
+    pieces.mark_failed(scene.session, OWNER, failed)
+
+
+def test_the_failed_piece_is_one_of_the_chosen_build(scene: PartsScene) -> None:
+    """W8-23: the other piece of the same print is a spare of another build."""
+    first, second, attempt_id = with_a_spare_rail(scene)
+    move = PieceMove(
+        attempt_id=attempt_id,
+        revision_id=scene.revisions["Drive rail"],
+        count=1,
+        from_project_id=first,
+        to_project_id=second,
+    )
+    pieces.move_spare(scene.session, OWNER, move)
+
+    fail_rail_of(scene, attempt_id, second)
+
+    assert scene.part(first, "Drive rail").spare == 1
+    assert scene.part(second, "Drive rail").ready == 0
+
+    with pytest.raises(ConflictError) as refused:
+        fail_rail_of(scene, attempt_id, second)
+
+    assert refused.value.code == "fewer_good"
+    assert scene.part(first, "Drive rail").spare == 1
+
+
+def test_a_piece_that_counts_nowhere_stays_when_one_of_the_build_fails(scene: PartsScene) -> None:
+    project_id = scene.build()
+    loose = scene.print_plate("03")
+    rail = scene.revisions["Drive rail"]
+    pieces.give_to(
+        scene.session, [PieceKey(loose.id, rail, 1)], project_id, PieceReason.PRINTED_BEFORE
+    )
+
+    fail_rail_of(scene, loose.id, project_id)
+
+    assert scene.part(project_id, "Drive rail").ready == 0
+    assert good_piece_rows(scene.session) == []
+
+
 def test_a_good_print_with_unknown_contents_is_unknown_and_done(scene: PartsScene) -> None:
     """D10, criterion 44."""
     project_id = scene.build()

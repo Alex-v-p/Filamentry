@@ -165,7 +165,12 @@ describe('ModelBuilds', () => {
 
     const sent = http.expectOne((request) => request.url === FAILED);
 
-    expect(sent.request.body).toEqual({ attempt_id: 'print', revision_id: 'rail-1', count: 1 });
+    expect(sent.request.body).toEqual({
+      attempt_id: 'print',
+      revision_id: 'rail-1',
+      count: 1,
+      project_id: 'build',
+    });
   });
 
   it('offers only the prints of the chosen build, and says so when there are none', async () => {
@@ -201,6 +206,18 @@ describe('ModelBuilds', () => {
     );
 
     const menu = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+
+    menu.value = 'other';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    await press('This one doesn’t work');
+    await press('Mark as failed');
+
+    // Another build is another request, also while the first one has no answer yet.
+    expect(http.expectOne((request) => request.url === FAILED).request.body).toMatchObject({
+      attempt_id: 'newer',
+      project_id: 'other',
+    });
 
     menu.value = 'empty';
     menu.dispatchEvent(new Event('change'));

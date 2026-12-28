@@ -329,6 +329,8 @@ class PiecesFailed(BaseModel):
     attempt_id: UUID
     revision_id: UUID
     count: int = Field(ge=1, le=999)
+    # Only pieces of this build fail. null: any of the print, first those that nobody misses.
+    project_id: UUID | None = None
 
 
 class PiecesChanged(BaseModel):

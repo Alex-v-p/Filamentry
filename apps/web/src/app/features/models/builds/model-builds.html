@@ -169,6 +169,7 @@
                 @if (prints.length > 0) {
                   <app-failed-piece
                     class="panel p-4"
+                    [projectId]="asked.projectId"
                     [partName]="asked.name"
                     [prints]="prints"
                     [request]="asked.request!"

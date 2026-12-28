@@ -306,7 +306,7 @@ export class ModelBuilds {
       case 'more':
         return this.requests.of(`more:${projectId}:${partId}`, 'Nothing was added');
       case 'failed':
-        return this.requests.of(`failed:${modelId}:${partId}`, 'Nothing was changed');
+        return this.requests.of(`failed:${projectId}:${partId}`, 'Nothing was changed');
       default:
         return null;
     }
