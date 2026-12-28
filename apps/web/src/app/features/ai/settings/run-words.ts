@@ -32,6 +32,8 @@ const STOP_REASONS: Readonly<Record<string, string>> = {
   ai_timed_out: 'Timed out',
   cancelled: 'Cancelled',
   not_started: 'Not started',
+  no_sample_answer: 'The sample AI has no answer for this',
+  sample_only: 'The sample AI only knows the sample data',
 };
 
 export function stopReason(code: string | null): string | null {

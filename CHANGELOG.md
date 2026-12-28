@@ -4,6 +4,12 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- The sample AI answers the example questions in search. Latest runs explains when an answer wasn’t prepared.
+- The Printer page explains how to start the simulated printer after 30 seconds without a first status or picture.
+- Search only offers questions while written answers are available. AI settings says “Not set up” when there is no connection configured.
+- Alerts and Settings agree on how many alert kinds are on, including when camera detection is off.
+- Demo slots explain when your own slots come back.
+
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.
 - **Camera detection:** Alerts and Settings agree on which printer is watched and why detection is blocked. Sample trials explain what happened in the pictures and link to AI settings when needed. A full disk message leads to Storage.

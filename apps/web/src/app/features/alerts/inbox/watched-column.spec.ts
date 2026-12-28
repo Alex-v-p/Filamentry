@@ -1,5 +1,6 @@
 import type { Watched } from '../data/alert-types';
-import { detectionWords, kindsWords } from './watched-column';
+import { kindsWords } from '../text/alert-text';
+import { detectionWords } from './watched-column';
 
 const watched = (changes: Partial<Watched> = {}): Watched => ({
   printer: { state: 'printing', since: null, paused_until: null },

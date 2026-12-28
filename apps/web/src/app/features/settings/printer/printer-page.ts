@@ -18,6 +18,7 @@ import {
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
+import { DEMO_SLOTS_NOTE } from '../../filament/text/slot-text';
 import { GuideLink } from '../../guide/guide-link';
 import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
@@ -59,6 +60,8 @@ export class PrinterPage {
   private readonly clock = inject(Clock);
 
   protected readonly connection = inject(Connection);
+
+  protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
 
   protected readonly printing = createResource({
     params: () => 'settings-printer',
@@ -157,6 +160,7 @@ export class PrinterPage {
         source: demo.printer_source,
         page,
         slots: filament.slots,
+        slotsSource: filament.source,
       })),
     );
   }

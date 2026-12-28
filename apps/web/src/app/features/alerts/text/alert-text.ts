@@ -11,6 +11,7 @@ import type {
   InboxOutcome,
   InboxRow,
   InboxStatus,
+  Watched,
 } from '../data/alert-types';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'none';
@@ -170,4 +171,37 @@ export function mutedUntilWords(
   const day = localDay(muted.until)!;
 
   return day > today && time === '07:00' ? 'until tomorrow 07:00' : `until ${time}`;
+}
+
+export function alertKindCount({ kinds, muted, detection }: Watched) {
+  const cameraOff = !detection.is_on && !muted.some((one) => one.kind === 'possible_problem');
+
+  return { on: kinds - muted.length - Number(cameraOff), cameraOff };
+}
+
+export function kindsWords(watched: Watched, today?: string): { title: string; lines: string[] } {
+  const { kinds, muted } = watched;
+  const { on, cameraOff } = alertKindCount(watched);
+  const lines: string[] = [];
+
+  if (muted.length === 1) {
+    const [one] = muted;
+
+    lines.push(`“${KIND_WORDS[one.kind].name}” is muted ${mutedUntilWords(one, today)}.`);
+  } else if (muted.length > 1) {
+    lines.push(`${muted.length} are muted.`);
+  }
+
+  if (cameraOff) {
+    lines.push('Possible problem on camera needs detection, which is off.');
+  }
+
+  if (on === kinds) {
+    return {
+      title: `All ${kinds} kinds are on.`,
+      lines: ['They appear only here, in Filamentry.'],
+    };
+  }
+
+  return { title: `${on} of ${kinds} kinds are on`, lines };
 }

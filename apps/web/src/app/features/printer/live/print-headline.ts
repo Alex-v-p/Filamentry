@@ -9,6 +9,7 @@ export type HeadlineState =
   | 'no_printer'
   | 'monitoring_paused'
   | 'connecting'
+  | 'demo_unavailable'
   | 'no_free_connection'
   | 'status_lost'
   | 'unknown_code'
@@ -118,6 +119,9 @@ export function printHeadline(facts: HeadlineFacts): string | null {
 
     case 'connecting':
       return 'Connecting to the printer';
+
+    case 'demo_unavailable':
+      return 'The simulated printer isn’t running';
 
     case 'no_free_connection':
       return 'The printer has no free connection';

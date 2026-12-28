@@ -86,9 +86,9 @@ export class SettingsListPage {
     load: () => this.api.get('/api/v1/imports/folders'),
   });
 
-  private readonly kinds = createResource({
+  private readonly watched = createResource({
     params: () => 'list-alerts',
-    load: () => this.api.get('/api/v1/alerts/kinds'),
+    load: () => this.api.get('/api/v1/inbox/watched'),
   });
 
   private readonly ai = inject(AiState).settings;
@@ -97,7 +97,7 @@ export class SettingsListPage {
     const settings = this.settings.data();
     const demo = this.demo.data();
     const folders = this.folders.data();
-    const kinds = this.kinds.data();
+    const watched = this.watched.data();
     const ai = this.ai.data();
     const session = this.session.session();
     const pausedUntil = formatTime(this.printer.data()?.watching_paused_until);
@@ -107,7 +107,7 @@ export class SettingsListPage {
       filament: settings ? filamentLine(settings) : '',
       printer: demo ? printerLine(demo.printer_source, pausedUntil) : '',
       folders: folders ? foldersLine(folders) : '',
-      alerts: kinds ? alertsLine(kinds.items) : '',
+      alerts: watched ? alertsLine(watched) : '',
       ai: ai
         ? ai.node.state === 'not_configured'
           ? 'Not set up'

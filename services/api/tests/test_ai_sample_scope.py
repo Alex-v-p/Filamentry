@@ -29,9 +29,11 @@ from filamentry.core.jobs import JobRegistry, run_next_job
 from filamentry.core.settings import get_settings
 from filamentry.library import service as library
 from filamentry.library.contracts import NewModel
+from filamentry.planner import service as planner
 from filamentry.printer.contracts import AttemptOrigin, AttemptState
 from filamentry.printer.models import Attempt
 from tests.demo_loaded import demo_counts_as_loaded
+from tests.test_ai_ask_support import load, plain
 
 pytestmark = pytest.mark.postgres
 
@@ -340,6 +342,41 @@ def test_it_only_has_answers_that_were_prepared() -> None:
         ask("How do I bake bread?")
 
     assert provider.health().state is AiState.READY
+
+
+def test_all_search_field_examples_answer_with_demo_data(
+    client: TestClient, session_factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(monkeypatch, ai_provider="off")
+    data = load(session_factory, client, monkeypatch)
+    _turn(client, sample_ai_on=True)
+
+    for question, outcome in (
+        ("Which revision of Split Ethernet sleeve fits?", "answer"),
+        ("What did I print last?", "answer"),
+        ("What can I print with less than 50 g?", "filters"),
+        ("What can I print with less than 50 g of Black PETG?", "filters"),
+        ("Why can’t I fit this job?", "answer"),
+    ):
+        answer = data.ask(question)
+        assert answer["sample"] is True
+        assert answer["outcome"] == outcome, (question, answer)
+
+        if question.startswith("Which revision"):
+            assert plain(answer["answer"]["title"]) == "Revision b fit"
+        if outcome == "filters":
+            assert {"name": "maxg", "values": ["50"]} in answer["filters"]["filters"]
+
+    with unit_of_work(session_factory) as session:
+        planner.remove_sample_plan(session)
+
+    without_plan = data.ask("Why can’t I fit this job?")
+    assert plain(without_plan["answer"]["title"]) == "There’s no accepted sample plan"
+
+    unanswered = data.ask("How do I bake bread?")
+    latest = client.get("/api/v1/ai/latest-runs").json()
+    run = next(one for one in latest["recent"] if one["id"] == unanswered["run_id"])
+    assert unanswered["outcome"] == run["stop_reason"] == "no_sample_answer"
 
 
 def test_wires_are_close_to_cables_and_hold_is_not_close_to_hook() -> None:

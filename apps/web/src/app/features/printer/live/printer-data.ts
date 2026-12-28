@@ -2,13 +2,14 @@
  * What the Printer page asks the server: the page itself every 5 s while visible, and around it the
  * alerts of the headline's print, the camera check's switches and the next try of a full printer.
  */
-import { Injectable, computed, inject } from '@angular/core';
+import { Injectable, computed, inject, untracked } from '@angular/core';
 import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { Polling } from '../../../core/data/poller';
 import { createResource } from '../../../core/data/resource';
+import { DemoState } from '../../../core/demo/demo-state';
 import { Clock } from '../../../core/format/clock';
 import { parseInstant } from '../../../core/format/instant';
 import { ServerClock } from '../../../core/format/server-clock';
@@ -30,6 +31,8 @@ export class PrinterData {
   private readonly connection = inject(Connection);
 
   private readonly clock = inject(Clock);
+
+  private readonly demo = inject(DemoState);
 
   private readonly serverClock = inject(ServerClock);
 
@@ -83,11 +86,41 @@ export class PrinterData {
     return page && this.isStatusLost() ? lastReadings(page) : null;
   });
 
+  private readonly connectingDemo = computed(() => {
+    const page = this.page();
+
+    if (page?.state !== 'connecting') {
+      return null;
+    }
+
+    if (page.printer) {
+      return page.printer.simulated && !page.printer.camera.has_frame ? page.printer.id : null;
+    }
+
+    const strip = this.demo.strip();
+
+    return strip === 'demo' || strip === 'demo-marked' ? 'demo' : null;
+  });
+
+  private readonly connectingSince = computed(() =>
+    this.connectingDemo() === null ? null : untracked(this.clock.now),
+  );
+
   readonly state = computed(() => {
     const page = this.page();
     const contact = { isAppReached: this.isAppReached(), isStatusLost: this.isStatusLost() };
 
-    return page ? headlineState(page, contact) : null;
+    if (!page) {
+      return null;
+    }
+
+    const state = headlineState(page, contact);
+    const since = this.connectingSince();
+
+    const waitedLongEnough =
+      since !== null && this.clock.now() - since >= TELEMETRY_THRESHOLDS.staleAfterS * 1000;
+
+    return state === 'connecting' && waitedLongEnough ? 'demo_unavailable' : state;
   });
 
   private readonly headlineId = computed(() => this.page()?.headline?.id);

@@ -31,9 +31,11 @@ from filamentry.ai import (
 from filamentry.ai.contracts import Feature, ProviderKind, RunStarter, RunStatus
 from filamentry.ai.models import Run
 from filamentry.ai.providers.base import AiError, AiProvider, ChatRequest, TimedOut
+from filamentry.ai.providers.sample import asks_for_last_print
 from filamentry.ai.replies import ask_model
 from filamentry.ai.schemas_ask import (
     AnswerLink,
+    AnswerSource,
     AskedQuestion,
     LibraryChangeOut,
     PrintCheckOut,
@@ -43,7 +45,9 @@ from filamentry.ai.schemas_ask import (
     StartedQuestion,
     SubjectFrom,
     SubjectKind,
+    TextBy,
     WrittenAnswer,
+    line,
 )
 from filamentry.ai.tools import Arguments, AskReply, Intent
 from filamentry.core.clock import utc_now
@@ -444,11 +448,34 @@ def _look_up(session: Session, run: Run, work: _Work, reply: AskReply) -> _Found
             filters = tools.filters_of(session, work.asked, args)
             return _Found(QuestionOutcome.FILTERS, filters=filters)
         case Intent.PRINT_STATUS:
+            if run.sample and asks_for_last_print(work.asked):
+                return _last_sample_print(session, run)
+
             return _checked_print(session, run, work.request)
         case Intent.CHANGE_LIBRARY:
             change = library_changes.propose(session, run, args, work.question)
             outcome = QuestionOutcome.NO_SOURCE if change is None else QuestionOutcome.CHANGE
             return _Found(outcome)
+
+    if (
+        run.sample
+        and reply.intent is Intent.EXPLAIN_SPOOL_FIT
+        and not planner.count_plans(session).has_sample_plan
+    ):
+        return _Found(
+            QuestionOutcome.ANSWER,
+            answer=WrittenAnswer(
+                title=line("There’s no accepted sample plan"),
+                sentences=[],
+                amounts=[],
+                warnings=[],
+                sources=[AnswerSource(kind="plan", id=None, line=line("Accepted plan"))],
+                not_known=[],
+                main_link=None,
+                other_link=None,
+                text_by=TextBy.APP,
+            ),
+        )
 
     subject = _subject_of(session, run, work.request, args)
     links = tuple(tools.model_link(one) for one in subject.candidates[:MOST_CANDIDATES])
@@ -503,6 +530,55 @@ def _compared(session: Session, run: Run, model: ModelSummary) -> _Found:
         return _Found(QuestionOutcome.NO_SOURCE)
 
     return _Found(QuestionOutcome.ANSWER, draft=draft)
+
+
+def _last_sample_print(session: Session, run: Run) -> _Found:
+    attempt_id = printer.last_ended_print(session, simulated=True)
+    found = None
+    if attempt_id is not None:
+        found = printer.print_answers(session, [attempt_id]).get(attempt_id)
+
+    if found is not None:
+        run.inputs = {"attempt_ids": [str(found.attempt_id)]}
+        subject = AnswerLink(
+            kind="print",
+            id=found.attempt_id,
+            name=found.name or "Unnamed print",
+            code=None,
+            is_demo=True,
+        )
+        source = AnswerSource(kind="print", id=found.attempt_id, line=line(subject))
+    else:
+        # The sample library has print history before the recording has reported a print.
+        ids = library.ranked_models(session, LibraryQuery()).model_ids
+        history = [
+            (model.last_print.finished_at, model)
+            for model in library.model_summaries(session, ids)
+            if model.is_demo
+            and model.last_print is not None
+            and model.last_print.simulated
+            and model.last_print.finished_at is not None
+        ]
+        if not history:
+            return _Found(QuestionOutcome.NO_SOURCE)
+
+        _, model = max(history, key=lambda one: one[0])
+        run.inputs = {"model_ids": [str(model.id)]}
+        subject = tools.model_link(model)
+        source = AnswerSource(kind="print", id=None, line=line("Print history of ", subject))
+
+    answer = WrittenAnswer(
+        title=line("Last print"),
+        sentences=[line("The last sample print was ", subject, ".")],
+        amounts=[],
+        warnings=[],
+        sources=[source],
+        not_known=[],
+        main_link=subject,
+        other_link=None,
+        text_by=TextBy.APP,
+    )
+    return _Found(QuestionOutcome.ANSWER, answer=answer, subject=subject)
 
 
 def _checked_print(session: Session, run: Run, request: dict[str, Any]) -> _Found:

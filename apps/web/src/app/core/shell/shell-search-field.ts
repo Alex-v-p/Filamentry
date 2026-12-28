@@ -18,6 +18,7 @@ import {
 
 import { Icon } from '../../shared/ui/icon/icon';
 import { SurfaceHistory } from '../../shared/ui/surface/surface-history';
+import { AiState } from '../ai/ai-state';
 import { SearchListbox } from './search-listbox';
 import { SEARCH_SUGGESTIONS, SearchRow } from './search-suggestions';
 import { ShellSearch } from './shell-search';
@@ -45,6 +46,18 @@ export class ShellSearchField {
   protected readonly search = inject(ShellSearch);
 
   protected readonly viewport = inject(Viewport);
+
+  private readonly answers = inject(AiState).answers;
+
+  protected readonly placeholder = computed(() => {
+    if (!this.answers()) {
+      return 'Search your models';
+    }
+
+    return this.short() || this.viewport.isPhone()
+      ? 'Search or ask'
+      : 'Search or ask about your models';
+  });
 
   protected readonly suggestions = inject(SEARCH_SUGGESTIONS);
 

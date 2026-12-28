@@ -15,6 +15,8 @@ from typing import Any
 from filamentry.ai.contracts import AiState, ProviderKind
 from filamentry.ai.providers.base import AiError, ChatRequest, HealthReport
 
+LAST_PRINT_QUESTION = "what did i print last"
+
 # The questions of the design's boards, as ``_plain`` writes them.
 QUESTIONS: dict[str, dict[str, Any]] = {
     "which version fit and what did i change": {"intent": "compare_versions", "args": {}},
@@ -22,6 +24,7 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "intent": "find_plates",
         "args": {"max_grams": "50", "material": "PETG", "colour_name": "Black"},
     },
+    LAST_PRINT_QUESTION: {"intent": "print_status", "args": {}},
     "why can t i fit this job": {"intent": "explain_spool_fit", "args": {}},
     "is something wrong with this print": {"intent": "print_status", "args": {}},
 }
@@ -63,13 +66,30 @@ def _plain(question: str) -> str:
     return " ".join(re.findall(r"\w+", question.casefold()))
 
 
+def asks_for_last_print(question: str) -> bool:
+    return _plain(question) == LAST_PRINT_QUESTION
+
+
 def _ask(data: dict[str, Any]) -> dict[str, Any]:
-    answer = QUESTIONS.get(_plain(data["question"]))
+    question = data["question"]
+    answer = QUESTIONS.get(_plain(question))
 
-    if answer is None:
-        raise NoSampleAnswer
+    if answer is not None:
+        return answer
 
-    return answer
+    # These examples use the name or filament of an item in the library.
+    revision = re.fullmatch(r"Which revision of (.+) fits\?", question, re.IGNORECASE)
+    if revision:
+        return {"intent": "compare_versions", "args": {"model_text": revision[1]}}
+
+    grams = re.fullmatch(
+        r"What can I print with less than 50 g(?: of (.+) (\S+))?\?", question, re.IGNORECASE
+    )
+    if grams:
+        args = {} if grams[1] is None else {"colour_name": grams[1], "material": grams[2]}
+        return {"intent": "find_plates", "args": args}
+
+    raise NoSampleAnswer
 
 
 def _tags(data: dict[str, Any]) -> dict[str, Any]:

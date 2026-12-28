@@ -38,6 +38,7 @@ const WITHOUT_CAMERA_LINE = [
   'app_not_reached',
   'monitoring_paused',
   'connecting',
+  'demo_unavailable',
 ];
 
 interface Age {

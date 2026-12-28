@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { SurfaceHistory } from '../../shared/ui/surface/surface-history';
+import { AiState } from '../ai/ai-state';
 import { DemoState } from '../demo/demo-state';
 
 import { SEARCH_SUGGESTIONS, SearchList } from './search-suggestions';
@@ -15,6 +16,7 @@ describe('the search field', () => {
 
   function setup({ isPhone = false } = {}) {
     const opened = vi.fn();
+    const answers = signal(false);
     const release = vi.fn();
     const hold = vi.fn((_onBack: () => void) => release);
     const scrolled: string[] = [];
@@ -41,6 +43,7 @@ describe('the search field', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        { provide: AiState, useValue: { answers } },
         { provide: Router, useValue: router },
         { provide: SurfaceHistory, useValue: { hold } },
         { provide: Viewport, useValue: { isPhone: signal(isPhone) } },
@@ -81,8 +84,37 @@ describe('the search field', () => {
 
     const options = () => [...element.querySelectorAll<HTMLElement>('[role="option"]')];
 
-    return { opened, submitted, press, type, isOpen, marked, options, hold, release, scrolled };
+    return {
+      answers,
+      fixture,
+      input,
+      opened,
+      submitted,
+      press,
+      type,
+      isOpen,
+      marked,
+      options,
+      hold,
+      release,
+      scrolled,
+    };
   }
+
+  it.each([
+    { isPhone: false, ask: 'Search or ask about your models' },
+    { isPhone: true, ask: 'Search or ask' },
+  ])('offers asking only while answers are available (phone: $isPhone)', ({ isPhone, ask }) => {
+    const { answers, fixture, input } = setup({ isPhone });
+
+    expect(input.placeholder).toBe('Search your models');
+    answers.set(true);
+    fixture.detectChanges();
+    expect(input.placeholder).toBe(ask);
+    answers.set(false);
+    fixture.detectChanges();
+    expect(input.placeholder).toBe('Search your models');
+  });
 
   it('searches on Enter while no row is marked', () => {
     const { type, press, submitted, opened, isOpen } = setup();

@@ -12,7 +12,7 @@ import { AlertActions } from '../data/alert-actions';
 import { alertLinks } from '../data/alert-links';
 import type { Watched } from '../data/alert-types';
 import { settingsBlock } from '../detection/detection-words';
-import { KIND_WORDS, mutedUntilWords } from '../text/alert-text';
+import { kindsWords } from '../text/alert-text';
 
 interface Told {
   title: string;
@@ -79,35 +79,6 @@ export function detectionWords(watched: Watched): Told | null {
   return printer.state === 'idle'
     ? { title: 'Nothing is printing', text: 'Checking starts by itself with the next print.' }
     : { title: 'Not checked yet', text: 'Checking starts by itself.' };
-}
-
-export function kindsWords(watched: Watched, today?: string): { title: string; lines: string[] } {
-  const { kinds, muted, detection } = watched;
-  const lines: string[] = [];
-  const isCameraOff =
-    !detection.is_on && !muted.some((one) => one.kind === 'possible_problem') ? 1 : 0;
-  const on = kinds - muted.length - isCameraOff;
-
-  if (muted.length === 1) {
-    const [one] = muted;
-
-    lines.push(`“${KIND_WORDS[one.kind].name}” is muted ${mutedUntilWords(one, today)}.`);
-  } else if (muted.length > 1) {
-    lines.push(`${muted.length} are muted.`);
-  }
-
-  if (isCameraOff) {
-    lines.push('Possible problem on camera needs detection, which is off.');
-  }
-
-  if (on === kinds) {
-    return {
-      title: `All ${kinds} kinds are on.`,
-      lines: ['They appear only here, in Filamentry.'],
-    };
-  }
-
-  return { title: `${on} of ${kinds} kinds are on`, lines };
 }
 
 @Component({

@@ -7,6 +7,7 @@ import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
 import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
+import type { Watched } from '../../alerts/data/alert-types';
 import {
   type DetectionPageView,
   settingsBlock,
@@ -14,7 +15,7 @@ import {
 } from '../../alerts/detection/detection-words';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
-import { Kind, alertsText } from './summaries';
+import { alertsText } from './summaries';
 
 @Component({
   selector: 'app-alerts-section',
@@ -31,7 +32,7 @@ import { Kind, alertsText } from './summaries';
       what="Loading your alert settings"
     >
       <ng-template appLoadContent let-data>
-        <app-setting-row title="Which alerts you get" [text]="textOf(data.kinds.items)">
+        <app-setting-row title="Which alerts you get" [text]="textOf(data.watched)">
           <a class="btn" routerLink="/alerts/settings">Choose</a>
         </app-setting-row>
 
@@ -55,13 +56,13 @@ export class AlertsSection {
     params: () => 'settings-alerts',
     load: () =>
       forkJoin({
-        kinds: this.api.get('/api/v1/alerts/kinds'),
+        watched: this.api.get('/api/v1/inbox/watched'),
         detection: this.api.get('/api/v1/ai/detection/page'),
       }),
   });
 
-  protected textOf(kinds: readonly Kind[]): string {
-    return alertsText(kinds, this.clock.now());
+  protected textOf(watched: Watched): string {
+    return alertsText(watched, this.clock.now());
   }
 
   protected cameraText(detection: DetectionPageView): string {

@@ -9,6 +9,7 @@ import { FilamentStore } from '../data/filament-store';
 import type { FilamentSlots, SlotOut } from '../data/filament-types';
 import { SlotCard } from '../slots/slot-card';
 import { SlotColourNote } from '../slots/slot-colour-note';
+import { DEMO_SLOTS_NOTE } from '../text/slot-text';
 
 @Component({
   selector: 'app-slot-section',
@@ -20,6 +21,10 @@ import { SlotColourNote } from '../slots/slot-colour-note';
 
       <span class="s m">You set these. The app can’t see which spool is loaded.</span>
     </div>
+
+    @if (slots().source === 'demo') {
+      <p class="s m">{{ demoSlotsNote }}</p>
+    }
 
     @if (unknownInUse(); as line) {
       <p class="s m">{{ line }}</p>
@@ -73,6 +78,8 @@ export class SlotSection {
   protected readonly viewport = inject(Viewport);
 
   protected readonly store = inject(FilamentStore);
+
+  protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
 
   private readonly router = inject(Router);
 

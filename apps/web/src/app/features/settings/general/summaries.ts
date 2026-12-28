@@ -3,25 +3,11 @@
  * (docs/design/D9.md, F22, F23.12 and "Short lines on the phone").
  */
 import type { components } from '../../../core/api/generated/api';
-import { momentWords } from './when-words';
+import { localDay } from '../../../core/format/instant';
+import type { Watched } from '../../alerts/data/alert-types';
+import { alertKindCount, kindsWords } from '../../alerts/text/alert-text';
 
 export type Folder = components['schemas']['FolderOut'];
-
-export type Kind = components['schemas']['KindChoiceView'];
-
-/** The names on the alerts page (D7, "Kinds"). */
-const KIND_NAMES: Record<components['schemas']['AlertKind'], string> = {
-  possible_problem: 'Possible problem on camera',
-  printer_failure: 'Failure reported by the printer',
-  needs_attention: 'Printer needs you',
-  temperature: 'Unusual temperature',
-  camera: 'Camera lost or back',
-  status: 'Printer status lost or back',
-  hours: 'Finish outside your hours',
-  filament: 'Filament for the plan',
-  ended: 'Print ended',
-  folders: 'Folder out of reach',
-};
 
 /** Files out of reach, whole or in part: the same rule as the offline folders on Storage. */
 const OFFLINE_STATES: readonly Folder['state'][] = ['offline', 'empty', 'part_offline'];
@@ -38,33 +24,45 @@ export function foldersLine(folders: readonly Folder[]): string {
   return offline > 0 ? `${count(offline)} offline` : count(folders.length);
 }
 
-export function alertsText(kinds: readonly Kind[], nowMs: number): string {
-  const muted = kinds.filter((kind) => kind.muted);
+export function alertsText(watched: Watched, nowMs: number): string {
+  const { on, cameraOff } = alertKindCount(watched);
 
-  if (muted.length === 0) {
+  if (watched.kinds === 0) {
+    return 'Alert kinds are unknown.';
+  }
+
+  if (on === watched.kinds) {
     return 'All kinds are on. They appear only in Filamentry.';
   }
 
-  if (muted.length === kinds.length) {
+  if (on === 0 && !cameraOff) {
     return 'All alerts are off.';
   }
 
-  if (muted.length > 1) {
-    return `${kinds.length - muted.length} of ${kinds.length} kinds are on. ${muted.length} are muted.`;
+  const today = localDay(new Date(nowMs).toISOString()) ?? undefined;
+  const { title, lines } = kindsWords(watched, today);
+
+  if (watched.muted.length === 1 && !cameraOff) {
+    return lines.join(' ') + ' The other kinds are on.';
   }
 
-  const [only] = muted;
-  const until = only.muted_until ? ` until ${momentWords(only.muted_until, nowMs)}` : '';
-
-  return `“${KIND_NAMES[only.kind]}” is muted${until}. The other kinds are on.`;
+  return [`${title}.`, ...lines].join(' ');
 }
 
-export function alertsLine(kinds: readonly Kind[]): string {
-  const muted = kinds.filter((kind) => kind.muted).length;
+export function alertsLine(watched: Watched): string {
+  const { on, cameraOff } = alertKindCount(watched);
 
-  if (muted === 0) {
+  if (watched.kinds === 0) {
+    return '';
+  }
+
+  if (on === watched.kinds) {
     return 'All kinds on';
   }
 
-  return muted === kinds.length ? 'All alerts off' : `${muted} muted`;
+  if (cameraOff) {
+    return kindsWords(watched).title;
+  }
+
+  return on === 0 ? 'All alerts off' : `${watched.muted.length} muted`;
 }
