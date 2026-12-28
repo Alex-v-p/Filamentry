@@ -46,50 +46,55 @@ const FRAME: components['schemas']['SampleOut'] = {
 describe('reopening a print check', () => {
   afterEach(() => cleanUpPage());
 
-  it.each([true, false])('searches older samples before reporting a missing picture (%s)', async (retained) => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
-    await setUpSurfaces();
-    const fixture = TestBed.createComponent(PrintCheckView);
-    fixture.componentRef.setInput('check', CHECK);
-    fixture.componentRef.setInput('reopened', true);
-    fixture.detectChanges();
-    await settle();
+  it.each([true, false])(
+    'searches older samples before reporting a missing picture (%s)',
+    async (retained) => {
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(), provideHttpClientTesting()],
+      });
+      await setUpSurfaces();
+      const fixture = TestBed.createComponent(PrintCheckView);
+      fixture.componentRef.setInput('check', CHECK);
+      fixture.componentRef.setInput('reopened', true);
+      fixture.detectChanges();
+      await settle();
 
-    const api = TestBed.inject(HttpTestingController);
-    const host = fixture.nativeElement as HTMLElement;
-    const path = '/api/v1/ai/detection/samples';
-    const newer = Array.from({ length: 24 }, (_, i) => ({
-      ...FRAME,
-      id: `newer-${i}`,
-      frame_at: '2026-01-15T17:00:30Z',
-    }));
+      const api = TestBed.inject(HttpTestingController);
+      const host = fixture.nativeElement as HTMLElement;
+      const path = '/api/v1/ai/detection/samples';
+      const newer = Array.from({ length: 24 }, (_, i) => ({
+        ...FRAME,
+        id: `newer-${i}`,
+        frame_at: '2026-01-15T17:00:30Z',
+      }));
 
-    api.expectOne(`${path}?attempt_id=${ATTEMPT}&limit=24&offset=0`).flush({
-      items: newer,
-      limit: 24,
-      offset: 0,
-      total: 25,
-    });
-    await settle();
-    expect(host.textContent).not.toContain('The picture is no longer kept');
-
-    api.expectOne(`${path}?attempt_id=${ATTEMPT}&limit=24&offset=24`).flush({
-      items: [{ ...FRAME, has_picture: retained }],
-      limit: 24,
-      offset: 24,
-      total: 25,
-    });
-    await settle();
-
-    if (retained) {
-      expect(host.querySelector('img')?.getAttribute('src')).toBe(`${path}/matching-frame/frame`);
+      api.expectOne(`${path}?attempt_id=${ATTEMPT}&limit=24&offset=0`).flush({
+        items: newer,
+        limit: 24,
+        offset: 0,
+        total: 25,
+      });
+      await settle();
       expect(host.textContent).not.toContain('The picture is no longer kept');
-    } else {
-      expect(host.querySelector('img')).toBeNull();
-      expect(host.textContent).toContain('The picture is no longer kept');
-    }
 
-    expect(host.textContent).not.toContain('84 %');
-    api.verify();
-  });
+      api.expectOne(`${path}?attempt_id=${ATTEMPT}&limit=24&offset=24`).flush({
+        items: [{ ...FRAME, has_picture: retained }],
+        limit: 24,
+        offset: 24,
+        total: 25,
+      });
+      await settle();
+
+      if (retained) {
+        expect(host.querySelector('img')?.getAttribute('src')).toBe(`${path}/matching-frame/frame`);
+        expect(host.textContent).not.toContain('The picture is no longer kept');
+      } else {
+        expect(host.querySelector('img')).toBeNull();
+        expect(host.textContent).toContain('The picture is no longer kept');
+      }
+
+      expect(host.textContent).not.toContain('84 %');
+      api.verify();
+    },
+  );
 });

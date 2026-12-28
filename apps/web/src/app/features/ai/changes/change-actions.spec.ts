@@ -41,59 +41,64 @@ class TestPage {}
 describe('looking up an Undo without a reply', () => {
   afterEach(() => cleanUpPage());
 
-  it.each([true, false])('uses the stored outcome to show whether the collection stayed (%s)', async (kept) => {
-    const saving = fakeSaving();
-    const toasts = {
-      success: vi.fn<(text: string, options?: ToastOptions) => void>(),
-      noAnswer: vi.fn(() => 1),
-      worked: vi.fn(),
-    };
+  it.each([true, false])(
+    'uses the stored outcome to show whether the collection stayed (%s)',
+    async (kept) => {
+      const saving = fakeSaving();
+      const toasts = {
+        success: vi.fn<(text: string, options?: ToastOptions) => void>(),
+        noAnswer: vi.fn(() => 1),
+        worked: vi.fn(),
+      };
 
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
-    await setUpSurfaces({
-      routes: [
-        { path: '', component: TestPage },
-        { path: 'collections/:id', component: TestPage },
-      ],
-      providers: [
-        ...saving.providers,
-        { provide: Toasts, useValue: toasts },
-        { provide: LibraryStore, useValue: { refresh: vi.fn(), refreshContents: vi.fn() } },
-      ],
-    });
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(), provideHttpClientTesting()],
+      });
+      await setUpSurfaces({
+        routes: [
+          { path: '', component: TestPage },
+          { path: 'collections/:id', component: TestPage },
+        ],
+        providers: [
+          ...saving.providers,
+          { provide: Toasts, useValue: toasts },
+          { provide: LibraryStore, useValue: { refresh: vi.fn(), refreshContents: vi.fn() } },
+        ],
+      });
 
-    const actions = TestBed.inject(ChangeActions);
-    const api = TestBed.inject(HttpTestingController);
-    const router = TestBed.inject(Router);
-    actions.accepted(ACCEPTED, true, true);
-    await settle();
-    expect(router.url).toBe('/collections/cables');
+      const actions = TestBed.inject(ChangeActions);
+      const api = TestBed.inject(HttpTestingController);
+      const router = TestBed.inject(Router);
+      actions.accepted(ACCEPTED, true, true);
+      await settle();
+      expect(router.url).toBe('/collections/cables');
 
-    const undo = toasts.success.mock.calls[0]?.[1]?.action;
-    expect(undo?.label).toBe('Undo');
-    void undo?.run();
+      const undo = toasts.success.mock.calls[0]?.[1]?.action;
+      expect(undo?.label).toBe('Undo');
+      void undo?.run();
 
-    const send = api.expectOne({ method: 'POST', url: `${PATH}/undo` });
-    const key = send.request.headers.get('Idempotency-Key');
-    send.flush(null, { status: 503, statusText: 'Service Unavailable' });
-    await settle();
-    expect(toasts.noAnswer).toHaveBeenCalledOnce();
+      const send = api.expectOne({ method: 'POST', url: `${PATH}/undo` });
+      const key = send.request.headers.get('Idempotency-Key');
+      send.flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(toasts.noAnswer).toHaveBeenCalledOnce();
 
-    saving.lookUps.answer = { state: 'done' };
-    const lookup = TestBed.inject(PendingSaves).lookUpNow();
-    await settle();
-    expect(saving.lookUps.asked).toContain(key);
+      saving.lookUps.answer = { state: 'done' };
+      const lookup = TestBed.inject(PendingSaves).lookUpNow();
+      await settle();
+      expect(saving.lookUps.asked).toContain(key);
 
-    api.expectOne({ method: 'GET', url: PATH }).flush({
-      ...ACCEPTED,
-      state: 'undone',
-      collection: kept ? ACCEPTED.collection : null,
-    });
-    await lookup;
-    await settle();
+      api.expectOne({ method: 'GET', url: PATH }).flush({
+        ...ACCEPTED,
+        state: 'undone',
+        collection: kept ? ACCEPTED.collection : null,
+      });
+      await lookup;
+      await settle();
 
-    expect(toasts.success.mock.lastCall?.[0]).toBe(kept ? 'Undone. Kept Cables.' : 'Undone');
-    expect(router.url).toBe(kept ? '/collections/cables' : '/');
-    api.verify();
-  });
+      expect(toasts.success.mock.lastCall?.[0]).toBe(kept ? 'Undone. Kept Cables.' : 'Undone');
+      expect(router.url).toBe(kept ? '/collections/cables' : '/');
+      api.verify();
+    },
+  );
 });
