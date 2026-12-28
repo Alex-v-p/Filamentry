@@ -101,6 +101,7 @@ describe('the printer settings without a printer', () => {
     await harness.navigateByUrl('/settings/printer');
     http.expectOne('/api/v1/printer/demo-state').flush({ printer_source: 'none' });
     http.expectOne('/api/v1/printer/page').flush({ watching_paused_until: null, printer: null });
+    http.expectOne('/api/v1/filament/slots').flush({ slots: UNKNOWN_SLOTS });
     await TestBed.inject(ApplicationRef).whenStable();
 
     const page = harness.routeNativeElement!;

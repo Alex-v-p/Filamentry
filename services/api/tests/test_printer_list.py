@@ -268,6 +268,8 @@ def test_one_print_says_what_was_in_the_slots_and_what_it_costs(workshop: Worksh
         (1, "spool"),
         (2, "spool"),
         (3, "empty"),
+        # The owner's four slots are always there; nobody filled this one in.
+        (4, "unknown"),
     ]
     assert waiting["slots_at_start"][0]["spool"]["label"] == "Black A"
     assert waiting["slots_at_start"][0]["net_g"] == "183"
