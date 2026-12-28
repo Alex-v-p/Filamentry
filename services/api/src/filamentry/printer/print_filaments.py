@@ -18,6 +18,7 @@ from filamentry.printer import used_slots
 from filamentry.printer.contents import known_plate, used_channels
 from filamentry.printer.contracts import AttemptState, Capability, CapabilitySupport
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.own_slots import slots_id
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage, waiting_form
 from filamentry.spools import service as spools
@@ -71,7 +72,7 @@ def uses_of(session: Session, attempt: Attempt, job: Job | None) -> tuple[PrintU
 
             return tuple(replace(use, known_when_named=known) for use in reported or (PrintUse(),))
     else:
-        in_slot = _filaments_loaded(session, attempt, printer, slots)
+        in_slot = _filaments_loaded(session, attempt, slots)
         reported = _uses_of_slots(slots, plate, in_slot)
 
     told = {(use.slot_kind, use.channel) for use in reported}
@@ -97,7 +98,7 @@ def _uses_named(
 
     named = [line.spool_id for line in lines if line.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
-    slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt, printer)
+    slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt)
     known = _known_to(attempt) if is_by_hand(attempt) else None
     uses: dict[object, PrintUse] = {}
 
@@ -158,8 +159,11 @@ def note_replaced(session: Session, attempt: Attempt, replaced: Collection[UUID]
 
 
 def _changes_by_now(session: Session, attempt: Attempt) -> list[KnownContent]:
-    """Slots can be filled in while no printer is connected, and a print logged then used those."""
-    return spools.contents_so_far(session, attempt.printer_id)
+    return spools.contents_so_far(session, _slots_of(attempt))
+
+
+def _slots_of(attempt: Attempt) -> UUID:
+    return slots_id(attempt.printer_id, simulated=attempt.simulated)
 
 
 def _of_unknown_spool(plate: _Plate) -> PrintUse:
@@ -167,15 +171,13 @@ def _of_unknown_spool(plate: _Plate) -> PrintUse:
     return _use_of_one_of(None, plate.needed)
 
 
-def _slots_at_start(
-    session: Session, attempt: Attempt, printer: Printer | None
-) -> dict[UUID, _Slot]:
-    if printer is None or attempt.started_at is None:
+def _slots_at_start(session: Session, attempt: Attempt) -> dict[UUID, _Slot]:
+    if attempt.started_at is None:
         return {}
 
     return {
         one.spool_id: _Slot(one.slot_kind, one.channel)
-        for one in spools.slots_at(session, printer.id, attempt.started_at)
+        for one in spools.slots_at(session, _slots_of(attempt), attempt.started_at)
         if one.spool_id is not None and one.slot_kind is not SlotKind.UNKNOWN
     }
 
@@ -232,7 +234,7 @@ def _noted_slots(
 
 
 def _filaments_loaded(
-    session: Session, attempt: Attempt, printer: Printer, slots: Sequence[_Slot]
+    session: Session, attempt: Attempt, slots: Sequence[_Slot]
 ) -> dict[_Slot, list[SpoolStock]]:
     """What the owner said was in these slots during the print."""
     start = attempt.started_at or attempt.ended_after or attempt.ended_by
@@ -241,7 +243,7 @@ def _filaments_loaded(
     if start is None:
         return in_slot
 
-    during = spools.slots_during(session, printer.id, start, attempt.ended_by)
+    during = spools.slots_during(session, _slots_of(attempt), start, attempt.ended_by)
     loaded = [one.spool_id for one in during if one.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, loaded)} if loaded else {}
 

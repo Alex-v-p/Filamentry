@@ -100,6 +100,11 @@ class EditTotals(BaseModel):
     without: list[PlateView]
 
 
+class EditPartView(BaseModel):
+    part_id: UUID
+    is_included: bool
+
+
 class EditProjectView(BaseModel):
     project_id: UUID
     model_id: UUID
@@ -112,6 +117,9 @@ class EditProjectView(BaseModel):
     colours: list[ColourCount]
     needed: EditTotals
     with_optional: EditTotals | None  # null: there are no optional plates
+    # The stored choice of "Parts and colours". A part that isn't here was never chosen or left
+    # out: nobody knows, so the page asks.
+    parts: list[EditPartView]
     plates: list[EditPlateView]
 
 
@@ -177,6 +185,14 @@ class RevisionQuestionView(BaseModel):
     pieces: int
 
 
+class GoodPrintView(BaseModel):
+    """Good pieces of one print that belong to this project."""
+
+    attempt_id: UUID
+    revision_id: UUID
+    pieces: int
+
+
 class ProgressView(BaseModel):
     """How far a project is. ``plates_unknown`` prints have contents that nobody knows: their pieces
     are missing in the numbers, and are never 0."""
@@ -190,6 +206,8 @@ class ProgressView(BaseModel):
     is_complete: bool
     parts: list[PartProgressView]
     revision_questions: list[RevisionQuestionView]
+    # Empty by default: an answer that was stored before this field can be sent again.
+    good_prints: list[GoodPrintView] = []
 
     @classmethod
     def of(cls, progress: BuildProgress) -> Self:
@@ -311,6 +329,8 @@ class PiecesFailed(BaseModel):
     attempt_id: UUID
     revision_id: UUID
     count: int = Field(ge=1, le=999)
+    # Only pieces of this build fail. null: any of the print, first those that nobody misses.
+    project_id: UUID | None = None
 
 
 class PiecesChanged(BaseModel):

@@ -408,6 +408,11 @@ class SlotChange:
     simulated: bool | None = None
 
 
+# The owner's own slots: one set, for the source "Off" and for the own printer (D4, "Your own
+# slots"). Every place belongs to a set, and only the recorded demo has another one.
+OWN_SLOTS = UUID(int=0)
+
+
 class SlotContent(StrEnum):
     """What the owner said about a place. Unknown is never treated as empty."""
 
@@ -431,7 +436,9 @@ class SlotState:
 
 @dataclass(frozen=True)
 class SlotStates:
-    """Every place of one printer: the slots in their order, and the spool holder last."""
+    """Every place of one set: the slots in their order, and the spool holder last.
+
+    ``printer_id`` is ``OWN_SLOTS``, or the printer of the recorded demo."""
 
     printer_id: UUID
     slots: tuple[SlotState, ...]

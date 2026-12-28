@@ -39,7 +39,6 @@ from filamentry.spools.slot_history import (
     with_others,
 )
 from filamentry.spools.slot_reading import (
-    NO_PRINTER,
     intervals_from,
     row_before,
     spool_intervals_from,
@@ -67,7 +66,6 @@ from filamentry.spools.stock import lock_spools_in_use, refuse_other_kind, refus
 from filamentry.spools.stock_watch import StockWatch
 
 __all__ = [
-    "NO_PRINTER",
     "assign_slot",
     "charged_to_slot",
     "clear_slot",

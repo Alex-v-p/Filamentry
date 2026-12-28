@@ -357,7 +357,7 @@ def test_what_a_backup_brought_back_is_looked_at_again_before_a_run(
     trial_id = own_trial(client, "SSFCCFSS" + "F" * 46)
 
     with unit_of_work(session_factory) as session:
-        known = session.scalars(select(TrialPicture)).all()
+        known = session.scalars(select(TrialPicture).order_by(TrialPicture.taken_at)).all()
         known[-1].sha256 = pictures.file_hash(sample_file())
         known[-2].origin = PictureOrigin.RECORDING
         # From before the origin was stored.

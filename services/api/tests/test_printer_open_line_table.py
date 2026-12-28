@@ -60,7 +60,7 @@ class Case:
     def name_black_a(self, since: str) -> None:
         is_holder = self.place == "holder"
         change = SlotChange(
-            self.workshop.printer_id,
+            self.workshop.slots_id,
             SlotKind.EXTERNAL if is_holder else SlotKind.FEEDER,
             None if is_holder else 1,
             self.workshop.spools["Black A"],

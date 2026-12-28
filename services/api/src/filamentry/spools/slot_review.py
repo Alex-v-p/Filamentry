@@ -20,7 +20,6 @@ from filamentry.spools.print_rows import (
     uses_of,
 )
 from filamentry.spools.print_spools import overlaps
-from filamentry.spools.slot_reading import NO_PRINTER
 
 
 @dataclass(frozen=True)
@@ -193,10 +192,7 @@ def charged_beside_no_content(
 
     found = _settled(
         session,
-        # A print that was logged while no printer was connected used the slots of that time.
-        AttemptUsage.printer_id.is_(None)
-        if change.printer_id == NO_PRINTER
-        else AttemptUsage.printer_id == change.printer_id,
+        AttemptUsage.printer_id == change.printer_id,
         AttemptUsage.uses.is_not(None),
         AttemptUsage.is_removed.is_(False),
         AttemptUsage.effective_at > since,

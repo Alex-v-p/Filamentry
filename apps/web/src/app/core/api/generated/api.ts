@@ -2542,7 +2542,8 @@ export interface paths {
         };
         /**
          * Get Slots
-         * @description What is in the printer that is followed. Without one there is only the spool holder.
+         * @description What is in the slots and on the spool holder of the source that is followed. "Off" and the
+         *     own printer share the owner's own slots, which are always there.
          */
         get: operations["filament_get_slots"];
         /** Change Slot */
@@ -11157,6 +11158,16 @@ export interface components {
             /** Rule */
             rule: string;
         };
+        /** EditPartView */
+        EditPartView: {
+            /** Is Included */
+            is_included: boolean;
+            /**
+             * Part Id
+             * Format: uuid
+             */
+            part_id: string;
+        };
         /**
          * EditPlateView
          * @description A plate as it is with the draft. What has started can't be changed, except its copies.
@@ -11230,6 +11241,8 @@ export interface components {
             /** Name */
             name: string | null;
             needed: components["schemas"]["EditTotals"];
+            /** Parts */
+            parts: components["schemas"]["EditPartView"][];
             /** Plates */
             plates: components["schemas"]["EditPlateView"][];
             /**
@@ -13088,6 +13101,24 @@ export interface components {
             version: number;
         };
         /**
+         * GoodPrintView
+         * @description Good pieces of one print that belong to this project.
+         */
+        GoodPrintView: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Revision Id
+             * Format: uuid
+             */
+            revision_id: string;
+        };
+        /**
          * GramRow
          * @description One model, for its plate that needs the least of the chosen filament.
          */
@@ -14722,10 +14753,6 @@ export interface components {
          * @description The line under "Only spools in the printer".
          */
         LoadedSpools: {
-            /** Can Be Chosen */
-            can_be_chosen: boolean;
-            /** Has Printer */
-            has_printer: boolean;
             holder: components["schemas"]["filamentry__catalogue__schemas__SlotOut"];
             /** Slots */
             slots: components["schemas"]["filamentry__catalogue__schemas__SlotOut"][];
@@ -17433,6 +17460,8 @@ export interface components {
             attempt_id: string;
             /** Count */
             count: number;
+            /** Project Id */
+            project_id?: string | null;
             /**
              * Revision Id
              * Format: uuid
@@ -18146,15 +18175,18 @@ export interface components {
             shape_not_checked: boolean;
             verdict: components["schemas"]["EstimateVerdictOut"] | null;
         };
-        /** PlatePartIn */
+        /**
+         * PlatePartIn
+         * @description A part of the model, or with ``revision_id`` a line that is on the plate already. That is how
+         *     a removed part, or a part of another model, stays on it.
+         */
         PlatePartIn: {
             /** Copies */
             copies: number;
-            /**
-             * Part Id
-             * Format: uuid
-             */
-            part_id: string;
+            /** Part Id */
+            part_id?: string | null;
+            /** Revision Id */
+            revision_id?: string | null;
         };
         /**
          * PlatePlace
@@ -19161,6 +19193,11 @@ export interface components {
          *     are missing in the numbers, and are never 0.
          */
         ProgressView: {
+            /**
+             * Good Prints
+             * @default []
+             */
+            good_prints: components["schemas"]["GoodPrintView"][];
             /** Is Complete */
             is_complete: boolean;
             /** Parts */

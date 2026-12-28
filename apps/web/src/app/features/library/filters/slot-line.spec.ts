@@ -19,11 +19,9 @@ const slot = (content: 'empty' | 'unknown', channel: number | null = 1): Slot =>
 function loaded(slots: Slot[], changes: Partial<LoadedSpools> = {}): LoadedSpools {
   return {
     source: 'demo',
-    has_printer: true,
     slots_known: true,
     slots,
     holder: slot('empty', null),
-    can_be_chosen: true,
     ...changes,
   };
 }
@@ -67,12 +65,15 @@ describe('slotLine', () => {
     );
   });
 
-  it('counts only the spool holder without a printer', () => {
-    const noPrinter = { has_printer: false };
+  it('says the same about your own slots with the source "Off" (criterion 48)', () => {
+    const places = (content: 'empty' | 'unknown') => [2, 3, 4].map((one) => slot(content, one));
+    const off = { source: 'off' as const };
+    const unknown = { ...off, holder: slot('unknown', null) };
 
-    expect(slotLine(loaded([], { ...noPrinter, holder: spool('Black A', null) }))).toBe(
-      'Black A, on the spool holder. No printer connected.',
+    expect(slotLine(loaded([slot('unknown'), ...places('unknown')], unknown))).toBe(
+      'All slots are unknown.',
     );
-    expect(slotLine(loaded([], noPrinter))).toBe('No printer connected.');
+    expect(slotLine(loaded([spool('Black A'), ...places('empty')], off))).toBe('Black A');
+    expect(slotLine(loaded([slot('empty'), ...places('empty')], off))).toBe('All slots are empty.');
   });
 });

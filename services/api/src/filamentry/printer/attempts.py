@@ -37,6 +37,7 @@ from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
+from filamentry.printer.own_slots import slots_id
 from filamentry.printer.print_filaments import note_logged
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import Confirmation, PrintTimes, WaitingForm, keep_form
@@ -351,12 +352,13 @@ def _spools_of_plate(
     """What was in the slots that the plate uses. Nothing when that is not known for all of them."""
     plate = known_plate(session, attempt.plate_id)
 
-    if plate is None or attempt.printer_id is None or at is None:
+    if plate is None or at is None:
         return ()
 
+    slots = slots_id(attempt.printer_id, simulated=attempt.simulated)
     loaded = {
         slot.channel: slot.spool_id
-        for slot in spools.slots_at(session, attempt.printer_id, at)
+        for slot in spools.slots_at(session, slots, at)
         if slot.slot_kind is SlotKind.FEEDER
     }
     wanted = [loaded.get(channel.channel) for channel in used_channels(plate)]

@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import type { components } from '../../../core/api/generated/api';
+import { BUILT_PAGES } from '../../../core/shell/built-pages';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { button, press } from '../testing';
 import { AiSection } from './ai-section';
@@ -47,25 +48,52 @@ async function openSection() {
     await vi.waitFor(() => expect(button('Keep AI on')).toBeTruthy());
   };
 
-  return { http, switches, states, turnOff };
+  return { element: fixture.nativeElement as HTMLElement, http, switches, states, turnOff };
 }
 
+const built = { ...BUILT_PAGES };
+
 afterEach(() => {
+  Object.assign(BUILT_PAGES, built);
   forgetKeptSaves();
   document.querySelectorAll('.cdk-overlay-container').forEach((element) => element.remove());
 });
 
 describe('the AI switches in the settings', () => {
+  it('promise only what this version does', async () => {
+    const { element, switches } = await openSection();
+
+    expect(switches()).toHaveLength(1);
+    expect(element.textContent).toContain('Not part of this version: written answers');
+  });
+
+  it('lead to no page that isn’t there', async () => {
+    const { element } = await openSection();
+
+    expect(element.querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('come back with their link once the pages are switched on', async () => {
+    Object.assign(BUILT_PAGES, {
+      ai: true,
+      aiSettings: true,
+      searchByMeaning: true,
+      suggestedTags: true,
+    });
+
+    const { element, switches } = await openSection();
+
+    expect(switches()).toHaveLength(2);
+    expect(element.querySelector('a[href="/ai/settings"]')).not.toBeNull();
+    expect(element.textContent).not.toContain('Not part of this version');
+  });
+
   it('go back when the owner decides against it', async () => {
-    const { http, switches, states, turnOff } = await openSection();
+    const { http, states, turnOff } = await openSection();
 
     await turnOff();
     await press(button('Keep AI on'));
-    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
-
-    await press(switches()[1]);
-    await press(button('Keep asking me'));
-    await vi.waitFor(() => expect(states()).toEqual(['true', 'false']));
+    await vi.waitFor(() => expect(states()).toEqual(['true']));
     http.expectNone('/api/v1/ai/controls');
   });
 

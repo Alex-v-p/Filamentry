@@ -31,6 +31,7 @@ from filamentry.printer.contracts import (
     UnsettledPrint,
 )
 from filamentry.printer.models import Attempt, AttemptContentRow, Job, Printer
+from filamentry.printer.own_slots import slots_id
 from filamentry.printer.print_filaments import has_slots, is_same_filament, is_same_name
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_stored, waiting_form
@@ -195,8 +196,9 @@ class _SpoolSearch:
         self._end = None if attempt.state == AttemptState.RUNNING else _ended_by(attempt)
         self._loaded: Sequence[SlotAssignment] = ()
 
-        if printer is not None and self._start is not None:
-            self._loaded = spools.slots_during(session, printer.id, self._start, self._end)
+        if self._start is not None:
+            slots = slots_id(attempt.printer_id, simulated=attempt.simulated)
+            self._loaded = spools.slots_during(session, slots, self._start, self._end)
 
     def filaments(self) -> tuple[PrintFilament, ...]:
         if self._attempt.usage_confirmed:

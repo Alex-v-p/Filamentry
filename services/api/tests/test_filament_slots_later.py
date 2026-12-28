@@ -93,7 +93,7 @@ def confirm(scene: Scene, attempt: Attempt, *lines: tuple[str | None, str | None
 def request(scene: Scene, since: str | None, *, spool: str | None = "Black A") -> SlotChangeRequest:
     """``since`` None: "I don't know"."""
     return SlotChangeRequest(
-        printer_id=scene.printer.id,
+        printer_id=scene.slots_id,
         slot_kind=SlotKind.FEEDER,
         channel=1,
         content=SlotContent.EMPTY if spool is None else SlotContent.SPOOL,
@@ -468,7 +468,7 @@ def test_confirmed_prints_that_stay_are_told_before_saving(scene: Scene, change:
 
     if change == "moved":
         wanted = SlotChangeRequest(
-            printer_id=scene.printer.id,
+            printer_id=scene.slots_id,
             slot_kind=SlotKind.FEEDER,
             channel=4,
             content=SlotContent.SPOOL,

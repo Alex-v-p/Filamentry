@@ -74,7 +74,7 @@ def answered(session: Session, when: WeighedWhen, *, survivor_starts_first: bool
 
     observed_from = logged_from - timedelta(minutes=3) if survivor_starts_first else utc_now()
     observed = observed_since(scene, "Clip", observed_from)
-    named = SlotChange(scene.printer.id, SlotKind.FEEDER, 1, black_a, utc_now())
+    named = SlotChange(scene.slots_id, SlotKind.FEEDER, 1, black_a, utc_now())
     spools.assign_slot(session, OWNER, named)
 
     return Answered(scene, logged, observed)

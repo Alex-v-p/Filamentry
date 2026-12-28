@@ -113,7 +113,6 @@ const part = (id: string, name: string) => ({
   revisions: [{ id: `${id}-1` }],
 });
 
-// Without an accepted plan, or with a left-out plate, nothing tells which parts are included.
 describe('EditPage, "Parts and colours"', () => {
   let http: HttpTestingController;
 
@@ -122,6 +121,7 @@ describe('EditPage, "Parts and colours"', () => {
     has_several_parts: true,
     deadline_at: '2026-02-01T17:00:00Z',
     when_late: 'plan_anyway',
+    parts: [] as { part_id: string; is_included: boolean }[],
   };
 
   beforeEach(async () => {
@@ -136,9 +136,9 @@ describe('EditPage, "Parts and colours"', () => {
 
   afterEach(cleanUpPage);
 
-  async function open(changes: unknown[]): Promise<void> {
+  async function open(project: object = {}): Promise<void> {
     await press('Parts and colours');
-    await answer(http, DRAFT, { changes });
+    await answer(http, EDIT, { ...VIEW, projects: [{ ...PROJECT, ...project }] });
     await answer(http, '/api/v1/library/models/guard', {
       name: 'Fan guard',
       parts: [part('ring', 'Ring'), part('grid', 'Grid')],
@@ -152,8 +152,8 @@ describe('EditPage, "Parts and colours"', () => {
     await settle();
   };
 
-  it('guesses no part, and saves only what the owner chose for each', async () => {
-    await open([]);
+  it('asks about parts without a stored choice, and saves only what the owner chose', async () => {
+    await open();
 
     await press('Use these choices');
 
@@ -170,13 +170,13 @@ describe('EditPage, "Parts and colours"', () => {
     ]);
   });
 
-  it('opens with the choices that are already in the draft', async () => {
+  it('opens with the choice that the project has', async () => {
     const parts = [
       { part_id: 'ring', is_included: false },
       { part_id: 'grid', is_included: true },
     ];
 
-    await open([{ change: { kind: 'parts', project_id: 'p1', sets: 3, parts } }]);
+    await open({ sets: 3, parts });
     await press('Use these choices');
 
     expect(http.expectOne(DRAFT).request.body.changes[0]).toEqual({
@@ -185,6 +185,19 @@ describe('EditPage, "Parts and colours"', () => {
       sets: 3,
       parts,
     });
+  });
+
+  it('says that the parts didn’t load, and tries again', async () => {
+    await press('Parts and colours');
+    await answer(http, EDIT, REFUSED, 500);
+
+    expect(document.body.textContent).toContain('The parts didn’t load');
+
+    await press('Try again');
+    await answer(http, EDIT, { ...VIEW, projects: [PROJECT] });
+    await answer(http, '/api/v1/library/models/guard', { name: 'Fan guard', parts: [] });
+
+    expect(document.body.textContent).toContain('What to build: Fan guard');
   });
 
   it('shows the stored "If that can\u2019t be met" again after a refusal', async () => {

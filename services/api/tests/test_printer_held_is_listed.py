@@ -105,7 +105,7 @@ class Owner:
 
     def slot_change(self, content: str, since: str) -> dict[str, Any]:
         body: dict[str, Any] = {
-            "printer_id": str(self.workshop.printer_id),
+            "printer_id": str(self.workshop.slots_id),
             "slot_kind": "feeder",
             "channel": 1,
             "move": True,

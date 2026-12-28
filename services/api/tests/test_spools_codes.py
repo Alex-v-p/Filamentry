@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind, SlotState
-from filamentry.spools.slots import NO_PRINTER
+from filamentry.spools.contracts import OWN_SLOTS, SlotChange, SlotContent, SlotKind, SlotState
 from tests.test_spools_support import add_spool
 
 pytestmark = pytest.mark.postgres
@@ -99,9 +98,9 @@ def test_a_spool_in_an_unknown_place_is_in_the_printer(session: Session) -> None
     )
 
 
-def test_the_holder_is_there_without_a_printer(session: Session) -> None:
+def test_the_owners_own_slots_have_the_holder_too(session: Session) -> None:
     spool_id = add_spool(session)
-    load(session, NO_PRINTER, spool_id, kind=SlotKind.EXTERNAL)
+    load(session, OWN_SLOTS, spool_id, kind=SlotKind.EXTERNAL)
 
     states = spools.slot_states(session, None)
 

@@ -24,6 +24,7 @@ from filamentry.library.records import recorded_as_demo
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import Attempt, Printer
+from filamentry.printer.own_slots import slots_id
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.contracts import SlotChange, SlotKind
@@ -48,6 +49,11 @@ class Workshop:
     is_demo: bool = False
     revisions: dict[str, UUID] = field(default_factory=dict)
     models: dict[str, UUID] = field(default_factory=dict)
+
+    @property
+    def slots_id(self) -> UUID:
+        """Under which the slots stand: an own printer has the owner's own ones."""
+        return slots_id(self.printer_id, simulated=self.is_demo)
 
     # --- What there is ---
 
@@ -302,7 +308,7 @@ class Workshop:
         """The owner says what is in a slot since then. None: "I don't know"."""
         with self.factory.begin() as session:
             change = SlotChange(
-                self.printer_id,
+                self.slots_id,
                 SlotKind.FEEDER,
                 slot,
                 None if spool is None else self.spools[spool],

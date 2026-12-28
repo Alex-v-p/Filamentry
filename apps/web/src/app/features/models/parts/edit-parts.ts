@@ -6,6 +6,7 @@ import { ApiClient } from '../../../core/api/api-client';
 import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
 import { Button } from '../../../shared/ui/button/button';
+import { Note } from '../../../shared/ui/feedback';
 import {
   MenuEntry,
   SurfaceFrame,
@@ -15,7 +16,7 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import type { Done } from '../data/model-saves';
-import { PartEdit, editOf } from './part-changes';
+import { type PartEdit, type PartNow, editOf, rebase } from './part-changes';
 import { PartRowChange, PartTable, PartTableRow } from './part-table';
 import type { Part } from './part-words';
 
@@ -27,10 +28,24 @@ export interface EditPartsData {
 
 @Component({
   selector: 'app-edit-parts',
-  imports: [Button, PartTable, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, Note, PartTable, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="isChanged() ? 'Your changes to the parts aren’t saved.' : null">
       <div class="col g12">
+        @if (changes(); as lines) {
+          <app-note
+            kind="warn"
+            heading="The parts changed on another device"
+            body="Nothing is saved yet. What you typed is still here. Check it, then save again."
+          />
+
+          <ul class="col g4">
+            @for (line of lines; track $index) {
+              <li class="s wrap-anywhere">{{ line }}</li>
+            }
+          </ul>
+        }
+
         <app-part-table [rows]="rows()" [menu]="rowMenu" (changed)="change($event)" />
 
         @for (gone of leaving(); track gone.id) {
@@ -68,17 +83,21 @@ class EditParts {
 
   private readonly key = new RequestKey();
 
-  private readonly parts = this.surface.data.parts;
+  /** As the server had them when they were last read. */
+  private readonly parts = signal<readonly PartNow[]>(this.surface.data.parts);
 
-  private readonly edits = signal<PartEdit[]>(this.parts.map((part) => editOf(part)));
+  private readonly edits = signal<PartEdit[]>(this.parts().map((part) => editOf(part)));
 
   /** What each merge added to its target, by the merged part, to take it off again. */
-  private readonly added = new Map<string, number>();
+  private added = new Map<string, number>();
 
   protected readonly problem = signal<string | null>(null);
 
+  /** What another device changed since the form opened. */
+  protected readonly changes = signal<string[] | null>(null);
+
   protected readonly isChanged = computed(
-    () => JSON.stringify(this.edits()) !== JSON.stringify(this.parts.map((part) => editOf(part))),
+    () => JSON.stringify(this.edits()) !== JSON.stringify(this.parts().map((part) => editOf(part))),
   );
 
   protected readonly rows = computed<PartTableRow[]>(() =>
@@ -186,17 +205,45 @@ class EditParts {
     } catch (error) {
       const refused = ApiProblem.from(error);
 
-      this.surface.setSaving(false);
-
       // The same key again tells the server it is the same save.
       if (!refused.isConnectionProblem) {
         this.key.reset();
       }
 
+      if (refused.code === 'changed_elsewhere') {
+        await this.takeOverChanges();
+        this.surface.setSaving(false);
+
+        return;
+      }
+
+      this.surface.setSaving(false);
       this.problem.set(
         refused.isConnectionProblem
           ? 'No answer. It may have worked. Save parts again to find out.'
           : `The parts aren’t saved. ${refused.detail}`,
+      );
+    }
+  }
+
+  /** The next save is made with these versions, after the owner saw what changed. */
+  private async takeOverChanges(): Promise<void> {
+    try {
+      const { parts } = await firstValueFrom(
+        this.api.get('/api/v1/library/models/{model_id}', {
+          path: { model_id: this.surface.data.modelId },
+        }),
+      );
+      const rebased = rebase(this.parts(), this.edits(), this.added, parts);
+
+      this.parts.set(parts);
+      this.edits.set(rebased.edits);
+      this.added = rebased.added;
+      this.changes.set(rebased.changes);
+    } catch {
+      this.problem.set(
+        'The parts aren’t saved. They changed on another device, and those changes didn’t load. ' +
+          'What you typed is still here. Save parts again to retry.',
       );
     }
   }

@@ -38,7 +38,7 @@ def test_three_changes_at_once_all_end_and_the_grams_come_off_once(
         hood = scene.start_print("Front hood and grille", 1, run="Plate 06")
         scene.end(hood, state=AttemptState.FAILED)
         black_b, black_c = scene.spools["Black B"], scene.spools["Black C"]
-        print_id, printer_id = hood.id, scene.printer.id
+        print_id, printer_id = hood.id, scene.slots_id
 
     start = Barrier(3)
     steps: list[_Step] = [

@@ -27,6 +27,7 @@ const project = {
     plates_unknown: 0,
     plates_done: 1,
     plates_total: 2,
+    good_prints: [{ attempt_id: 'print', revision_id: 'rail-1', pieces: 1 }],
     parts: [
       {
         part_id: 'rail',
@@ -164,7 +165,67 @@ describe('ModelBuilds', () => {
 
     const sent = http.expectOne((request) => request.url === FAILED);
 
-    expect(sent.request.body).toEqual({ attempt_id: 'print', revision_id: 'rail-1', count: 1 });
+    expect(sent.request.body).toEqual({
+      attempt_id: 'print',
+      revision_id: 'rail-1',
+      count: 1,
+      project_id: 'build',
+    });
+  });
+
+  it('offers only the prints of the chosen build, and says so when there are none', async () => {
+    const [part] = detail.parts;
+    const [print] = part.revisions[0].prints;
+    const newer = { ...print, attempt_id: 'newer', finished_at: '2026-01-12T10:00:00Z' };
+    const other = {
+      ...project,
+      project_id: 'other',
+      progress: {
+        ...project.progress,
+        good_prints: [{ attempt_id: 'newer', revision_id: 'rail-1', pieces: 1 }],
+      },
+    };
+    const empty = {
+      ...project,
+      project_id: 'empty',
+      progress: { ...project.progress, good_prints: [] },
+    };
+
+    await reply(PAGE, { model: { id: 'nas', is_archived: false }, parts: { parts: [] } });
+    await reply(DETAIL, { parts: [{ ...part, revisions: [{ prints: [newer, print] }] }] });
+    await reply(PROJECTS, { items: [project, other, empty] }, 'open');
+    await reply(PROJECTS, { items: [] }, 'finished');
+    await press('This one doesn’t work');
+
+    expect(checkedRadios().length).toBe(0);
+
+    await press('Mark as failed');
+
+    expect(http.expectOne((request) => request.url === FAILED).request.body.attempt_id).toBe(
+      'print',
+    );
+
+    const menu = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+
+    menu.value = 'other';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    await press('This one doesn’t work');
+    await press('Mark as failed');
+
+    // Another build is another request, also while the first one has no answer yet.
+    expect(http.expectOne((request) => request.url === FAILED).request.body).toMatchObject({
+      attempt_id: 'newer',
+      project_id: 'other',
+    });
+
+    menu.value = 'empty';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+    await press('This one doesn’t work');
+
+    expect(text()).toContain('This build has no good piece of Drive rail.');
+    expect(fixture.nativeElement.querySelector('app-failed-piece')).toBeNull();
   });
 
   async function pressNth(label: string, index: number): Promise<void> {

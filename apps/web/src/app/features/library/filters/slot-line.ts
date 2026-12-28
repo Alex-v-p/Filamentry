@@ -1,4 +1,4 @@
-/** The line under "Only spools in the printer": the seven cases of D1's table. */
+/** The line under "Only spools in the printer": the cases of D1's table. */
 import type { components } from '../../../core/api/generated/api';
 import { andList } from './filter-words';
 
@@ -30,12 +30,6 @@ function unreportedSentences({ holder }: LoadedSpools): string[] {
 export function slotLine(loaded: LoadedSpools): string {
   const { slots, holder } = loaded;
 
-  if (!loaded.has_printer) {
-    return holder.content === 'spool' && holder.spool
-      ? `${holder.spool.label}, on the spool holder. No printer connected.`
-      : 'No printer connected.';
-  }
-
   const places = [...slots, holder];
   const names = places.flatMap((place) => place.spool?.label ?? []);
 
@@ -51,7 +45,7 @@ export function slotLine(loaded: LoadedSpools): string {
     return 'All slots are unknown.';
   }
 
-  // Without the printer's report a slot that nobody filled in isn't listed, and isn't empty.
+  // Without the recording's report a slot that nobody filled in isn't listed, and isn't empty.
   const unknown =
     loaded.slots_known === false ? unreportedSentences(loaded) : unknownSentences(loaded);
 

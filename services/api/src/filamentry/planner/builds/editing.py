@@ -26,6 +26,7 @@ from filamentry.planner.models import ProjectPlateRow, ProjectRow, RunRow
 from filamentry.planner.schemas_builds import (
     ColourCount,
     EditLineView,
+    EditPartView,
     EditPlateView,
     EditProjectView,
     EditTotals,
@@ -134,6 +135,10 @@ class _Project:
             colours=self._colours(),
             needed=self._totals(needed),
             with_optional=None if len(needed) == len(self._plates) else self._totals(self._plates),
+            parts=[
+                EditPartView(part_id=part.part_id, is_included=part.is_included)
+                for part in self.standing.parts
+            ],
             plates=[self._plate(row) for row in self._plates],
         )
 

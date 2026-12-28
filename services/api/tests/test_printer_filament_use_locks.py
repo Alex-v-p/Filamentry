@@ -68,7 +68,7 @@ def _change_a_slot(scene: Scene) -> tuple[UUID, UUID]:
 
 def _black_c_since(scene: Scene, since: str) -> SlotChangeRequest:
     return SlotChangeRequest(
-        printer_id=scene.printer.id,
+        printer_id=scene.slots_id,
         slot_kind=SlotKind.FEEDER,
         channel=1,
         content=SlotContent.SPOOL,

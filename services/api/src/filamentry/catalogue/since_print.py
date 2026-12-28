@@ -125,7 +125,7 @@ def _filament(
 
 def _slots_now(session: Session, spool_ids: set[UUID]) -> set[str]:
     source = printer.source_state(session)
-    places = spools.slot_states(session, source.printer_id, source.channels).slots
+    places = spools.slot_states(session, source.slots_id, source.channels).slots
     found = {one.spool_id: one.channel for one in places if one.spool_id in spool_ids}
 
     # One that isn't loaded has no slot yet, so there is nothing to compare.

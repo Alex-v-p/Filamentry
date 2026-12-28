@@ -27,7 +27,7 @@ def ids(session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch)
 
         return {
             **{name: str(spool_id) for name, spool_id in scene.spools.items()},
-            "printer": str(scene.printer.id),
+            "printer": str(scene.slots_id),
         }
 
 
@@ -106,6 +106,7 @@ def test_t5_a_spool_in_two_slots_is_refused_until_it_is_moved(
     assert [slot["spool"] and slot["spool"]["label"] for slot in slots] == [
         "Black A",
         "White",
+        None,
         None,
     ]
 

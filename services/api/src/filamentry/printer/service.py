@@ -52,6 +52,7 @@ from filamentry.printer.contracts import (
     SourceState,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.own_slots import OWN_CHANNELS
 
 # Prints that hold filament: the material check and later the planner go by it.
 unsettled_prints = holds.unsettled_prints
@@ -94,6 +95,9 @@ hold_running_contents = contents.hold_running_contents
 prints_in_alerts = alerting.prints_in_alerts
 names_for_search = alerting.names_for_search
 printer_in_alert = alerting.printer_in_alert
+
+# How many slots there are at least, whatever was reported.
+FEWEST_SLOTS = len(OWN_CHANNELS)
 
 # When "until tomorrow" is over.
 _MORNING = time(7)
@@ -416,24 +420,33 @@ def source_state(session: Session) -> SourceState:
     kind = _SOURCE_KINDS[alerts.printer_source(session)]
     printer = followed_printer(session, kind)
 
+    is_demo = kind is SourceKind.DEMO
+
     if printer is None:
         return SourceState(
             kind=kind,
             printer_id=None,
             now=utc_now(),
-            has_unreported_slots=kind is not SourceKind.OFF,
+            channels=() if is_demo else OWN_CHANNELS,
+            has_unreported_slots=is_demo,
         )
 
     reported = printer.signals.get("channels") or {}
     says_no_slots = reported.get("reported") == SignalState.UNSUPPORTED
+    channels = {channel["channel"] for channel in reported.get("value") or ()}
+
+    if not is_demo:
+        # What it said before it had no slots any more is still stored.
+        channels = {*OWN_CHANNELS, *(() if says_no_slots else channels)}
 
     return SourceState(
         kind=kind,
         printer_id=printer.id,
         now=signals.step_reached(printer),
-        channels=tuple(sorted(channel["channel"] for channel in reported.get("value") or ())),
+        channels=tuple(sorted(channels)),
         has_unreported_slots=(
-            reported.get("value") is None
+            is_demo
+            and reported.get("value") is None
             and print_filaments.has_slots(printer)
             and not says_no_slots
         ),

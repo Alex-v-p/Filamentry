@@ -208,7 +208,7 @@ def _read_prints_again(session: Session, entry: ActivityEntry, outcome: UndoOutc
         # moment of saving.
         starts = [datetime.fromisoformat(since)]
         starts += [] if outcome.slots_back_since is None else [outcome.slots_back_since]
-        printer.read_open_usage(session, moved, printer_id=entry.target_id, since=min(starts))
+        printer.read_open_usage(session, moved, slots=entry.target_id, since=min(starts))
     else:
         printer.read_open_usage(session, moved)
 

@@ -16,7 +16,7 @@ from filamentry.filament.schemas_slots import (
 )
 from filamentry.filament.slot_colours import is_another_colour, reported_name
 from filamentry.printer import service as printer
-from filamentry.printer.contracts import ReportedSlots
+from filamentry.printer.contracts import ReportedSlots, SourceKind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SlotColourAnswer, SlotKind, SlotState
 from filamentry.spools.schemas import AmountOut
@@ -118,10 +118,14 @@ def answer_slot_colour(
 
 
 def refuse_other_printer(session: Session, reported: ReportedSlots, printer_id: UUID) -> None:
-    """The page showed the slots of another printer than the one that is followed now."""
-    places = spools.slot_states(session, reported.source.printer_id)
+    """The page showed other slots than those of the source that is on now.
 
-    if printer_id != places.printer_id:
+    "Off" and the own printer have the same ones.
+    """
+    source = reported.source
+    is_there = source.kind is not SourceKind.DEMO or source.printer_id is not None
+
+    if not is_there or printer_id != source.slots_id:
         raise ConflictError(
             "Another printer is followed by now, so these are not its slots.",
             code="printer_changed",

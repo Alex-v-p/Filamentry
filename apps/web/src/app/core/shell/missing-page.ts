@@ -5,7 +5,7 @@ import { ProblemBlock } from '../../shared/ui/feedback/problem-block';
 import { PageChrome } from './page-chrome';
 import { Viewport } from './viewport';
 
-/** Board P10.8. Also stands in, with other words, for destinations that are not built yet. */
+/** Board P10.8. Also stands in, with other words, for a destination this version has no page for. */
 @Component({
   selector: 'app-missing-page',
   imports: [ProblemBlock, RouterLink],
@@ -13,7 +13,7 @@ import { Viewport } from './viewport';
     <app-problem-block
       class="panel p-6"
       icon="q"
-      [heading]="isNotBuilt() ? 'This page isn’t built yet.' : 'We can’t find this page'"
+      [heading]="isNotBuilt() ? 'This page isn’t part of this version.' : 'We can’t find this page'"
       [text]="isNotBuilt() ? undefined : 'It may have been deleted, or the link is wrong.'"
       [level]="hasTitleAbove() ? 2 : 1"
     >
@@ -21,7 +21,7 @@ import { Viewport } from './viewport';
         <a class="btn pri" routerLink="/">Go to Library</a>
       }
 
-      <!-- Not on a stand-in: Activity is not built either, so it would lead from one to another. -->
+      <!-- Only for a wrong or old link: Activity says what was deleted. -->
       @if (!isNotBuilt()) {
         <a class="btn" routerLink="/activity">Open Activity</a>
       }
@@ -30,7 +30,7 @@ import { Viewport } from './viewport';
   host: { class: 'block' },
 })
 export class MissingPage {
-  /** `false` for a destination without a page yet; set from the route data. */
+  /** `false` for a destination without a page; set from the route data. */
   readonly built = input<boolean | undefined>(true);
 
   private readonly viewport = inject(Viewport);

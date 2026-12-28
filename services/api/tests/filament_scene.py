@@ -30,6 +30,7 @@ from filamentry.printer.contracts import (
     PrinterStatus,
 )
 from filamentry.printer.models import Attempt, Job, Printer
+from filamentry.printer.own_slots import slots_id
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription
 from filamentry.spools.contracts import (
@@ -62,6 +63,11 @@ class Scene:
     @property
     def is_demo(self) -> bool:
         return self.printer.simulated
+
+    @property
+    def slots_id(self) -> UUID:
+        """Under which the slots stand: an own printer has the owner's own ones."""
+        return slots_id(self.printer.id, simulated=self.is_demo)
 
     # --- Spools ---
 
@@ -129,7 +135,7 @@ class Scene:
             self.session,
             OWNER,
             SlotChange(
-                self.printer.id,
+                self.slots_id,
                 SlotKind.EXTERNAL if channel is None else SlotKind.FEEDER,
                 channel,
                 None if spool is None else self.spools[spool],

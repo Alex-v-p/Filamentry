@@ -56,7 +56,7 @@ class _Change:
         self._is_demo = reported.source.kind is SourceKind.DEMO
         self._now = reported.changes_now
         self.age_clock = demo_age_clock(session, reported)
-        places = spools.slot_states(session, reported.source.printer_id, reported.source.channels)
+        places = spools.slot_states(session, reported.source.slots_id, reported.source.channels)
         self._places = (*places.slots, places.holder)
 
     @property
@@ -148,7 +148,7 @@ class _Change:
             (
                 LinkedItem("attempt", one.attempt_id, one.label)
                 for one in printer.active_attempts(self._session)
-                if one.printer_id == self._request.printer_id
+                if one.slots_id == self._request.printer_id
             ),
             None,
         )

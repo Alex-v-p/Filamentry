@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from filamentry.ai import jobs_trials, trial_pictures, trial_runs, turns
+from filamentry.ai import detection_settings, jobs_trials, trial_pictures, trial_runs, turns
 from filamentry.ai.contracts import AiState
 from filamentry.ai.models import TrialRun, TrialScore
 from filamentry.ai.providers.base import ChatRequest, InvalidReply, TimedOut, Unreachable
@@ -26,6 +26,7 @@ from tests.test_ai_trial_support import (
     Factory,
     OwnersModel,
     at,
+    files,
     ids,
     image,
     label,
@@ -245,6 +246,114 @@ def test_turning_ai_off_stops_it_before_the_next_picture(
 
     assert (view["state"], view["current_run"]["stop_reason"]) == ("stopped", "ai_off")
     assert (view["current_run"]["done"], len(model.requests)) == (10, 10)
+
+
+# ── Not one picture checked ─────────────────────────────────────────────────────────────────────
+def _finished_trial_id(factory: Factory) -> str | None:
+    """The trial that lets detection be turned on for an own printer."""
+    with unit_of_work(factory) as session:
+        found = detection_settings.finished_trial(session)
+
+        return None if found is None else str(found.trial_id)
+
+
+def _unusable(request: ChatRequest) -> str:
+    raise InvalidReply("Not JSON.")
+
+
+def test_a_first_run_without_one_usable_answer_is_no_result(
+    client: TestClient, session_factory: Factory, model: OwnersModel
+) -> None:
+    model.reply = _unusable
+    trial_id = own_trial(client, LETTERS)
+    shown = run(client, session_factory, trial_id)
+    view = shown["new"]
+
+    assert (shown["with_result"], view["state"], view["result"]) == (None, "stopped", None)
+    assert view["current_run"]["stop_reason"] == "invalid_reply"
+    assert (view["current_run"]["done"], view["current_run"]["total"]) == (0, 50)
+    assert _finished_trial_id(session_factory) is None
+    assert _history(client)[-1] == (
+        "Couldn't finish the trial\nThe model gave no usable answer, at 0 of 50 pictures."
+    )
+
+    # Every picture gets another chance.
+    model.reply = model._by_number
+    assert _post(client, trial_id, "/continue").json()["state"] == "running"
+    run_jobs(session_factory, Lane.BACKGROUND)
+    assert page(client)["with_result"]["result"]["checked"] == 50
+    assert _finished_trial_id(session_factory) == trial_id
+
+
+def test_a_new_trial_without_one_usable_answer_keeps_the_old_one(
+    client: TestClient, session_factory: Factory, model: OwnersModel
+) -> None:
+    old_id = own_trial(client, LETTERS)
+    before = run(client, session_factory, old_id)["with_result"]
+    old_files = files()
+    new_id = new_trial(client)
+
+    for number, letter in enumerate(LETTERS):
+        added = upload(client, new_id, image(number, at(number + 1000)))
+        label(client, new_id, [added["picture_id"]], letter)
+
+    model.reply = _unusable
+    shown = run(client, session_factory, new_id)
+
+    assert (shown["new"]["id"], shown["new"]["state"]) == (new_id, "stopped")
+    assert shown["with_result"]["id"] == old_id
+    assert shown["with_result"]["counts"] == before["counts"]
+    assert shown["with_result"]["result"] == before["result"]
+    assert set(old_files) <= set(files())
+    assert _finished_trial_id(session_factory) == old_id
+
+
+def test_a_run_again_without_its_files_keeps_the_earlier_scores(
+    client: TestClient, session_factory: Factory, model: OwnersModel
+) -> None:
+    trial_id = own_trial(client, LETTERS)
+    before = run(client, session_factory, trial_id)["with_result"]
+
+    for name in files():
+        (get_settings().pictures_dir / name).unlink()
+
+    model.requests.clear()
+    after = run(client, session_factory, trial_id)["with_result"]
+
+    assert model.requests == []
+    assert (after["state"], after["current_run"]["stop_reason"]) == ("stopped", "no_frame")
+    assert after["result"] == before["result"]
+    assert _history(client)[-1] == (
+        "Couldn't finish the trial\nThere were no pictures to look at, at 0 of 50 pictures."
+    )
+
+
+def test_a_first_run_without_its_files_is_no_result(
+    client: TestClient, session_factory: Factory, model: OwnersModel
+) -> None:
+    trial_id = own_trial(client, LETTERS)
+
+    for name in files():
+        (get_settings().pictures_dir / name).unlink()
+
+    shown = run(client, session_factory, trial_id)
+
+    assert (shown["with_result"], shown["new"]["state"]) == (None, "stopped")
+    assert _finished_trial_id(session_factory) is None
+
+
+def test_a_run_whose_pictures_were_all_skipped_meanwhile_is_no_result(
+    client: TestClient, session_factory: Factory, model: OwnersModel
+) -> None:
+    trial_id = own_trial(client, LETTERS)
+    assert _post(client, trial_id, "").status_code == 200
+    assert label(client, trial_id, ids(client, trial_id), "-").status_code == 200
+    run_jobs(session_factory, Lane.BACKGROUND)
+    shown = page(client)
+
+    assert (shown["with_result"], shown["new"]["state"]) == (None, "stopped")
+    assert shown["new"]["current_run"]["stop_reason"] == "no_frame"
+    assert _finished_trial_id(session_factory) is None
 
 
 # ── Meanwhile ───────────────────────────────────────────────────────────────────────────────────

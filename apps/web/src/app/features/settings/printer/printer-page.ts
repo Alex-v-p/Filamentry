@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { forkJoin, map, of, switchMap } from 'rxjs';
+import { forkJoin, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
@@ -18,6 +18,7 @@ import {
 } from '../../../shared/ui/feedback';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
+import { GuideLink } from '../../guide/guide-link';
 import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingsFrame } from '../settings-frame';
@@ -35,6 +36,7 @@ const PAUSE_MS = 60 * 60_000;
   selector: 'app-printer-settings-page',
   imports: [
     Button,
+    GuideLink,
     Icon,
     LoadContent,
     LoadSkeleton,
@@ -148,17 +150,14 @@ export class PrinterPage {
     return forkJoin({
       demo: this.api.get('/api/v1/printer/demo-state'),
       page: this.api.get('/api/v1/printer/page'),
+      // Of the source that is followed. The owner's own slots never go by the ID of the printer.
+      filament: this.api.get('/api/v1/filament/slots'),
     }).pipe(
-      switchMap(({ demo, page }) => {
-        const printer = page.printer;
-        const slots = printer
-          ? this.api
-              .get('/api/v1/spools/slots', { query: { printer_id: printer.id } })
-              .pipe(map((view) => view.slots))
-          : of([]);
-
-        return slots.pipe(map((found) => ({ source: demo.printer_source, page, slots: found })));
-      }),
+      map(({ demo, page, filament }) => ({
+        source: demo.printer_source,
+        page,
+        slots: filament.slots,
+      })),
     );
   }
 }

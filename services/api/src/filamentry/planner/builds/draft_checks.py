@@ -298,7 +298,10 @@ class DraftChecks:
             )
 
     def _check_parts(self, change: PartsChange) -> None:
-        known = {part.part_id for part in part_rows(self._session, change.project_id)}
+        project = find_project(self._session, change.project_id)
+        unanswered = part_choice.parts_without_choice(self._session, project)
+        known = {part.part_id for part in part_rows(self._session, project.id)}
+        known |= {part.part_id for part in unanswered}
 
         if len(known) < 2:
             raise InvalidInputError("This model has only one part.")
@@ -410,7 +413,12 @@ class DraftChecks:
         rows = {part.part_id: part for part in part_rows(self._session, change.project_id)}
 
         for one in change.parts:
-            row = rows[one.part_id]
+            row = rows.get(one.part_id)
+
+            # The first answer about this part, so it is a change whatever it says.
+            if row is None:
+                return False
+
             filaments = (
                 None
                 if one.accepted_filaments is None

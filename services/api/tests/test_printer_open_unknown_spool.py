@@ -100,7 +100,7 @@ def test_a_line_that_the_ledger_leaves_open_never_stops_the_other_prints(
 def name_in_holder(workshop: Workshop, spool: str, since: str) -> None:
     with workshop.factory.begin() as session:
         change = SlotChange(
-            workshop.printer_id,
+            workshop.slots_id,
             SlotKind.EXTERNAL,
             None,
             workshop.spools[spool],

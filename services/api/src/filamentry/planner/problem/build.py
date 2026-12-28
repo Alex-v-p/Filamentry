@@ -71,9 +71,6 @@ from filamentry.spools.contracts import SlotContent, SlotKind, SlotStates, Spool
 from filamentry.spools.planning_stock import PlanningStock, stock_for_plan
 
 PRINTER_ID = "printer"
-# ASSUMPTION(slots-of-printer): a printer that never said how many slots it has gets those of the
-# Centauri Carbon 2, the only one the app knows. A spool on the holder isn't planned with.
-_USUAL_SLOTS = 4
 # No spool has this, so a rule about a value that nobody knows never matches.
 _NO_SPOOL = "no-such-spool"
 _HUNDRED = Decimal(100)
@@ -200,7 +197,7 @@ def ask(
         wishes=wishes,
         spools=on_shelf,
         stock=stock,
-        slots=spools.slot_states(session, source.printer_id, source.channels),
+        slots=spools.slot_states(session, source.slots_id, source.channels),
         leftovers_first=_leftovers_go_first(session, saved, values, accepted),
     )
     problem = replace(
@@ -576,12 +573,13 @@ class _Builder:
             for place in self.slots.slots
             if place.slot_kind is SlotKind.FEEDER and place.channel is not None
         ]
+        # A spool on the holder isn't planned with, so it counts as not loaded (D5).
         highest = max((place.channel or 0 for place in feeders), default=0)
 
         return Printer(
             id=PRINTER_ID,
             label=PRINTER_ID,
-            channel_count=max(highest, _USUAL_SLOTS),
+            channel_count=max(highest, printer.FEWEST_SLOTS),
             loaded=tuple(
                 LoadedSlot(place.channel, str(place.spool_id))
                 for place in feeders

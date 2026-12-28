@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.ai import node_test, runs, sample_scope, service
@@ -444,6 +444,8 @@ def _trial_rows(session: Session) -> list[RunRow]:
     """A trial is started, cancelled and continued on its own page, so its row only leads there."""
     newest = session.scalars(
         select(TrialRun)
+        # The finished example was never run.
+        .where(or_(TrialRun.state != TrialRunState.FINISHED, TrialRun.started_at.is_not(None)))
         .order_by((TrialRun.state == TrialRunState.RUNNING).desc(), TrialRun.created_at.desc())
         .limit(RECENT_SHOWN + 1)
     )

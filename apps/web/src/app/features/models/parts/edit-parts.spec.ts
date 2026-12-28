@@ -6,6 +6,7 @@ import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle, setUpSurfaces } from '../../../shared/ui/surface/surface-testing';
 import { openEditParts } from './edit-parts';
+import { editOf, rebase } from './part-changes';
 import type { Part } from './part-words';
 
 function part(id: string, name: string, quantity: number): Part {
@@ -72,5 +73,114 @@ describe('merging parts in "Edit parts"', () => {
     await settle();
 
     expect(document.body.textContent).toContain('There is already a part called Rail.');
+  });
+});
+
+describe('"Edit parts" after a change on another device', () => {
+  const PARTS = '/api/v1/catalogue/models/m1/parts';
+  const MODEL = '/api/v1/library/models/m1';
+  const REFUSED = {
+    code: 'changed_elsewhere',
+    detail: 'It was changed on another device.',
+    status: 409,
+    about_key: true,
+  };
+
+  let http: HttpTestingController;
+
+  async function openWith(...parts: Part[]): Promise<void> {
+    const page = await setUpWithHttp();
+
+    http = TestBed.inject(HttpTestingController);
+    void openEditParts(TestBed.inject(Surfaces), { modelId: 'm1', parts }, page.opener);
+    await settle();
+  }
+
+  async function typeName(index: number, name: string): Promise<void> {
+    const field = document.querySelectorAll<HTMLInputElement>('input[type="text"][maxlength]')[
+      index
+    ];
+
+    field.value = name;
+    field.dispatchEvent(new Event('input'));
+    await settle();
+  }
+
+  async function refuseSave(): Promise<void> {
+    http.expectOne(PARTS).flush(REFUSED, { status: 409, statusText: 'Conflict' });
+    await settle();
+  }
+
+  afterEach(cleanUpPage);
+
+  it('keeps what was typed, shows the other change, and saves both', async () => {
+    await openWith(part('l', 'Rail', 4), part('f', 'Frame', 1));
+    await typeName(0, 'Drive rail');
+    await press('Save parts');
+    await refuseSave();
+    http.expectOne(MODEL).flush({
+      parts: [
+        { ...part('l', 'Slide', 6), version: 2 },
+        { ...part('f', 'Frame', 1), version: 1 },
+        part('c', 'Clip', 2),
+      ],
+    });
+    await settle();
+
+    const text = document.body.textContent;
+
+    expect(text).toContain('The parts changed on another device');
+    expect(text).toContain('“Slide” now, was “Rail”. You chose “Drive rail”');
+    expect(text).toContain('6 needed now, was 4 needed.');
+    expect(text).toContain('Clip was added.');
+
+    await press('Save parts');
+
+    const rows = http.expectOne(PARTS).request.body.parts;
+
+    expect(rows.map((one: Part) => [one.id, one.version, one.name, one.quantity])).toEqual([
+      ['l', 2, 'Drive rail', 6],
+      ['f', 1, 'Frame', 1],
+      ['c', 1, 'Clip', 2],
+    ]);
+  });
+
+  it('keeps what was typed when the other change doesn’t load', async () => {
+    await openWith(part('l', 'Rail', 4));
+    await typeName(0, 'Drive rail');
+    await press('Save parts');
+    await refuseSave();
+    http.expectOne(MODEL).flush(null, { status: 500, statusText: 'Error' });
+    await settle();
+
+    expect(document.body.textContent).toContain('those changes didn’t load');
+
+    await press('Save parts');
+
+    expect(http.expectOne(PARTS).request.body.parts[0]).toMatchObject({
+      name: 'Drive rail',
+      version: 1,
+    });
+  });
+});
+
+describe('rebase', () => {
+  it('adds up a merge again with the numbers of the other device', () => {
+    const before = [part('l', 'Rail L', 4), part('r', 'Rail R', 4)];
+    const edits = [editOf(before[0], { quantity: 8 }), editOf(before[1], { merge_into_id: 'l' })];
+    const latest = [part('l', 'Rail L', 5), part('r', 'Rail R', 6)];
+    const { edits: rebased, added } = rebase(before, edits, new Map([['r', 4]]), latest);
+
+    expect(rebased.map((one) => one.quantity)).toEqual([11, 6]);
+    expect(added.get('r')).toBe(6);
+  });
+
+  it('undoes a merge into a part that is gone, and says that a part is gone', () => {
+    const before = [part('l', 'Rail L', 4), part('r', 'Rail R', 4)];
+    const edits = [editOf(before[0], { quantity: 8 }), editOf(before[1], { merge_into_id: 'l' })];
+    const { edits: rebased, changes } = rebase(before, edits, new Map([['r', 4]]), [before[1]]);
+
+    expect(rebased).toEqual([editOf(before[1])]);
+    expect(changes[0]).toContain('Rail L was removed');
   });
 });

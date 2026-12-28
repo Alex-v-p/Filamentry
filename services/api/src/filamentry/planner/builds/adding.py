@@ -240,7 +240,7 @@ class _Adding:
             row = rows.get(part.part_id)
 
             if row is None:
-                self._session.add(_new_part(project.id, part, choice))
+                self._session.add(new_part(project.id, part, choice))
             elif choice is not None:
                 row.is_included = row.is_included or choice.is_included
                 write_choice(row, choice)
@@ -387,7 +387,8 @@ def stored_filament(filament: AcceptedFilament) -> dict[str, str]:
     return filament.model_dump(mode="json")
 
 
-def _new_part(project_id: UUID, part: PartInfo, choice: PartChoice | None) -> ProjectPartRow:
+def new_part(project_id: UUID, part: PartInfo, choice: PartChoice | None) -> ProjectPartRow:
+    """The project's own copy of a part that has a file. The caller stores it."""
     assert part.best_revision is not None  # noqa: S101 - checked by the caller
     row = ProjectPartRow(
         project_id=project_id,

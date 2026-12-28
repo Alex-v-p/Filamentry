@@ -34,7 +34,7 @@ class Shelf:
         self._free = spools.free_filament(session, [stock.spool_id for stock in self._stock])
         self._prints = printer.unsettled_prints(session)
         self._ready: dict[tuple[bool, bool, frozenset[UUID]], OnHand] = {}
-        places = spools.slot_states(session, self._source.printer_id, self._source.channels)
+        places = spools.slot_states(session, self._source.slots_id, self._source.channels)
         all_places = (*places.slots, places.holder)
         self._loaded = {place.spool_id for place in all_places if place.spool_id is not None}
         unknown = [

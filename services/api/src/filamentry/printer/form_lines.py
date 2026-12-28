@@ -20,6 +20,7 @@ from filamentry.printer.contracts import AttemptState
 from filamentry.printer.form_places import FormPlaces
 from filamentry.printer.line_origins import left_for_line
 from filamentry.printer.models import Attempt
+from filamentry.printer.own_slots import slots_id
 from filamentry.printer.print_filaments import is_same_filament
 from filamentry.printer.result_contracts import (
     EmptyBecause,
@@ -285,12 +286,13 @@ def _loaded_for_plate(session: Session, attempt: Attempt) -> list[DraftLine]:
     estimates = estimates_of(attempt)
     moment = attempt.started_at or attempt.ended_after or attempt.ended_by
 
-    if not estimates or attempt.printer_id is None or moment is None:
+    if not estimates or moment is None:
         return []
 
+    slots = slots_id(attempt.printer_id, simulated=attempt.simulated)
     loaded = {
         one.spool_id: one.channel
-        for one in spools.slots_at(session, attempt.printer_id, moment)
+        for one in spools.slots_at(session, slots, moment)
         if one.spool_id is not None
     }
     stock = [

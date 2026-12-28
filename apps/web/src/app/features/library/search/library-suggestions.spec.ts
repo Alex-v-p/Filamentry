@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { LibraryStore } from '../data/library-store';
 import { savedFilters } from '../data/library-testing';
@@ -79,6 +79,24 @@ describe('the suggestions of the search field', () => {
     const rows = suggestions.list().groups.flatMap((group) => group.rows);
 
     expect(rows.map((row) => row.searchFor)).toContain('sleeve');
+  });
+
+  it('opens the model page for a match on a part', () => {
+    const { suggestions, asked } = setup();
+    const opened = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const answer = found('Sleeve');
+
+    Object.assign(answer.library.models[0].reason, { field: 'part', part_id: 'p1' });
+
+    suggestions.typed('clip');
+    vi.advanceTimersByTime(SUGGEST_AFTER_MS);
+    asked()[0].flush(answer);
+
+    const rows = suggestions.list().groups.flatMap((group) => group.rows);
+
+    rows.find((row) => row.label.text === 'Sleeve')!.run!();
+
+    expect(opened).toHaveBeenCalledWith('/models/Sleeve');
   });
 
   it('keeps the filters of the list a search starts from', () => {

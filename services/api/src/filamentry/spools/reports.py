@@ -13,6 +13,7 @@ from filamentry.spools import run_links
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.attempts import lock_attempt
 from filamentry.spools.books import load_books
+from filamentry.spools.contracts import OWN_SLOTS
 from filamentry.spools.free_filament_types import FreeFilament
 from filamentry.spools.models import AttemptUsage, Spool, WeighIn
 from filamentry.spools.open_uses import open_uses
@@ -121,7 +122,7 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
     return {
         "simulated": report.simulated,
         "label": report.label,
-        "printer_id": report.printer_id,
+        "printer_id": _slots_of(report),
         "reported_started_at": report.times.started_at,
         "reported_ended_after": report.times.ended_after,
         "reported_ended_by": ended_by,
@@ -134,6 +135,14 @@ def _as_stored(attempt: AttemptUsage, report: PrintReport) -> dict[str, Any]:
         "merged_ids": sorted(str(record_id) for record_id in report.merged_ids),
         "later_part_ids": sorted(str(record_id) for record_id in report.later_part_ids),
     }
+
+
+def _slots_of(report: PrintReport) -> UUID | None:
+    """A print of the owner without a printer follows the owner's own slots."""
+    if report.printer_id is None and not report.simulated:
+        return OWN_SLOTS
+
+    return report.printer_id
 
 
 def _stored(attempt: AttemptUsage) -> dict[str, Any]:
