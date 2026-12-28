@@ -281,7 +281,10 @@ def test_running_print_does_not_send_an_upper_bound_as_slot_grams(
     spool_id = demo_workshop.spools["Black A"]
 
     def list_stock(
-        session: Session, spool_ids: Sequence[UUID] | None = None, *, demo_now: datetime | None = None
+        session: Session,
+        spool_ids: Sequence[UUID] | None = None,
+        *,
+        demo_now: datetime | None = None,
     ) -> list[SpoolStock]:
         return [
             replace(one, amount_state=AmountState.AT_MOST, net_g=Decimal("176"))

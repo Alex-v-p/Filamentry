@@ -291,7 +291,9 @@ def test_removing_examples_during_rendering_leaves_no_preview_files(
     assert not list(get_settings().derived_dir.rglob(reader.THUMBNAIL_NAME))
 
     with factory() as session:
-        status = session.scalar(select(Job.status).where(Job.kind == PICTURES_JOB, Job.attempts == 1))
+        status = session.scalar(
+            select(Job.status).where(Job.kind == PICTURES_JOB, Job.attempts == 1)
+        )
         assert status == JobStatus.CANCELLED
 
 
