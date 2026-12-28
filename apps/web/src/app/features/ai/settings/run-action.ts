@@ -17,9 +17,9 @@ import { RunRow, TASK, actionBlock, actionLabel } from './run-words';
           appButton
           [kind]="inDetails() ? 'primary' : 'normal'"
           [attr.aria-label]="label() + ' for ' + task[run().sort]"
-          [busy]="actions.isSaving(id)"
+          [busy]="actions.isSaving(id) || actions.isRefreshingRun(id)"
           [busyText]="null"
-          [unavailable]="!!reason() || actions.busy()"
+          [unavailable]="!!reason() || actions.busy() || actions.isRefreshingRun(id)"
           [reasonId]="reason() ? reasonId() : null"
           (click)="actions.actOnRun(run())"
         >

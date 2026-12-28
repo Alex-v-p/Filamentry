@@ -27,7 +27,7 @@
                 #control
                 [label]="row.label"
                 hideLabel
-                [checked]="checked(current, row.key)"
+                [checked]="current[row.key]"
                 [disabled]="actions.busy() || confirmation() || settings.refreshFailed()"
                 [unavailable]="offline() ? 'Needs a connection' : row.reason"
                 [saveStatus]="actions.isSaving(row.key) ? actions.status() : 'idle'"

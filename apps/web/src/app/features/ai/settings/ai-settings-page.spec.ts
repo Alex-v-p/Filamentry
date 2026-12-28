@@ -3,12 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideLocationMocks } from '@angular/common/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import type { AiSettings } from '../../../core/ai/ai-state';
 import type { components } from '../../../core/api/generated/api';
 import { SessionStore } from '../../../core/auth/session-store';
+import { PendingSaves } from '../../../core/saves/pending-saves';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import { button, press } from '../../settings/testing';
 import { AiSettingsPage } from './ai-settings-page';
@@ -107,7 +108,7 @@ function stopped(run: RunRow): RunRow {
   };
 }
 
-async function openPage(settings = READY, detection = RECORDED) {
+async function openPage(settings = READY, detection = RECORDED, recent: RunRow[] = []) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -140,7 +141,7 @@ async function openPage(settings = READY, detection = RECORDED) {
     waiting: [WAITING],
     waiting_total: 1,
     stopped_by_ai_off: [],
-    recent: [],
+    recent,
   });
 
   return { harness, http, page, switches, answerPage };
@@ -281,5 +282,123 @@ describe('AI settings and runs', () => {
       cancelled_runs: 0,
       event_id: null,
     });
+  });
+
+  it('locks a written-answer retry until the refreshed queue arrives', async () => {
+    const failed: RunRow = { ...RUNNING, sort: 'question', status: 'failed', button: 'try_again' };
+    const { answerPage, harness, http } = await openPage(READY, RECORDED, [failed]);
+    const retry = button('Try again for Written answer')!;
+    const path = `/api/v1/ai/runs/${failed.id}/retry`;
+    const nextId = 'c5634cea-4fb9-47a5-b76a-2bcedf9dd810';
+
+    await press(retry);
+
+    http.expectOne({ method: 'POST', url: path }).flush({
+      id: nextId,
+      correlation_id: nextId,
+      created_at: failed.asked_at,
+      error: null,
+      error_code: null,
+      feature: 'ask',
+      finished_at: null,
+      inputs: {},
+      model_id: null,
+      model_name: null,
+      provider_kind: 'fake',
+      retry_of: failed.id,
+      sample: false,
+      started_at: null,
+      status: 'queued',
+    } satisfies components['schemas']['RunOut']);
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Another try queued'));
+    harness.detectChanges();
+
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    await press(retry);
+    http.expectNone({ method: 'POST', url: path });
+
+    answerPage(READY, {
+      running: [RUNNING],
+      waiting: [{ ...WAITING, id: nextId, sort: 'question' }],
+      waiting_total: 1,
+      stopped_by_ai_off: [],
+      recent: [failed],
+    });
+
+    expect(retry.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('opens the limits dialog with the kept value from Open again after reload', async () => {
+    const before = await openPage();
+    const timeoutField = () =>
+      document.querySelectorAll<HTMLInputElement>(
+        'app-ai-limits-dialog input[inputmode=numeric]',
+      )[1];
+
+    await press(button('Change limits'));
+    timeoutField().value = '120';
+    timeoutField().dispatchEvent(new Event('input'));
+    await press(button('Save limits'));
+
+    const save = before.http.expectOne({ method: 'PUT', url: SETTINGS });
+    const key = save.request.headers.get('Idempotency-Key');
+    save.error(new ProgressEvent('error'));
+
+    const keptKey = 'filamentry.unsettled.ai-limits';
+    await vi.waitFor(() => expect(sessionStorage.getItem(keptKey)).toContain('120'));
+    const kept = { ...sessionStorage };
+
+    forgetKeptSaves();
+    document.querySelectorAll('.cdk-overlay-container').forEach((element) => element.remove());
+    Object.entries(kept).forEach(([name, value]) => sessionStorage.setItem(name, value));
+
+    const { http } = await openPage();
+    const outcome = await vi.waitFor(() =>
+      http.expectOne({ method: 'POST', url: `/api/v1/system/saves/${key}/outcome` }),
+    );
+    outcome.flush({ state: 'closed' });
+
+    const pending = TestBed.inject(PendingSaves);
+    const unsaved = await vi.waitFor(() => {
+      expect(pending.unsaved()).toHaveLength(1);
+      return pending.unsaved()[0];
+    });
+    expect(timeoutField()).toBeUndefined();
+    unsaved.reopen();
+
+    await vi.waitFor(() => expect(timeoutField()?.value).toBe('120'));
+    expect(TestBed.inject(Router).url).toBe('/settings/ai');
+    http.expectNone({ method: 'PUT', url: SETTINGS });
+  });
+
+  it('shows the confirmed Use AI value while the sample AI is off', async () => {
+    const { switches, page } = await openPage({
+      ...READY,
+      has_sample_ai: true,
+      node: { ...READY.node, state: 'not_configured' },
+    });
+
+    expect(switches()[0].getAttribute('aria-checked')).toBe('true');
+    expect(switches()[0].getAttribute('aria-disabled')).toBe('true');
+    expect(page.textContent).toContain('Turn on the sample AI');
+  });
+
+  it('shows a test outcome without exposing a provider diagnostic address', async () => {
+    const address = 'http://example-ai.invalid';
+    const { page } = await openPage({
+      ...READY,
+      node: {
+        ...READY.node,
+        test: {
+          tested_at: RUNNING.asked_at,
+          steps: [{ step: 'address', outcome: 'failed', reason: address, took_s: null }],
+        },
+      },
+    });
+
+    expect(page.textContent).toContain('Last connection test');
+    expect(page.textContent).toContain('Failed');
+    expect(page.textContent).not.toContain(address);
   });
 });

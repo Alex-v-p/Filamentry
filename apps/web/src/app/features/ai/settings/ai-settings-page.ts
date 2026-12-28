@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -9,7 +10,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { AiSettings, AiState } from '../../../core/ai/ai-state';
 import { pendingRun } from '../../../core/ai/run-follow';
@@ -100,8 +102,7 @@ export class AiSettingsPage {
 
   protected readonly latest = createResource({
     params: () => this.allWaiting(),
-    load: (all_waiting) =>
-      withAnswerLimit(this.api.get('/api/v1/ai/latest-runs', { query: { all_waiting } })),
+    load: (allWaiting) => withAnswerLimit(this.actions.latestRuns(allWaiting)),
     keepPrevious: true,
   });
 
@@ -229,10 +230,37 @@ export class AiSettingsPage {
     if (run) {
       afterNextRender(() => openRunDetails(this.surfaces, run), { injector: this.injector });
     }
+
+    this.reopenLimitsFromAddress();
   }
 
-  protected checked(settings: AiSettings, key: SettingSwitch): boolean {
-    return key === 'ai_on' && settings.node.state === 'not_configured' ? false : settings[key];
+  private reopenLimitsFromAddress(): void {
+    const router = inject(Router);
+    const destroyRef = inject(DestroyRef);
+    const query = toSignal(this.route.queryParamMap);
+    const ready = computed(() => this.settings.data() !== undefined);
+
+    effect(() => {
+      if (query()?.get('limits') !== '1' || !ready()) {
+        return;
+      }
+
+      untracked(() => {
+        // Consume the recovery link once, so closing the dialog returns to the ordinary page.
+        void router.navigate([], {
+          relativeTo: this.route,
+          queryParams: { limits: null },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        }).then((navigated) => {
+          const settings = this.settings.data();
+
+          if (navigated && settings && !destroyRef.destroyed) {
+            openLimitsDialog(this.surfaces, settings);
+          }
+        });
+      });
+    });
   }
 
   protected async changeSwitch(
@@ -241,7 +269,7 @@ export class AiSettingsPage {
     value: boolean,
     control: SwitchField,
   ): Promise<void> {
-    const savedValue = this.checked(settings, row.key);
+    const savedValue = settings[row.key];
 
     // Resetting the model emits checkedChange as well. Only a new choice can be saved.
     if (value === savedValue) {

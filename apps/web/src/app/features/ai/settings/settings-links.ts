@@ -6,6 +6,7 @@ type RunDetails = components['schemas']['RunDetails'];
 
 export const settingsLinks = {
   page: '/settings/ai',
+  limits: '/settings/ai?limits=1',
   settings: '/settings',
   activity: '/activity',
   runActivity: (id: string) => `/activity?item=${encodeURIComponent(id)}`,

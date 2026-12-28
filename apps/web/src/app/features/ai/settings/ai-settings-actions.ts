@@ -22,6 +22,7 @@ export class AiSettingsActions {
   private readonly connection = inject(Connection);
 
   private readonly pending = signal<{ subject: string; checking: boolean } | null>(null);
+  private readonly retriesToRefresh = signal<ReadonlySet<string>>(new Set());
   private readonly revisionNumber = signal(0);
 
   readonly revision = this.revisionNumber.asReadonly();
@@ -33,7 +34,10 @@ export class AiSettingsActions {
   });
 
   constructor() {
-    inject(SessionCache).register(() => this.pending.set(null));
+    inject(SessionCache).register(() => {
+      this.pending.set(null);
+      this.retriesToRefresh.set(new Set());
+    });
   }
 
   saveSettings(body: SettingsUpdate, subject: string, success: string): void {
@@ -117,10 +121,29 @@ export class AiSettingsActions {
     return this.pending()?.subject === subject;
   }
 
+  isRefreshingRun(id: string): boolean {
+    return this.retriesToRefresh().has(id);
+  }
+
+  latestRuns(allWaiting: boolean) {
+    // A read already in flight when the retry succeeded can't confirm the updated queue.
+    const sentAfter = this.retriesToRefresh();
+
+    return this.api.get('/api/v1/ai/latest-runs', { query: { all_waiting: allWaiting } }).pipe(
+      tap(() => {
+        if (sentAfter.size) {
+          this.retriesToRefresh.update(
+            (ids) => new Set([...ids].filter((id) => !sentAfter.has(id))),
+          );
+        }
+      }),
+    );
+  }
+
   actOnRun(run: Run): void {
     const id = run.id;
 
-    if (!id || run.button_off || run.button === 'details') {
+    if (!id || run.button_off || run.button === 'details' || this.isRefreshingRun(id)) {
       return;
     }
 
@@ -154,6 +177,7 @@ export class AiSettingsActions {
           ? this.api.post('/api/v1/ai/runs/{run_id}/continue', { path, idempotencyKey })
           : this.api.post('/api/v1/ai/runs/{run_id}/retry', { path, idempotencyKey }),
       done: () => {
+        this.retriesToRefresh.update((ids) => new Set([...ids, id]));
         this.changed();
 
         return { text: continuing ? 'Continuation queued' : 'Another try queued' };

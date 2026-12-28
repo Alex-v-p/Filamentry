@@ -23,7 +23,6 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
-import { openOnPage } from '../../settings/open-again';
 import { AiSettingsActions } from './ai-settings-actions';
 import { LIMITS, LimitValues, limitError } from './limits';
 import { settingsLinks } from './settings-links';
@@ -121,7 +120,6 @@ function checkLimit(path: SchemaPathTree<LimitValues>, field: keyof LimitValues)
 export class AiLimitsDialog {
   private readonly api = inject(ApiClient);
   private readonly actions = inject(AiSettingsActions);
-  private readonly surfaces = inject(Surfaces);
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
 
@@ -168,11 +166,8 @@ export class AiLimitsDialog {
     whenClosed: {
       name: () => 'Your AI limits',
       about: 'AI limits',
-      address: settingsLinks.page,
-      reopen: () =>
-        void openOnPage(this.router, settingsLinks.page, () =>
-          openLimitsDialog(this.surfaces, this.latest),
-        ),
+      address: settingsLinks.limits,
+      reopen: () => void this.router.navigateByUrl(settingsLinks.limits),
       saved: () => this.actions.changed(),
     },
   });
