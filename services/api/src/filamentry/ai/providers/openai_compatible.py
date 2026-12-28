@@ -152,7 +152,7 @@ class OpenAiCompatibleProvider:
                         f"The AI server answered with error {response.status_code}."
                     )
 
-                for chunk in response.aiter_bytes():
+                async for chunk in response.aiter_bytes():
                     received.extend(chunk)
                     checkpoint()
 

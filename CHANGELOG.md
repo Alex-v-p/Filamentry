@@ -10,7 +10,7 @@ First version in progress. The library, filament, the live printer page, activit
 - Alerts and Settings agree on how many alert kinds are on, and say why camera alerts are unavailable.
 - Demo slots explain when your own slots come back.
 - Camera detection keeps earlier print names and dates above their results. Alerts keep numbers with their units and state finish changes in time order.
-- Dates and times use a consistent short format. AI settings explains setup and offers the sample AI when available.
+- Dates and times use a consistent short format. AI settings explains setup, offers the sample AI when available, and shows a saved “Use AI” value while the sample AI is off.
 - Storage groups missing-backup status, makes sizes easier to read, and distinguishes missing measurements and watched folders.
 - Activity finds print settlements under Filament, names timed monitoring pauses and their ends, and hides Undo on older alerts without undo details.
 - Downloads ask the browser not to cache originals. AI requests time out while waiting for response headers as well as while reading replies.

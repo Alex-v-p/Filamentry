@@ -65,7 +65,11 @@
 
         <section aria-label="AI features" class="col g8">
           @for (row of switches(); track row.key) {
-            @if (!needsSetup() || row.key === 'tags_for_new_models') {
+            @if (
+              !needsSetup() ||
+              row.key === 'tags_for_new_models' ||
+              (row.key === 'ai_on' && current.has_sample_ai && current.ai_on)
+            ) {
               <app-setting-row [title]="row.label" [text]="row.hint ?? ''" stacks>
                 <app-switch-field
                   #control
