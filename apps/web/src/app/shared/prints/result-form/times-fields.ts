@@ -1,10 +1,19 @@
 /** The fields of Started and Ended: a day and a time each, both optional. */
-import { Component, computed, effect, input, linkedSignal, output, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  input,
+  linkedSignal,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 
 import { DateField, TimeField } from '../../ui/forms';
 import type { MomentAnswer } from './answers';
-import { MomentProblem, WhichMoment, isSameMoment } from './print-times';
+import { MomentProblem, WhichMoment, isSameMoment, momentProblem } from './print-times';
 
 export interface PrintMoments {
   started: MomentAnswer;
@@ -31,12 +40,14 @@ export interface ChangedMoment {
           [label]="row.label"
           [formField]="fields[row.which].day"
           [mistake]="row.problem?.day ?? null"
+          (touch)="left(row.which)"
         />
 
         <app-time-field
           label="At"
           [formField]="fields[row.which].time"
           [mistake]="row.problem?.time ?? null"
+          (touch)="left(row.which)"
         />
       </div>
     }
@@ -72,13 +83,19 @@ export class TimesFields {
 
   protected readonly fields = form(this.model);
 
+  private readonly checked = signal({ started: false, ended: false });
+
   protected readonly rows = computed(() => {
     const started = {
       which: 'started' as const,
       label: 'Started',
-      problem: this.startedProblem(),
+      problem: this.startedProblem() ?? this.fieldProblem('started'),
     };
-    const ended = { which: 'ended' as const, label: 'Ended', problem: this.endedProblem() };
+    const ended = {
+      which: 'ended' as const,
+      label: 'Ended',
+      problem: this.endedProblem() ?? this.fieldProblem('ended'),
+    };
 
     return this.hasEnd() ? [started, ended] : [started];
   });
@@ -88,14 +105,26 @@ export class TimesFields {
     this.tellChangesOf('ended');
   }
 
+  protected left(which: WhichMoment): void {
+    this.checked.update((checked) => ({ ...checked, [which]: true }));
+  }
+
+  private fieldProblem(which: WhichMoment): MomentProblem | null {
+    return this.checked()[which] ? momentProblem(this.fieldMoment(which)) : null;
+  }
+
+  private fieldMoment(which: WhichMoment): MomentAnswer {
+    return {
+      ...this.model()[which],
+      isUnreadable: this.fields[which]()
+        .errorSummary()
+        .some((error) => 'typed' in error),
+    };
+  }
+
   private tellChangesOf(which: WhichMoment): void {
     effect(() => {
-      const moment: MomentAnswer = {
-        ...this.model()[which],
-        isUnreadable: this.fields[which]()
-          .errorSummary()
-          .some((error) => 'typed' in error),
-      };
+      const moment = this.fieldMoment(which);
 
       untracked(() => {
         if (!isSameMoment(moment, this.times()[which])) {

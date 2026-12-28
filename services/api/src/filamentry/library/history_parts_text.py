@@ -34,6 +34,9 @@ def parts_edited(model: LinkedItem, lines: Sequence[Template]) -> Words:
 
 
 def field_line(part: LinkedItem, change: FieldChange) -> Template:
+    if change.name == "name" and not change.old and change.new:
+        return t"{part}: No previous name. Now {change.new}."
+
     return t"{part}: {change.name} {change.old or change.absent} to {change.new or change.absent}."
 
 

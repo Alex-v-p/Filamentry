@@ -1,5 +1,7 @@
 """All imports: one row per import, a turned-down file included, with counts per status."""
 
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -13,9 +15,16 @@ from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import NotFoundError
 from filamentry.imports import belonging, checker, drafts, pairing, receiving, review, views
 from filamentry.imports.contracts import ImportStatus
-from filamentry.imports.contracts_adding import Device, QuestionCode, ShownStatus, StatusFilter
+from filamentry.imports.contracts_adding import (
+    Device,
+    FileRoleHere,
+    QuestionCode,
+    ShownStatus,
+    StatusFilter,
+)
 from filamentry.imports.known_models import KnownLibrary
 from filamentry.imports.models import ImportRecord, TurnedDownFile
+from filamentry.imports.parsing.types import FileContainer, ParsedFile, ParsedPlate
 from filamentry.imports.schemas_adding import (
     FileOnItsWayOut,
     ImportDraft,
@@ -25,6 +34,7 @@ from filamentry.imports.schemas_adding import (
     ReviewOut,
     StatusCounts,
 )
+from filamentry.imports.values import plate_key
 from filamentry.library.contracts import FileRole
 
 
@@ -215,6 +225,10 @@ def record_row(
     session: Session, record: ImportRecord, question: QuestionCode | None
 ) -> ImportRowOut:
     parsed = pairing.parsed_of(record)
+    partners = pairing.goes_with(session, record)
+
+    if parsed is not None and parsed.plates and partners:
+        parsed = _with_matched_figures(record, parsed, partners)
 
     return ImportRowOut(
         id=record.id,
@@ -230,7 +244,7 @@ def record_row(
                 role=one.role,
                 status=shown_status(one, None),
             )
-            for one in pairing.goes_with(session, record)
+            for one in partners
         ],
         size_bytes=record.size_bytes,
         found=None if parsed is None else views.found_out(parsed),
@@ -244,6 +258,49 @@ def record_row(
         created_at=record.created_at,
         finished_at=record.finished_at,
     )
+
+
+def _with_matched_figures(
+    record: ImportRecord, project: ParsedFile, partners: Sequence[ImportRecord]
+) -> ParsedFile:
+    """Summarise the files in the import, one set of figures per project plate."""
+    draft = drafts.draft_in(record.draft)
+    answers = {(one.import_id, one.sliced_plate): one for one in draft.files}
+    by_plate: dict[str, list[ParsedPlate]] = defaultdict(list)
+
+    for partner in partners:
+        if partner.role != FileRole.MODEL or partner.id in draft.left_out_files:
+            continue
+
+        sliced = pairing.parsed_of(partner)
+
+        if sliced is None or sliced.container not in (FileContainer.GCODE, FileContainer.SLICED_3MF):
+            continue
+
+        is_gcode = sliced.container is FileContainer.GCODE
+        matched = {} if is_gcode else pairing.matching_plates(project, sliced)
+
+        for plate in sliced.plates:
+            number = plate.slicer_plate_id
+            answer = answers.get((partner.id, None if is_gcode else number))
+
+            if answer is not None:
+                target = answer.plate if answer.role is FileRoleHere.PLATE else None
+            elif is_gcode and len(project.plates) == 1:
+                target = project.plates[0].slicer_plate_id
+            else:
+                target = matched.get(number)
+
+            if target:
+                by_plate[plate_key(target)].append(plate)
+
+    plates = []
+
+    for plate in project.plates:
+        candidates = by_plate[plate_key(plate.slicer_plate_id)]
+        plates.append(candidates[0] if len(candidates) == 1 else plate)
+
+    return project.model_copy(update={"plates": tuple(plates)})
 
 
 def _turned_down_row(row: TurnedDownFile) -> ImportRowOut:

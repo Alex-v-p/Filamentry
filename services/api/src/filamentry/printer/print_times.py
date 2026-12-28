@@ -12,7 +12,7 @@ from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import PrintTimes
 from filamentry.printer.schemas import MAX_ELAPSED_S
 
-# The clock of a phone can be a little ahead.
+# Starting times allow a little clock skew. A recorded end must already have happened.
 _AHEAD = timedelta(minutes=5)
 
 
@@ -28,9 +28,9 @@ def present_for(session: Session, *, is_demo: bool, printer: Printer | None) -> 
 
 
 def check(times: PrintTimes, now: datetime, *, is_running: bool) -> None:
-    given = (times.started_at, times.ended_at)
-
-    if any(moment is not None and moment > now + _AHEAD for moment in given):
+    if (times.ended_at is not None and times.ended_at > now) or (
+        times.started_at is not None and times.started_at > now + _AHEAD
+    ):
         raise InvalidInputError("A print cannot be logged in the future.", code="in_the_future")
 
     if times.started_at and times.ended_at and times.ended_at < times.started_at:

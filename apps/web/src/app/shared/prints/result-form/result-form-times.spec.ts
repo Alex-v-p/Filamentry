@@ -110,6 +110,21 @@ it('locks the times while saving', async () => {
 
 const log = { use: 'log', about: { name: 'Desk hook' } } as const;
 
+it('asks for the day beside the field when leaving a time without its day', async () => {
+  await open(log);
+  await change(timeFields().endTime, '19:30');
+
+  const endDay = timeFields().endDay;
+  const describedBy = endDay.getAttribute('aria-describedby');
+
+  expect(endDay.getAttribute('aria-invalid')).toBe('true');
+  expect(element.querySelector(`[id="${describedBy}"]`)?.textContent).toContain('Enter the day.');
+
+  await change(endDay, '15 Jan 2026');
+
+  expect(endDay.getAttribute('aria-invalid')).toBeNull();
+});
+
 it('saves no print with the lines of an earlier draft', async () => {
   await open(log);
   await press('Still printing');

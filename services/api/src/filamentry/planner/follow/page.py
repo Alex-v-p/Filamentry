@@ -350,7 +350,12 @@ class _Page:
         )
         left_g = free.expected_left_g
         # A print of which nobody knows the grams makes what is left unknown too.
-        can_tell = left_g is not None and free.free_unknown_until is None and used_by is None
+        can_tell = (
+            left_g is not None
+            and free.free_unknown_until is None
+            and used_by is None
+            and not free.short_g
+        )
 
         return PlanSpoolView(
             spool=self._names.spool(spool_id),

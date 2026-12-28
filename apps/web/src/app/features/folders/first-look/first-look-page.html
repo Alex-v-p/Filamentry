@@ -33,7 +33,7 @@
             @if (data.files_total) {
               of {{ data.files_total }}
             }
-            files read
+            {{ (data.files_total || data.files_read) === 1 ? 'file' : 'files' }} read
           </p>
 
           <button type="button" class="btn self-start" (click)="cancel()">
@@ -50,7 +50,7 @@
         }
         @default {
           <p class="s m">
-            {{ data.files_read }} files read
+            {{ data.files_read }} {{ data.files_read === 1 ? 'file' : 'files' }} read
             @if (data.other_files > 0) {
               , {{ data.other_files }} other files skipped
             }
@@ -94,7 +94,8 @@
                     <b class="block">{{ group.name }}</b>
 
                     <span class="s m">
-                      {{ standingWords[group.standing] }}, {{ group.files.length }} files
+                      {{ standingWords[group.standing] }}, {{ group.files.length }}
+                      {{ group.files.length === 1 ? 'file' : 'files' }}
                     </span>
 
                     @for (reason of reasonsOf(group); track reason) {

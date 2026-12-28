@@ -12,9 +12,10 @@ from uuid import UUID
 
 import pytest
 
+from filamentry.printer import print_times
 from filamentry.printer.contracts import AttemptState
 from tests.filament_scene import at
-from tests.test_printer_results_support import Workshop, workshop
+from tests.test_printer_results_support import ATTEMPTS, Workshop, key, workshop
 
 pytestmark = pytest.mark.postgres
 __all__ = ["workshop"]
@@ -341,6 +342,28 @@ def test_route_19_still_printing_holds_its_spool_until_it_is_finished(workshop: 
     saved = workshop.confirm(started["id"], times=times, lines=[workshop.line("Black C", "6")])
     assert (workshop.net("Black C"), saved["state"]) == (170, "succeeded")
     assert workshop.to_confirm() == {}
+
+
+def test_logging_a_future_end_leaves_the_print_and_spool_unchanged(
+    workshop: Workshop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(print_times, "utc_now", lambda: at("19:30"))
+    before = workshop.everything()
+    answer = workshop.client.post(
+        ATTEMPTS,
+        headers=key(),
+        json={
+            "name": "Synthetic hook",
+            "result": "good",
+            "started_at": at("19:28").isoformat(),
+            "ended_at": at("19:31").isoformat(),
+            "lines": [workshop.line("Black C", "1")],
+        },
+    )
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["code"] == "in_the_future"
+    assert workshop.everything() == before
 
 
 def test_a_print_logged_with_a_result_but_no_times_has_ended(workshop: Workshop) -> None:

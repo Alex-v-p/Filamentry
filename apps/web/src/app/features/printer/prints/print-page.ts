@@ -22,7 +22,7 @@ import { map, of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
-import { formatDate, formatTime } from '../../../core/format/instant';
+import { formatDate, formatDateTime, formatTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
@@ -354,6 +354,10 @@ const FITS: Record<string, string> = {
                   <h2 class="t2">Print time</h2>
                   <p class="t2">{{ length() }}</p>
 
+                  @if (startedOn(); as started) {
+                    <p class="s m">Started {{ started }}</p>
+                  }
+
                   @if (note(); as note) {
                     <p class="s m">{{ note }}</p>
                   }
@@ -615,6 +619,12 @@ export class PrintPage {
     const { end, attempt } = this.page.data()!;
 
     return dayText(end.ended_by ?? attempt.started_at);
+  });
+
+  protected readonly startedOn = computed(() => {
+    const attempt = this.page.data()?.attempt;
+
+    return attempt?.origin === 'manual' ? formatDateTime(attempt.started_at) : null;
   });
 
   protected readonly removedOn = computed(() =>

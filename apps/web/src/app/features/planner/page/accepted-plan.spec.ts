@@ -59,6 +59,38 @@ const data = {
 } as unknown as PlanPageData;
 
 describe('AcceptedPlan', () => {
+  it('names the running print alongside its plate status without inventing progress', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(AcceptedPlan);
+
+    fixture.componentRef.setInput('data', {
+      ...data,
+      page: {
+        ...data.page,
+        running: { attempt_id: 'a1', plate, name: 'Synthetic clip' },
+      },
+      rows: [
+        {
+          plate,
+          attempt_id: 'a1',
+          status: 'printing',
+          progress_pct: null,
+          lines: [],
+          times: { starts_at: null, ends_at: null },
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const table = (fixture.nativeElement as HTMLElement).querySelector('app-plate-table');
+
+    expect(table?.textContent).toContain('Printing: Synthetic clip');
+    expect(table?.textContent).not.toContain('0 %');
+  });
+
   it('says that times are tentative while a repeat waits for its slice', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],

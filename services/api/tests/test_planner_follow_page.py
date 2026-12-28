@@ -298,6 +298,10 @@ def test_a_weighing_that_leaves_too_little_asks_and_one_that_doesnt_is_silent(
     assert short.panel.code is PanelCode.CHANGE_AFTER_WEIGHING
     assert short.panel.title == "Black C is 2 g short"
     assert [plate.number for plate in short.panel.plates] == ["10"]
+    [enough] = [spool for spool in silent.spools if spool.spool.label == "Black C"]
+    [too_short] = [spool for spool in short.spools if spool.spool.label == "Black C"]
+    assert enough.left_after_g is not None
+    assert too_short.left_after_g is None
 
 
 @pytest.mark.parametrize("knows_grams", [True, False])

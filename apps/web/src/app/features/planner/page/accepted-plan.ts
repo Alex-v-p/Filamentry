@@ -65,7 +65,21 @@ export class AcceptedPlan {
 
   protected readonly rows = computed(() => this.data().rows);
 
-  protected readonly tableRows = computed(() => this.rows().map(plateRow));
+  protected readonly tableRows = computed(() => {
+    const running = this.page().running;
+
+    return this.rows().map((row) => {
+      const shown = plateRow(row);
+
+      if (shown.status.code === 'printing') {
+        const name = running && running.attempt_id === row.attempt_id ? running.name : null;
+
+        return { ...shown, status: { ...shown.status, name: name ?? row.plate.name } };
+      }
+
+      return shown;
+    });
+  });
 
   protected readonly bars = computed(() => timelineBars(this.rows()));
 

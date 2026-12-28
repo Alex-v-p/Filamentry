@@ -83,7 +83,12 @@ def test_5_the_enclosure_with_its_sliced_file_is_one_import(incoming: Incoming) 
     plates = page["review"]["plates"]
     figures = [one["after"] for one in plates]
 
-    assert incoming.client.get(f"{API}/files").json()["total"] == 1
+    imports = incoming.client.get(f"{API}/files").json()
+    assert imports["total"] == 1
+    [row] = imports["items"]
+    assert row["found"]["plates"] == 12
+    assert row["found"]["plates_without_grams"] == 0
+    assert row["found"]["known_grams"] == "1110.57"
     assert page["review"]["waiting_for"] == ["parts"]
     assert len(page["review"]["parts"]) == 11
     assert [one["number"] for one in plates] == [f"{number:02}" for number in range(1, 13)]

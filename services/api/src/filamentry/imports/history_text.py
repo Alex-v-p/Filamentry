@@ -267,7 +267,11 @@ def shapes_linked(
 
 
 def estimate_entered(actor: Actor, model: LinkedItem, change: PlateChange) -> Words:
-    detail = _old_to_new(change)
+    detail: Wording = (
+        t"Previous estimate unknown. Now {change.new}."
+        if change.old == "unknown"
+        else _old_to_new(change)
+    )
 
     return Words(
         sentence=t"Entered an estimate for {change.plate} of {model}",
