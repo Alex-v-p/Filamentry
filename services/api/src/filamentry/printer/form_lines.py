@@ -123,6 +123,7 @@ def _open_form(
         for one in in_slots
         if (one in unanswered if one.spool_id is None else one.spool_id not in there)
     ]
+    open_places = Counter(one.spool_id for one in others)
 
     lines += [
         _open_line(
@@ -132,6 +133,7 @@ def _open_form(
             measured.get(one.spool_id) if one.spool_id else None,
             was_changed=bool(saved)
             or (one.slot_kind is not None and per_slot[one.slot_kind, one.channel] > 1),
+            is_divided=open_places[one.spool_id] > 1,
         )
         for one in others
     ]
@@ -218,7 +220,9 @@ def _open_line(
     measured: Measured | NotMeasured | None,
     *,
     was_changed: bool,
+    is_divided: bool,
 ) -> DraftLine:
+    """``is_divided``: the spool was in more than one slot during the print."""
     spool = None if place.spool_id is None else stock.get(place.spool_id)
     line = DraftLine(
         spool,
@@ -230,6 +234,10 @@ def _open_line(
 
     # A weighing that measured the print goes before every estimate.
     if isinstance(measured, Measured):
+        if is_divided:
+            # It measured the lines together, and nobody knows how the grams are divided.
+            return line
+
         return replace(
             line,
             grams=measured.used_g,

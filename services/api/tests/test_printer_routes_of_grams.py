@@ -476,6 +476,22 @@ def test_route_37_a_swap_during_the_print(workshop: Workshop) -> None:
     assert amounts(workshop, "Black C") == (173, 162, 11)
 
 
+def test_a_weighing_is_not_filled_in_twice_for_a_spool_from_two_slots(workshop: Workshop) -> None:
+    """Both lines are from Black A, and 12 g came off it in all."""
+    workshop.weigh("Black A", 192, "09:00")
+    label = workshop.observed("Label", 1, 2, started="18:01", ended="18:36")
+    workshop.swap(2, "Black A", "18:10")
+    workshop.weigh("Black A", 180, "19:00")
+
+    lines = [
+        (one["channel"], one["suggested_g"])
+        for one in workshop.form(label)["lines"]
+        if one["spool"] is not None and one["spool"]["label"] == "Black A"
+    ]
+
+    assert lines == [(1, None), (2, None)]
+
+
 def test_a_plate_with_a_swap_names_the_estimate_for_both_together(
     workshop: Workshop, printed: UUID
 ) -> None:
