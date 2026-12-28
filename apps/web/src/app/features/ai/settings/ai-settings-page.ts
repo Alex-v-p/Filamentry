@@ -49,7 +49,7 @@ interface SwitchRow {
   key: SettingSwitch;
   label: string;
   hint?: string;
-  reason?: string | null;
+  reason: string | null;
 }
 
 @Component({
@@ -181,6 +181,7 @@ export class AiSettingsPage {
       {
         key: 'tags_for_new_models',
         label: 'Suggest tags for new models',
+        reason: null,
         hint:
           tagsProblem || !settings.tags_on
             ? 'Rules only.'
@@ -240,7 +241,14 @@ export class AiSettingsPage {
     value: boolean,
     control: SwitchField,
   ): Promise<void> {
-    control.checked.set(this.checked(settings, row.key));
+    const savedValue = this.checked(settings, row.key);
+
+    // Resetting the model emits checkedChange as well. Only a new choice can be saved.
+    if (value === savedValue) {
+      return;
+    }
+
+    control.checked.set(savedValue);
 
     if (this.actions.busy() || this.confirmation() || this.offline() || row.reason) {
       return;
@@ -285,7 +293,7 @@ export class AiSettingsPage {
   protected changeCamera(value: boolean, control: SwitchField): void {
     const camera = this.camera();
 
-    if (camera) {
+    if (camera && value !== camera.is_on) {
       control.checked.set(camera.is_on);
 
       if (!this.cameraReason() && !this.detection.refreshFailed()) {

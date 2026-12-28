@@ -178,6 +178,7 @@ describe('AI settings and runs', () => {
     expect(document.body.textContent).toContain(
       'Written answers, suggested tags by AI and search by meaning stop.',
     );
+    http.expectNone((request) => request.method === 'PUT');
 
     await press(button('Turn AI off'));
 
@@ -260,6 +261,7 @@ describe('AI settings and runs', () => {
     const accept = switches().at(-1);
 
     await press(accept);
+    http.expectNone((request) => request.method === 'PUT');
     await press(button('Keep asking me'));
     await vi.waitFor(() => expect(accept?.getAttribute('aria-disabled')).toBeNull());
 

@@ -29,7 +29,7 @@
                 hideLabel
                 [checked]="checked(current, row.key)"
                 [disabled]="actions.busy() || confirmation() || settings.refreshFailed()"
-                [unavailable]="offline() ? 'Needs a connection' : row.reason ?? null"
+                [unavailable]="offline() ? 'Needs a connection' : row.reason"
                 [saveStatus]="actions.isSaving(row.key) ? actions.status() : 'idle'"
                 (checkedChange)="changeSwitch(current, row, $event, control)"
               />
@@ -284,7 +284,7 @@
                               >
                                 {{ task[run.sort] }}
                                 @if (run.subject?.name; as name) {
-                                  <span class="b"> · {{ name }}</span>
+                                  <span class="b">{{ ' · ' + name }}</span>
                                 }
                               </button>
                             } @else {
