@@ -17,7 +17,7 @@ import { Icon } from '../../../shared/ui/icon/icon';
 import { SampleMark } from '../../../shared/ui/numbers';
 import { Surfaces, openMenu, protectChanges } from '../../../shared/ui/surface';
 import { TagActions } from './tag-actions';
-import { SuggestedTag, TagDecision, changedWords, evidenceText, tagError } from './tag-words';
+import { SuggestedTag, TagDecision, changedWords, editedTagDecision, evidenceText, tagError } from './tag-words';
 
 @Component({
   selector: 'app-suggestion-row',
@@ -109,11 +109,11 @@ export class SuggestionRow {
       return;
     }
 
-    this.decide(word === this.tag().tag ? 'accept' : 'change', word);
+    this.decided.emit(editedTagDecision(this.tag(), word));
   }
 
-  protected decide(decision: TagDecision['decision'], tag?: string): void {
-    this.decided.emit({ decision, suggestion_id: this.tag().id, tag });
+  protected decide(decision: TagDecision['decision']): void {
+    this.decided.emit({ decision, suggestion_id: this.tag().id });
   }
 
   protected again(event: Event): void {

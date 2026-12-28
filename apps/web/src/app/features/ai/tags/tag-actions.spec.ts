@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PendingSaves } from '../../../core/saves/pending-saves';
 import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { Toasts } from '../../../shared/ui/toast';
 import { TagActions } from './tag-actions';
@@ -26,8 +27,10 @@ const EXISTING: SuggestedTag = {
 };
 
 function setup() {
-  const { providers } = fakeSaving();
-  const toasts = { error: vi.fn(), success: vi.fn(), worked: vi.fn() };
+  const { providers, lookUps } = fakeSaving();
+  const toasts = {
+    error: vi.fn(), success: vi.fn(), worked: vi.fn(), noAnswer: vi.fn(() => 1),
+  };
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -41,6 +44,7 @@ function setup() {
     actions: TestBed.inject(TagActions),
     http: TestBed.inject(HttpTestingController),
     toasts,
+    lookUps,
   };
 }
 
@@ -107,4 +111,53 @@ describe('saving tag decisions', () => {
     );
     http.verify();
   });
+  it('puts back the tags from the new undo event, even when some selected tags were skipped', async () => {
+    const { actions, http, toasts } = setup();
+    actions.automatic('undo', ['already-undone', 'removed-now'], document.body);
+    http.expectOne('/api/v1/ai/automatic-tags/undo').flush({
+      changed: 1,
+      event_id: 'this-undo',
+      event_ids: ['this-undo'],
+    });
+
+    await vi.waitFor(() => expect(toasts.success).toHaveBeenCalled());
+    const [text, options] = toasts.success.mock.calls[0];
+    expect(text).toBe('AI tags removed');
+    expect(options.action.label).toBe('Put back');
+    options.action.run();
+
+    const putBack = http.expectOne('/api/v1/activity/this-undo/undo');
+    expect(putBack.request.headers.has('Idempotency-Key')).toBe(true);
+    expect(putBack.request.body).toBeNull();
+    http.expectNone('/api/v1/ai/automatic-tags/put-back');
+    putBack.flush({ event_id: 'put-back', changes: {} });
+    await vi.waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(2));
+    http.verify();
+  });
+
+  it.each(['accept', 'reject'] as const)('looks up a lost %s answer without sending it twice', async (decision) => {
+    const { actions, http, lookUps, toasts } = setup();
+    const submitted = [{ suggestion_id: 'one-suggestion', decision }];
+    const finished = vi.fn();
+
+    actions.decide(submitted, undefined, finished);
+    const sent = http.expectOne(DECIDE);
+    const key = sent.request.headers.get('Idempotency-Key');
+    expect(key).not.toBeNull();
+    sent.error(new ProgressEvent('error'));
+    await vi.waitFor(() => expect(toasts.noAnswer).toHaveBeenCalled());
+
+    actions.decide(submitted);
+    http.expectNone(DECIDE);
+    lookUps.answer = {
+      state: 'done',
+      result: { results: [{ suggestion_id: 'one-suggestion', error_code: null, message: null, suggestion: null }] },
+    };
+
+    await TestBed.inject(PendingSaves).lookUpNow();
+    await vi.waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
+    expect(lookUps.asked).toContain(key);
+    http.verify();
+  });
+
 });

@@ -8,11 +8,10 @@ import { Toasts } from '../../../shared/ui/toast';
 import { DecisionResult, TagDecision, canUndo, decisionError, decisionText } from './tag-words';
 
 type Schema = components['schemas'];
-type AutomaticAction = 'undo' | 'put-back' | 'keep';
+type AutomaticAction = 'undo' | 'keep';
 
 const AUTOMATIC_TEXT = {
   undo: 'AI tags removed',
-  'put-back': 'AI tags put back',
   keep: 'Tags kept as yours',
 } satisfies Record<AutomaticAction, string>;
 
@@ -168,7 +167,6 @@ export class TagActions {
   ): SaveAction<Schema['AutomaticTagsChanged']> {
     const path = {
       undo: '/api/v1/ai/automatic-tags/undo',
-      'put-back': '/api/v1/ai/automatic-tags/put-back',
       keep: '/api/v1/ai/automatic-tags/keep',
     } as const;
 
@@ -188,9 +186,10 @@ export class TagActions {
         }
 
         if (action === 'undo') {
+          const eventId = answer.event_id;
           this.toasts.success(AUTOMATIC_TEXT[action], {
             about,
-            action: { label: 'Put back', run: () => this.automatic('put-back', ids, about) },
+            action: eventId ? { label: 'Put back', run: () => this.putBack(eventId, about) } : undefined,
           });
           return;
         }
@@ -202,6 +201,26 @@ export class TagActions {
         };
       },
     };
+  }
+
+  private putBack(eventId: string, about: HTMLElement): void {
+    // The history entry covers only the tags this undo actually removed.
+    void this.saves.run({
+      doing: 'putting the AI tags back',
+      notDone: 'Couldn’t put the AI tags back.',
+      about,
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/activity/{event_id}/undo', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
+      done: () => {
+        this.refresh();
+
+        return { text: 'AI tags put back' };
+      },
+      refused: () => this.refresh(),
+    });
   }
 
   private undoKeep(eventIds: string[], about: HTMLElement): SaveAction<unknown> {

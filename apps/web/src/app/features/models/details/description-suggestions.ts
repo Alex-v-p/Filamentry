@@ -1,16 +1,4 @@
-import {
-  Component,
-  ElementRef,
-  Injector,
-  afterNextRender,
-  computed,
-  effect,
-  inject,
-  linkedSignal,
-  signal,
-  untracked,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { of } from 'rxjs';
 
 import { AiState } from '../../../core/ai/ai-state';
@@ -24,20 +12,16 @@ import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import { SampleMark } from '../../../shared/ui/numbers';
-import { Surfaces, protectChanges } from '../../../shared/ui/surface';
+import { Surfaces } from '../../../shared/ui/surface';
 import { evidenceText } from '../../ai/tags/tag-words';
-import { Done, ModelSaves } from '../data/model-saves';
 import { ModelStore } from '../data/model-store';
-import { EditValues, editBody, editValues } from '../edit/edit-values';
-import { askQuestion } from '../states/question-dialog';
+import { openDescriptionEditor } from './description-editor';
 import { FoldedText } from './folded-text';
 
 type Schema = components['schemas'];
 type Run = Schema['RunRow'];
 type DescriptionChoice = Schema['DescriptionChoice'];
 type Suggestion = Schema['SuggestedDescription'];
-
-const MAX_DESCRIPTION = 500;
 
 @Component({
   selector: 'app-description-suggestions',
@@ -49,9 +33,7 @@ export class DescriptionSuggestions {
   private readonly ai = inject(AiState);
   private readonly api = inject(ApiClient);
   private readonly follower = inject(RunFollow);
-  private readonly injector = inject(Injector);
   private readonly actions = inject(SaveActions);
-  private readonly saves = inject(ModelSaves);
   private readonly surfaces = inject(Surfaces);
   protected readonly store = inject(ModelStore);
   protected readonly offline = inject(Connection).isOffline;
@@ -136,33 +118,31 @@ export class DescriptionSuggestions {
     return !!run && pendingRun(run);
   });
 
+  protected readonly loadingResult = computed(
+    () => this.run()?.status === 'succeeded' && this.suggestions.busy(),
+  );
+
   protected readonly noSuggestion = computed(() => {
     const run = this.run();
 
-    return run && !this.running() && run.status !== 'cancelled';
+    if (!run || pendingRun(run) || run.status === 'cancelled') {
+      return false;
+    }
+
+    if (run.status !== 'succeeded') {
+      return true;
+    }
+
+    const result = this.suggestions.data();
+
+    return !!result && !result.description && !this.suggestions.busy() &&
+      !this.suggestions.outdated() && !this.suggestions.problem();
   });
 
   protected readonly date = formatDate;
   protected readonly saving = signal(false);
-  protected readonly editing = linkedSignal<string | undefined, EditValues | null>({
-    source: () => this.store.modelId(),
-    computation: () => null,
-  });
-  protected readonly edited = signal('');
-  protected readonly error = signal<string | null>(null);
-  protected readonly length = computed(() => [...this.edited()].length);
-  protected readonly maximum = MAX_DESCRIPTION;
-  private readonly editor = viewChild<ElementRef<HTMLTextAreaElement>>('editor');
 
   constructor() {
-    protectChanges(() => {
-      const entry = this.editing();
-
-      return entry && entry.description !== this.edited() && !this.saving()
-        ? 'Your changes to the description aren’t saved.'
-        : null;
-    });
-
     effect((onCleanup) => {
       const run = this.run();
 
@@ -184,7 +164,8 @@ export class DescriptionSuggestions {
       const server = this.suggestions.data();
       const model = this.store.data()?.model;
 
-      if (server && model && !this.suggestions.outdated()) {
+      if (server && model && !this.suggestions.outdated() && !this.suggestions.busy() &&
+          !this.suggestions.problem()) {
         untracked(() => {
           const run = this.requested();
           if (run?.status === 'succeeded' && server.description) {
@@ -198,7 +179,7 @@ export class DescriptionSuggestions {
   protected start(event: Event): void {
     const id = this.store.modelId();
 
-    if (!id || !this.canSuggest() || this.running() || this.saving()) {
+    if (!id || !this.canSuggest() || this.running() || this.loadingResult() || this.saving()) {
       return;
     }
 
@@ -294,79 +275,18 @@ export class DescriptionSuggestions {
     };
   }
 
-  protected write(text: string): void {
+  protected write(text: string, event: Event): void {
     const model = this.store.data()?.model;
-    if (!model || model.is_archived || this.saving()) {
+
+    if (!model || model.is_archived || this.saving() || this.offline()) {
       return;
     }
 
-    this.editing.set(editValues(model));
-    this.edited.set(text);
-    this.error.set(null);
-    afterNextRender(() => this.editor()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  protected async cancelEdit(event: Event): Promise<void> {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (this.saving()) {
-      return;
-    }
-
-    const entry = this.editing();
-
-    if (
-      entry?.description === this.edited() ||
-      (await askQuestion(
-        this.surfaces,
-        {
-          title: 'Leave without saving?',
-          text: 'Your changes to the description aren’t saved.',
-          keep: 'Keep editing',
-          confirm: 'Discard changes',
-        },
-        this.editor()!.nativeElement,
-      ))
-    ) {
-      this.editing.set(null);
-    }
-  }
-
-  protected saveEdit(event: Event): void {
-    event.preventDefault();
-    const entry = this.editing();
-    const modelId = this.store.modelId();
-
-    if (!entry || !modelId || this.saving() || this.offline()) {
-      return;
-    }
-
-    if (this.length() > MAX_DESCRIPTION) {
-      this.error.set('Enter up to 500 characters.');
-      this.editor()?.nativeElement.focus();
-      return;
-    }
-
-    const body = editBody({ ...entry, description: this.edited() });
-
-    this.save<Done>({
-      doing: 'saving the description',
-      notDone: 'Couldn’t save the description.',
-      send: (idempotencyKey) =>
-        this.api.put('/api/v1/library/models/{model_id}/details', {
-          path: { model_id: modelId },
-          body,
-          idempotencyKey,
-        }),
-      readStored: (result) => of(result as unknown as Done),
-      done: (result) => {
-        if (this.store.modelId() === modelId) {
-          this.editing.set(null);
-          this.saves.saved(result, 'Description saved', () => this.store.reload());
-        }
-      },
-    });
+    openDescriptionEditor(
+      this.surfaces,
+      { store: this.store, model, initial: text },
+      event.currentTarget as HTMLElement,
+    );
   }
 
   private save<Result>(action: SaveAction<Result>): void {

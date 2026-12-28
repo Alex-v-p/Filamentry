@@ -25,7 +25,7 @@
             <button
               appButton
               small
-              [unavailable]="connection.isOffline()"
+              [unavailable]="connection.isOffline() || !automaticId(tag)"
               (click)="automatic('undo', tag, $event.currentTarget)"
             >
               Undo
@@ -33,7 +33,7 @@
             <button
               appButton
               small
-              [unavailable]="connection.isOffline()"
+              [unavailable]="connection.isOffline() || !automaticId(tag)"
               (click)="automatic('keep', tag, $event.currentTarget)"
             >
               Keep as mine

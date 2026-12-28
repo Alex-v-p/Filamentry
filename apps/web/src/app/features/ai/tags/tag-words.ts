@@ -73,6 +73,14 @@ export function canUndo(result: DecisionResult, decision: TagDecision['decision'
   );
 }
 
+export function editedTagDecision(tag: SuggestedTag, word: string): TagDecision {
+  const name = word.trim();
+
+  return name === tag.tag
+    ? { suggestion_id: tag.id, decision: 'accept' }
+    : { suggestion_id: tag.id, decision: 'change', tag: name };
+}
+
 export function tagError(word: string): string | null {
   const size = [...word.trim()].length;
 

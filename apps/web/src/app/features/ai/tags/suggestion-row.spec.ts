@@ -69,6 +69,17 @@ describe('editing a suggested tag', () => {
     });
   });
 
+  it('accepts an unchanged word without sending a tag field', async () => {
+    const { button, decided, fixture, view } = await show(TAG);
+    button('Change')!.click();
+    await fixture.whenStable();
+
+    view.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    expect(decided).toHaveBeenCalledWith({ suggestion_id: TAG.id, decision: 'accept' });
+    expect(Object.keys(decided.mock.calls[0][0])).not.toContain('tag');
+  });
+
   it('keeps an older suggestion readable and leaves acceptance out', async () => {
     const { button, view } = await show({ ...TAG, changed_since: 'tags' });
 

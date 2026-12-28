@@ -153,6 +153,7 @@ export class SuggestedTagsPage {
   protected readonly selectingAll = signal(false);
   protected readonly selectionLimit = signal(false);
   private readonly selectedDetails = new Map<string, SuggestionTarget>();
+  private readonly changeDrafts = new Map<string, string>();
 
   protected readonly review = computed(
     () =>
@@ -507,6 +508,12 @@ export class SuggestedTagsPage {
       decisions.map((one) => [one.suggestion_id, this.selectedDetails.get(one.suggestion_id)]),
     );
     this.tags.decide(decisions, about, (results) => {
+      for (const result of results) {
+        if (!result.error_code || alreadyDecided(result.error_code)) {
+          this.changeDrafts.delete(result.suggestion_id);
+        }
+      }
+
       if (startedOn.show !== this.view().show || startedOn.page !== this.view().page) {
         return;
       }
@@ -652,9 +659,17 @@ export class SuggestedTagsPage {
     }
 
     const targets = [...this.selection.ids()].flatMap((id) => this.selectedDetails.get(id) ?? []);
-    const decisions = await changeTags(this.surfaces, targets, origin);
+    const decisions = await changeTags(this.surfaces, targets, this.changeDrafts, origin);
 
     if (decisions) {
+      for (const decision of decisions) {
+        if (decision.decision === 'change' && decision.tag != null) {
+          this.changeDrafts.set(decision.suggestion_id, decision.tag);
+        } else {
+          this.changeDrafts.delete(decision.suggestion_id);
+        }
+      }
+
       this.decide(decisions, origin, true);
     }
   }

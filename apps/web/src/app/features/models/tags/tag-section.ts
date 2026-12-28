@@ -178,20 +178,26 @@ export class TagSection {
     return this.decisions().get(id) ?? null;
   }
 
+  private automaticSuggestion(tag: TagView) {
+    return this.suggestions.data()?.tags.find(
+      (one) => one.is_automatic && one.state === 'accepted' && one.tag === tag.tag,
+    );
+  }
+
   protected automaticId(tag: TagView): string | undefined {
-    return this.suggestions.data()?.tags.find((one) => one.is_automatic && one.tag === tag.tag)?.id;
+    if (this.suggestions.busy() || this.suggestions.outdated() || this.suggestions.problem()) {
+      return undefined;
+    }
+
+    return this.automaticSuggestion(tag)?.id;
   }
 
   protected isAutomatic(tag: TagView): boolean {
-    return isAddedByAi(tag) || !!this.automaticId(tag);
+    return isAddedByAi(tag) || !!this.automaticSuggestion(tag);
   }
 
   protected automaticSample(tag: TagView): boolean {
-    const suggestion = this.suggestions
-      .data()
-      ?.tags.find((one) => one.is_automatic && one.tag === tag.tag);
-
-    return suggestion?.sample ?? tag.origin === 'sample_ai';
+    return this.automaticSuggestion(tag)?.sample ?? tag.origin === 'sample_ai';
   }
 
   protected suggest(event: Event): void {
@@ -225,12 +231,8 @@ export class TagSection {
     const origin = target as HTMLElement;
     const id = this.automaticId(tag);
 
-    if (id) {
+    if (id && !this.connection.isOffline()) {
       this.aiTags.automatic(action, [id], origin);
-    } else if (action === 'keep') {
-      this.keep(tag, origin);
-    } else {
-      this.remove(tag, origin);
     }
   }
 
@@ -287,25 +289,6 @@ export class TagSection {
         done: `Removed “${tag.tag}”`,
         send: (idempotencyKey) =>
           this.api.post('/api/v1/library/models/{model_id}/tags/remove', {
-            path: { model_id: this.store.modelId()! },
-            body: { tag: tag.tag },
-            idempotencyKey,
-          }),
-      },
-      this.reload,
-    );
-  }
-
-  protected keep(tag: TagView, origin: EventTarget | null): void {
-    void this.saves.run(
-      {
-        doing: `keeping the tag ${tag.tag}`,
-        notDone: 'Couldn’t keep the tag.',
-        about: origin as HTMLElement,
-        show: () => this.showTags((tags) => withTag(tags, tag.tag)),
-        done: `“${tag.tag}” is yours now`,
-        send: (idempotencyKey) =>
-          this.api.post('/api/v1/library/models/{model_id}/tags/keep', {
             path: { model_id: this.store.modelId()! },
             body: { tag: tag.tag },
             idempotencyKey,
@@ -387,18 +370,24 @@ export class TagSection {
         unavailable: offline,
         run: () => openTagDialog(this.surfaces, { store: this.store, tag: tag.tag }, origin),
       },
-      {
-        text: 'Remove from this model',
-        unavailable: offline,
-        run: () => this.remove(tag, origin),
-      },
     ];
 
     if (this.isAutomatic(tag)) {
+      const unavailable = offline ?? (!this.automaticId(tag) ? 'Waiting for the AI tag.' : undefined);
+
+      entries.push(
+        { text: 'Undo', unavailable, run: () => this.automatic('undo', tag, origin) },
+        { text: 'Keep as mine', unavailable, run: () => this.automatic('keep', tag, origin) },
+      );
+    } else {
       entries.push({
-        text: 'Keep as mine',
+        text: 'Remove from this model',
         unavailable: offline,
-        run: () => this.automatic('keep', tag, origin),
+        run: () => {
+          if (!this.isAutomatic(tag)) {
+            this.remove(tag, origin);
+          }
+        },
       });
     }
 

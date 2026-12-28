@@ -9,9 +9,14 @@ import {
   injectSurface,
 } from '../../../shared/ui/surface';
 import { SuggestionTarget } from './suggestion-target';
-import { TagDecision, tagError } from './tag-words';
+import { TagDecision, editedTagDecision, tagError } from './tag-words';
 
 export const CHANGE_LIMIT = 20;
+
+interface ChangeTagsData {
+  targets: SuggestionTarget[];
+  drafts: ReadonlyMap<string, string>;
+}
 
 @Component({
   selector: 'app-change-tags-dialog',
@@ -19,16 +24,19 @@ export const CHANGE_LIMIT = 20;
   templateUrl: './change-tags-dialog.html',
 })
 class ChangeTagsDialog {
-  protected readonly surface = injectSurface<SuggestionTarget[], TagDecision[]>();
-  protected readonly targets = this.surface.data;
-  protected readonly words = signal(this.targets.map(({ tag }) => tag.tag));
+  protected readonly surface = injectSurface<ChangeTagsData, TagDecision[]>();
+  protected readonly targets = this.surface.data.targets;
+  private readonly initialWords = this.targets.map(
+    ({ tag }) => this.surface.data.drafts.get(tag.id) ?? tag.tag,
+  );
+  protected readonly words = signal(this.initialWords);
   protected readonly same = signal(false);
   protected readonly oneWord = signal('');
   protected readonly submitted = signal(false);
   protected readonly tagError = tagError;
 
   protected readonly unsaved = computed(() =>
-    this.same() || this.words().some((word, index) => word !== this.targets[index].tag.tag)
+    this.same() || this.words().some((word, index) => word !== this.initialWords[index])
       ? 'Your changes to the tags aren’t saved.'
       : null,
   );
@@ -46,21 +54,20 @@ class ChangeTagsDialog {
       return;
     }
 
-    this.surface.close(
-      this.targets.map(({ tag }, index): TagDecision => ({
-        suggestion_id: tag.id,
-        decision: words[index].trim() === tag.tag ? 'accept' : 'change',
-        tag: words[index].trim(),
-      })),
-    );
+    this.surface.close(this.targets.map(({ tag }, index) => editedTagDecision(tag, words[index])));
   }
 }
 
-export function changeTags(surfaces: Surfaces, targets: SuggestionTarget[], origin: HTMLElement) {
-  return surfaces.open<ChangeTagsDialog, SuggestionTarget[], TagDecision[]>(ChangeTagsDialog, {
+export function changeTags(
+  surfaces: Surfaces,
+  targets: SuggestionTarget[],
+  drafts: ReadonlyMap<string, string>,
+  origin: HTMLElement,
+) {
+  return surfaces.open<ChangeTagsDialog, ChangeTagsData, TagDecision[]>(ChangeTagsDialog, {
     kind: 'dialog',
     title: `Change ${targets.length} tags`,
     origin,
-    data: targets,
+    data: { targets, drafts },
   }).closed;
 }
