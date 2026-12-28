@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity.contracts import OWNER, Actor, ActorType
 from filamentry.activity.samples import samples_once
 from filamentry.ai import suggestions as ai_suggestions
+from filamentry.ai import trial_page as ai_trial_page
 from filamentry.core.colours import SWATCHES
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
@@ -105,6 +106,9 @@ def load_demo(session: Session, on_model: Callable[[int], None] = lambda done: N
 
     with samples_once(), note_what_is_made() as made:
         _load(session, on_model, made)
+
+    # Leaves a trial of the owner alone.
+    ai_trial_page.load_example(session)
 
     return Loaded.LOADED
 
