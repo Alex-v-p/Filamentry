@@ -54,7 +54,24 @@
       }
     }
 
-    @if (placeQuestion(); as question) {
+    @if (otherShape(); as ways) {
+      <fieldset class="panel col g8 p-5">
+        <legend class="t2">This file has another shape</legend>
+
+        @for (way of ways; track way.words) {
+          <label class="radio">
+            <input
+              type="radio"
+              name="other-shape"
+              [checked]="typed()?.belongs_to?.kind === way.belongsTo.kind"
+              (change)="answerPlace(way.belongsTo)"
+            />
+
+            <span>{{ way.words }}</span>
+          </label>
+        }
+      </fieldset>
+    } @else if (placeQuestion(); as question) {
       <app-which-plate
         [question]="question"
         [answer]="typed()?.belongs_to ?? null"
