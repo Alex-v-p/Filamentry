@@ -1,5 +1,5 @@
 /** One clear match, shown large with why it matches: boards A3 and A5. */
-import { Component, computed, effect, inject, input, untracked } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { Clock } from '../../../core/format/clock';
@@ -42,6 +42,8 @@ export class LargeMatch {
   private readonly actions = inject(ModelActions);
 
   private readonly libraryFacts = inject(LibraryFacts);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly clock = inject(Clock);
 
@@ -90,7 +92,7 @@ export class LargeMatch {
     effect((onCleanup) => {
       const modelId = this.modelId();
 
-      onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+      onCleanup(untracked(() => this.libraryFacts.watch(modelId, this.element)));
     });
   }
 

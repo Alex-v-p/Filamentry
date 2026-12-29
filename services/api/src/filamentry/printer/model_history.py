@@ -12,10 +12,11 @@ from enum import StrEnum
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.clock import local_timezone
+from filamentry.core.errors import NotFoundError
 from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.imports import service as imports
 from filamentry.library import service as library
@@ -201,20 +202,19 @@ def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
 
     Also of parts that were removed: "All prints" lists those under this model as well.
     """
-    # Refuses a model that isn't there.
-    library.model_context(session, model_id)
+    if model_id not in library.model_names(session, [model_id]):
+        raise NotFoundError("This model does not exist.")
+
     names = library.every_revision_of(session, model_id)
     plate_ids = [one.plate_id for one in imports.plates_for_model(session, model_id)]
     of_revisions = select(AttemptContentRow.attempt_id).where(
         AttemptContentRow.revision_id.in_(names)
     )
+    of_plates = select(Attempt.id).where(Attempt.plate_id.in_(plate_ids), ~_HAS_CONTENTS)
     rows = session.scalars(
         select(Attempt)
         .where(
-            or_(
-                Attempt.id.in_(of_revisions),
-                Attempt.plate_id.in_(plate_ids) & ~_HAS_CONTENTS,
-            ),
+            Attempt.id.in_(of_revisions.union_all(of_plates)),
             Attempt.merged_into_id.is_(None),
             Attempt.removed_at.is_(None),
         )

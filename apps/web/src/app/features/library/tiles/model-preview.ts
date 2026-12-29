@@ -2,6 +2,7 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
   computed,
   effect,
   inject,
@@ -26,7 +27,7 @@ type Shown = Pick<ModelSummary, 'id' | 'preview_state' | 'preview_file_id'>;
   host: { class: '@container block size-full' },
   template: `
     @if (source(); as src) {
-      <img [src]="src" alt="" loading="lazy" (error)="failed()" />
+      <img [src]="src" alt="" loading="lazy" (load)="loaded(src)" (error)="failed()" />
     } @else {
       <span class="s flex size-full flex-col items-center justify-center gap-2 p-4 text-center">
         <app-icon [name]="model().preview_state === 'link_only' ? 'link' : 'file'" [size]="26" />
@@ -47,6 +48,8 @@ export class ModelPreview {
   private readonly copy = inject(DeviceCopy);
 
   private readonly libraryFacts = inject(LibraryFacts);
+
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly modelId = computed(() => this.model().id);
 
@@ -109,7 +112,7 @@ export class ModelPreview {
       const modelId = this.modelId();
 
       if (this.model().preview_state === 'making') {
-        onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+        onCleanup(untracked(() => this.libraryFacts.watch(modelId, this.element)));
       }
     });
 
@@ -142,5 +145,13 @@ export class ModelPreview {
 
   protected failed(): void {
     this.errors.update((count) => count + 1);
+  }
+
+  protected loaded(source: string): void {
+    const fileId = this.fileId();
+
+    if (fileId && !this.store.isOffline() && source === this.source()) {
+      void this.copy.rememberPicture(fileId, this.errors() > 0);
+    }
   }
 }

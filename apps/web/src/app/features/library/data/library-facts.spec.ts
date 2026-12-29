@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
@@ -30,6 +30,49 @@ const kept: StoredLibrary = {
 };
 
 describe('the facts of a tile', () => {
+  it('only reads facts for tiles near the viewport', async () => {
+    const callbacks: { report?: IntersectionObserverCallback } = {};
+    const observer = { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function (callback: IntersectionObserverCallback) {
+        callbacks.report = callback;
+        return observer;
+      }),
+    );
+
+    try {
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: DEVICE_STORAGE, useValue: memoryStorage().storage },
+        ],
+      });
+
+      const store = TestBed.inject(LibraryFacts);
+      const http = TestBed.inject(HttpTestingController);
+      const tile = document.createElement('div');
+      const stop = store.watch('model-1', tile);
+
+      await Promise.resolve();
+      http.expectNone((request) => request.url === '/api/v1/catalogue/facts');
+
+      callbacks.report?.(
+        [{ target: tile, isIntersecting: true } as IntersectionObserverEntry],
+        observer as unknown as IntersectionObserver,
+      );
+      await Promise.resolve();
+
+      http.expectOne((request) => request.url === '/api/v1/catalogue/facts').flush([]);
+      stop();
+      expect(observer.unobserve).toHaveBeenCalledWith(tile);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('are the last known ones without the server, also after a reload', async () => {
     const { storage } = memoryStorage(kept);
 

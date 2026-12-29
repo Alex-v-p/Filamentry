@@ -47,6 +47,20 @@ export class LibraryFacts {
   /** How many tiles show each model. */
   private readonly watched = new Map<string, number>();
 
+  private readonly visibility = new Map<Element, (nearby: boolean) => void>();
+
+  private readonly observer =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              this.visibility.get(entry.target)?.(entry.isIntersecting);
+            }
+          },
+          { rootMargin: '400px' },
+        );
+
   private readonly asked = new Set<string>();
 
   private isAsking = false;
@@ -68,6 +82,7 @@ export class LibraryFacts {
 
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      this.observer?.disconnect();
       unregister();
     });
   }
@@ -97,10 +112,39 @@ export class LibraryFacts {
     return this.lastKnown.get(modelId) ?? this.deviceCopy.library()?.tiles?.[modelId];
   }
 
-  /** Call the result when the tile is gone. */
-  watch(modelId: string): () => void {
+  /** Refresh a tile while it is near the viewport. Call the result when the tile is gone. */
+  watch(modelId: string, element: Element): () => void {
+    const observer = this.observer;
+
+    if (!observer) {
+      return this.watchNearby(modelId);
+    }
+
+    let stop: (() => void) | null = null;
+    this.visibility.set(element, (nearby) => {
+      if (nearby) {
+        stop ??= this.watchNearby(modelId);
+      } else {
+        stop?.();
+        stop = null;
+      }
+    });
+    observer.observe(element);
+
+    return () => {
+      observer.unobserve(element);
+      this.visibility.delete(element);
+      stop?.();
+    };
+  }
+
+  private watchNearby(modelId: string): () => void {
     this.watched.set(modelId, (this.watched.get(modelId) ?? 0) + 1);
-    this.ask(modelId);
+    const received = Object.values(this.lastKnown.get(modelId)?.arrivedAt ?? {});
+
+    if (!received.some((time) => Date.now() - time < FACTS_REFRESH_MS)) {
+      this.ask(modelId);
+    }
 
     return () => {
       const count = (this.watched.get(modelId) ?? 1) - 1;
@@ -122,7 +166,7 @@ export class LibraryFacts {
 
     this.isAsking = true;
     queueMicrotask(() => {
-      const ids = [...this.asked];
+      const ids = [...this.asked].filter((id) => this.watched.has(id));
 
       this.asked.clear();
       this.isAsking = false;

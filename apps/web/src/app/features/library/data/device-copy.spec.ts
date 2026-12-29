@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { SessionCache } from '../../../core/data/session-cache';
@@ -33,6 +33,43 @@ describe('DeviceCopy', () => {
 
     expect(memory.stored()?.models.length).toBe(MOST_MODELS_KEPT);
     expect(memory.stored()?.models[0].id).toBe('1000');
+  });
+
+  it('keeps the list without fetching thumbnails for unseen models', async () => {
+    const { copy, memory } = setup();
+    const http = TestBed.inject(HttpTestingController);
+    const picture = model({ preview_state: 'ready', preview_file_id: 'below-the-fold' });
+    const save = copy.remember([picture], null, {});
+
+    await vi.waitFor(() => expect(memory.stored()?.models).toEqual([picture]));
+    http.expectNone('/api/v1/library/files/below-the-fold/thumbnail');
+    await save;
+  });
+
+  it('keeps a displayed thumbnail for offline use', async () => {
+    const { copy, memory } = setup();
+    const write = vi.spyOn(memory.storage, 'writePreview');
+    const picture = 'synthetic picture';
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(picture, { headers: { 'Content-Type': 'image/png' } }));
+    const fileId = 'seen';
+
+    try {
+      await copy.remember([model({ preview_state: 'ready', preview_file_id: fileId })], null, {});
+      await copy.rememberPicture(fileId, false);
+
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/library/files/seen/thumbnail',
+        expect.objectContaining({ cache: 'force-cache' }),
+      );
+      expect(write).toHaveBeenCalledWith(
+        fileId,
+        expect.objectContaining({ size: picture.length, type: 'image/png' }),
+      );
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('dates the offline banner from what it kept, after the app was opened anew', async () => {

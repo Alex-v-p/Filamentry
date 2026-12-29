@@ -2,6 +2,7 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
   computed,
   effect,
   inject,
@@ -138,6 +139,8 @@ export class FitRowView {
 
   private readonly libraryFacts = inject(LibraryFacts);
 
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   private readonly api = inject(ApiClient);
 
   private readonly destroyRef = inject(DestroyRef);
@@ -158,7 +161,7 @@ export class FitRowView {
     effect((onCleanup) => {
       const modelId = this.modelId();
 
-      onCleanup(untracked(() => this.libraryFacts.watch(modelId)));
+      onCleanup(untracked(() => this.libraryFacts.watch(modelId, this.element)));
     });
   }
 

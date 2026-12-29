@@ -116,7 +116,7 @@ class Revision(IdMixin, TimestampMixin, VersionMixin, Base):
         ),
     )
 
-    part_id: Mapped[UUID] = mapped_column(ForeignKey("library_parts.id"))
+    part_id: Mapped[UUID] = mapped_column(ForeignKey("library_parts.id"), index=True)
     label: Mapped[str]
     notes: Mapped[str | None] = mapped_column(Text)
     fit: Mapped[str]  # the verdict of the latest fit record, kept here for filtering

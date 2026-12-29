@@ -1,12 +1,12 @@
 """Which models a query shows, and in which order."""
 
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.library.contracts import (
@@ -18,10 +18,10 @@ from filamentry.library.contracts import (
     ResultLayout,
     SearchOutcome,
 )
-from filamentry.library.filters import passing, resolve_names
+from filamentry.library.filters import FILTERS, passing, resolve_names
 from filamentry.library.matching import FIELDS, Matches, match_library
-from filamentry.library.models import TagName
-from filamentry.library.traits import ModelTraits, load_traits, with_unconfirmed
+from filamentry.library.models import Model, TagName
+from filamentry.library.traits import NAME_ORDER, ModelTraits, load_traits, with_unconfirmed
 
 # "Related" beside one clear match.
 MAX_RELATED = 6
@@ -197,6 +197,19 @@ def ranked_models(
     ``among`` leaves out others before the layout of search results is chosen: for a caller with
     filters that the library doesn't know.
     """
+    sort = query.sort or LibrarySort.RECENT
+    names_only = replace(query, favourites_only=False)
+
+    if (
+        not (query.text and query.text.strip())
+        and not query.recent_only
+        and not query.tags
+        and not query.collections
+        and sort is not LibrarySort.LAST_PRINTED
+        and not any(one.is_on(names_only) for one in FILTERS)
+    ):
+        return _rank_by_model(session, query, sort, among)
+
     library = open_library(session, query, among=among, cache=cache)
     shown = library.shown(library.passing())
     model_ids = tuple(model.id for model in shown.models)
@@ -218,6 +231,39 @@ def ranked_models(
             matched_fields=tuple(field for field in FIELDS if field in matched_fields),
         ),
     )
+
+
+def _rank_by_model(
+    session: Session, query: LibraryQuery, sort: LibrarySort, among: Collection[UUID] | None
+) -> Ranking:
+    """Use only the model row when related rows can't affect the result."""
+    statement = select(Model.id)
+
+    if query.archived_only:
+        statement = statement.where(Model.archived_at.is_not(None))
+    elif not query.include_archived:
+        statement = statement.where(Model.archived_at.is_(None))
+
+    if query.favourites_only:
+        statement = statement.where(Model.favourited_at.is_not(None))
+
+    if among is not None:
+        statement = statement.where(Model.id.in_(among))
+
+    by_name = (func.lower(Model.name).collate(NAME_ORDER), Model.created_at, Model.id)
+    order: tuple[Any, ...]
+
+    if sort is LibrarySort.NAME:
+        order = tuple(one.desc() for one in by_name) if query.reverse else by_name
+    elif sort in (LibrarySort.RECENT, LibrarySort.RELEVANCE):
+        opened = Model.last_opened_at.asc() if query.reverse else Model.last_opened_at.desc()
+        unopened = case((Model.last_opened_at.is_(None), Model.created_at)).desc()
+        order = (opened.nulls_last(), unopened, *by_name)
+    else:
+        moment = Model.created_at if sort is LibrarySort.ADDED else Model.updated_at
+        order = (moment.asc() if query.reverse else moment.desc(), *by_name)
+
+    return Ranking(tuple(session.scalars(statement.order_by(*order))))
 
 
 def library_counts(session: Session) -> LibraryCounts:

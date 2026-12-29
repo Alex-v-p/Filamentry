@@ -4,12 +4,14 @@ The functions live in one file per subject; this is the only place other modules
 """
 
 from filamentry.spools.booking_again import settle_again
+from filamentry.spools.books import spools_with_weighing_notes
 from filamentry.spools.catalogue import (
     add_spool,
     find_spools,
     get_spool,
     list_stock,
     low_stock,
+    spool_amounts,
     update_spool,
 )
 from filamentry.spools.codes import find_by_code
@@ -148,9 +150,11 @@ __all__ = [
     "slot_states",
     "slots_at",
     "slots_during",
+    "spool_amounts",
     "spool_history",
     "spool_ledger",
     "spools_of_print",
+    "spools_with_weighing_notes",
     "stock_for_plan",
     "undo",
     "unlink_run",

@@ -105,7 +105,7 @@ from filamentry.library.recent_searches import (
     recent_searches,
     record_search,
 )
-from filamentry.library.records import recorded_as_demo
+from filamentry.library.records import model_names, recorded_as_demo
 from filamentry.library.related import answer_related, answered_pairs
 from filamentry.library.revisions import (
     RevisionName,
@@ -140,7 +140,7 @@ from filamentry.library.sources import (
     update_source,
 )
 from filamentry.library.suggesting import near_misses, suggest
-from filamentry.library.summaries import model_summaries
+from filamentry.library.summaries import PlanningModel, model_summaries, planning_models
 from filamentry.library.tag_names import create_tag, delete_tag, list_tags, merge_tags, rename_tag
 from filamentry.library.tag_suggestions import (
     DecidedSuggestion,
@@ -180,6 +180,7 @@ __all__ = [
     "ModelMatch",
     "PartEdit",
     "PartOfPlate",
+    "PlanningModel",
     "RevisionName",
     "RowBefore",
     "Rows",
@@ -255,6 +256,7 @@ __all__ = [
     "merge_tags",
     "model_context",
     "model_files_of",
+    "model_names",
     "model_of_part",
     "model_page",
     "model_summaries",
@@ -268,6 +270,7 @@ __all__ = [
     "parts_merged_into",
     "parts_of",
     "parts_of_models",
+    "planning_models",
     "put_model_back",
     "put_rows_back",
     "ranked_models",

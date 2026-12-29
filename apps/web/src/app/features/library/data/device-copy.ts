@@ -2,9 +2,7 @@
  * The models this device loaded last, at most 500, with their pictures: what the library shows
  * when Filamentry can't be reached (D1, "Loading, errors, connection"). Signing out empties it.
  */
-import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 
 import { SessionCache } from '../../../core/data/session-cache';
 import { Connection } from '../../../core/shell/connection';
@@ -38,8 +36,6 @@ function keptTiles(
 export class DeviceCopy {
   private readonly storage = inject(DEVICE_STORAGE);
 
-  private readonly http = inject(HttpClient);
-
   private readonly connection = inject(Connection);
 
   private readonly printer = inject(PRINTER_STATUS_SOURCE);
@@ -50,6 +46,8 @@ export class DeviceCopy {
   private generation = 0;
 
   private work: Promise<void>;
+
+  private readonly savingPictures = new Set<string>();
 
   readonly library = this.current.asReadonly();
 
@@ -68,7 +66,6 @@ export class DeviceCopy {
   ): Promise<void> {
     const generation = this.generation;
 
-    // Taken now: the work ahead in the queue, such as fetching pictures, can take a while.
     const savedAt = Date.now();
 
     this.work = this.work.then(async () => {
@@ -94,7 +91,9 @@ export class DeviceCopy {
       this.current.set(library);
       await this.storage.write(library);
       markDeviceCopy();
-      await this.keepPictures(library.models, generation);
+      await this.storage.keepPreviews(
+        new Set(library.models.flatMap((model) => model.preview_file_id ?? [])),
+      );
     });
 
     return this.work;
@@ -205,6 +204,61 @@ export class DeviceCopy {
     return this.storage.readPreview(fileId);
   }
 
+  /** Keep a thumbnail after the browser has loaded it into a visible or nearby tile. */
+  async rememberPicture(fileId: string, retried: boolean): Promise<void> {
+    const generation = this.generation;
+    const key = `${generation}:${fileId}`;
+
+    if (this.savingPictures.has(key)) {
+      return;
+    }
+
+    this.savingPictures.add(key);
+
+    const isKept = () =>
+      generation === this.generation &&
+      this.current()?.models.some((model) => model.preview_file_id === fileId);
+
+    try {
+      await this.work;
+
+      if (!isKept()) {
+        return;
+      }
+
+      const alreadyKept = await this.storage.readPreview(fileId);
+
+      if (alreadyKept || !isKept()) {
+        return;
+      }
+
+      const url = retried ? `${thumbnailUrl(fileId)}?again=1` : thumbnailUrl(fileId);
+      // The visible image just loaded this URL. Take it from the browser cache if possible.
+      const response = await fetch(url, {
+        cache: 'force-cache',
+        signal: AbortSignal.timeout(30_000),
+      });
+
+      if (!response.ok) {
+        return;
+      }
+
+      const picture = await response.blob();
+
+      this.work = this.work.then(async () => {
+        if (isKept()) {
+          await this.storage.writePreview(fileId, picture);
+        }
+      });
+
+      await this.work;
+    } catch {
+      // The list remains in the copy even if the picture could not be kept.
+    } finally {
+      this.savingPictures.delete(key);
+    }
+  }
+
   forget(): Promise<void> {
     this.generation++;
     this.current.set(null);
@@ -222,31 +276,6 @@ export class DeviceCopy {
       this.current.set(stored);
       this.connection.keptFrom(stored.savedAt);
       markDeviceCopy();
-    }
-  }
-
-  private async keepPictures(models: ModelSummary[], generation: number): Promise<void> {
-    const wanted = new Set(models.flatMap((model) => model.preview_file_id ?? []));
-
-    await this.storage.keepPreviews(wanted);
-
-    for (const fileId of wanted) {
-      if (generation !== this.generation) {
-        return;
-      }
-
-      if (await this.storage.readPreview(fileId)) {
-        continue;
-      }
-
-      try {
-        const url = thumbnailUrl(fileId);
-        const picture = await firstValueFrom(this.http.get(url, { responseType: 'blob' }));
-
-        await this.storage.writePreview(fileId, picture);
-      } catch {
-        // Without its picture the model still shows; the next answer tries again.
-      }
     }
   }
 }

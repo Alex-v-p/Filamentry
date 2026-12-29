@@ -237,7 +237,7 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     logged_on_recording_at: Mapped[datetime | None]
 
     # Cross-module references, checked through the owning module.
-    plate_id: Mapped[UUID | None]
+    plate_id: Mapped[UUID | None] = mapped_column(index=True)
     planned_run_id: Mapped[UUID | None]
     photo_file_id: Mapped[UUID | None]
     photo_media_type: Mapped[str | None]
@@ -301,7 +301,7 @@ class AttemptContentRow(Base):
     attempt_id: Mapped[UUID] = mapped_column(
         ForeignKey("printer_attempts.id", ondelete="CASCADE"), primary_key=True
     )
-    revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    revision_id: Mapped[UUID] = mapped_column(primary_key=True, index=True)
     # The names at that time, for when the model is deleted for good.
     model_name: Mapped[str | None]
     part_name: Mapped[str | None]

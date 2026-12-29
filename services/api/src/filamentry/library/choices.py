@@ -1,5 +1,6 @@
 """Every choice of the filters, with how many models it would leave (D1, "Filters")."""
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from enum import StrEnum
@@ -111,11 +112,23 @@ class _Counter:
         # Kept apart, because they stand at the end: "Not printed yet", then "Unknown".
         last = [key for key in (NOT_PRINTED, UNKNOWN) if spellings.pop(key, None)]
         by_label = sorted(spellings.items(), key=lambda item: item[0])
-        counted = [Choice(label, label, self._count(name, (label,))) for _, label in by_label]
+        counts = None
+
+        if self._library.matches is None and name in ("creators", "printers"):
+            counts = Counter(
+                key
+                for model in self._without(name)
+                for key in {fold(label or UNKNOWN) for label in labels(model)}
+            )
+
+        def count(label: str) -> int:
+            return self._count(name, (label,)) if counts is None else counts[fold(label)]
+
+        counted = [Choice(label, label, count(label)) for _, label in by_label]
 
         return (
             *_most_first(counted),
-            *(Choice(key, key, self._count(name, (key,))) for key in last),
+            *(Choice(key, key, count(key)) for key in last),
         )
 
     def of_rows(self, name: str, rows: Sequence[tuple[UUID, str]]) -> tuple[Choice, ...]:
@@ -142,14 +155,16 @@ class _Counter:
 
         return model.is_archived == query.archived_only or query.include_archived
 
+    def _without(self, name: str) -> list[ModelTraits]:
+        if name not in self._others:
+            self._others[name] = self._library.passing(filter_of(name).off(self._library.query))
+
+        return self._others[name]
+
     def _count(self, name: str, value: Any) -> int:
         one = filter_of(name)
-
-        if name not in self._others:
-            self._others[name] = self._library.passing(one.off(self._library.query))
-
         # Material and colour are about one filament, so their rule sees both choices.
         with_choice = replace(one.off(self._library.query), **{name: value})
-        left = [model for model in self._others[name] if one.rule(model, with_choice)]
+        left = [model for model in self._without(name) if one.rule(model, with_choice)]
 
-        return len(self._library.shown(left).models)
+        return len(left) if self._library.matches is None else len(self._library.shown(left).models)
