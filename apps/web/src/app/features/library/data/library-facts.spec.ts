@@ -55,14 +55,21 @@ describe('the facts of a tile', () => {
       const http = TestBed.inject(HttpTestingController);
       const tile = document.createElement('div');
       const stop = store.watch('model-1', tile);
+      const bounds = tile.getBoundingClientRect();
+      const entry: IntersectionObserverEntry = {
+        target: tile,
+        isIntersecting: true,
+        intersectionRatio: 1,
+        boundingClientRect: bounds,
+        intersectionRect: bounds,
+        rootBounds: null,
+        time: 0,
+      };
 
       await Promise.resolve();
       http.expectNone((request) => request.url === '/api/v1/catalogue/facts');
 
-      callbacks.report?.(
-        [{ target: tile, isIntersecting: true } as IntersectionObserverEntry],
-        observer as unknown as IntersectionObserver,
-      );
+      callbacks.report?.([entry], observer as unknown as IntersectionObserver);
       await Promise.resolve();
 
       http.expectOne((request) => request.url === '/api/v1/catalogue/facts').flush([]);

@@ -64,7 +64,7 @@ class Browser:
         self._needs: dict[UUID, ModelNeeds] = {}
         self._verdicts: dict[bool, dict[UUID, MaterialVerdict]] = {False: {}, True: {}}
         self._days: tuple[date, date | None] | None = None
-        self._unconfirmed: tuple[UnconfirmedPrint, ...] = ()
+        self._unconfirmed: tuple[UnconfirmedPrint, ...] | None = None
 
     # --- What the filters go by ---
 
@@ -99,16 +99,20 @@ class Browser:
             or query.printed_within is not None
         )
 
-        if not (for_choices or uses_prints):
-            return query
-
         if self._days is None:
             self._days = _days(self.session)
-            self._unconfirmed = unconfirmed_prints(self.session)
+
+        unconfirmed: tuple[UnconfirmedPrint, ...] = ()
+
+        if for_choices or uses_prints:
+            if self._unconfirmed is None:
+                self._unconfirmed = unconfirmed_prints(self.session)
+
+            unconfirmed = self._unconfirmed
 
         today, demo_today = self._days
 
-        return replace(query, today=today, demo_today=demo_today, unconfirmed=self._unconfirmed)
+        return replace(query, today=today, demo_today=demo_today, unconfirmed=unconfirmed)
 
     # --- The filters that the library doesn't know ---
     #

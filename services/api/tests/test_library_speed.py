@@ -1,6 +1,7 @@
 """Regression checks for the work done by the main reading routes."""
 
 from collections.abc import Sequence
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -9,12 +10,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.catalogue import service as catalogue
-from filamentry.catalogue import typed_colours
 from filamentry.catalogue.address import CataloguePage
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
 from filamentry.filament.schemas_list import ListView
-from filamentry.imports.contracts import FigureSetView
+from filamentry.imports import service as imports
+from filamentry.imports.contracts import ChannelRequirement, FigureSetView, NewPlate, PlateContent
 from filamentry.library import service as library
 from filamentry.library.choices import _Counter
 from filamentry.library.contracts import LibraryQuery, LibrarySort, NewModel
@@ -66,14 +67,14 @@ def test_catalogue_batches_the_typed_filaments(
     for model in models:
         made_library.plate(model, "1", {BLACK: "12"}, source=Provenance.MANUAL)
 
-    original = typed_colours.imports.figure_sets
+    original = imports.figure_sets
     calls: list[Sequence[UUID]] = []
 
     def figure_sets(session: Session, plate_ids: Sequence[UUID]) -> dict[UUID, list[FigureSetView]]:
         calls.append(plate_ids)
         return original(session, plate_ids)
 
-    monkeypatch.setattr(typed_colours.imports, "figure_sets", figure_sets)
+    monkeypatch.setattr(imports, "figure_sets", figure_sets)
     answer = catalogue.list_models(made_library.session, CataloguePage())
 
     assert len(answer.items) == 3
@@ -183,7 +184,19 @@ def test_planner_projects_read_model_names_without_building_tiles(
     session: Session, made_library: MadeLibrary, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     model = made_library.add("Bracket", BLACK)
-    plate_id = made_library.plate(model, "1", {BLACK: "12"})
+    grams = Decimal(12)
+    plate_id = imports.create_plate(
+        session,
+        OWNER,
+        NewPlate(
+            model_id=model.model_id,
+            name="Plate 1",
+            contents=(PlateContent(model.revisions[None], 1),),
+            channels=(ChannelRequirement(1, *BLACK, None, grams),),
+            total_grams=grams,
+            duration_s=1800,
+        ),
+    )
     planner.add_item(session, OWNER, NewPlanItem(model.model_id, (plate_id,)))
 
     def unexpected_summaries(*args: object, **kwargs: object) -> None:
