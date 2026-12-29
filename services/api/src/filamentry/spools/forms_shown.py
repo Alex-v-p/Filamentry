@@ -21,6 +21,10 @@ from filamentry.spools.models import SettlementLine, SettlementRow
 # In a line that was opened because of a slot change, or its undo, while the print was taken back:
 # the entry of that change.
 CHANGE_FACT = "change_id"
+SLOT_LINE_FACT = "opened_slot_line_id"
+UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
+OWNER_LINE_FACT = "owner_named_line_id"
+PROVISIONAL_START_FACT = "provisional_start_line_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
 
@@ -32,10 +36,51 @@ def note_form(
     for the settlement that counts already."""
     row = _row(session, attempt_id, number)
     form = [_stored(one) for one in shown]
+    named = {one.spool_id for one in shown if one.spool_id is not None and one.named_without_grams}
+    if named:
+        _claim_open_lines(session, attempt_id, named)
 
     if form not in row.forms_shown:
         row.forms_shown = [*row.forms_shown, form]
-        session.flush()
+
+    session.flush()
+
+
+def _claim_open_lines(session: Session, attempt_id: UUID, named: set[UUID]) -> None:
+    """A repeat or a correction of another line keeps the original line ID."""
+    for line in session.scalars(
+        select(SettlementLine).where(
+            SettlementLine.attempt_id == attempt_id,
+            SettlementLine.superseded_by_id.is_(None),
+            SettlementLine.spool_id.in_(named),
+            SettlementLine.grams.is_(None),
+        )
+    ):
+        origin = session.get_one(SettlementRow, line.settlement_id)
+        own = {OWNER_LINE_FACT: str(line.id)}
+        if own in origin.opened_lines:
+            continue
+
+        kept = [
+            fact
+            for fact in origin.opened_lines
+            if fact.get(UNCERTAIN_LINE_FACT) != str(line.id)
+            and fact.get(SLOT_LINE_FACT) != str(line.id)
+        ]
+        origin.opened_lines = [*kept, own]
+
+
+def can_recover_opening(origin: SettlementRow, line: SettlementLine) -> bool:
+    """An old form can't distinguish an omission from an explicit unknown. Keep it safe."""
+    if {OWNER_LINE_FACT: str(line.id)} in origin.opened_lines:
+        return False
+
+    return all(
+        place.get("named_without_grams") is False
+        for form in origin.forms_shown
+        for place in form
+        if place["spool_id"] == str(line.spool_id)
+    )
 
 
 def note_booked_again(
@@ -43,13 +88,97 @@ def note_booked_again(
 ) -> None:
     """The app books what was taken back before, such as after an undone merge. The owner said it
     in the forms of that time, so those count and not the slots of today."""
-    _, found = _last_taken_back(session, attempt_id, number, lines)
+    taken_back, found = _last_taken_back(session, attempt_id, number, lines)
 
-    if found:
+    if taken_back is not None and found:
         again = _row(session, attempt_id, number)
         again.forms_shown = [form for row in found for form in row.forms_shown]
-        again.opened_lines = [line for row in found for line in row.opened_lines]
+        again.opened_lines = [
+            *again.opened_lines,
+            *(
+                line
+                for row in found
+                for line in row.opened_lines
+                if not {
+                    SLOT_LINE_FACT,
+                    UNCERTAIN_LINE_FACT,
+                    OWNER_LINE_FACT,
+                    PROVISIONAL_START_FACT,
+                }.intersection(line)
+            ),
+        ]
+        uncertain_ids = uncertain_line_ids(found)
+        prior_ids = slot_line_ids(found) | uncertain_ids
+
+        if prior_ids:
+            tracked = {
+                (line.spool_id, line.channel): line.id in uncertain_ids
+                for line in session.scalars(
+                    select(SettlementLine).where(
+                        SettlementLine.superseded_by_id == taken_back.id,
+                        SettlementLine.id.in_(prior_ids),
+                    )
+                )
+            }
+            active = session.scalars(
+                select(SettlementLine).where(
+                    SettlementLine.attempt_id == attempt_id,
+                    SettlementLine.superseded_by_id.is_(None),
+                )
+            )
+            note_slot_line_origins(
+                session,
+                (
+                    (line, tracked[line.spool_id, line.channel])
+                    for line in active
+                    if (line.spool_id, line.channel) in tracked
+                ),
+            )
+
         session.flush()
+
+
+def uncertain_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
+    """The actual lines opened by uncertainty, including those from an omitted form field.
+
+    Old slot edits tagged any unanswered line they found. An older tag on a form settlement
+    alone is insufficient evidence that the slot added the line.
+    """
+    return {
+        UUID(line[UNCERTAIN_LINE_FACT])
+        for row in rows
+        for line in row.opened_lines
+        if UNCERTAIN_LINE_FACT in line and (line.get("recorded_at_booking") or not row.forms_shown)
+    }
+
+
+def slot_line_ids(rows: Iterable[SettlementRow]) -> set[UUID]:
+    """The actual lines opened by a definite slot change."""
+    return {
+        UUID(line[SLOT_LINE_FACT])
+        for row in rows
+        for line in row.opened_lines
+        if SLOT_LINE_FACT in line
+    }
+
+
+def note_slot_line_origins(session: Session, lines: Iterable[tuple[SettlementLine, bool]]) -> None:
+    """Record the exact open line that the slots supplied, and whether its start is uncertain."""
+    for line, from_uncertainty in lines:
+        if line.grams is not None or line.after_weigh_in_g is not None:
+            continue
+
+        row = session.get_one(SettlementRow, line.settlement_id)
+        fact = (
+            {UNCERTAIN_LINE_FACT: str(line.id), "recorded_at_booking": True}
+            if from_uncertainty
+            else {SLOT_LINE_FACT: str(line.id)}
+        )
+
+        if fact not in row.opened_lines:
+            row.opened_lines = [*row.opened_lines, fact]
+
+    session.flush()
 
 
 def taken_back_at(
@@ -142,7 +271,7 @@ def opened_when_booked_again(session: Session, interval_id: UUID) -> list[dict[s
         for row in rows
         if row in since_taken_back(_rows(session, row.attempt_id))
         for line in row.opened_lines
-        if line["interval_id"] == str(interval_id)
+        if line.get("interval_id") == str(interval_id)
     ]
 
 
@@ -177,6 +306,29 @@ def was_answered(
         return any(one.spool_id != spool_id and _is_of_slot(one, slot) for one in shown)
 
     return any(_has_answer(form, slot, spool_id) and has_other(form) for form in forms)
+
+
+def answered_beside_another(
+    rows: Iterable[SettlementRow], slot: tuple[str | None, int | None]
+) -> set[UUID]:
+    """The spools for which a saved form gave grams beside another spool of this slot."""
+    answered: set[UUID] = set()
+
+    for row in rows:
+        for form in row.forms_shown:
+            shown = [_read(one) for one in form]
+            in_slot = {
+                one.spool_id
+                for one in shown
+                if one.channel == slot[1] and one.slot_kind in (None, slot[0])
+            }
+            answered.update(
+                one.spool_id
+                for one in shown
+                if one.spool_id is not None and one.is_answered and in_slot - {one.spool_id}
+            )
+
+    return answered
 
 
 def answers_about(session: Session, attempt_id: UUID, spool_id: UUID) -> set[bool]:
@@ -261,6 +413,7 @@ def _stored(shown: ShownSpool) -> dict[str, Any]:
         "slot_kind": shown.slot_kind,
         "channel": shown.channel,
         "is_answered": shown.is_answered,
+        "named_without_grams": shown.named_without_grams,
     }
 
 
@@ -272,4 +425,5 @@ def _read(stored: dict[str, Any]) -> ShownSpool:
         None if slot_kind is None else SlotKind(str(slot_kind)),
         None if channel is None else int(channel),
         stored["is_answered"],
+        named_without_grams=stored.get("named_without_grams", False),
     )

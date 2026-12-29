@@ -23,12 +23,12 @@ from filamentry.spools.free_filament_types import (
     Change,
     PrintOnSpool,
     SpoolFacts,
-    UsedStretch,
 )
 from filamentry.spools.models import AttemptUsage, LedgerEntry, SettlementLine, WeighIn
 from filamentry.spools.print_contracts import Measured, NotMeasured, NotMeasuredReason
-from filamentry.spools.print_facts import SpoolReadings, is_after_split, with_answers
+from filamentry.spools.print_facts import SpoolReadings, entry_stretch, with_answers
 from filamentry.spools.print_rows import later_parts, merged_records
+from filamentry.spools.print_spools import SpoolInPrint
 
 
 def counted_readings(session: Session, spool_id: UUID) -> list[WeighIn]:
@@ -58,21 +58,20 @@ def change_order(change: Change, reading: WeighIn) -> Order:
 
 
 def entry_order(
-    entry: LedgerEntry, line: SettlementLine, attempt: AttemptUsage, reading: WeighIn
+    entry: LedgerEntry,
+    line: SettlementLine,
+    attempt: AttemptUsage,
+    reading: WeighIn,
+    spool: SpoolInPrint | None = None,
 ) -> Order:
     """What a print took off, one ledger entry of its line, compared with a weigh-in."""
-    stretch = UsedStretch(
-        grams=abs(entry.grams),
-        began_at=entry.began_at,
-        ended_at=entry.occurred_at,
-        follows_weighing=is_after_split(entry, line),
-    )
+    stretch = entry_stretch(entry, line, spool)
     part = PrintOnSpool(
         print_id=attempt.attempt_id,
         label=None,
         merged_ids=merged_records(attempt),
         later_part_ids=later_parts(attempt),
-        began_at=entry.began_at,
+        began_at=stretch.began_at,
         seen_running_until=attempt.ended_after,
         ended_by=entry.occurred_at,
         used=(stretch,),

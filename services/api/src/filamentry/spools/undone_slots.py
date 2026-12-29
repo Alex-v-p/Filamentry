@@ -31,7 +31,6 @@ from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage, SlotInterval
 from filamentry.spools.print_rows import (
     PrintRows,
-    is_logged,
     load_prints,
     stretch_of,
     uses_of,
@@ -217,14 +216,3 @@ def _filaments_by_lines(
         rows.slots_of(attempt),
         rows.stock_for(attempt),
     )
-
-
-def slots_used_by(rows: PrintRows, attempt: AttemptUsage) -> set[tuple[SlotKind, int | None]]:
-    """The known slots of a confirmed print, also right after it is booked again."""
-    if is_logged(attempt):
-        filaments = _filaments_by_lines(rows, attempt, _named_by_lines(rows, attempt))
-        uses = [use for use, _ in filaments]
-    else:
-        uses = list(rows.uses_of(attempt))
-
-    return {(use.slot_kind, use.channel) for use in uses if use.slot_kind is not None}

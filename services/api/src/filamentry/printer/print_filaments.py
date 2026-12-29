@@ -96,6 +96,8 @@ def _uses_named(
     if not kept and is_by_hand(attempt):
         lines = as_usage(attempt.usage_lines)
 
+    # A proposal on an omitted line only records what the slot rule suggested.
+    lines = tuple(line for line in lines if not line.from_slot_uncertainty)
     named = [line.spool_id for line in lines if line.spool_id is not None]
     stock = {one.spool_id: one for one in spools.list_stock(session, named)} if named else {}
     slots = {} if is_by_hand(attempt) else _slots_at_start(session, attempt)

@@ -132,19 +132,23 @@ class FormPlaces:
         """These lines, and an open one for every spool of the form that they leave out. One of a
         slot that was saved with 0 g keeps that line, which is its answer."""
         answered = self._answered_with_nothing(lines)
-        left_out = dict.fromkeys(
-            [
-                *((place.spool_id, place.channel) for place in self.left_out(lines)),
-                *((None, place.channel) for place in self._open_gaps(lines)),
-            ]
-        )
+        saved_spools = {line.spool_id for line in self.saved if not line.from_slot_uncertainty}
+        left_out = {
+            (place.spool_id, place.channel): (
+                place.from_uncertain_swap and place.spool_id not in saved_spools
+            )
+            for place in self.left_out(lines)
+        }
+        left_out.update({(None, place.channel): False for place in self._open_gaps(lines)})
 
         return (
             *lines,
             *answered,
             *(
-                UsageLine(spool_id, channel, None, Provenance.MANUAL)
-                for spool_id, channel in left_out
+                UsageLine(
+                    spool_id, channel, None, Provenance.MANUAL, from_slot_uncertainty=provisional
+                )
+                for (spool_id, channel), provisional in left_out.items()
             ),
         )
 

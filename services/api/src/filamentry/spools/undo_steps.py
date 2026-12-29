@@ -25,7 +25,6 @@ from filamentry.spools.contracts import (
     SETTLEMENT_NUMBER_FACT,
     AttemptTimes,
     Settlement,
-    UsageLine,
 )
 from filamentry.spools.left_slots import emptied_after
 from filamentry.spools.measuring import counted_readings
@@ -419,7 +418,7 @@ def _moved_usage(session: Session, step: UndoStep) -> None:
     )
 
 
-def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLine, ...]:
+def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[SettlementLine, ...]:
     """The lines that counted after this settlement."""
     numbers = {
         row.id: row.number
@@ -434,7 +433,7 @@ def _lines_at(session: Session, attempt_id: UUID, number: int) -> tuple[UsageLin
     )
 
     return tuple(
-        as_usage(line)
+        line
         for line in lines
         if numbers[line.settlement_id] <= number
         and (line.superseded_by_id is None or numbers[line.superseded_by_id] > number)

@@ -1,10 +1,10 @@
 """Which spools a print that was logged by hand used or may have used. Pure.
 
-No printer said anything about it, so its slots are never known for sure. ``spools_of_logged`` has
-the whole rule, and nothing else decides about it.
+No printer said anything about it, so its slots are never known for sure. This module finds the
+slots the print may use and applies the same uncertain-swap rule as a reported print.
 """
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
@@ -20,6 +20,7 @@ from filamentry.spools.print_spools import (
     left_another_slot,
     left_during,
     overlaps,
+    with_uncertain_swaps,
 )
 
 type Place = tuple[SlotKind, int | None]
@@ -31,6 +32,8 @@ def spools_of_logged(
     stretch: PrintStretch,
     slots: Sequence[SlotInterval],
     stock: Collection[Spool],
+    *,
+    answered: Callable[[PrintUse], Collection[UUID]] | None = None,
 ) -> list[Filament]:
     """The filaments of a print logged by hand, each with its spools.
 
@@ -66,8 +69,8 @@ def spools_of_logged(
     named = {use.chosen_spool_id for use in uses if use.chosen_spool_id is not None}
     rows = _rows(slots)
     filaments = [_Named.of(use, stretch, rows, named) for use in uses]
-    news = _news(filaments, named, stretch, rows, {spool.id for spool in stock})
     by_id = {spool.id: spool for spool in stock}
+    news = _news(filaments, named, stretch, rows, by_id)
     found: list[Filament] = []
     told: set[Place] = set()
 
@@ -95,7 +98,92 @@ def spools_of_logged(
             may_be = [each.use for each in filaments if each.may_use(place, one.began)]
             found.append(_in_slot(_common(may_be, place), (), one, stretch, slots, stock))
 
-    return found
+    return _with_slot_uncertainty(found, filaments, stretch, rows, by_id, answered)
+
+
+def _with_slot_uncertainty(
+    found: list[Filament],
+    named: Sequence[_Named],
+    stretch: PrintStretch,
+    rows: Sequence[SlotInterval],
+    stock_ids: Collection[UUID],
+    answered: Callable[[PrintUse], Collection[UUID]] | None,
+) -> list[Filament]:
+    """Also consider slots whose only evidence of a swap is an unknown start saved later.
+
+    The ordinary slot scan uses recorded times. Its output can lack the whole slot when no
+    nominal interval overlaps the print. The owner-named spools still delimit usable slots.
+    """
+    places = {_place(row) for row in rows if row.since_unknown and row.spool_id is not None}
+    by_place = {(use.slot_kind, use.channel): index for index, (use, _) in enumerate(found)}
+    represented = {spool.spool_id for _, of_use in found for spool in of_use.spools}
+    may_have_swapped: set[UUID] = set()
+    start = stretch.began_at or stretch.not_before
+
+    for place in sorted(places, key=str):
+        limit = _usable_until(named, place)
+        end = min(
+            (moment for moment in (stretch.ended_by, limit) if moment is not None), default=None
+        )
+
+        if start is not None and end is not None and end <= start:
+            continue
+
+        allowed = [one.use for one in named if start is None or one.may_use(place, start)]
+
+        if not allowed:
+            continue
+
+        index = by_place.get(place)
+        if index is None:
+            use, recorded = _common(allowed, place), UseOfSpools((), has_gap=False)
+        else:
+            use, recorded = found[index]
+
+        projected = with_uncertain_swaps(
+            use,
+            recorded,
+            replace(stretch, ended_by=end),
+            rows,
+            stock_ids,
+            answered=() if answered is None else answered(use),
+        )
+
+        if not projected.uncertain_swaps:
+            continue
+
+        may_have_swapped.update(
+            one.chosen_spool_id for one in allowed if one.chosen_spool_id is not None
+        )
+        keep = {spool.spool_id for spool in recorded.spools}
+        keep.update(
+            spool.spool_id for spool in projected.spools if spool.spool_id not in represented
+        )
+        projected = replace(
+            projected,
+            spools=tuple(spool for spool in projected.spools if spool.spool_id in keep),
+            uncertain_swaps=tuple(spool for spool in projected.uncertain_swaps if spool in keep),
+            unanswered_swaps=tuple(spool for spool in projected.unanswered_swaps if spool in keep),
+        )
+        represented.update(keep)
+
+        if index is not None:
+            found[index] = use, projected
+        elif projected.spools:
+            found.append((use, projected))
+
+    # A named spool with no slot on its line still loses its estimate if it may have swapped.
+    return [
+        (
+            use,
+            replace(
+                of_use, spools=tuple(replace(spool, estimate_g=None) for spool in of_use.spools)
+            ),
+        )
+        if use.chosen_spool_id in may_have_swapped
+        else (use, of_use)
+        for use, of_use in found
+    ]
 
 
 # --- 1. Which slots it may use --------------------------------------------------------------------
@@ -415,7 +503,7 @@ def _joined(
         spool_id,
         in_slot,
         is_certain=True,
-        began_at=_earliest_start(row, in_slot, stretch, slots) if went_in_during else began_at,
+        began_at=_earliest_start(row, stretch, slots) if went_in_during else began_at,
         joined_during=went_in_during or left_at is not None or came_back_during,
         in_slot_from=row.loaded_from if went_in_during else None,
         in_slot_until=left_at,
@@ -423,7 +511,7 @@ def _joined(
 
 
 def _earliest_start(
-    row: SlotInterval, in_slot: PrintUse, stretch: PrintStretch, slots: Sequence[SlotInterval]
+    row: SlotInterval, stretch: PrintStretch, slots: Sequence[SlotInterval]
 ) -> datetime | None:
     """The earliest moment at which this spool can have joined. None: that is unknown.
 
@@ -444,7 +532,7 @@ def _earliest_start(
     if row.has_entered_start or unknown_since == row.loaded_from:
         return row.loaded_from
 
-    left_at = left_another_slot(row, in_slot, slots)
+    left_at = left_another_slot(row, slots)
     was_elsewhere = left_at is not None and (unknown_since is None or left_at > unknown_since)
 
     return left_at if was_elsewhere else unknown_since

@@ -6,6 +6,14 @@ First version in progress. The library, filament, the live printer page, activit
 
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
+- Correcting one colour keeps a single “Unknown spool” line for the other when no slot was reported.
+- A swap keeps other unknown filament held, even when the printer gave no slot.
+- Giving a missing swap time now settles weighings and keeps any split you entered.
+- Withdrawing a swap time after Empty keeps the hold. Editing the print’s end time still lets you clear it.
+- Swap questions work after a hold closes and when swapping the holder with a feeder.
+- Filament holds possible spools even when the printer gave no slot. Correcting a swap time releases ruled-out suggestions, including older holds, and keeps spools you named.
+- Correcting a known swap time keeps confirmed grams on the same side of a weighing.
+- When two slots swap, you can save both changes and answer their questions in either order.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
@@ -75,6 +83,7 @@ First version in progress. The library, filament, the live printer page, activit
 - **Imports:** STL, 3MF and G-code read in a separate, limited process; plates, slices, estimates, previews, proposals for parts and a watched folder. iPhone photos (HEIC) get a preview; the original stays as it is. A file with another shape asks where it belongs. When the answer to Add is lost, the app looks up whether the files were saved. A removed file can be chosen again, a typed 0 g is refused, and a full disk is named.
 - **Filament:** spools with short codes, weigh-ins, slots, reservations and a ledger that deducts only what the owner confirms.
 - **Slots by hand:** say which spool is in slots 1 to 4 and on the spool holder, also without a printer. Connecting a printer, or loading and removing the example data, leaves them as they are. When you don't know since when a spool is in a slot, every print it may have been in asks about it, and the spool stays held until you answer. A print that is corrected later asks which grams move.
+- **Filament:** A swap with an unknown time uses the same spool history for the result form, weighing and planner holds, including after Undo and merge. Enter grams, weigh after the print or give a time that rules a spool out to release its hold.
 - **Printer:** read-only monitoring with the synthetic replay, print history, matching, prints to confirm and a camera relay. No finish time is given from an old reading.
 - **Alerts:** a local inbox with one alert per problem. An outage that returns within 10 minutes stays the same alert, and each kind can be muted. It can be searched and filtered, and it keeps up to ten pictures of a possible problem, for 7 days unless you choose otherwise. Undoing the result of a print brings its alert back.
 - **Centauri Carbon 2:** a read-only provider, off by default. It is unverified and has never been tested on a real printer.

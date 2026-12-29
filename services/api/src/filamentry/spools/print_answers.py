@@ -1,12 +1,12 @@
 """What the result form of a print asks: its spools, and what the weighings say about it."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from filamentry.spools.attempts import active_lines
+from filamentry.spools.contracts import UsageLine
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
@@ -18,7 +18,7 @@ from filamentry.spools.print_contracts import (
     NotMeasuredReason,
     PrintSpool,
 )
-from filamentry.spools.print_facts import last_seen_running
+from filamentry.spools.print_facts import last_seen_running, spool_for_line, start_of_line
 from filamentry.spools.print_rows import (
     later_parts,
     load_prints,
@@ -27,7 +27,9 @@ from filamentry.spools.print_rows import (
 )
 
 
-def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...]:
+def spools_of_print(
+    session: Session, attempt_id: UUID, *, answers: Sequence[UsageLine] | None = None
+) -> tuple[PrintSpool, ...]:
     """Per filament, the spools that were in its slot during the print, in the order they joined.
 
     A line without a spool follows them when nobody knows what was in the slot for a part of the
@@ -41,7 +43,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
 
     found: list[PrintSpool] = []
 
-    for use, of_use in rows.filaments_of(attempt):
+    for use, of_use in rows.filaments_of(attempt, answers=answers):
         found += [
             PrintSpool(
                 spool_id=spool.spool_id,
@@ -51,6 +53,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
                 in_slot_until=spool.in_slot_until,
                 estimate_g=spool.estimate_g,
                 waste_missing=use.waste_missing and spool.estimate_g is not None,
+                from_uncertain_swap=spool.spool_id in of_use.uncertain_swaps,
             )
             for spool in of_use.spools
         ]
@@ -120,9 +123,12 @@ def _on_each_spool(session: Session, attempt_id: UUID) -> dict[UUID, PrintOnSpoo
         return {}
 
     stretch = stretch_of(attempt)
+    filaments = rows.filaments_of(attempt)
     began = {
-        line.spool_id: line.began_at
-        for line in active_lines(session, attempt_id)
+        line.spool_id: start_of_line(
+            line, spool_for_line(line, filaments, rows.settlements.get(attempt_id, []))
+        )
+        for line in rows.lines.get(attempt_id, [])
         if line.spool_id is not None
     }
     began |= {

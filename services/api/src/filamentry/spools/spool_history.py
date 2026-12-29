@@ -159,7 +159,7 @@ def _order(
     if last is None:
         return Order.AFTER_ANCHOR
 
-    return entry_order(entry, line, event.attempt, last)
+    return entry_order(entry, line, event.attempt, last, event.spools.get(line.id))
 
 
 def _waits(on_spool: PrintOnSpool, last: WeighIn | None) -> bool:

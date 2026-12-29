@@ -639,16 +639,28 @@ def test_another_spool_since_unknown_is_held_by_a_logged_print(scene: Scene) -> 
     assert new_plates(scene, "Black C") == 0
 
 
-def test_an_unknown_start_during_a_running_print_asks_that_one_only(scene: Scene) -> None:
+def test_an_unknown_start_during_a_running_print_holds_both_prints(scene: Scene) -> None:
+    # D4, "I don't know" at Since when: "A confirmed print too: its grams stay, and the other
+    # spool is held with an open line, also when it had joined the print before you answered
+    # "I don't know"."
     earlier = clip(scene)
     confirm(scene, earlier, ("Black A", "9"))
     running = scene.start_print("Long one", 1, started="12:00", seen="12:30")
 
     put(scene, 1, "Black C", None)
 
-    assert booked(scene, earlier) == {"Black A": 9}
+    assert booked(scene, earlier) == {"Black A": 9, "Black C": None}
     assert set(in_print(scene, running)) == {"Black A", "Black C"}
     assert new_plates(scene, "Black C") == 0
+
+    scene.end(running, "13:00")
+    confirm(scene, running, ("Black A", "0"), ("Black C", "0"))
+    assert new_plates(scene, "Black C") == 0
+    assert waits(scene, earlier)
+
+    confirm(scene, earlier, ("Black A", "9"), ("Black C", "0"))
+    assert booked(scene, earlier) == {"Black A": 9, "Black C": 0}
+    assert new_plates(scene, "Black C") == 176
 
 
 def test_a_print_that_waits_does_not_hide_the_confirmed_one(scene: Scene) -> None:

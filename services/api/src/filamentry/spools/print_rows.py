@@ -10,7 +10,12 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.spools.forms_shown import since_taken_back
+from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
+from filamentry.spools.forms_shown import (
+    answered_beside_another,
+    since_taken_back,
+    uncertain_line_ids,
+)
 from filamentry.spools.logged_uses import Filament, Place, known_places, spools_of_logged
 from filamentry.spools.models import (
     AttemptUsage,
@@ -24,7 +29,7 @@ from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_spools import (
     PrintStretch,
     certain_spools,
-    with_named_since_unknown,
+    overlaps,
 )
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
@@ -104,7 +109,7 @@ class PrintRows:
     ``settlements`` are those since everything was last taken back, with the forms of the owner.
     ``ended_before`` has the spool and colour of every line whose grams were known before a
     correction made them unknown: the reservation that ended then doesn't come back.
-    ``not_before`` is for unconfirmed prints with an unknown start (``PrintStretch``).
+    ``not_before`` is for prints with an unknown start (``PrintStretch``).
     """
 
     attempts: dict[UUID, AttemptUsage]
@@ -116,25 +121,96 @@ class PrintRows:
     slots: dict[UUID, list[SlotInterval]]
     stock: Sequence[Spool]
 
-    def filaments_of(self, attempt: AttemptUsage) -> list[Filament]:
-        """What the print uses, and the spools that this means by what is known of the slots now."""
-        uses, stretch = uses_of(attempt), stretch_of(attempt)
-        slots, stock = self.slots_of(attempt), self.stock_for(attempt)
+    def filaments_of(
+        self,
+        attempt: AttemptUsage,
+        *,
+        answers: Sequence[UsageLine] | None = None,
+        for_unknown_spools: bool = False,
+    ) -> list[Filament]:
+        """The candidate spools and which still need an answer, by the given slot history."""
+        uses = uses_of(attempt)
+        stretch = replace(stretch_of(attempt), not_before=self.not_before.get(attempt.attempt_id))
+        slots = self.slots_of(attempt)
+        stock = self.stock_for(attempt)
+        lines: Sequence[UsageLine | SettlementLine] = (
+            self.lines.get(attempt.attempt_id, []) if answers is None else answers
+        )
+        settlements = self.settlements.get(attempt.attempt_id, [])
+        with_grams = {line.spool_id for line in lines if line.grams is not None}
+        open_spools = {line.spool_id for line in lines if line.grams is None}
+
+        def answered(use: PrintUse) -> set[UUID]:
+            earlier = answered_beside_another(settlements, (use.slot_kind, use.channel))
+
+            # A correction can explicitly change known grams back to "Don't know yet".
+            return {spool for spool in with_grams | (earlier - open_spools) if spool is not None}
 
         if any(use.known_when_named is not None for use in uses):
-            found = spools_of_logged(uses, stretch, slots, stock)
-        else:
-            stretch = replace(stretch, not_before=self.not_before.get(attempt.attempt_id))
-            found = [(use, certain_spools(use, stretch, slots, stock)) for use in uses]
+            # A generated line can be in the printer's saved uses of a hand-logged print.
+            # Only the owner's own choices should provide independent evidence of a spool.
+            tagged = uncertain_line_ids(settlements)
+            suggested = {
+                line.spool_id
+                for line in self.lines.get(attempt.attempt_id, [])
+                if line.id in tagged and line.spool_id is not None
+            }
+            named = tuple(use for use in uses if use.chosen_spool_id not in suggested) or uses
 
-        # A confirmed print has a line for such a spool (``reopened_prints``).
-        if attempt.is_settled:
+            if not any(use.chosen_spool_id is not None for use in named):
+                # While a kept form is being booked again, the ledger can have its lines before
+                # the printer reports their named spools. Keep their original slot facts.
+                restored = dict.fromkeys(
+                    line.spool_id for line in lines if line.spool_id is not None
+                )
+
+                if restored:
+                    named = tuple(
+                        replace(uses[0], chosen_spool_id=spool_id) for spool_id in restored
+                    )
+
+            return spools_of_logged(named, stretch, slots, stock, answered=answered)
+
+        found = [
+            (use, certain_spools(use, stretch, slots, stock, answered=answered(use)))
+            for use in uses
+        ]
+        if not lines or any(use.slot_kind not in (None, SlotKind.UNKNOWN) for use in uses):
             return found
 
-        return [
-            (use, with_named_since_unknown(use, of_use, stretch, slots, stock))
-            for use, of_use in found
-        ]
+        # A printer without a reported slot can still have an owner-confirmed spool.
+        # A suggestion cannot supply its own evidence, or it would never be ruled out.
+        provisional = uncertain_line_ids(settlements).intersection(
+            line.id for line in lines if isinstance(line, SettlementLine)
+        )
+        newly_named = {line.spool_id for line in answers or ()}
+        inferred = []
+        explained = 0
+        for use in _slots_of_named_spools(lines, provisional, stretch, slots):
+            of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
+            # Naming the only spool during a print doesn't establish a swap.
+            # The printer never said it used this slot before that spool arrived.
+            if (
+                of_slot.uncertain_swaps
+                or provisional
+                or (len(of_slot.spools) > 1 and any(one.joined_during for one in of_slot.spools))
+            ):
+                # Only a gap that opened during use belongs to this inferred slot.
+                # A spool first named mid-print answers one original question on
+                # the first form. Once saved, its slot accounts for that filament.
+                if not any(
+                    one.in_slot_from is not None and one.spool_id in newly_named
+                    for one in of_slot.spools
+                ):
+                    explained += 1
+                inferred.append((use, replace(of_slot, has_gap=of_slot.has_gap_since)))
+
+        # Each inferred slot accounts for one filament on the form. For a hold
+        # the unresolved line could still be any of the original materials or colours.
+        if for_unknown_spools:
+            return [*inferred, *found]
+
+        return [*inferred, *found[explained:]]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """Only the filaments themselves."""
@@ -146,6 +222,38 @@ class PrintRows:
     def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
         """A demo print uses sample spools only, and any other print the owner's own."""
         return [spool for spool in self.stock if spool.simulated == attempt.simulated]
+
+
+def _slots_of_named_spools(
+    lines: Sequence[UsageLine | SettlementLine],
+    provisional: set[UUID],
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+) -> list[PrintUse]:
+    start = stretch.began_at or stretch.not_before or stretch.looked_from
+    if start is None:
+        return []
+
+    places: set[Place] = set()
+    for line in lines:
+        if line.spool_id is None or line.grams == 0:
+            continue
+
+        suggested = (
+            line.from_slot_uncertainty if isinstance(line, UsageLine) else line.id in provisional
+        )
+        for row in slots:
+            if row.slot_kind == SlotKind.UNKNOWN or row.spool_id != line.spool_id:
+                continue
+
+            # A definite interval can still prove a suggested spool was there.
+            if suggested and (row.since_unknown or row.channel != line.channel):
+                continue
+
+            if line.channel in (None, row.channel) and overlaps(row, start, stretch.ended_by):
+                places.add((SlotKind(row.slot_kind), row.channel))
+
+    return [PrintUse(slot_kind=kind, channel=channel) for kind, channel in sorted(places)]
 
 
 def open_or_unclear() -> ColumnElement[bool]:
@@ -181,6 +289,13 @@ def open_or_unclear() -> ColumnElement[bool]:
             SlotInterval.loaded_until > certainly_there_from(),
         ),
     )
+    uncertain_swap = exists().where(
+        SlotInterval.printer_id == AttemptUsage.printer_id,
+        SlotInterval.voided_at.is_(None),
+        SlotInterval.start_given == SlotStart.UNKNOWN,
+        SlotInterval.spool_id.is_not(None),
+        SlotInterval.loaded_from > certainly_there_from(),
+    )
     is_settled = and_(AttemptUsage.settlement_number > 0, AttemptUsage.is_voided.is_(False))
 
     return and_(
@@ -188,7 +303,11 @@ def open_or_unclear() -> ColumnElement[bool]:
         or_(
             and_(~is_settled, AttemptUsage.uses.is_not(None)),
             and_(is_settled, has_open_line),
-            and_(is_settled, AttemptUsage.uses.is_not(None), or_(was_swapped, came_back)),
+            and_(
+                is_settled,
+                AttemptUsage.uses.is_not(None),
+                or_(was_swapped, came_back, uncertain_swap),
+            ),
         ),
     )
 
@@ -229,14 +348,10 @@ def _not_before(session: Session, attempts: Iterable[AttemptUsage]) -> dict[UUID
     found: dict[UUID, datetime] = {}
 
     for attempt in attempts:
-        looked_from = stretch_of(attempt).looked_from
+        stretch = stretch_of(attempt)
+        looked_from = stretch.looked_from
 
-        if (
-            attempt.is_settled
-            or attempt.reported_started_at is not None
-            or attempt.printer_id is None
-            or looked_from is None
-        ):
+        if stretch.began_at is not None or attempt.printer_id is None or looked_from is None:
             continue
 
         ended_by = func.coalesce(AttemptUsage.reported_ended_by, AttemptUsage.effective_at)
