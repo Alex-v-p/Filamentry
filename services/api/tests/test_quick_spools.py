@@ -95,6 +95,43 @@ def test_running_or_changed_print_defaults_to_uncertain(scene: Scene, changed: b
 
 
 @pytest.mark.postgres
+def test_old_client_gets_a_changed_question_but_weight_only_keeps_the_reading(scene: Scene) -> None:
+    attempt = scene.start_print("Clip", 1)
+    spool = scene.spools["Black A"]
+    old = WeighRequest.model_validate({"gross_g": "388"})
+    with pytest.raises(ConflictError) as changed:
+        filament.save_weighing(scene.session, OWNER, spool, old, str(uuid4()))
+    assert changed.value.code == "question_changed"
+    assert changed.value.context["preview"]["question"] == "print_running"
+    assert scene.free("Black A").net_g == 192
+
+    quick = WeighRequest.model_validate({"gross_g": "388", "weight_only": True})
+    saved = filament.save_weighing(scene.session, OWNER, spool, quick, str(uuid4()))
+    assert saved.not_counted is NotCountedReason.ORDER_UNKNOWN
+    assert saved.after.net_g == 192 and not attempt.usage_confirmed
+
+
+@pytest.mark.postgres
+def test_old_explicit_yes_and_its_undo_only_change_weight_and_use(scene: Scene) -> None:
+    attempt = scene.end(scene.start_print("Clip", 1))
+    part = AttemptContentRow(attempt_id=attempt.id, revision_id=uuid4(), copies=2)
+    scene.session.add(part)
+    scene.session.flush()
+    request = WeighRequest.model_validate(
+        {"gross_g": "369", "seen_attempt_id": attempt.id, "use_for_print": True}
+    )
+    saved = filament.save_weighing(
+        scene.session, OWNER, scene.spools["Black A"], request, str(uuid4())
+    )
+    assert saved.saved_with and saved.saved_with.used_g == 23
+    assert attempt.usage_confirmed and scene.free("Black A").net_g == 169
+    assert (attempt.owner_result, part.good, part.failed) == (None, None, None)
+    filament.undo(scene.session, OWNER, [saved.event_id])
+    assert not attempt.usage_confirmed and scene.free("Black A").net_g == 192
+    assert (attempt.owner_result, part.good, part.failed) == (None, None, None)
+
+
+@pytest.mark.postgres
 def test_explicit_mid_print_reading_never_claims_the_whole_use(scene: Scene) -> None:
     attempt = scene.start_print("Clip", 1)
     saved = save(scene, "Black A", gross_g="388", seen_attempt_id=attempt.id, when="after_start")

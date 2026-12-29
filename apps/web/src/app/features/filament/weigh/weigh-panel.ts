@@ -117,7 +117,7 @@ export class WeighPanel implements OnInit {
 
   private readonly weightInput = viewChild<ElementRef<HTMLInputElement>>('weightInput');
 
-  private readonly useButton = viewChild<ElementRef<HTMLButtonElement>>('useButton');
+  private readonly useButton = viewChild('useButton', { read: ElementRef<HTMLButtonElement> });
 
   private readonly picker = viewChild(SpoolPicker);
 

@@ -172,7 +172,7 @@ export interface SpoolAsker {
         kind="primary"
         busyText="Adding"
         [saving]="form.saving()"
-        (click)="editor.save()"
+        (click)="form.noAnswer() ? form.save() : editor.save()"
       >
         Add spool
       </button>

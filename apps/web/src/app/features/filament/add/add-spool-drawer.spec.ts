@@ -126,14 +126,15 @@ describe('"Add a spool"', () => {
 
   it('keeps it a guess when the form is closed without an answer and opened again', async () => {
     await fillIn();
-    (await addSpool()).error(new ProgressEvent('error'));
+    const first = await addSpool();
+    first.error(new ProgressEvent('error'));
     await settle();
     drawer.close();
     await settle();
 
     await open();
 
-    // The look-up of the first try says it never arrived, and the form sends it again.
+    // An inconclusive lookup leaves the original request available for a retry.
     const lookUps = http.match((one) => one.url !== SPOOLS);
 
     for (const request of lookUps.filter((one) => !one.cancelled)) {
@@ -145,6 +146,10 @@ describe('"Add a spool"', () => {
 
     const again = await addSpool();
 
+    const key = first.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    expect(again.request.headers.get('Idempotency-Key')).toBe(key);
+    expect(again.request.body).toEqual(first.request.body);
     expect(again.request.body).toMatchObject({ tare_copied_from: 'Black D' });
   });
 

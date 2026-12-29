@@ -1,6 +1,6 @@
-"""Measured usage is an independent action. Only historical combined entries undo as a pair."""
+"""Apply measured grams independently. Keep the paired Undo of older clients."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -55,18 +55,29 @@ def confirm_from_weighing(
     reading: NewReading,
     request_key: str,
 ) -> WeighedPrint:
-    """Compatibility entry point. The reading never confirms a result or counts pieces."""
+    """An old client's explicit Yes links grams and weight for Undo, never results or pieces."""
     attempt = _locked_print(session, attempt_id)
     filament_use.lock_spools(session, attempt.planned_run_id)
     filament_use.report(session, attempt)
-    result = spools.record_reading(session, actor, spool_id, reading)
-    return WeighedPrint(
-        attempt_id=attempt.id,
-        name=attempt.label,
-        reading=result,
-        used_g=None,
-        is_complete=attempt.settlement_complete,
-    )
+
+    if _is_confirmed_for(attempt, spool_id):
+        result = spools.record_reading(session, actor, spool_id, reading)
+        return _answer(attempt, result, used_g=None)
+
+    # A stale Yes must leave neither a reading nor a usage entry behind.
+    with session.begin_nested():
+        result = spools.record_reading(
+            session, actor, spool_id, replace(reading, saved_with_print=True)
+        )
+        session.flush()
+        found = offer_measurement(session, result)
+        if found is None or found.attempt_id != attempt_id:
+            raise _changed()
+
+        weighing = _entry_of_weighing(session, spool_id, result)
+        _apply(session, actor, attempt, found, request_key, paired_with=weighing.id)
+
+    return _answer(attempt, result, found.used_g)
 
 
 def _locked_print(session: Session, attempt_id: UUID) -> Attempt:
@@ -78,6 +89,36 @@ def _locked_print(session: Session, attempt_id: UUID) -> Attempt:
     return attempt
 
 
+def _answer(attempt: Attempt, result: ReadingResult, used_g: Decimal | None) -> WeighedPrint:
+    return WeighedPrint(
+        attempt_id=attempt.id,
+        name=attempt.label,
+        reading=result,
+        used_g=used_g,
+        is_complete=attempt.settlement_complete,
+    )
+
+
+def _is_confirmed_for(attempt: Attempt, spool_id: UUID) -> bool:
+    if not attempt.usage_confirmed:
+        return False
+
+    of_spool = [line for line in attempt.usage_lines if line["spool_id"] == str(spool_id)]
+
+    # Two colours can come from one spool: while one of them is open, the spool isn't confirmed.
+    has_all_grams = bool(of_spool) and all(line["grams"] is not None for line in of_spool)
+
+    return attempt.settlement_complete or has_all_grams
+
+
+def _entry_of_weighing(session: Session, spool_id: UUID, result: ReadingResult) -> ActivityEntry:
+    entries, _ = activity.list_events(
+        session, ActivityFilter(item_ids=(spool_id,), actions=_WEIGHED), limit=_LOOK_BACK
+    )
+
+    return next(entry for entry in entries if entry.facts["weigh_in_id"] == str(result.weigh_in_id))
+
+
 @dataclass(frozen=True)
 class Measurement:
     attempt_id: UUID
@@ -86,6 +127,7 @@ class Measurement:
     used_g: Decimal
     version: int
     basis: str
+    weigh_in_id: UUID
 
 
 def offer_measurement(session: Session, reading: ReadingResult) -> Measurement | None:
@@ -159,7 +201,13 @@ def _measurement(session: Session, attempt: Attempt, weigh_in_id: UUID) -> Measu
             }
         )
         return Measurement(
-            attempt.id, attempt.label, spool_id, measured.used_g, attempt.version, basis
+            attempt_id=attempt.id,
+            name=attempt.label,
+            spool_id=spool_id,
+            used_g=measured.used_g,
+            version=attempt.version,
+            basis=basis,
+            weigh_in_id=weigh_in_id,
         )
 
     return None
@@ -191,6 +239,19 @@ def apply_measurement(
     if found is None or found.version != version or found.basis != basis:
         raise _changed()
 
+    event_id = _apply(session, actor, attempt, found, request_key)
+    return found.used_g, event_id
+
+
+def _apply(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    found: Measurement,
+    request_key: str,
+    *,
+    paired_with: UUID | None = None,
+) -> UUID:
     before = list(attempt.usage_lines) if attempt.usage_confirmed else None
     lines = _lines(session, attempt, found.spool_id, found.used_g)
     with session.begin_nested():
@@ -199,24 +260,28 @@ def apply_measurement(
     subject = subject_of(session, attempt)
     spool = history.spool_items(session, [found.spool_id])[found.spool_id]
     usage = spools.usage_value(attempt.id)
-    event_id = history.log(
+    evidence = (
+        {_WEIGHED_WITH: str(paired_with)}
+        if paired_with is not None
+        else {"measured_by": str(found.weigh_in_id)}
+    )
+    return history.log(
         session,
         actor,
-        "ledger.consumed" if before is None else "ledger.corrected",
+        "ledger.consumed" if before is None or paired_with else "ledger.corrected",
         attempt,
         About(subject, (spool,), history.planned_run(session, attempt)),
         history_text.Words(t"{subject.print} used {amount(found.used_g)} from {spool}"),
         changes={"used": change(before, attempt.usage_lines)},
         facts={
             SETTLEMENT_NUMBER_FACT: attempt.settlement_number,
-            "measured_by": str(weigh_in_id),
+            **evidence,
             "spool_id": str(found.spool_id),
             "used_g": str(found.used_g),
         },
         undo=history.while_unchanged(usage, history.link(attempt.id)),
         ends_undo=history.changed(usage),
     )
-    return found.used_g, event_id
 
 
 def _settle_use(
@@ -316,31 +381,7 @@ def _undo_measurement(session: Session, actor: Actor, event_id: UUID) -> UndoOut
     filament_use.lock_spools(session, attempt.planned_run_id)
     activity.require_undoable(session, event_id)
     key = f"undo:{event_id}:{attempt.version}"
-    restore = entry.changes["used"]["from" if undo else "to"]
-    amounts: tuple[SpoolChange, ...] = ()
-    if restore is None:
-        voided = spools.void_usage(session, attempt.id, key, because=VoidReason.UNDONE)
-        amounts = voided.went_back
-        attempt.usage_confirmed = False
-        attempt.usage_lines = []
-        attempt.settlement_number = None
-        attempt.settlement_complete = False
-        filament_use.report(session, attempt)
-    else:
-        if not undo:
-            evidence = _measurement(session, attempt, UUID(entry.facts["measured_by"]))
-            if evidence is None or evidence.used_g != Decimal(entry.facts["used_g"]):
-                raise _changed()
-
-        _settle_use(
-            session,
-            actor,
-            attempt,
-            as_usage(restore),
-            key,
-            measured_spool=None if undo else UUID(entry.facts["spool_id"]),
-        )
-
+    amounts = _restore_usage(session, actor, attempt, entry, key, undo=undo)
     words = activity.undo_text(session, event_id)
     step = activity.record(
         session,
@@ -356,6 +397,43 @@ def _undo_measurement(session: Session, actor: Actor, event_id: UUID) -> UndoOut
         ),
     )
     return UndoOutcome(event_id=step, amounts=amounts)
+
+
+def _restore_usage(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    entry: ActivityEntry,
+    key: str,
+    *,
+    undo: bool,
+) -> tuple[SpoolChange, ...]:
+    restore = entry.changes["used"]["from" if undo else "to"]
+    amounts: tuple[SpoolChange, ...] = ()
+    if restore is None:
+        voided = spools.void_usage(session, attempt.id, key, because=VoidReason.UNDONE)
+        amounts = voided.went_back
+        attempt.usage_confirmed = False
+        attempt.usage_lines = []
+        attempt.settlement_number = None
+        attempt.settlement_complete = False
+        filament_use.report(session, attempt)
+    else:
+        if not undo and "measured_by" in entry.facts:
+            evidence = _measurement(session, attempt, UUID(entry.facts["measured_by"]))
+            if evidence is None or evidence.used_g != Decimal(entry.facts["used_g"]):
+                raise _changed()
+
+        _settle_use(
+            session,
+            actor,
+            attempt,
+            as_usage(restore),
+            key,
+            measured_spool=None if undo else UUID(entry.facts["spool_id"]),
+        )
+
+    return amounts
 
 
 @dataclass(frozen=True)
@@ -393,16 +471,26 @@ def undo_with_print(
     # A later change of the print stands in the way as much as a newer weighing.
     activity.require_undoable(session, pair.print_step)
 
+    # Old history may also contain a result and piece counts. Only replay those for
+    # entries that actually recorded them. A newer Yes contains just weight and usage.
+    historical = "result_before" in pair.saved.facts
+    key = f"undo:{pair.print_step}:{attempt.version}"
     if pair.is_undo:
-        _take_back(session, actor, attempt, pair)
+        if historical:
+            _take_back(session, actor, attempt, pair)
+        else:
+            _restore_usage(session, actor, attempt, pair.saved, key, undo=True)
         _record_undo(session, actor, attempt, pair)
 
         return spools.undo(session, actor, pair.weighing_step, demo_now=demo_now)
 
     outcome = spools.undo(session, actor, pair.weighing_step, demo_now=demo_now)
-    used_g = Decimal(pair.saved.facts["used_g"])
-    spool_id = UUID(pair.saved.facts["spool_id"])
-    _use(session, actor, attempt, spool_id, used_g, f"put-back:{pair.print_step}")
+    if historical:
+        used_g = Decimal(pair.saved.facts["used_g"])
+        spool_id = UUID(pair.saved.facts["spool_id"])
+        _use(session, actor, attempt, spool_id, used_g, f"put-back:{pair.print_step}")
+    else:
+        _restore_usage(session, actor, attempt, pair.saved, key, undo=False)
     _record_undo(session, actor, attempt, pair)
 
     return outcome

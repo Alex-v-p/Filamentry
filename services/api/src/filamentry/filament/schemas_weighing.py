@@ -3,7 +3,7 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.plan_schemas import SpoolPlanOut
 from filamentry.core.quantities import Grams, SignedGrams, UtcInstant
@@ -32,12 +32,15 @@ class WeighQuestion(StrEnum):
     SHORT = "short"  # only a note
 
 
+QUICK_WEIGH_FIELDS = {"weight_only", "retain_uncounted", "basis", "version", "override_tokens"}
+
+
 class WeighRequest(QuickWrite):
     """Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
 
     ``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print
-    changes, retain the reading without counting it. Old print-use answers never confirm a
-    result. Applying measured grams is a separate write.
+    changes, retain the reading without counting it. Quick saves offer a separate use action.
+    Clients predating weight_only can still accept grams explicitly. Neither changes results.
     """
 
     weight_only: bool = True
@@ -50,11 +53,16 @@ class WeighRequest(QuickWrite):
 
     seen_question: WeighQuestion | None = None
     seen_attempt_id: UUID | None = None
-    seen_attempt_ids: list[UUID] = []
+    seen_attempt_ids: list[UUID] = Field(default_factory=list)
     when: WeighedWhen | None = None
     use_for_print: bool | None = None
     heavier_is_right: bool = False
     for_attempt_id: UUID | None = None
+
+    @property
+    def legacy(self) -> bool:
+        """Old clients expect a question before writing and can explicitly accept measured use."""
+        return QUICK_WEIGH_FIELDS.isdisjoint(self.model_fields_set)
 
 
 class PrintInQuestion(BaseModel):

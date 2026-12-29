@@ -22,6 +22,7 @@ from filamentry.filament.schemas_amounts import SpoolRefOut
 from filamentry.filament.schemas_weighing import (
     MeasuredOut,
     PrintInQuestion,
+    SavedWithPrint,
     WeighPreview,
     WeighQuestion,
     WeighRequest,
@@ -31,6 +32,7 @@ from filamentry.filament.trial import leaving_nothing
 from filamentry.filament.weigh_answers import answer_that_counts, confirmed_already
 from filamentry.printer import from_weighing
 from filamentry.printer import service as printer
+from filamentry.printer.contracts import WeighedPrint
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs, Hold, HoldPhase
@@ -59,7 +61,9 @@ def save_weighing(
     weighing = _Weighing(session, spool_id, request)
     preview = weighing.preview()
 
-    if preview.question is WeighQuestion.BELOW_EMPTY and not request.retain_uncounted:
+    if preview.question is WeighQuestion.BELOW_EMPTY and (
+        request.legacy or not request.retain_uncounted
+    ):
         message = "This is below the empty weight. Keep the reading without counting it."
         raise InvalidInputError(
             message,
@@ -78,10 +82,17 @@ def save_weighing(
             issues=[Issue(code="reading_not_counted", field=field, message=message)],
         )
 
+    if request.legacy and preview.question not in (None, WeighQuestion.SHORT):
+        raise ConflictError(
+            "Check the new question before saving.",
+            code="question_changed",
+            context={"preview": preview.model_dump(mode="json")},
+        )
+
     if preview.question is WeighQuestion.HEAVIER:
         weighing.check_gain(preview)
 
-    return weighing.save(actor)
+    return weighing.save(actor, request_key)
 
 
 def _planned_runs(session: Session) -> list[UUID]:
@@ -123,6 +134,7 @@ class _Saved:
     """The outcome of really saving it, inside a trial or for good."""
 
     reading: ReadingResult
+    with_print: WeighedPrint | None
     after: FreeFilament
     measures: MeasuredOut | None
     plan: SpoolPlanOut | None
@@ -139,7 +151,12 @@ class _Weighing:
         self._details: SpoolDetails = spools.get_spool(session, spool_id, demo_now=self._demo_now)
         self._before = self._free()
         self._running = self._prints(
-            [hold for hold in self._holds_without_answers() if hold.phase is HoldPhase.RUNNING],
+            [
+                hold
+                for hold in self._holds_without_answers()
+                if hold.phase is HoldPhase.RUNNING
+                and (not request.legacy or hold.print_id != request.for_attempt_id)
+            ],
             is_running=True,
         )
         self._waiting = self._prints(
@@ -173,6 +190,11 @@ class _Weighing:
             self._said.settled_id,
         )
         question = open_question(weighed, self._request)
+
+        # Older drawers show the balance with the proposed usage unless the owner says No.
+        if self._request.legacy and measured_id and self._request.use_for_print is not False:
+            with leaving_nothing(self._session):
+                plain = self._store(OWNER, measured_id, "preview")
 
         return self._answer(question, plain, measured_id, None)
 
@@ -225,6 +247,18 @@ class _Weighing:
                 is_running=False,
             )
 
+        if self._request.legacy:
+            paired = saved.with_print if saved else None
+            used_g = paired.used_g if paired else None
+            other_open = paired is not None and not paired.is_complete
+        else:
+            suggestion = saved.reading.suggestion if saved and measured_id else None
+            used_g = suggestion.used_g if suggestion else None
+            other_open = measured_id is not None and any(
+                line.spool_id != self._spool_id
+                for line in spools.spools_of_print(self._session, measured_id)
+            )
+
         return WeighPreview(
             spool=SpoolRefOut.of(self._details.stock),
             question=question,
@@ -235,16 +269,8 @@ class _Weighing:
             not_counted=None if saved is None else saved.reading.not_counted,
             holds=holds_out(self._session, self._spool_id, self._before.holds),
             prints=list(in_question),
-            used_g=saved.reading.suggestion.used_g
-            if measured_id and saved and saved.reading.suggestion
-            else None,
-            other_spool_stays_open=bool(
-                measured_id
-                and any(
-                    line.spool_id != self._spool_id
-                    for line in spools.spools_of_print(self._session, measured_id)
-                )
-            ),
+            used_g=used_g,
+            other_spool_stays_open=other_open,
             below_empty_by_g=below_empty_by_g,
             measures=None if saved is None else saved.measures,
             plan=None if saved is None else saved.plan,
@@ -264,8 +290,9 @@ class _Weighing:
 
     # --- Saving ---
 
-    def save(self, actor: Actor) -> WeighResult:
-        saved = self._store(actor)
+    def save(self, actor: Actor, request_key: str) -> WeighResult:
+        paired_id = self._print_to_save() if self._request.legacy else None
+        saved = self._store(actor, paired_id, request_key)
         reading = saved.reading
         assert reading.weigh_in_id is not None  # noqa: S101 - it was really stored
 
@@ -273,7 +300,7 @@ class _Weighing:
         self._session.flush()
         event_id = _entry_of(self._session, self._spool_id, reading.weigh_in_id)
         measures = saved.measures
-        if self._request.for_attempt_id is None and not self._running:
+        if not self._request.legacy and self._request.for_attempt_id is None and not self._running:
             offer = from_weighing.offer_measurement(self._session, reading)
             if offer:
                 measures = MeasuredOut(
@@ -295,19 +322,52 @@ class _Weighing:
             reading_net_g=reading.reading_net_g,
             delta_g=reading.delta_g,
             not_counted=reading.not_counted,
-            saved_with=confirmed_already(self._session, self._request),
+            saved_with=confirmed_already(self._session, self._request)
+            if saved.with_print is None
+            else _saved_with(saved.with_print),
             measures=measures,
             plan=saved.plan,
         )
 
-    def _store(self, actor: Actor) -> _Saved:
+    def _print_to_save(self) -> UUID | None:
+        """The print of the owner's "Yes", also when it was confirmed in the meantime."""
+        if not self._request.use_for_print:
+            return None
+
+        if self._request.seen_attempt_id is None:
+            if self._measured_id is None:
+                # Never the weighing alone without a word: nobody can tell which print was meant.
+                raise ConflictError(
+                    "This weighing doesn't show what a print used.", code="print_not_measured"
+                )
+
+            return self._measured_id
+
+        # Merged into another record since, and that one is confirmed: an open one would have been
+        # asked about by its own ID. So there is nothing left to save the weighing with.
+        known = printer.print_answers(self._session, [self._request.seen_attempt_id])
+
+        return next(iter(known), None)
+
+    def _store(self, actor: Actor, attempt_id: UUID | None, request_key: str) -> _Saved:
+        """``attempt_id``: the print that gets what this weighing shows."""
         session, request = self._session, self._request
-        reading = spools.record_reading(session, actor, self._spool_id, self._new_reading())
+        with_print = None
+
+        if attempt_id is None:
+            reading = spools.record_reading(session, actor, self._spool_id, self._new_reading())
+        else:
+            with_print = printer.confirm_from_weighing(
+                session, actor, self._spool_id, attempt_id, self._new_reading(), request_key
+            )
+            reading = with_print.reading
+
         session.flush()
 
         return _Saved(
             reading=reading,
             after=self._free(),
+            with_print=with_print,
             measures=None
             if request.for_attempt_id is None or not reading.is_latest or reading.not_counted
             else self._measures(request.for_attempt_id),
@@ -355,7 +415,7 @@ class _Weighing:
     def _saved_alone(self) -> _Saved:
         """What the weighing does without a print."""
         with leaving_nothing(self._session):
-            return self._store(OWNER)
+            return self._store(OWNER, None, "preview")
 
     @cached_property
     def _measured_id(self) -> UUID | None:
@@ -416,6 +476,15 @@ class _Weighing:
                 one.attempt_id,
             ),
         )
+
+
+def _saved_with(of_print: WeighedPrint) -> SavedWithPrint:
+    return SavedWithPrint(
+        attempt_id=of_print.attempt_id,
+        name=of_print.name,
+        used_g=of_print.used_g,
+        is_complete=of_print.is_complete,
+    )
 
 
 def _entry_of(session: Session, spool_id: UUID, weigh_in_id: UUID) -> UUID:

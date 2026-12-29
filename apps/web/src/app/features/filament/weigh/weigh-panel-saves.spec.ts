@@ -43,6 +43,7 @@ describe('saving in the weigh panel', () => {
     const url = '/api/v1/filament/weigh-ins/weigh-in-1/apply';
     page.http.expectNone(url);
     expect(page.finished).toBe(0);
+    expect(document.activeElement?.textContent?.trim()).toBe('Use 23 g');
     await page.press('Use 23 g');
     const use = page.http.expectOne(url);
     expect(use.request.body).toEqual(evidence);
