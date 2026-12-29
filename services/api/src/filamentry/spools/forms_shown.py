@@ -24,6 +24,7 @@ CHANGE_FACT = "change_id"
 SLOT_LINE_FACT = "opened_slot_line_id"
 UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
 OWNER_LINE_FACT = "owner_named_line_id"
+PROVISIONAL_START_FACT = "provisional_start_line_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
 
@@ -98,7 +99,7 @@ def note_booked_again(
                 line
                 for row in found
                 for line in row.opened_lines
-                if not {SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, OWNER_LINE_FACT}.intersection(line)
+                if not {SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, OWNER_LINE_FACT, PROVISIONAL_START_FACT}.intersection(line)
             ),
         ]
         uncertain_ids = uncertain_line_ids(found)

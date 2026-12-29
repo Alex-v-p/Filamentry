@@ -144,7 +144,7 @@ def confirm(
             and all(place.slot_kind is None for place in places.in_print)
         ):
             inferred = spools.spools_of_print(session, attempt.id, answers=form.lines)
-            if any(place.from_uncertain_swap for place in inferred):
+            if any(place.from_uncertain_swap or place.in_slot_from is not None for place in inferred):
                 places = replace(places, in_print=inferred)
 
         form = replace(form, lines=places.with_open_lines(form.lines))
@@ -201,7 +201,8 @@ def confirm(
             return _noted(session, actor, attempt, not_counted, record_event=record_event)
 
     shown = None
-    if places is not NOTHING_ASKED:
+    # A time-only edit rebooks the old answers, including the origins of open lines.
+    if places is not NOTHING_ASKED and not (has_new_times and has_earlier_lines):
         shown = tuple(
             replace(place, named_without_grams=place.spool_id in named_without_grams)
             for place in places.shown(form.lines or ())

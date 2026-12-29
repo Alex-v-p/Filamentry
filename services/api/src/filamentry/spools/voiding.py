@@ -240,7 +240,7 @@ def _moved_lines(
             is_unclear = placement.order_of(taken_by.to_spool_id) is Order.AROUND_ANCHOR
             moved = _on_other_spool(line, taken_by.to_spool_id, is_unclear=is_unclear)
             named_in = taken_by.named_in
-            moving.append(moved if named_in is None else replace(moved, channel=named_in))
+            moving.append(replace(moved, channel=named_in) if isinstance(named_in, int) else moved)
 
     found = _with_slot_of(attempt, found, moving)
     on_scale = measured_by_weighing(session, attempt.attempt_id)
@@ -284,7 +284,8 @@ def _with_slot_of(
     attempt: AttemptUsage, staying: Sequence[UsageLine], moving: Sequence[UsageLine]
 ) -> list[UsageLine]:
     """A line without a slot gets the one that its spool was in when the owner named it, when grams
-    from that slot join it. Otherwise the print would have two lines about the same filament."""
+    from that slot join it. A move onto the holder also needs that number so its
+    unnumbered line stays separate from the feeder."""
     if not is_logged(attempt):
         return list(staying)
 
@@ -295,7 +296,7 @@ def _with_slot_of(
     for line in staying:
         channel = None if line.channel is not None else _slot_when_named(attempt, line.spool_id)
         place = (line.spool_id, channel)
-        is_joined = channel is not None and place in arriving and place not in taken
+        is_joined = channel is not None and place not in taken and (place in arriving or (line.spool_id, None) in arriving)
         found.append(replace(line, channel=channel) if is_joined else line)
 
     return found

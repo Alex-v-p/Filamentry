@@ -56,6 +56,8 @@ class SpoolInPrint:
     estimate_g: Decimal | None = None
     in_slot_from: datetime | None = None
     in_slot_until: datetime | None = None
+    # The start depends on an incoming swap whose time the owner hasn't given yet.
+    provisional_start: bool = False
 
 
 @dataclass(frozen=True)
@@ -369,15 +371,24 @@ def with_uncertain_swaps(
                 spool = found.get(row.spool_id)
                 if spool is None:
                     found[row.spool_id] = SpoolInPrint(
-                        row.spool_id, use, is_certain=True, began_at=began_at
+                        row.spool_id, use, is_certain=True, began_at=began_at, provisional_start=True
                     )
-                else:
+                # An in-print loading after a known Empty keeps its own
+                # position relative to the scale (D4, criterion 53).
+                elif not (connected and previous is not None and previous.spool_id is None):
                     earlier = (
                         None
                         if began_at is None or spool.began_at is None
                         else min(began_at, spool.began_at)
                     )
-                    found[row.spool_id] = replace(spool, began_at=earlier)
+                    found[row.spool_id] = replace(
+                        spool, began_at=earlier,
+                        provisional_start=(
+                            spool.provisional_start
+                            or spool.in_slot_from == row.loaded_from
+                            or earlier != spool.began_at
+                        ),
+                    )
 
                 uncertain[row.spool_id] = None
 
@@ -403,7 +414,9 @@ def _earliest_slot_start(
     """The lower bound implied by adjacent slot facts, including a move from another slot."""
     connected = previous is not None and previous.loaded_until == row.loaded_from
 
-    if not row.since_unknown or (connected and previous is not None and previous.spool_id is None):
+    # Empty fixes when the slot was emptied. Its end is just the saving time
+    # when the owner cannot date the next spool.
+    if not row.since_unknown:
         return row.loaded_from
 
     before = previous_bound if connected else (None if previous is None else previous.loaded_until)

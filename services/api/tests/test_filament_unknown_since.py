@@ -27,7 +27,7 @@ from filamentry.printer.models import Attempt
 from filamentry.printer.saved_form import PrintTimes
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
-from filamentry.spools.contracts import SlotContent, SlotKind, UsageLine
+from filamentry.spools.contracts import SlotChange, SlotContent, SlotKind, UsageLine
 from filamentry.spools.free_filament_types import HeldAs
 from filamentry.spools.models import SettlementRow
 from tests.filament_scene import Scene, at, follow
@@ -38,6 +38,7 @@ from tests.test_filament_slots_later import (
     correct,
     fill_slot,
     in_print,
+    move_grams,
     new_scene,
     request,
     undo,
@@ -625,3 +626,123 @@ def test_known_day_keeps_the_0c8fa100_balance_and_history(scene: Scene, steps: s
                 Decimal(167),
                 False,
             )
+
+
+def test_withdrawing_a_swap_after_empty_and_undo_both_keep_the_hold(scene: Scene) -> None:
+    scene.load(1, "Black A")
+    printed = clip(scene)
+    confirm(scene, printed, ("Black A", "9"))
+    scene.load(1, None, "10:10")
+    scene.load(1, "Black C", "10:30")
+    assert scene.free("Black C").new_plates_g == 0
+    changed = filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    assert scene.free("Black C").new_plates_g == 0
+    undo(scene, changed.event_id)
+    assert scene.free("Black C").new_plates_g == 0
+    confirm(scene, printed, ("Black A", "9"), ("Black C", "0"))
+    check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(183, 176))
+
+
+@pytest.mark.parametrize("part", [None, 5])
+def test_giving_the_actual_start_resolves_only_an_unknown_weighing_split(
+    scene: Scene, part: int | None
+) -> None:
+    scene.load(1, "Black A")
+    printed = scene.start_print("Clip", 1, started="10:00", seen="10:15")
+    weigh(scene, "Black C", 176, "10:15")
+    spools.assign_slot(scene.session, OWNER, SlotChange(
+        scene.slots_id, SlotKind.FEEDER, 1, scene.spools["Black C"],
+        since_unknown=True, now=at("10:30"),
+    ))
+    scene.end(printed, "11:00")
+    form = completion.Confirmation(lines=(
+        UsageLine(scene.spools["Black A"], 1, Decimal(0), Provenance.MANUAL),
+        UsageLine(scene.spools["Black C"], 1, Decimal(9), Provenance.MANUAL,
+                  part_after_unknown=part is None,
+                  after_weigh_in_g=None if part is None else Decimal(part)),
+    ))
+    completion.confirm(scene.session, OWNER, printed, form, str(uuid4()))
+    before = 176 if part is None else 171
+    assert scene.free("Black C").net_g == before
+    changed = filament.change_slot(scene.session, OWNER, request(scene, "10:30", spool="Black C"))
+    expected = 167 if part is None else 171
+    assert scene.free("Black C").net_g == expected
+    assert not scene.free("Black C").is_upper_bound
+    [last], _ = spools.spool_ledger(scene.session, scene.spools["Black C"], limit=1, offset=0)
+    assert last.balance_g == expected
+    undo(scene, changed.event_id)
+    assert scene.free("Black C").net_g == before
+
+
+def test_a_surviving_move_uses_the_number_after_closing_a_suggestion(scene: Scene) -> None:
+    scene.add("Black B", 150)
+    scene.load(1, "Black A")
+    printed = clip(scene)
+    confirm(scene, printed, ("Black B", "9"))
+    filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    changed = filament.change_slot(scene.session, OWNER, request(scene, "09:00", spool="Black C"))
+    [asked] = changed.confirmed_prints
+    assert asked.from_spool.id == scene.spools["Black B"]
+    assert asked.settlement_number == spools.attempt_usage(scene.session, printed.id).settlement_number
+    assert move_grams(scene, changed)
+    assert came_off(scene, printed, "Black B") == 0
+    assert came_off(scene, printed, "Black C") == 9
+
+
+def test_editing_only_the_end_preserves_the_origin_of_open_lines(scene: Scene) -> None:
+    scene.load(1, "Black A")
+    printed = attempts.log(scene.session, OWNER, NewAttempt(
+        AttemptState.SUCCEEDED, name="Clip", printer_id=scene.printer.id,
+        started_at=at("10:00"), ended_at=at("11:00"),
+        form=completion.Confirmation(lines=(
+            UsageLine(scene.spools["Black A"], None, Decimal(9), Provenance.MANUAL),
+        )),
+    ))
+    filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    printer.read_open_usage(scene.session, [printed.id])
+    assert booked(scene, printed) == {"Black A": 9, "Black C": None}
+    completion.confirm(scene.session, OWNER, printed,
+        completion.Confirmation(times=PrintTimes(at("10:00"), at("11:05"))), str(uuid4()))
+    check(scene, printed, {"Black A": 9, "Black C": None}, taken=(9, 0), available=(183, 0))
+    filament.change_slot(scene.session, OWNER, request(scene, "12:00", spool="Black C"))
+    check(scene, printed, {"Black A": 9}, taken=(9, 0), available=(183, 176))
+
+
+@pytest.mark.parametrize("confirm_first", [False, True])
+def test_the_owner_can_settle_a_definite_swap_without_a_reported_slot(
+    scene: Scene, *, confirm_first: bool
+) -> None:
+    scene.load(1, "Black A")
+    printed = scene.end(scene.start_print("Clip", started="10:00", seen="10:30"), "11:00")
+    if confirm_first:
+        scene.confirm(printed, {"Black A": "9"})
+    scene.load(1, "Black C", "10:30")
+    if not confirm_first:
+        scene.confirm(printed, {"Black A": "9"})
+    printer.read_open_usage(scene.session, [printed.id])
+    assert scene.free("Black C").new_plates_g == 0
+    assert "Black C" in in_print(scene, printed)
+    scene.confirm(printed, {"Black A": "9", "Black C": "0"}, corrects=printed.settlement_number)
+    check(scene, printed, {"Black A": 9, "Black C": 0}, taken=(9, 0), available=(183, 176))
+
+
+def test_naming_the_other_filament_releases_the_remaining_candidates(scene: Scene) -> None:
+    scene.add("Black B", 150)
+    scene.load(1, "Black A")
+    scene.load(2, "Black B")
+    printed = scene.end(scene.start_print("Clip", started="10:00", seen="10:30"), "11:00")
+    first = UsageLine(scene.spools["Black A"], None, Decimal(9), Provenance.MANUAL)
+    other = UsageLine(None, None, Decimal(5), Provenance.MANUAL)
+    completion.confirm(scene.session, OWNER, printed, completion.Confirmation(lines=(first, other)), str(uuid4()))
+    assert scene.free("Black B").new_plates_g == 0
+    filament.change_slot(scene.session, OWNER, request(scene, None, spool="Black C"))
+    assert scene.free("Black B").new_plates_g == 0
+    assert scene.free("Black C").new_plates_g == 0
+    completion.confirm(scene.session, OWNER, printed, completion.Confirmation(
+        lines=(first, replace(other, spool_id=scene.spools["Black B"]),
+               UsageLine(scene.spools["Black C"], 1, Decimal(0), Provenance.MANUAL)),
+        corrects=printed.settlement_number,
+    ), str(uuid4()))
+    assert scene.free("Black B").new_plates_g == 145
+    assert came_off(scene, printed, "Black B") == 5
+    check(scene, printed, {"Black A": 9, "Black B": 5, "Black C": 0}, taken=(9, 0), available=(183, 176))

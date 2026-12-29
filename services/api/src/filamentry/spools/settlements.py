@@ -29,7 +29,7 @@ from filamentry.spools.contracts import (
     SettlementResult,
     UsageLine,
 )
-from filamentry.spools.forms_shown import note_booked_again, note_form, note_slot_line_origins
+from filamentry.spools.forms_shown import PROVISIONAL_START_FACT, note_booked_again, note_form, note_slot_line_origins
 from filamentry.spools.inputs import not_negative_grams
 from filamentry.spools.models import (
     AttemptUsage,
@@ -388,6 +388,9 @@ def _add_lines(
         )
         session.add(line)
         session.flush()
+
+        if usage.spool_id is not None and usage.spool_id in placement.provisional_starts and placed.split_at is None:
+            numbered.opened_lines = [*numbered.opened_lines, {PROVISIONAL_START_FACT: str(line.id)}]
 
         if usage.from_slot_history or usage.from_slot_uncertainty:
             from_slots.append((line, usage.from_slot_uncertainty))

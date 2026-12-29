@@ -4,6 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- A swap keeps other unknown filament held, even when the printer gave no slot.
+- Giving a missing swap time now settles weighings and keeps any split you entered.
+- Withdrawing a swap time after Empty keeps the hold. Editing the print’s end time still lets you clear it.
+- Swap questions work after a hold closes and when swapping the holder with a feeder.
 - Filament holds possible spools even when the printer gave no slot. Correcting a swap time releases ruled-out suggestions, including older holds, and keeps spools you named.
 - Correcting a known swap time keeps confirmed grams on the same side of a weighing.
 - When two slots swap, you can save both changes and answer their questions in either order.

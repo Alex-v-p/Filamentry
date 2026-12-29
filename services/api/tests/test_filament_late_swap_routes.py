@@ -45,10 +45,10 @@ class Desk:
     def slots(self) -> dict[str, Any]:
         return self._read(self.client.get(f"{FILAMENT}/slots"))
 
-    def put_in(self, slot: int, spool: str, since: str) -> dict[str, Any]:
+    def put_in(self, slot: int | None, spool: str, since: str) -> dict[str, Any]:
         body = {
             "printer_id": self.slots()["printer_id"],
-            "slot_kind": "feeder",
+            "slot_kind": "external" if slot is None else "feeder",
             "channel": slot,
             "content": "spool",
             "spool_id": str(self.spools[spool]),
@@ -682,3 +682,43 @@ def test_grams_of_a_spool_that_a_correction_named_move_from_its_present_slot(des
     result = desk.move(asked)
     assert (result["moved"], result["left_out"]) == ([print_id], [])
     assert desk.used(print_id) == grams(Grey=6)
+
+
+@pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
+@pytest.mark.parametrize("numbered", [False, True])
+def test_swapping_the_holder_and_a_feeder_keeps_each_line_separate(
+    desk: Desk, saves: tuple[str, str], answers: tuple[str, str], *, numbered: bool
+) -> None:
+    desk.put_in(None, "Black", "08:10")
+    print_id = desk.log(desk.line("Black", "60"), desk.line("White", "4", channel=2 if numbered else None))
+    positions = {"White": None, "Black": 2}
+    asked = {name: desk.put_in(positions[name], name, "09:00") for name in saves}
+    before = []
+    moves = []
+    for name in answers:
+        [question] = asked[name]["confirmed_prints"]
+        assert Decimal(question["grams"]) == FROM_SLOT[name]
+        before.append(desk.lines(print_id))
+        assert desk.preview(asked[name])["moved"] == [print_id]
+        moved = desk.move(asked[name])
+        assert moved["moved"] == [print_id]
+        moves.append(moved["event_ids"])
+        assert desk.move(asked[name])["moved"] == []
+
+    assert desk.lines(print_id) == {("Black", 2, Decimal(4)), ("White", None, Decimal(60))}
+    assert desk.left() == grams(Black=976, White=410)
+    for index in (1, 0):
+        desk.undo(*moves[index])
+        assert desk.lines(print_id) == before[index]
+
+
+@pytest.mark.parametrize("order", [("Black", "White"), ("White", "Black")])
+def test_answering_the_holder_and_feeder_at_each_save(desk: Desk, order: tuple[str, str]) -> None:
+    desk.put_in(None, "Black", "08:10")
+    print_id = desk.log(desk.line("Black", "60"), desk.line("White", "4"))
+    for name in order:
+        asked = desk.put_in(None if name == "White" else 2, name, "09:00")
+        [question] = asked["confirmed_prints"]
+        assert Decimal(question["grams"]) == FROM_SLOT[name]
+        assert desk.move(asked)["moved"] == [print_id]
+    assert desk.lines(print_id) == {("Black", 2, Decimal(4)), ("White", None, Decimal(60))}

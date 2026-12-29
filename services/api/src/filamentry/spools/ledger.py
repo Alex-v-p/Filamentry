@@ -326,7 +326,7 @@ def _entries(session: Session, spool_id: UUID) -> list[_Entry]:
             _Entry(
                 entry,
                 _Print(
-                    line, settlement, attempt, spool_for_line(line, filaments[attempt.attempt_id])
+                    line, settlement, attempt, spool_for_line(line, filaments[attempt.attempt_id], [settlement])
                 ),
             )
             for entry, line, settlement, attempt in of_prints

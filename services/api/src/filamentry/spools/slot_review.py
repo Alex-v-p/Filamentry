@@ -1,7 +1,7 @@
 """Confirmed prints that a slot change contradicts: charged to a spool that was not there."""
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -13,6 +13,7 @@ from filamentry.spools.logged_uses import Place
 from filamentry.spools.models import AttemptUsage, SettlementLine, SlotInterval
 from filamentry.spools.open_lines import OpenLine
 from filamentry.spools.print_rows import (
+    PrintRows,
     certainly_there_from,
     is_logged,
     load_prints,
@@ -74,8 +75,10 @@ def contradicted_by_content(
         return ContradictedPrints((), None, charged)
 
     # The pre-change scan can have seen an open line that the definite time just ruled out.
+    changed = {line.attempt_id for line in closed}
     still_charged = {
-        one
+        replace(one, settlement_number=session.get_one(AttemptUsage, one.attempt_id).settlement_number)
+        if one.attempt_id in changed else one
         for one in without_content
         if OpenLine(one.attempt_id, one.charged_spool_id, one.channel) not in closed
     }
@@ -213,9 +216,9 @@ def charged_beside_no_content(
     if not found:
         return ()
 
-    attempts = load_prints(
+    rows = load_prints(
         session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})]
-    ).attempts
+    )
     with_spool = session.scalars(
         select(SlotInterval).where(
             SlotInterval.printer_id == change.printer_id,
@@ -229,19 +232,20 @@ def charged_beside_no_content(
     return tuple(
         one
         for one in found
-        if _used_without_content(with_spool, attempts[one.attempt_id], one, change)
+        if _used_without_content(with_spool, rows, one, change)
     )
 
 
 def _used_without_content(
     with_spool: Sequence[SlotInterval],
-    attempt: AttemptUsage,
+    rows: PrintRows,
     line: AttemptToReview,
     change: SlotChange,
 ) -> bool:
     """``with_spool``: when this slot had one. A print can stand on a third spool, which isn't
     recorded in the slot: the owner chose it on the form. For one that is, ``charged_during``
     decides. The spool of the change itself, there since the start, leaves nothing to ask."""
+    attempt = rows.attempts[line.attempt_id]
     place = (change.slot_kind, change.channel)
     stretch = stretch_of(attempt)
     start = stretch.looked_from
@@ -263,6 +267,14 @@ def _used_without_content(
     # matter: it can have been moved by the first save of a swap.
     if line.channel is not None:
         return line.channel == change.channel
+
+    # A previous move onto the holder can leave both lines on this spool.
+    # The numbered feeder line already accounts for this slot.
+    if change.channel is not None and any(
+        other.spool_id == line.charged_spool_id and other.channel == change.channel
+        for other in rows.lines.get(line.attempt_id, [])
+    ):
+        return False
 
     return place in places_when_named(attempt, line.charged_spool_id)
 

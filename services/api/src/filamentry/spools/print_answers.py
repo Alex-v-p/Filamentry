@@ -125,7 +125,7 @@ def _on_each_spool(session: Session, attempt_id: UUID) -> dict[UUID, PrintOnSpoo
     stretch = stretch_of(attempt)
     filaments = rows.filaments_of(attempt)
     began = {
-        line.spool_id: start_of_line(line, spool_for_line(line, filaments))
+        line.spool_id: start_of_line(line, spool_for_line(line, filaments, rows.settlements.get(attempt_id, [])))
         for line in rows.lines.get(attempt_id, [])
         if line.spool_id is not None
     }

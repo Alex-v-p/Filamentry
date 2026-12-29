@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from filamentry.activity.contracts import LinkedItem, Wording
@@ -258,7 +258,7 @@ class SpoolToSpool:
     from_spool_id: UUID
     to_spool_id: UUID
     channel: int | None = None
-    named_in: int | None = None
+    named_in: int | Literal[SlotKind.EXTERNAL] | None = None
 
     def takes(self, spool_id: UUID | None, channel: int | None) -> bool:
         """Whether it is about the line with this spool and slot."""

@@ -9,6 +9,7 @@ from uuid import UUID
 from filamentry.core.signals import Provenance
 from filamentry.spools.administration import WeighedWhen
 from filamentry.spools.contracts import ReservationState
+from filamentry.spools.forms_shown import PROVISIONAL_START_FACT
 from filamentry.spools.free_filament_types import LinkedEstimate, PrintOnSpool, UsedStretch
 from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.logged_uses import Filament
@@ -18,6 +19,7 @@ from filamentry.spools.models import (
     LedgerEntry,
     ReservationRow,
     SettlementLine,
+    SettlementRow,
     WeighIn,
 )
 from filamentry.spools.open_uses import OpenUse
@@ -87,7 +89,8 @@ def _confirmed(
     spare: SpareFilament,
 ) -> PrintOnSpool:
     filaments = rows.filaments_of(attempt)
-    starts = [spool_for_line(line, filaments) for line in lines]
+    settlements = rows.settlements.get(attempt.attempt_id, [])
+    starts = [spool_for_line(line, filaments, settlements) for line in lines]
     channels = {line.channel for line in lines}
     eligible = (
         use
@@ -123,7 +126,9 @@ def _confirmed(
     )
 
 
-def spool_for_line(line: SettlementLine, filaments: Sequence[Filament]) -> SpoolInPrint | None:
+def spool_for_line(
+    line: SettlementLine, filaments: Sequence[Filament], settlements: Sequence[SettlementRow] = ()
+) -> SpoolInPrint | None:
     """The slot evidence for a booked line, if the owner named a spool of that slot."""
     matching = [
         (spool, spool.spool_id in found.uncertain_swaps)
@@ -136,8 +141,11 @@ def spool_for_line(line: SettlementLine, filaments: Sequence[Filament]) -> Spool
     if not matching:
         return None
 
-    # Only a withdrawn or missing time can put already booked grams on the other
-    # side of a weighing. A later definite edit does not rewrite a confirmation.
+    # A provisional start can be settled by the actual time. Keep every definite
+    # booking, including older ones, fixed unless its time is withdrawn.
+    if any({PROVISIONAL_START_FACT: str(line.id)} in row.opened_lines for row in settlements):
+        return replace(matching[0][0], began_at=earliest(spool.began_at for spool, _ in matching))
+
     starts = [line.began_at, *(spool.began_at for spool, uncertain in matching if uncertain)]
     return replace(matching[0][0], began_at=earliest(starts))
 

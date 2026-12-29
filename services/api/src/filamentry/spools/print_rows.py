@@ -185,10 +185,14 @@ class PrintRows:
         inferred = []
         for use in _slots_of_named_spools(lines, provisional, stretch, slots):
             of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
-            if of_slot.uncertain_swaps or provisional:
+            if of_slot.uncertain_swaps or provisional or any(one.joined_during for one in of_slot.spools):
                 inferred.append((use, of_slot))
 
         # A named spool explains one filament, never all the other unknown ones.
+        # No slot tells which material or colour belongs to an unresolved line.
+        if any(line.spool_id is None and line.grams != 0 for line in lines):
+            return [*inferred, *found]
+
         return [*inferred, *found[len(inferred) :]]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
@@ -210,12 +214,12 @@ def _slots_of_named_spools(
     slots: Sequence[SlotInterval],
 ) -> list[PrintUse]:
     start = stretch.began_at or stretch.not_before or stretch.looked_from
-    if start is None or not lines or not (provisional or any(row.since_unknown for row in slots)):
+    if start is None:
         return []
 
     places: set[Place] = set()
     for line in lines:
-        if line.spool_id is None:
+        if line.spool_id is None or line.grams == 0:
             continue
 
         suggested = (

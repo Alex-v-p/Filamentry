@@ -87,6 +87,7 @@ class Placement:
     readings: Mapping[UUID, Sequence[WeighIn]]
     before: Mapping[_Confirmed, _BookedBefore]
     books_again: bool = False
+    provisional_starts: frozenset[UUID] = frozenset()
 
     def began_at(self, spool_id: UUID) -> datetime | None:
         """When this spool joined: the start of the print, or the swap."""
@@ -322,6 +323,9 @@ def load_placement(
             for line, settlement in earlier
         },
         books_again=books_again,
+        provisional_starts=frozenset(
+            spool.spool_id for of_use in of_uses for spool in of_use.spools if spool.provisional_start
+        ),
     )
 
 
