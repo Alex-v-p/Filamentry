@@ -37,6 +37,7 @@ from filamentry.spools.forms_shown import (
     CHANGE_FACT,
     UNCERTAIN_LINE_FACT,
     answers_about,
+    can_recover_opening,
     drop_opened_after,
     has_form,
     note_opened,
@@ -742,8 +743,30 @@ class UncertainSlotLines:
         self._attempt_ids = attempt_ids
         self._before = _SlotCandidates.of(self._rows())
 
-    def has(self, line: OpenLine) -> bool:
-        return line in self._before.uncertain or line in self._before.tracked
+    def definite_openings(self, current: SlotInterval) -> list[OpenLine]:
+        """Separate the older Activity openings before reconciling the two slot histories.
+
+        Before line IDs were recorded, a slot edit wrote the opening only in Activity.
+        Recover it only for an active, unclaimed line booked by the app. A later owner
+        form for the same spool must never inherit an old opening.
+        """
+        definite = []
+        for opening in lines_opened_by(self._session, current):
+            if opening in self._before.tracked:
+                continue
+            if opening not in self._before.uncertain:
+                definite.append(opening)
+                continue
+
+            for line in active_lines(self._session, opening.attempt_id):
+                if (line.spool_id, line.channel) != (opening.spool_id, opening.channel):
+                    continue
+
+                origin = self._session.get_one(SettlementRow, line.settlement_id)
+                if can_recover_opening(origin, line):
+                    note_slot_line_origins(self._session, [(line, True)])
+
+        return definite
 
     def follow(self) -> ReopenedPrints:
         self._session.flush()

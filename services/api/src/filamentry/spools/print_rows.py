@@ -10,7 +10,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from filamentry.spools.contracts import SlotStart, UsageLine
+from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
 from filamentry.spools.forms_shown import (
     answered_beside_another,
     since_taken_back,
@@ -29,6 +29,7 @@ from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_spools import (
     PrintStretch,
     certain_spools,
+    overlaps,
 )
 
 _USES = TypeAdapter(tuple[PrintUse, ...])
@@ -169,10 +170,26 @@ class PrintRows:
 
             return spools_of_logged(named, stretch, slots, stock, answered=answered)
 
-        return [
+        found = [
             (use, certain_spools(use, stretch, slots, stock, answered=answered(use)))
             for use in uses
         ]
+        if not lines or any(use.slot_kind not in (None, SlotKind.UNKNOWN) for use in uses):
+            return found
+
+        # A printer without a reported slot can still have an owner-confirmed spool.
+        # A suggestion cannot supply its own evidence, or it would never be ruled out.
+        provisional = uncertain_line_ids(settlements).intersection(
+            line.id for line in lines if isinstance(line, SettlementLine)
+        )
+        inferred = []
+        for use in _slots_of_named_spools(lines, provisional, stretch, slots):
+            of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
+            if of_slot.uncertain_swaps or provisional:
+                inferred.append((use, of_slot))
+
+        # A named spool explains one filament, never all the other unknown ones.
+        return [*inferred, *found[len(inferred) :]]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """Only the filaments themselves."""
@@ -184,6 +201,38 @@ class PrintRows:
     def stock_for(self, attempt: AttemptUsage) -> list[Spool]:
         """A demo print uses sample spools only, and any other print the owner's own."""
         return [spool for spool in self.stock if spool.simulated == attempt.simulated]
+
+
+def _slots_of_named_spools(
+    lines: Sequence[UsageLine | SettlementLine],
+    provisional: set[UUID],
+    stretch: PrintStretch,
+    slots: Sequence[SlotInterval],
+) -> list[PrintUse]:
+    start = stretch.began_at or stretch.not_before or stretch.looked_from
+    if start is None or not lines or not (provisional or any(row.since_unknown for row in slots)):
+        return []
+
+    places: set[Place] = set()
+    for line in lines:
+        if line.spool_id is None:
+            continue
+
+        suggested = (
+            line.from_slot_uncertainty if isinstance(line, UsageLine) else line.id in provisional
+        )
+        for row in slots:
+            if row.slot_kind == SlotKind.UNKNOWN or row.spool_id != line.spool_id:
+                continue
+
+            # A definite interval can still prove a suggested spool was there.
+            if suggested and (row.since_unknown or row.channel != line.channel):
+                continue
+
+            if line.channel in (None, row.channel) and overlaps(row, start, stretch.ended_by):
+                places.add((SlotKind(row.slot_kind), row.channel))
+
+    return [PrintUse(slot_kind=kind, channel=channel) for kind, channel in sorted(places)]
 
 
 def open_or_unclear() -> ColumnElement[bool]:

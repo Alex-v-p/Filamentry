@@ -490,18 +490,29 @@ def test_an_answer_moves_the_grams_of_its_own_slot_or_nothing(
             assert (desk.lines(print_id), desk.left()) == (lines, left)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="slots-fix issue 1: the first answer makes the second one outdated, so it moves nothing",
-)
 @pytest.mark.parametrize(("saves", "answers"), ANSWERED_LATER)
 def test_two_questions_that_are_answered_after_both_saves_both_count(
     desk: Desk, both_saved: BothSaved, answers: tuple[str, str]
 ) -> None:
+    print_id = both_saved.print_id
+    moves = []
+    before = []
     for name in answers:
-        desk.move(both_saved.asked[name])
+        asked = both_saved.asked[name]
+        before.append(desk.lines(print_id))
+        assert desk.preview(asked)["moved"] == [print_id]
+        assert desk.lines(print_id) == before[-1]
+        answer = desk.move(asked)
+        assert (answer["moved"], answer["left_out"]) == ([print_id], [])
+        moves.append(answer["event_ids"])
 
     assert desk.left() == grams(Black=496, White=440)
+    assert desk.lines(print_id) == {("Black", 4, Decimal(4)), ("White", 3, Decimal(60))}
+
+    for index in (1, 0):
+        desk.undo(*moves[index])
+        assert desk.lines(print_id) == before[index]
+    assert desk.left() == grams(Black=440, White=496)
 
 
 def test_c64_two_spools_in_no_slot_then_are_never_asked_about(desk: Desk) -> None:

@@ -1,11 +1,12 @@
 """What the result form of a print asks: its spools, and what the weighings say about it."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.spools.contracts import UsageLine
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.free_filament_types import PrintOnSpool
 from filamentry.spools.measuring import compare, counted_readings, order_against, used_until
@@ -26,7 +27,9 @@ from filamentry.spools.print_rows import (
 )
 
 
-def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...]:
+def spools_of_print(
+    session: Session, attempt_id: UUID, *, answers: Sequence[UsageLine] | None = None
+) -> tuple[PrintSpool, ...]:
     """Per filament, the spools that were in its slot during the print, in the order they joined.
 
     A line without a spool follows them when nobody knows what was in the slot for a part of the
@@ -40,7 +43,7 @@ def spools_of_print(session: Session, attempt_id: UUID) -> tuple[PrintSpool, ...
 
     found: list[PrintSpool] = []
 
-    for use, of_use in rows.filaments_of(attempt):
+    for use, of_use in rows.filaments_of(attempt, answers=answers):
         found += [
             PrintSpool(
                 spool_id=spool.spool_id,

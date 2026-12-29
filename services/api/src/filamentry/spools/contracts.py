@@ -244,6 +244,8 @@ class ShownSpool:
     slot_kind: SlotKind | None
     channel: int | None
     is_answered: bool = False
+    # The owner submitted this spool with "Don't know yet", even if the amount didn't change.
+    named_without_grams: bool = False
 
 
 @dataclass(frozen=True)

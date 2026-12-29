@@ -34,7 +34,6 @@ from filamentry.spools.reopened_prints import (
     PrintsAtStart,
     UncertainSlotLines,
     joined_without_line,
-    lines_opened_by,
     lock_prints_during,
     prints_during,
 )
@@ -235,7 +234,7 @@ def assign_slot(
 
         if at_start is not None and current is not None:
             reopened = at_start.follow(
-                [line for line in lines_opened_by(session, current) if not uncertain.has(line)],
+                uncertain.definite_openings(current),
                 since_unknown=change.since_unknown,
             )
 

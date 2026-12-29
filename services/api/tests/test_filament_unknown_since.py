@@ -5,10 +5,12 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER, ActivityFilter
+from filamentry.activity.models import ActivityRecord
 from filamentry.core.errors import ConflictError
 from filamentry.core.signals import Provenance
 from filamentry.filament import service as filament
@@ -27,6 +29,7 @@ from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
 from filamentry.spools.contracts import SlotContent, SlotKind, UsageLine
 from filamentry.spools.free_filament_types import HeldAs
+from filamentry.spools.models import SettlementRow
 from tests.filament_scene import Scene, at, follow
 from tests.test_filament_slots_later import (
     booked,
@@ -496,3 +499,125 @@ def test_original_and_provisional_lines_in_equivalent_orders(
         taken=(taken["Black A"], taken["Black C"]),
         available=(192 - taken["Black A"], 176 - taken["Black C"]),
     )
+
+
+def old_opening(scene: Scene, printed: Attempt, event_id: UUID) -> None:
+    """0c8fa100 recorded the opening in Activity only. Reload those rows as on upgrade."""
+    session = scene.session
+    opening = session.get_one(ActivityRecord, event_id)
+    opening.facts = {
+        **opening.facts,
+        "opened_lines": [
+            {"attempt_id": str(printed.id), "spool_id": str(scene.spools["Black C"]), "channel": 1}
+        ],
+    }
+    settlement = session.scalars(
+        select(SettlementRow).where(
+            SettlementRow.attempt_id == printed.id, SettlementRow.number == 2
+        )
+    ).one()
+    assert settlement.forms_shown == []
+    settlement.opened_lines = []
+    session.flush()
+    session.expire_all()
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ("no slot, confirm, unknown", {"Black A": 9, "Black C": None}),
+        ("no slot, unknown, confirm", {"Black A": 9, "Black C": None}),
+        ("no slot, unknown, confirm, definite", {"Black A": 9}),
+        ("no slot, confirm, unknown, definite", {"Black A": 9}),
+        ("unknown, confirm, name, definite", {"Black A": 9, "Black C": None}),
+        ("confirm, unknown, name, definite", {"Black A": 9, "Black C": None}),
+        ("unknown, confirm, correct and name, definite", {"Black A": 8, "Black C": None}),
+        ("unknown, confirm, confirm, definite", {"Black A": 9}),
+        ("unknown, confirm, correct, definite", {"Black A": 8}),
+        ("confirm, unknown, upgrade, definite", {"Black A": 9}),
+        ("confirm, unknown, upgrade, confirm, definite", {"Black A": 9}),
+        ("confirm, unknown, upgrade, definite, undo, redo", {"Black A": 9}),
+        ("confirm, unknown, upgrade, name, definite", {"Black A": 9, "Black C": None}),
+    ],
+)
+def test_slot_evidence_and_saved_answers_in_order(
+    scene: Scene, steps: str, expected: dict[str, int | None]
+) -> None:
+    scene.load(1, "Black A", "09:00")
+    printed = (
+        scene.end(scene.start_print("Clip", started="10:00", seen="10:30"), "11:00")
+        if "no slot" in steps
+        else clip(scene)
+    )
+    events: tuple[UUID, ...] = ()
+    for step in steps.split(", "):
+        if step == "no slot":
+            assert in_print(scene, printed) == [None]
+        elif step in ("unknown", "definite"):
+            since = None if step == "unknown" else "12:00"
+            change = filament.change_slot(
+                scene.session, OWNER, request(scene, since, spool="Black C")
+            )
+            assert change.event_id is not None
+            events = (change.event_id,)
+        elif step == "upgrade":
+            old_opening(scene, printed, events[0])
+        elif step in ("undo", "redo"):
+            events = tuple(undo(scene, *events))
+        elif step == "confirm" and "no slot" in steps:
+            scene.confirm(printed, {"Black A": "9"})
+        elif step in ("confirm", "correct"):
+            confirm(scene, printed, ("Black A", "9" if step == "confirm" else "8"))
+        else:
+            assert step in ("name", "correct and name")
+            confirm(scene, printed, ("Black A", "9" if step == "name" else "8"), ("Black C", None))
+
+    grams = expected["Black A"]
+    assert grams is not None
+    held = "Black C" in expected
+    check(scene, printed, expected, taken=(grams, 0), available=(192 - grams, 0 if held else 176))
+    assert printed.settlement_complete is (not held)
+    if held:
+        weigh(scene, "Black C", 174, "11:30")
+        check(scene, printed, expected, taken=(grams, 0), available=(192 - grams, 174))
+        assert printed.settlement_complete
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "weigh, 10:30, confirm, 10:05",
+        "weigh, 10:30, confirm, 10:05, undo, redo",
+        "weigh, 10:30, confirm, 10:40, 10:05",
+        "weigh, 10:30, 10:40, confirm, 10:05",
+        "weigh, 10:30, confirm, 10:40",
+    ],
+)
+def test_known_day_keeps_the_0c8fa100_balance_and_history(scene: Scene, steps: str) -> None:
+    """The weighing at 10:15 preceded Black C's booked use. Later edits don't rebook it."""
+    scene.load(1, "Black A", "09:00")
+    printed = clip(scene)
+    events: tuple[UUID, ...] = ()
+    for step in steps.split(", "):
+        if step == "weigh":
+            weigh(scene, "Black C", 176, "10:15")
+        elif step == "confirm":
+            confirm(scene, printed, ("Black A", "0"), ("Black C", "9"))
+        elif step in ("undo", "redo"):
+            events = tuple(undo(scene, *events))
+        else:
+            change = filament.change_slot(
+                scene.session, OWNER, request(scene, step, spool="Black C")
+            )
+            assert change.event_id is not None
+            events = (change.event_id,)
+
+        if printed.usage_confirmed:
+            check(scene, printed, {"Black A": 0, "Black C": 9}, taken=(0, 9), available=(192, 167))
+            assert scene.free("Black C").net_g == 167
+            assert not scene.free("Black C").is_upper_bound
+            spool_id = scene.spools["Black C"]
+            [last], _ = spools.spool_ledger(scene.session, spool_id, limit=1, offset=0)
+            history, _ = spools.spool_history(scene.session, spool_id, limit=100, offset=0)
+            [entry] = [row for row in history if row.attempt_id == printed.id]
+            assert (last.balance_g, entry.left_g, entry.left_is_at_most) == (167, 167, False)

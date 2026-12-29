@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.printer.form_places import FormPlaces
-from filamentry.spools import reopened_prints
-from filamentry.spools.contracts import SlotKind, SlotStart, UsageLine
+from filamentry.spools import forms_shown, reopened_prints
+from filamentry.spools.contracts import ShownSpool, SlotKind, SlotStart, UsageLine
 from filamentry.spools.forms_shown import SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, uncertain_line_ids
 from filamentry.spools.logged_uses import spools_of_logged
 from filamentry.spools.models import (
@@ -24,6 +24,7 @@ from filamentry.spools.models import (
 )
 from filamentry.spools.open_lines import NOTHING_REOPENED, OpenLine, as_open_usage
 from filamentry.spools.print_contracts import KnownContent, PrintSpool, PrintUse
+from filamentry.spools.print_facts import spool_for_line, start_of_line
 from filamentry.spools.print_rows import PrintRows, stored_uses
 from filamentry.spools.print_spools import PrintStretch, certain_spools
 from filamentry.spools.reopened_prints import _SlotCandidates
@@ -361,3 +362,93 @@ def test_withdrawing_a_swap_time_preserves_which_open_line_came_from_the_slot(
     )
     assert {line.spool_id for line in corrected.tracked} == {BLACK_C}
     assert {line.spool_id for line in corrected.ruled_out} == ({BLACK_C} if closed else set())
+
+
+@pytest.mark.parametrize("channel", [1, None])
+@pytest.mark.parametrize("uses", [(), (PrintUse(), PrintUse())])
+def test_unreported_slot_uses_only_the_named_spools_history(
+    channel: int | None, uses: tuple[PrintUse, ...]
+) -> None:
+    attempt_id = UUID(int=4)
+    other = UUID(int=7)
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        is_voided=False,
+        is_removed=False,
+        settlement_number=1,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(11),
+        uses=stored_uses(uses),
+    )
+    line = SettlementLine(id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_A, grams=Decimal(9))
+    slots = [
+        interval(BLACK_A, 8, 12, channel=channel),
+        interval(BLACK_C, 12, None, channel=channel, given=SlotStart.UNKNOWN),
+        interval(other, 13, None, channel=2, given=SlotStart.UNKNOWN),
+    ]
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={attempt_id: [line]},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={PRINTER: slots},
+        stock=[Spool(id=spool, simulated=False) for spool in (BLACK_A, BLACK_C, other)],
+    )
+    assert _SlotCandidates.of(rows).unanswered == {OpenLine(attempt_id, BLACK_C, channel)}
+    line.channel = 2
+    assert not _SlotCandidates.of(rows).unanswered
+
+
+@pytest.mark.parametrize("edited_to", [9, 10, 12])
+def test_definite_edits_do_not_retime_booked_use(edited_to: int) -> None:
+    use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
+    stretch = PrintStretch(hour(8), hour(8), hour(13))
+    stock = [Spool(id=spool_id) for spool_id in (BLACK_A, BLACK_C)]
+    slots = [interval(BLACK_A, 7, edited_to), interval(BLACK_C, edited_to, None)]
+    found = certain_spools(use, stretch, slots, stock)
+    line = SettlementLine(spool_id=BLACK_C, channel=1, began_at=hour(11))
+    assert start_of_line(line, spool_for_line(line, [(use, found)])) == hour(11)
+
+
+@pytest.mark.parametrize("origin", ["line ID", "activity only", "repeat before upgrade check"])
+@pytest.mark.parametrize("named", [False, True], ids=["omitted again", "owner named"])
+def test_origin_before_and_after_a_repeat(
+    monkeypatch: pytest.MonkeyPatch, origin: str, *, named: bool
+) -> None:
+    attempt_id = UUID(int=4)
+    line = SettlementLine(id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_C, channel=1)
+    opening = OpenLine(attempt_id, BLACK_C, 1)
+    active = SettlementRow(forms_shown=[], opened_lines=[])
+    session = Mock(spec=Session)
+    session.get_one.return_value = active
+    session.scalars.return_value = [line]
+    monkeypatch.setattr(forms_shown, "_row", Mock(return_value=active))
+    monkeypatch.setattr(reopened_prints, "active_lines", Mock(return_value=[line]))
+    monkeypatch.setattr(reopened_prints, "lines_opened_by", Mock(return_value=[opening]))
+    if origin == "line ID":
+        forms_shown.note_slot_line_origins(session, [(line, True)])
+
+    def recover() -> None:
+        candidates = _SlotCandidates(
+            uncertain=frozenset({opening}),
+            tracked=frozenset({opening})
+            if line.id in uncertain_line_ids([active])
+            else frozenset(),
+        )
+        monkeypatch.setattr(_SlotCandidates, "of", Mock(return_value=candidates))
+        monkeypatch.setattr(reopened_prints, "load_prints", Mock())
+        before = reopened_prints.UncertainSlotLines(session, [attempt_id])
+        assert before.definite_openings(interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN)) == []
+
+    if origin != "repeat before upgrade check":
+        recover()
+        assert uncertain_line_ids([active]) == {line.id}
+    place = ShownSpool(BLACK_C, SlotKind.FEEDER, 1, named_without_grams=named)
+    forms_shown.note_form(session, attempt_id, 2, [place])
+    forms_shown.note_form(session, attempt_id, 2, [place])
+    recover()
+    assert uncertain_line_ids([active]) == (set() if named else {line.id})

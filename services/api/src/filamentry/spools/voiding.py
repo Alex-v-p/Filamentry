@@ -15,6 +15,7 @@ from filamentry.spools import run_outcomes
 from filamentry.spools.attempts import active_lines, lock_attempt
 from filamentry.spools.contracts import (
     AttemptTimes,
+    PrintChanges,
     Settlement,
     SettlementResult,
     SlotKind,
@@ -198,6 +199,9 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 corrects=_number_read(attempt, of_print),
                 simulated=attempt.simulated,
                 moved=tuple(move.between for move in of_print),
+                also=PrintChanges(
+                    facts={"moved_channels": [move.named_in or move.channel for move in of_print]}
+                ),
             ),
         )
 

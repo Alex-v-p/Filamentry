@@ -116,6 +116,12 @@ def confirm(
     has_earlier_lines = form.lines is None or places is NOTHING_ASKED
     _refuse_what_cannot_be_saved(session, attempt, form)
 
+    # Capture the owner's choices before filling in omitted and previously saved lines.
+    named_without_grams = {
+        line.spool_id
+        for line in form.lines or ()
+        if line.spool_id is not None and line.grams is None and not line.from_slot_uncertainty
+    }
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
@@ -128,6 +134,19 @@ def confirm(
         form = filled_in(form, kept.form)
 
     if form.lines:
+        # Without a reported slot the first confirmation can be the first evidence
+        # of which swap matters. Ask the same question as when the swap is saved last.
+        if (
+            attempt.origin == AttemptOrigin.OBSERVED
+            and not attempt.usage_confirmed
+            and not has_earlier_lines
+            and places.in_print
+            and all(place.slot_kind is None for place in places.in_print)
+        ):
+            inferred = spools.spools_of_print(session, attempt.id, answers=form.lines)
+            if any(place.from_uncertain_swap for place in inferred):
+                places = replace(places, in_print=inferred)
+
         form = replace(form, lines=places.with_open_lines(form.lines))
 
         if form.lines and not has_earlier_lines:
@@ -181,6 +200,13 @@ def confirm(
 
             return _noted(session, actor, attempt, not_counted, record_event=record_event)
 
+    shown = None
+    if places is not NOTHING_ASKED:
+        shown = tuple(
+            replace(place, named_without_grams=place.spool_id in named_without_grams)
+            for place in places.shown(form.lines or ())
+        )
+
     return _book(
         session,
         actor,
@@ -192,7 +218,7 @@ def confirm(
         record_event=record_event,
         has_new_times=has_new_times,
         # Without a form it is an earlier answer that is booked again.
-        form_showed=None if places is NOTHING_ASKED else places.shown(form.lines or ()),
+        form_showed=shown,
         has_earlier_lines=has_earlier_lines,
     )
 

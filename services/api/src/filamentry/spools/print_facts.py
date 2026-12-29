@@ -126,7 +126,7 @@ def _confirmed(
 def spool_for_line(line: SettlementLine, filaments: Sequence[Filament]) -> SpoolInPrint | None:
     """The slot evidence for a booked line, if the owner named a spool of that slot."""
     matching = [
-        spool
+        (spool, spool.spool_id in found.uncertain_swaps)
         for use, found in filaments
         if line.channel is None or line.channel == use.channel
         for spool in found.spools
@@ -136,7 +136,10 @@ def spool_for_line(line: SettlementLine, filaments: Sequence[Filament]) -> Spool
     if not matching:
         return None
 
-    return replace(matching[0], began_at=earliest(spool.began_at for spool in matching))
+    # Only a withdrawn or missing time can put already booked grams on the other
+    # side of a weighing. A later definite edit does not rewrite a confirmation.
+    starts = [line.began_at, *(spool.began_at for spool, uncertain in matching if uncertain)]
+    return replace(matching[0][0], began_at=earliest(starts))
 
 
 def _eligible_estimates(
@@ -203,7 +206,7 @@ def used_stretches(
 
 
 def start_of_line(line: SettlementLine, spool: SpoolInPrint | None) -> datetime | None:
-    """An owner-given split fixes the time of its parts; otherwise use current slot evidence."""
+    """An owner-given split fixes the time of its parts."""
     return line.began_at if spool is None or line.split_at is not None else spool.began_at
 
 

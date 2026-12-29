@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from sqlalchemy.orm import Session
 
+from filamentry.spools import history
 from filamentry.spools.contracts import SlotKind
 from filamentry.spools.logged_uses import Place
 from filamentry.spools.models import AttemptUsage, SlotInterval, Spool
@@ -55,10 +56,52 @@ def moves_that_apply(session: Session, moves: Collection[UsageMove]) -> list[Usa
             if place is None:
                 continue
 
-        if _applies(session, rows, move, place):
-            found.append(move if place is None else replace(move, named_in=place[1]))
+        resolved = move if place is None else replace(move, named_in=place[1])
+        if _still_current(session, rows, resolved) and _applies(session, rows, resolved, place):
+            found.append(replace(resolved, settlement_number=attempt.settlement_number))
 
     return found
+
+
+def _still_current(session: Session, rows: PrintRows, move: UsageMove) -> bool:
+    """An earlier question survives only moves from other slots, on its original line.
+
+    Resolve a logged line's slot first. Otherwise a move onto this spool could supply
+    the very grams that a repeated answer would move back.
+    """
+    attempt = rows.attempts[move.attempt_id]
+    source = [
+        line
+        for line in rows.lines.get(move.attempt_id, [])
+        if move.between.takes(line.spool_id, line.channel)
+    ]
+    if not attempt.is_settled or not source:
+        return False
+
+    if move.settlement_number == attempt.settlement_number:
+        return True
+
+    channel = move.named_in or move.channel
+    if channel is None or move.settlement_number > attempt.settlement_number:
+        return False
+
+    settlements = rows.settlements.get(move.attempt_id, [])
+    numbers = {row.id: row.number for row in settlements}
+    if move.settlement_number not in numbers.values() or any(
+        numbers[line.settlement_id] > move.settlement_number for line in source
+    ):
+        return False
+
+    for row in settlements:
+        if row.number <= move.settlement_number:
+            continue
+
+        entry = history.entry_of_settlement(session, move.attempt_id, row.number)
+        moved = entry.facts.get("moved_channels") if entry else None
+        if not moved or None in moved or channel in moved:
+            return False
+
+    return True
 
 
 def _place_of_line(rows: PrintRows, attempt: AttemptUsage, move: UsageMove) -> Place | None:

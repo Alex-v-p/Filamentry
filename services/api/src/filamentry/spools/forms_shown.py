@@ -23,6 +23,7 @@ from filamentry.spools.models import SettlementLine, SettlementRow
 CHANGE_FACT = "change_id"
 SLOT_LINE_FACT = "opened_slot_line_id"
 UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
+OWNER_LINE_FACT = "owner_named_line_id"
 
 type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
 
@@ -34,10 +35,53 @@ def note_form(
     for the settlement that counts already."""
     row = _row(session, attempt_id, number)
     form = [_stored(one) for one in shown]
+    named = {
+        one.spool_id for one in shown if one.spool_id is not None and one.named_without_grams
+    }
+    if named:
+        _claim_open_lines(session, attempt_id, named)
 
     if form not in row.forms_shown:
         row.forms_shown = [*row.forms_shown, form]
-        session.flush()
+
+    session.flush()
+
+
+def _claim_open_lines(session: Session, attempt_id: UUID, named: set[UUID]) -> None:
+    """A repeat or a correction of another line keeps the original line ID."""
+    for line in session.scalars(
+        select(SettlementLine).where(
+            SettlementLine.attempt_id == attempt_id,
+            SettlementLine.superseded_by_id.is_(None),
+            SettlementLine.spool_id.in_(named),
+            SettlementLine.grams.is_(None),
+        )
+    ):
+        origin = session.get_one(SettlementRow, line.settlement_id)
+        own = {OWNER_LINE_FACT: str(line.id)}
+        if own in origin.opened_lines:
+            continue
+
+        kept = [
+            fact
+            for fact in origin.opened_lines
+            if fact.get(UNCERTAIN_LINE_FACT) != str(line.id)
+            and fact.get(SLOT_LINE_FACT) != str(line.id)
+        ]
+        origin.opened_lines = [*kept, own]
+
+
+def can_recover_opening(origin: SettlementRow, line: SettlementLine) -> bool:
+    """An old form can't distinguish an omission from an explicit unknown. Keep it safe."""
+    if {OWNER_LINE_FACT: str(line.id)} in origin.opened_lines:
+        return False
+
+    return all(
+        place.get("named_without_grams") is False
+        for form in origin.forms_shown
+        for place in form
+        if place["spool_id"] == str(line.spool_id)
+    )
 
 
 def note_booked_again(
@@ -56,7 +100,7 @@ def note_booked_again(
                 line
                 for row in found
                 for line in row.opened_lines
-                if SLOT_LINE_FACT not in line and UNCERTAIN_LINE_FACT not in line
+                if not {SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, OWNER_LINE_FACT}.intersection(line)
             ),
         ]
         uncertain_ids = uncertain_line_ids(found)
@@ -365,6 +409,7 @@ def _stored(shown: ShownSpool) -> dict[str, Any]:
         "slot_kind": shown.slot_kind,
         "channel": shown.channel,
         "is_answered": shown.is_answered,
+        "named_without_grams": shown.named_without_grams,
     }
 
 
@@ -376,4 +421,5 @@ def _read(stored: dict[str, Any]) -> ShownSpool:
         None if slot_kind is None else SlotKind(str(slot_kind)),
         None if channel is None else int(channel),
         stored["is_answered"],
+        named_without_grams=stored.get("named_without_grams", False),
     )
