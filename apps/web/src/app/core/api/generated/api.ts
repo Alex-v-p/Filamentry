@@ -11486,6 +11486,7 @@ export interface components {
             outcome_key: string;
             /** Shape Not Checked */
             shape_not_checked: boolean;
+            state_of_grams: components["schemas"]["EstimateState"];
             summary: components["schemas"]["FigureSummaryOut"];
             /** Total Grams */
             total_grams: string | null;
@@ -23884,6 +23885,11 @@ export interface components {
          * @description The spool was weighed during the print, or at a moment that may lie before its end.
          */
         WeighingQuestion: {
+            /**
+             * Effective Weighed At
+             * Format: date-time
+             */
+            effective_weighed_at: string;
             /** First Part G */
             first_part_g: string | null;
             /** Net G */
