@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.signals import Provenance
 from filamentry.core.text import visible_text
-from filamentry.printer import photos, print_times, results
+from filamentry.printer import photos, print_entries, print_times, results
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
@@ -51,7 +51,7 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
     notes = request.notes
 
     if request.patch:
-        previous = saved_form(session, attempt)
+        previous = saved_form(session, attempt, editable=True)
         if "result" in request.model_fields_set and result is None:
             result = OwnerResult.UNKNOWN
         if "notes" in request.model_fields_set and notes is None:
@@ -163,10 +163,7 @@ def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
     if len(set(ids)) != len(ids):
         raise InvalidInputError("This filament line appears twice.", code="duplicate_line")
 
-    return tuple(
-        UsageLine(**line.model_dump(include=set(UsageLine.__dataclass_fields__)))
-        for line in request.lines
-    )
+    return tuple(print_entries.entered(line.model_dump()) for line in request.lines)
 
 
 def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tuple[UsageLine, ...]:
@@ -213,13 +210,7 @@ def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tu
         if "grams" in fields:
             fields.setdefault("provenance", Provenance.MANUAL)
         values = asdict(previous[index]) | fields
-        lines[index] = UsageLine(
-            **{
-                name: value
-                for name, value in values.items()
-                if name in UsageLine.__dataclass_fields__
-            }
-        )
+        lines[index] = print_entries.entered(values)
 
     return tuple(lines)
 

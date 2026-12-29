@@ -31,6 +31,7 @@ from filamentry.printer.attempt_routes import view_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.result_contracts import PrintsToConfirm, ResultEffect, ResultFormFacts
+from filamentry.printer.saved_form import submitted
 from filamentry.printer.schemas import (
     AttemptReference,
     AttemptView,
@@ -97,8 +98,9 @@ def preview_confirm(session: SessionDep, attempt_id: UUID, request: ConfirmReque
     def save() -> Attempt:
         attempt = attempts.for_edit(session, attempt_id, request.version)
         form = confirmation_of(session, attempt, request)
-        if not proposals.keep_if_disputed(session, OWNER, attempt, form):
-            completion.confirm(session, OWNER, attempt, form, _PREVIEW)
+        with submitted(attempt, form) as answer:
+            if not proposals.keep_if_disputed(session, OWNER, attempt, answer):
+                completion.confirm(session, OWNER, attempt, answer, _PREVIEW)
 
         return attempt
 

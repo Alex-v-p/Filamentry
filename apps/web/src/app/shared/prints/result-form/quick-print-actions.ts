@@ -56,12 +56,13 @@ import type { ResultAction, ResultFormInput } from './result-form-types';
 export class QuickPrintActions {
   readonly input = input.required<ResultFormInput>();
   readonly reported = input(false);
+  readonly preview = input<string>();
   readonly changed = output<void>();
 
   private readonly forms = inject(PrintResultForms);
   private readonly api = inject(ApiClient);
   private readonly facts = createResource({
-    params: () => (this.reported() ? undefined : this.input()),
+    params: () => (this.reported() || this.preview() !== undefined ? undefined : this.input()),
     load: (subject) =>
       subject.use === 'log'
         ? this.api.post('/api/v1/printer/attempts/draft-form', {
@@ -73,6 +74,11 @@ export class QuickPrintActions {
   });
 
   protected readonly summary = computed(() => {
+    const preview = this.preview();
+    if (preview !== undefined) {
+      return preview;
+    }
+
     const input = this.input();
     const facts = this.facts.data();
     if (!facts || this.reported()) {

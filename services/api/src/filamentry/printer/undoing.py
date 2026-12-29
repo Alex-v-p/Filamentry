@@ -31,6 +31,7 @@ from filamentry.printer import (
     filament_use,
     history,
     matching,
+    print_entries,
     removing,
     same_print,
     start_estimates,
@@ -46,6 +47,7 @@ from filamentry.printer.undo_steps import (
     UndoKind,
     left_behind,
     restore,
+    still_applies,
 )
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import Settlement
@@ -89,7 +91,7 @@ def undo(session: Session, actor: Actor, undo_id: UUID) -> list[UUID]:
         for attempt_id in sorted(map(UUID, after))
     ]
 
-    if any(left_behind(session, attempt) != after[str(attempt.id)] for attempt in attempts):
+    if any(not still_applies(session, attempt, after[str(attempt.id)]) for attempt in attempts):
         raise _refusal(CHANGED_SINCE)
 
     filament_use.lock_spools(session, *_runs_of(attempts, step.before))
@@ -131,8 +133,22 @@ def _put_all_back(
     ):
         raise _refusal(CHANGED_SINCE)
 
+    rebooked = {}
     for attempt in attempts:
-        _book_as_before(session, actor, attempt, before[attempt.id], step.id)
+        prior = before[attempt.id]
+        _book_as_before(session, actor, attempt, prior, step.id)
+        old_number = prior["settlement_number"]
+        number = attempt.settlement_number
+        if (
+            old_number is not None
+            and number is not None
+            and old_number < number
+            and prior["usage_lines"] == attempt.usage_lines
+        ):
+            rebooked[str(attempt.id)] = {"from": old_number, "to": number}
+
+    if rebooked:
+        step.after = {**step.after, "rebooked": rebooked}
 
     facts.lock_models(session, attempts)
 
@@ -277,7 +293,17 @@ def _book_as_before(
         attempt.usage_confirmed = True
         attempt.settlement_complete = settled.complete
         attempt.settlement_number = settled.number
-        attempt.usage_lines = [filament_use.stored_line(line) for line in settled.lines]
+        attempt.usage_lines = print_entries.retain(
+            before["usage_lines"], [filament_use.stored_line(line) for line in settled.lines]
+        )
+
+    elif before["usage_confirmed"]:
+        # A change to the split alone never moved stock. Keep the current ledger rows.
+        rows = [
+            {key: value for key, value in row.items() if key != "entries"}
+            for row in attempt.usage_lines
+        ]
+        attempt.usage_lines = print_entries.retain(before["usage_lines"], rows)
 
     has_ended = attempt.state != AttemptState.RUNNING
 

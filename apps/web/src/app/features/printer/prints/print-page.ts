@@ -46,6 +46,7 @@ import { printerLinks } from '../printer-links';
 import { ask } from './ask-dialog';
 import {
   costText,
+  donePreview,
   filamentRows,
   isConfirmed,
   openLinesButton,
@@ -160,7 +161,9 @@ const FITS: Record<string, string> = {
                       use: 'confirm',
                       printId: data.attempt.id,
                       version: data.attempt.version,
+                      basis: previewBasis(),
                     }"
+                    [preview]="donePreview(data)"
                     (changed)="reload()"
                   />
                 } @else if (mainButton(); as words) {
@@ -475,6 +478,8 @@ export class PrintPage {
 
   protected readonly links = printerLinks;
 
+  protected readonly donePreview = donePreview;
+
   protected readonly offline = computed(() => this.connection.isOffline());
 
   private readonly id = toSignal(this.route.paramMap.pipe(map((params) => params.get('id')!)), {
@@ -491,6 +496,11 @@ export class PrintPage {
     params: () => this.id(),
     load: (attempt_id) =>
       this.api.get('/api/v1/printer/prints/{attempt_id}', { path: { attempt_id } }),
+  });
+
+  protected readonly previewBasis = computed(() => {
+    const page = this.page.data();
+    return page && 'basis' in page && typeof page.basis === 'string' ? page.basis : undefined;
   });
 
   protected readonly isRunning = computed(() => this.page.data()?.attempt.state === 'running');

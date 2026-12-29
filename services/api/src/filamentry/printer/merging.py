@@ -210,7 +210,7 @@ def _record(session: Session, attempt: Attempt) -> _Record:
 
     return _Record(
         attempt=attempt,
-        form=saved_form(session, attempt),
+        form=saved_form(session, attempt, editable=True),
         match=matching.active_match(session, attempt.id),
         run_id=attempt.planned_run_id,
         times=MergedRecord(attempt.started_at, ended_at),

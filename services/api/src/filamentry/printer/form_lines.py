@@ -30,7 +30,7 @@ from filamentry.printer.result_contracts import (
     WeighingQuestion,
 )
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import saved_form
+from filamentry.printer.saved_form import as_usage, saved_form, stored_lines
 from filamentry.printer.start_estimates import StartEstimate, estimate_on, estimates_of
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import ReservationState, SlotKind, SpoolStock, UsageLine
@@ -107,6 +107,10 @@ def _open_form(
     measured = spools.measured_by_weighing(session, attempt.id)
     per_slot = Counter((one.slot_kind, one.channel) for one in in_slots)
     without_waste = _booked_without_waste(session, attempt)
+    stored = stored_lines(attempt)
+    displayed = (
+        as_usage(stored, editable=True) if any(row.get("entries") for row in stored) else saved
+    )
     lines = [
         _saved_line(
             line,
@@ -115,7 +119,7 @@ def _open_form(
             _measured_for(line, saved, measured),
             waste_missing=line.waste_missing or (line.spool_id, line.channel) in without_waste,
         )
-        for line in saved
+        for line in displayed
     ]
     # A running manual form names spools only. It has no saved consumption yet.
     if attempt.state == AttemptState.RUNNING and form and form.result is None:

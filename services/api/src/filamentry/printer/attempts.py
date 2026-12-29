@@ -42,7 +42,13 @@ from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.print_filaments import note_logged
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import Confirmation, PrintTimes, WaitingForm, keep_form
+from filamentry.printer.saved_form import (
+    Confirmation,
+    PrintTimes,
+    WaitingForm,
+    keep_form,
+    submitted,
+)
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, UsageLine
 
@@ -288,15 +294,16 @@ def _save_form(
     places = places_of_form(session, attempt, is_draft=True)
 
     if new.state is not AttemptState.RUNNING:
-        completion.confirm(
-            session,
-            actor,
-            attempt,
-            form,
-            request_key,
-            record_event=False,
-            places=places,
-        )
+        with submitted(attempt, form) as answer:
+            completion.confirm(
+                session,
+                actor,
+                attempt,
+                answer,
+                request_key,
+                record_event=False,
+                places=places,
+            )
         return
 
     # "Still printing" only says which spool is in use.

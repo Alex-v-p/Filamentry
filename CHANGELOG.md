@@ -5,6 +5,7 @@
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
 - Log an unnamed print, leave grams or results open, and add details later.
+- Keep separate gram entries when the spool is unknown. Assign each one later.
 - Confirm a printer report inline. Tap saved grams to correct them, with Undo on the print.
 - Reopen a print to undo a group of accepted estimates after the notification disappears.
 - Record a planned start, a missed start or a failure without controlling the printer.

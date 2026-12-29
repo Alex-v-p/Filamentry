@@ -5,6 +5,7 @@ import { formatTime } from '../../../core/format/instant';
 import { toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
 import { printCostText } from '../../../shared/prints/print-cost';
+import { printGramsText } from '../../../shared/prints/result-form/print-grams';
 import type { PrintPageData } from './timeline';
 
 type Schemas = components['schemas'];
@@ -48,6 +49,24 @@ const NOT_TAKEN_OFF: Record<string, string> = {
 
 function grams(value: string | null | undefined): string {
   return formatGramsAmount(value, 'used') ?? 'Unknown';
+}
+
+/** The running page already has the pieces, current estimates and slot labels. */
+export function donePreview({ attempt, slots_at_start }: PrintPageData): string {
+  const count = attempt.contents.reduce((sum, part) => sum + part.copies, 0);
+  const pieces = count ? [count === 1 ? '1 good piece' : count + ' good pieces'] : [];
+  const usage = (attempt.suggested_lines ?? []).map((line) => {
+    const spool = slots_at_start.find((slot) => slot.spool?.spool_id === line.spool_id)?.spool;
+    const value = line.suggested_g ?? (line.estimate_stale ? null : line.estimate_g);
+    const estimated =
+      line.suggested_g == null || !['manual', 'measured'].includes(line.provenance ?? '');
+    const amount =
+      value == null ? 'Grams unknown' : (estimated ? '≈' : '') + printGramsText(value) + ' g';
+
+    return amount + ' · ' + (spool?.label ?? 'Unknown spool');
+  });
+
+  return [...pieces, ...(usage.length ? usage : ['Grams unknown'])].join(' · ');
 }
 
 /** A result that is counted: saved, and not waiting for anything. */

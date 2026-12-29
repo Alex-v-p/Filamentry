@@ -29,6 +29,12 @@ def test_model_only_start_and_manual_finish(workshop: Workshop) -> None:
     model = workshop.model("Clip")
     started = workshop.log(None, status="started", model_id=str(model), outside_plan=True)
     assert started["started_at"] and started["model_id"] == str(model)
+    page = workshop.client.get(f"/api/v1/printer/prints/{started['id']}").json()
+    form = workshop.client.get(f"{ATTEMPTS}/{started['id']}/form").json()
+    assert page["basis"] == form["basis"]
+    assert [line["estimate_g"] for line in page["attempt"]["suggested_lines"]] == [
+        line["estimate_g"] for line in form["lines"]
+    ]
     done = workshop.confirm(started["id"], "failed", patch=True, lines=[])
     assert done["ended_by"] and done["end_seen"] and done["planned_run_id"] is None
     assert done["outside_plan"] and done["usage_lines"][0]["grams"] is None
@@ -273,6 +279,14 @@ def test_two_unallocated_lines_can_be_answered_separately(workshop: Workshop) ->
         ended_at="19:00",
         lines=[{"line_id": first, "grams": "12.345"}, {"line_id": second, "grams": "7"}],
     )
+    assert workshop.net("Black A") == 183
+    assert {row["line_id"]: row["grams"] for row in saved["usage_lines"]} == {
+        first: "12.345",
+        second: "7",
+    }
+    form = workshop.client.get(f"{ATTEMPTS}/{saved['id']}/form").json()
+    assert {row["line_id"] for row in form["saved"]["lines"]} == {first, second}
+    assert {row["line_id"] for row in form["lines"]} == {first, second}
     corrected = workshop.send(
         saved["id"],
         "confirm",
@@ -284,6 +298,80 @@ def test_two_unallocated_lines_can_be_answered_separately(workshop: Workshop) ->
     assert lines[first]["spool_id"] is None and lines[first]["grams"] == "12.345"
     assert lines[second]["grams"] == "7"
     assert workshop.net("Black A") == 176
+    assert workshop.undo(corrected["undo_id"]).is_success
+    assert workshop.get(saved["id"])["usage_lines"] == saved["usage_lines"]
+    assert workshop.net("Black A") == 183
+
+
+def test_editing_the_split_alone_is_undoable(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    saved = workshop.log(
+        lines=[{"line_id": first, "grams": "8"}, {"line_id": second, "grams": "5"}]
+    )
+    changed = workshop.confirm(
+        saved["id"],
+        patch=True,
+        lines=[{"line_id": first, "grams": "6"}, {"line_id": second, "grams": "7"}],
+        corrects=saved["settlement_number"],
+    )
+    assert {row["line_id"]: row["grams"] for row in changed["usage_lines"]} == {
+        first: "6",
+        second: "7",
+    }
+    assert workshop.undo(changed["undo_id"]).is_success
+    assert workshop.get(saved["id"])["usage_lines"] == saved["usage_lines"]
+    assert workshop.net("Black A") == 183
+
+
+def test_restoring_a_print_preserves_an_unfinished_split(workshop: Workshop) -> None:
+    first, second = str(uuid4()), str(uuid4())
+    saved = workshop.log(
+        started_at="18:00",
+        ended_at="19:00",
+        lines=[{"line_id": first, "grams": "8"}, {"line_id": second, "grams": None}],
+    )
+    removed = workshop.send(saved["id"], "remove").json()
+    assert workshop.undo(removed["undo_id"]).is_success
+    restored = workshop.get(saved["id"])
+    assert {row["line_id"]: row["grams"] for row in restored["usage_lines"]} == {
+        first: "8",
+        second: None,
+    }
+    assert workshop.net("Black A") == 183
+
+
+def test_resolving_a_possible_duplicate_keeps_the_entries(workshop: Workshop) -> None:
+    observed = workshop.observed("Test clip", started="19:00", ended="19:30")
+    workshop.confirm(observed, lines=[workshop.line("Black A", "6")])
+    first, second = str(uuid4()), str(uuid4())
+    logged = workshop.log(
+        name="Test clip",
+        started_at="19:00",
+        ended_at="19:35",
+        lines=[{"line_id": first, "grams": "8"}, {"line_id": second, "grams": "3"}],
+    )
+    assert logged["waiting_because"] == "same_print"
+    proposal = workshop.form(logged["id"])["proposal"]
+    assert {row["line_id"] for row in proposal["lines"]} == {first, second}
+
+    separate = workshop.send(logged["id"], "not-the-same", other_attempt_id=str(observed))
+    assert separate.is_success
+    assert {row["line_id"]: row["grams"] for row in separate.json()["usage_lines"]} == {
+        first: "8",
+        second: "3",
+    }
+    assert workshop.net("Black A") == 177
+
+
+def test_identified_lines_do_not_allow_two_bookings_of_the_same_spool(workshop: Workshop) -> None:
+    before = workshop.everything()
+    lines = [workshop.line("Black A", grams, line_id=str(uuid4())) for grams in ("3", "7")]
+    response = workshop.client.post(
+        ATTEMPTS, headers=key(), json={"result": "good", "lines": lines}
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "duplicate_line"
+    assert workshop.everything() == before
 
 
 def test_run_record_checks_facts_before_creating_an_attempt(workshop: Workshop) -> None:

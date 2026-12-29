@@ -16,6 +16,7 @@ from filamentry.printer import (
     form_lines,
     matching,
     pieces,
+    print_entries,
     print_list,
     results,
     same_print,
@@ -290,7 +291,10 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 usage_confirmed=attempt.usage_confirmed,
                 settlement_complete=attempt.settlement_complete,
                 settlement_number=attempt.settlement_number,
-                usage_lines=[UsageLineView.model_validate(line) for line in attempt.usage_lines],
+                usage_lines=[
+                    UsageLineView.model_validate(line)
+                    for line in print_entries.editable(attempt.usage_lines)
+                ],
                 history_grams=attempt.history_grams,
                 suggested_lines=[
                     SuggestedLineView.model_validate(line)

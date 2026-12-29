@@ -30,7 +30,7 @@ from filamentry.printer.history import About
 from filamentry.printer.history_subject import print_item, subject_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import Confirmation
+from filamentry.printer.saved_form import Confirmation, submitted
 from filamentry.printer.undo_steps import Act, UndoKind, keep_step, undoable
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT
@@ -64,8 +64,9 @@ def save_result(
     attempt = for_edit(session, attempt_id, version)
 
     with undoable(session, UndoKind.CONFIRMED, [attempt]) as act:
-        if not proposals.keep_if_disputed(session, actor, attempt, form):
-            completion.confirm(session, actor, attempt, form, request_key)
+        with submitted(attempt, form) as answer:
+            if not proposals.keep_if_disputed(session, actor, attempt, answer):
+                completion.confirm(session, actor, attempt, answer, request_key)
         act.event_id = _newest_entry_id(session, attempt)
 
     return Done(attempt, act.undo_id)
