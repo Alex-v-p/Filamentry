@@ -98,9 +98,7 @@ def test_partial_figures_keep_their_slots_and_explain_unknown_values(tmp_path: P
 def test_volume_marks_used_slots_without_converting_to_grams(tmp_path: Path) -> None:
     source = tmp_path / "volume.gcode"
     source.write_text(
-        "; filament used [cm3] = 0; 0.96\n"
-        "; total estimated time: 2m 5s\n"
-        "G90\n",
+        "; filament used [cm3] = 0; 0.96\n; total estimated time: 2m 5s\nG90\n",
         encoding="utf-8",
     )
 
