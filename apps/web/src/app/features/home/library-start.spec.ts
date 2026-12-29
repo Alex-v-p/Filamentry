@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import type { HomeReads } from '../../core/api/quick-contracts';
 import { makeQuickFixtures } from '../../core/api/quick-fixtures';
 import { PrintResultForms } from '../../shared/prints/result-form/print-result-forms';
 import { Surfaces } from '../../shared/ui/surface';
@@ -154,15 +155,26 @@ describe('the Library start section', () => {
 
   it('opens suggested weighing in one tap with no configured printer', async () => {
     const { button, fixture, http, page, surfaces } = await show();
-    const spool = makeQuickFixtures().estimate.lines[0].spool!;
+    const suggestion = {
+      spool: {
+        id: 'black-a',
+        label: 'Black A',
+        code: 'B-01',
+        material: 'PLA',
+        colour_name: 'Black',
+        colour_hex: '#111111',
+        derived_colour_name: null,
+        is_demo: false,
+      },
+    } satisfies HomeReads['weigh'];
     http.expectOne(PRINTER).flush({ ...DATA.printer, state: 'no_printer' });
-    http.expectOne(WEIGH).flush({ spool });
+    http.expectOne(WEIGH).flush(suggestion);
     fixture.detectChanges();
 
     button('Weigh').click();
     expect(surfaces.open).toHaveBeenCalledExactlyOnceWith(
       WeighDrawer,
-      expect.objectContaining({ data: { spoolId: spool.spool_id } }),
+      expect.objectContaining({ data: { spoolId: suggestion.spool.id } }),
     );
     expect(button('Log a print')).toBeDefined();
     expect(page.textContent).not.toContain('Set up');

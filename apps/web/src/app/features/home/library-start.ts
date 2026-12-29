@@ -349,7 +349,7 @@ export class LibraryStart {
 
     const drawer = this.addsSpool()
       ? openAddSpoolDrawer(this.surfaces, { name: '' })
-      : openWeighDrawer(this.surfaces, { spoolId: this.weigh.data()?.spool?.spool_id ?? null });
+      : openWeighDrawer(this.surfaces, { spoolId: this.weigh.data()?.spool?.id ?? null });
 
     void drawer.closed.then(() => {
       this.weigh.reload();

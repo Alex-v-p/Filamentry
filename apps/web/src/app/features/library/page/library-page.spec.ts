@@ -582,7 +582,7 @@ describe('LibraryPage', () => {
 
     await list([]);
     await contents(0, 0);
-    await answer('/api/v1/filament/weigh/next', { spool: { spool_id: 'black-a' } });
+    await answer('/api/v1/filament/weigh/next', { spool: { id: 'black-a' } });
     const start = page().querySelector('app-library-start')!;
     const shortcuts = [...start.querySelectorAll('a, button')].map((one) =>
       one.textContent?.trim(),
