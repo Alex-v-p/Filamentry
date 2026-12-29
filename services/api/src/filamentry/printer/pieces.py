@@ -101,14 +101,17 @@ def apply(
     if result != attempt.owner_result or result is OwnerResult.UNKNOWN:
         # Never use the succeeded printer state to fill a partial plate.
         for row in rows.values():
-            if result in (OwnerResult.UNKNOWN, OwnerResult.PARTLY_GOOD):
+            if result in (OwnerResult.UNKNOWN, OwnerResult.PARTLY_GOOD) or form.contents:
                 row.good = row.failed = None
-            elif not form.contents:
+            elif form.patch or row.good is not None or row.failed is not None:
+                # Done asserts the expected count. A legacy outcome alone supplied no counts.
                 row.good, row.failed = proposed_copies(results.STATE_OF_RESULT[result], row.copies)
-            else:
-                row.good = row.failed = None
 
-    for answer in form.contents:
+            if result is OwnerResult.UNKNOWN and not form.patch:
+                row.fit = None
+
+    answers = () if result is OwnerResult.UNKNOWN and not form.patch else form.contents
+    for answer in answers:
         row = rows[answer.revision_id]
         if result is not OwnerResult.UNKNOWN:
             row.good = answer.good

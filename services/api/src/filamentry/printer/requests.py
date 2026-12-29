@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.errors import InvalidInputError
 from filamentry.core.signals import Provenance
-from filamentry.printer import photos
+from filamentry.core.text import visible_text
+from filamentry.printer import photos, print_times, results
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.models import Attempt
@@ -28,7 +29,23 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
     if result is None and request.outcome is not None:
         result = RESULT_OF_STATE[AttemptState(request.outcome)]
 
+    # A legacy replacement must be complete. Quick patches can leave counts open.
+    if not request.patch and result is OwnerResult.PARTLY_GOOD:
+        parts = request.contents or []
+        if not any(row.good for row in parts) or not any(row.failed for row in parts):
+            raise InvalidInputError("Choose which parts are good.", code="choose_parts")
+
     times = request.times
+    entered = None if times is None else PrintTimes(times.started_at, times.ended_at)
+    if (
+        request.patch
+        and result is not None
+        and attempt.state == AttemptState.RUNNING
+        and results.is_by_hand(attempt)
+        and entered is None
+    ):
+        entered = print_times.finished_now(session, attempt)
+
     lines = _lines(request)
     contents = _contents(request)
     notes = request.notes
@@ -67,7 +84,7 @@ def confirmation_of(session: Session, attempt: Attempt, request: ConfirmRequest)
         notes=notes,
         photo=_photo(session, request.photo, attempt),
         elapsed_s=request.elapsed_s,
-        times=None if times is None else PrintTimes(times.started_at, times.ended_at),
+        times=entered,
         corrects=request.corrects,
         patch=request.patch,
         result_given="result" in request.model_fields_set or request.outcome is not None,
@@ -82,6 +99,15 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
             "Choose how it went, or that it's still printing.", code="choose_result"
         )
 
+    # "finished" and "failed" are legacy placeholders awaiting a separate confirmation.
+    # An anonymous quick log instead carries a result (including unknown) or a real start.
+    if (
+        request.status in ("finished", "failed")
+        and not (request.plate_id or request.revision_id or request.model_id)
+        and not visible_text(request.name)
+    ):
+        raise InvalidInputError("Give the print a name or save a result.", code="name_missing")
+
     if request.result is not None:
         state = STATE_OF_RESULT[OwnerResult(request.result)]
     else:
@@ -92,6 +118,7 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
     # A print that waits for confirmation has no answers yet.
     if has_result or (state is AttemptState.RUNNING and request.lines):
         form = Confirmation(
+            patch=True,
             result=request.result,
             lines=_lines(request),
             contents=_contents(request),
@@ -128,6 +155,8 @@ def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
         return None
 
     if not request.lines:
+        if isinstance(request, ConfirmRequest) and not request.patch:
+            raise InvalidInputError("Add a filament line or leave the usage unchanged.")
         return (UsageLine(None, None, None, Provenance.MANUAL),)
 
     ids = [line.line_id for line in request.lines if line.line_id is not None]

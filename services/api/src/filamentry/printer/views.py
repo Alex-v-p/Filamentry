@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from filamentry.core.quick_contracts import UndoRef
 from filamentry.core.signals import Reading, SignalState
 from filamentry.library import service as library
 from filamentry.library.contracts import RevisionRef
@@ -31,7 +32,7 @@ from filamentry.printer.contracts import (
     CapabilitySupport,
     PrinterStatus,
 )
-from filamentry.printer.models import Attempt, AttemptContentRow, Printer
+from filamentry.printer.models import Attempt, AttemptContentRow, Printer, UndoStep
 from filamentry.printer.schemas import (
     AttemptView,
     CameraView,
@@ -43,6 +44,7 @@ from filamentry.printer.schemas import (
     SuggestedLineView,
     UsageLineView,
 )
+from filamentry.printer.undo_steps import UndoKind, current_step
 
 _SIGNAL_CAPABILITIES = {
     "status": Capability.TELEMETRY,
@@ -197,6 +199,19 @@ def _model_id(
         return attempt.logged_model_id
 
     return models_of_plates.get(attempt.plate_id, (None, None))[0]
+
+
+def attempt_view(session: Session, attempt: Attempt, undo_id: UUID | None = None) -> AttemptView:
+    """The typed reference belongs to the print. Only a new action has an undo_id receipt."""
+    [view] = attempt_views(session, [attempt])
+    step = session.get(UndoStep, undo_id) if undo_id else current_step(session, attempt)
+    view.undo_id = undo_id
+    if step and not step.undone_at:
+        kind = UndoKind(step.kind)
+        view.undo = UndoRef(kind="batch" if kind is UndoKind.ACCEPTED else "printer", id=step.id)
+        view.event_id = step.event_id
+
+    return view
 
 
 def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:

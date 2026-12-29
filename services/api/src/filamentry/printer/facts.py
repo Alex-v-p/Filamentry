@@ -185,9 +185,13 @@ def report(session: Session, attempt: Attempt) -> None:
             for model_id in _models_with_unknown_contents(session, plate, contents)
         ]
 
-    if not contents and plate is None and attempt.logged_model_id is not None:
-        if library.model_summaries(session, [attempt.logged_model_id]):
-            unknown_contents = [_unknown_contents(shared, attempt.logged_model_id)]
+    if (
+        not contents
+        and plate is None
+        and attempt.logged_model_id is not None
+        and library.model_summaries(session, [attempt.logged_model_id])
+    ):
+        unknown_contents = [_unknown_contents(shared, attempt.logged_model_id)]
 
     library.record_prints(
         session,
@@ -217,13 +221,11 @@ def sync(
     if counts_for_library(attempt):
         report(session, attempt)
     else:
-        take_back(
-            session,
-            actor,
-            attempt,
-            fits_given,
-            keep_fit=attempt.owner_result == OwnerResult.UNKNOWN,
+        # A patch can leave fit evidence on a print whose piece counts were cleared.
+        keep_fit = attempt.owner_result == OwnerResult.UNKNOWN and bool(
+            fits_given_by(session, attempt)
         )
+        take_back(session, actor, attempt, fits_given, keep_fit=keep_fit)
 
 
 def take_back(

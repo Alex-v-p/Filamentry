@@ -56,6 +56,9 @@ def test_partial_is_never_an_inferred_full_plate(workshop: Workshop) -> None:
     printed = workshop.log("partly_good", plate_id=str(plate))
     assert printed["owner_result"] == "partly_good"
     assert workshop.good_pieces("Clip") == 0
+    revised = workshop.confirm(printed["id"], "partly_good", patch=True)
+    assert revised["owner_result"] == "partly_good"
+    assert workshop.good_pieces("Clip") == 0
     revision = str(workshop.revisions["Clip"])
     workshop.confirm(
         printed["id"], "partly_good", patch=True, contents=[{"revision_id": revision, "good": 2}]
@@ -73,7 +76,7 @@ def test_unknown_keeps_fit_and_untouched_usage(workshop: Workshop) -> None:
     revision = str(workshop.revisions["Clip"])
     saved = workshop.log(
         revision_id=revision,
-        lines=[workshop.line("Black A", "12.345")],
+        lines=[workshop.line("Black A", "12.345", after_weigh_in_g="12.345")],
         contents=[{"revision_id": revision, "good": 1, "failed": 0, "fit": "fit_confirmed"}],
     )
     changed = workshop.confirm(saved["id"], "unknown", patch=True)
@@ -124,7 +127,7 @@ def test_two_confirmations_cannot_both_book(workshop: Workshop) -> None:
                 "lines": [workshop.line("Black A", grams)],
             },
         )
-        return response.status_code
+        return int(response.status_code)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(confirm, ["24", "18"])) == [200, 409]
@@ -217,13 +220,40 @@ def test_stale_draft_does_not_log(workshop: Workshop) -> None:
     assert workshop.log("failed", basis=draft["basis"])["owner_result"] == "failed"
 
 
+def test_untimed_log_keeps_an_unknown_split_without_guessing_a_debit(workshop: Workshop) -> None:
+    saved = workshop.log(lines=[workshop.line("Black A", "12.345", part_after_unknown=True)])
+    assert saved["started_at"] is saved["ended_after"] is None
+    [line] = saved["usage_lines"]
+    assert line["grams"] == "12.345"
+    assert line["part_after_unknown"] and line["after_weigh_in_g"] is None
+    assert workshop.net("Black A") == 183
+    assert workshop.free("Black A").is_upper_bound
+    assert workshop.undo(saved["undo_id"]).is_success
+    assert workshop.net("Black A") == 183
+
+
 def test_undo_is_still_on_the_print_after_reload(workshop: Workshop) -> None:
-    saved = workshop.log(lines=[workshop.line("Black A", "12.345")])
+    # With no times, only an explicit split establishes what came off after the anchor.
+    saved = workshop.log(lines=[workshop.line("Black A", "12.345", after_weigh_in_g="12.345")])
+    assert saved["started_at"] is saved["ended_after"] is None
+    assert workshop.net("Black A") == Decimal("170.655")
     page = workshop.client.get(f"/api/v1/printer/prints/{saved['id']}").json()
     assert page["attempt"]["undo"] == saved["undo"]
     assert page["attempt"]["event_id"] == saved["event_id"]
     assert workshop.undo(page["attempt"]["undo"]["id"]).is_success
     assert workshop.net("Black A") == 183
+
+
+def test_repeat_has_the_same_history_and_no_new_undo(workshop: Workshop) -> None:
+    attempt = workshop.observed("Pin", started="18:00", ended="19:00")
+    line = workshop.line("Black A", "4")
+    first = workshop.confirm(attempt, patch=True, lines=[line])
+    before = workshop.everything()
+    again = workshop.confirm(attempt, patch=True, lines=[line])
+    assert first["undo"]["id"] == first["undo_id"]
+    assert first["event_id"] is not None
+    assert again == workshop.get(attempt) == first | {"undo_id": None}
+    assert workshop.everything() == before
 
 
 def test_usage_alone_does_not_finish_a_manual_start(workshop: Workshop) -> None:
@@ -239,6 +269,8 @@ def test_usage_alone_does_not_finish_a_manual_start(workshop: Workshop) -> None:
 def test_two_unallocated_lines_can_be_answered_separately(workshop: Workshop) -> None:
     first, second = str(uuid4()), str(uuid4())
     saved = workshop.log(
+        started_at="18:00",
+        ended_at="19:00",
         lines=[{"line_id": first, "grams": "12.345"}, {"line_id": second, "grams": "7"}]
     )
     corrected = workshop.send(

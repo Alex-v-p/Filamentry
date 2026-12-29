@@ -22,6 +22,7 @@ export function confirmRequest(
   const result = state.result === 'running' ? null : state.result;
   const request: ConfirmRequest = {
     patch: true,
+    override_tokens: [],
     version: attempt.version,
     basis: context.facts.basis,
     result: result ?? 'unknown',
@@ -50,8 +51,7 @@ export function confirmRequest(
   }
 
   if (!Object.keys(answers.parts).length && attempt.owner_result === result) {
-    // The pre-join generated client still declares contents required.
-    Reflect.deleteProperty(request, 'contents');
+    delete request.contents;
   }
 
   // Left out means unchanged.
@@ -95,6 +95,7 @@ export function draftRequest(input: ResultFormInput, answers: Answers): LogAttem
     planned_run_id: plannedRunOf(input, printed),
     copies: 1,
     imported: false,
+    override_tokens: [],
     started_at: momentInstant(started),
     ended_at: isStillPrinting ? null : momentInstant(ended),
     contents: [],
@@ -118,6 +119,7 @@ export function logRequest(
     revision_id: printed?.plateId ? null : (printed?.revisionId ?? null),
     copies: 1,
     imported: false,
+    override_tokens: [],
     started_at: instantOf(context, answers, 'started'),
     ended_at: isStillPrinting ? null : instantOf(context, answers, 'ended'),
     lines: linesOf(state),

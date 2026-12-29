@@ -146,6 +146,24 @@ def left_behind(session: Session, attempt: Attempt) -> Snapshot:
     }
 
 
+def current_step(session: Session, attempt: Attempt) -> UndoStep | None:
+    """A read or a no-op sees the same history as the write, without creating an act."""
+    if attempt.removed_at:
+        return None
+
+    key = str(attempt.id)
+    step = session.scalar(
+        select(UndoStep)
+        .where(UndoStep.undone_at.is_(None), UndoStep.after["prints"][key].is_not(None))
+        .order_by(UndoStep.created_at.desc(), UndoStep.id.desc())
+        .limit(1)
+    )
+    if step is None or step.kind not in ALSO_LATER:
+        return None
+
+    return step if step.after["prints"][key] == left_behind(session, attempt) else None
+
+
 def restore(session: Session, attempt: Attempt, before: Snapshot) -> None:
     """Writes back everything but the usage, which goes through the ledger."""
     model = before.get("logged_model_id")

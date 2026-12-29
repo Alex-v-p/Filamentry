@@ -160,6 +160,8 @@ function askWithPreview(
 ): Observable<Questions> {
   const attempt = context.attempt!;
   const body: ConfirmRequest = {
+    patch: true,
+    override_tokens: [],
     version: attempt.version,
     basis: context.facts.basis,
     result: 'unknown',

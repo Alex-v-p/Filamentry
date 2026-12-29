@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.plan_port import plan
@@ -19,7 +19,6 @@ from filamentry.printer.contracts import (
     AttemptOrigin,
     AttemptState,
     ConnectionProblem,
-    OwnerResult,
     PrinterStatus,
     SourceKind,
 )
@@ -189,14 +188,9 @@ def _next_in_plan(session: Session) -> PlannedPrintOut | None:
     return None if found is None else PlannedPrintOut.model_validate(found)
 
 
-def _result_open() -> ColumnElement[bool]:
-    # Known results with an open allocation are in optional stock review.
-    return or_(Attempt.owner_result.is_(None), Attempt.owner_result == OwnerResult.UNKNOWN)
-
-
 def _still_needs_you(session: Session, headline: Attempt | None) -> Sequence[Attempt]:
     """Every print that waits, except the one of which the form is open on the page itself."""
-    query = to_confirm().where(_result_open()).order_by(*NEWEST_FIRST)
+    query = to_confirm().order_by(*NEWEST_FIRST)
 
     if headline is not None and headline.form_folded_at is None:
         query = query.where(Attempt.id != headline.id)
@@ -206,7 +200,7 @@ def _still_needs_you(session: Session, headline: Attempt | None) -> Sequence[Att
 
 def _earlier(session: Session) -> Sequence[Attempt]:
     """Prints that are done. One that needs the owner stands in the note above them."""
-    waiting = to_confirm().where(_result_open()).with_only_columns(Attempt.id)
+    waiting = to_confirm().with_only_columns(Attempt.id)
 
     return session.scalars(
         select(Attempt)

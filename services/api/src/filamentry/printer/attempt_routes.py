@@ -12,7 +12,6 @@ from filamentry.core.database import SessionDep, unit_of_work
 from filamentry.core.errors import InvalidInputError, NotFoundError
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
 from filamentry.core.pagination import Limit, Offset, Page
-from filamentry.core.quick_contracts import UndoRef
 from filamentry.imports.parsing.reader import photo_preview
 from filamentry.library import service as library
 from filamentry.printer import (
@@ -27,7 +26,6 @@ from filamentry.printer import (
 )
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import AttemptState
-from filamentry.printer.models import UndoStep
 from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.schemas import (
     AcceptEstimatesRequest,
@@ -51,13 +49,7 @@ _HASH_CHUNK_BYTES = 1024 * 1024
 def view_of(session: SessionDep, attempt_id: UUID, undo_id: UUID | None = None) -> AttemptView:
     session.flush()
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
-    [view] = views.attempt_views(session, [attempt])
-
-    undo = UndoRef(kind="printer", id=undo_id) if undo_id else None
-    step = session.get(UndoStep, undo_id) if undo_id else None
-    return view.model_copy(
-        update={"undo_id": undo_id, "undo": undo, "event_id": step.event_id if step else None}
-    )
+    return views.attempt_view(session, attempt, undo_id)
 
 
 @router.get("/attempts", response_model=Page[AttemptView])

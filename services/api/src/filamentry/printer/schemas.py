@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from filamentry.activity.kept_values import NotUsed
 from filamentry.alerts.contracts import PrinterSource
+from filamentry.core.errors import Issue
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
 from filamentry.core.quick_contracts import QuickResult, QuickWrite, RecordRun
 from filamentry.core.signals import Provenance, Reading, SignalState
@@ -208,7 +209,9 @@ class SuggestedLineView(BaseModel):
 
 
 class AttemptView(QuickResult):
-    outside_plan: bool = False
+    # Keep these additions optional for existing readers and their fixtures.
+    issues: list[Issue] = Field(default_factory=list)
+    outside_plan: bool = Field(default_factory=bool)
     id: UUID
     version: int
     printer_id: UUID | None

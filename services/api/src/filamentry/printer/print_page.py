@@ -5,12 +5,10 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from filamentry.core.plan_port import plan
 from filamentry.core.plan_schemas import PlannedPrintOut, PlansOfPrintOut
-from filamentry.core.quick_contracts import UndoRef
 from filamentry.core.signals import SignalState
 from filamentry.library import service as library
 from filamentry.printer import attempts, history, print_times, removing, views
@@ -27,13 +25,12 @@ from filamentry.printer.fact_schemas import (
 )
 from filamentry.printer.form_facts import end_view
 from filamentry.printer.form_lines import as_form_lines, draft_lines, spool_ref
-from filamentry.printer.models import Attempt, Job, Printer, UndoStep
+from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
 from filamentry.printer.print_list import length_of, model_names_of
 from filamentry.printer.result_contracts import FormLine, GramsOrigin, SpoolRef
 from filamentry.printer.results import is_by_hand
 from filamentry.printer.saved_form import as_usage
-from filamentry.printer.undo_steps import UndoKind, left_behind
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import AmountState, SlotContent, SlotKind
 from filamentry.spools.history_contracts import HistoryKind
@@ -47,22 +44,7 @@ def print_page(session: Session, attempt_id: UUID) -> PrintPage:
     attempt = attempts.get_attempt(session, attempts.present_id(session, attempt_id))
     # First: it tries the removal and takes it back, which makes the session read everything again.
     removal = _removal(session, attempt)
-    [view] = views.attempt_views(session, [attempt])
-    if not attempt.removed_at:
-        step = session.scalar(
-            select(UndoStep)
-            .where(
-                UndoStep.undone_at.is_(None),
-                UndoStep.kind.in_((UndoKind.LOGGED, UndoKind.CONFIRMED, UndoKind.ACCEPTED)),
-                UndoStep.after["prints"][str(attempt.id)].is_not(None),
-            )
-            .order_by(UndoStep.created_at.desc(), UndoStep.id.desc())
-            .limit(1)
-        )
-        if step and step.after["prints"][str(attempt.id)] == left_behind(session, attempt):
-            batch = step.kind == UndoKind.ACCEPTED
-            view.undo = UndoRef(kind="batch" if batch else "printer", id=step.id)
-            view.event_id = step.event_id
+    view = views.attempt_view(session, attempt)
     job = session.get(Job, attempt.observed_job_id) if attempt.observed_job_id else None
     lines = as_form_lines(session, attempt, draft_lines(session, attempt))
     length_s, is_minimum = _length_so_far(attempt, job)

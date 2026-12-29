@@ -92,6 +92,18 @@ describe('the Printer page', () => {
     );
   });
 
+  it('labels an open allocation after confirmation as optional stock review', async () => {
+    const element = await show({
+      ...PAGE,
+      needs_you: 1,
+      needs_you_print: { ...PRINT, owner_result: 'good', confirmed_at: NOW },
+    });
+    const note = element.querySelector('app-still-needs-you a')!;
+    expect(note.textContent).toContain('Optional stock review');
+    expect(note.textContent).not.toContain('Not confirmed');
+    expect(note.getAttribute('href')).toBe('/printer/confirm/print-1');
+  });
+
   it('puts Watch again now under the paused headline while an ended print waits', async () => {
     const element = await show({
       ...PAGE,

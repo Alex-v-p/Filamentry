@@ -63,6 +63,9 @@ _CHANGES = {
 _FILAMENT_CHANGES = {
     # Deletes the app's own record of a used up spool, which is in no slot any more.
     ("DELETE", "/api/v1/filament/spools/{spool_id}"),
+    # Quick plan §4.4–5. Apply a stored reading or review a recorded allocation.
+    ("POST", "/api/v1/filament/weigh-ins/{weigh_in_id}/apply"),
+    ("POST", "/api/v1/filament/slot-reviews/{review_id}/answer"),
     ("POST", "/api/v1/filament/labels/printed"),
     ("PUT", "/api/v1/filament/slots"),
     ("PUT", "/api/v1/filament/slots/colour-answer"),
