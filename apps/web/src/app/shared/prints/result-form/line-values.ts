@@ -157,7 +157,8 @@ export function lineState(
   // Old grams of the whole print count again once the answer asks for the whole print.
   const isAskedAgain = savedWeighed !== 'no' && (answered === 'yes' || answered === 'unknown');
   const isStaleSaved = isOldAnswer && !isAskedAgain;
-  const savedForWhole = timedAnswer === 'no' && savedWeighed === 'yes';
+  const savedForWhole =
+    timedAnswer === 'no' && !isOtherSpool && savedWeighed !== 'no' && saved?.grams != null;
   // "At least 6 g" after a weighing that isn't asked about any more says nothing about the whole.
   const isOnlyAfterSaved =
     savedAnswer(saved) === 'no' &&

@@ -1,9 +1,10 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
-import { forkJoin, map } from 'rxjs';
+import { EMPTY, expand, forkJoin, map, reduce } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import type { components } from '../../../core/api/generated/api';
 import { createResource } from '../../../core/data/resource';
 import { GoneItems } from '../../../shared/ui/toast';
 import type { ModelHead } from './model-types';
@@ -12,6 +13,8 @@ const REFRESH_MS = 60_000;
 
 /** ASSUMPTION(builds-list): a model has at most this many builds among the newest of each list. */
 const MOST_LISTED = 200;
+
+type ModelPrint = components['schemas']['ModelPrintRow'];
 
 /**
  * The data of the open model page, shared by everything on it. Provided by the model frame, so it
@@ -48,6 +51,25 @@ export class ModelStore {
   readonly detail = createResource({
     params: () => this.modelId(),
     load: (id) => this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: id } }),
+  });
+
+  /** Print amounts and plate links, shared by Print history and Plates. */
+  readonly printerHistory = createResource({
+    params: () => {
+      const id = this.modelId();
+
+      return id && this.detail.data() ? { id, at: this.detail.updatedAt() } : undefined;
+    },
+    load: ({ id }) =>
+      this.printHistoryPage(id, 0).pipe(
+        expand(({ offset, items, total }) => {
+          const next = offset + items.length;
+
+          return items.length && next < total ? this.printHistoryPage(id, next) : EMPTY;
+        }),
+        reduce((prints, { items }) => prints.concat(items), [] as ModelPrint[]),
+      ),
+    keepPrevious: true,
   });
 
   /**
@@ -105,6 +127,13 @@ export class ModelStore {
   reload(): void {
     this.page.reload();
     this.detail.reload();
+  }
+
+  private printHistoryPage(id: string, offset: number) {
+    return this.api.get('/api/v1/printer/models/{model_id}/prints', {
+      path: { model_id: id },
+      query: { limit: 200, offset },
+    });
   }
 
   private listBuilds(show: 'open' | 'finished') {

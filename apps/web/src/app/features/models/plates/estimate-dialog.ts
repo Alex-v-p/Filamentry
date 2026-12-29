@@ -22,6 +22,9 @@ import {
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 
+type TypedEstimate = components['schemas']['TypedEstimateIn'] &
+  Pick<components['schemas']['ManualEstimateIn'], 'total_grams'>;
+
 interface Data {
   plate: EstimatePlate;
 
@@ -30,7 +33,7 @@ interface Data {
   keepGrams?: boolean;
 
   /** Existing figures for this plate, or empty when starting from nothing. */
-  typed: components['schemas']['TypedEstimateIn'][];
+  typed: TypedEstimate[];
 
   saved: () => void;
 }
@@ -152,7 +155,7 @@ class EstimateDialog {
       return;
     }
 
-    const typed = this.keepGrams
+    const typed: TypedEstimate[] | null = this.keepGrams
       ? [{ ...this.typed[0], duration_s: printTime }]
       : (this.form()?.read() ?? null);
 
@@ -171,6 +174,7 @@ class EstimateDialog {
       duration_s: estimate.duration_s,
       not_used: estimate.not_used ?? [],
       grams_include_waste: estimate.grams_include_waste,
+      ...(this.keepGrams && { total_grams: estimate.total_grams }),
     };
 
     const save = this.pending.start<unknown>({

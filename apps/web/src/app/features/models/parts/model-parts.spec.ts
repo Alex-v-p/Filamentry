@@ -34,10 +34,11 @@ describe('the parts of a model', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: ModelStore, useValue: { detail: { data: signal(detail) } } },
+        ModelStore,
       ],
     });
 
+    TestBed.inject(ModelStore).modelId.set('m1');
     const fixture = TestBed.createComponent(ModelParts);
 
     fixture.componentRef.setInput('modelId', 'm1');
@@ -46,6 +47,7 @@ describe('the parts of a model', () => {
       removed: [{ id: 'old', name: 'Clip', quantity: 1, kind: 'needed', version: 1 }],
     });
     TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/library/models/m1').flush(detail);
 
     const plate = { name: 'Plate 01', version: 1, unassigned_objects: [] };
 
@@ -117,7 +119,11 @@ describe('changing what is on a plate', () => {
       providers: [
         {
           provide: ModelStore,
-          useValue: { detail: { data: signal(detail) }, page: { updatedAt: signal(null) } },
+          useValue: {
+            detail: { data: signal(detail) },
+            page: { updatedAt: signal(null) },
+            printerHistory: { data: signal(undefined) },
+          },
         },
         { provide: FORM_SURFACES, useExisting: Surfaces },
       ],

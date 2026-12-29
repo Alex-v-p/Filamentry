@@ -62,14 +62,22 @@ export class HistoryList {
 
   protected readonly lines = computed(() => {
     const now = Date.now();
+    const usage = new Map(
+      (this.store.printerHistory.data() ?? []).flatMap((record) =>
+        record.print ? [[record.print.attempt_id, record] as const] : [],
+      ),
+    );
 
     return this.rows().map((row, index) => {
       const { print } = row;
+      const recorded = print.attempt_id ? usage.get(print.attempt_id) : undefined;
+      const grams = formatGramsAmount(recorded ? recorded.used_g : print.grams, 'used');
+      const used = grams && recorded?.used_is_minimum ? `At least ${grams}` : grams;
       const facts = [
         revisionText(row),
         resultWords(print),
         filamentOf(print) ?? 'filament unknown',
-        formatGramsAmount(print.grams, 'used') ?? 'grams unknown',
+        used ?? 'grams unknown',
       ];
 
       return {

@@ -91,6 +91,10 @@ export const PLATE_FIGURES_IS_BUILT = true;
         <p class="s text-warn">{{ reason }}</p>
       }
 
+      @for (warning of planWarnings(); track warning.text) {
+        <p class="s text-warn">{{ warning.text }}</p>
+      }
+
       @if (hasUnconfirmedBeside()) {
         <p class="s text-warn">Confirm the new estimate in Details.</p>
       }
@@ -405,9 +409,13 @@ export class PlateFigureList {
       return 'Filament flushed between colours is probably not included.';
     }
 
+    return null;
+  });
+
+  protected readonly planWarnings = computed(() => {
     const plan = this.inPlan.data()?.plan;
 
-    return plan ? (planLines([plan]).find((line) => line.isWarning)?.text ?? null) : null;
+    return plan ? planLines([plan]).filter((line) => line.isWarning) : [];
   });
 
   /** The plan or a spool may have changed elsewhere: read it again when the page is. */
@@ -537,6 +545,7 @@ export class PlateFigureList {
                 channels: figures.channels,
                 not_used: figures.not_used,
                 duration_s: figures.duration_s,
+                total_grams: figures.total_grams,
                 grams_include_waste: figures.grams_include_waste,
               },
             ]

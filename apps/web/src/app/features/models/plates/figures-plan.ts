@@ -49,7 +49,7 @@ function extraOfSpool(lines: readonly FiguresLine[], spoolId: string): SpoolExtr
   return { grams: thousandths / 1000, lines: asking.length };
 }
 
-function roomWords(line: FiguresLine, extra: SpoolExtra): string {
+function roomWords(line: FiguresLine, extra: SpoolExtra, missesWaste: boolean): string {
   const spool = line.spool_label;
   const total = grams(extra.grams.toFixed(3));
   const isShared = extra.lines > 1;
@@ -59,6 +59,10 @@ function roomWords(line: FiguresLine, extra: SpoolExtra): string {
   }
 
   if (Number(line.room_g) >= extra.grams) {
+    if (missesWaste) {
+      return `For ${spool}.`;
+    }
+
     return isShared
       ? `${spool} still has room for the ${total} more they need together.`
       : `${spool} still has room.`;
@@ -69,7 +73,7 @@ function roomWords(line: FiguresLine, extra: SpoolExtra): string {
     : `${spool} has no room for ${total} more.`;
 }
 
-function lineWords(line: FiguresLine, plate: string, extra: SpoolExtra): PlanLine {
+function lineWords(line: FiguresLine, plate: string, extra: SpoolExtra, missesWaste: boolean): PlanLine {
   if (line.needed_g === null || line.more_g === null) {
     return {
       text: `It isn’t known what ${plate} needs. ${grams(line.reserved_g)} is reserved.`,
@@ -85,7 +89,7 @@ function lineWords(line: FiguresLine, plate: string, extra: SpoolExtra): PlanLin
   }
 
   const more = grams(line.more_g);
-  const room = roomWords(line, extra);
+  const room = roomWords(line, extra, missesWaste);
 
   return {
     text:
@@ -118,15 +122,18 @@ export function planLines(effects: readonly FiguresEffect[]): PlanLine[] {
 
     if (!effect.can_be_planned) {
       lines.push({ text: `${capital(plate)}: can’t be used for a new plan yet.`, isWarning: true });
-    } else if (effect.waste_missing && effect.lines.length > 0) {
-      lines.push(withoutWaste(effect.lines));
-    } else {
-      lines.push(
-        ...effect.lines.map((line) =>
-          lineWords(line, plate, extraOfSpool(effect.lines, line.spool_id)),
-        ),
-      );
+      continue;
     }
+
+    if (effect.waste_missing && effect.lines.length > 0) {
+      lines.push(withoutWaste(effect.lines));
+    }
+
+    const spoolLines = effect.lines.map((line) =>
+      lineWords(line, plate, extraOfSpool(effect.lines, line.spool_id), effect.waste_missing),
+    );
+
+    lines.push(...(effect.waste_missing ? spoolLines.filter((line) => line.isWarning) : spoolLines));
   }
 
   const rest = effects.length - MOST_PLATES;

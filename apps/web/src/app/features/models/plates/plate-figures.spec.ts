@@ -269,7 +269,10 @@ describe('the plan beside the figures of a plate', () => {
     },
   };
 
-  async function compactPlate(plate: PlateFiguresData): Promise<HTMLElement> {
+  async function compactPlate(
+    plate: PlateFiguresData,
+    plan: typeof stillEnough.plan | null = null,
+  ): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
@@ -283,7 +286,7 @@ describe('the plan beside the figures of a plate', () => {
     fixture.componentRef.setInput('compact', true);
     fixture.componentRef.setInput('plate', plate);
     await settle();
-    TestBed.inject(HttpTestingController).expectOne(PLAN).flush({ plan: null });
+    TestBed.inject(HttpTestingController).expectOne(PLAN).flush({ plan });
     await settle();
 
     return fixture.nativeElement;
@@ -321,7 +324,7 @@ describe('the plan beside the figures of a plate', () => {
     expect(find('[data-surface-title]').textContent).toContain('Add print time');
   });
 
-  it('keeps the slicer grams and waste flag when only a print time is entered', async () => {
+  it('keeps the exact slicer grams, explicit total and waste flag when only a time is entered', async () => {
     const plate = plateOf('12.345');
     const black = plate.figures.channels[0];
     const page = await compactPlate({
@@ -331,7 +334,7 @@ describe('the plan beside the figures of a plate', () => {
         summary: { ...plate.figures.summary, origin: 'sliced_3mf', state: 'incomplete' },
         verdict: { ...plate.figures.verdict, state: 'incomplete' },
         duration_s: null,
-        total_grams: '15.845',
+        total_grams: '15.846',
         channels: [
           black,
           { ...black, channel: 2, colour_name: 'White', grams: '3.50' },
@@ -358,6 +361,7 @@ describe('the plan beside the figures of a plate', () => {
     const save = TestBed.inject(HttpTestingController).expectOne(`${PLAN}/estimates`);
     expect(save.request.body).toMatchObject({
       duration_s: 3600,
+      total_grams: '15.846',
       channels: [
         { channel: 1, grams: '12.345' },
         { channel: 2, grams: '3.50' },
@@ -368,6 +372,52 @@ describe('the plan beside the figures of a plate', () => {
     });
     save.flush({});
     await settle();
+  });
+
+  it('shows each spool warning on its own line beside the waste warning with Details closed', async () => {
+    const plate = plateOf('15.00');
+    const line = stillEnough.plan.lines[0];
+    const page = await compactPlate(
+      { ...plate, figures: { ...plate.figures, colour_change_waste: 'probably_missing' } },
+      {
+        ...stillEnough.plan,
+        still_fits: false,
+        waste_missing: true,
+        lines: [
+          { ...line, needed_g: '149', more_g: '2', room_g: '1' },
+          {
+            ...line,
+            channel: 2,
+            spool_id: 's2',
+            spool_label: 'White',
+            needed_g: '150',
+            more_g: '3',
+            room_g: '2',
+          },
+          {
+            ...line,
+            channel: 3,
+            spool_id: 's3',
+            spool_label: 'Sage',
+            needed_g: '148',
+            more_g: '1',
+            room_g: '10',
+          },
+        ],
+      },
+    );
+
+    expect(page.querySelector('details')?.open).toBe(false);
+    const warnings = [...page.querySelectorAll(':scope > p.text-warn')].map((p) => p.textContent);
+
+    expect(warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining('Filament flushed between colours is probably not included.'),
+      expect.stringContaining('Keep extra on the 3 spools.'),
+      expect.stringContaining('Black A has no room for 2.00 g more.'),
+      expect.stringContaining('White has no room for 3.00 g more.'),
+      expect.stringContaining('For Sage.'),
+    ]));
+    expect(warnings.join(' ')).not.toContain('still has room');
   });
 
   it('flags an estimate awaiting confirmation beside the estimate in use', async () => {

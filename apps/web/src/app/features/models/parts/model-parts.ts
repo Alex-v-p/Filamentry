@@ -1,7 +1,6 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
-import { EMPTY, expand, reduce } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
@@ -31,7 +30,6 @@ import {
 type PartsBlock = components['schemas']['PartsBlock'];
 
 type ContentsSaid = components['schemas']['ContentsSaidOut'];
-type ModelPrint = components['schemas']['ModelPrintRow'];
 
 const NO_CONNECTION = 'No connection.';
 
@@ -212,28 +210,11 @@ export class ModelParts {
   protected readonly figureData = modelPlates(() => this.modelId());
 
   /** Use the plate of the print itself. The same part can be on more than one plate. */
-  private readonly platePrints = createResource({
-    params: () =>
-      this.store.detail.data()
-        ? { id: this.modelId(), at: this.store.page?.updatedAt() ?? 0 }
-        : undefined,
-    load: ({ id }) =>
-      this.platePrintPage(id, 0).pipe(
-        expand(({ offset, items, total }) => {
-          const next = offset + items.length;
-
-          return items.length && next < total ? this.platePrintPage(id, next) : EMPTY;
-        }),
-        reduce((prints, { items }) => prints.concat(items), [] as ModelPrint[]),
-      ),
-    keepPrevious: true,
-  });
-
   private readonly plateFailures = computed(() => {
     const seen = new Set<string>();
     const failures = new Map<string, string>();
 
-    for (const print of this.platePrints.data() ?? []) {
+    for (const print of this.store.printerHistory.data() ?? []) {
       const plate = print.plate_id;
 
       if (!plate || seen.has(plate) || !print.result || print.result === 'unknown') {
@@ -251,13 +232,6 @@ export class ModelParts {
 
     return failures;
   });
-
-  private platePrintPage(id: string, offset: number) {
-    return this.api.get('/api/v1/printer/models/{model_id}/prints', {
-      path: { model_id: id },
-      query: { limit: 200, offset },
-    });
-  }
 
   protected readonly isOffline = computed(() => this.connection.isOffline());
 

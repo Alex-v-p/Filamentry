@@ -5,8 +5,8 @@
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
 - What’s left and Plates show known failures, including while a retry is planned.
-- Model history and the print drawer show the known whole-plate grams.
-- Print forms use the entered times to ask for filament used after weighing.
+- Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
+- Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
 - Build forms scroll into view and focus their heading.
 - Activity finds logged and removed prints under Filament when a spool is linked.
 - Print dates and Activity removal details use the shared short form.
@@ -19,8 +19,8 @@ First version in progress. The library, filament, the live printer page, activit
 - Queued model previews say “Preview pending”.
 - Builds show pieces still needed and put part actions in menus.
 - Plate details expand in place.
-- Adding a print time keeps the slicer’s known grams.
-- Plate rows show estimates to confirm, known grams by colour, and unchecked shapes.
+- Adding a print time keeps the slicer’s known grams and explicit plate total.
+- Plate rows show estimates to confirm, known grams by colour, and unchecked shapes. Each plan warning has its own line.
 - Print again explains what blocks “Add to plan” and shows filament per copy.
 - Other names accepts comma-separated entries, keeps the first spelling, and offers Undo.
 - G-code imports keep extra filaments and use the stated total for a sole filament.
@@ -32,7 +32,7 @@ First version in progress. The library, filament, the live printer page, activit
 - The planner names what to take off and what to start in OrcaSlicer.
 - Project rows count optional plates and omit repeated demo marks.
 - Started plates use recorded slot information.
-- Deadline labels follow the planner’s clock and update at midnight.
+- Deadline and plan acceptance labels follow the planner’s clock across midnight.
 - Links to the current plan say “Open plan”.
 - Print confirmation actions say “Confirm print”.
 - Print again puts weighing before confirmation for a held spool.
