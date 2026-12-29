@@ -7,9 +7,10 @@ import { provideRouter } from '@angular/router';
 import { fakeSaving, forgetKeptSaves } from '../../../core/saves/save-testing';
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { FakeSurfaces } from '../../../shared/ui/forms/fake-surfaces';
-import { Surfaces } from '../../../shared/ui/surface';
+import { PhoneForm, Surfaces } from '../../../shared/ui/surface';
 import { spoolRef } from '../weigh/weigh-testing';
 import { openSlotDrawer } from './slot-drawer';
+import { openSlotReviews } from './slot-reviews';
 
 const slotsUrl = '/api/v1/filament/slots';
 const reviewsUrl = '/api/v1/filament/slot-reviews';
@@ -27,7 +28,7 @@ describe('quick slot placement', () => {
     TestBed.inject(ApplicationRef).tick();
   }
 
-  async function open(slot: number | 'holder' = 2, occupied = false): Promise<void> {
+  function slotBoard(occupied: boolean, basis = 'shown-board') {
     const place = (channel: number | null, spool = null as typeof black | null) => ({
       slot_kind: channel === null ? 'external' : 'feeder',
       channel,
@@ -36,22 +37,24 @@ describe('quick slot placement', () => {
       since_unknown: false,
       spool,
     });
+    return {
+      source: 'own',
+      printer_id: 'printer',
+      now,
+      basis,
+      slots: [place(1, occupied ? black : null), place(2)],
+      holder: place(null),
+    };
+  }
+
+  async function open(slot: number | 'holder' = 2, occupied = false): Promise<void> {
     taps++;
     openSlotDrawer(TestBed.inject(Surfaces), { slot });
     await render();
     http
       .match(slotsUrl)
       .filter((request) => !request.cancelled)
-      .forEach((request) =>
-        request.flush({
-          source: 'own',
-          printer_id: 'printer',
-          now,
-          basis: 'shown-board',
-          slots: [place(1, occupied ? black : null), place(2)],
-          holder: place(null),
-        }),
-      );
+      .forEach((request) => request.flush(slotBoard(occupied)));
     await render();
     http
       .match('/api/v1/filament')
@@ -80,12 +83,14 @@ describe('quick slot placement', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: Surfaces, useExisting: FakeSurfaces },
+        { provide: PhoneForm, useFactory: () => ({ isPhone: () => true }) },
         { provide: FORM_SURFACES, useExisting: FakeSurfaces },
         ...fakeSaving().providers,
       ],
     });
     http = TestBed.inject(HttpTestingController);
     surfaces = TestBed.inject(FakeSurfaces);
+    surfaces.isPhone.set(true);
     taps = 0;
   });
 
@@ -140,9 +145,10 @@ describe('quick slot placement', () => {
     await tap('Black A');
     http.expectNone({ method: 'PUT', url: slotsUrl });
     const pane = surfaces.current!.element;
-    expect(pane.querySelector('app-time-field')?.textContent).toContain('Enter the time.');
+    const time = pane.querySelector('input[inputmode="numeric"]');
+    expect(time?.closest('section')?.textContent).toContain('Enter the time.');
     expect(pane.querySelector('app-submit-summary')?.textContent).toContain('Enter the time.');
-    expect(document.activeElement).toBe(pane.querySelector('app-time-field input'));
+    expect(document.activeElement).toBe(time);
   });
 
   it('records an earlier swap, opens review on request and moves in five taps and one entry', async () => {
@@ -158,8 +164,15 @@ describe('quick slot placement', () => {
 
     await open();
     await tap('Earlier');
-    const time = surfaces.current!.element.querySelector<HTMLInputElement>('app-time-field input')!;
-    time.value = '18:00';
+    const drawer = surfaces.current!;
+    const time = drawer.element.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    expect(time.readOnly).toBe(false);
+    time.click();
+    time.focus();
+    await render();
+    expect(surfaces.current).toBe(drawer);
+    expect(document.activeElement).toBe(time);
+    time.value = '1800';
     time.dispatchEvent(new Event('input'));
     await render();
     await tap('put in earlier');
@@ -203,6 +216,63 @@ describe('quick slot placement', () => {
       override_tokens: [],
     });
     expect(taps).toBe(5);
+  });
+
+  it('refreshes a refused slot choice and keeps the entered time for the next tap', async () => {
+    await open();
+    await tap('Earlier');
+    const time = surfaces.current!.element.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    time.value = '1800';
+    time.dispatchEvent(new Event('input'));
+    await render();
+    await tap('put in earlier');
+    const first = http.expectOne({ method: 'PUT', url: slotsUrl });
+    first.flush({
+      code: 'slot_changed',
+      detail: 'A slot changed. Choose again.',
+      context: {
+        issues: [{ code: 'slot_changed', field: 'content', kind: 'error', message: 'A slot changed. Choose again.' }],
+      },
+    }, { status: 409, statusText: 'Conflict' });
+    await render();
+    expect(surfaces.current!.element.textContent).toContain('A slot changed. Choose again.');
+    const refreshed = http.expectOne({ method: 'GET', url: slotsUrl });
+    await tap('put in earlier');
+    http.expectNone({ method: 'PUT', url: slotsUrl });
+    refreshed.flush(slotBoard(true, 'fresh-board'));
+    await render();
+    expect(time.value).toBe('1800');
+    await tap('Move Black A here and empty slot 1');
+    expect(http.expectOne({ method: 'PUT', url: slotsUrl }).request.body).toMatchObject({
+      basis: 'fresh-board', since: '2026-01-15T17:00:00.000Z', spool_id: black.id, move: true,
+    });
+  });
+
+  it.each([true, false])('shows an honest review when the evidence is current: %s', async (current) => {
+    const other = spoolRef({ id: 'black-b', label: 'Black B' });
+    openSlotReviews(TestBed.inject(Surfaces));
+    await render();
+    http.expectOne(reviewsUrl).flush([{
+      review_id: 'review', attempt_id: 'clip', name: 'Test clip', settlement_number: 1,
+      from_spool_id: black.id, from_spool: black, to_spool_id: other.id, to_spool: other,
+      channel: 2, provenance: current ? 'manual' : null, grams: current ? null : '24',
+    }]);
+    await render();
+    const pane = surfaces.current!.element;
+    expect(pane.textContent).toContain('Open print');
+    expect(pane.textContent).not.toContain('24 g');
+    if (current) {
+      expect(pane.textContent).toContain('Grams unknown');
+      expect(pane.textContent).toContain('More');
+      await tap('Move it to Black B');
+      expect(http.expectOne(`${reviewsUrl}/review/answer`).request.body).toEqual({
+        attempt_id: 'clip', settlement_number: 1, decision: 'move', override_tokens: [],
+      });
+    } else {
+      expect(pane.textContent).toContain('The print’s usage changed.');
+      expect(pane.textContent).not.toContain('Move');
+      expect(pane.textContent).not.toContain('More');
+    }
   });
 
   it('keeps the choice after a colour warning and sends consent on a fresh key', async () => {

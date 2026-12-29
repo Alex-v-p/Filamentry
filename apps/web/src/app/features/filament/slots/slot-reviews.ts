@@ -74,12 +74,16 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
           @for (review of reviews.data(); track review.review_id) {
             <article class="panel col g8 p-3">
               <h3 class="b">{{ review.name ?? 'Print' }}</h3>
-              <p>{{ amount(review) }} on {{ review.from_spool?.label ?? 'its original spool' }}.</p>
-              @if (review.to_spool; as spool) {
-                <p>{{ spool.label }} may have been used.</p>
+              @if (review.provenance === null) {
+                <p>The print’s usage changed. Open the print to see what’s recorded now.</p>
+              } @else {
+                <p>{{ amount(review) }} on {{ review.from_spool?.label ?? 'its original spool' }}.</p>
+                @if (review.to_spool; as spool) {
+                  <p>{{ spool.label }} may have been used.</p>
+                }
               }
               <div class="flex flex-wrap gap-2">
-                @if (review.to_spool && review.grams !== null && review.provenance) {
+                @if (review.to_spool && review.provenance !== null) {
                   <button
                     appButton
                     kind="primary"
@@ -88,7 +92,8 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
                     [saving]="isSaving()"
                     (click)="choose(review, 'move')"
                   >
-                    Move to {{ review.to_spool.label }}
+                    {{ review.grams === null ? 'Move it to' : 'Move to' }}
+                    {{ review.to_spool.label }}
                   </button>
                 }
                 <button
@@ -121,7 +126,7 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
                   Open print
                 </button>
                 @if (
-                  review.from_spool && review.to_spool && review.grams !== null && review.provenance
+                  review.from_spool && review.to_spool && review.provenance !== null
                 ) {
                   <button
                     appButton

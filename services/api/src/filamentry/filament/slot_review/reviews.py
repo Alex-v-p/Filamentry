@@ -27,6 +27,7 @@ class SlotReviewOut(StockReview):
     from_spool: SpoolRefOut | None
     to_spool: SpoolRefOut | None
     channel: int | None
+    # Missing when the saved review no longer matches an active usage line.
     provenance: Provenance | None
 
 
@@ -76,16 +77,16 @@ def current_evidence(session: Session, review: SlotReview) -> tuple[int, Provena
         if latest and latest[0].id == moved.undo.by_event_id:
             number = usage.settlement_number
 
-    lines = (*usage.lines, *usage.history)
+    if usage.settlement_number != number:
+        return number, None
+
     line = next(
         (
             line
-            for line in lines
+            for line in usage.lines
             if line.spool_id == review.from_spool_id
             and line.channel == review.channel
             and line.grams == review.grams
-            and line.settlement_number <= number
-            and (line.superseded_by is None or line.superseded_by > number)
         ),
         None,
     )
@@ -103,16 +104,28 @@ def event(session: Session, event_id: UUID | None) -> ActivityEntry | None:
         return None
 
 
-def pending(session: Session, review: SlotReview) -> bool:
-    placed = event(session, review.slot_event_id)
-
-    if placed is None or placed.result is ActivityResult.UNDONE:
-        return False
-
+def unanswered(session: Session, review: SlotReview) -> bool:
     return all(
         entry is None or entry.result is ActivityResult.UNDONE
         for entry in (event(session, review.keep_event_id), event(session, review.move_event_id))
     )
+
+
+def current_reviews(session: Session, rows: Sequence[SlotReview]) -> list[SlotReview]:
+    """Only the newest effective placement can ask about the same line and destination."""
+    latest: dict[tuple[UUID, UUID, UUID, UUID, int | None], tuple[ActivityEntry, SlotReview]] = {}
+    for row in rows:
+        placed = event(session, row.slot_event_id)
+        if placed is None or placed.result is ActivityResult.UNDONE:
+            continue
+
+        key = (row.printer_id, row.attempt_id, row.from_spool_id, row.to_spool_id, row.channel)
+        previous = latest.get(key)
+        rank = (placed.recorded_at, placed.id, row.id)
+        if previous is None or rank > (previous[0].recorded_at, previous[0].id, previous[1].id):
+            latest[key] = (placed, row)
+
+    return [row for _, row in latest.values() if unanswered(session, row)]
 
 
 def pending_reviews(session: Session, *, attempt_id: UUID | None = None) -> list[SlotReviewOut]:
@@ -124,7 +137,7 @@ def pending_reviews(session: Session, *, attempt_id: UUID | None = None) -> list
     else:
         query = query.where(SlotReview.attempt_id == attempt_id)
 
-    rows = [row for row in session.scalars(query.order_by(SlotReview.id)) if pending(session, row)]
+    rows = current_reviews(session, list(session.scalars(query.order_by(SlotReview.id))))
     names = printer.print_answers(session, {row.attempt_id for row in rows})
     refs = spool_refs(
         session, {spool for row in rows for spool in (row.from_spool_id, row.to_spool_id)}
@@ -144,7 +157,7 @@ def pending_reviews(session: Session, *, attempt_id: UUID | None = None) -> list
                 settlement_number=number,
                 from_spool_id=row.from_spool_id,
                 to_spool_id=row.to_spool_id,
-                grams=row.grams,
+                grams=row.grams if provenance is not None else None,
                 name=names[row.attempt_id].name,
                 from_spool=refs.get(row.from_spool_id),
                 to_spool=refs.get(row.to_spool_id),

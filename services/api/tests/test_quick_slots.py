@@ -254,7 +254,84 @@ def test_a_corrected_settlement_is_left_on_its_spool(
     )
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "slot_review_stale"
+    [stale] = reviews(client)
+    assert stale["review_id"] == review["review_id"]
+    assert stale["grams"] is None
+    assert stale["provenance"] is None
     assert balances(session_factory, old, new) == (Decimal(100), Decimal(82))
+
+
+def test_latest_review_replaces_its_duplicate_and_undo_recovers_the_earlier_one(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    late_swap: tuple[dict[str, object], UUID, UUID],
+) -> None:
+    body, old, new = late_swap
+    save_swap(client, body)
+    [first] = reviews(client)
+    later_start = save_swap(client, {**body, "since": at("19:00").isoformat()})
+    repeated = save_swap(client, body)
+    [current] = reviews(client)
+    assert current["review_id"] != first["review_id"]
+
+    older_url = f"{URL}/slot-reviews/{first['review_id']}/answer"
+    superseded = client.post(older_url, json=answer_body(first, "keep"), headers=key())
+    assert superseded.status_code == 409, superseded.text
+    assert superseded.json()["code"] == "slot_review_closed"
+
+    current_url = f"{URL}/slot-reviews/{current['review_id']}/answer"
+    kept = client.post(current_url, json=answer_body(current, "keep"), headers=key())
+    assert kept.status_code == 200, kept.text
+    assert reviews(client) == []
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
+
+    for saved in (repeated, later_start):
+        undone = client.post(f"{URL}/undo/{saved['event_id']}", json={}, headers=key())
+        assert undone.status_code == 200, undone.text
+    assert reviews(client) == [first]
+
+
+def test_moving_unknown_usage_transfers_the_hold_without_booking_grams(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory.begin() as session:
+        scene = empty_scene(session)
+        old = scene.add("Black A", 100)
+        new = scene.add("Black B", 100)
+        scene.load(1, "Black A")
+        attempt = scene.end(scene.start_print("Open usage", 1))
+        scene.confirm(attempt, {"Black A": None})
+        attempt_id = attempt.id
+        printer_id = scene.slots_id
+
+    save_swap(client, {
+        "printer_id": str(printer_id), "slot_kind": "feeder", "channel": 1,
+        "content": "spool", "spool_id": str(new), "since": at("18:00").isoformat(),
+    })
+    [review] = reviews(client)
+    assert review["grams"] is None
+    assert review["provenance"] == "manual"
+    before = balances(session_factory, old, new)
+    moved = client.post(
+        f"{URL}/slot-reviews/{review['review_id']}/answer",
+        json=answer_body(review, "move"),
+        headers=key(),
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["moved"] == [str(attempt_id)]
+    with session_factory() as session:
+        [usage] = spools.attempt_usage(session, attempt_id).lines
+        assert (usage.spool_id, usage.grams) == (new, None)
+        stock = spools.free_filament(session, [old, new])
+        assert not stock[old].is_upper_bound
+        assert stock[new].is_upper_bound
+        assert stock[old].new_plates_g == Decimal(100)
+
+    [event] = moved.json()["event_ids"]
+    undone = client.post(f"{URL}/undo/{event}", json={}, headers=key())
+    assert undone.status_code == 200, undone.text
+    assert balances(session_factory, old, new) == before
 
 
 def test_keep_leaves_stock_alone_and_can_be_undone_from_activity(

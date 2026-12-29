@@ -19,11 +19,13 @@ from filamentry.filament.slot_review.reviews import (
     KEPT,
     SlotReviewOut,
     current_evidence,
-    pending,
+    current_reviews,
+    matching_reviews,
     pending_reviews,
 )
 from filamentry.filament.slots import refuse_other_printer
 from filamentry.printer import service as printer
+from filamentry.spools.print_contracts import UsageMove
 
 router = APIRouter(prefix="/filament/slot-reviews", tags=["filament"])
 
@@ -65,7 +67,15 @@ def _answer(
     if body.attempt_id != review.attempt_id or body.settlement_number != number:
         raise _refuse("slot_review_changed", "This review changed. Open it again.")
 
-    if not pending(session, review):
+    evidence = UsageMove(
+        review.attempt_id,
+        number,
+        review.from_spool_id,
+        review.to_spool_id,
+        review.channel,
+    )
+    pending = current_reviews(session, matching_reviews(session, evidence))
+    if not any(row.id == review_id for row in pending):
         raise _refuse("slot_review_closed", "This review was already answered or taken back.")
 
     if body.to_spool_id not in (None, review.to_spool_id):
@@ -102,9 +112,6 @@ def _answer(
             left_out=[],
             spools=[],
         )
-
-    if review.grams is None:
-        raise _refuse("slot_review_unknown", "The amount is unknown. Open the print to enter it.")
 
     return move_late_swap(
         session,

@@ -139,12 +139,20 @@ export class SlotDrawer {
 
   /** Rules can read the last preview while the form is being created. */
   private readonly preview = createSlotPreview(computed(() => this.previewRequest()));
+  private readonly rejectedBasis = signal<string | null>(null);
 
   protected readonly form = createSlotForm({
     slot: this.slot,
     now: () => this.slots()?.now ?? null,
     lastChange: (selection) => this.lastChange(selection),
     needsMove: () => this.detailed() && !!this.preview.answer()?.leaves,
+    rejectedBasis: this.rejectedBasis,
+    slotsChanged: () => {
+      this.rejectedBasis.set(this.values().basis);
+      this.preview.forget();
+      this.reloadSlots();
+      this.preview.refresh();
+    },
     send: (body, idempotencyKey) =>
       this.api.put('/api/v1/filament/slots', { body, idempotencyKey }),
     reopen: () => openSlotDrawer(this.surfaces, { slot: this.slot, detailed: this.detailed() }),
@@ -406,6 +414,10 @@ export class SlotDrawer {
     const board = this.slots();
 
     if (board) {
+      if (board.basis && board.basis === this.rejectedBasis()) {
+        this.reloadSlots();
+      }
+
       this.form.fields.printerId().value.set(board.printer_id);
       this.form.fields.basis().value.set(board.basis ?? null);
     }

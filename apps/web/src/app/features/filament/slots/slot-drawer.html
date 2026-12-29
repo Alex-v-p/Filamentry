@@ -195,7 +195,26 @@
             [formField]="form.fields.day"
             [latest]="today()"
           />
-          <app-time-field appSubmitField="time" label="Time" [formField]="form.fields.time" />
+          @if (detailed()) {
+            <app-time-field appSubmitField="time" label="Time" [formField]="form.fields.time" />
+          } @else {
+            <section appSubmitField="time">
+              <label class="col g4">
+                <span class="lab">Time</span>
+                <input
+                  #time
+                  type="text"
+                  class="input min-h-11"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  placeholder="1830"
+                  [value]="values().time ?? ''"
+                  [readOnly]="locked()"
+                  (input)="form.fields.time().value.set(time.value)"
+                />
+              </label>
+            </section>
+          }
         </div>
       }
 

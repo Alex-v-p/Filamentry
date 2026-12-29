@@ -37,8 +37,8 @@ from filamentry.filament.slot_colours import is_another_colour, spool_colour
 from filamentry.filament.slot_review.models import SlotReview
 from filamentry.filament.slot_review.reviews import (
     current_evidence,
+    current_reviews,
     matching_reviews,
-    pending,
     remember_moves,
     retain,
 )
@@ -541,9 +541,8 @@ def _reviewable_moves(
 
         current = [
             row
-            for row in recorded
-            if pending(session, row)
-            and row.grams == taken[0].grams
+            for row in current_reviews(session, recorded)
+            if row.grams == taken[0].grams
             and current_evidence(session, row)[0] == move.settlement_number
         ]
         if current:

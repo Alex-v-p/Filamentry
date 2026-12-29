@@ -78,6 +78,10 @@ export interface SlotFormOptions {
 
   needsMove: () => boolean;
 
+  rejectedBasis: () => string | null;
+
+  slotsChanged: () => void;
+
   send: (request: SlotChangeRequest, key: string) => Observable<SlotChanged>;
 
   reopen: () => void;
@@ -108,7 +112,14 @@ export function createSlotForm(options: SlotFormOptions) {
       validate(path.content, ({ value, valueOf }) => {
         const isChosen = value() === 'spool' ? valueOf(path.spoolId) !== null : value() !== null;
 
-        return isChosen ? null : { kind: 'choose', message: 'Choose a spool.' };
+        if (!isChosen) {
+          return { kind: 'choose', message: 'Choose a spool.' };
+        }
+
+        const basis = valueOf(path.basis);
+        return basis !== null && basis === options.rejectedBasis()
+          ? { kind: 'slot-changed', message: 'Choose again after the slots reload.' }
+          : null;
       });
       validate(path.move, ({ value, valueOf }) =>
         value() !== 'move' && valueOf(path.content) === 'spool' && options.needsMove()
@@ -139,6 +150,12 @@ export function createSlotForm(options: SlotFormOptions) {
 
         return problem ? { kind: 'since', message: problem } : null;
       });
+    },
+    explain: ({ code }) => {
+      if (code === 'slot_changed') {
+        options.slotsChanged();
+      }
+      return null;
     },
     send: ({ values, idempotencyKey, override_tokens = [] }) => {
       const request = slotRequest(values, options.slot)!;

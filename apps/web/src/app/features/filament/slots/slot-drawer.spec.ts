@@ -341,6 +341,7 @@ describe('the slot drawer', () => {
       attempt_id: 'print-1',
       settlement_number: 2,
       decision: 'move',
+      override_tokens: [],
     });
   });
 
