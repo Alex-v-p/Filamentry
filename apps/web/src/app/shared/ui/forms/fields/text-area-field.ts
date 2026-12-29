@@ -42,7 +42,7 @@ const COUNT_FROM_SHARE = 0.875;
         [readOnly]="isLocked()"
         [attr.aria-disabled]="isLocked() || null"
         [attr.aria-invalid]="shownError() ? true : null"
-        [attr.aria-describedby]="counter() || text() ? textId : null"
+        [attr.aria-describedby]="counter() ? textId : describedBy()"
         (input)="value.set(control.value)"
         (blur)="leave()"
       ></textarea>

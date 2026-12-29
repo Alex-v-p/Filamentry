@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
 
-import { DateField, TimeField } from '../../ui/forms';
+import { DateField, SubmitFieldDirective, TimeField } from '../../ui/forms';
 import type { MomentAnswer } from './answers';
 import { MomentProblem, WhichMoment, isSameMoment, momentProblem } from './print-times';
 
@@ -29,12 +29,14 @@ export interface ChangedMoment {
 
 @Component({
   selector: 'app-times-fields',
-  imports: [DateField, FormField, TimeField],
+  imports: [DateField, FormField, SubmitFieldDirective, TimeField],
   host: { class: 'col g8' },
   template: `
     @for (row of rows(); track row.which) {
       <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
         <app-date-field
+          [appSubmitField]="row.which + '_at.day'"
+          [submitTypedError]="fields[row.which].day().errors()[0]?.message ?? null"
           optional
           short
           [label]="row.label"
@@ -44,6 +46,8 @@ export interface ChangedMoment {
         />
 
         <app-time-field
+          [appSubmitField]="row.which + '_at.time'"
+          [submitTypedError]="fields[row.which].time().errors()[0]?.message ?? null"
           label="At"
           [formField]="fields[row.which].time"
           [mistake]="row.problem?.time ?? null"

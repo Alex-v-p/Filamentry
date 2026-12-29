@@ -13,6 +13,7 @@
     <!-- Hidden, not removed: everything typed is there again after weighing. -->
     <div
       class="col g16"
+      [appSubmitFeedback]="form.input.use === 'log' ? log : null"
       [hidden]="weighing() !== undefined"
       (input)="mergeQuestion()?.answer(false)"
     >
@@ -62,7 +63,9 @@
   </ng-template>
 
   <ng-template #note>
-    @if (saveNote(); as problem) {
+    @if (form.input.use === 'log') {
+      <app-submit-summary [feedback]="log" />
+    } @else if (saveNote(); as problem) {
       <div class="note" [class]="problem.tone" role="alert">
         <app-icon [name]="problem.icon" />
 
@@ -138,7 +141,6 @@
             kind="primary"
             [busyText]="busyText()"
             [saving]="form.isBusy()"
-            [busy]="factsState() === 'loading'"
             (click)="save()"
           >
             {{ mainLabel() }}
@@ -170,7 +172,6 @@
               kind="primary"
               [busyText]="busyText()"
               [saving]="form.isBusy()"
-              [busy]="factsState() === 'loading'"
               (click)="save()"
             >
               {{ mainLabel() }}

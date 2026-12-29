@@ -46,7 +46,13 @@ export class ErrorText {}
       <ng-content />
 
       @if (error()) {
-        <app-error-text [id]="fieldId() + '-text'">{{ error() }}</app-error-text>
+        <div [id]="fieldId() + '-text'">
+          <app-error-text>{{ error() }}</app-error-text>
+
+          @if (text()) {
+            <span class="s m">{{ text() }}</span>
+          }
+        </div>
       } @else if (text()) {
         <span class="s m" [id]="fieldId() + '-text'">{{ text() }}</span>
       }

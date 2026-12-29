@@ -3,7 +3,9 @@ import { Component, computed, inject, input, output } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { SubmitFieldDirective } from '../../ui/forms';
 import { FORM_CHECKS, FormChecks } from '../../ui/forms/fields/field-base';
+import { SUBMIT_HOST } from '../../ui/forms/form/submit-feedback';
 import { textLength } from '../../ui/forms/values/text-rules';
 import { Icon } from '../../ui/icon/icon';
 import { Surfaces } from '../../ui/surface';
@@ -41,6 +43,7 @@ const NOTE_COUNTED_FROM = 3500;
     PhotoField,
     PrintedField,
     ResultQuestion,
+    SubmitFieldDirective,
     TimesFields,
   ],
   // For the date and time fields, which show their mistakes and lock by themselves.
@@ -61,10 +64,14 @@ export class ResultFields implements FormChecks {
 
   private readonly surfaces = inject(Surfaces);
 
+  private readonly submission = inject(SUBMIT_HOST, { optional: true });
+
   private readonly spools = createResource({
     params: () => true,
     load: () => this.api.get('/api/v1/filament'),
   });
+
+  protected readonly logging = computed(() => this.form().input.use === 'log');
 
   protected readonly state = computed(() => this.form().state());
 
@@ -149,6 +156,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected choosePrinted(printed: PrintedThing): void {
+    this.submission?.feedback()?.corrected('name');
     this.form().answer((current) => ({ ...current, printed }));
   }
 
@@ -157,6 +165,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected chooseResult(result: Choice): void {
+    this.submission?.feedback()?.corrected('result');
     const parts = this.state().parts;
     const goods = goodsForResult(
       result,
@@ -174,6 +183,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected answerPart({ revisionId, good }: PartGood): void {
+    this.submission?.feedback()?.corrected('contents');
     const parts = this.state().parts;
     const goods = Object.fromEntries(parts.map((part) => [part.line.revision_id, part.good]));
 
@@ -209,6 +219,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected chooseUnknown(entry: LineEntry, isUnknown: boolean): void {
+    this.submission?.feedback()?.corrected(`lines.${entry.state.key}.grams`);
     this.changeAmount(entry, { isUnknown });
   }
 

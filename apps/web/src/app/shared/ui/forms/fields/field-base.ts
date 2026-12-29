@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { DisabledReason, ValidationError, WithOptionalFieldTree } from '@angular/forms/signals';
 
+import { SubmitFieldDirective } from '../form/submit-field-directive';
 import { nextId } from './next-id';
 
 /** What a form tells its fields. Without a form every field stands on its own. */
@@ -52,6 +53,14 @@ const LOCKED_CLASSES = 'border-line bg-hover text-ink-2';
  */
 @Directive()
 export abstract class FieldBase {
+  private readonly submission = inject(SubmitFieldDirective, { optional: true, self: true });
+
+  constructor() {
+    if (this.submission) {
+      this.submission.framed = true;
+    }
+  }
+
   readonly label = input.required<string>();
 
   /** The label is only read out, for example where a table header already says it. */
@@ -103,7 +112,9 @@ export abstract class FieldBase {
   });
 
   /** The text of the mistake to show now. */
-  protected readonly shownError = computed(() => this.mistake() ?? this.checkedError());
+  protected readonly shownError = computed(
+    () => this.submission?.message() ?? this.mistake() ?? this.checkedError(),
+  );
 
   protected readonly unavailableReason = computed(
     () => this.unavailable() ?? this.disabledReasons()[0]?.message ?? null,
@@ -115,12 +126,12 @@ export abstract class FieldBase {
 
   protected readonly isLocked = computed(() => this.isUnavailable() || !!this.form?.locked());
 
-  /** The text under the field: the mistake, else the reason, else the hint. */
-  protected readonly text = computed(
-    () => this.shownError() ?? this.unavailableReason() ?? this.hint(),
-  );
+  /** A hint or unit stays available while a mistake is shown. */
+  protected readonly text = computed(() => this.unavailableReason() ?? this.hint());
 
-  protected readonly describedBy = computed(() => (this.text() ? this.textId : null));
+  protected readonly describedBy = computed(() =>
+    this.shownError() || this.text() ? this.textId : null,
+  );
 
   protected readonly boxClass = computed(() => {
     if (this.isLocked()) {

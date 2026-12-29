@@ -28,6 +28,12 @@ import { formatTime } from '../../../core/format/instant';
 import { NEVER_ARRIVED, STILL_HERE, TRY_AGAIN_STILL_HERE } from '../../../core/saves/save-rules';
 import { WeighPanel } from '../../../features/filament/weigh/weigh-panel';
 import { Button } from '../../ui/button/button';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitIssue,
+  SubmitSummary,
+} from '../../ui/forms';
 import { Icon } from '../../ui/icon/icon';
 import {
   OpenSurface,
@@ -43,7 +49,7 @@ import { confirmDiscarding } from './leave-dialog';
 import { draftRequest } from './request';
 import { ResultController, createResultController } from './result-controller';
 import { ResultFields } from './result-fields';
-import type { ResultFormHost, ResultFormOutcome } from './result-form-types';
+import type { ResultFormHost, ResultFormOutcome, ResultSheetInput } from './result-form-types';
 import { Merged, SamePrintQuestion } from './same-print-question';
 import { effectSentences } from './words';
 
@@ -76,6 +82,8 @@ interface MergeQuestion {
     NgTemplateOutlet,
     ResultFields,
     SamePrintQuestion,
+    SubmitFeedbackDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -127,6 +135,60 @@ export class ResultSheet implements OnInit {
 
   protected readonly controller = signal<ResultController | null>(null);
 
+  protected readonly log = new SubmitFeedback({
+    issues: () => this.logIssues(),
+    rows: () => ({ lines: this.controller()!.state().lines.map((line) => line.state.key) }),
+    noAnswer: () => this.controller()?.form.noAnswer() ?? false,
+    checkAgain: () => this.controller()!.form.checkAgain(),
+    problem: () => this.controller()?.form.problem() ?? null,
+    review: () => this.reload.emit(),
+    revision: () => this.controller()?.answers(),
+    submit: async () => {
+      await this.controller()!.save();
+    },
+  });
+
+  private logIssues(): SubmitIssue[] {
+    const controller = this.controller();
+    const problems = controller?.problems();
+    const issues: SubmitIssue[] = [];
+    const add = (field: string, message?: string | null) => {
+      if (message) {
+        issues.push({ field, message });
+      }
+    };
+
+    if (controller && problems) {
+      add('name', problems.name);
+      add('result', problems.result);
+      add('contents', problems.parts);
+      for (const which of ['started', 'ended'] as const) {
+        add(which + '_at.day', problems[which]?.day);
+        add(which + '_at.time', problems[which]?.time);
+      }
+
+      for (const { state } of controller.state().lines) {
+        add(`lines.${state.key}.weighing`, problems.weighing[state.key]);
+        add(`lines.${state.key}.grams`, problems.lines[state.key]);
+      }
+
+      if (controller.state().shown.photo) {
+        add('photo', controller.photo.problem());
+      }
+    }
+
+    if (this.log.attempt() && this.factsState() !== 'current') {
+      issues.push({
+        message:
+          this.factsState() === 'loading'
+            ? 'The spool details are still loading.'
+            : 'The spool details didn’t load.',
+        retry: () => this.reload.emit(),
+      });
+    }
+    return issues;
+  }
+
   /** The spool being weighed; undefined: the form shows. */
   protected readonly weighing = signal<string | null | undefined>(undefined);
 
@@ -147,11 +209,35 @@ export class ResultSheet implements OnInit {
       saved: (outcome) => this.outcome.emit(outcome),
     });
 
+    const { initialAction, focus } = controller.input as ResultSheetInput;
+    if (initialAction && !controller.form.changed()) {
+      controller.answer((answers) => ({
+        ...answers,
+        result: initialAction === 'started' ? 'running' : initialAction,
+      }));
+    }
+
     this.controller.set(controller);
     this.followRefusals(controller);
     this.followDraft(controller);
 
-    if (this.startAt()) {
+    if (controller.input.use === 'log') {
+      effect(() => {
+        const problem = controller.form.problem();
+        untracked(() => this.log.follow(problem));
+      });
+    }
+
+    if (focus) {
+      const targets = {
+        name: '[data-printed-name]',
+        grams: '[data-grams]',
+        pieces: 'app-parts-question input, app-parts-question button',
+        spool: '[data-change-spool]',
+      };
+
+      this.focusAfterDrawing(targets[focus]);
+    } else if (this.startAt()) {
       this.focusFirstOpenLine(controller);
     }
   }
@@ -240,9 +326,19 @@ export class ResultSheet implements OnInit {
     return over?.spool.label ?? null;
   });
 
-  protected readonly mainLabel = computed(() =>
-    this.overSpool() ? 'Save anyway' : MAIN_LABELS[this.controller()!.input.use],
-  );
+  protected readonly mainLabel = computed(() => {
+    const { input, form } = this.controller()!;
+
+    if (input.use === 'log' && form.noAnswer()) {
+      return 'Check again';
+    }
+
+    if (this.overSpool()) {
+      return input.use === 'log' ? 'Do it anyway' : 'Save anyway';
+    }
+
+    return MAIN_LABELS[input.use];
+  });
 
   /** Only a ring while the lines of the log are read again. */
   protected readonly busyText = computed(() => {
@@ -292,6 +388,10 @@ export class ResultSheet implements OnInit {
   });
 
   protected async save(): Promise<void> {
+    if (this.controller()!.input.use === 'log') {
+      return this.log.submit();
+    }
+
     const result = await this.controller()!.save();
 
     if (result === 'mistakes') {

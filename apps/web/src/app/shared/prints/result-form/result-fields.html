@@ -1,28 +1,31 @@
 @if (state().shown.printed) {
   <app-printed-field
+    appSubmitField="name"
     [chosen]="form().answers().printed"
     [startModelId]="startModelId()"
     [locked]="isLocked()"
-    [error]="form().problems()?.name ?? null"
+    [error]="logging() ? null : (form().problems()?.name ?? null)"
     (changed)="choosePrinted($event)"
   />
 }
 
 <app-result-question
+  appSubmitField="result"
   [result]="state().result"
   [hasSeveral]="hasSeveral()"
   [isLog]="form().input.use === 'log'"
   [locked]="isLocked()"
-  [error]="form().problems()?.result ?? null"
+  [error]="logging() ? null : (form().problems()?.result ?? null)"
   (chosen)="chooseResult($event)"
 />
 
 @if (state().shown.parts) {
   <app-parts-question
+    appSubmitField="contents"
     [parts]="state().parts"
     [unrecognised]="facts().unrecognised_objects"
     [locked]="isLocked()"
-    [error]="form().problems()?.parts ?? null"
+    [error]="logging() ? null : (form().problems()?.parts ?? null)"
     (answered)="answerPart($event)"
     (fitted)="chooseFit($event.revisionId, $event.fit)"
   />
@@ -64,14 +67,19 @@
 
   <ul #list>
     @for (entry of state().lines; track entry.state.key; let index = $index) {
-      <li>
+      <li
+        [appSubmitField]="'lines.' + entry.state.key + '.weighing'"
+        submitTarget="input[type=radio]"
+      >
         <app-filament-line
+          [appSubmitField]="'lines.' + entry.state.key + '.grams'"
+          submitTarget="[data-grams], [data-unknown]"
           [line]="entry"
           [id]="'result-grams-' + index"
           [spoolOnly]="state().shown.spoolOnly"
           [locked]="isLocked()"
-          [error]="lineError(entry)"
-          [weighingError]="weighingError(entry)"
+          [error]="logging() ? null : lineError(entry)"
+          [weighingError]="logging() ? null : weighingError(entry)"
           [over]="overOf(entry)"
           (typed)="typeGrams(entry, $event)"
           (unknownChosen)="chooseUnknown(entry, $event)"
@@ -135,6 +143,7 @@
   <label for="result-note">{{ noteLabel() }}</label>
 
   <textarea
+    appSubmitField="notes"
     id="result-note"
     class="input block h-auto min-h-18 resize-y py-2.5"
     rows="2"
@@ -151,12 +160,14 @@
 
 @if (state().shown.photo) {
   <app-photo-field
+    appSubmitField="photo"
+    submitTarget="button"
     [photo]="form().answers().photo"
     [hasCamera]="state().shown.cameraPicture"
     [cameraPicture]="facts().camera_picture"
     [locked]="isLocked()"
     [isUploading]="form().photo.isUploading()"
-    [problem]="form().photo.problem()"
+    [problem]="logging() && attempts() ? null : form().photo.problem()"
     (picked)="form().photo.add($event)"
     (cameraChosen)="useCameraPicture()"
     (removed)="form().photo.remove()"

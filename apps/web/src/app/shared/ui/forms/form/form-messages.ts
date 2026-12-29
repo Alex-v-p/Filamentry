@@ -3,7 +3,6 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  effect,
   inject,
   input,
   viewChild,
@@ -36,7 +35,7 @@ import { AnyEditForm, FormMistake } from './edit-form-types';
         <p class="b">{{ title() }}</p>
 
         <ul class="s mt-1 flex flex-col gap-1">
-          @for (mistake of mistakes(); track mistake.text) {
+          @for (mistake of mistakes(); track $index) {
             <li>
               <button
                 type="button"
@@ -64,7 +63,7 @@ export class MistakeList {
   });
 }
 
-/** Shows the list when the last save of a long form found mistakes, until they are all fixed. */
+/** Shows the list when the last save found mistakes, until they are all fixed. */
 @Component({
   selector: 'app-mistake-summary',
   imports: [MistakeList],
@@ -76,12 +75,6 @@ export class MistakeList {
 })
 export class MistakeSummary {
   protected readonly directive = inject(EditFormDirective);
-
-  private readonly list = viewChild(MistakeList);
-
-  constructor() {
-    effect(() => this.directive.registerSummary(this.list()?.note().nativeElement ?? null));
-  }
 }
 
 /**

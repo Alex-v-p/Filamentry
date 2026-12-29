@@ -4,6 +4,8 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Log a print shows missing details beside each field and at Save. Tap a reason to go there.
+- Unchanged edits in shared forms close without another save.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

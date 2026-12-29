@@ -21,6 +21,7 @@ import { isSame, keysOf } from './merge';
 export interface SaveAttempt<Model> extends LoadedRecord<Model> {
   /** The values this save starts from. */
   base: Model;
+  overrideTokens?: string[];
   notUsed: Partial<Model> | null;
 
   /** The answer it carries out. It goes along until it is saved, so that nothing can lose it. */
@@ -137,6 +138,14 @@ export class SaveRun<Model extends object, Saved> {
     return this.start(attempt);
   }
 
+  async checkAgain(): Promise<void> {
+    const open = this.current();
+
+    if (open && !this.isSaving()) {
+      await this.pending.lookUp(open.save);
+    }
+  }
+
   /** The same values with the same key. */
   async sendAgain(): Promise<SaveOutcome> {
     const open = this.current();
@@ -246,7 +255,8 @@ export class SaveRun<Model extends object, Saved> {
     }
 
     const { readCurrent, neverCombines } = this.options;
-    const mayCombine = isStale(problem) && !neverCombines && attempt.version !== null;
+    const mayCombine =
+      isStale(problem) && !neverCombines && attempt.version !== null && !attempt.overrideTokens;
 
     if (!mayCombine || !readCurrent) {
       return this.finish({ kind: 'failed', problem });
@@ -331,6 +341,7 @@ export class SaveRun<Model extends object, Saved> {
     version,
     base,
     notUsed,
+    overrideTokens,
   }: SaveAttempt<Model>): Omit<SaveRequest<Model>, 'idempotencyKey'> {
     const { fields } = this.options;
     const changedKeys = keysOf(fields).filter((key) => !isSame(fields, key, values, base));
@@ -339,7 +350,13 @@ export class SaveRun<Model extends object, Saved> {
     ) as Partial<Model>;
 
     // It goes to Activity, where a password has no place.
-    return { values, version, notUsed: notUsed && withoutSecrets(fields, notUsed), changes };
+    return {
+      values,
+      version,
+      notUsed: notUsed && withoutSecrets(fields, notUsed),
+      changes,
+      ...(overrideTokens && { override_tokens: overrideTokens }),
+    };
   }
 }
 

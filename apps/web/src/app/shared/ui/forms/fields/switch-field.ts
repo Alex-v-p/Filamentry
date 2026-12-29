@@ -87,7 +87,11 @@ export class SwitchField extends FieldBase implements FormCheckboxControl {
   });
 
   protected override readonly describedBy = computed(() => {
-    const hasText = !!this.text() || !!this.refusalText() || this.saveStatus() === 'checking';
+    const hasText =
+      !!this.shownError() ||
+      !!this.text() ||
+      !!this.refusalText() ||
+      this.saveStatus() === 'checking';
 
     return hasText ? this.textId : null;
   });

@@ -11,27 +11,24 @@ import {
   untracked,
 } from '@angular/core';
 
+import { OpenSurface } from '../../surface/open-surface';
 import { FORM_CHECKS, FormChecks } from '../fields/field-base';
 import { AnyEditForm } from './edit-form-types';
-
-const MOST_FIELDS_WITHOUT_SUMMARY = 6;
+import { SUBMIT_HOST, SubmitFeedback } from './submit-feedback';
+import { submitsOnEnter } from './submit-feedback-directive';
 
 /** What "Keep editing" goes back to: the fields, not the buttons and messages between them. */
 const FIELD_CONTROLS =
   'input, textarea, [role=radio], [role=switch], [aria-haspopup], [aria-pressed]';
 
-/** Inputs where Enter has its own meaning. */
-const NOT_ONE_LINE = new Set(['checkbox', 'radio', 'button', 'submit', 'file']);
-
-/**
- * Ties a `<form>` to its `EditForm`: Enter saves in a one-line field, Ctrl or Cmd with Enter in a
- * text area. After saving with mistakes the focus goes to the first wrong field, or to the list on
- * top (`<app-mistake-summary>`) when the form is long.
- */
+/** One submission path for signal forms, including footer buttons outside the form. */
 @Directive({
   selector: 'form[appEditForm]',
   exportAs: 'appEditForm',
-  providers: [{ provide: FORM_CHECKS, useExisting: EditFormDirective }],
+  providers: [
+    { provide: FORM_CHECKS, useExisting: EditFormDirective },
+    { provide: SUBMIT_HOST, useExisting: EditFormDirective },
+  ],
   host: {
     novalidate: '',
     '(submit)': 'onSubmit($event)',
@@ -42,7 +39,7 @@ const NOT_ONE_LINE = new Set(['checkbox', 'radio', 'button', 'submit', 'file']);
 export class EditFormDirective implements FormChecks {
   readonly form = input.required<AnyEditForm>({ alias: 'appEditForm' });
 
-  /** The Save button can't be used now, so Enter doesn't save either. */
+  /** Compatibility for unmigrated forms that still describe an external hold. */
   readonly saveUnavailable = input(false);
 
   readonly attempts = computed(() => this.form().attempts());
@@ -57,10 +54,39 @@ export class EditFormDirective implements FormChecks {
 
   private readonly injector = inject(Injector);
 
-  private summary: HTMLElement | null = null;
+  private readonly surface = inject(OpenSurface, { optional: true });
+
+  readonly submitRows = input<Readonly<Record<string, readonly string[]>>>({});
+  readonly submission = new SubmitFeedback({
+    unchanged: () => this.form().unchangedEdit?.() ?? false,
+    finish: () => this.surface?.close(),
+    noAnswer: () => this.form().noAnswer(),
+    checkAgain: () => this.form().checkAgain?.(),
+    problem: () => this.form().problem(),
+    rows: this.submitRows,
+    revision: () => this.form().values?.(),
+    issues: () =>
+      this.attempts()
+        ? this.form().mistakes().map(({ field, message, text, focus }) => ({
+            field,
+            message: message ?? text,
+            focus,
+          }))
+        : [],
+    submit: async (tokens) => {
+      const outcome = await this.form().save(tokens);
+      this.needsSummary.set(outcome === 'invalid');
+    },
+  });
+  readonly feedback = () => this.submission;
 
   constructor() {
     this.followLateMistakes();
+    effect(() => {
+      const problem = this.form().problem();
+
+      untracked(() => this.submission.follow(problem));
+    });
 
     let attemptsBefore: number | null = null;
 
@@ -78,26 +104,21 @@ export class EditFormDirective implements FormChecks {
     });
   }
 
-  registerSummary(element: HTMLElement | null): void {
-    this.summary = element;
-  }
-
   async save(): Promise<void> {
-    if (this.saveUnavailable() && !this.form().noAnswer()) {
+    if (this.saveUnavailable() && !this.form().noAnswer() && !this.form().mistakes().length) {
+      const action = this.element.querySelector<HTMLElement>('.pri[aria-describedby]');
+      const id = action?.getAttribute('aria-describedby');
+      const reason = id ? this.element.ownerDocument.getElementById(id) : null;
+
+      this.submission.notice.set(
+        reason?.textContent?.trim() || this.form().problem()?.detail || 'Saving is unavailable.',
+      );
+      reason?.scrollIntoView?.({ block: 'center' });
+      this.submission.present(false);
       return;
     }
 
-    const outcome = await this.form().save();
-
-    if (outcome === 'busy') {
-      return;
-    }
-
-    if (outcome === 'invalid') {
-      this.showMistakes();
-    } else {
-      this.needsSummary.set(false);
-    }
+    await this.submission.submit();
   }
 
   protected onSubmit(event: Event): void {
@@ -106,18 +127,7 @@ export class EditFormDirective implements FormChecks {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    // Enter also ends the composing of a character on some keyboards.
-    if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) {
-      return;
-    }
-
-    const { target } = event;
-    const isOneLine = target instanceof HTMLInputElement && !NOT_ONE_LINE.has(target.type);
-    const isTextAreaSave =
-      target instanceof HTMLTextAreaElement && (event.ctrlKey || event.metaKey);
-
-    if (isOneLine || isTextAreaSave) {
-      // The browser would only save by itself when a submit button is inside the form.
+    if (submitsOnEnter(event)) {
       event.preventDefault();
       void this.save();
     }
@@ -149,19 +159,10 @@ export class EditFormDirective implements FormChecks {
       const isHere = !focused || focused === document.body || this.element.contains(focused);
 
       untracked(() => {
-        if (isHere) {
-          this.showMistakes();
-        } else {
-          this.needsSummary.set(this.isLong());
-        }
+        this.needsSummary.set(true);
+        this.submission.present(isHere);
       });
     });
-  }
-
-  private isLong(): boolean {
-    const isLongerThanWindow = this.element.offsetHeight > window.innerHeight;
-
-    return this.form().fieldCount > MOST_FIELDS_WITHOUT_SUMMARY || isLongerThanWindow;
   }
 
   /** The answer to a question can find mistakes too: "Use mine" checks the form like Save. */
@@ -174,8 +175,8 @@ export class EditFormDirective implements FormChecks {
   }
 
   private showMistakes(): void {
-    this.needsSummary.set(this.isLong());
-    afterNextRender(() => this.focusMistakes(), { injector: this.injector });
+    this.needsSummary.set(true);
+    this.submission.present();
   }
 
   /** The buttons of a question about a newer version are gone, and the focus with them. */
@@ -183,14 +184,5 @@ export class EditFormDirective implements FormChecks {
     if (document.activeElement === document.body) {
       this.form().focusLastField();
     }
-  }
-
-  private focusMistakes(): void {
-    if (this.needsSummary() && this.summary) {
-      this.summary.focus();
-      return;
-    }
-
-    this.form().mistakes()[0]?.focus();
   }
 }

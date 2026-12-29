@@ -180,6 +180,20 @@ export class PendingSaves {
     });
   }
 
+  /** One quick JSON write. Keep this handle while unanswered, even if a refresh changes defaults. */
+  startQuick<Body extends object, Saved>(
+    body: Body,
+    send: (body: Body, key: string) => Observable<Saved>,
+    readSaved?: SaveOptions<Saved>['readSaved'],
+  ): TrackedSave<Saved> {
+    const snapshot = structuredClone(body);
+
+    return this.start({
+      send: (key) => send(structuredClone(snapshot), key),
+      readSaved,
+    });
+  }
+
   /** One request that is followed until its result is known. Send it with `send()`. */
   start<Saved>(options: Omit<SaveOptions<Saved>, 'key'> & { key?: string }): TrackedSave<Saved> {
     const save = new TrackedSave<Saved>(

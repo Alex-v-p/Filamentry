@@ -29,7 +29,7 @@
             : 'hover:bg-hover focus-visible:bg-hover active:bg-selected'
         "
         [attr.aria-disabled]="atLeast() || isLocked() || null"
-        [attr.aria-describedby]="limitText() ? textId : null"
+        [attr.aria-describedby]="limitText() ? textId : describedBy()"
         (pointerdown)="hold($event, -1)"
         (pointerup)="release()"
         (pointerleave)="release()"
@@ -57,7 +57,7 @@
         [attr.aria-valuemax]="most()"
         [attr.aria-disabled]="isLocked() || null"
         [attr.aria-invalid]="shownError() ? true : null"
-        [attr.aria-describedby]="limitText() ? textId : null"
+        [attr.aria-describedby]="limitText() ? textId : describedBy()"
         (input)="typed.set(control.value)"
         (keydown)="onKey($event)"
         (focus)="control.select()"
@@ -74,7 +74,7 @@
             : 'hover:bg-hover focus-visible:bg-hover active:bg-selected'
         "
         [attr.aria-disabled]="atMost() || isLocked() || null"
-        [attr.aria-describedby]="limitText() ? textId : null"
+        [attr.aria-describedby]="limitText() ? textId : describedBy()"
         (pointerdown)="hold($event, 1)"
         (pointerup)="release()"
         (pointerleave)="release()"

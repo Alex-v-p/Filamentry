@@ -5,12 +5,12 @@ import logging
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal, Never, Self
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as NoFreeConnectionError
 from sqlalchemy.orm.exc import StaleDataError
@@ -42,6 +42,16 @@ FREE_TEXT_MISTAKES = {"value_error", "assertion_error"}
 SHORTEST_QUOTE = 3
 
 
+class Issue(BaseModel):
+    code: str
+    field: str | None = None
+    row_id: str | None = None
+    message: str
+    kind: Literal["error", "warning"] = "error"
+    action: str | None = None
+    token: str | None = None
+
+
 class FieldProblem(BaseModel):
     field: str
     message: str
@@ -63,7 +73,32 @@ class Problem(BaseModel):
     correlation_id: str | None = None
     about_key: bool = False
     errors: list[FieldProblem] = []
-    context: dict[str, Any] = {}
+    context: dict[str, Any] = Field(
+        default_factory=dict,
+        json_schema_extra={
+            "properties": {"issues": {"type": "array", "items": Issue.model_json_schema()}}
+        },
+    )
+
+    @model_validator(mode="after")
+    def bridge_field_errors(self) -> Self:
+        """Old clients read errors, new clients also get row identities and recovery actions."""
+        issues = [Issue.model_validate(item) for item in self.context.get("issues", [])]
+        for issue in issues:
+            if issue.field and issue.kind == "error":
+                error = FieldProblem(field=issue.field, message=issue.message)
+                if error not in self.errors:
+                    self.errors.append(error)
+
+        known = {(issue.field, issue.message) for issue in issues}
+        issues.extend(
+            Issue(code=self.code, field=error.field, message=error.message)
+            for error in self.errors
+            if (error.field, error.message) not in known
+        )
+        if issues:
+            self.context["issues"] = [issue.model_dump(mode="json") for issue in issues]
+        return self
 
 
 class DomainError(Exception):
@@ -79,6 +114,7 @@ class DomainError(Exception):
         *,
         code: str | None = None,
         errors: Sequence[FieldProblem] = (),
+        issues: Sequence[Issue] = (),
         context: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(detail)
@@ -86,6 +122,18 @@ class DomainError(Exception):
         self.code = code or type(self).code
         self.errors = list(errors)
         self.context = dict(context or {})
+        if issues:
+            self.context["issues"] = [issue.model_dump(mode="json") for issue in issues]
+
+
+class NotBuiltYetError(DomainError):
+    status = 501
+    code = "not_built_yet"
+    title = "Not built yet"
+
+
+def not_built_yet() -> Never:
+    raise NotBuiltYetError("This feature is not built yet. Nothing was changed.")
 
 
 class NotFoundError(DomainError):

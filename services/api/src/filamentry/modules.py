@@ -37,13 +37,16 @@ from filamentry.demo import jobs as demo_jobs
 from filamentry.demo import models as demo_models
 from filamentry.demo import routes as demo_routes
 from filamentry.filament import routes as filament_routes
+from filamentry.filament import routes_apply as filament_apply
 from filamentry.filament import undoing as filament_undoing
+from filamentry.filament.slot_review import routes as filament_slot_review
 from filamentry.imports import figure_catch_up as imports_figures
 from filamentry.imports import figure_files as imports_figure_files
 from filamentry.imports import jobs as imports_jobs
 from filamentry.imports import models as imports_models
 from filamentry.imports import routes as imports_routes
 from filamentry.imports import undoing as imports_undoing
+from filamentry.imports.drops import routes as imports_drops
 from filamentry.imports.figure_store import FiguresChanged
 from filamentry.inbox import routes as inbox_routes
 from filamentry.library import jobs as library_jobs
@@ -68,8 +71,11 @@ from filamentry.planner import routes_builds as planner_routes_builds
 from filamentry.planner import routes_calculate as planner_routes_calculate
 from filamentry.planner import routes_estimate_reality as planner_routes_estimate_reality
 from filamentry.planner import routes_follow as planner_routes_follow
+from filamentry.planner import routes_forecast as planner_forecast
+from filamentry.planner import routes_record as planner_record
 from filamentry.planner import stopping as planner_stopping
 from filamentry.planner import undoing as planner_undoing
+from filamentry.planner.queue import routes as planner_queue
 from filamentry.printer import jobs as printer_jobs
 from filamentry.printer import models as printer_models
 from filamentry.printer import routes as printer_routes
@@ -127,9 +133,15 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     library_routes.router,
     catalogue_routes.router,
     imports_routes.router,
+    imports_drops.router,
     spools_routes.router,
     filament_routes.router,
+    filament_apply.router,
+    filament_slot_review.router,
     planner_routes.router,
+    planner_record.router,
+    planner_forecast.router,
+    planner_queue.router,
     planner_routes_calculate.router,
     planner_routes_accept.router,
     planner_routes_builds.router,

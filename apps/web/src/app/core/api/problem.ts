@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
 import type { components } from './generated/api';
+import type { Issue } from './quick-contracts';
 
 type ProblemBody = components['schemas']['Problem'];
 
@@ -41,6 +42,8 @@ export class ApiProblem extends Error {
 
   readonly detail: string;
 
+  readonly issues: readonly Issue[];
+
   readonly fieldErrors: readonly FieldProblem[];
 
   readonly context: Readonly<Record<string, unknown>>;
@@ -61,8 +64,28 @@ export class ApiProblem extends Error {
     this.status = details.status;
     this.code = details.code;
     this.detail = details.detail;
-    this.fieldErrors = details.fieldErrors ?? [];
     this.context = details.context ?? {};
+    const raw = this.context['issues'];
+    const issues: Issue[] = Array.isArray(raw) ? raw.filter(isIssue) : [];
+    const errors = (details.fieldErrors ?? []).filter(
+      (error) => typeof error?.field === 'string' && typeof error.message === 'string',
+    );
+
+    for (const { field, message, kind } of issues) {
+      const known = errors.some((error) => error.field === field && error.message === message);
+      if (field && kind === 'error' && !known) {
+        errors.push({ field, message });
+      }
+    }
+
+    for (const { field, message } of errors) {
+      if (!issues.some((e) => e.field === field && e.message === message)) {
+        issues.push({ kind: 'error', code: details.code, field, message });
+      }
+    }
+
+    this.issues = issues;
+    this.fieldErrors = errors;
     this.correlationId = details.correlationId ?? null;
     this.isAboutKey = details.isAboutKey ?? false;
   }
@@ -187,4 +210,17 @@ function readBody(body: unknown): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function isIssue(value: unknown): value is Issue {
+  const issue = value as Partial<Issue> | null;
+
+  return (
+    typeof issue?.code === 'string' &&
+    typeof issue.message === 'string' &&
+    (issue.kind === 'error' || issue.kind === 'warning') &&
+    [issue.field, issue.row_id, issue.token, issue.action].every(
+      (part) => part == null || typeof part === 'string',
+    )
+  );
 }

@@ -269,6 +269,20 @@ export function createEditForm<Model extends object, Saved = unknown>(
     }
 
     if (refusals.take(failure, options.explain?.(failure) ?? null)) {
+      // A server can reject a known field and a nested row (or the action itself) together.
+      const other = failure.issues.filter(
+        (issue) => issue.kind === 'warning' || !keys.some((key) => key === issue.field),
+      );
+      if (other.length) {
+        problem.set(
+          new ApiProblem({
+            ...failure,
+            fieldErrors: [],
+            context: { ...failure.context, issues: other },
+          }),
+        );
+      }
+
       return showMistakes();
     }
 
@@ -343,7 +357,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
     return 'saved';
   }
 
-  async function save(): Promise<SaveOutcome> {
+  async function save(overrideTokens?: string[]): Promise<SaveOutcome> {
     if (isOpen()) {
       return saveRun.sendAgain();
     }
@@ -366,6 +380,7 @@ export function createEditForm<Model extends object, Saved = unknown>(
 
     return saveRun.run({
       values: trimmed(),
+      ...(overrideTokens?.length && { overrideTokens }),
       base: values,
       version,
       notUsed: null,
@@ -548,6 +563,8 @@ export function createEditForm<Model extends object, Saved = unknown>(
     /** Changed elsewhere while the owner is changing the same fields here (P10.12). */
     changedElsewhere,
 
+    unchangedEdit: computed(() => base().version !== null && !changed() && !fields().invalid()),
+    checkAgain: () => saveRun.checkAgain(),
     save,
 
     /** Saves the owner's values over the newer version. */

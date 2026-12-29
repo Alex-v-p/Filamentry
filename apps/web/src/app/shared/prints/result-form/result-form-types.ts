@@ -3,7 +3,20 @@
  * the use, nothing else: everything on the form is asked of the server.
  */
 
-export type ResultFormInput =
+import type { ResultAction, UndoRef } from '../../../core/api/quick-contracts';
+
+export type { ResultAction, ResultFormFacts, UndoRef } from '../../../core/api/quick-contracts';
+
+interface ResultOptions {
+  outsidePlan?: boolean;
+  basis?: string;
+  version?: number;
+  focus?: 'grams' | 'pieces' | 'spool' | 'name';
+}
+
+export type ResultFormInput = ResultOptions & ResultSubject;
+
+type ResultSubject =
   | { use: 'confirm'; printId: string }
   | { use: 'change'; printId: string; startAt?: 'first-open-line' }
   | {
@@ -17,7 +30,9 @@ export type ResultFormInput =
       };
     };
 
-export type ResultFormOutcome =
+export type ResultFormOutcome = ResultOutcome & { undo?: UndoRef | null };
+
+type ResultOutcome =
   | { kind: 'saved'; printId: string; stillOpen: boolean; undoEventId: string }
   // "Not counted yet, maybe the same as another print".
   | { kind: 'not-counted'; printId: string }
@@ -27,3 +42,6 @@ export type ResultFormOutcome =
 
 /** Where the form stands: a side column, a drawer (a page on a phone) or a page. */
 export type ResultFormHost = 'panel' | 'drawer' | 'page';
+
+/** Only the existing sheet receives an initial choice when a quick action needs repair. */
+export type ResultSheetInput = ResultFormInput & { initialAction?: ResultAction };

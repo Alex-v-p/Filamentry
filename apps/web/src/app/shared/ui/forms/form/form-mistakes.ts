@@ -30,7 +30,13 @@ export function createRefusals<Model>(fields: FieldDescriptions<Model>, values: 
 
     /** Returns whether the problem was about fields of this form. */
     take(problem: ApiProblem, explained: FieldRefusals<Model> | null): boolean {
-      const byField = problem.fieldErrors.map(({ field, message }) => [field, { message }]);
+      const byField = keys.flatMap((key) => {
+        const messages = problem.fieldErrors.filter((error) => error.field === key);
+
+        const message = messages.map((error) => error.message).join(' ');
+
+        return message ? [[key, { message }]] : [];
+      });
       const found: Record<string, Refusal<Model>['mistake']> = {
         ...Object.fromEntries(byField),
         ...explained,
@@ -120,35 +126,31 @@ export function acceptsValues<Model>(
   return !hasMistakes;
 }
 
-/** The first mistake of every field, in the order on screen. */
+/** All applicable mistakes, in the order on screen. */
 export function formMistakes<Model>(
   tree: FieldTree<Model>,
   fields: FieldDescriptions<Model>,
 ): Signal<FormMistake[]> {
   return computed(() =>
     keysOf(fields)
-      .flatMap((key) => describeMistake(stateOf(tree, key), fields[key].label))
+      .flatMap((key) => describeMistake(stateOf(tree, key), fields[key].label, key))
       .sort(byPlaceOnScreen),
   );
 }
 
-function describeMistake(state: FieldState<unknown>, label: string): FormMistake[] {
-  const error = state.errorSummary()[0];
+function describeMistake(state: FieldState<unknown>, label: string, key: string): FormMistake[] {
+  return state.errorSummary().map((error) => {
+    const field = error.fieldTree();
+    const summary = (error as FieldMistake).summary ?? asPartOfLine(error.message ?? '');
 
-  if (!error) {
-    return [];
-  }
-
-  const field = error.fieldTree();
-  const summary = (error as FieldMistake).summary ?? asPartOfLine(error.message ?? '');
-
-  return [
-    {
+    return {
+      field: key,
+      message: error.message,
       text: `${label}: ${summary}`,
       element: field.formFieldBindings()[0]?.element ?? null,
       focus: () => field.focusBoundControl(),
-    },
-  ];
+    };
+  });
 }
 
 function stateOf<Model>(tree: FieldTree<Model>, key: string): FieldState<unknown> {
@@ -161,7 +163,7 @@ function asPartOfLine(message: string): string {
 }
 
 function byPlaceOnScreen(first: FormMistake, second: FormMistake): number {
-  if (!first.element || !second.element) {
+  if (!first.element || !second.element || first.element === second.element) {
     return 0;
   }
 

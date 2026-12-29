@@ -122,7 +122,13 @@ describe('EditFormDirective', () => {
     expect(Host.send).not.toHaveBeenCalled();
 
     await press(area, 'Enter', { ctrlKey: true });
+    form.fields.name().value.set('Black F');
     await press(area, 'Enter', { metaKey: true });
+    form.fields.name().value.set('Black G');
+    await press(page.querySelector('input')!, 'Enter');
+    expect(Host.send).toHaveBeenCalledTimes(3);
+
+    // F2: the next Enter finishes an unchanged edit without another write.
     await press(page.querySelector('input')!, 'Enter');
     expect(Host.send).toHaveBeenCalledTimes(3);
   });
@@ -138,7 +144,7 @@ describe('EditFormDirective', () => {
     expect(page.querySelectorAll('app-error-text')).toHaveLength(2);
   });
 
-  it('puts the focus on the list in a form with more than 6 fields; its lines lead to the fields', async () => {
+  it('focuses the first mistake even in a long form and keeps the list tappable (F2)', async () => {
     const { page, press } = await setup(KEYS);
     const inputs = page.querySelectorAll('input');
 
@@ -146,7 +152,7 @@ describe('EditFormDirective', () => {
 
     const summary = page.querySelector<HTMLElement>('app-mistake-summary [role=alert]')!;
 
-    expect(document.activeElement).toBe(summary);
+    expect(document.activeElement).toBe(inputs[KEYS.indexOf('name')]);
 
     summary.querySelectorAll('button')[1].click();
     expect(document.activeElement).toBe(inputs[KEYS.indexOf('lot')]);

@@ -1,16 +1,32 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { Surfaces } from '../../ui/surface';
 import { ResultFormDrawer } from './result-form-drawer';
-import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
+import type {
+  ResultAction,
+  ResultFormInput,
+  ResultFormOutcome,
+  ResultSheetInput,
+} from './result-form-types';
 
-/**
- * Opens the result form as a drawer. The caller says where the focus returns (`origin`) and reads
- * its own data again after the outcome.
- */
+export interface QuickResultPort {
+  commit(
+    input: ResultFormInput,
+    action: ResultAction,
+    origin: HTMLElement,
+  ): Promise<ResultFormOutcome | 'repair'>;
+}
+
+export const QUICK_RESULT_PORT = new InjectionToken<QuickResultPort>('QUICK_RESULT_PORT', {
+  providedIn: 'root',
+  factory: () => ({ commit: async () => 'repair' as const }),
+});
+
+/** A caller supplies identity and intent. Only the result controller may decide the defaults. */
 @Injectable({ providedIn: 'root' })
 export class PrintResultForms {
   private readonly surfaces = inject(Surfaces);
+  private readonly port = inject(QUICK_RESULT_PORT);
 
   async open(input: ResultFormInput, origin: HTMLElement): Promise<ResultFormOutcome> {
     const drawer = this.surfaces.open<ResultFormDrawer, ResultFormInput, ResultFormOutcome>(
@@ -19,9 +35,31 @@ export class PrintResultForms {
     );
     const outcome = await drawer.closed;
 
-    // Closed without saving, with the cross, Escape or Back.
-    return outcome ?? { kind: input.use === 'confirm' ? 'later' : 'cancelled' };
+    return withUndo(outcome ?? { kind: input.use === 'confirm' ? 'later' : 'cancelled' });
   }
+
+  async commit(
+    input: ResultFormInput,
+    action: ResultAction,
+    origin: HTMLElement,
+  ): Promise<ResultFormOutcome> {
+    const outcome = await this.port.commit(input, action, origin);
+    if (outcome !== 'repair') {
+      return withUndo(outcome);
+    }
+
+    const repair: ResultSheetInput = { ...input, initialAction: action };
+    return withUndo(await this.open(repair, origin));
+  }
+}
+
+function withUndo(outcome: ResultFormOutcome): ResultFormOutcome {
+  if (outcome.kind === 'saved' && outcome.undo === undefined) {
+    const id = outcome.undoEventId;
+    return { ...outcome, undo: id ? { kind: 'printer', id } : null };
+  }
+
+  return outcome;
 }
 
 function titleBeforeLoading(input: ResultFormInput): string {

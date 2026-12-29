@@ -159,8 +159,13 @@ def _unsaved(session: Session, key: str) -> UnsavedRequest | None:
 # --- Saving -------------------------------------------------------------------------------------
 
 
-def fingerprint(value: BaseModel | dict[str, Any]) -> str:
-    data = value.model_dump(mode="json") if isinstance(value, BaseModel) else value
+def fingerprint(value: BaseModel | dict[str, Any], *, partial: bool = False) -> str:
+    """Only opt in for patch semantics. Old keys include defaults, even for nested models."""
+    data = (
+        value.model_dump(mode="json", exclude_unset=partial)
+        if isinstance(value, BaseModel)
+        else value
+    )
     canonical = dumps(data, sort_keys=True, separators=(",", ":"), default=str)
 
     return sha256(canonical.encode()).hexdigest()
@@ -174,6 +179,7 @@ def run_once[T: BaseModel](
     request: BaseModel | dict[str, Any],
     result_type: type[T],
     operation: Callable[[], T],
+    partial: bool = False,
 ) -> T:
     """Runs ``operation`` once per key inside the caller's transaction.
 
@@ -187,7 +193,7 @@ def run_once[T: BaseModel](
     """
     _hold_open_key(session, key)
 
-    request_fingerprint = fingerprint(request)
+    request_fingerprint = fingerprint(request, partial=partial)
     saved = _saved(session, key)
 
     if saved is not None:
@@ -219,6 +225,7 @@ def change_once(
     key: str,
     request: BaseModel | dict[str, Any],
     operation: Callable[[], object],
+    partial: bool = False,
 ) -> None:
     """``run_once`` for a change to something the URL names; the route reads its answer afresh."""
 
@@ -234,6 +241,7 @@ def change_once(
         request=request,
         result_type=NoResult,
         operation=change,
+        partial=partial,
     )
 
 

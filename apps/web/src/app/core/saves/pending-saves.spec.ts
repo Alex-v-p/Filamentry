@@ -426,3 +426,25 @@ describe('a form that closed', () => {
     expect(lookUps.asked).toHaveLength(1);
   });
 });
+
+it('freezes supplied fields for a quick retry and starts a fresh key for an override', async () => {
+  const { pending } = setup();
+  const body = { lines: [{ grams: '12.345' }], override_tokens: [] as string[] };
+  const sent: { key: string; body: typeof body }[] = [];
+  const send = (snapshot: typeof body, key: string) => {
+    sent.push({ key, body: snapshot });
+
+    return sent.length === 1 ? throwError(() => NO_CONNECTION) : of('done');
+  };
+  const save = pending.startQuick(body, send);
+
+  expect(await save.send()).toBeNull();
+  body.lines[0].grams = '0';
+  expect(await save.send()).toEqual({ kind: 'done', saved: 'done' });
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[1].body.lines[0].grams).toBe('12.345');
+  body.override_tokens.push('example-consent');
+  await pending.startQuick(body, send).send();
+  expect(sent[2].key).not.toBe(sent[0].key);
+  expect(sent[2].body).toEqual(body);
+});

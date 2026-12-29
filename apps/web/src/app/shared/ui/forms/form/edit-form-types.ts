@@ -23,6 +23,7 @@ export interface CurrentRecord<Model> extends LoadedRecord<Model> {
 
 export interface SaveRequest<Model> extends LoadedRecord<Model> {
   idempotencyKey: string;
+  override_tokens?: string[];
 
   /** Only what differs from the values the save starts from, for a PATCH. */
   changes: Partial<Model>;
@@ -147,6 +148,8 @@ export interface ConflictQuestion<Model> {
 
 /** One line of the list on top of a long form. */
 export interface FormMistake {
+  field?: string;
+  message?: string;
   text: string;
   element: HTMLElement | null;
   focus: () => void;
@@ -175,7 +178,10 @@ export interface AnyEditForm {
   readonly question: Signal<ConflictQuestion<never> | null>;
   readonly changedElsewhere: Signal<ConflictQuestion<never> | null>;
 
-  save(): Promise<SaveOutcome>;
+  readonly unchangedEdit?: Signal<boolean>;
+  readonly values?: Signal<unknown>;
+  checkAgain?(): Promise<void>;
+  save(overrideTokens?: string[]): Promise<SaveOutcome>;
   useMine(): Promise<SaveOutcome>;
   useOther(): Promise<SaveOutcome>;
   dismissQuestion(): void;

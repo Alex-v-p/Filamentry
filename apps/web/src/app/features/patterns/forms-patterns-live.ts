@@ -1,4 +1,4 @@
-import { Component, Injectable, computed, inject, signal } from '@angular/core';
+import { Component, Injectable, inject, signal } from '@angular/core';
 import { FormField } from '@angular/forms/signals';
 import { Observable, delay, of, throwError } from 'rxjs';
 
@@ -11,8 +11,8 @@ import {
   CurrentRecord,
   EditFormDirective,
   GramsField,
-  MistakeSummary,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   SaveRequest,
   SaveStatusText,
   SelectField,
@@ -75,8 +75,8 @@ class PretendServer {
     EditFormDirective,
     FormField,
     GramsField,
-    MistakeSummary,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SaveStatusText,
     SelectField,
     TextAreaField,
@@ -121,7 +121,7 @@ export class FormsPatternsLive {
     },
     rules: (path) => {
       nameRule(path.name, 'Give the spool a name.');
-      requiredRule(path.weight, 'Enter the weight.');
+      requiredRule(path.weight, 'Enter the weight on the scale.');
       lengthRule(path.notes);
     },
     send: (request) => this.send(request),
@@ -138,8 +138,6 @@ export class FormsPatternsLive {
     // The pretend server forgets everything at a reload.
     keepsNothing: true,
   });
-
-  protected readonly unchanged = computed(() => !this.form.changed());
 
   private readonly unsaved = inject(UnsavedChanges);
 
