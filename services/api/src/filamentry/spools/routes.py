@@ -13,6 +13,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
@@ -27,6 +28,7 @@ from filamentry.spools.schemas import (
     AttemptUsageView,
     BalanceExplanationView,
     LedgerStepView,
+    SavedSpoolView,
     SlotAssignmentView,
     SlotsView,
     SpoolSettingsRequest,
@@ -67,18 +69,20 @@ def list_spools(
 
 
 @router.post("", status_code=201)
-def add_spool(session: SessionDep, key: IdempotencyKey, request: AddSpoolRequest) -> SpoolView:
-    def add() -> SpoolView:
-        spool_id = service.add_spool(session, OWNER, request.to_new_spool())
+def add_spool(
+    session: SessionDep, key: IdempotencyKey, request: AddSpoolRequest
+) -> SavedSpoolView:
+    def add() -> SavedSpoolView:
+        spool_id, event_id = service.add_spool_with_event(session, OWNER, request.to_new_spool())
 
-        return SpoolView.of(service.get_spool(session, spool_id))
+        return SavedSpoolView.of(service.get_spool(session, spool_id), event_id=event_id)
 
     return run_once(
         session,
         scope="spools.add",
         key=key,
         request=request,
-        result_type=SpoolView,
+        result_type=SavedSpoolView,
         operation=add,
     )
 
@@ -136,21 +140,41 @@ def get_spool(session: SessionDep, spool_id: UUID) -> SpoolView:
     return SpoolView.of(service.get_spool(session, spool_id))
 
 
+class _DescriptionChange(BaseModel):
+    # Old update receipts were empty.
+    event_id: UUID | None = None
+
+
 @router.put("/{spool_id}")
 def update_spool(
     session: SessionDep, key: IdempotencyKey, spool_id: UUID, request: UpdateSpoolRequest
-) -> SpoolView:
-    change_once(
+) -> SavedSpoolView:
+    def update() -> _DescriptionChange:
+        previous = service.get_spool(session, spool_id).description
+        reading = request.reading.to_reading() if request.reading else None
+        if reading:
+            reading = replace(reading, override_tokens=tuple(request.override_tokens))
+        event_id = service.update_spool(
+            session,
+            OWNER,
+            spool_id,
+            request.edits(previous),
+            version_read=request.version,
+            reading=reading,
+        )
+        return _DescriptionChange(event_id=event_id)
+
+    saved = run_once(
         session,
         scope=f"spools.update:{spool_id}",
         key=key,
         request=request,
-        operation=lambda: service.update_spool(
-            session, OWNER, spool_id, request.to_description(), version_read=request.version
-        ),
+        partial=True,
+        result_type=_DescriptionChange,
+        operation=update,
     )
 
-    return SpoolView.of(service.get_spool(session, spool_id))
+    return SavedSpoolView.of(service.get_spool(session, spool_id), event_id=saved.event_id)
 
 
 @router.post("/{spool_id}/tare/preview")

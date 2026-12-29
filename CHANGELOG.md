@@ -4,6 +4,9 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Prints can keep a total without a spool. Fill in one filament line later or undo a correction.
+- Save a spool with just its code. Uncertain readings wait before changing stock.
+- Measured grams can be applied separately without confirming how a print turned out.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - Correcting one colour keeps a single “Unknown spool” line for the other when no slot was reported.

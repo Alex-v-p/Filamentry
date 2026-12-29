@@ -518,4 +518,7 @@ def _may_be_of(spool: Spool, use: PrintUse) -> bool:
     colour = colour_name(spool.colour_name, spool.colour_hex)
     fits_colour = wanted is None or colour is None or _same(colour, wanted)
 
-    return fits_colour and (use.material is None or _same(spool.material, use.material))
+    # A missing material cannot prove suitability, but it cannot rule out past use either.
+    return fits_colour and (
+        use.material is None or spool.material is None or _same(spool.material, use.material)
+    )

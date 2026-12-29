@@ -288,6 +288,11 @@ def _uses_of_slots(
     uses = []
 
     for slot in slots:
+        # A reported slot identifies the physical spool, never its unknown material.
+        # Even the only remaining filament on the plate is not evidence of compatibility.
+        if in_slot[slot] and all(one.material is None for one in in_slot[slot]):
+            uses.append(_use_of_one_of(slot, ()))
+            continue
         needs = found[slot]
 
         if not needs and len(slots_left) == len(needs_left) == 1:

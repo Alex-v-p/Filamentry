@@ -165,6 +165,11 @@ def _replace(
         refuse_other_kind(spools[line.spool_id], simulated=line.simulated)
 
     is_new = [line for line in to_reserve if not _is_for_less(held.get(_key(line)), line)]
+    for line in is_new:
+        if spools[line.spool_id].material is None:
+            raise ConflictError(
+                "Choose the spool's material before reserving it.", code="material_unknown"
+            )
     limits = _limits_for_new(session, spools, is_new, unchanged_since)
     before = held_filament(session, [*to_release, *(held[key] for key in kept)])
 

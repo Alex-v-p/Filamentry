@@ -6,6 +6,7 @@ corrected to a later moment'). So the answer is stored with the confirmation, an
 from the slots as they are now.
 """
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -26,7 +27,7 @@ UNCERTAIN_LINE_FACT = "uncertain_slot_line_id"
 OWNER_LINE_FACT = "owner_named_line_id"
 PROVISIONAL_START_FACT = "provisional_start_line_id"
 
-type _Amounts = set[tuple[UUID | None, int | None, Decimal | None]]
+type _Amounts = Counter[tuple[UUID | None, int | None, Decimal | None]]
 
 
 def note_form(
@@ -104,6 +105,7 @@ def note_booked_again(
                     UNCERTAIN_LINE_FACT,
                     OWNER_LINE_FACT,
                     PROVISIONAL_START_FACT,
+                    "replacement_id",
                 }.intersection(line)
             ),
         ]
@@ -404,7 +406,7 @@ def _row(session: Session, attempt_id: UUID, number: int) -> SettlementRow:
 
 
 def _amounts(lines: Iterable[UsageLine | SettlementLine]) -> _Amounts:
-    return {(line.spool_id, line.channel, line.grams) for line in lines}
+    return Counter((line.spool_id, line.channel, line.grams) for line in lines)
 
 
 def _stored(shown: ShownSpool) -> dict[str, Any]:

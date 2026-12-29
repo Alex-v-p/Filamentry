@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import PlainSerializer, WithJsonSchema
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from filamentry.core.errors import NotFoundError
 from filamentry.core.signals import Provenance
@@ -223,6 +223,7 @@ def attempt_usage(session: Session, attempt_id: UUID) -> AttemptUsageReport:
     }
     rows = session.scalars(
         select(SettlementLine)
+        .options(joinedload(SettlementLine.booking, innerjoin=True))
         .where(SettlementLine.attempt_id == attempt_id)
         .order_by(SettlementLine.channel, SettlementLine.id)
     ).all()
@@ -248,6 +249,7 @@ def _described(line: SettlementLine, numbers: dict[UUID, int]) -> SettledUsageLi
     superseded_by_id = line.superseded_by_id
 
     return SettledUsageLine(
+        line_id=line.line_id,
         settlement_number=numbers[line.settlement_id],
         recorded_at=line.created_at,
         superseded_by=None if superseded_by_id is None else numbers[superseded_by_id],

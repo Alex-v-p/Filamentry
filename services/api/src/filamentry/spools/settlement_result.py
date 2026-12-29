@@ -31,6 +31,7 @@ def describe_settlement(session: Session, attempt_id: UUID, changed: bool) -> Se
         complete=is_complete(session, attempt_id),
         lines=tuple(
             SettledLine(
+                line_id=line.line_id,
                 spool_id=line.spool_id,
                 channel=line.channel,
                 grams=line.grams,

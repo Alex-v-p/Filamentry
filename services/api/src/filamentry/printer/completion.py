@@ -4,14 +4,22 @@ This is the one place that books filament. Grams are suggested from the plate's 
 progress, and stay unknown until the owner enters or accepts them.
 """
 
-from dataclasses import replace
+from collections import Counter
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+from uuid import UUID
 
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session
 
+from filamentry.activity import service as activity
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError
+from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
+from filamentry.core.idempotency import run_once
+from filamentry.core.quick_contracts import AppliedWeighIn, ApplyWeighIn, ResultPatch, UndoRef
+from filamentry.core.quick_contracts import UsageLine as Edit
+from filamentry.core.signals import Provenance
 from filamentry.library import service as library
 from filamentry.printer import (
     alerting,
@@ -39,7 +47,7 @@ from filamentry.printer.contracts import (
     OwnerResult,
     WaitingBecause,
 )
-from filamentry.printer.form_lines import places_of_form
+from filamentry.printer.form_lines import draft_lines, places_of_form
 from filamentry.printer.form_places import NOTHING_ASKED, FormPlaces
 from filamentry.printer.history_results import Answers
 from filamentry.printer.history_subject import subject_of
@@ -56,10 +64,106 @@ from filamentry.printer.saved_form import (
     saved_form,
 )
 from filamentry.spools import service as spools
-from filamentry.spools.contracts import PrintChanges, Settlement, ShownSpool
-from filamentry.spools.print_contracts import VoidReason
+from filamentry.spools.contracts import PrintChanges, Settlement, ShownSpool, UsageLine
+from filamentry.spools.history_contracts import UndoOutcome
+from filamentry.spools.print_contracts import MeasuredUse, VoidReason
 
-__all__ = ["Confirmation", "ContentResult", "confirm", "to_confirm"]
+__all__ = [
+    "Confirmation",
+    "ContentResult",
+    "QuickConfirmation",
+    "apply_weigh_in",
+    "confirm",
+    "to_confirm",
+    "undo_measured_use",
+]
+
+
+@dataclass(frozen=True, kw_only=True)
+class QuickConfirmation(Confirmation):
+    """For print_acts.log/save_result. The untouched request distinguishes clear from omit."""
+
+    request: ResultPatch
+
+
+def _quick_form(
+    session: Session, attempt: Attempt, form: QuickConfirmation, places: FormPlaces
+) -> Confirmation:
+    request = form.request
+    failed = form.result in (OwnerResult.FAILED, OwnerResult.CANCELLED)
+    omitted = "lines" not in request.model_fields_set
+    if omitted and form.is_only_an_addition:
+        return form
+
+    if omitted and attempt.waiting_result and attempt.waiting_because:
+        # Keep the existing duplicate/review checks for a form waiting to be booked.
+        return form
+
+    if omitted and attempt.usage_confirmed and not failed:
+        return form
+
+    if omitted and not attempt.usage_confirmed:
+        lines = _suggested_usage(session, attempt, form.result, places)
+    else:
+        lines = spools.usage_lines(session, attempt.id, request, failed=failed)
+
+    corrects = request.corrects if request.corrects is not None else form.corrects
+    if request.patch or (failed and omitted):
+        corrects = attempt.settlement_number if corrects is None else corrects
+
+    return replace(form, lines=lines, corrects=corrects)
+
+
+def _suggested_usage(
+    session: Session, attempt: Attempt, result: OwnerResult | None, places: FormPlaces
+) -> tuple[UsageLine, ...]:
+    """The same suggestions as the sheet. Only an explicit Good accepts a plate estimate."""
+    lines: list[UsageLine] = []
+    drafts = draft_lines(session, attempt, is_draft=places.is_draft)
+    estimates = start_estimates.estimates_of(attempt)
+    matches = [
+        draft.estimate or start_estimates.estimate_on(draft.stock, estimates) for draft in drafts
+    ]
+    claims = Counter(match.need.channel for match in matches if match is not None)
+    for draft, estimate in zip(drafts, matches, strict=True):
+        stock = draft.stock
+        if stock and stock.material is None and not draft.in_slot and not draft.saved:
+            stock = None
+        line = draft.saved or UsageLine(
+            stock.spool_id if stock else None, draft.channel, None, Provenance.MANUAL
+        )
+        if line.grams is None and draft.is_measured:
+            line = replace(line, grams=draft.grams, provenance=Provenance.MEASURED)
+        elif (
+            line.grams is None
+            and result is OwnerResult.GOOD
+            and stock is not None
+            and stock.material is not None
+            and not draft.was_changed
+            and estimate is not None
+            and claims[estimate.need.channel] == 1
+            and estimate.is_current
+            and estimate.provenance is not None
+        ):
+            line = replace(
+                line,
+                grams=estimate.need.grams,
+                provenance=estimate.provenance,
+                waste_missing=estimate.waste_missing,
+            )
+        elif result is not OwnerResult.GOOD and line.provenance not in (
+            Provenance.MANUAL,
+            Provenance.MEASURED,
+        ):
+            line = replace(line, grams=None, provenance=Provenance.MANUAL, waste_missing=False)
+
+        # The sheet can ask for more than one unknown spool. One completely blank answer
+        # covers them until the owner actually enters separate pending lines.
+        if line.spool_id is None and line.grams is None and line in lines:
+            continue
+        lines.append(line)
+
+    return tuple(lines)
 
 
 def to_confirm() -> Select[Attempt]:
@@ -78,6 +182,7 @@ def to_confirm() -> Select[Attempt]:
             Attempt.usage_confirmed.is_(False),
             Attempt.settlement_complete.is_(False),
             Attempt.owner_result == OwnerResult.UNKNOWN,
+            Attempt.owner_result.is_(None),
         ),
     )
 
@@ -103,7 +208,28 @@ def confirm(
     prints, from what this returns. ``places``: what the form asked, when that isn't the form
     of the print as it is now.
     """
-    if not form.is_only_an_addition or form.times is not None:
+    # A stock warning can arise after calculating pieces. It must leave the whole form untouched.
+    with session.begin_nested() if isinstance(form, QuickConfirmation) else nullcontext():
+        return _confirm(
+            session, actor, attempt, form, request_key, record_event=record_event, places=places
+        )
+
+
+def _confirm(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    form: Confirmation,
+    request_key: str,
+    *,
+    record_event: bool,
+    places: FormPlaces | None,
+) -> Confirmed:
+    if (
+        isinstance(form, QuickConfirmation)
+        or not form.is_only_an_addition
+        or form.times is not None
+    ):
         # Whoever books has every spool until its transaction ends, so two requests about what may
         # be one print come after each other, and the second one sees what the first one did.
         filament_use.lock_spools(session, attempt.planned_run_id)
@@ -111,6 +237,8 @@ def confirm(
     before = answers_of(session, attempt)
     # As the form is now, before new times or a result take anything back.
     places = places or places_of_form(session, attempt)
+    if isinstance(form, QuickConfirmation):
+        form = _quick_form(session, attempt, form, places)
     was_waiting = attempt.waiting_result
     # Those from an earlier save: the owner says nothing about the filament now.
     has_earlier_lines = form.lines is None or places is NOTHING_ASKED
@@ -122,6 +250,12 @@ def confirm(
         for line in form.lines or ()
         if line.spool_id is not None and line.grams is None and not line.from_slot_uncertainty
     }
+    if isinstance(form, QuickConfirmation) and form.request.patch:
+        # Expanded omissions are not owner assertions about provisional slot lines.
+        explicit = {
+            edit.spool_id for edit in form.request.lines or () if edit.spool_id is not None
+        }
+        named_without_grams.intersection_update(explicit)
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)
     says_how_it_went = not form.is_only_an_addition
@@ -149,7 +283,13 @@ def confirm(
             ):
                 places = replace(places, in_print=inferred)
 
-        form = replace(form, lines=places.with_open_lines(form.lines))
+        # A whole-print total answers all slots together. Its one pending line already holds
+        # each candidate. Extra blank allocations would turn the total into a false minimum.
+        whole_print = isinstance(form, QuickConfirmation) and all(
+            line.spool_id is None and line.channel is None for line in form.lines
+        )
+        if not whole_print:
+            form = replace(form, lines=places.with_open_lines(form.lines))
 
         if form.lines and not has_earlier_lines:
             note_replaced(session, attempt, places.replaced(form.lines))
@@ -177,6 +317,14 @@ def confirm(
         return _noted(session, actor, attempt, only_added, record_event=record_event)
 
     result = pieces.result_of(session, attempt, form)
+
+    if (
+        isinstance(form, QuickConfirmation)
+        and form.lines
+        and result in (OwnerResult.FAILED, OwnerResult.CANCELLED)
+    ):
+        # A waiting form or the piece counts can change the outcome after the first draft.
+        form = replace(form, lines=spools.without_estimates(form.lines))
 
     if not results.is_counted(attempt):
         because = why_it_waits(session, attempt, kept)
@@ -208,6 +356,29 @@ def confirm(
         shown = tuple(
             replace(place, named_without_grams=place.spool_id in named_without_grams)
             for place in places.shown(form.lines or ())
+        )
+
+    if (
+        isinstance(form, QuickConfirmation)
+        and form.result is None
+        and not form.contents
+        and "lines" in form.request.model_fields_set
+        and not has_new_times
+    ):
+        changed = _settle(
+            session,
+            actor,
+            attempt,
+            form,
+            request_key,
+            PrintChanges(facts={"filament_only": True}),
+            record_event=record_event,
+            form_showed=shown,
+            has_earlier_lines=has_earlier_lines,
+        )
+        filament_use.report(session, attempt)
+        return Confirmed(
+            before, answers_of(session, attempt), says_how_it_went=False, usage_changed=changed
         )
 
     return _book(
@@ -469,6 +640,7 @@ def _settle(
             record_event=record_event,
             form_showed=form_showed,
             books_again=has_earlier_lines,
+            quick=form.request if isinstance(form, QuickConfirmation) else None,
         ),
     )
 
@@ -497,3 +669,133 @@ def _noted(
             record_confirmed(session, actor, attempt, confirmed)
 
     return confirmed
+
+
+# --- Applying an earlier weighing ---------------------------------------------------------------
+
+
+def apply_weigh_in(
+    session: Session,
+    actor: Actor,
+    weigh_in_id: UUID,
+    request: ApplyWeighIn,
+    request_key: str,
+) -> AppliedWeighIn:
+    """Apply usage alone. Owns the request key. Never calls result, piece or fit confirmation."""
+
+    def apply() -> AppliedWeighIn:
+        attempt = _weighed_attempt(session, request.attempt_id)
+        attempt.check_version(request.version)
+        filament_use.lock_spools(session, attempt.planned_run_id)
+        filament_use.report(session, attempt)
+        offer = spools.measured_use(session, weigh_in_id)
+        if (
+            offer is None
+            or offer.attempt_id != attempt.id
+            or offer.basis != request.basis
+            or attempt.state == AttemptState.RUNNING
+            or attempt.waiting_result is not None
+        ):
+            raise ConflictError(
+                "These weighings no longer show what this print used. Check the print.",
+                code="print_not_measured",
+            )
+
+        lines = _measured_lines(session, attempt, offer)
+        settled = spools.settle_attempt(
+            session,
+            actor,
+            Settlement(
+                attempt.id,
+                attempt.planned_run_id,
+                filament_use.times_of(attempt),
+                start_estimates.with_estimates(session, attempt, lines),
+                f"measured:{attempt.id}:{request_key}",
+                corrects=attempt.settlement_number,
+                simulated=attempt.simulated,
+                label=attempt.label,
+                usage_only=True,
+                also=PrintChanges(facts={"measured_from": str(weigh_in_id)}),
+            ),
+        )
+        if settled.event_id is None:
+            raise ConflictError("These grams were already saved.", code="already_settled")
+
+        attempt.usage_confirmed = True
+        filament_use.read_usage_again(session, attempt)
+        filament_use.report(session, attempt)
+        return AppliedWeighIn(
+            used_g=offer.used_g,
+            event_id=settled.event_id,
+            undo=UndoRef(kind="filament", id=settled.event_id),
+        )
+
+    with session.begin_nested():
+        return run_once(
+            session,
+            key=request_key,
+            scope=f"weigh-ins.apply:{weigh_in_id}",
+            request=request,
+            result_type=AppliedWeighIn,
+            operation=apply,
+        )
+
+
+def _weighed_attempt(session: Session, attempt_id: UUID) -> Attempt:
+    attempt = session.get(Attempt, attempt_id, with_for_update=True, populate_existing=True)
+    if (
+        attempt is None
+        or attempt.merged_into_id is not None
+        or attempt.removed_at is not None
+        or attempt.origin == AttemptOrigin.IMPORTED
+    ):
+        raise NotFoundError("This print is no longer available.", code="print_unknown")
+
+    return attempt
+
+
+def _measured_lines(
+    session: Session, attempt: Attempt, offer: MeasuredUse
+) -> tuple[UsageLine, ...]:
+    if offer.line_id is not None:
+        edit = Edit(line_id=offer.line_id, grams=offer.used_g, provenance=Provenance.MEASURED)
+        return spools.usage_lines(session, attempt.id, ResultPatch(patch=True, lines=[edit]))
+
+    places = spools.spools_of_print(session, attempt.id)
+    channels = {place.channel for place in places if place.spool_id == offer.spool_id}
+    channel = channels.pop() if len(channels) == 1 else None
+    measured = UsageLine(offer.spool_id, channel, offer.used_g, Provenance.MEASURED)
+    others = dict.fromkeys(
+        UsageLine(place.spool_id, place.channel, None, Provenance.MANUAL)
+        for place in places
+        if place.spool_id != offer.spool_id
+    )
+
+    return (measured, *others)
+
+
+def undo_measured_use(session: Session, actor: Actor, event_id: UUID) -> UndoOutcome | None:
+    """Handle a measurement Undo or redo before normal filament Undo. Leave the weighing alone."""
+    entry = activity.get_event(session, event_id)
+    undo = True
+    while entry.undoes_event_id is not None:
+        entry = activity.get_event(session, entry.undoes_event_id)
+        undo = not undo
+
+    if "measured_from" not in entry.facts or entry.target_id is None:
+        return None
+
+    attempt = _weighed_attempt(session, entry.target_id)
+    filament_use.lock_spools(session, attempt.planned_run_id)
+    outcome = spools.undo(session, actor, event_id)
+    if undo and entry.action == "ledger.consumed":
+        attempt.usage_confirmed = False
+        attempt.settlement_complete = False
+        attempt.settlement_number = None
+        attempt.usage_lines = []
+    else:
+        attempt.usage_confirmed = True
+        filament_use.read_usage_again(session, attempt)
+    filament_use.report(session, attempt)
+
+    return outcome

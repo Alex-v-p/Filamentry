@@ -6,6 +6,7 @@ The functions live in one file per subject; this is the only place other modules
 from filamentry.spools.booking_again import settle_again
 from filamentry.spools.catalogue import (
     add_spool,
+    add_spool_with_event,
     find_spools,
     get_spool,
     list_stock,
@@ -28,6 +29,8 @@ from filamentry.spools.history import usage as usage_value
 from filamentry.spools.inputs import less_empty_spool
 from filamentry.spools.late_swaps import moves_that_apply
 from filamentry.spools.ledger import adjust_spool, explain_balance, spool_ledger
+from filamentry.spools.measuring import measured_use
+from filamentry.spools.partial_usage import usage_lines, without_estimates
 from filamentry.spools.planning_stock import (
     HeldForRun,
     PlanningStock,
@@ -82,7 +85,7 @@ from filamentry.spools.used_up import (
     used_up_obstacles,
 )
 from filamentry.spools.voiding import move_usage, void_usage
-from filamentry.spools.weighing import record_reading
+from filamentry.spools.weighing import place_reading, record_reading
 
 __all__ = [
     "Anchor",
@@ -97,6 +100,7 @@ __all__ = [
     "UsedStretch",
     "WhyNotNew",
     "add_spool",
+    "add_spool_with_event",
     "adjust_spool",
     "anchor_value",
     "assign_slot",
@@ -128,8 +132,10 @@ __all__ = [
     "low_stock",
     "mark_labels_printed",
     "measured_by_weighing",
+    "measured_use",
     "move_usage",
     "moves_that_apply",
+    "place_reading",
     "preview_tare_correction",
     "preview_undo",
     "prints_of_slot_change",
@@ -156,10 +162,12 @@ __all__ = [
     "unlink_run",
     "update_preferences",
     "update_spool",
+    "usage_lines",
     "usage_value",
     "used_before_weighing",
     "used_up_obstacles",
     "void_usage",
     "was_said_to_be_over",
     "what_is_free",
+    "without_estimates",
 ]

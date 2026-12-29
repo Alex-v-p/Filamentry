@@ -30,4 +30,4 @@ def settle_again(session: Session, actor: Actor, settlement: Settlement) -> Sett
 
     now = describe_settlement(session, settlement.attempt_id, changed=True)
 
-    return replace(now, reservations=settled.reservations)
+    return replace(now, reservations=settled.reservations, event_id=settled.event_id)

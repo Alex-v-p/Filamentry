@@ -45,7 +45,7 @@ class Spool(IdMixin, TimestampMixin, VersionMixin, Base):
 
     code: Mapped[str] = mapped_column(unique=True)
     label: Mapped[str]
-    material: Mapped[str]
+    material: Mapped[str | None]
     colour_name: Mapped[str | None]
     colour_hex: Mapped[str | None]
     brand: Mapped[str | None]
@@ -158,7 +158,16 @@ class WeighIn(IdMixin, CreatedMixin, Base):
         if self.gross_g is None:
             return self.stated_net_g
 
-        return None if self.tare is None else less_empty_spool(self.gross_g, self.tare.tare_g)
+        if self.tare is None or self.below_tare:
+            return None
+
+        return less_empty_spool(self.gross_g, self.tare.tare_g)
+
+    @property
+    def below_tare(self) -> bool:
+        return (
+            self.gross_g is not None and self.tare is not None and self.gross_g < self.tare.tare_g
+        )
 
     @property
     def amount_state(self) -> AmountState:
@@ -175,6 +184,9 @@ class WeighIn(IdMixin, CreatedMixin, Base):
             return NotCountedReason.UNDONE
         if self.not_counted is not None:
             return NotCountedReason(self.not_counted)
+
+        if self.below_tare:
+            return NotCountedReason.BELOW_EMPTY_WEIGHT
 
         return NotCountedReason.EMPTY_WEIGHT_UNKNOWN if self.net_g is None else None
 
@@ -411,7 +423,7 @@ class SettlementLine(IdMixin, CreatedMixin, Base):
             "channel",
             unique=True,
             postgresql_nulls_not_distinct=True,
-            postgresql_where=text("superseded_by_id IS NULL"),
+            postgresql_where=text("superseded_by_id IS NULL AND spool_id IS NOT NULL"),
         ),
         CheckConstraint("grams >= 0", name="grams_not_negative"),
     )
@@ -433,6 +445,17 @@ class SettlementLine(IdMixin, CreatedMixin, Base):
     # What the print started with, for "Slicer and real use". Never replaced.
     estimate_g: Mapped[Decimal | None]
     estimate_was_current: Mapped[bool | None]
+
+    booking: Mapped[SettlementRow] = relationship(foreign_keys=[settlement_id], viewonly=True)
+
+    @property
+    def line_id(self) -> UUID:
+        """A correction keeps the originating ID in the booking's existing line facts."""
+        for fact in self.booking.opened_lines:
+            if fact.get("replacement_id") == str(self.id):
+                return UUID(fact["line_id"])
+
+        return self.id
 
 
 class LedgerEntry(IdMixin, CreatedMixin, Base):

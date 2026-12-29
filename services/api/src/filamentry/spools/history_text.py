@@ -61,7 +61,7 @@ def spool_added(actor: Actor, spool: Spool, reading: WeighIn | None) -> Words:
 
     return Words(
         sentence=t"Added {spool_item(spool)}",
-        detail=f"{spool.material}{colour}. {how_much}",
+        detail=f"{spool.material or 'Material unknown'}{colour}. {how_much}",
         items=(spool_item(spool, f"{who(actor)} added it"),),
     )
 
@@ -96,9 +96,13 @@ def _why_not_counted(result: ReadingResult, during: LinkedItem | None) -> Wordin
         return None
     if result.not_counted is NotCountedReason.EMPTY_WEIGHT_UNKNOWN:
         return "Not counted: the empty weight isn't known."
+    if result.not_counted is NotCountedReason.BELOW_EMPTY_WEIGHT:
+        return "Reading saved. It is below the empty weight, so it does not count yet."
     if result.not_counted is NotCountedReason.ORDER_UNKNOWN:
+        if during is None:
+            return "Reading saved. Its timing is uncertain, so it does not count yet."
         # Its own link stands in the entry already, so this only needs the name.
-        called = "the print" if during is None or during.name is None else during.name
+        called = "the print" if during.name is None else during.name
 
         return f"Not counted: you weren't sure if {called} had started."
 
@@ -236,6 +240,7 @@ _FIELD_NAMES = {
     "colour_hex": "colour",
     "price": "price",
     "bought_net_g": "full weight",
+    "tare_g": "empty weight",
     "notes": "note",
 }
 

@@ -114,7 +114,7 @@ def _take_back(
     """
     reopened: dict[str, Any] = {}
 
-    if step.original.action == "ledger.corrected":
+    if step.original.action in ("ledger.consumed", "ledger.corrected"):
         assert step.original.target_id is not None  # noqa: S101 - it is about a print
         attempt = lock_attempt(session, step.original.target_id)
 
@@ -155,13 +155,16 @@ def _take_back(
     after = load_books(session, existing)
     back_since = starts_that_count(session, step.facts) if changes_slots else []
 
+    changed_amount = step.original.action in _CHANGES_AMOUNTS or bool(
+        {"weigh_in_id", "tares_before"} & step.facts.keys()
+    )
     outcome = UndoOutcome(
         event_id=None,
         amounts=tuple(
             SpoolChange(spool_id, before[spool_id].free.net_g, after[spool_id].free.net_g)
             for spool_id in sorted(existing)
         )
-        if step.original.action in _CHANGES_AMOUNTS
+        if changed_amount
         else (),
         back_in_slot=_back_in_slot(session, step)
         if taken_out is None
@@ -178,6 +181,7 @@ _CHANGES_AMOUNTS = {
     "ledger.adjusted",
     "spool.tare_corrected",
     "ledger.corrected",
+    "ledger.consumed",
 }
 
 _CHANGES_SLOTS = {"slot.assigned", "slot.cleared"}

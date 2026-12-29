@@ -130,6 +130,19 @@ class Measured:
     used_g: Decimal
 
 
+@dataclass(frozen=True)
+class MeasuredUse:
+    """One safe application of a scale difference, rechecked when it is accepted."""
+
+    weigh_in_id: UUID
+    attempt_id: UUID
+    spool_id: UUID
+    used_g: Decimal
+    basis: str
+    line_id: UUID | None
+    channel: int | None
+
+
 class NotMeasuredReason(StrEnum):
     NOT_WEIGHED = "not_weighed"  # no counted weighing after the end of the print
     # The amount before the weighing wasn't reliable.

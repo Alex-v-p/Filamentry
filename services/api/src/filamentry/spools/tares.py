@@ -50,9 +50,7 @@ def add_tare(
     if is_first:
         for reading in _scale_readings(session, spool_id):
             if reading.tare is None:
-                if reading.undone_at is None:
-                    _refuse_above(reading, tare_g)
-
+                # A raw reading below this tare stays raw. A later correction can resolve it.
                 reading.tare = tare
 
         session.flush()
@@ -202,14 +200,15 @@ def _record_correction(
 
 def _restated(reading: WeighIn, tare_g: Decimal) -> RestatedReading:
     assert reading.gross_g is not None  # noqa: S101 - only scale readings have a tare
-    _refuse_above(reading, tare_g)
+    if reading.why_not_counted is None:
+        _refuse_above(reading, tare_g)
 
     return RestatedReading(
         weigh_in_id=reading.id,
         measured_at=reading.measured_at,
         gross_g=reading.gross_g,
         previous_net_g=reading.net_g,
-        net_g=less_empty_spool(reading.gross_g, tare_g),
+        net_g=less_empty_spool(reading.gross_g, tare_g) if reading.gross_g >= tare_g else None,
     )
 
 

@@ -29,6 +29,7 @@ from filamentry.spools.models import (
     SettlementLine,
     Spool,
     SpoolSettings,
+    Tare,
     WeighIn,
 )
 from filamentry.spools.open_uses import open_uses
@@ -134,7 +135,7 @@ def counts() -> ColumnElement[bool]:
     return and_(
         WeighIn.undone_at.is_(None),
         WeighIn.not_counted.is_(None),
-        or_(WeighIn.stated_net_g.is_not(None), WeighIn.tare_id.is_not(None)),
+        or_(WeighIn.stated_net_g.is_not(None), WeighIn.tare.has(Tare.tare_g <= WeighIn.gross_g)),
     )
 
 

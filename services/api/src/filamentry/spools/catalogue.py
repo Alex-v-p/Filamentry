@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import NO_UNDO, ActivityEvent, Actor
 from filamentry.activity.sentences import change
 from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.ids import new_id
@@ -23,6 +23,7 @@ from filamentry.core.quantities import format_decimal
 from filamentry.core.text import visible_text
 from filamentry.spools import history, history_text, tares, weighing
 from filamentry.spools.administration import (
+    NewReading,
     NewSpool,
     SpoolDescription,
     SpoolDetails,
@@ -31,9 +32,15 @@ from filamentry.spools.administration import (
 from filamentry.spools.books import SpoolBook, load_book, load_books
 from filamentry.spools.contracts import DemoSpool, SpoolStock
 from filamentry.spools.inputs import exact_grams, grams_change
-from filamentry.spools.models import CodeCounter, Spool, Tare
+from filamentry.spools.models import CodeCounter, Spool, Tare, WeighIn
 from filamentry.spools.preferences import get_preferences
-from filamentry.spools.stock import current_tares, lock_spool, mark_stock_changed, to_stock
+from filamentry.spools.stock import (
+    current_tares,
+    lock_spool,
+    mark_stock_changed,
+    refuse_retired,
+    to_stock,
+)
 
 _DESCRIPTION_FIELDS = tuple(field.name for field in fields(SpoolDescription))
 
@@ -41,7 +48,7 @@ _DESCRIPTION_FIELDS = tuple(field.name for field in fields(SpoolDescription))
 _FIELDS_A_PLAN_USES = {"material", "colour_name", "colour_hex", "brand", "finish", "family"}
 
 # What the history says beside the old and the new value.
-_UNITS = {"price": "€", "bought_net_g": "g"}
+_UNITS = {"price": "€", "bought_net_g": "g", "tare_g": "g"}
 
 _COLOUR_HEX = re.compile(r"#[0-9a-f]{6}")
 _HIGHEST_PRICE = Decimal(10) ** 8
@@ -151,6 +158,13 @@ def add_spool(
 
     ``demo`` is only for loading the sample data; no route gives it.
     """
+    return add_spool_with_event(session, actor, new, demo=demo)[0]
+
+
+def add_spool_with_event(
+    session: Session, actor: Actor, new: NewSpool, *, demo: DemoSpool | None = None
+) -> tuple[UUID, UUID]:
+    """The committed spool ID and the activity entry that can take it back."""
     description = _cleaned(new.description)
 
     if new.reading is not None and new.reading.tare_g is not None and new.tare_g is not None:
@@ -160,6 +174,16 @@ def add_spool(
         code = _next_code(session, description)
     else:
         code = _fixed_code(session, description, demo.code)
+
+    if description.label is None:
+        # A typed name can already be the next code. The counter lock serializes quick adds.
+        while session.scalar(
+            select(Spool.id).where(
+                Spool.retired_at.is_(None), func.lower(Spool.label) == code.lower()
+            )
+        ):
+            code = _next_code(session, description)
+        description = replace(description, label=code)
 
     spool = Spool(
         id=(demo.spool_id if demo else None) or new_id(),
@@ -181,7 +205,7 @@ def add_spool(
 
     net_g = load_book(session, spool.id).free.net_g
     words = history_text.spool_added(actor, spool, reading)
-    activity.record(
+    event_id = activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -195,10 +219,20 @@ def add_spool(
             changes={"net_g": grams_change(None, net_g)},
             occurred_at=demo.added_at if demo else None,
             sample=demo is not None,
+            undo=NO_UNDO
+            if demo
+            else history.while_unchanged(
+                history.exists(spool.id),
+                history.in_use(spool.id),
+                history.place(spool.id),
+                history.anchor(spool.id),
+                history.empty_weight(spool.id),
+                *(history.described(spool.id, field) for field in _DESCRIPTION_FIELDS),
+            ),
         ),
     )
 
-    return spool.id
+    return spool.id, event_id
 
 
 def update_spool(
@@ -208,37 +242,74 @@ def update_spool(
     description: SpoolDescription,
     *,
     version_read: int,
-) -> None:
+    reading: NewReading | None = None,
+) -> UUID | None:
     """Replaces the description. The code stays, because it is printed on the spool's label."""
     spool = lock_spool(session, spool_id)
     spool.check_version(version_read)
     before = asdict(_description(spool))
     after = asdict(_cleaned(description))
+    after["label"] = after["label"] or spool.code
     changed = {name for name in _DESCRIPTION_FIELDS if before[name] != after[name]}
 
-    if not changed:
-        return
+    if reading and reading.gross_g is None and reading.rough_net_g is None:
+        if reading.tare_g is not None:
+            refuse_retired(spool)
+            saved_tare = current_tares(session, [spool.id]).get(spool.id)
+            before["tare_g"] = saved_tare.tare_g if saved_tare else None
+            after["tare_g"] = reading.tare_g
+            if before["tare_g"] != reading.tare_g or (saved_tare and saved_tare.is_guess):
+                changed.add("tare_g")
+        reading = None
 
-    for name in changed:
+    if not changed:
+        if reading is None:
+            return None
+        return weighing.record_reading(session, actor, spool_id, reading).event_id
+
+    for name in changed - {"tare_g"}:
         setattr(spool, name, after[name])
     save_with_unique_label(session, spool)
 
     if changed & _FIELDS_A_PLAN_USES:
         mark_stock_changed(session, [spool.id])
 
-    in_order = [name for name in _DESCRIPTION_FIELDS if name in changed]
+    in_order = [name for name in (*_DESCRIPTION_FIELDS, "tare_g") if name in changed]
     words = history_text.spool_described(
         actor,
         spool,
         {name: before[name] for name in in_order},
         {name: after[name] for name in in_order},
     )
-    values = [history.described(spool.id, name) for name in in_order]
-    activity.record(
+    values = [history.described(spool.id, name) for name in in_order if name != "tare_g"]
+    facts: dict[str, Any] = {}
+    ends = history.changed(*values)
+    if "tare_g" in changed:
+        tare = tares.add_tare(session, spool.id, after["tare_g"], reason=None)
+        attached = session.scalars(select(WeighIn.id).where(WeighIn.tare_id == tare.id))
+        facts = {"tare_id": str(tare.id), "tares_before": dict.fromkeys(map(str, attached))}
+        values.extend((history.empty_weight(spool.id), history.anchor(spool.id)))
+        ends |= history.changed(history.empty_weight(spool.id))
+        mark_stock_changed(session, [spool.id])
+    elif reading is not None:
+        refuse_retired(spool)
+        before_tare = current_tares(session, [spool.id]).get(spool.id)
+        saved, result = weighing.save_with_warning(session, load_book(session, spool.id), reading)
+        facts = weighing.reading_facts(session, saved, before_tare)
+        facts["weight_only"] = True
+        values.append(history.correction_of(saved.id))
+        if result.is_latest:
+            ends[history.anchor(spool.id)] = history.NEWER_AMOUNT
+        if "tare_id" in facts:
+            values.append(history.empty_weight(spool.id))
+            ends |= history.changed(history.empty_weight(spool.id))
+
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
             action="spool.updated",
+            facts=facts,
             target_type="spool",
             target_id=spool.id,
             target_label=spool.label,
@@ -250,7 +321,7 @@ def update_spool(
                 for name in in_order
             },
             undo=history.while_unchanged(*values),
-            ends_undo=history.changed(*values),
+            ends_undo=ends,
         ),
     )
 
@@ -265,9 +336,6 @@ def _cleaned(description: SpoolDescription) -> SpoolDescription:
         name: visible_text(value) if isinstance(value, str) else value
         for name, value in asdict(description).items()
     }
-
-    if texts["label"] is None or texts["material"] is None:
-        raise InvalidInputError("A spool needs a label and a material.")
 
     if texts["colour_hex"] is not None:
         texts["colour_hex"] = texts["colour_hex"].lower()

@@ -1,0 +1,230 @@
+"""Fill only fields the owner sent. Resolve a line against this print, never by its position."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from filamentry.core.errors import ConflictError, InvalidInputError, Issue
+from filamentry.core.quick_contracts import ResultPatch, warning_issue
+from filamentry.core.quick_contracts import UsageLine as Edit
+from filamentry.core.signals import Provenance
+from filamentry.spools.attempts import active_lines
+from filamentry.spools.books import load_books
+from filamentry.spools.contracts import Settlement, UsageLine
+from filamentry.spools.forms_shown import slot_line_ids, uncertain_line_ids
+from filamentry.spools.inputs import grams_text
+from filamentry.spools.models import AttemptUsage, SettlementLine
+from filamentry.spools.open_uses import open_uses
+from filamentry.spools.print_facts import CONFIRMED_AMOUNTS
+from filamentry.spools.print_rows import load_prints
+from filamentry.spools.settlement_result import print_on
+
+BLANK = UsageLine(None, None, None, Provenance.MANUAL)
+
+
+def as_usage(line: SettlementLine) -> UsageLine:
+    """Everything kept beside the line, so that booking it again loses nothing."""
+    return UsageLine(
+        spool_id=line.spool_id,
+        channel=line.channel,
+        grams=line.grams,
+        provenance=Provenance(line.provenance),
+        after_weigh_in_g=line.after_weigh_in_g,
+        part_after_unknown=line.part_after_unknown,
+        waste_missing=line.waste_missing,
+        estimate_g=line.estimate_g,
+        estimate_was_current=line.estimate_was_current,
+        line_id=line.line_id,
+    )
+
+
+def usage_lines(
+    session: Session, attempt_id: UUID, request: ResultPatch, *, failed: bool = False
+) -> tuple[UsageLine, ...]:
+    """Expand F1 lines under the caller's print lock. Pass the original request to Settlement.quick.
+
+    An omitted collection leaves usage alone. Null clears it. An edit with an ID must refer to a
+    current line of this attempt. Without an ID a known accounting key can identify a line, but
+    two unallocated lines, even identical ones, are always separate pieces of evidence.
+    """
+    active = active_lines(session, attempt_id)
+    origins = {line.booking for line in active}
+    from_slots = slot_line_ids(origins)
+    uncertain = uncertain_line_ids(origins)
+    current = [
+        replace(
+            as_usage(line),
+            from_slot_history=line.id in from_slots,
+            from_slot_uncertainty=line.id in uncertain,
+        )
+        for line in active
+    ]
+    if "lines" not in request.model_fields_set:
+        lines = current
+    elif request.lines is None:
+        lines = []
+    else:
+        lines = _edited(current, request.lines, patch=request.patch)
+
+    return (without_estimates(lines) if failed else tuple(lines)) or (BLANK,)
+
+
+def without_estimates(lines: Sequence[UsageLine]) -> tuple[UsageLine, ...]:
+    """A failed or cancelled plate says nothing about how many grams were consumed."""
+    return tuple(
+        line
+        if line.provenance in CONFIRMED_AMOUNTS
+        else replace(
+            line,
+            grams=None,
+            after_weigh_in_g=None,
+            part_after_unknown=False,
+            provenance=Provenance.MANUAL,
+            waste_missing=False,
+        )
+        for line in lines
+    )
+
+
+def _edited(current: list[UsageLine], edits: Sequence[Edit], *, patch: bool) -> list[UsageLine]:
+    by_id = {line.line_id: line for line in current}
+    by_key = {(line.spool_id, line.channel): line for line in current if line.spool_id}
+    touched: set[UUID | None] = set()
+    changed = []
+
+    for index, edit in enumerate(edits):
+        if edit.line_id is not None:
+            old = by_id.get(edit.line_id)
+            if old is None:
+                message = "This filament line has changed. Open the print again."
+                issue = Issue(
+                    code="line_outdated",
+                    field=f"lines.{index}.line_id",
+                    row_id=str(edit.line_id),
+                    message=message,
+                )
+                raise ConflictError(message, code=issue.code, issues=[issue])
+        elif edit.spool_id is not None:
+            old = by_key.get((edit.spool_id, edit.channel))
+        else:
+            old = None
+
+        if old is not None:
+            if old.line_id in touched:
+                issue = Issue(
+                    code="duplicate_line",
+                    field=f"lines.{index}.line_id",
+                    row_id=str(old.line_id),
+                    message="This filament line was entered twice.",
+                )
+                raise InvalidInputError(issue.message, code=issue.code, issues=[issue])
+            touched.add(old.line_id)
+        changed.append(_edit(old, edit, patch=patch))
+
+    # Request order first, so that warning paths still point at the owner's entries.
+    if patch:
+        changed.extend(line for line in current if line.line_id not in touched)
+
+    return changed
+
+
+def _edit(old: UsageLine | None, edit: Edit, *, patch: bool) -> UsageLine:
+    fields = edit.model_fields_set
+    base = old if old is not None and patch else BLANK
+    spool = edit.spool_id if "spool_id" in fields else base.spool_id
+    changed_spool = spool != base.spool_id
+    grams = edit.grams if "grams" in fields else base.grams
+    after = None if changed_spool else base.after_weigh_in_g
+    unknown = False if changed_spool else base.part_after_unknown
+    origin = base.provenance
+
+    if "after_weigh_in_g" in fields:
+        after = edit.after_weigh_in_g
+        unknown = False
+    if "part_after_unknown" in fields:
+        unknown = edit.part_after_unknown
+        if unknown and "after_weigh_in_g" not in fields:
+            after = None
+    if "provenance" in fields:
+        origin = edit.provenance
+    elif grams != base.grams or (changed_spool and origin is Provenance.MEASURED):
+        origin = Provenance.MANUAL
+
+    owner_named = "spool_id" in fields or grams is not None
+    return replace(
+        base,
+        from_slot_history=base.from_slot_history and not owner_named,
+        from_slot_uncertainty=base.from_slot_uncertainty and not owner_named,
+        line_id=old.line_id if old else None,
+        spool_id=spool,
+        channel=edit.channel if "channel" in fields else base.channel,
+        grams=grams,
+        provenance=origin,
+        waste_missing=base.waste_missing and origin not in CONFIRMED_AMOUNTS,
+        after_weigh_in_g=after,
+        part_after_unknown=unknown,
+    )
+
+
+def held_spools(session: Session, attempt: AttemptUsage) -> set[UUID]:
+    """The same possible spools as the stock reader, before or after changing an allocation."""
+    rows = load_prints(session, [AttemptUsage.attempt_id == attempt.attempt_id])
+    return {use.spool.spool_id for use in open_uses(rows, attempt)}
+
+
+def check_overdraw(
+    session: Session,
+    settlement: Settlement,
+    before: dict[UUID, Decimal | None],
+) -> None:
+    """Compare actual changes under lock. A later anchor, or a smaller correction, can't warn."""
+    request = settlement.quick
+    if request is None:
+        return
+
+    warnings = []
+    for spool_id, book in load_books(session, before).items():
+        left = before[spool_id]
+        now = book.free.net_g
+        if left is None or now is None or now >= min(Decimal(0), left):
+            continue
+
+        judged = print_on(book, settlement.attempt_id)
+        if judged is None or not judged.came_off:
+            continue
+
+        # A correction replaces the old charge. Compare the full new debit with what the
+        # spool held without this print, excluding anything the last weighing already saw.
+        used = sum((p.grams for p in judged.came_off if p.grams is not None), Decimal(0))
+        index, line = next(
+            (i, one) for i, one in enumerate(settlement.lines) if one.spool_id == spool_id
+        )
+        spool = book.spool
+        message = (
+            f"You entered {grams_text(used)}. "
+            f"We thought {grams_text(max(Decimal(0), now + used))} was left on {spool.label}."
+        )
+        issue = Issue(
+            code="more_than_left",
+            field=f"lines.{index}.grams",
+            row_id=str(line.line_id) if line.line_id else None,
+            message=message,
+            kind="warning",
+        )
+        # New manual logs get a fresh attempt ID on retry. Bind those to the submitted form.
+        new_log = request.version is None and not settlement.record_event
+        target = "log" if new_log else str(settlement.attempt_id)
+        warning = warning_issue(
+            issue,
+            request=request,
+            scope=f"usage:{target}:{settlement.planned_run_id}:{spool_id}",
+            current_basis=f"{spool.stock_revision}:{left}:{now}:{settlement.corrects}",
+        )
+        if warning:
+            warnings.append(warning)
+
+    if warnings:
+        raise ConflictError(warnings[0].message, code=warnings[0].code, issues=warnings)

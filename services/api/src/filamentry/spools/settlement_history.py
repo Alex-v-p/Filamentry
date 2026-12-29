@@ -18,6 +18,7 @@ from filamentry.spools.books import load_books
 from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, Settlement, UsageLine
 from filamentry.spools.history_print_text import SettledPrint, UsedFilament
 from filamentry.spools.models import AttemptUsage, ReservationRow, Spool
+from filamentry.spools.print_facts import CONFIRMED_AMOUNTS
 from filamentry.spools.reservation_rows import held_filament
 
 
@@ -54,6 +55,7 @@ def describe_print(
             UsedFilament(
                 None if line.spool_id is None else spools[line.spool_id],
                 line.grams,
+                estimated=line.provenance not in CONFIRMED_AMOUNTS,
                 # Zero after a weighing says nothing about the whole print.
                 at_least_g=(line.after_weigh_in_g or None) if line.grams is None else None,
             )
@@ -93,13 +95,16 @@ def record_settlement(
     settled: SettledPrint,
     *,
     is_complete: bool,
-) -> None:
+    usage_only: bool = False,
+) -> UUID:
     """One event per settlement, whatever the number of spools, with what the caller changed."""
     number = attempt.settlement_number
     is_first = settled.used_before is None
     action = "ledger.consumed" if is_first else "ledger.corrected"
     usage = history.usage(attempt.attempt_id)
-    words = history_print_text.print_settled(actor, settled)
+    words = history_print_text.print_settled(
+        actor, settled, usage_only=usage_only or bool(settled.also.facts.get("filament_only"))
+    )
     corrected = None
 
     if not is_first:
@@ -120,7 +125,10 @@ def record_settlement(
         "simulated": attempt.simulated,
     }
 
-    activity.record(
+    if usage_only:
+        facts["usage_only"] = True
+
+    return activity.record(
         session,
         ActivityEvent(
             actor=actor,
@@ -136,8 +144,8 @@ def record_settlement(
             corrects_event_id=corrected.id if corrected else None,
             # What the owner does is never a sample, also not on a recorded print.
             sample=attempt.simulated and actor.type is not ActorType.OWNER,
-            # Only moving grams to another spool is undone here; the rest is changed on the print.
-            undo=history.while_unchanged(usage) if words.can_be_undone else NO_UNDO,
+            # Combined results are undone on the print, never just their grams.
+            undo=history.while_unchanged(usage) if usage_only or words.can_be_undone else NO_UNDO,
             ends_undo={**settled.also.ends_undo, **history.changed(usage)},
         ),
     )

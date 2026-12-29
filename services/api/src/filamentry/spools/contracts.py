@@ -9,6 +9,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from filamentry.activity.contracts import LinkedItem, Wording
+from filamentry.core.quick_contracts import ResultPatch
 from filamentry.core.signals import Provenance
 
 
@@ -41,7 +42,7 @@ class SpoolStock:
 
     spool_id: UUID
     label: str
-    material: str
+    material: str | None
     colour_name: str | None
     colour_hex: str | None
     brand: str | None
@@ -66,6 +67,18 @@ class SpoolStock:
     # A print since the last weighing uses or used an estimate that leaves out colour-change waste,
     # so callers say "Probably enough" (D2, criterion 74).
     prints_miss_waste: bool = False
+
+    @property
+    def remaining_g(self) -> Decimal | None:
+        """Physical amount. The signed balance stays available for reconciliation."""
+        if self.net_g is None or self.is_upper_bound:
+            return None
+
+        return max(self.net_g, Decimal(0))
+
+    @property
+    def discrepancy_g(self) -> Decimal | None:
+        return None if self.net_g is None else max(-self.net_g, Decimal(0))
 
 
 @dataclass(frozen=True)
@@ -190,6 +203,8 @@ class UsageLine:
     # The slot history alone added this line. Kept in the settlement's line facts.
     from_slot_history: bool = field(default=False, compare=False)
     from_slot_uncertainty: bool = field(default=False, compare=False)
+    # The first booking's ID. Corrections keep it while appending new accounting rows.
+    line_id: UUID | None = field(default=None, compare=False)
 
     @property
     def is_at_least(self) -> bool:
@@ -312,6 +327,9 @@ class Settlement:
     form_showed: tuple[ShownSpool, ...] | None = None
     books_again: bool = False
     moved: tuple[SpoolToSpool, ...] = ()
+    # Original F1 fields, before filling omissions. Used for replay and warning consent.
+    quick: ResultPatch | None = None
+    usage_only: bool = False
 
 
 class LineEffect(StrEnum):
@@ -336,6 +354,7 @@ class SettledLine:
     provenance: Provenance
     after_weigh_in_g: Decimal | None
     part_after_unknown: bool = False
+    line_id: UUID | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -370,6 +389,7 @@ class SettlementResult:
     # Only when the usage was already confirmed and this request linked the planned run: there is
     # no settlement entry then, so the caller's own entry says it.
     reservations: ReservationNote = field(default_factory=ReservationNote)
+    event_id: UUID | None = field(default=None, compare=False)
 
 
 # --- Slots --------------------------------------------------------------------------------------
@@ -523,6 +543,7 @@ class SettledUsageLine:
     # The slicer's estimate that the print started with, and whether it was current then.
     estimate_g: Decimal | None = None
     estimate_was_current: bool | None = None
+    line_id: UUID | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

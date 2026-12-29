@@ -23,6 +23,7 @@ from filamentry.spools.contracts import (
 )
 from filamentry.spools.free_filament_order import Order
 from filamentry.spools.models import AttemptUsage
+from filamentry.spools.partial_usage import as_usage, held_spools
 from filamentry.spools.placement import Placement, load_placement
 from filamentry.spools.print_answers import measured_by_weighing
 from filamentry.spools.print_contracts import (
@@ -38,8 +39,8 @@ from filamentry.spools.reservation_rows import lock_runs
 from filamentry.spools.run_links import lock_for_settlements
 from filamentry.spools.settlement_history import left_on
 from filamentry.spools.settlement_result import describe_settlement
-from filamentry.spools.settlements import add_number, as_usage, replace_lines, settle_now
-from filamentry.spools.stock import lock_spools, mark_stock_changed
+from filamentry.spools.settlements import add_number, replace_lines, settle_now
+from filamentry.spools.stock import lock_spools, lock_spools_in_use, mark_stock_changed
 
 _ZERO = Decimal(0)
 
@@ -95,12 +96,18 @@ def _void(session: Session, attempt_id: UUID, because: VoidReason) -> VoidedUsag
 
     lines = active_lines(session, attempt_id)
     used = {line.spool_id for line in lines if line.spool_id is not None}
-    lock_spools(session, used | run_spools)
+    unallocated = any(line.spool_id is None for line in lines)
+    if unallocated:
+        lock_spools_in_use(session, used | run_spools)
+    else:
+        lock_spools(session, used | run_spools)
+    held_before = held_spools(session, attempt) if unallocated else set()
     before = left_on(session, used)
 
     replace_lines(session, lines, add_number(session, attempt, void_reason=because))
     run_outcomes.reopen_reservations(session, attempt)
-    mark_stock_changed(session, used | run_spools)
+    changed = held_before ^ held_spools(session, attempt) if unallocated else set()
+    mark_stock_changed(session, used | run_spools | changed)
 
     after = left_on(session, used)
 
@@ -120,6 +127,7 @@ def _void(session: Session, attempt_id: UUID, because: VoidReason) -> VoidedUsag
 
 class _MovedReceipt(BaseModel):
     moved: bool = True
+    events: dict[UUID, UUID] = {}
 
 
 def move_usage(
@@ -146,13 +154,13 @@ def move_usage(
 
     def move_once() -> _MovedReceipt:
         nonlocal changed
-        _move_all(session, actor, in_order)
+        events = _move_all(session, actor, in_order)
         changed = True
 
-        return _MovedReceipt()
+        return _MovedReceipt(events=events)
 
     with session.begin_nested():
-        run_once(
+        receipt = run_once(
             session,
             scope="spools.move",
             key=request_key,
@@ -172,10 +180,16 @@ def move_usage(
             operation=move_once,
         )
 
-    return [describe_settlement(session, move.attempt_id, changed) for move in in_order]
+    return [
+        replace(
+            describe_settlement(session, move.attempt_id, changed),
+            event_id=receipt.events.get(move.attempt_id),
+        )
+        for move in in_order
+    ]
 
 
-def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> None:
+def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> dict[UUID, UUID]:
     # Prints, then plan runs, then spools: the same order as everywhere.
     attempts = {move.attempt_id: lock_attempt(session, move.attempt_id) for move in moves}
     lock_for_settlements(
@@ -184,10 +198,11 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
         [spool_id for move in moves for spool_id in (move.from_spool_id, move.to_spool_id)],
     )
 
+    events = {}
     for attempt_id, attempt in attempts.items():
         of_print = [move for move in moves if move.attempt_id == attempt_id]
         placement = load_placement(session, attempt, {move.to_spool_id for move in of_print})
-        settle_now(
+        _, _, event_id = settle_now(
             session,
             actor,
             Settlement(
@@ -204,6 +219,10 @@ def _move_all(session: Session, actor: Actor, moves: Sequence[UsageMove]) -> Non
                 ),
             ),
         )
+        if event_id is not None:
+            events[attempt_id] = event_id
+
+    return events
 
 
 def _number_read(attempt: AttemptUsage, moves: Sequence[UsageMove]) -> int:

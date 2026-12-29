@@ -63,6 +63,7 @@ from filamentry.spools.open_lines import (
     joined_prints,
 )
 from filamentry.spools.open_uses import names_its_spool, open_uses
+from filamentry.spools.partial_usage import as_usage
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
     PrintRows,
@@ -72,7 +73,6 @@ from filamentry.spools.print_rows import (
 )
 from filamentry.spools.print_spools import overlaps
 from filamentry.spools.reservation_rows import lock_runs
-from filamentry.spools.settlements import as_usage
 from filamentry.spools.undone_slots import (
     SlotsBefore,
     back_through,

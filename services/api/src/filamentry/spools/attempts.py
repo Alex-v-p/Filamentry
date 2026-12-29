@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from filamentry.core.clock import utc_now
 from filamentry.spools.models import AttemptUsage, LedgerEntry, SettlementLine
@@ -42,6 +42,7 @@ def lock_attempt(session: Session, attempt_id: UUID) -> AttemptUsage:
 def active_lines(session: Session, attempt_id: UUID) -> Sequence[SettlementLine]:
     return session.scalars(
         select(SettlementLine)
+        .options(joinedload(SettlementLine.booking, innerjoin=True))
         .where(SettlementLine.attempt_id == attempt_id, SettlementLine.superseded_by_id.is_(None))
         .order_by(SettlementLine.channel, SettlementLine.id)
         .execution_options(populate_existing=True)

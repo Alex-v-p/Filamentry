@@ -96,8 +96,8 @@ class AmountOut(_FromService):
 class SpoolFields(BaseModel):
     """What the owner says about a spool. Colour is separate from material."""
 
-    label: Name
-    material: Material
+    label: Name | None = None
+    material: Material | None = None
     colour_name: Name | None = None
     colour_hex: ShortText | None = None
     brand: Name | None = None
@@ -126,6 +126,7 @@ class ReadingRequest(BaseModel):
             rough_net_g=self.rough_net_g,
             tare_g=self.tare_g,
             measured_at=self.measured_at,
+            retain_uncounted=True,
         )
 
 
@@ -140,16 +141,32 @@ class AddSpoolRequest(SpoolFields):
     tare_copied_from: Name | None = None
 
     def to_new_spool(self) -> NewSpool:
+        reading = self.reading
+        tare = self.tare_g
+        if reading and reading.gross_g is None and reading.rough_net_g is None:
+            if reading.tare_g is not None and tare is None:
+                tare = reading.tare_g
+                reading = None
+            elif reading.tare_g is None:
+                reading = None
+
         return NewSpool(
             description=self.to_description(),
-            reading=None if self.reading is None else self.reading.to_reading(),
-            tare_g=self.tare_g,
+            reading=None if reading is None else reading.to_reading(),
+            tare_g=tare,
             tare_copied_from=self.tare_copied_from,
         )
 
 
 class UpdateSpoolRequest(SpoolFields):
     version: int
+    reading: ReadingRequest | None = None
+    override_tokens: list[str] = []
+
+    def edits(self, previous: SpoolDescription) -> SpoolDescription:
+        changes = self.model_dump(include=set(SpoolFields.model_fields), exclude_unset=True)
+
+        return SpoolDescription(**{**asdict(previous), **changes})
 
 
 class SpoolView(BaseModel):
@@ -158,7 +175,7 @@ class SpoolView(BaseModel):
     id: UUID
     code: str
     label: str
-    material: str
+    material: str | None
     colour_name: str | None
     colour_hex: str | None
     brand: str | None
@@ -170,6 +187,8 @@ class SpoolView(BaseModel):
     notes: str | None
 
     amount_state: AmountState
+    remaining_g: Grams | None = None
+    discrepancy_g: Grams | None = None
     gross_g: Grams | None
     tare_g: Grams | None
     saved_tare_g: Grams | None
@@ -194,12 +213,19 @@ class SpoolView(BaseModel):
     version: int
 
     @classmethod
-    def of(cls, details: SpoolDetails) -> Self:
+    def of(cls, details: SpoolDetails, *, event_id: UUID | None = None) -> Self:
         values = asdict(details)
+        values["remaining_g"] = details.stock.remaining_g
+        values["discrepancy_g"] = details.stock.discrepancy_g
+        values["event_id"] = event_id
         stock = values.pop("stock")
         description = values.pop("description")
 
         return cls.model_validate({**description, **stock, **values, "id": stock["spool_id"]})
+
+
+class SavedSpoolView(SpoolView):
+    event_id: UUID | None = None
 
 
 class SpoolSettingsView(_FromService):
@@ -229,7 +255,7 @@ class RestatedReadingView(_FromService):
     measured_at: UtcInstant
     gross_g: Grams
     previous_net_g: SignedGrams | None
-    net_g: Grams
+    net_g: Grams | None
 
 
 class TareCorrectionView(_FromService):
@@ -342,6 +368,7 @@ class AttemptCostView(_FromService):
 
 
 class SettledUsageLineView(_FromService):
+    line_id: UUID
     settlement_number: int
     recorded_at: UtcInstant
     superseded_by: int | None

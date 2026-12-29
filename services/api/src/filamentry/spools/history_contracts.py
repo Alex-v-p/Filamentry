@@ -38,6 +38,7 @@ class HistoryKind(StrEnum):
 class NotCountedReason(StrEnum):
     ORDER_UNKNOWN = "order_unknown"  # the owner wasn't sure if the print had started
     EMPTY_WEIGHT_UNKNOWN = "empty_weight_unknown"
+    BELOW_EMPTY_WEIGHT = "below_empty_weight"
     UNDONE = "undone"
 
 

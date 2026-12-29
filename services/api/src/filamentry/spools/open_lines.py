@@ -19,6 +19,7 @@ from filamentry.spools.contracts import (
 from filamentry.spools.forms_shown import spools_named_first, uncertain_line_ids
 from filamentry.spools.logged_uses import Filament, spools_of_logged
 from filamentry.spools.models import AttemptUsage, SettlementRow
+from filamentry.spools.partial_usage import as_usage
 from filamentry.spools.print_contracts import PrintUse
 from filamentry.spools.print_rows import (
     PrintRows,
@@ -27,7 +28,7 @@ from filamentry.spools.print_rows import (
     stretch_of,
     uses_of,
 )
-from filamentry.spools.settlements import as_usage, settle_now
+from filamentry.spools.settlements import settle_now
 
 OPENED_FACT = "opened_lines"
 CLOSED_FACT = "closed_lines"

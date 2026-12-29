@@ -12,7 +12,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.core.idempotency import fingerprint
 from filamentry.spools.administration import UnconfirmedPrint, UsageSuggestion
+from filamentry.spools.attempts import active_lines
 from filamentry.spools.books import counts, in_order, load_books, to_anchor
 from filamentry.spools.free_filament import what_is_free
 from filamentry.spools.free_filament_order import Order, comes_after, judge
@@ -25,8 +27,13 @@ from filamentry.spools.free_filament_types import (
     SpoolFacts,
 )
 from filamentry.spools.models import AttemptUsage, LedgerEntry, SettlementLine, WeighIn
-from filamentry.spools.print_contracts import Measured, NotMeasured, NotMeasuredReason
-from filamentry.spools.print_facts import SpoolReadings, entry_stretch, with_answers
+from filamentry.spools.print_contracts import Measured, MeasuredUse, NotMeasured, NotMeasuredReason
+from filamentry.spools.print_facts import (
+    CONFIRMED_AMOUNTS,
+    SpoolReadings,
+    entry_stretch,
+    with_answers,
+)
 from filamentry.spools.print_rows import later_parts, merged_records
 from filamentry.spools.print_spools import SpoolInPrint
 
@@ -218,4 +225,91 @@ def suggest_usage(session: Session, reading: WeighIn) -> UsageSuggestion | None:
                 label=attempt.label,
             ),
         ),
+    )
+
+
+def measured_use(session: Session, weigh_in_id: UUID) -> MeasuredUse | None:
+    """Read an offer again, even after newer readings. No quality or piece evidence is required.
+
+    Only a complete interval between reliable weighings can measure the whole print. A scale
+    cannot divide a combined amount between two open lines or two possible prints.
+    """
+    reading = session.get(WeighIn, weigh_in_id, populate_existing=True)
+    if reading is None or reading.why_not_counted is not None or reading.is_rough:
+        return None
+
+    spool_id = reading.spool_id
+    readings = counted_readings(session, spool_id)
+    since = [one.id for one in readings if in_order(one) >= in_order(reading)]
+    book = load_books(session, [spool_id], without_readings=since)[spool_id]
+    previous = book.reading
+    if previous is None or previous.is_rough or previous.place_at >= reading.place_at:
+        return None
+
+    candidates = []
+    for on_spool in book.facts.prints:
+        judged = judge(on_spool, book.facts.anchor)
+        if judged.order is Order.BEFORE_ANCHOR or _began_after(on_spool, reading):
+            continue
+        if judged.is_settled and not any(part.is_estimate for part in judged.came_off):
+            continue
+
+        if (
+            not on_spool.is_certain
+            or judged.order is not Order.AFTER_ANCHOR
+            or order_against(on_spool, reading) is not Order.BEFORE_ANCHOR
+        ):
+            return None
+
+        candidates.append(on_spool)
+
+    if len(candidates) != 1:
+        return None
+
+    [candidate] = candidates
+    attempt_id = candidate.print_id
+    attempt = session.get(AttemptUsage, attempt_id)
+    if attempt is None or attempt.is_removed or attempt.same_print_open:
+        return None
+
+    measured = compare(session, readings, reading, attempt_id)
+    if isinstance(measured, NotMeasured):
+        return None
+
+    lines = active_lines(session, attempt_id)
+    here = [line for line in lines if line.spool_id == spool_id]
+    pending = [
+        line for line in here if line.grams is None or line.provenance not in CONFIRMED_AMOUNTS
+    ]
+    if (lines and not here) or (here and len(pending) != 1):
+        return None
+
+    line = pending[0] if pending else None
+    others = [one.grams for one in here if one is not line and one.grams is not None]
+    rest = measured.used_g - sum(others, Decimal(0))
+    if rest < 0 or (line is not None and line.after_weigh_in_g is not None):
+        return None
+
+    basis = fingerprint(
+        {
+            "spool": spool_id,
+            "revision": book.spool.stock_revision,
+            "attempt": attempt_id,
+            "number": attempt.settlement_number,
+            "start": candidate.began_at,
+            "end": candidate.ended_by,
+            "anchors": [
+                (one.id, one.tare_id, one.place_at, one.net_g) for one in (previous, reading)
+            ],
+            "used": rest,
+        }
+    )
+    return MeasuredUse(
+        weigh_in_id,
+        attempt_id,
+        spool_id,
+        rest,
+        basis,
+        line.line_id if line else None,
+        line.channel if line else None,
     )
