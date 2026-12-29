@@ -31,11 +31,7 @@ describe('the parts of a model', () => {
     };
 
     TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        ModelStore,
-      ],
+      providers: [provideHttpClient(), provideHttpClientTesting(), ModelStore],
     });
 
     TestBed.inject(ModelStore).modelId.set('m1');

@@ -73,7 +73,12 @@ function roomWords(line: FiguresLine, extra: SpoolExtra, missesWaste: boolean): 
     : `${spool} has no room for ${total} more.`;
 }
 
-function lineWords(line: FiguresLine, plate: string, extra: SpoolExtra, missesWaste: boolean): PlanLine {
+function lineWords(
+  line: FiguresLine,
+  plate: string,
+  extra: SpoolExtra,
+  missesWaste: boolean,
+): PlanLine {
   if (line.needed_g === null || line.more_g === null) {
     return {
       text: `It isn’t known what ${plate} needs. ${grams(line.reserved_g)} is reserved.`,
@@ -133,7 +138,9 @@ export function planLines(effects: readonly FiguresEffect[]): PlanLine[] {
       lineWords(line, plate, extraOfSpool(effect.lines, line.spool_id), effect.waste_missing),
     );
 
-    lines.push(...(effect.waste_missing ? spoolLines.filter((line) => line.isWarning) : spoolLines));
+    lines.push(
+      ...(effect.waste_missing ? spoolLines.filter((line) => line.isWarning) : spoolLines),
+    );
   }
 
   const rest = effects.length - MOST_PLATES;

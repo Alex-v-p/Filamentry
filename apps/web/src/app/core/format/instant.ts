@@ -149,7 +149,10 @@ export function formatTime(value: string | null | undefined): string | null {
 }
 
 /** "today, 19:45" or "Thu 15 Jan, 19:45" in the app's time zone. */
-export function formatDateTime(value: string | null | undefined, nowMs = Date.now()): string | null {
+export function formatDateTime(
+  value: string | null | undefined,
+  nowMs = Date.now(),
+): string | null {
   return joinDayAndTime(calendarDay(value, nowMs), formatTime(value));
 }
 

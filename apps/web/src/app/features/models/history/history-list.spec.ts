@@ -20,11 +20,15 @@ it('shows the printer history’s known minimum on the model history row', async
   fixture.componentRef.setInput('modelId', 'enclosure');
   fixture.componentRef.setInput('rows', [{ print, revisions: [{ id: 'r1', label: 'a' }] }]);
   TestBed.tick();
-  http.expectOne('/api/v1/library/models/enclosure').flush({ parts: [], prints_with_unknown_contents: [] });
+  http
+    .expectOne('/api/v1/library/models/enclosure')
+    .flush({ parts: [], prints_with_unknown_contents: [] });
   await fixture.whenStable();
 
   const row = { print: { attempt_id: 'failed-print' }, used_g: '44', used_is_minimum: true };
-  for (const request of http.match(({ url }) => url === '/api/v1/printer/models/enclosure/prints')) {
+  for (const request of http.match(
+    ({ url }) => url === '/api/v1/printer/models/enclosure/prints',
+  )) {
     request.flush({ items: [row], open: [], offset: 0, total: 1 });
   }
   await fixture.whenStable();

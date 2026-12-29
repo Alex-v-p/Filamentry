@@ -410,13 +410,15 @@ describe('the plan beside the figures of a plate', () => {
     expect(page.querySelector('details')?.open).toBe(false);
     const warnings = [...page.querySelectorAll(':scope > p.text-warn')].map((p) => p.textContent);
 
-    expect(warnings).toEqual(expect.arrayContaining([
-      expect.stringContaining('Filament flushed between colours is probably not included.'),
-      expect.stringContaining('Keep extra on the 3 spools.'),
-      expect.stringContaining('Black A has no room for 2.00 g more.'),
-      expect.stringContaining('White has no room for 3.00 g more.'),
-      expect.stringContaining('For Sage.'),
-    ]));
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('Filament flushed between colours is probably not included.'),
+        expect.stringContaining('Keep extra on the 3 spools.'),
+        expect.stringContaining('Black A has no room for 2.00 g more.'),
+        expect.stringContaining('White has no room for 3.00 g more.'),
+        expect.stringContaining('For Sage.'),
+      ]),
+    );
     expect(warnings.join(' ')).not.toContain('still has room');
   });
 
