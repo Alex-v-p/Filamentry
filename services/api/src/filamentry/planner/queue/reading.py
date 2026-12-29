@@ -44,9 +44,7 @@ def current_runs(session: Session, ids: Collection[UUID]) -> dict[UUID, list[UUI
             ),
         )
         .where(RunRow.project_id.in_(ids), ProjectPlateRow.is_removed.is_(False))
-        .order_by(
-            ProjectPlateRow.position, RunRow.plate_id, RunRow.copy_number, RunRow.try_number
-        )
+        .order_by(ProjectPlateRow.position, RunRow.plate_id, RunRow.copy_number, RunRow.try_number)
     )
     copies: dict[UUID, dict[tuple[UUID, int], UUID]] = defaultdict(dict)
     for row in rows:

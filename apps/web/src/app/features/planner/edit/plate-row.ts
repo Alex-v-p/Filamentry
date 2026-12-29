@@ -165,7 +165,8 @@ export class PlateRow {
         return [{ field: 'copies', message: 'Keep the copies that have started.' }];
       }
       if (wanted < 1 || wanted > 99) {
-        const message = wanted < 1 ? 'Keep at least one copy.' : 'One plate can have up to 99 copies.';
+        const message =
+          wanted < 1 ? 'Keep at least one copy.' : 'One plate can have up to 99 copies.';
         return [{ field: 'copies', message }];
       }
       return [];
@@ -184,14 +185,10 @@ export class PlateRow {
     if (copies === previous) {
       return;
     }
-    this.draft.change(
-      { ...this.ids(), kind: 'copies', copies },
-      `the copies of ${this.name()}`,
-      {
-        done: `${this.name()} · ${copies} ${copies === 1 ? 'copy' : 'copies'}`,
-        undo: { ...this.ids(), kind: 'copies', copies: previous },
-      },
-    );
+    this.draft.change({ ...this.ids(), kind: 'copies', copies }, `the copies of ${this.name()}`, {
+      done: `${this.name()} · ${copies} ${copies === 1 ? 'copy' : 'copies'}`,
+      undo: { ...this.ids(), kind: 'copies', copies: previous },
+    });
   }
 
   protected setNeeded(value: string | null): void {

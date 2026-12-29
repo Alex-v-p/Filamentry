@@ -74,7 +74,6 @@ def get_older_pieces(
         if current:
             return OlderPiecesView(questions=older_pieces.open_questions(session, current))
 
-
     new = NewProject(
         model_id=model_id,
         sets=sets,

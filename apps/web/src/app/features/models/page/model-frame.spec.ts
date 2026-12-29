@@ -153,7 +153,9 @@ describe('the model page', () => {
     const view = await open('/m1');
     await answer(PAGE, page);
     await answer(DETAIL, detail);
-    const next = [...view.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Print next')!;
+    const next = [...view.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Print next',
+    )!;
     next.click();
     next.click();
     await settle();

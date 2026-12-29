@@ -319,7 +319,8 @@ export class AddModelsPage {
   protected facts(model: ModelToAdd): string {
     const plates = model.plates === 1 ? '1 plate' : `${model.plates} plates`;
     const grams = model.grams === null ? 'Unknown grams' : `≈${formatGrams(model.grams, 3)}`;
-    const time = model.duration_s === null ? 'unknown time' : `≈${formatDuration(model.duration_s)}`;
+    const time =
+      model.duration_s === null ? 'unknown time' : `≈${formatDuration(model.duration_s)}`;
 
     return `${plates}, ${grams}, ${time}`;
   }

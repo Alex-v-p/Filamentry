@@ -103,10 +103,13 @@ describe('AddModelsPage', () => {
         item_id: 'q',
         run_id: String(i),
         state: i < 8 ? 'ready' : 'waiting',
-        reasons: i < 8 ? [] : [i < 10 ? 'need slicing' : i === 10 ? 'waits for fit' : 'needs filament'],
+        reasons:
+          i < 8 ? [] : [i < 10 ? 'need slicing' : i === 10 ? 'waits for fit' : 'needs filament'],
       })),
     });
-    expect(text()).toContain('12 plates · 8 ready · 2 need slicing · 1 waits for fit · 1 needs filament');
+    expect(text()).toContain(
+      '12 plates · 8 ready · 2 need slicing · 1 waits for fit · 1 needs filament',
+    );
     await press('Undo');
     http.expectOne('/api/v1/planner/undo/event').flush({ detail: 'Taken out.' });
     await settle();
@@ -170,7 +173,9 @@ describe('AddModelsPage', () => {
     await press('Add models');
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('.err-t')?.textContent).toBe('Choose a model.');
-    expect(page.querySelector('app-submit-summary button')?.textContent?.trim()).toBe('Choose a model.');
+    expect(page.querySelector('app-submit-summary button')?.textContent?.trim()).toBe(
+      'Choose a model.',
+    );
     expect(document.activeElement).toBe(page.querySelector('input[type=checkbox]'));
     http.expectNone(ADD);
     http.expectNone(QUEUE);

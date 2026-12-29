@@ -110,9 +110,7 @@ export class FilamentPicker {
   readonly isChanged = computed(() => JSON.stringify(this.rule()) !== JSON.stringify(this.value()));
 
   protected readonly mistake = computed(() =>
-    this.pick() === 'same' && this.same().length === 0
-      ? 'Tick at least one of the three.'
-      : null,
+    this.pick() === 'same' && this.same().length === 0 ? 'Tick at least one of the three.' : null,
   );
 
   protected readonly feedback = new SubmitFeedback({

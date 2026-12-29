@@ -565,7 +565,10 @@
 
     <app-submit-summary [feedback]="feedback" />
 
-    @if (!added() && !unanswered() && (queued() || (!canAdd() && !isWaiting())) && quickWish(); as wish) {
+    @if (
+      !added() && !unanswered() && (queued() || (!canAdd() && !isWaiting())) && quickWish();
+      as wish
+    ) {
       <p class="s m">Queue these copies now. Save any new figures separately.</p>
       <app-queue-actions
         [request]="wish"

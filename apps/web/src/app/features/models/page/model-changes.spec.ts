@@ -146,7 +146,9 @@ describe('the plan on the model page', () => {
   }
 
   async function detailedPrint(view: HTMLElement, element: () => HTMLElement) {
-    [...view.querySelectorAll('button')].find((button) => button.textContent?.includes('More'))!.click();
+    [...view.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes('More'))!
+      .click();
     await settle();
     return [...element().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((button) =>
       /Print again|Plan a print|Open plan/.test(button.textContent!),
@@ -162,9 +164,11 @@ describe('the plan on the model page', () => {
       await settle();
     };
     await tap('Plan this project');
-    http.expectOne((req) => req.url === '/api/v1/planner/add/models').flush({
-      items: [{ model_id: 'm1', plates: 12 }],
-    });
+    http
+      .expectOne((req) => req.url === '/api/v1/planner/add/models')
+      .flush({
+        items: [{ model_id: 'm1', plates: 12 }],
+      });
     await settle();
     await tap('Add 12 plates');
     const add = http.expectOne('/api/v1/planner/queue');

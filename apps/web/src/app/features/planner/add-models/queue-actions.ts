@@ -46,7 +46,12 @@ export class QueueActions {
   protected readonly message = signal('');
   private readonly scope = computed(() => {
     const target = this.request();
-    return JSON.stringify([target?.model_id, target?.part_id, target?.revision_id, target?.plate_id]);
+    return JSON.stringify([
+      target?.model_id,
+      target?.part_id,
+      target?.revision_id,
+      target?.plate_id,
+    ]);
   });
   protected readonly result = linkedSignal<Target, QueueItem | undefined>({
     source: () => ({ item: this.entry(), scope: this.scope() }),
@@ -88,7 +93,9 @@ export class QueueActions {
   });
 
   protected readonly addText = computed(() => {
-    const model = this.preview.data()?.items.find((one) => one.model_id === this.request()?.model_id);
+    const model = this.preview
+      .data()
+      ?.items.find((one) => one.model_id === this.request()?.model_id);
     if (model?.is_in_plan) {
       return 'Add to queue';
     }
@@ -121,9 +128,9 @@ export class QueueActions {
 
     const count = item.run_ids.length;
     const ids = new Set(item.run_ids);
-    const rows = this.forecast.data()?.rows.filter(
-      (row) => row.item_id === item.item_id && row.run_id && ids.has(row.run_id),
-    );
+    const rows = this.forecast
+      .data()
+      ?.rows.filter((row) => row.item_id === item.item_id && row.run_id && ids.has(row.run_id));
     const facts = [count === 1 ? '1 plate' : `${count} plates`];
     if (rows?.length === count && new Set(rows.map((row) => row.run_id)).size === count) {
       const ready = rows.filter((row) => row.state === 'ready').length;
@@ -214,7 +221,8 @@ export class QueueActions {
           mode: operation === 'another_set' ? 'another_set' : 'reuse',
           priority: operation === 'front' ? 'next' : 'normal',
         },
-        (body, idempotencyKey) => this.queue.post('/api/v1/planner/queue', { body, idempotencyKey }),
+        (body, idempotencyKey) =>
+          this.queue.post('/api/v1/planner/queue', { body, idempotencyKey }),
         (stored) => of(stored as unknown as QueueItem),
       );
     } else if (item && operation !== 'undo') {

@@ -220,9 +220,10 @@ export class PrintMore {
       const before = draftWishes(draft).again.get(againKey(projectId, plateId)) ?? 0;
 
       if (before + times > 99) {
-        const message = before === 99
-          ? 'The draft already has 99 copies. Change it in What to print.'
-          : `The draft already has ${before} copies. Add up to ${99 - before} more.`;
+        const message =
+          before === 99
+            ? 'The draft already has 99 copies. Change it in What to print.'
+            : `The draft already has ${before} copies. Add up to ${99 - before} more.`;
         this.feedback.refuse(
           new ApiProblem({
             kind: 'problem',

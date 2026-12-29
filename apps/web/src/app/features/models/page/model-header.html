@@ -48,7 +48,11 @@
       />
 
       <div class="row g8 wrap">
-        <button appButton class="min-h-11" (click)="actions.logPrint(data.model, $any($event.currentTarget))">
+        <button
+          appButton
+          class="min-h-11"
+          (click)="actions.logPrint(data.model, $any($event.currentTarget))"
+        >
           Log a print
         </button>
 

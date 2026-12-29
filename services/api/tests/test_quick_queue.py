@@ -59,9 +59,7 @@ def test_twelve_plates_and_one_missing_part(scene: PartsScene) -> None:
     assert len(set(item.run_ids)) == len(item.run_ids) == 12
     assert item.missing_part_ids == [lid]
     assert item.project_id is not None
-    assert scene.plates["12"] not in {
-        session.get_one(RunRow, run).plate_id for run in item.run_ids
-    }
+    assert scene.plates["12"] not in {session.get_one(RunRow, run).plate_id for run in item.run_ids}
     assert not scene.progress(item.project_id).is_complete
 
     lid_revision = library.add_revision(session, OWNER, NewRevision(lid, "1"))
@@ -161,18 +159,14 @@ def test_nine_builds_and_a_wish(scene: PartsScene) -> None:
     for _ in range(9):
         scene.build(another=True)
 
-    item = service.add(
-        scene.session, QueueCreate(model_id=scene.model_id, mode="another_set")
-    )
+    item = service.add(scene.session, QueueCreate(model_id=scene.model_id, mode="another_set"))
     assert item.project_id is None and "9" in item.reasons[0]
 
 
 def test_two_devices_and_lost_answer(scene: PartsScene, client: TestClient) -> None:
     scene.print_plate("04")
     first = service.add(scene.session, QueueCreate(model_id=scene.model_id))
-    second = service.add(
-        scene.session, QueueCreate(model_id=scene.model_id, mode="another_set")
-    )
+    second = service.add(scene.session, QueueCreate(model_id=scene.model_id, mode="another_set"))
     assert first.project_id and second.project_id
     assert scene.progress(first.project_id).pieces_ready == 0
     scene.session.commit()

@@ -364,7 +364,11 @@ export class PrintDrawer {
   protected readonly quickWish = computed(() => {
     const answer = this.answer();
     const plates = answer?.plates.filter((plate) => plate.is_ticked) ?? [];
-    if (!answer || !plates.length || (plates.length > 1 && plates.length !== answer.plates.length)) {
+    if (
+      !answer ||
+      !plates.length ||
+      (plates.length > 1 && plates.length !== answer.plates.length)
+    ) {
       return null;
     }
     return {
@@ -423,7 +427,9 @@ export class PrintDrawer {
         });
       }
     }
-    return issues.length ? issues : [{ message: this.addReason() ?? 'Review the selected plates.' }];
+    return issues.length
+      ? issues
+      : [{ message: this.addReason() ?? 'Review the selected plates.' }];
   }
 
   protected readonly canSave = computed(

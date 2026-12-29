@@ -98,9 +98,7 @@ def record(
     )
 
 
-def restore(
-    session: Session, root: ActivityEntry, *, is_undo: bool
-) -> tuple[dict[str, Any], str]:
+def restore(session: Session, root: ActivityEntry, *, is_undo: bool) -> tuple[dict[str, Any], str]:
     if root.target_id is None or (wish := session.get(QueueRow, root.target_id)) is None:
         raise ConflictError("This queue item no longer exists.")
 
@@ -167,9 +165,7 @@ def restore(
     return {"queue": change(source, target)}, "Queue updated."
 
 
-def _return_to_waiting(
-    session: Session, project: ProjectRow, created: snapshots.Snapshot
-) -> None:
+def _return_to_waiting(session: Session, project: ProjectRow, created: snapshots.Snapshot) -> None:
     """Only take back execution rows still exactly as this resize created them."""
     ids = projects.run_ids_of(session, project.id)
     if (

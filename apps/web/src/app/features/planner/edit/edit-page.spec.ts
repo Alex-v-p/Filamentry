@@ -127,8 +127,8 @@ describe('EditPage', () => {
     await press('Set deadline');
     const picker = document.querySelector('app-deadline-picker')!;
     const fields = [...picker.querySelectorAll('.err-t')].map((e) => e.textContent?.trim());
-    const reasons = [...picker.querySelectorAll('app-submit-summary button')].map(
-      (e) => e.textContent?.trim(),
+    const reasons = [...picker.querySelectorAll('app-submit-summary button')].map((e) =>
+      e.textContent?.trim(),
     );
     expect(fields).toEqual(['Enter a day.', 'Enter a time.']);
     expect(reasons).toEqual(fields);

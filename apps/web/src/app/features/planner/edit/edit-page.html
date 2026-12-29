@@ -35,7 +35,9 @@
     <button type="button" class="btn mt-3" (click)="parts.set(null)">Cancel</button>
   }
 } @else {
-  <p class="s m mb-6">Queue changes save at once. Plate details stay in your draft until you accept a plan.</p>
+  <p class="s m mb-6">
+    Queue changes save at once. Plate details stay in your draft until you accept a plan.
+  </p>
 
   <app-load-state
     [resource]="view"
@@ -52,7 +54,9 @@
 
         @if (recent(); as saved) {
           <section class="panel col g8 p-4">
-            <h2 class="t3">{{ saved.state === 'removed' ? 'Removed from queue' : 'Build complete' }}</h2>
+            <h2 class="t3">
+              {{ saved.state === 'removed' ? 'Removed from queue' : 'Build complete' }}
+            </h2>
             <app-queue-actions placement="edit" [entry]="saved" (changed)="remember($event)" />
           </section>
         }
@@ -71,9 +75,7 @@
         } @else {
           <app-submit-summary [feedback]="feedback" />
           <div class="row g8 wrap" [appSubmitFeedback]="feedback">
-            <button appButton kind="primary" (click)="feedback.submit()">
-              See the new plan
-            </button>
+            <button appButton kind="primary" (click)="feedback.submit()">See the new plan</button>
 
             <button
               appButton

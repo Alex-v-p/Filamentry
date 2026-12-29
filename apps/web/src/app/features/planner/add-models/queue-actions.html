@@ -46,12 +46,23 @@
         }
 
         @if (item.state !== 'removed' && item.state !== 'complete') {
-          <button appButton class="min-h-11" [attr.aria-expanded]="more()" (click)="more.set(!more())">
+          <button
+            appButton
+            class="min-h-11"
+            [attr.aria-expanded]="more()"
+            (click)="more.set(!more())"
+          >
             Change
           </button>
         }
       } @else if (placement() === 'model' && !planning()) {
-        <button appButton kind="primary" class="min-h-11" [saving]="isSaving()" (click)="run('front')">
+        <button
+          appButton
+          kind="primary"
+          class="min-h-11"
+          [saving]="isSaving()"
+          (click)="run('front')"
+        >
           Print next
         </button>
         @if (multipart()) {
@@ -64,7 +75,9 @@
           {{ addText() }}
         </button>
         @if (planning()) {
-          <button appButton class="min-h-11" (click)="details.emit()">Parts, copies and colours</button>
+          <button appButton class="min-h-11" (click)="details.emit()">
+            Parts, copies and colours
+          </button>
           <button appButton class="min-h-11" (click)="planning.set(false)">Cancel</button>
         }
       }
