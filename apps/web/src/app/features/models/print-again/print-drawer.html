@@ -598,14 +598,14 @@
   @if (!added() && !queued() && answer()) {
     <button
       surfaceMain
-      appButton
-      kind="primary"
-      busyText="Adding"
-      [saving]="isSaving()"
-      [reasonId]="addReason() ? 'print-add-reason' : null"
+      type="button"
+      class="btn pri min-h-11"
+      [disabled]="isSaving()"
+      [attr.aria-busy]="isSaving() || null"
+      [attr.aria-describedby]="addReason() ? 'print-add-reason' : null"
       (click)="feedback.submit()"
     >
-      Add to plan
+      {{ isSaving() ? 'Adding' : 'Add to plan' }}
     </button>
   }
 </app-surface-frame>

@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { settle as settleSave } from '../../../shared/ui/surface/surface-testing';
 import { ModelStore } from '../data/model-store';
 import { modelsRoutes } from '../models.routes';
 import { ModelFrame } from './model-frame';
@@ -170,7 +171,9 @@ describe('the model page', () => {
       reasons: ['Needs a file.'],
       version: 1,
     });
-    await settle();
+    await settleSave();
+    harness.detectChanges();
+    http.expectNone('/api/v1/planner/queue');
     expect(text()).toContain('Needs a file.');
   });
 

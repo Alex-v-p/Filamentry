@@ -177,7 +177,9 @@ def test_two_devices_and_lost_answer(scene: PartsScene, client: TestClient) -> N
             headers={"Idempotency-Key": str(uuid4())},
             json={"version": item.version, "operation": "reuse_pieces"},
         )
-        return response.status_code
+        status = response.status_code
+        assert isinstance(status, int)
+        return status
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(take, (first, second))) == [200, 409]

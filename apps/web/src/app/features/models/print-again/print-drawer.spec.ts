@@ -405,7 +405,9 @@ describe('the drawer of Print again', () => {
     expect(quietCopy).toContain('Print time unknown');
 
     // Quick rule 4. A missing time is explained on submission and opens the hours field.
+    expect(add.disabled).toBe(false);
     expect(add.hasAttribute('aria-disabled')).toBe(false);
+    expect(add.getAttribute('aria-describedby')).toBe('print-add-reason');
     add.click();
     await settle();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Hours, Plate 1');

@@ -3,6 +3,8 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { Clock } from '../../../core/format/clock';
+import { FORM_SURFACES } from '../../../shared/ui/forms/pickers/form-surfaces';
+import { Surfaces } from '../../../shared/ui/surface';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, button, press, setUpOrganise } from '../../library/select/organise-testing';
 import { EditPage } from './edit-page';
@@ -67,7 +69,7 @@ describe('EditPage', () => {
 
   beforeEach(async () => {
     sessionStorage.clear();
-    http = await setUpOrganise();
+    http = await setUpOrganise([{ provide: FORM_SURFACES, useExisting: Surfaces }]);
     fixture = TestBed.createComponent(EditPage);
     document.querySelector('main')!.append(fixture.nativeElement);
     await answer(http, EDIT, VIEW);
