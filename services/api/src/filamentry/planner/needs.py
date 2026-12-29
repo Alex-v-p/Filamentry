@@ -86,8 +86,7 @@ def _parts_on_plates(
         for model in models
     }
     in_use = {
-        model.id: {part.revision_id: part.part_id for part in model.needed}
-        for model in models
+        model.id: {part.revision_id: part.part_id for part in model.needed} for model in models
     }
     not_in_use = {
         one for model_id in on_plates for one in on_plates[model_id] - in_use[model_id].keys()
