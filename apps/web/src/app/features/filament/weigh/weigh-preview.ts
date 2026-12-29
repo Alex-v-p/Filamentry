@@ -89,6 +89,7 @@ export function createLivePreview(
     round();
 
     if (wanted === null) {
+      answer.set(null);
       return;
     }
 

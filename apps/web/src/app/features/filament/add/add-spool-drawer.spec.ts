@@ -39,7 +39,7 @@ describe('"Add a spool"', () => {
     await answerStart();
     await type('app-text-field input', 'Black D');
     await press('Weigh');
-    await type('app-how-much-fields app-grams-field input', '392');
+    await type('app-how-much-fields app-spool-grams-field input', '392');
     await press('Use ≈199 g, like Black D. Marked as rough.');
   }
 
@@ -105,12 +105,61 @@ describe('"Add a spool"', () => {
     await press('Full');
     await press('Add spool');
     expect(http.match(SPOOLS)).toHaveLength(0);
-    expect(document.activeElement?.closest('app-grams-field')?.textContent).toContain(
+    expect(document.activeElement?.closest('app-spool-grams-field')?.textContent).toContain(
       'Full spool holds',
     );
     expect(document.querySelector('app-submit-summary')?.textContent).toContain(
       'Enter what a full spool holds.',
     );
+  });
+
+  it.each([
+    ['Full', 'full'],
+    ['Weigh', 'gross'],
+    ['About', 'rough'],
+  ])('refuses a third decimal in %s without replacing the typed weight (D4)', async (mode, key) => {
+    await press(mode);
+    const selector = `app-how-much-fields [appSubmitField="${key}"] input`;
+    await type(selector, '1.234');
+    const input = document.querySelector<HTMLInputElement>(selector)!;
+    input.blur();
+    await press('Add spool');
+    http.expectNone(SPOOLS);
+    expect(input.value).toBe('1.234');
+    expect(document.activeElement).toBe(input);
+    expect(input.closest('.field')?.textContent).toContain('Use at most two decimals.');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'Use at most two decimals.',
+    );
+    expect(document.querySelector('[data-filament-left]')?.textContent).not.toContain('1,234');
+  });
+
+  it.each([
+    ['12,34', '≈12.34 g', '12.34'],
+    ['1,234', '≈1,234 g', '1234.00'],
+  ])('takes three taps and one entry for Full with %s', async (typed, shown, grams) => {
+    await press('Full');
+    await type('app-how-much-fields input', typed);
+    expect(document.querySelector('[data-filament-left]')?.textContent).toContain(shown);
+    const request = await addSpool();
+    expect(request.request.body).toMatchObject({
+      bought_net_g: grams,
+      reading: { rough_net_g: grams },
+    });
+  });
+
+  it('keeps an invalid typed empty weight visible and out of the stock preview', async () => {
+    await press('Weigh');
+    await type('app-how-much-fields [appSubmitField="gross"] input', '1500');
+    const tare = 'app-how-much-fields [appSubmitField="tare"] input';
+    await type(tare, '1.234');
+    await press('Add spool');
+    expect(document.activeElement).toBe(document.querySelector(tare));
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'Use at most two decimals.',
+    );
+    http.expectNone((one) => one.url.endsWith('/filament-left'));
+    http.expectNone(SPOOLS);
   });
 
   it('sends a copied empty weight as a guess', async () => {
@@ -155,7 +204,7 @@ describe('"Add a spool"', () => {
 
   it('takes another number as the owner’s own', async () => {
     await fillIn();
-    await type('app-how-much-fields app-grams-field:nth-of-type(2) input', '201');
+    await type('app-how-much-fields app-spool-grams-field:nth-of-type(2) input', '201');
 
     const request = await addSpool();
 

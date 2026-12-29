@@ -1,5 +1,5 @@
 /** The owner's answers to the two questions about a print. Each belongs to the print it was about. */
-import type { WeighForm } from './weigh-form';
+import { NOTHING_SEEN, type WeighForm } from './weigh-form';
 import type { WeighQuestionState } from './weigh-question';
 import type { WeighPreview, WeighedWhen } from './weigh-types';
 import type { Choices } from './weigh-view-types';
@@ -58,6 +58,8 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
     forget(): void {
       const fields = form()!.fields;
 
+      question.forget();
+      fields.seen().value.set(NOTHING_SEEN);
       fields.when().value.set(null);
       fields.useForPrint().value.set(null);
       fields.isHeavierRight().value.set(false);

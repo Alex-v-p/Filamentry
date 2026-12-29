@@ -2,11 +2,12 @@
 import { Component, input, viewChild } from '@angular/core';
 import { FieldTree, FormField } from '@angular/forms/signals';
 
-import { GramsField, SubmitFieldDirective, TextField } from '../../../shared/ui/forms';
+import { SubmitFieldDirective, TextField } from '../../../shared/ui/forms';
+import { SpoolGramsField } from './spool-grams-field';
 
 @Component({
   selector: 'app-purchase-fields',
-  imports: [FormField, GramsField, SubmitFieldDirective, TextField],
+  imports: [FormField, SpoolGramsField, SubmitFieldDirective, TextField],
   host: { class: 'col g16' },
   template: `
     <app-text-field label="Brand" optional appSubmitField="brand" [formField]="brand()" />
@@ -34,7 +35,7 @@ import { GramsField, SubmitFieldDirective, TextField } from '../../../shared/ui/
     />
 
     @if (showFull()) {
-      <app-grams-field
+      <app-spool-grams-field
         appSubmitField="full"
         label="Full spool holds"
         optional

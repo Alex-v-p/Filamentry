@@ -1,12 +1,13 @@
 import { Component, Injector, afterNextRender, inject, input, viewChild } from '@angular/core';
 import { FieldTree, FormField } from '@angular/forms/signals';
 
-import { GramsField, SubmitFieldDirective } from '../../../shared/ui/forms';
+import { SubmitFieldDirective } from '../../../shared/ui/forms';
+import { SpoolGramsField } from '../forms/spool-grams-field';
 import type { HowMuch, TareAnswer } from './add-values';
 
 @Component({
   selector: 'app-how-much-fields',
-  imports: [FormField, GramsField, SubmitFieldDirective],
+  imports: [FormField, SpoolGramsField, SubmitFieldDirective],
   host: { class: 'block' },
   template: `
     <fieldset class="col g12">
@@ -28,14 +29,14 @@ import type { HowMuch, TareAnswer } from './add-values';
 
       @switch (howMuch()().value()) {
         @case ('weigh') {
-          <app-grams-field
+          <app-spool-grams-field
             appSubmitField="gross"
             label="Weight on the scale"
             hint="Spool and filament together"
             [formField]="gross()"
           />
 
-          <app-grams-field
+          <app-spool-grams-field
             appSubmitField="tare"
             label="Empty weight"
             optional
@@ -44,7 +45,7 @@ import type { HowMuch, TareAnswer } from './add-values';
           />
         }
         @case ('rough') {
-          <app-grams-field
+          <app-spool-grams-field
             appSubmitField="rough"
             label="About how much?"
             hint="Saved as an estimate."
@@ -52,7 +53,7 @@ import type { HowMuch, TareAnswer } from './add-values';
           />
         }
         @case ('full') {
-          <app-grams-field
+          <app-spool-grams-field
             appSubmitField="full"
             label="Full spool holds"
             hint="Use the amount on the label as an estimate."
@@ -76,7 +77,7 @@ export class HowMuchFields {
   readonly locked = input(false);
 
   private readonly injector = inject(Injector);
-  private readonly first = viewChild(GramsField);
+  private readonly first = viewChild(SpoolGramsField);
 
   protected readonly answers = [
     { value: 'full', text: 'Full' },

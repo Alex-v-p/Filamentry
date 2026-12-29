@@ -299,6 +299,7 @@ export class WeighPanel implements OnInit {
         break;
       case 'weigh_again':
         this.state.form()!.fields.weight().value.set('');
+        this.state.answers.forget();
         this.state.isChecked.set(false);
         this.focusWeight();
         break;
@@ -340,9 +341,8 @@ export class WeighPanel implements OnInit {
     form.fields.isHeavierRight().value.set(false);
 
     if (field === 'weight') {
-      if (!form.values().weight && !this.state.question.shown().running) {
-        form.fields.when().value.set(null);
-        this.state.question.forget();
+      if (!form.values().weight.trim()) {
+        this.state.answers.forget();
       }
       this.state.isChecked.set(false);
     }

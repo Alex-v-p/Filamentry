@@ -11,11 +11,11 @@ import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback/note';
 import {
   EditFormDirective,
-  GramsField,
   SubmitFieldDirective,
   SubmitSummary,
   createEditForm,
 } from '../../../shared/ui/forms';
+import { SpoolGramsField } from './spool-grams-field';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -69,7 +69,7 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
     Button,
     EditFormDirective,
     FormField,
-    GramsField,
+    SpoolGramsField,
     Note,
     SubmitFieldDirective,
     SubmitSummary,
@@ -80,7 +80,7 @@ function tooHeavyText(problem: ApiProblem | null, nowMs: number): string | null 
   template: `
     <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
       <form class="col g12" #editor="appEditForm" [appEditForm]="form">
-        <app-grams-field
+        <app-spool-grams-field
           appSubmitField="tare"
           label="Empty spool"
           [formField]="form.fields.tare"

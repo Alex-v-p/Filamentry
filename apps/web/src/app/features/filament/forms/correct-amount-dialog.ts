@@ -20,13 +20,13 @@ import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
   FieldRefusals,
-  GramsField,
   RadioField,
   SubmitFieldDirective,
   SubmitSummary,
   TextAreaField,
   createEditForm,
 } from '../../../shared/ui/forms';
+import { SpoolGramsField } from './spool-grams-field';
 import {
   MovesFocusOn,
   SurfaceFrame,
@@ -71,7 +71,7 @@ const LONGEST_NOTE = 200;
     Button,
     EditFormDirective,
     FormField,
-    GramsField,
+    SpoolGramsField,
     MovesFocusOn,
     RadioField,
     SubmitFieldDirective,
@@ -94,7 +94,7 @@ const LONGEST_NOTE = 200;
             />
           }
 
-          <app-grams-field
+          <app-spool-grams-field
             appSubmitField="grams"
             [label]="gramsFieldLabel()"
             [formField]="form.fields.grams"

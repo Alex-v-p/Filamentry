@@ -35,6 +35,20 @@ describe('the edit drawer', () => {
 
   afterEach(() => cleanUpPage());
 
+  it('refuses a third decimal when editing the full weight and keeps the entry', async () => {
+    openEditSpoolDrawer(TestBed.inject(Surfaces), { spoolId: 'black-a', field: null });
+    await answer(http, SPOOL, stored);
+    const full = 'app-purchase-fields [appSubmitField="full"] input';
+    await type(full, '1.234');
+    await press('Save');
+    expect(document.activeElement).toBe(document.querySelector(full));
+    expect(document.querySelector<HTMLInputElement>(full)?.value).toBe('1.234');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'Use at most two decimals.',
+    );
+    http.expectNone(SPOOL);
+  });
+
   it('clears descriptions without changing a capacity, a note or any stored grams', async () => {
     openEditSpoolDrawer(TestBed.inject(Surfaces), { spoolId: 'black-a', field: null });
     await answer(http, SPOOL, { ...stored, notes: 'Top shelf' });

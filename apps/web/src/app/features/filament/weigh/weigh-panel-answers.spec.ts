@@ -77,6 +77,80 @@ describe('the answers of the weigh panel', () => {
       await page.answerPreview(answered(one));
     }
 
+    it('keeps Before when another device confirms 24 g after the 100 g reading (D4 I461)', async () => {
+      await page.answerFacts('200');
+      await page.weigh('300', asksWhen());
+      await page.choose(0);
+      await page.answerPreview(answered());
+      await refresh();
+      await page.answerPreview(
+        preview({ prints: [], reading_net_g: '100', after: amount({ net_g: '76' }) }),
+      );
+      await page.settle(300);
+      page.http.expectNone(({ url }) => url.endsWith('/preview'));
+      expect(page.radios).toHaveLength(0);
+      expect(page.element.textContent).toContain('76 g');
+      await page.press('Save weight');
+      expect(page.save().request.body).toMatchObject({
+        gross_g: '300',
+        when: 'before',
+        seen_attempt_id: X.attempt_id,
+        weight_only: true,
+      });
+    });
+
+    it('keeps After it started when the print ends and no longer needs a question', async () => {
+      await answerFor();
+      await refresh();
+      await page.answerPreview(preview({ prints: [] }));
+      await page.press('Save weight');
+      expect(page.save().request.body).toMatchObject({
+        when: 'after_start',
+        seen_attempt_id: X.attempt_id,
+      });
+    });
+
+    it.each(['Weigh again', 'clear'])('forgets Before on a fresh reading via %s', async (action) => {
+      await page.weigh('400', asksWhen());
+      await page.choose(0);
+      await page.answerPreview(preview({ question: 'heavier', prints: [X] }));
+      expect(chosen()).toBe(0);
+      if (action === 'clear') {
+        await page.type('');
+      } else {
+        await page.press('Weigh again');
+      }
+      expect(page.weight.value).toBe('');
+      expect(page.radios).toHaveLength(0);
+      await page.type('356');
+      const request = page.http.expectOne(({ url }) => url.endsWith('/preview'));
+      expect(request.request.body).toMatchObject({ when: null, seen_attempt_id: null });
+      request.flush(asksWhen());
+      await page.settle();
+      expect(chosen()).toBe(2);
+      await page.press('Save weight');
+      expect(page.save().request.body).toMatchObject({
+        gross_g: '356',
+        when: 'not_sure',
+        seen_attempt_id: X.attempt_id,
+      });
+    });
+
+    it('does not reuse a question when the fresh reading happens to weigh the same', async () => {
+      await page.weigh('356', asksWhen(X));
+      await page.type('');
+      await page.type('356');
+      expect(page.radios).toHaveLength(0);
+      await page.answerPreview(asksWhen(Y));
+      expect(chosen()).toBe(2);
+      await page.press('Save weight');
+      expect(page.save().request.body).toMatchObject({
+        when: 'not_sure',
+        seen_attempt_id: Y.attempt_id,
+        seen_attempt_ids: [Y.attempt_id],
+      });
+    });
+
     it('names its print in a preview too, so that the server asks again for another one', async () => {
       await page.weigh('356', asksWhen());
       await page.choose(1);

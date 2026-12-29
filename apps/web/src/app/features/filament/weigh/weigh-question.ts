@@ -113,8 +113,14 @@ export function createQuestion(sources: QuestionSources) {
       const { running, measured } = shown();
       const isPossible = answers?.when?.value !== 'after_end' || !!running?.can_have_ended;
 
+      // D4 I461: the server stops listing an ended print once the timing answer
+      // settles its question. Saving still needs that answer to place the reading.
       return {
-        when: !!answers?.when && (when() === null || !isPossible),
+        when:
+          !!answers?.when &&
+          (running
+            ? when() === null || !isPossible
+            : measured?.attempt_id === answers.when.attemptId),
         useForPrint:
           !!answers?.useForPrint &&
           measured !== null &&
