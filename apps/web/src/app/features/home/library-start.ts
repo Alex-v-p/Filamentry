@@ -155,6 +155,8 @@ export class LibraryStart {
     return saved && print?.id === saved.printId && print.state !== 'running' ? print : null;
   });
 
+  protected readonly lastSavedPrintId = computed(() => this.lastSave()?.printId);
+
   protected readonly undoId = computed(() => {
     const undo = this.lastSave()?.undo;
 

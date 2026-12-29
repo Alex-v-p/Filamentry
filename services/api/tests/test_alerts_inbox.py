@@ -175,10 +175,16 @@ def test_mark_all_seen_leaves_what_arrived_after_the_page_was_read(
     _report(session_factory, signal(AlertCategory.TEMPERATURE, 1))
     headers = _key()
 
-    for _ in range(2):
-        answer = client.post("/api/v1/alerts/seen", json={"as_of": as_of}, headers=headers)
-        assert answer.json() == {"changed": 1}
+    answer = client.post("/api/v1/alerts/seen", json={"as_of": as_of}, headers=headers)
+    saved = answer.json()
+    assert answer.status_code == 200
+    assert saved == {"changed": 1, "event_id": str(UUID(saved["event_id"]))}
+    assert _actions(session_factory).count("alerts.all_seen") == 1
 
+    replay = client.post("/api/v1/alerts/seen", json={"as_of": as_of}, headers=headers)
+    assert replay.status_code == 200
+    assert replay.json() == saved
+    assert _actions(session_factory).count("alerts.all_seen") == 1
     assert _bell(client) == (1, 0)
 
 

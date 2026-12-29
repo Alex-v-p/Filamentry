@@ -71,16 +71,22 @@ def test_mark_all_seen_crosses_the_page_and_leaves_late_arrivals(
 
     body = {"as_of": summary["as_of"]}
     headers = {"Idempotency-Key": str(uuid4())}
-    for _ in range(2):
-        response = client.post("/api/v1/alerts/seen", json=body, headers=headers)
-        assert response.status_code == 200
-        assert response.json()["changed"] == 27
+    response = client.post("/api/v1/alerts/seen", json=body, headers=headers)
+    assert response.status_code == 200
+    marked = response.json()
+    assert marked["changed"] == 27
+    assert marked["event_id"]
+
+    replay = client.post("/api/v1/alerts/seen", json=body, headers=headers)
+    assert replay.status_code == 200
+    assert replay.json() == marked
 
     remaining = client.get("/api/v1/alerts", params={"new_only": True}).json()
     assert [row["id"] for row in remaining["items"]] == [str(late.incident_id)]
 
     activity = client.get("/api/v1/activity", params={"action": "alerts.all_seen"}).json()
-    event_id = activity["items"][0]["id"]
+    assert [entry["id"] for entry in activity["items"]] == [marked["event_id"]]
+    event_id = marked["event_id"]
     undone = client.post(
         f"/api/v1/activity/{event_id}/undo", headers={"Idempotency-Key": str(uuid4())}
     )

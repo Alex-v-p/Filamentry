@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Icon } from '../../shared/ui/icon/icon';
 import { PhoneForm } from '../../shared/ui/surface/phone-form';
 import { Tooltip } from '../../shared/ui/surface/tooltip';
-import { ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
+import { ALERT_COUNT, ALERTS_POPOVER, SURFACE_OPENER } from './shell-sources';
 
 /** The bell with alerts that need attention. */
 @Component({
@@ -59,7 +59,11 @@ export class AlertsBell {
     'absolute top-1 right-1 h-[18px] min-w-[18px] rounded-full bg-ink px-[3px] ' +
     'text-center text-xs leading-[18px] text-ground';
 
-  protected readonly badge = computed(() => alertBadge(this.count()));
+  private readonly alertCount = inject(ALERT_COUNT);
+
+  protected readonly badge = computed(() =>
+    alertBadge(this.count(), this.alertCount.failed?.() === false),
+  );
 
   protected readonly tooltip = computed(() => alertsTooltip(this.count(), this.mutedFailures()));
 
@@ -83,8 +87,12 @@ export class AlertsBell {
   }
 }
 
-export function alertBadge(count: number | null): string | null {
-  if (!count) {
+export function alertBadge(count: number | null, loading = false): string | null {
+  if (count === null) {
+    return loading ? null : '?';
+  }
+
+  if (count === 0) {
     return null;
   }
 

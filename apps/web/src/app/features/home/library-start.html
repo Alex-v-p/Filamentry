@@ -58,7 +58,7 @@
     </article>
   }
 
-  @if (!alert() && manualPrint(); as print) {
+  @if (manualPrint(); as print) {
     <article class="panel col g8 px-3 py-2.5">
       <div class="row g8 wrap">
         <p class="b grow [overflow-wrap:anywhere]">
@@ -106,7 +106,9 @@
           Change
         </button>
 
-        <ng-container [ngTemplateOutlet]="undo" />
+        @if (lastSavedPrintId() === print.id) {
+          <ng-container [ngTemplateOutlet]="undo" />
+        }
       </div>
     </article>
   } @else if (!alert() && situation(); as status) {

@@ -17,6 +17,8 @@ export interface AlertCountSource {
 
   readonly failuresWhileMuted: Signal<number>;
 
+  readonly failed?: Signal<boolean>;
+
   /** Keeps asking until the caller is destroyed. Call in an injection context. */
   watch(): void;
 
@@ -27,10 +29,12 @@ export interface AlertCountSource {
 /** The bell's numbers from the alerts API, which already leaves out what the bell doesn't count. */
 export function alertSummarySource(): AlertCountSource {
   const summary = signal<AlertSummary | null>(null);
+  const failed = signal(false);
   let askAgain: () => void = () => undefined;
 
   return {
     refresh: () => askAgain(),
+    failed: failed.asReadonly(),
     count: computed(() => summary()?.actionable_count ?? null),
     failuresWhileMuted: computed(() => summary()?.failures_while_muted ?? 0),
     watch: () => {
@@ -43,6 +47,8 @@ export function alertSummarySource(): AlertCountSource {
       });
 
       askAgain = () => poller.refresh();
+
+      effect(() => failed.set(poller.problem() !== null));
 
       effect(() => {
         if (connection.restored() > 0) {

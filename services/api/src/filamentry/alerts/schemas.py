@@ -110,6 +110,8 @@ class AllSeenRequest(BaseModel):
 
 class AllSeenResult(BaseModel):
     changed: int
+    # Older idempotency records, and snapshots with no changes, have no event to undo.
+    event_id: UUID | None = None
 
 
 class AnswerRequest(BaseModel):

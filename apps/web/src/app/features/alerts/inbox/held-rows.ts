@@ -27,5 +27,9 @@ export function holdNewRows(
   const known = new Set(previous.page.items.map((row) => row.id));
   const items = page.items.filter((row) => known.has(row.id));
 
-  return { key, page: { ...page, items }, waiting: page.items.length - items.length };
+  const waiting = page.items.length - items.length;
+  // Mark all covers the displayed snapshot, including its other pages.
+  const asOf = waiting > 0 ? previous.page.as_of : page.as_of;
+
+  return { key, page: { ...page, items, as_of: asOf }, waiting };
 }

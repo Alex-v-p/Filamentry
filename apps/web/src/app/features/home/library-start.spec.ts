@@ -13,6 +13,7 @@ import { HOME_UPLOADS } from './home-uploads';
 import { LibraryStart } from './library-start';
 
 const PRINTER = '/api/v1/printer/page';
+const ALERTS = '/api/v1/alerts';
 const FORECAST = '/api/v1/planner/queue/forecast';
 const WEIGH = '/api/v1/filament/weigh/next';
 const STOCK = '/api/v1/filament';
@@ -108,8 +109,8 @@ describe('the Library start section', () => {
     );
   });
 
-  it('records Started and then Done in two taps total', async () => {
-    const { button, fixture, forms, http } = await show();
+  it('hands off Started and Done in two taps even when an alert arrives', async () => {
+    const { button, fixture, forms, http, page } = await show();
     const print = { ...makeQuickFixtures().print, version: 1 };
     const runId = DATA.forecast.next_run_id;
     const active = { ...print, planned_run_id: runId, state: 'running', owner_result: null };
@@ -121,6 +122,7 @@ describe('the Library start section', () => {
       undo: { kind: 'printer', id: 'undo-start' },
     });
     forms.commit.mockResolvedValueOnce({ kind: 'later' });
+    http.expectOne((request) => request.url === ALERTS).flush({ items: [] });
     http.expectOne(FORECAST).flush(DATA.forecast);
     fixture.detectChanges();
 
@@ -130,6 +132,16 @@ describe('the Library start section', () => {
     fixture.detectChanges();
 
     const done = button('Done');
+    done.focus();
+    http.expectOne((request) => request.url === ALERTS).flush({
+      items: [{ id: 'check-camera', title: 'Check the print', is_demo: false }],
+    });
+    fixture.detectChanges();
+
+    expect(page.textContent).toContain('Check the print');
+    expect(button('Done')).toBe(done);
+    expect(button('Failed')).toBeDefined();
+    expect(document.activeElement).toBe(done);
     done.click();
 
     expect(forms.commit).toHaveBeenCalledTimes(2);
@@ -139,6 +151,37 @@ describe('the Library start section', () => {
       done,
     );
     expect(button('Undo')).toBeDefined();
+  });
+
+  it('keeps Undo for a different saved print off the running card', async () => {
+    const { button, fixture, forms, http, page } = await show();
+    const print = makeQuickFixtures().print;
+    const running = { ...print, id: 'running-print', state: 'running', owner_result: null };
+    http.expectOne(PRINTER).flush({
+      ...DATA.printer,
+      state: 'no_printer',
+      needs_you_print: running,
+    });
+    fixture.detectChanges();
+
+    forms.open.mockResolvedValueOnce({
+      kind: 'saved',
+      printId: print.id,
+      stillOpen: false,
+      undoEventId: 'undo-receipt',
+      undo: { kind: 'printer', id: 'undo-receipt' },
+    });
+    button('Log a print').click();
+    await fixture.whenStable();
+    http.expectOne(`/api/v1/printer/attempts/${print.id}`).flush(print);
+    fixture.detectChanges();
+
+    expect(button('Done')).toBeDefined();
+    const undos = [...page.querySelectorAll('button')].filter(
+      (one) => one.textContent?.trim() === 'Undo',
+    );
+    expect(undos).toHaveLength(1);
+    expect(undos[0].closest('article')?.textContent).toContain('Saved as good');
   });
 
   it('shows status unknown with the last seen time and checks again in one tap', async () => {

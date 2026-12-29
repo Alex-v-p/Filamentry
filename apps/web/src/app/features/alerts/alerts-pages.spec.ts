@@ -11,6 +11,7 @@ import { Clock } from '../../core/format/clock';
 import { forgetKeptSaves } from '../../core/saves/save-testing';
 import { PRINTER_STATUS_SOURCE } from '../../core/shell/shell-sources';
 import { alertsRoutes } from './alerts.routes';
+import { AlertActions } from './data/alert-actions';
 import type { InboxDetail, InboxPage, InboxRow, Watched } from './data/alert-types';
 
 const INBOX = '/api/v1/inbox';
@@ -265,6 +266,57 @@ describe('the Alerts pages', () => {
     expect(sent.body).toEqual({ as_of: page.as_of });
     expect(document.activeElement).toBe(mark);
     expect(http.match((one) => one.url === INBOX && one.params.get('limit') === '200')).toEqual([]);
+  });
+
+  it('marks the old cutoff until the waiting alert is revealed', async () => {
+    const { answer, button, harness } = await open('/alerts');
+    const old = inbox([row()]);
+    const arrival = row({ id: 'later', group: 'also' });
+    const newCutoff = '2026-01-15T17:32:00Z';
+    const previousScroll = window.scrollY;
+    Object.defineProperty(window, 'scrollY', { value: 120, configurable: true });
+
+    try {
+      await answer(INBOX, old);
+      await answer(WATCHED, watched);
+      TestBed.inject(AlertActions).changed();
+      harness.detectChanges();
+
+      await answer(INBOX, inbox([arrival, row()], { as_of: newCutoff }));
+      expect(button('1 new alert')).toBeDefined();
+
+      button('Mark all as seen')!.click();
+      const firstMark = await answer(SEEN, { changed: 1 });
+      expect(firstMark.body).toEqual({ as_of: old.as_of });
+
+      await answer(INBOX, inbox([arrival, row({ is_new: false })], { as_of: newCutoff }));
+      button('1 new alert')!.click();
+      harness.detectChanges();
+
+      button('Mark all as seen')!.click();
+      const secondMark = await answer(SEEN, { changed: 1 });
+      expect(secondMark.body).toEqual({ as_of: newCutoff });
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: previousScroll, configurable: true });
+    }
+  });
+
+  it('undoes a snapshot mark from its toast', async () => {
+    const { answer, button, harness } = await open('/alerts');
+
+    await answer(INBOX, inbox([row()]));
+    await answer(WATCHED, watched);
+    button('Mark all as seen')!.click();
+    await answer(SEEN, { changed: 1, event_id: 'seen-snapshot' });
+
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(anyButton('Undo')).toBeDefined();
+    });
+    anyButton('Undo')!.click();
+
+    const undone = await answer('/api/v1/activity/seen-snapshot/undo', { event_id: 'undo-snapshot' });
+    expect(undone.method).toBe('POST');
   });
 
   it('shows the buttons again without taking the old answer back, and offers Undo', async () => {
