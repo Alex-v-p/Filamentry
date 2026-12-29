@@ -110,31 +110,34 @@ describe('the answers of the weigh panel', () => {
       });
     });
 
-    it.each(['Weigh again', 'clear'])('forgets Before on a fresh reading via %s', async (action) => {
-      await page.weigh('400', asksWhen());
-      await page.choose(0);
-      await page.answerPreview(preview({ question: 'heavier', prints: [X] }));
-      expect(chosen()).toBe(0);
-      if (action === 'clear') {
-        await page.type('');
-      } else {
-        await page.press('Weigh again');
-      }
-      expect(page.weight.value).toBe('');
-      expect(page.radios).toHaveLength(0);
-      await page.type('356');
-      const request = page.http.expectOne(({ url }) => url.endsWith('/preview'));
-      expect(request.request.body).toMatchObject({ when: null, seen_attempt_id: null });
-      request.flush(asksWhen());
-      await page.settle();
-      expect(chosen()).toBe(2);
-      await page.press('Save weight');
-      expect(page.save().request.body).toMatchObject({
-        gross_g: '356',
-        when: 'not_sure',
-        seen_attempt_id: X.attempt_id,
-      });
-    });
+    it.each(['Weigh again', 'clear'])(
+      'forgets Before on a fresh reading via %s',
+      async (action) => {
+        await page.weigh('400', asksWhen());
+        await page.choose(0);
+        await page.answerPreview(preview({ question: 'heavier', prints: [X] }));
+        expect(chosen()).toBe(0);
+        if (action === 'clear') {
+          await page.type('');
+        } else {
+          await page.press('Weigh again');
+        }
+        expect(page.weight.value).toBe('');
+        expect(page.radios).toHaveLength(0);
+        await page.type('356');
+        const request = page.http.expectOne(({ url }) => url.endsWith('/preview'));
+        expect(request.request.body).toMatchObject({ when: null, seen_attempt_id: null });
+        request.flush(asksWhen());
+        await page.settle();
+        expect(chosen()).toBe(2);
+        await page.press('Save weight');
+        expect(page.save().request.body).toMatchObject({
+          gross_g: '356',
+          when: 'not_sure',
+          seen_attempt_id: X.attempt_id,
+        });
+      },
+    );
 
     it('does not reuse a question when the fresh reading happens to weigh the same', async () => {
       await page.weigh('356', asksWhen(X));
