@@ -8612,6 +8612,8 @@ export interface components {
         AllSeenResult: {
             /** Changed */
             changed: number;
+            /** Event Id */
+            event_id?: string | null;
         };
         /**
          * AmountCertainty
