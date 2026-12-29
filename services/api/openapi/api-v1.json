@@ -4955,11 +4955,48 @@
             "title": "Drop Id",
             "type": "string"
           },
+          "expected_count": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Count"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "relative_path": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Path"
           }
         },
         "required": [
@@ -11034,6 +11071,79 @@
         "title": "DraftView",
         "type": "object"
       },
+      "DropOut": {
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "review": {
+            "title": "Review",
+            "type": "integer"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "integer"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved",
+          "refused",
+          "pending",
+          "review",
+          "basis",
+          "finished",
+          "undone"
+        ],
+        "title": "DropOut",
+        "type": "object"
+      },
       "EditLineView": {
         "properties": {
           "channel": {
@@ -14331,6 +14441,54 @@
           "part_counts"
         ],
         "title": "FilterChoices",
+        "type": "object"
+      },
+      "FinishDrop": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Item Ids",
+            "type": "array"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "item_ids"
+        ],
+        "title": "FinishDrop",
         "type": "object"
       },
       "FirstLookAddIn": {
@@ -19149,6 +19307,77 @@
         "title": "InboxWhen",
         "type": "string"
       },
+      "Issue": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "kind": {
+            "default": "error",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Id"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "type": "object"
+      },
       "ItemAdded": {
         "properties": {
           "project_id": {
@@ -22791,6 +23020,11 @@
             ],
             "title": "Description"
           },
+          "keep_separate": {
+            "default": false,
+            "title": "Keep Separate",
+            "type": "boolean"
+          },
           "licence": {
             "anyOf": [
               {
@@ -22804,10 +23038,17 @@
             "title": "Licence"
           },
           "name": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "notes": {
             "anyOf": [
@@ -22858,18 +23099,31 @@
             "type": "array"
           }
         },
-        "required": [
-          "name"
-        ],
         "title": "ModelCreate",
         "type": "object"
       },
       "ModelCreated": {
         "properties": {
+          "already_saved": {
+            "default": false,
+            "title": "Already Saved",
+            "type": "boolean"
+          },
           "model_id": {
             "format": "uuid",
             "title": "Model Id",
             "type": "string"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
           },
           "part_id": {
             "format": "uuid",
@@ -25340,8 +25594,18 @@
       },
       "NewFolderIn": {
         "properties": {
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "include_root": {
+            "default": false,
+            "title": "Include Root",
+            "type": "boolean"
+          },
           "inner_folders": {
-            "default": "replace",
+            "default": "keep_both",
             "enum": [
               "replace",
               "keep_both"
@@ -48344,6 +48608,38 @@
         "title": "UndoAvailability",
         "type": "string"
       },
+      "UndoDrop": {
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "basis"
+        ],
+        "title": "UndoDrop",
+        "type": "object"
+      },
       "UndoPreview": {
         "description": "What an undo would do, from the present value to the one that comes back.",
         "properties": {
@@ -48363,6 +48659,32 @@
           "facts"
         ],
         "title": "UndoPreview",
+        "type": "object"
+      },
+      "UndoRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "printer",
+              "planner",
+              "filament",
+              "activity",
+              "batch"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "UndoRef",
         "type": "object"
       },
       "UndoSeveral": {
@@ -48783,43 +49105,6 @@
           "version"
         ],
         "title": "UpdateSpoolRequest",
-        "type": "object"
-      },
-      "UploadOut": {
-        "properties": {
-          "batch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Batch Id"
-          },
-          "records": {
-            "items": {
-              "$ref": "#/components/schemas/ImportOut"
-            },
-            "title": "Records",
-            "type": "array"
-          },
-          "rejected": {
-            "items": {
-              "$ref": "#/components/schemas/RejectedFileOut"
-            },
-            "title": "Rejected",
-            "type": "array"
-          }
-        },
-        "required": [
-          "batch_id",
-          "records",
-          "rejected"
-        ],
-        "title": "UploadOut",
         "type": "object"
       },
       "UploadedPicture": {
@@ -50973,6 +51258,213 @@
         "title": "SlotOut",
         "type": "object"
       },
+      "filamentry__imports__drops__schemas__UploadOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FoundOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goes_with": {
+            "items": {
+              "$ref": "#/components/schemas/FileOnItsWayOut"
+            },
+            "title": "Goes With",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShownStatus"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "id",
+          "version",
+          "status",
+          "question",
+          "file_name",
+          "goes_with",
+          "size_bytes",
+          "found",
+          "model_id",
+          "device",
+          "folder_id",
+          "is_demo",
+          "reason_code",
+          "limit",
+          "measured",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "UploadOut",
+        "type": "object"
+      },
       "filamentry__imports__folders__schemas__FolderState": {
         "description": "What the list of folders shows.",
         "enum": [
@@ -51121,6 +51613,43 @@
           "kind"
         ],
         "title": "QuestionOut",
+        "type": "object"
+      },
+      "filamentry__imports__schemas__UploadOut": {
+        "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOut"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedFileOut"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batch_id",
+          "records",
+          "rejected"
+        ],
+        "title": "UploadOut",
         "type": "object"
       },
       "filamentry__imports__schemas_adding__QuestionOut": {
@@ -62667,7 +63196,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DropOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -62716,11 +63247,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishDrop"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DropOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -62769,11 +63312,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoDrop"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DropOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -66921,7 +67476,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadOut"
+                  "$ref": "#/components/schemas/filamentry__imports__schemas__UploadOut"
                 }
               }
             },
@@ -66977,7 +67532,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportRowOut"
+                  "$ref": "#/components/schemas/filamentry__imports__drops__schemas__UploadOut"
                 }
               }
             },

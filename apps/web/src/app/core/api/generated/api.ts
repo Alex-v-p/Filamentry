@@ -9220,11 +9220,17 @@ export interface components {
              * Format: uuid
              */
             drop_id: string;
+            /** Expected Count */
+            expected_count?: number | null;
             /**
              * File
              * Format: binary
              */
             file: string;
+            /** Item Id */
+            item_id?: string | null;
+            /** Relative Path */
+            relative_path?: string | null;
         };
         /** Body_imports_upload_sliced_file */
         Body_imports_upload_sliced_file: {
@@ -11235,6 +11241,31 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DropOut */
+        DropOut: {
+            /** Basis */
+            basis: string;
+            /** Event Id */
+            event_id?: string | null;
+            /** Finished */
+            finished: boolean;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
+            /** Pending */
+            pending: number;
+            /** Refused */
+            refused: number;
+            /** Review */
+            review: number;
+            /** Saved */
+            saved: number;
+            undo?: components["schemas"]["UndoRef"] | null;
+            /** Undone */
+            undone: boolean;
+        };
         /** EditLineView */
         EditLineView: {
             /** Channel */
@@ -11994,6 +12025,53 @@ export interface components {
             slot_kind: components["schemas"]["SlotKind"];
             spool: components["schemas"]["SpoolRefOut"] | null;
         };
+        /** UploadOut */
+        filamentry__imports__drops__schemas__UploadOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            device: components["schemas"]["Device"] | null;
+            /** Entry Id */
+            entry_id?: string | null;
+            /** File Id */
+            file_id?: string | null;
+            /** File Name */
+            file_name: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Folder Id */
+            folder_id: string | null;
+            found: components["schemas"]["FoundOut"] | null;
+            /** Goes With */
+            goes_with: components["schemas"]["FileOnItsWayOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /** Limit */
+            limit: number | null;
+            /** Measured */
+            measured: number | null;
+            /** Model Id */
+            model_id: string | null;
+            question: components["schemas"]["QuestionCode"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Reason Code */
+            reason_code: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            status: components["schemas"]["ShownStatus"];
+            /** Stored */
+            stored: boolean;
+            /** Version */
+            version: number;
+        };
         /**
          * FolderState
          * @description What the list of folders shows.
@@ -12052,6 +12130,15 @@ export interface components {
             plates: components["schemas"]["PlateChoiceOut"][];
             /** Project Id */
             project_id?: string | null;
+        };
+        /** UploadOut */
+        filamentry__imports__schemas__UploadOut: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Records */
+            records: components["schemas"]["ImportOut"][];
+            /** Rejected */
+            rejected: components["schemas"]["RejectedFileOut"][];
         };
         /**
          * QuestionOut
@@ -12565,6 +12652,20 @@ export interface components {
             tags: components["schemas"]["filamentry__library__contracts_browse__Choice"][];
             /** Total */
             total: number;
+        };
+        /** FinishDrop */
+        FinishDrop: {
+            /** Basis */
+            basis?: string | null;
+            /** Item Ids */
+            item_ids: string[];
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Version */
+            version?: number | null;
         };
         /**
          * FirstLookAddIn
@@ -14062,6 +14163,27 @@ export interface components {
          * @enum {string}
          */
         InboxWhen: "today" | "7d" | "30d" | "all";
+        /** Issue */
+        Issue: {
+            /** Action */
+            action?: string | null;
+            /** Code */
+            code: string;
+            /** Field */
+            field?: string | null;
+            /**
+             * Kind
+             * @default error
+             * @enum {string}
+             */
+            kind: "error" | "warning";
+            /** Message */
+            message: string;
+            /** Row Id */
+            row_id?: string | null;
+            /** Token */
+            token?: string | null;
+        };
         /** ItemAdded */
         ItemAdded: {
             /**
@@ -15295,10 +15417,15 @@ export interface components {
             creator?: string | null;
             /** Description */
             description?: string | null;
+            /**
+             * Keep Separate
+             * @default false
+             */
+            keep_separate: boolean;
             /** Licence */
             licence?: string | null;
             /** Name */
-            name: string;
+            name?: string | null;
             /** Notes */
             notes?: string | null;
             /** Origin */
@@ -15314,10 +15441,17 @@ export interface components {
         /** ModelCreated */
         ModelCreated: {
             /**
+             * Already Saved
+             * @default false
+             */
+            already_saved: boolean;
+            /**
              * Model Id
              * Format: uuid
              */
             model_id: string;
+            /** Model Name */
+            model_name?: string | null;
             /**
              * Part Id
              * Format: uuid
@@ -16092,8 +16226,18 @@ export interface components {
         /** NewFolderIn */
         NewFolderIn: {
             /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
+            /**
+             * Include Root
+             * @default false
+             */
+            include_root: boolean;
+            /**
              * Inner Folders
-             * @default replace
+             * @default keep_both
              * @enum {string}
              */
             inner_folders: "replace" | "keep_both";
@@ -23615,6 +23759,18 @@ export interface components {
          * @enum {string}
          */
         UndoAvailability: "possible" | "undone" | "impossible";
+        /** UndoDrop */
+        UndoDrop: {
+            /** Basis */
+            basis: string;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Version */
+            version?: number | null;
+        };
         /**
          * UndoneAmount
          * @description Equal amounts are "No change": the spool was weighed since.
@@ -23662,6 +23818,19 @@ export interface components {
             facts: {
                 [key: string]: unknown;
             };
+        };
+        /** UndoRef */
+        UndoRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "printer" | "planner" | "filament" | "activity" | "batch";
         };
         /**
          * UndoSeveral
@@ -23750,15 +23919,6 @@ export interface components {
             /** Picture Id */
             picture_id: string | null;
             reason: components["schemas"]["SkipReason"] | null;
-        };
-        /** UploadOut */
-        UploadOut: {
-            /** Batch Id */
-            batch_id: string | null;
-            /** Records */
-            records: components["schemas"]["ImportOut"][];
-            /** Rejected */
-            rejected: components["schemas"]["RejectedFileOut"][];
         };
         /** UsageLineRequest */
         UsageLineRequest: {
@@ -29795,7 +29955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DropOut"];
                 };
             };
             /** @description Any failure */
@@ -29820,7 +29980,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishDrop"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -29828,7 +29992,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DropOut"];
                 };
             };
             /** @description Any failure */
@@ -29853,7 +30017,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoDrop"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -29861,7 +30029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DropOut"];
                 };
             };
             /** @description Any failure */
@@ -32233,7 +32401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UploadOut"];
+                    "application/json": components["schemas"]["filamentry__imports__schemas__UploadOut"];
                 };
             };
             /** @description Any failure */
@@ -32268,7 +32436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportRowOut"];
+                    "application/json": components["schemas"]["filamentry__imports__drops__schemas__UploadOut"];
                 };
             };
             /** @description Any failure */
