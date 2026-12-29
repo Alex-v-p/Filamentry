@@ -59,9 +59,8 @@ export function startTyping(plate: EstimatePlate, typed: TypedEstimate | undefin
 
     return {
       colour: { ...colour, ...before },
-      grams: before?.grams?.includes('.')
-        ? before.grams
-        : gramsText(before?.grams ?? null).replaceAll(',', ''),
+      // Avoid grouping in an editable field where a comma can mean a decimal.
+      grams: gramsText(before?.grams ?? null).replaceAll(',', ''),
       isUsed: !(typed?.not_used ?? []).includes(colour.channel),
       isAdded: added.some((one) => one.channel === colour.channel),
     };

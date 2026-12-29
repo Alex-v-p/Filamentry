@@ -67,7 +67,7 @@ interface Data {
             appSubmitField="duration_s"
             label="Print time"
             [(value)]="printTime"
-            (input)="timeEdited.set(true)"
+            (input)="timeTouched.set(true)"
           />
           <p class="s m mt-2">The existing grams stay the same.</p>
         } @else {
@@ -124,7 +124,11 @@ class EstimateDialog {
 
   protected readonly printTime = signal(this.typed[0]?.duration_s ?? null);
 
-  protected readonly timeEdited = signal(false);
+  protected readonly timeTouched = signal(false);
+
+  private readonly timeChanged = computed(
+    () => this.printTime() !== (this.typed[0]?.duration_s ?? null),
+  );
 
   protected readonly attempt = signal<TrackedSave<unknown> | null>(null);
 
@@ -139,7 +143,7 @@ class EstimateDialog {
         : [];
     },
     submit: () => this.save(),
-    unchanged: () => !this.kept && !this.timeEdited() && !this.form()?.isChanged(),
+    unchanged: () => !this.kept && !this.timeChanged() && !this.form()?.isChanged(),
     finish: () => this.surface.close(),
   });
 
@@ -161,7 +165,7 @@ class EstimateDialog {
   protected readonly unsaved = computed(() =>
     this.isDrawn() &&
     !this.attempt() &&
-    (this.kept || this.timeEdited() || this.form()?.isChanged())
+    (this.kept || this.timeTouched() || this.timeChanged() || this.form()?.isChanged())
       ? 'You haven’t saved these figures.'
       : null,
   );

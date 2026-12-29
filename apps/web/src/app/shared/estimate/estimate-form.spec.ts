@@ -42,6 +42,34 @@ describe('EstimateForm', () => {
     expect(fixture.componentInstance.isChanged()).toBe(true);
   });
 
+  it('shows whole grams plainly and keeps milligrams when only the time changes', async () => {
+    const plate = { ...PLATE, key: 'plate-2' };
+    fixture.componentRef.setInput('typed', [
+      {
+        plate: plate.key,
+        channels: [
+          { ...plate.colours[0], grams: '15.00' },
+          { ...plate.colours[1], grams: '1234.567' },
+        ],
+        not_used: [],
+        duration_s: null,
+        grams_include_waste: null,
+      },
+    ]);
+    fixture.componentRef.setInput('plates', [plate]);
+    await fixture.whenStable();
+
+    const inputs: HTMLInputElement[] = [
+      ...fixture.nativeElement.querySelectorAll('input[inputmode=decimal]'),
+    ];
+    expect(inputs.map((field) => field.value)).toEqual(['15', '1234.567']);
+    expect(fixture.componentInstance.isChanged()).toBe(false);
+    await type('Minutes', '20');
+    const [saved] = fixture.componentInstance.read()!;
+    expect(saved.duration_s).toBe(1200);
+    expect(saved.channels.map((channel) => channel.grams)).toEqual(['15.00', '1234.567']);
+  });
+
   it('says which colour is not used', async () => {
     const buttons: HTMLButtonElement[] = [...fixture.nativeElement.querySelectorAll('button')];
 

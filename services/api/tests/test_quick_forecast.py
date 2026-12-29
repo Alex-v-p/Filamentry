@@ -338,7 +338,9 @@ def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
 def test_partial_fit_does_not_clear_other_checks_and_failure_needs_no_reason(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Quick plan §2 makes the reason optional, while it must still match the verdict."""
     from filamentry.activity.contracts import OWNER
+    from filamentry.core.errors import InvalidInputError
     from filamentry.planner import fit_checks
     from filamentry.planner.schemas_builds import FitAnswers
     from tests.test_planner_calculate_support import add_fit_checks
@@ -349,6 +351,21 @@ def test_partial_fit_does_not_clear_other_checks_and_failure_needs_no_reason(
     scene.finish("01")
     view = fit_checks.open_checks(session, scene.plates["01"])
     plate = next(one for one in view.plates if one.plate.run_id == scene.runs["01"])
+    contradictory = FitAnswers.model_validate(
+        {
+            "plates": [
+                {
+                    "run_id": plate.plate.run_id,
+                    "parts": [{"part_id": plate.parts[0].part_id, "answer": "fits"}],
+                    "reason": "too_tight",
+                }
+            ]
+        }
+    )
+    with pytest.raises(InvalidInputError, match="A reason only goes with a part"):
+        fit_checks.save_answers(session, OWNER, contradictory)
+    assert fit_checks.open_checks(session, scene.plates["01"]).plates == view.plates
+
     answer = FitAnswers.model_validate(
         {
             "plates": [
@@ -361,6 +378,13 @@ def test_partial_fit_does_not_clear_other_checks_and_failure_needs_no_reason(
     )
     saved = fit_checks.save_answers(session, OWNER, answer)
     assert not saved.all_fit and saved.is_open and saved.needs_new_plan
+    after = fit_checks.open_checks(session, scene.plates["01"])
+    checked = next(one for one in after.plates if one.plate.run_id == plate.plate.run_id)
+    assert checked.reason is None
+    assert {part.part_id: part.answer for part in checked.parts} == {
+        part.part_id: "does_not_fit" if part.part_id == plate.parts[0].part_id else part.answer
+        for part in plate.parts
+    }
 
 
 def test_only_the_held_copy_may_use_the_last_grams() -> None:
@@ -564,8 +588,10 @@ def test_undo_of_a_separate_day_group_leaves_explicitly_empty_days_alone(
     before = read(client)
     preview = client.get(f"{UNDO}/{second['event_id']}")
     assert preview.status_code == 200
+    assert preview.json()["changes"] == {"weekend_hours": {"from": hours, "to": None}}
     assert read(client) == before
     undone = undo(client, second["event_id"])
+    assert undone["changes"] == preview.json()["changes"]
     cleared = read(client)
     assert cleared["weekday_hours"] == []
     assert cleared["weekend_hours"] is None
@@ -577,18 +603,26 @@ def test_undo_of_a_separate_day_group_leaves_explicitly_empty_days_alone(
 
 
 @pytest.mark.postgres
-def test_last_hours_can_be_cleared_and_undone(client: TestClient) -> None:
+@pytest.mark.parametrize("weekend", [None, []])
+def test_last_hours_can_be_cleared_and_undone(
+    client: TestClient, weekend: list[dict[str, str]] | None
+) -> None:
+    """Quick plan §2 allows removing every range, including explicitly emptying both groups."""
     from tests.test_planner_settings_support import line, read, saved, undo
 
     hours = [line("19:00", "21:00")]
     saved(client, weekday_hours=hours, weekend_hours=None)
-    cleared = saved(client, weekday_hours=[], weekend_hours=None)
+    cleared = saved(client, weekday_hours=[], weekend_hours=weekend)
     assert cleared["weekday_hours"] == []
-    assert cleared["weekend_hours"] is None
-    undo(client, cleared["event_id"])
+    assert cleared["weekend_hours"] == weekend
+    undone = undo(client, cleared["event_id"])
     restored = read(client)
     assert restored["weekday_hours"] == hours
     assert restored["weekend_hours"] is None
+    undo(client, undone["event_id"])
+    repeated = read(client)
+    assert repeated["weekday_hours"] == []
+    assert repeated["weekend_hours"] == weekend
 
 
 @pytest.mark.postgres
