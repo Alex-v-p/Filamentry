@@ -109,9 +109,11 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
         ...spoolOf(line?.spool ?? atStart?.spool),
         slot: slotOf(saved.channel),
         before: grams(line?.before_g ?? atStart?.net_g),
-        used: after !== null
-          ? `At least ${grams(after)}`
-          : (saved.grams != null && saved.provenance === 'slicer' ? '≈' : '') + grams(saved.grams),
+        used:
+          after !== null
+            ? `At least ${grams(after)}`
+            : (saved.grams != null && saved.provenance === 'slicer' ? '≈' : '') +
+              grams(saved.grams),
         how:
           saved.grams === null && after === null
             ? 'Needs you'

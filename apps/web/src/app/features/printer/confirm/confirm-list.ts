@@ -89,9 +89,10 @@ function rowOf(print: Waiting): Row {
 
   return {
     id: attempt.id,
-    quick: attempt.confirmed_at || attempt.waiting_because
-      ? null
-      : { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis },
+    quick:
+      attempt.confirmed_at || attempt.waiting_because
+        ? null
+        : { use: 'confirm', printId: attempt.id, version: attempt.version, basis: print.basis },
     name: attemptName(attempt),
     parts: attempt.contents
       .map((content) => content.part_name)
@@ -117,7 +118,9 @@ function rowOf(print: Waiting): Row {
     waste: hasEstimate ? wasteWarning(print) : null,
     button: stockReview(print)
       ? 'Review grams'
-      : reason !== null && asksForGrams(reason) ? 'Enter grams' : 'Confirm',
+      : reason !== null && asksForGrams(reason)
+        ? 'Enter grams'
+        : 'Confirm',
   };
 }
 
@@ -142,18 +145,12 @@ function rowOf(print: Waiting): Row {
     <div class="row g12 wrap">
       <div class="grow">
         <h1 class="t1" tabindex="-1">{{ heading() }}</h1>
-        <p class="m">
-          Save the result now. You can fill in missing grams later.
-        </p>
+        <p class="m">Save the result now. You can fill in missing grams later.</p>
       </div>
 
       <a class="btn" [routerLink]="links.prints">All prints</a>
 
-      <button
-        type="button"
-        class="btn"
-        (click)="log($event)"
-      >
+      <button type="button" class="btn" (click)="log($event)">
         <app-icon name="plus" />
         Log a print
       </button>

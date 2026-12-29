@@ -153,7 +153,12 @@
       }
 
       @if (page()!.next_in_plan; as next) {
-        <app-next-in-plan (changed)="data.reload()" [print]="next" [isBedInUse]="isEnded()" [nowMs]="data.nowMs()" />
+        <app-next-in-plan
+          (changed)="data.reload()"
+          [print]="next"
+          [isBedInUse]="isEnded()"
+          [nowMs]="data.nowMs()"
+        />
       }
     </div>
 

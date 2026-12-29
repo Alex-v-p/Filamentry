@@ -25,7 +25,7 @@ export class QuickPrints implements QuickResultPort {
   private readonly pending = new Map<string, Promise<Outcome>>();
 
   commit(input: ResultFormInput, action: ResultAction): Promise<Outcome> {
-    const id = input.use === 'log' ? JSON.stringify(input.about) ?? 'new' : input.printId;
+    const id = input.use === 'log' ? (JSON.stringify(input.about) ?? 'new') : input.printId;
     const pending = this.pending.get(id);
     if (pending) {
       return pending;

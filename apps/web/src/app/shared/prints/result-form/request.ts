@@ -38,7 +38,8 @@ export function confirmRequest(
       (line) => line.grams != null && !['manual', 'measured'].includes(line.provenance),
     );
   if (
-    (attempt.usage_confirmed || (context.input.use === 'change' && result === attempt.owner_result)) &&
+    (attempt.usage_confirmed ||
+      (context.input.use === 'change' && result === attempt.owner_result)) &&
     !answers.added.length &&
     !Object.keys(answers.lines).length &&
     !answers.started &&

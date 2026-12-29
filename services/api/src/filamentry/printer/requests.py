@@ -121,7 +121,9 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
 
 def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
     if request.lines is None and not (
-        isinstance(request, ConfirmRequest) and request.patch and "lines" in request.model_fields_set
+        isinstance(request, ConfirmRequest)
+        and request.patch
+        and "lines" in request.model_fields_set
     ):
         return None
 
@@ -138,9 +140,7 @@ def _lines(request: ResultFields) -> tuple[UsageLine, ...] | None:
     )
 
 
-def _patch_lines(
-    request: ConfirmRequest, previous: tuple[UsageLine, ...]
-) -> tuple[UsageLine, ...]:
+def _patch_lines(request: ConfirmRequest, previous: tuple[UsageLine, ...]) -> tuple[UsageLine, ...]:
     """Merge sparse edits by identity. A fully specified list is the new allocation."""
     if not request.lines:
         return tuple(
@@ -155,9 +155,7 @@ def _patch_lines(
             for line in previous
         )
 
-    full = all(
-        {"spool_id", "channel", "grams"} <= line.model_fields_set for line in request.lines
-    )
+    full = all({"spool_id", "channel", "grams"} <= line.model_fields_set for line in request.lines)
     if full:
         return _lines(request) or ()
 
@@ -187,7 +185,11 @@ def _patch_lines(
             fields.setdefault("provenance", Provenance.MANUAL)
         values = asdict(previous[index]) | fields
         lines[index] = UsageLine(
-            **{name: value for name, value in values.items() if name in UsageLine.__dataclass_fields__}
+            **{
+                name: value
+                for name, value in values.items()
+                if name in UsageLine.__dataclass_fields__
+            }
         )
 
     return tuple(lines)

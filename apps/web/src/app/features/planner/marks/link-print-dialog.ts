@@ -4,7 +4,13 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { RadioField, SubmitFeedback, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary } from '../../../shared/ui/forms';
+import {
+  RadioField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
@@ -19,7 +25,16 @@ const ALL_ROWS = 200;
 
 @Component({
   selector: 'app-planner-link-print-dialog',
-  imports: [Button, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    RadioField,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame
       [appSubmitFeedback]="feedback"
@@ -28,11 +43,15 @@ const ALL_ROWS = 200;
     >
       @if (plates.data()) {
         @if (choices().length > 0) {
-          <app-radio-field appSubmitField="run_id" label="Which plate is it?" [choices]="choices()" [(value)]="picked" />
+          <app-radio-field
+            appSubmitField="run_id"
+            label="Which plate is it?"
+            [choices]="choices()"
+            [(value)]="picked"
+          />
         } @else {
           <p>No plate is left to print.</p>
         }
-
       } @else if (plates.status() === 'failed') {
         <p role="alert">The plates didn’t load.</p>
       } @else {
@@ -48,7 +67,12 @@ const ALL_ROWS = 200;
           @if (save.unanswered()) {
             <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
           } @else if (choices().length > 0) {
-            <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
+            <button
+              appButton
+              kind="primary"
+              [saving]="surface.saving()"
+              (click)="feedback.submit()"
+            >
               Save
             </button>
           }
@@ -89,9 +113,7 @@ export class LinkPrintDialog {
 
   protected readonly picked = signal<string | null>(null);
 
-  protected readonly mistake = computed(() =>
-    !this.picked() ? 'Choose a plate.' : null,
-  );
+  protected readonly mistake = computed(() => (!this.picked() ? 'Choose a plate.' : null));
 
   protected readonly feedback = new SubmitFeedback({
     validate: () => {

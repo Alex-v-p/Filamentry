@@ -181,10 +181,13 @@ it('1 confirmation + 1 retry of the photo + 1 save never duplicates the print', 
   await open(confirm);
   const upload = await choosePhoto();
   await press('Confirm good');
-  upload.flush({ code: 'disk_full', detail: 'The disk is full.' }, {
-    status: 507,
-    statusText: 'Insufficient Storage',
-  });
+  upload.flush(
+    { code: 'disk_full', detail: 'The disk is full.' },
+    {
+      status: 507,
+      statusText: 'Insufficient Storage',
+    },
+  );
   await settle();
   expect(saves()).toHaveLength(0);
   await press('Retry photo');

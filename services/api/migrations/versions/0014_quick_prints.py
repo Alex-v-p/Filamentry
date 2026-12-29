@@ -10,7 +10,9 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE printer_attempts ADD COLUMN logged_model_id UUID")
-    op.execute("ALTER TABLE printer_attempts ADD COLUMN outside_plan BOOLEAN NOT NULL DEFAULT false")
+    op.execute(
+        "ALTER TABLE printer_attempts ADD COLUMN outside_plan BOOLEAN NOT NULL DEFAULT false"
+    )
 
 
 def downgrade() -> None:

@@ -45,9 +45,7 @@ def test_conflicting_subjects_never_move_stock(workshop: Workshop) -> None:
         {"model_id": str(model), "plate_id": str(plate)},
         {"status": "started"},
     ):
-        response = workshop.client.post(
-            ATTEMPTS, headers=key(), json={"result": "good", **fields}
-        )
+        response = workshop.client.post(ATTEMPTS, headers=key(), json={"result": "good", **fields})
         assert response.status_code == 422
         assert workshop.everything() == before
 

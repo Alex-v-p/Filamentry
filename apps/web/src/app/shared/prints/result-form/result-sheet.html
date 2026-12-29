@@ -38,7 +38,11 @@
               {{ actionLabel(choice) }}
             </button>
           }
-          @if (form.input.use === 'log' && form.input.about?.modelId && form.state().result !== 'running') {
+          @if (
+            form.input.use === 'log' &&
+            form.input.about?.modelId &&
+            form.state().result !== 'running'
+          ) {
             <button type="button" class="btn min-h-11 grow" (click)="choose('running')">
               Started
             </button>
@@ -192,7 +196,7 @@
             <button
               appButton
               kind="primary"
-            data-result-save
+              data-result-save
               [busyText]="busyText()"
               [saving]="form.isBusy()"
               (click)="save()"

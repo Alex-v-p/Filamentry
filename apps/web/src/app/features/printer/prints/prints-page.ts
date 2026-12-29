@@ -103,11 +103,7 @@ function viewOf(row: PrintRow) {
         <a class="btn" [routerLink]="links.confirm">{{ toConfirm() }} to confirm</a>
       }
 
-      <button
-        type="button"
-        class="btn"
-        (click)="log($event)"
-      >
+      <button type="button" class="btn" (click)="log($event)">
         <app-icon name="plus" />
         Log a print
       </button>
@@ -259,7 +255,6 @@ export class PrintsPage {
 
   private readonly toasts = inject(Toasts);
 
-
   private readonly forms = inject(PrintForms);
 
   private readonly messages = inject(SavedMessages);
@@ -267,7 +262,6 @@ export class PrintsPage {
   protected readonly links = printerLinks;
 
   protected readonly pageSize = PAGE_SIZE;
-
 
   protected readonly filters = urlFilters({
     q: textFilter(),

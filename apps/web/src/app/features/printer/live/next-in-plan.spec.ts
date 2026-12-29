@@ -27,7 +27,9 @@ const PLATE: PlannedPrint = {
 };
 
 function shown(isBedInUse: boolean): string {
-  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+  TestBed.configureTestingModule({
+    providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+  });
 
   const fixture = TestBed.createComponent(NextInPlan);
 

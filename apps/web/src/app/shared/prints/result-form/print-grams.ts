@@ -8,7 +8,10 @@ export function printGramsText(value: string): string {
 }
 
 export function parsePrintGrams(text: string): ReturnType<typeof parseGrams> {
-  const number = text.trim().replace(/\s*(g|gram|grams)\.?$/i, '').trim();
+  const number = text
+    .trim()
+    .replace(/\s*(g|gram|grams)\.?$/i, '')
+    .trim();
   const match = /^(\d+)[.,](\d+)$/.exec(number);
   if (!match) {
     return parseGrams(text);

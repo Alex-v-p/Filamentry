@@ -73,11 +73,11 @@ it.each([
 });
 
 it('1 tap on saved grams + 1 entry + 1 Save change keeps thousandths', async () => {
-  await open(
-    { use: 'change', printId: 'print', focus: 'grams' },
-    facts(),
-    { ...attempt, usage_confirmed: true, settlement_number: 2 },
-  );
+  await open({ use: 'change', printId: 'print', focus: 'grams' }, facts(), {
+    ...attempt,
+    usage_confirmed: true,
+    settlement_number: 2,
+  });
   expect(document.activeElement).toBe(gramsField());
   await type('12.345');
   await answerPreviews();
@@ -115,19 +115,24 @@ it('1 open + 1 Save explains invalid grams at the field and the action, preservi
 });
 
 it('More + one piece entry + Save refuses an impossible count without clamping it', async () => {
-  await open(confirm, facts({
-    parts: [{
-      revision_id: 'clip',
-      model_name: 'Clip',
-      part_name: 'Clip',
-      revision_label: 'A',
-      copies: 4,
-      good: null,
-      failed: null,
-      fit: null,
-      asks_fit: false,
-    }],
-  }));
+  await open(
+    confirm,
+    facts({
+      parts: [
+        {
+          revision_id: 'clip',
+          model_name: 'Clip',
+          part_name: 'Clip',
+          revision_label: 'A',
+          copies: 4,
+          good: null,
+          failed: null,
+          fit: null,
+          asks_fit: false,
+        },
+      ],
+    }),
+  );
   element.querySelector<HTMLElement>('app-result-fields summary')!.click();
   const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
   field.value = '5';

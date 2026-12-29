@@ -62,7 +62,18 @@ export function cannotStartText(facts: StartFacts): string | null {
 
 @Component({
   selector: 'app-planner-mark-started-dialog',
-  imports: [Button, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary, DateField, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther, TimeField],
+  imports: [
+    Button,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    DateField,
+    RadioField,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    TimeField,
+  ],
   template: `
     <app-surface-frame
       [appSubmitFeedback]="feedback"
@@ -78,7 +89,13 @@ export function cannotStartText(facts: StartFacts): string | null {
           <p class="s m">Filamentry never starts a print. Say when you started it.</p>
 
           <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-            <app-date-field appSubmitField="day" label="Day" short [(value)]="day" [latest]="now().day" />
+            <app-date-field
+              appSubmitField="day"
+              label="Day"
+              short
+              [(value)]="day"
+              [latest]="now().day"
+            />
 
             <app-time-field appSubmitField="time" label="Time" [(value)]="time" />
           </div>
@@ -95,7 +112,6 @@ export function cannotStartText(facts: StartFacts): string | null {
           @if (view.open_fit_check; as check) {
             <p class="note warn">The fit check of {{ checkName() }} isn’t answered yet.</p>
           }
-
         }
       } @else if (facts.status() === 'failed') {
         <p role="alert">This didn’t load.</p>
@@ -114,7 +130,12 @@ export function cannotStartText(facts: StartFacts): string | null {
           } @else if (facts.data()?.busy_with) {
             <button appButton kind="primary" (click)="markBusy()">Mark it as printed</button>
           } @else if (!blocked()) {
-            <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
+            <button
+              appButton
+              kind="primary"
+              [saving]="surface.saving()"
+              (click)="feedback.submit()"
+            >
               Mark as started
             </button>
           }

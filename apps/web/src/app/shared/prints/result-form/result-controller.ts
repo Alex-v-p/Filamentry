@@ -161,9 +161,16 @@ export function createResultController({
         const run = body.planned_run_id;
         const action = body.status === 'started' ? 'started' : body.result;
         if (
-          compact && run &&
-          (action === 'started' || action === 'good' || action === 'failed' || action === 'unknown') &&
-          !body.photo && !body.notes && !body.started_at && !body.ended_at
+          compact &&
+          run &&
+          (action === 'started' ||
+            action === 'good' ||
+            action === 'failed' ||
+            action === 'unknown') &&
+          !body.photo &&
+          !body.notes &&
+          !body.started_at &&
+          !body.ended_at
         ) {
           return records.post('/api/v1/planner/runs/{run_id}/record', {
             path: { run_id: run },
@@ -255,9 +262,7 @@ export function createResultController({
       const isChanged = input.use !== 'change' || form.changed();
 
       // Not emptied while saving: the fields are locked, so the last answer stays true.
-      return isChanged && areFactsCurrent()
-        ? request()
-        : null;
+      return isChanged && areFactsCurrent() ? request() : null;
     }),
     send: () =>
       input.use === 'log'

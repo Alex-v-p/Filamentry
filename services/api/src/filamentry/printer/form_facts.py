@@ -45,7 +45,9 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
     return ResultFormFacts(
         attempt_id=None if is_draft else attempt.id,
         version=None if is_draft else attempt.version,
-        basis=draft_basis(session, attempt, lines) if is_draft else _fingerprint(session, attempt, lines),
+        basis=draft_basis(session, attempt, lines)
+        if is_draft
+        else _fingerprint(session, attempt, lines),
         said=_what_was_said(attempt),
         end=end_view(attempt),
         parts=_parts(session, attempt),
@@ -66,8 +68,14 @@ def draft_basis(session: Session, attempt: Attempt, lines: list[FormLine] | None
         lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=True))
 
     facts = {
-        "subject": [str(attempt.plate_id), str(attempt.logged_model_id), str(attempt.planned_run_id)],
-        "parts": sorted((str(row.revision_id), row.copies) for row in contents_of(session, attempt.id)),
+        "subject": [
+            str(attempt.plate_id),
+            str(attempt.logged_model_id),
+            str(attempt.planned_run_id),
+        ],
+        "parts": sorted(
+            (str(row.revision_id), row.copies) for row in contents_of(session, attempt.id)
+        ),
         "lines": [
             line.model_dump(
                 mode="json",

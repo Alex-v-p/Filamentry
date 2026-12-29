@@ -218,7 +218,11 @@ def sync(
         report(session, attempt)
     else:
         take_back(
-            session, actor, attempt, fits_given, keep_fit=attempt.owner_result == OwnerResult.UNKNOWN
+            session,
+            actor,
+            attempt,
+            fits_given,
+            keep_fit=attempt.owner_result == OwnerResult.UNKNOWN,
         )
 
 

@@ -185,7 +185,9 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
         matching.link_run(session, attempt, planned_run_id)
 
     if new.basis is not None and new.basis != form_facts.draft_basis(session, attempt):
-        raise ConflictError("The plate or spools changed. Check the new details.", code="form_changed")
+        raise ConflictError(
+            "The plate or spools changed. Check the new details.", code="form_changed"
+        )
 
     _save_form(session, actor, attempt, new, request_key)
     filament_use.report_same_prints(session, same_ids)

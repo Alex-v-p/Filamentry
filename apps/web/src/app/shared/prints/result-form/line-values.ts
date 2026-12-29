@@ -337,7 +337,11 @@ function filledIn(
 function slicerValue(server: FormLine, grams: string): FilledIn {
   const mark = server.shape_not_checked ? '. Shape not checked' : '';
 
-  return { grams: printGramsText(grams), note: `Estimated by the slicer${mark}`, isSlicerValue: true };
+  return {
+    grams: printGramsText(grams),
+    note: `Estimated by the slicer${mark}`,
+    isSlicerValue: true,
+  };
 }
 
 function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
@@ -490,7 +494,12 @@ function provenanceOf(state: LineState, source: LineSource | null): Provenance {
   }
 
   if (state.isSlicerValue) {
-    return source?.saved?.provenance ?? source?.server.provenance ?? source?.estimateProvenance ?? 'slicer';
+    return (
+      source?.saved?.provenance ??
+      source?.server.provenance ??
+      source?.estimateProvenance ??
+      'slicer'
+    );
   }
 
   return 'manual';

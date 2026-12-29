@@ -26,7 +26,11 @@ import { printerLinks } from '../printer-links';
         />
         @if (messages.lastSaved(); as last) {
           @if (last.id === print.id && last.undo_id && last.version === print.version) {
-            <button type="button" class="btn min-h-11" (click)="messages.undo(name(print), last.undo_id)">
+            <button
+              type="button"
+              class="btn min-h-11"
+              (click)="messages.undo(name(print), last.undo_id)"
+            >
               Undo
             </button>
           }
@@ -49,8 +53,8 @@ export class ManualPrints {
     load: () => this.api.get('/api/v1/printer/attempts', { query: { state: 'running' } }),
   });
 
-  protected readonly manual = computed(() =>
-    this.running.data()?.items.filter((one) => one.origin === 'manual') ?? [],
+  protected readonly manual = computed(
+    () => this.running.data()?.items.filter((one) => one.origin === 'manual') ?? [],
   );
 
   protected refresh(): void {

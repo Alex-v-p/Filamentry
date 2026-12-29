@@ -20,18 +20,33 @@ import type { ResultAction, ResultFormInput } from './result-form-types';
       <p class="s basis-full">Done · {{ words }}</p>
     }
     @if (input().use === 'log') {
-      <button appButton class="min-h-11" [saving]="busy() === 'started'" (click)="save('started', $event)">
+      <button
+        appButton
+        class="min-h-11"
+        [saving]="busy() === 'started'"
+        (click)="save('started', $event)"
+      >
         Started
       </button>
     }
     <button appButton class="min-h-11" [saving]="busy() === 'good'" (click)="save('good', $event)">
       {{ reported() ? 'Confirm good' : 'Done' }}
     </button>
-    <button appButton class="min-h-11" [saving]="busy() === 'failed'" (click)="save('failed', $event)">
+    <button
+      appButton
+      class="min-h-11"
+      [saving]="busy() === 'failed'"
+      (click)="save('failed', $event)"
+    >
       {{ reported() ? 'Confirm failed' : 'Failed' }}
     </button>
     @if (reported()) {
-      <button appButton class="min-h-11" [saving]="busy() === 'unknown'" (click)="save('unknown', $event)">
+      <button
+        appButton
+        class="min-h-11"
+        [saving]="busy() === 'unknown'"
+        (click)="save('unknown', $event)"
+      >
         Save with result open
       </button>
     }
@@ -74,7 +89,9 @@ export class QuickPrintActions {
       { ...startingAnswers(input), result: 'good' },
     );
     const use = lines.map(({ state }) => {
-      const amount = state.grams ? (state.isSlicerValue ? '≈' : '') + state.grams + ' g' : 'Grams unknown';
+      const amount = state.grams
+        ? (state.isSlicerValue ? '≈' : '') + state.grams + ' g'
+        : 'Grams unknown';
       return amount + ' · ' + (state.spool?.label ?? 'Unknown spool');
     });
     return [...pieces, ...use].join(' · ');

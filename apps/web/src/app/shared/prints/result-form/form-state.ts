@@ -192,14 +192,11 @@ function lineSources(context: FormContext): LineSource[] {
     return {
       key: keys[index],
       server,
-      saved:
-        isRunning(context) && !result?.result
-          ? null
-          : (saved[savedIndex] ?? null),
+      saved: isRunning(context) && !result?.result ? null : (saved[savedIndex] ?? null),
       savedAt: result?.saved_at ?? null,
-      estimateProvenance: suggested.find(
-        (line) => line.spool_id === spoolId && line.channel === server.channel,
-      )?.provenance ?? null,
+      estimateProvenance:
+        suggested.find((line) => line.spool_id === spoolId && line.channel === server.channel)
+          ?.provenance ?? null,
     };
   });
 }

@@ -67,10 +67,12 @@ it.each(['good', 'failed'] as const)('one tap finishes a manual start as %s', as
     state: 'running',
     planned_run_id: 'run',
   });
-  http.expectOne(PRINT + '/form').flush(facts({
-    said: 'by_hand',
-    proposal: { result: null, lines: [], parts: [], saved_at: null, before_the_end: false },
-  }));
+  http.expectOne(PRINT + '/form').flush(
+    facts({
+      said: 'by_hand',
+      proposal: { result: null, lines: [], parts: [], saved_at: null, before_the_end: false },
+    }),
+  );
   await settle();
   http.expectOne(PRINT + '/confirm/preview').flush(effect());
   await settle();

@@ -13,9 +13,7 @@ from filamentry.printer.photos import attach_photo
 from filamentry.printer.saved_form import Confirmation, WaitingForm, waiting_form
 
 
-def keep_if_disputed(
-    session: Session, actor: Actor, attempt: Attempt, form: Confirmation
-) -> bool:
+def keep_if_disputed(session: Session, actor: Actor, attempt: Attempt, form: Confirmation) -> bool:
     """A provisional answer never changes the reported state, copies or settlement."""
     if not form.patch or form.is_only_an_addition or results.is_counted(attempt):
         return False

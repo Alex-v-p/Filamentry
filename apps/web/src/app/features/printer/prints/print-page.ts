@@ -156,15 +156,15 @@ const FITS: Record<string, string> = {
                   </button>
                 } @else if (isRunning()) {
                   <app-quick-print-actions
-                    [input]="{ use: 'confirm', printId: data.attempt.id, version: data.attempt.version }"
+                    [input]="{
+                      use: 'confirm',
+                      printId: data.attempt.id,
+                      version: data.attempt.version,
+                    }"
                     (changed)="reload()"
                   />
                 } @else if (mainButton(); as words) {
-                  <button
-                    type="button"
-                    class="btn pri"
-                    (click)="openForm('confirm', $event)"
-                  >
+                  <button type="button" class="btn pri" (click)="openForm('confirm', $event)">
                     {{ words }}
                   </button>
                 }
@@ -276,11 +276,7 @@ const FITS: Record<string, string> = {
                       <h2 class="t2">Your result</h2>
 
                       @if (confirmed() && !data.attempt.removed_at) {
-                        <button
-                          type="button"
-                          class="btn sm"
-                          (click)="openForm('change', $event)"
-                        >
+                        <button type="button" class="btn sm" (click)="openForm('change', $event)">
                           <app-icon name="edit" />
                           Change
                         </button>
@@ -340,13 +336,19 @@ const FITS: Record<string, string> = {
 
                           <span class="s m">Slot {{ row.slot }}</span>
                           <span class="s m">Before {{ row.before }}</span>
-                          @if (confirmed() && !data.attempt.removed_at && data.attempt.origin !== 'imported') {
+                          @if (
+                            confirmed() &&
+                            !data.attempt.removed_at &&
+                            data.attempt.origin !== 'imported'
+                          ) {
                             <button
                               type="button"
                               class="btn min-h-11"
                               [attr.aria-label]="'Change ' + row.used + ' on ' + row.spool"
                               (click)="openForm('change', $event, $index)"
-                            >{{ row.used }}</button>
+                            >
+                              {{ row.used }}
+                            </button>
                           } @else {
                             <b>{{ row.used }}</b>
                           }
