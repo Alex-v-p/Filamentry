@@ -134,7 +134,7 @@ def mark_all_alerts_seen(
     session: SessionDep, actor: OwnerDep, request: AllSeenRequest, key: IdempotencyKey
 ) -> AllSeenResult:
     def operation() -> AllSeenResult:
-        changed, event_id = inbox.mark_all_seen(session, actor, as_of=request.as_of)
+        changed, event_id = inbox.mark_all_seen_with_event(session, actor, as_of=request.as_of)
         return AllSeenResult(changed=changed, event_id=event_id)
 
     return run_once(
