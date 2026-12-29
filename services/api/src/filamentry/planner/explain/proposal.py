@@ -152,7 +152,6 @@ class _Proposal:
                 and not changed
                 and not accepted_elsewhere
                 and bool(self._planned)
-                and layout not in _ABOUT_ONE_PLATE
             ),
             has_accepted_plan=accepted is not None,
             is_proven=plan.is_proven,

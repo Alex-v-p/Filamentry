@@ -17,8 +17,8 @@ export interface FigureLine extends Filament {
 
 export interface TypedFigures {
   /** By channel, in the order of the lines. */
-  grams: readonly string[];
-  seconds: number;
+  grams: readonly (string | null)[];
+  seconds: number | null;
 }
 
 export function filamentName(filament: Filament): string {
@@ -58,7 +58,10 @@ export function figuresText(set: FigureSet): string {
       ? set.channels.map((one) => `${filamentName(one)} ${gramsUp(one.grams) ?? 'unknown'}`)
       : [gramsUp(set.total_grams ?? set.channels[0]?.grams) ?? 'Grams unknown'];
 
-  return [...grams, formatDuration(set.duration_s) ?? 'print time unknown'].join(', ');
+  const time = formatDuration(set.duration_s);
+  const estimates = grams.map((text) => text.replace(/(\d[\d,]* g)/, '≈$1'));
+
+  return [...estimates, time ? `≈${time}` : 'print time unknown'].join(', ');
 }
 
 export function readFigures(api: ApiClient, plateId: string) {
@@ -73,16 +76,26 @@ export function sendFigures(
   typed: TypedFigures,
   { isOther, idempotencyKey }: { isOther: boolean; idempotencyKey: string },
 ) {
+  const body: Partial<Schemas['ManualEstimateIn']> & { patch?: boolean } = {
+    patch: !isOther,
+    channels: lines.flatMap((line, index) => {
+      const grams = typed.grams[index];
+      if (isOther) {
+        return [{ ...line, grams }];
+      }
+
+      return grams === null ? [] : [{ channel: line.channel, grams }];
+    }),
+    ...(typed.seconds === null ? {} : { duration_s: typed.seconds }),
+    for_filaments: isOther
+      ? lines.map(({ material, colour_name }) => ({ material, colour_name }))
+      : null,
+  };
+
   return api.post('/api/v1/imports/plates/{plate_id}/estimates', {
     path: { plate_id: plateId },
-    body: {
-      channels: lines.map((line, index) => ({ ...line, grams: typed.grams[index] })),
-      duration_s: typed.seconds,
-      not_used: [],
-      for_filaments: isOther
-        ? lines.map(({ material, colour_name }) => ({ material, colour_name }))
-        : null,
-    },
+    // The generated client still requires defaulted fields. Omission preserves unused colours.
+    body: body as Schemas['ManualEstimateIn'],
     idempotencyKey,
   });
 }

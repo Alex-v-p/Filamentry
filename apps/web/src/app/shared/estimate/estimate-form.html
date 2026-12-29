@@ -8,7 +8,7 @@
     <h2 class="t3">{{ titleOf(plate.key) }}</h2>
 
     @for (line of plate.lines; track line.colour.channel) {
-      <div class="row wrap g12">
+      <div class="row wrap g12" [appSubmitField]="gramsKey(plate, line)">
         <span class="min-w-32 grow [overflow-wrap:anywhere]">{{ words(line.colour) }}</span>
 
         @if (line.isUsed) {
@@ -82,7 +82,7 @@
       </button>
     }
 
-    <div class="row wrap g8">
+    <div class="row wrap g8" [appSubmitField]="timeKey(plate)">
       <span class="grow">Print time</span>
 
       <span class="row g4">

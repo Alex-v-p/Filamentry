@@ -24,6 +24,7 @@ from filamentry.planner.calculating.new_plan import (
     ran_out_of_time,
 )
 from filamentry.planner.calculating.solver_process import solve
+from filamentry.planner.calculating.subset import check_coverage, subset
 from filamentry.planner.engine.types import PlanResult
 from filamentry.planner.explain.changes import no_plan_view
 from filamentry.planner.explain.names import PlanNames
@@ -75,12 +76,12 @@ def plan_of_offer(session: Session, offer: str) -> NewPlan:
     """
     change, basis, fingerprint = _read_offer(offer)
     basis_before = _basis_before(session, change)
-    question = _question(session, change)
+    question = subset(_question(session, change))
     changed = ConflictError(
         "Something changed since. Look at the new plan first.", code=PlanRefusal.PLAN_CHANGED
     )
 
-    if question.why_not is not None:
+    if question.why_not is not None or not question.problem.runs:
         raise changed
 
     answers = _solve(question)
@@ -163,6 +164,7 @@ def _plan(
     change: PreviewChange | None,
     basis_before: PlanBasis | None,
 ) -> NewPlan:
+    check_coverage(question, result)
     plan = make_plan(session, question, result, _about(change))
 
     return plan if basis_before is None else replace(plan, basis=basis_before)
@@ -187,11 +189,14 @@ def _about(change: PreviewChange | None) -> About:
 
 def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
     basis_before = _basis_before(session, change)
-    question = _question(session, change)
+    question = subset(_question(session, change))
 
     if question.why_not is not None:
         # The page asks when the print ends, or for the hours, before it asks for a preview.
         raise ConflictError("Nothing can be calculated yet.", code=question.why_not)
+
+    if not question.problem.runs:
+        return _nothing(question, took_too_long=False)
 
     too_long = (
         () if question.settings.prints_may_run_overnight else nights.too_long_for_a_day(question)

@@ -4,6 +4,7 @@ import { Component, computed, inject, viewChild } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
+import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
@@ -19,16 +20,17 @@ export interface EnterFiguresData {
 
 @Component({
   selector: 'app-planner-enter-figures-dialog',
-  imports: [Button, FigureFields, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, FigureFields, SubmitFeedbackDirective, SubmitSummary, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame
+      [appSubmitFeedback]="feedback"
       [problem]="save.problem()"
       [unsaved]="fields()?.isChanged() ? 'You haven’t saved these figures.' : null"
     >
       <p>{{ surface.data.name }}</p>
 
       @if (plate.data()) {
-        <p class="s m">OrcaSlicer shows both after slicing. They are marked as entered by you.</p>
+        <p class="s m">Enter grams, print time or both. Blank fields leave saved figures alone.</p>
 
         <app-planner-figure-fields [lines]="lines()" />
       } @else if (plate.status() === 'failed') {
@@ -39,13 +41,13 @@ export interface EnterFiguresData {
 
       <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
 
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
       <span surfaceMain class="contents">
         @if (plate.status() === 'failed') {
           <button appButton (click)="plate.reload()">Try again</button>
-        } @else if (save.unanswered()) {
-          <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
-        } @else if (plate.data()) {
-          <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
+        } @else if (plate.data() && !save.unanswered()) {
+          <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
             Save figures
           </button>
         }
@@ -65,6 +67,13 @@ export class EnterFiguresDialog {
   protected readonly save = createDialogSave();
 
   protected readonly fields = viewChild(FigureFields);
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => this.fields()?.issues() ?? [{ message: 'Wait for the plate to load.' }],
+    submit: () => this.submit(),
+    noAnswer: this.save.unanswered,
+    checkAgain: this.save.checkAgain,
+  });
 
   protected readonly plate = createResource({
     params: () => this.surface.data.plateId,

@@ -209,8 +209,7 @@ class _Panels:
                 PanelCode.GRAMS_MISSING,
                 f"{who} waits for a weight",
                 [
-                    f"The second try of {self._names.name(one.run.run_id)} isn't planned until"
-                    " you enter the grams, or weigh the spool."
+                    "Filament used is unknown. Weigh the spool or enter grams to update stock."
                 ],
                 plates=[self._names.plate(one.run.run_id)],
                 spools=spools,

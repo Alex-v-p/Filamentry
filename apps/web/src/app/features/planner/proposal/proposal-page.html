@@ -152,37 +152,41 @@
             </button>
           </app-note>
         } @else {
-          <section class="col g12" aria-label="Decide">
-            @for (question of view.printed_before; track questionKey(question)) {
-              <fieldset class="panel col g8 p-4">
-                <legend class="b">{{ questionText(question) }}</legend>
+          <section class="col g12" aria-label="Decide" [appSubmitFeedback]="feedback">
+            @if (view.printed_before.length) {
+              <details>
+                <summary class="min-h-11 cursor-pointer py-3">More · Use previous pieces</summary>
+                <p>Previous pieces stay unassigned unless you choose them.</p>
+                @for (question of view.printed_before; track questionKey(question)) {
+                  <fieldset class="panel col g8 p-4">
+                    <legend class="b">{{ questionText(question) }}</legend>
 
-                <label class="row g8">
-                  <input
-                    type="radio"
-                    [id]="'use-' + questionKey(question)"
-                    [name]="questionKey(question)"
-                    [checked]="answers()[questionKey(question)] === true"
-                    (change)="answer(question, true)"
-                  />
-                  Yes, use them
-                </label>
+                    <label class="row g8 min-h-11">
+                      <input
+                        type="radio"
+                        [id]="'use-' + questionKey(question)"
+                        [name]="questionKey(question)"
+                        [checked]="answers()[questionKey(question)] === true"
+                        (change)="answer(question, true)"
+                      />
+                      Yes, use them
+                    </label>
 
-                <label class="row g8">
-                  <input
-                    type="radio"
-                    [name]="questionKey(question)"
-                    [checked]="answers()[questionKey(question)] === false"
-                    (change)="answer(question, false)"
-                  />
-                  No, print everything
-                </label>
-
-                @if (askedForAnswer() && answers()[questionKey(question)] === undefined) {
-                  <p class="s" role="alert">Choose an answer.</p>
+                    <label class="row g8 min-h-11">
+                      <input
+                        type="radio"
+                        [name]="questionKey(question)"
+                        [checked]="answers()[questionKey(question)] === false"
+                        (change)="answer(question, false)"
+                      />
+                      No, print everything
+                    </label>
+                  </fieldset>
                 }
-              </fieldset>
+              </details>
             }
+
+            <app-submit-summary [feedback]="feedback" />
 
             <div class="row g12 wrap">
               <button
@@ -201,12 +205,12 @@
                 type="button"
                 class="btn"
                 [class.pri]="!isAboutOnePlate(view)"
-                [disabled]="!view.can_accept || deciding() !== null || connection.isOffline()"
+                [disabled]="deciding() !== null"
                 [attr.aria-busy]="deciding() === 'accept'"
                 [attr.aria-describedby]="view.can_accept ? null : 'accept-reason'"
-                (click)="accept(view)"
+                (click)="feedback.submit()"
               >
-                {{ view.has_accepted_plan ? 'Accept change' : 'Accept plan' }}
+                Use this schedule
               </button>
             </div>
 

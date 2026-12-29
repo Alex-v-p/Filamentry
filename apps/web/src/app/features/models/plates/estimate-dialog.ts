@@ -11,6 +11,12 @@ import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { EstimateForm } from '../../../shared/estimate/estimate-form';
 import type { EstimatePlate } from '../../../shared/estimate/estimate-values';
 import { Button } from '../../../shared/ui/button/button';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { DurationField } from '../../../shared/ui/forms/fields/duration-field';
 import {
   SurfaceFrame,
@@ -42,12 +48,23 @@ interface Data {
 
 @Component({
   selector: 'app-estimate-dialog',
-  imports: [Button, DurationField, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    DurationField,
+    EstimateForm,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
-    <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
+    <app-surface-frame [appSubmitFeedback]="feedback" [unsaved]="unsaved()" [problem]="problem()">
       <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="!!attempt()">
         @if (keepGrams) {
           <app-duration-field
+            appSubmitField="duration_s"
             label="Print time"
             [(value)]="printTime"
             (input)="timeEdited.set(true)"
@@ -61,6 +78,8 @@ interface Data {
         }
       </fieldset>
 
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
       <button surfaceOther appButton (click)="surface.requestClose()">
         {{ attempt()?.isWaiting() ? 'Close' : 'Cancel' }}
       </button>
@@ -71,7 +90,7 @@ interface Data {
         kind="primary"
         busyText="Saving"
         [saving]="!!attempt() && !attempt()?.isWaiting()"
-        (click)="save()"
+        (click)="feedback.submit()"
       >
         {{ attempt()?.isWaiting() ? 'Check again' : 'Save figures' }}
       </button>
@@ -108,6 +127,21 @@ class EstimateDialog {
   protected readonly timeEdited = signal(false);
 
   protected readonly attempt = signal<TrackedSave<unknown> | null>(null);
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (!this.keepGrams) {
+        return this.form()?.requiredIssues() ?? [{ message: 'Wait for the plate to load.' }];
+      }
+
+      return this.printTime() === null
+        ? [{ field: 'duration_s', message: 'Enter a print time.' }]
+        : [];
+    },
+    submit: () => this.save(),
+    unchanged: () => !this.kept && !this.timeEdited() && !this.form()?.isChanged(),
+    finish: () => this.surface.close(),
+  });
 
   private readonly refusal = signal<SurfaceProblem | null>(
     this.kept?.problem
@@ -155,21 +189,11 @@ class EstimateDialog {
 
     const printTime = this.printTime();
 
-    if (this.keepGrams && printTime === null) {
-      this.refusal.set({ title: 'Enter a print time.' });
-      return;
-    }
-
     const typed: TypedEstimate[] | null = this.keepGrams
       ? [{ ...this.typed[0], duration_s: printTime }]
       : (this.form()?.read() ?? null);
 
     if (typed === null) {
-      return;
-    }
-
-    if (typed.length === 0) {
-      this.refusal.set({ title: 'Enter the grams of a colour or the print time.' });
       return;
     }
 
@@ -249,7 +273,8 @@ class EstimateDialog {
       if (end.kind === 'refused' || end.kind === 'closed') {
         if (this.surface.isOpen()) {
           this.pending.forgetOverReload(this.id);
-          this.refusal.set({ title: 'The figures aren’t saved.', text: end.problem.detail });
+          this.feedback.refuse(end.problem);
+          this.feedback.present(false);
         } else if (!keptOnClose) {
           keep(end.problem);
         }

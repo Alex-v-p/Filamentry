@@ -56,8 +56,6 @@ from filamentry.planner.schemas_draft import (
 )
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import AttemptState, AttemptSummary, SourceKind
-from filamentry.spools import service as spools
-from filamentry.spools.contracts import ReservationState
 
 
 class Stage(StrEnum):
@@ -207,8 +205,6 @@ class BookReader:
         self._planned_estimates = dict(planned_estimates or {})
         self._source = printer.source_state(session)
         self._book = Book()
-        # Prints that went wrong, while nobody knows yet what they took.
-        self._second_try_waits: set[UUID] = set()
 
     def read(self) -> Book:
         self._in_accepted_plan = runs_in_accepted_plan(self._session)
@@ -266,8 +262,6 @@ class BookReader:
             for one in printer.attempts_for_runs(session, run_ids)
             if one.planned_run_id is not None
         }
-        # Of these the grams, or the end, aren't known yet.
-        self._unsettled = {one.attempt_id for one in printer.unsettled_prints(session)}
         self._answers = _grouped(
             session.scalars(select(FitAnswerRow).where(FitAnswerRow.run_id.in_(run_ids))),
             lambda row: row.run_id,
@@ -489,10 +483,6 @@ class BookReader:
             ):
                 continue
 
-            if not self._can_be_tried_again(run):
-                self._second_try_waits.add(run.run_id)
-                continue
-
             retry = self._retry(plate, run)
             pieces.count(retry)
             found.append((plate, retry))
@@ -645,22 +635,6 @@ class BookReader:
 
         return run.stage is Stage.NOT_GOOD or self._is_misfit(run.run_id)
 
-    def _can_be_tried_again(self, run: RunInBook) -> bool:
-        """Not while nobody knows what the failed print took (D5, "After a failure"), unless its
-        spools were weighed after it: then nothing is held for it any more."""
-        # The answer about the fit doesn't wait for the grams.
-        if run.attempt is None or self._is_misfit(run.run_id):
-            return True
-
-        if run.attempt.attempt_id not in self._unsettled:
-            return True
-
-        reserved = spools.reservations_for_runs(self._session, [run.run_id])[run.run_id]
-
-        return bool(reserved) and all(
-            one.state in (ReservationState.RELEASED, ReservationState.CONSUMED) for one in reserved
-        )
-
     def _retry(self, plate: _WantedPlate, run: RunInBook) -> RunInBook:
         assert run.project_id is not None  # noqa: S101 - only prints of a project are tried again
         number = run.try_number + 1
@@ -806,7 +780,7 @@ class BookReader:
         if not self._went_wrong(test):
             return True
 
-        if test.run_id in self._second_try_waits or self._is_misfit(test.run_id):
+        if self._is_misfit(test.run_id):
             return False
 
         # Nothing more is needed of it, so the fit of a good piece can still be told.

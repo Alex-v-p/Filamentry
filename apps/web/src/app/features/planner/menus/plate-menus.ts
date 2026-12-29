@@ -129,6 +129,14 @@ export class PlateMenus {
       }
     }
 
+    await this.choose(data, origin);
+  }
+
+  chooseRun(runId: string, origin: HTMLElement): Promise<void> {
+    return this.choose({ runIds: [runId] }, origin);
+  }
+
+  private async choose(data: SpoolChoiceData, origin: HTMLElement): Promise<void> {
     const chosen = await this.surfaces.open<SpoolChoiceDialog, SpoolChoiceData, ChosenSpool[]>(
       SpoolChoiceDialog,
       { kind: 'dialog', title: 'Choose another spool', origin, data },
@@ -138,7 +146,7 @@ export class PlateMenus {
       return;
     }
 
-    const agreed = await this.agreeOn(rows[0], chosen, origin);
+    const agreed = await this.agreeOn(chosen, origin);
 
     if (agreed === 'away') {
       return;
@@ -146,16 +154,25 @@ export class PlateMenus {
 
     // "Keep black" goes back to the list of spools.
     if (!agreed) {
-      await this.chooseSpool(rows, origin);
+      await this.choose(data, origin);
       return;
     }
 
+    const direct = data.runIds.length === 1 && agreed.every((line) => !line.other);
     await this.draft.save({
       doing: 'choosing the spool',
       notDone: 'The spool isn’t chosen.',
       changes: spoolChanges(data, agreed),
       text: 'Spool chosen',
-      calculate: 'plates_changed',
+      calculate: direct ? undefined : 'plates_changed',
+      undo: direct
+        ? agreed.map((line) => ({
+            kind: 'spool',
+            run_id: data.runIds[0],
+            channel: line.channel,
+            spool_id: line.before,
+          }))
+        : undefined,
     });
   }
 
@@ -164,7 +181,6 @@ export class PlateMenus {
    * plate is planned with (K27.27 to K27.29). Null when it wasn't given for one of them.
    */
   private async agreeOn(
-    row: ServerRow,
     chosen: readonly ChosenSpool[],
     origin: HTMLElement,
   ): Promise<ChosenSpool[] | 'away' | null> {
@@ -181,7 +197,8 @@ export class PlateMenus {
           .find((one) => one.channel === line.channel)
           ?.other!.lines.find((one) => one.channel === line.channel) ?? line,
     );
-    const own = await this.ownFilaments(row.plate.plate_id);
+    const plate = others[0].other!.plate;
+    const own = await this.ownFilaments(plate.plate_id);
 
     if (own && lines.every((line) => own.some((one) => isSameLine(one, line)))) {
       return chosen.map((one) => (one.other ? { ...one, approval: null } : one));
@@ -198,7 +215,7 @@ export class PlateMenus {
           : 'Print it in another colour?',
         origin,
         data: {
-          plate: row.plate,
+          plate,
           lines,
           channel: others[0].channel,
           before: others[0].other!.before,

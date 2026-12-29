@@ -32,9 +32,9 @@ export class FinishedPlan {
   protected readonly addModels = plannerLinks.addModels;
 
   protected readonly heading = computed(() => {
-    const planned = this.page().totals?.plates_planned;
+    const waiting = this.page().left_out;
 
-    return planned ? `All ${planned} plates are printed` : 'All plates are printed';
+    return waiting ? `Scheduled plates finished · ${waiting} still waiting` : 'Scheduled plates finished';
   });
 
   protected readonly text = computed(() => {

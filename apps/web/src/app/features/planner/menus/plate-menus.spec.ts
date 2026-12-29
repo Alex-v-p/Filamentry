@@ -106,6 +106,37 @@ describe('PlateMenus', () => {
     duration_s: 7200,
   });
 
+  it('chooses a matching spool in two taps, with no comparison or reservation', async () => {
+    const origin = document.body.appendChild(document.createElement('button'));
+    const row = { ...ROW, status: 'planned' } as ServerRow;
+    origin.addEventListener('click', () => void TestBed.inject(PlateMenus).chooseSpool([row], origin));
+    origin.click();
+    await answer(http, '/api/v1/planner/plates/run-1/spools', {
+      plates: [ROW.plate],
+      groups: [{
+        ...BLACK,
+        choices: [spool('a', 'Black', 'fits', true), spool('b', 'Black', 'fits')],
+      }],
+      none_holds_all: false,
+      without_sample_spools: 0,
+    });
+    document.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    await settle();
+
+    const saved = http.expectOne('/api/v1/planner/draft');
+    expect(saved.request.body.changes).toEqual([
+      { kind: 'spool', run_id: 'run-1', channel: 1, spool_id: 'b' },
+    ]);
+    saved.flush({});
+    await settle();
+    http.expectNone('/api/v1/planner/calculations');
+    http.expectNone('/api/v1/planner/previews');
+    await press('Undo');
+    expect(http.expectOne('/api/v1/planner/draft').request.body.changes).toEqual([
+      { kind: 'spool', run_id: 'run-1', channel: 1, spool_id: null },
+    ]);
+  });
+
   async function chooseWhite(): Promise<void> {
     const origin = document.body.appendChild(document.createElement('button'));
     const row = { ...ROW, status: 'planned' } as ServerRow;
@@ -140,7 +171,7 @@ describe('PlateMenus', () => {
     await press('Compare plans');
 
     // The old grams are shown, never used.
-    expect(document.body.textContent).toContain('For Black PETG it was 27 g, 2 h');
+    expect(document.body.textContent).toContain('For Black PETG it was ≈27 g, ≈2 h');
     expect(document.body.textContent).toContain('Enter the grams');
     http.expectNone('/api/v1/imports/plates/holder/estimates');
 
@@ -198,7 +229,34 @@ describe('PlateMenus', () => {
     await press('Save figures');
 
     expect(document.body.textContent).toContain('Enter the grams');
+    const hours = document.querySelector<HTMLInputElement>('input[inputmode=numeric]')!;
+    hours.value = ' h ';
+    hours.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Save figures');
+
+    expect(document.body.textContent).toContain('Enter the grams');
     http.expectNone('/api/v1/imports/plates/holder/estimates');
+  });
+
+  it('saves one colour alone in one tap after entry, leaving time and other colours alone', async () => {
+    const origin = document.body.appendChild(document.createElement('button'));
+    const row = plateRow({ ...ROW, status: 'no_estimate' } as ServerRow);
+    void TestBed.inject(PlateMenus).open({ row, origin, action: 'enter' });
+    await answer(http, '/api/v1/imports/plates/holder', {
+      channels: [BLACK, { ...BLACK, channel: 2 }],
+    });
+
+    const grams = document.querySelector<HTMLInputElement>('input[inputmode=decimal]')!;
+    grams.value = '12.345';
+    grams.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Save figures');
+
+    const body = http.expectOne('/api/v1/imports/plates/holder/estimates').request.body;
+    expect(body.patch).toBe(true);
+    expect(body.channels).toEqual([{ channel: BLACK.channel, grams: '12.345' }]);
+    expect(body).not.toHaveProperty('duration_s');
   });
 
   it('confirms figures that nobody checked yet, with what was shown', async () => {

@@ -73,7 +73,13 @@ def basis_of(question: PlanQuestion) -> PlanBasis:
         _SPOOLS: {str(spool_id): one.revision for spool_id, one in question.stock.items()},
         _SLOTS: [_slot(place) for place in (*question.slots.slots, question.slots.holder)],
         _FIGURES: {
-            str(run_id): [None if one.estimate_id is None else str(one.estimate_id), one.state]
+            str(run_id): [
+                _text(one.estimate_id),
+                one.state,
+                _text(plate.estimate_id)
+                if (plate := book.plates.get(book.runs[run_id].plate_id)) is not None
+                else None,
+            ]
             for run_id, one in question.figures.items()
         },
         _PRINTS: _prints(question),
@@ -113,6 +119,9 @@ def _prints(question: PlanQuestion) -> dict[str, Any]:
                     for one in run.attempt.contents
                 ],
             }
+
+    for running in question.bed.running:
+        known[str(running.attempt_id)]["end_unknown"] = running.ends_at is None
 
     return known
 

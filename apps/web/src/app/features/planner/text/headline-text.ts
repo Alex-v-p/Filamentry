@@ -64,7 +64,7 @@ export function headlineWords(
     case 'no_clock_times':
       return { title: 'No clock times until this print ends', sentences: [] };
     case 'all_printed':
-      return { title: 'All plates are printed', sentences: [] };
+      return { title: 'Scheduled plates finished', sentences: [] };
   }
 }
 

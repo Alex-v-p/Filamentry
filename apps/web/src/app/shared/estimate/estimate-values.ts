@@ -59,7 +59,7 @@ export function startTyping(plate: EstimatePlate, typed: TypedEstimate | undefin
 
     return {
       colour: { ...colour, ...before },
-      grams: gramsText(before?.grams ?? null),
+      grams: before?.grams?.includes('.') ? before.grams : gramsText(before?.grams ?? null).replaceAll(',', ''),
       isUsed: !(typed?.not_used ?? []).includes(colour.channel),
       isAdded: added.some((one) => one.channel === colour.channel),
     };
@@ -69,13 +69,23 @@ export function startTyping(plate: EstimatePlate, typed: TypedEstimate | undefin
   return { key: plate.key, lines, hours: time.hours, minutes: time.minutes };
 }
 
+/** Figures can have milligrams. A decimal point followed by three digits is not grouping. */
+export function parseEstimateGrams(text: string): ReturnType<typeof parseGrams> {
+  const match = /^(\d+)[.,](\d{3})\s*g?$/i.exec(text.trim());
+  if (match) {
+    return { value: `${match[1]}.${match[2]}`, problem: null };
+  }
+
+  return parseGrams(text);
+}
+
 /** Why this line can't be saved; empty when it can. */
 export function gramsMistake(line: EstimateLine): string {
   if (!line.isUsed || line.grams.trim() === '') {
     return '';
   }
 
-  const parsed = parseGrams(line.grams);
+  const parsed = parseEstimateGrams(line.grams);
 
   if (parsed.problem !== null || parsed.value === null) {
     return 'Use a number, like 12.5.';
@@ -120,7 +130,7 @@ export function tidyTime(plate: PlateTyping): PlateTyping {
 export function totalWords(plate: PlateTyping): string {
   const used = plate.lines.filter((line) => line.isUsed);
   const amounts = used.map((line) => {
-    const parsed = parseGrams(line.grams);
+    const parsed = parseEstimateGrams(line.grams);
 
     return gramsMistake(line) || parsed.value === null ? null : toThousandths(parsed.value);
   });
@@ -146,7 +156,7 @@ export function typedEstimate(plate: PlateTyping, includesWaste: boolean | null)
     material: line.colour.material ?? null,
     colour_name: line.colour.colour_name ?? null,
     colour_hex: line.colour.colour_hex ?? null,
-    grams: line.isUsed ? parseGrams(line.grams).value : null,
+    grams: line.isUsed ? parseEstimateGrams(line.grams).value : null,
   }));
   const notUsed = plate.lines.filter((line) => !line.isUsed).map((line) => line.colour.channel);
   const saysSomething = duration !== null || channels.some((one) => one.grams !== null);

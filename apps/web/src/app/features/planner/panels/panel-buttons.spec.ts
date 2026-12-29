@@ -79,6 +79,6 @@ describe('panelButtons', () => {
   it('never offers to start a print', () => {
     const outside = panel('print_outside', { attempt_id: 'a' });
 
-    expect(texts(outside)).toEqual(['Leave it out of the plan', 'It’s one of my plates']);
+    expect(texts(outside)).toEqual(['Link to a plate']);
   });
 });

@@ -3,7 +3,6 @@
  * nothing: only accepting does. That is sent once, with one key; without an answer it is looked up
  * by that key and never sent again.
  */
-import { DOCUMENT } from '@angular/common';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { of } from 'rxjs';
@@ -22,6 +21,7 @@ import {
   SkeletonRows,
   SkeletonText,
 } from '../../../shared/ui/feedback';
+import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { PlanCalculation } from '../calculating/calculation';
 import { CalculationStatus } from '../calculating/calculation-status';
@@ -70,6 +70,8 @@ const NO_SPOOL_WORDS: Record<NonNullable<ProposalView['no_usable_spool']>, strin
   selector: 'app-planner-proposal-page',
   imports: [
     DemoMark,
+    SubmitFeedbackDirective,
+    SubmitSummary,
     CalculationStatus,
     DayTimeline,
     LoadContent,
@@ -98,8 +100,6 @@ export class ProposalPage {
 
   private readonly saves = inject(SaveActions);
 
-  private readonly document = inject(DOCUMENT);
-
   private readonly changes = inject(ProjectChanges);
 
   protected readonly plateMenus = inject(PlateMenus);
@@ -122,7 +122,19 @@ export class ProposalPage {
   /** The answer about the pieces printed before, by revision and project. */
   protected readonly answers = signal<Record<string, boolean>>({});
 
-  protected readonly askedForAnswer = signal(false);
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      if (this.connection.isOffline()) {
+        return [{ message: 'Reconnect to reserve filament.' }];
+      }
+
+      return this.proposal.data()?.can_accept
+        ? []
+        : [{ message: 'No plates can be scheduled yet. Check the waiting plates.' }];
+    },
+    submit: () => this.accept(this.proposal.data()!),
+    review: () => this.proposal.reload(),
+  });
 
   protected readonly isNotFound = computed(() => {
     const status = this.proposal.problem()?.status;
@@ -147,7 +159,6 @@ export class ProposalPage {
         this.calculation.dismiss();
         this.deciding.set(null);
         this.answers.set({});
-        this.askedForAnswer.set(false);
       });
     });
 
@@ -282,24 +293,17 @@ export class ProposalPage {
       return;
     }
 
-    const unanswered = view.printed_before.find(
-      (question) => this.answers()[this.questionKey(question)] === undefined,
-    );
-
-    if (unanswered) {
-      this.askedForAnswer.set(true);
-      this.document.getElementById(`use-${this.questionKey(unanswered)}`)?.focus();
-      return;
-    }
-
     const body = {
       basis: view.basis,
-      printed_before: view.printed_before.map((question) => ({
-        project_id: question.project_id,
-        revision_id: question.revision_id,
-        use_them: this.answers()[this.questionKey(question)],
-        offered: question.pieces,
-      })),
+      feasible_only: true,
+      printed_before: view.printed_before
+        .filter((question) => this.answers()[this.questionKey(question)] !== undefined)
+        .map((question) => ({
+          project_id: question.project_id,
+          revision_id: question.revision_id,
+          use_them: this.answers()[this.questionKey(question)],
+          offered: question.pieces,
+        })),
     };
 
     this.deciding.set('accept');
@@ -318,9 +322,10 @@ export class ProposalPage {
         of(result as unknown as { event_id: string | null; reserved_g: string }),
       // The same basis would only be refused again: the page shows what changed instead.
       refusedAction: { label: 'Show what changed', run: () => this.proposal.reload() },
-      refused: () => {
+      refused: (problem) => {
         this.deciding.set(null);
-        this.answers.set({});
+        this.feedback.refuse(problem);
+        this.feedback.present(false);
         this.proposal.reload();
       },
       done: (accepted) => {

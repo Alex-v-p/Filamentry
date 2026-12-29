@@ -60,8 +60,7 @@ _STATUS_OF_REASON = {
     PlanLeftOutReason.DEADLINE: RowStatus.DEADLINE,
     PlanLeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
     PlanLeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
-    # K61 has no words of its own for it: the time was up, so no spool or time was found.
-    PlanLeftOutReason.NOT_FOUND: RowStatus.TOO_LITTLE_FILAMENT,
+    PlanLeftOutReason.NOT_FOUND: RowStatus.NOT_FOUND,
 }
 
 

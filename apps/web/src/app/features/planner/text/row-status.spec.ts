@@ -27,6 +27,7 @@ describe('rowStatusView', () => {
       { code: 'waits_for_fit', plates: ['01', '02'] },
       'Waits for the fit check of plates 01 and 02',
     ],
+    [{ code: 'not_found' }, 'Still looking for a place'],
     [{ code: 'planned' }, 'Planned'],
   ];
 

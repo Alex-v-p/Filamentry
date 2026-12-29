@@ -112,14 +112,14 @@ describe('ProposalPage', () => {
   it('accepts once, with what the owner saw, and offers Undo', async () => {
     await open(proposal());
 
-    button('Accept plan').click();
-    button('Accept plan').click();
+    button('Use this schedule').click();
+    button('Use this schedule').click();
     await settle();
 
     const [request, ...more] = http.match(ACCEPT);
 
     expect(more).toEqual([]);
-    expect(request.request.body).toEqual({ basis: 'basis-1', printed_before: [] });
+    expect(request.request.body).toEqual({ basis: 'basis-1', feasible_only: true, printed_before: [] });
 
     request.flush({ event_id: 'event-1', reserved_g: '64' });
     await settle();
@@ -147,11 +147,11 @@ describe('ProposalPage', () => {
   it('looks up an accept without an answer and never sends it again', async () => {
     await open(proposal());
 
-    button('Accept plan').click();
+    button('Use this schedule').click();
     await loseAnswer(http, ACCEPT);
 
     expect(toastText()).toContain('No answer about accepting the plan. It may have worked.');
-    expect((button('Accept plan') as HTMLButtonElement).disabled).toBe(true);
+    expect((button('Use this schedule') as HTMLButtonElement).disabled).toBe(true);
 
     await press('Check again');
     http
@@ -166,7 +166,7 @@ describe('ProposalPage', () => {
   it('can’t accept a proposal that got old, and offers to calculate again', async () => {
     await open(proposal({ changed: ['weight'], can_accept: false }));
 
-    expect(() => button('Accept plan')).toThrow();
+    expect(() => button('Use this schedule')).toThrow();
 
     await press('Calculate again');
 
@@ -175,7 +175,7 @@ describe('ProposalPage', () => {
     expect(request.request.body).toEqual({ cause: 'calculated_again', proposal_id: 'p1' });
   });
 
-  it('waits for an answer about pieces printed before', async () => {
+  it('uses the schedule in one tap and leaves previous pieces unassigned', async () => {
     const question = {
       project_id: 'box',
       project_name: 'Box',
@@ -187,10 +187,12 @@ describe('ProposalPage', () => {
     };
 
     await open(proposal({ printed_before: [question] }));
-    await press('Accept plan');
+    await press('Use this schedule');
 
-    http.expectNone(ACCEPT);
-    expect(document.body.textContent).toContain('Choose an answer.');
+    const request = http.expectOne(ACCEPT);
+
+    expect(request.request.body.printed_before).toEqual([]);
+    expect(request.request.body.feasible_only).toBe(true);
   });
 
   it('stores a smallest change and then calculates again, without reserving', async () => {
@@ -220,7 +222,9 @@ describe('ProposalPage', () => {
       }),
     );
 
-    expect((button('Accept change') as HTMLButtonElement).disabled).toBe(true);
+    await press('Use this schedule');
+    expect(document.body.textContent).toContain('No plates can be scheduled yet.');
+    http.expectNone(ACCEPT);
 
     await press('Leave the plate out');
 

@@ -10,6 +10,7 @@ import { switchMap } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
+import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import type { PlateView } from '../data/page-types';
@@ -44,9 +45,10 @@ export interface OtherFilamentData {
 
 @Component({
   selector: 'app-planner-other-filament-dialog',
-  imports: [Button, FigureFields, RouterLink, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, FigureFields, SubmitFeedbackDirective, SubmitSummary, RouterLink, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame
+      [appSubmitFeedback]="feedback"
       [problem]="save.problem()"
       [unsaved]="fields()?.isChanged() ? 'You haven’t saved these figures.' : null"
     >
@@ -97,11 +99,11 @@ export interface OtherFilamentData {
         Keep {{ data.before }}
       </button>
 
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
       <span surfaceMain class="contents">
         @if (sets.status() === 'failed') {
           <button appButton (click)="sets.reload()">Try again</button>
-        } @else if (save.unanswered()) {
-          <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
         } @else if (current(); as found) {
           <button appButton kind="primary" (click)="agree(found)">Use {{ wanted }}</button>
         } @else if (sets.data() && data.isOtherMaterial) {
@@ -117,8 +119,8 @@ export interface OtherFilamentData {
           }
         } @else if (sets.data() && !isAgreed()) {
           <button appButton kind="primary" (click)="isAgreed.set(true)">Use {{ wanted }}</button>
-        } @else if (sets.data()) {
-          <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
+        } @else if (sets.data() && !save.unanswered()) {
+          <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
             Compare plans
           </button>
         }
@@ -146,6 +148,13 @@ export class OtherFilamentDialog {
   protected readonly save = createDialogSave();
 
   protected readonly fields = viewChild(FigureFields);
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => this.fields()?.issues() ?? [{ message: 'Wait for the plate to load.' }],
+    submit: () => this.submit(),
+    noAnswer: this.save.unanswered,
+    checkAgain: this.save.checkAgain,
+  });
 
   protected readonly isAgreed = signal(false);
 

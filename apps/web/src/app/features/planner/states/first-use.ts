@@ -7,8 +7,8 @@ import { plannerLinks } from '../data/planner-links';
 
 const STEPS = [
   { title: 'Choose models', text: 'From your library, with a sliced file if you have one.' },
-  { title: 'Set your hours', text: 'When you can take a print off and start the next.' },
-  { title: 'Look at the plan', text: 'Order, spools and times. Accept it, or change it.' },
+  { title: 'Hours are optional', text: 'Without hours you still get a queue.' },
+  { title: 'Use a schedule if you like', text: 'Only scheduled plates reserve filament.' },
 ];
 
 /**

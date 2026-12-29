@@ -23,6 +23,7 @@ from filamentry.planner.builds.plate_names import PlateNames
 from filamentry.planner.builds.stored import OPEN, find_project, item_of, lock_projects
 from filamentry.planner.fit_rule import open_test, print_fits
 from filamentry.planner.follow.forecast import forecast
+from filamentry.planner.listening import follow_later
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import FitCheckAnswer, ForecastRun
 from filamentry.planner.plan_models import FitAnswerRow
@@ -301,6 +302,8 @@ def save_answers(session: Session, actor: Actor, answers: FitAnswers) -> FitSave
     tests = _all_together(now, {runs[one.run_id].plate_id for one in answers.plates})
     given = [one.answer for plate in answers.plates for one in plate.parts]
 
+    follow_later(session, answers)
+
     return FitSaved(
         event_id=event_id,
         all_fit=all(now.run_to_check(one) is None for one in tests),
@@ -355,9 +358,6 @@ def _save_plate(
         raise InvalidInputError("That part wasn't on this plate.")
 
     misfits = FitCheckAnswer.DOES_NOT_FIT in given.values()
-
-    if misfits and plate.reason is None:
-        raise InvalidInputError("Choose what's wrong.", code="choose_a_reason")
 
     if not misfits and plate.reason is not None:
         raise InvalidInputError("A reason only goes with a part that doesn't fit.")

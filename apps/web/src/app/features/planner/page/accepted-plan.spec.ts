@@ -308,7 +308,7 @@ describe('AcceptedPlan', () => {
 
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(element.textContent).toContain('You need a new plan');
+    expect(element.textContent).toContain('Times use another printer clock');
     expect(element.textContent).toContain('keeps its filament reserved');
     expect(element.textContent).toContain('The last print ends Mon 28 Dec 2026, 14:09');
     expect(element.textContent).not.toContain('When you’re needed');
@@ -333,7 +333,7 @@ describe('AcceptedPlan', () => {
     });
     fixture.detectChanges();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('You need a new plan');
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Times use another printer clock');
   });
 
   it('says what to do next and keeps unknown times unknown', () => {

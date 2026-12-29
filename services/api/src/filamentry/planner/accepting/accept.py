@@ -39,6 +39,7 @@ def accept(
     *,
     seen_basis: str,
     printed_before: Sequence[PrintedBefore] = (),
+    feasible_only: bool = False,
 ) -> AcceptedPlan:
     """Stores the draft in the projects, reserves the filament and gives the plan its number.
 
@@ -58,7 +59,13 @@ def accept(
     revisions = hold_all(session, plan)
     _refuse_if_changed(session, plan, previous, seen_basis)
     _refuse_without_plates(plan)
-    _take_printed_before(session, plan, printed_before)
+    if feasible_only:
+        # A quick schedule leaves any unmentioned older pieces available for later.
+        _check_subset(plan)
+        if printed_before:
+            pieces.take_printed_before(session, printed_before)
+    else:
+        _take_printed_before(session, plan, printed_before)
 
     models = history.models_of(session, history.planned(plan))
     applied = apply(session, actor, plan, models=models, revisions=revisions)
@@ -133,6 +140,28 @@ def _refuse_without_plates(plan: NewPlan) -> None:
         raise ConflictError(
             "Nothing in this plan can be printed yet.", code=PlanRefusal.NOTHING_PLANNED
         )
+
+
+def _check_subset(plan: NewPlan) -> None:
+    """A proposal can predate quick scheduling. Never reserve a placeholder from one."""
+    for run in history.planned(plan):
+        if run.had_started:
+            continue
+
+        if (
+            run.is_placeholder
+            or run.duration_s is None
+            or run.starts_at is None
+            or not run.lines
+            or any(
+                line.spool_id is None or line.estimate_g is None or line.reserved_g is None
+                for line in run.lines
+            )
+        ):
+            raise ConflictError(
+                "A plate still needs figures or a spool. Calculate again.",
+                code=PlanRefusal.PLAN_CHANGED,
+            )
 
 
 def _take_printed_before(session: Session, plan: NewPlan, answers: Sequence[PrintedBefore]) -> None:

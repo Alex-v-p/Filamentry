@@ -22,12 +22,12 @@ const NOTICES: Partial<Record<Outcome, Notice>> = {
   },
   no_hours: {
     title: 'When can you swap plates?',
-    text: 'Without hours nothing can be planned, because every print needs you to take off the one before.',
+    text: 'Your queue stays in order. Add hours if you want a timetable.',
     action: 'rules',
   },
   end_unknown: {
     title: 'No clock times until this print ends',
-    text: 'Enter when it ends, then calculate again.',
+    text: 'Your queue stays in order. Add an end time if you know it.',
     action: 'again',
   },
   input_changed: {
@@ -35,7 +35,7 @@ const NOTICES: Partial<Record<Outcome, Notice>> = {
     text: 'Calculate again, so the grams are right.',
     action: 'again',
   },
-  nothing_to_plan: { title: 'Nothing to plan', text: 'No plate is waiting.', action: null },
+  nothing_to_plan: { title: 'No schedule yet', text: 'Check the waiting plates in your queue.', action: null },
   no_plan: {
     title: 'No plan is possible',
     text: 'A rule you set can’t be kept for one of the plates.',

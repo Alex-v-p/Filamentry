@@ -415,6 +415,16 @@ class _Builder:
         while grew:
             grew = False
 
+            for before, after in self.book.order:
+                if before in gone and after not in gone:
+                    gone.add(after)
+                    waiting[after] = LeftOut(
+                        LeftOutBy.PLANNER,
+                        PlanLeftOutReason.WAITS_FOR_PLATE,
+                        waits_for_run_id=before,
+                    )
+                    grew = True
+
             for check in self.book.fit_checks:
                 if check.test_run_id not in gone:
                     continue

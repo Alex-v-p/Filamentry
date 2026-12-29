@@ -58,8 +58,7 @@ _OF_REASON = {
     PlanLeftOutReason.DEADLINE: RowStatus.DEADLINE,
     PlanLeftOutReason.TOO_LITTLE_FILAMENT: RowStatus.TOO_LITTLE_FILAMENT,
     PlanLeftOutReason.WAITS_FOR_PLATE: RowStatus.WAITS_FOR_PLATE,
-    # K61 has no words for "the time to calculate was up": it could have been planned.
-    PlanLeftOutReason.NOT_FOUND: RowStatus.PLANNED,
+    PlanLeftOutReason.NOT_FOUND: RowStatus.NOT_FOUND,
 }
 
 

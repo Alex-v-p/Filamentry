@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from filamentry.core.quantities import Grams, UtcInstant
+from filamentry.core.quick_contracts import QuickResult, QuickWrite, UndoRef
 from filamentry.planner.plan_contracts import AcceptedPlan, PrintedBefore
 from filamentry.planner.schemas_builds import FitAnswers
 from filamentry.planner.schemas_plan import (
@@ -29,11 +30,12 @@ class PrintedBeforeAnswer(BaseModel):
         return PrintedBefore(self.project_id, self.revision_id, self.use_them, self.offered)
 
 
-class AcceptPlanRequest(BaseModel):
+class AcceptPlanRequest(QuickWrite):
     """A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved."""
 
     basis: str  # as in ``ProposalView``
     printed_before: list[PrintedBeforeAnswer] = []
+    feasible_only: bool = False
 
 
 class AcceptChange(BaseModel):
@@ -47,7 +49,7 @@ class AcceptChange(BaseModel):
     fit: FitAnswers | None = None
 
 
-class AcceptedView(BaseModel):
+class AcceptedView(QuickResult):
     plan_id: UUID
     number: int
     was_accepted: bool  # by an earlier request: nothing changed now
@@ -56,8 +58,12 @@ class AcceptedView(BaseModel):
     spools: int
 
     @classmethod
-    def of(cls, accepted: AcceptedPlan) -> Self:
-        return cls.model_validate(accepted, from_attributes=True)
+    def of(cls, accepted: AcceptedPlan, *, undoable: bool = True) -> Self:
+        view = cls.model_validate(accepted, from_attributes=True)
+        if undoable and accepted.event_id is not None:
+            view.undo = UndoRef(kind="planner", id=accepted.event_id)
+
+        return view
 
 
 class TurnDownRequest(BaseModel):
