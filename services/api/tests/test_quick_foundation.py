@@ -14,7 +14,7 @@ from filamentry.core.quick_contracts import QuickResult, ResultPatch, UndoRef, w
 
 
 def test_only_partial_requests_distinguish_omission_from_clear_and_zero() -> None:
-    lines = ({}, {"grams": None}, {"grams": "0"})
+    lines: tuple[dict[str, str | None], ...] = ({}, {"grams": None}, {"grams": "0"})
     blank, cleared, zero = [ResultPatch.model_validate({"lines": [line]}) for line in lines]
 
     assert fingerprint(blank) == fingerprint(cleared)

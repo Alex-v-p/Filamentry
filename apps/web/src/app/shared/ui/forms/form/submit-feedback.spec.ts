@@ -150,17 +150,15 @@ it('editing a weight leaves the unanswered weighing question in place', async ()
 it('Enter, Ctrl and Cmd with Enter, and 2 rapid taps use one submission path', async () => {
   const { host, page, save, fixture } = await setup();
   host.chosen.set(true);
-  const enter = (selector: string, modifiers: KeyboardEventInit = {}) =>
-    page
-      .querySelector(selector)!
-      .dispatchEvent(
-        new KeyboardEvent('keydown', {
-          bubbles: true,
-          cancelable: true,
-          key: 'Enter',
-          ...modifiers,
-        }),
-      );
+  const enter = (selector: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+      ...modifiers,
+    });
+    page.querySelector(selector)!.dispatchEvent(event);
+  };
 
   enter('textarea');
   expect(host.send).not.toHaveBeenCalled();

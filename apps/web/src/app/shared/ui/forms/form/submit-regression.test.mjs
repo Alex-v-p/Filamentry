@@ -15,6 +15,7 @@ function git(...args) {
 
 function blockers(source) {
   const found = [];
+  const lock = /^(?:[\w.]+\.)?(?:isSaving|saving|isBusy|submitting|inFlight)\(\)(?: \|\| null)?$/;
   for (const [button] of source.matchAll(/<button\b(?:[^>"']|"[^"]*"|'[^']*')*>/gs)) {
     if (!/surfaceMain|kind="primary"|type="submit"|class="[^"]*\bpri\b/.test(button)) {
       continue;
@@ -22,7 +23,7 @@ function blockers(source) {
 
     const binding = /\[(?:attr\.)?(?:aria-disabled|disabled|unavailable|busy|saving)\]="([^"]+)"/g;
     for (const [attribute, condition] of button.matchAll(binding)) {
-      if (!/^(?:[\w.]+\.)?(?:isSaving|saving|isBusy|submitting|inFlight)\(\)(?: \|\| null)?$/.test(condition)) {
+      if (!lock.test(condition)) {
         found.push(attribute);
       }
     }
@@ -32,8 +33,9 @@ function blockers(source) {
   }
 
   const guard = /\b(?:save|submit)\w*\([^)]*\)[^{]*\{\s*if\s*\(([^{}]+?)\)\s*\{?\s*return\s*;/g;
+  const stop = /invalid|valid\(|[cC]an(Save|Submit)|[mM]issing|[uU]nchanged|[oO]ffline|[sS]elected/;
   for (const [, condition] of source.matchAll(guard)) {
-    if (/invalid|valid\(|[cC]an(Save|Submit)|[mM]issing|[uU]nchanged|[oO]ffline|[sS]elected/.test(condition)) {
+    if (stop.test(condition)) {
       found.push(condition);
     }
   }
