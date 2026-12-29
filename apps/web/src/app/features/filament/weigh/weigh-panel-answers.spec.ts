@@ -131,6 +131,46 @@ describe('the answers of the weigh panel', () => {
       expect(page.save().request.body).toMatchObject({ when: 'not_sure', weight_only: true });
     });
 
+    it('keeps the default timing for the same reading until the scale is cleared', async () => {
+      await page.weigh('356', asksWhen());
+      await refresh();
+      await page.answerPreview(preview());
+      await page.settle(300);
+      const again = page.http.expectOne(({ url }) => url.endsWith('/preview'));
+      expect(again.request.body).toMatchObject({ when: 'not_sure', seen_attempt_id: X.attempt_id });
+      again.flush(preview({ not_counted: 'order_unknown', after: null }));
+      await page.settle();
+      expect(page.element.textContent).toContain('Timing uncertain');
+
+      await page.type('');
+      await page.type('358');
+      const fresh = page.http.expectOne(({ url }) => url.endsWith('/preview'));
+      expect(fresh.request.body).toMatchObject({ when: null, seen_attempt_id: null });
+    });
+
+    it('keeps timing uncertain if the print disappears before Save', async () => {
+      await answerFor();
+      await refresh();
+      const raw = preview({
+        not_counted: 'order_unknown',
+        after: null,
+        delta_g: null,
+        reading_net_g: null,
+      });
+      await page.answerPreview(raw);
+      await page.settle(300);
+      await page.answerPreview(raw);
+      expect(page.radios).toHaveLength(0);
+      expect(page.element.textContent).toContain('Timing uncertain');
+      await page.press('Save weight');
+      expect(page.save().request.body).toMatchObject({
+        when: 'not_sure',
+        seen_attempt_id: X.attempt_id,
+        retain_uncounted: true,
+        weight_only: true,
+      });
+    });
+
     it('is gone when the print ended and the weighing measures it', async () => {
       await answerFor();
       await refresh();

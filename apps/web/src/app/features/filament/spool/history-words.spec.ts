@@ -86,6 +86,15 @@ describe('a line of the history', () => {
     expect(words.how).toBe('Not counted');
   });
 
+  it('explains uncertain timing without claiming there was a print', () => {
+    const raw = line({ kind: 'weighed_not_counted', not_counted: 'order_unknown' });
+    expect(lineWords(raw, [])).toMatchObject({
+      under: ['Timing uncertain. Stock unchanged.'],
+      change: 'No change',
+      how: 'Not counted',
+    });
+  });
+
   it('says what a weighing was before the empty weight changed', () => {
     const words = lineWords(line({ previous_net_g: '197' }), []);
 

@@ -178,6 +178,9 @@ function notCountedReason(
 ): string[] {
   switch (line.not_counted) {
     case 'order_unknown':
+      if (!line.during_attempt_id) {
+        return ['Timing uncertain. Stock unchanged.'];
+      }
       return [
         `Not counted: you weren’t sure if ${unsurePrintName(line.during_attempt_id, holds, lines)} had started`,
       ];

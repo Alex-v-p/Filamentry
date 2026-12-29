@@ -340,6 +340,10 @@ export class WeighPanel implements OnInit {
     form.fields.isHeavierRight().value.set(false);
 
     if (field === 'weight') {
+      if (!form.values().weight && !this.state.question.shown().running) {
+        form.fields.when().value.set(null);
+        this.state.question.forget();
+      }
       this.state.isChecked.set(false);
     }
   }

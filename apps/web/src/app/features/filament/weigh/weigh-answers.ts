@@ -8,12 +8,22 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
   return {
     /** Keeps what the server asks now, and lets go of answers about another print. */
     follow(preview: WeighPreview): void {
+      const before = question.shown();
       question.remember(preview);
 
       const outdated = question.outdated();
       const fields = form()!.fields;
+      const answer = fields.when().value();
+      const { running, entered } = question.shown();
 
-      if (outdated.when) {
+      // The scale was read before the refresh. Losing the print cannot make its timing known.
+      if (!answer && before.running && !running && before.entered?.weight === entered?.weight) {
+        fields.when().value.set({ attemptId: before.running.attempt_id, value: 'not_sure' });
+      } else if (answer && !running && preview.not_counted === 'order_unknown') {
+        if (answer.value !== 'not_sure') {
+          fields.when().value.set({ ...answer, value: 'not_sure' });
+        }
+      } else if (outdated.when) {
         fields.when().value.set(null);
       }
 

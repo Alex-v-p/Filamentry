@@ -68,6 +68,10 @@ function belowEmpty(preview: WeighPreview): Message {
 function messageOf({ preview, running }: WeighState): Message | null {
   const question = preview?.question;
 
+  if (!running && preview?.not_counted === 'order_unknown') {
+    return { title: 'Timing uncertain', text: 'This reading won’t change stock.' };
+  }
+
   const isShown =
     question === 'heavier' || question === 'short' || question === 'unconfirmed_prints';
 

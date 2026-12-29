@@ -34,7 +34,7 @@ from filamentry.printer import from_weighing
 from filamentry.printer import service as printer
 from filamentry.printer.contracts import WeighedPrint
 from filamentry.spools import service as spools
-from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails
+from filamentry.spools.administration import NewReading, ReadingResult, SpoolDetails, WeighedWhen
 from filamentry.spools.free_filament_types import FreeFilament, HeldAs, Hold, HoldPhase
 from filamentry.spools.history_contracts import NotCountedReason
 from filamentry.spools.print_contracts import Measured, NotMeasured
@@ -74,6 +74,9 @@ def save_weighing(
     if preview.not_counted and not request.retain_uncounted:
         if preview.not_counted is NotCountedReason.EMPTY_WEIGHT_UNKNOWN:
             field, message = "tare_g", "Enter the empty weight to count this reading."
+        elif preview.not_counted is NotCountedReason.ORDER_UNKNOWN and preview.after is None:
+            field = "gross_g" if request.gross_g is not None else "stated_net_g"
+            message = "The timing is uncertain. Weigh again or keep this reading uncounted."
         else:
             field, message = "when", "Choose when you weighed it to count this reading."
         raise InvalidInputError(
@@ -179,6 +182,13 @@ class _Weighing:
 
         if below_by_g is not None:
             return self._answer(WeighQuestion.BELOW_EMPTY, None, None, below_by_g)
+
+        # No print remains to place the reading against. There is no new balance to
+        # preview and no timing question the owner could answer about another print.
+        if self._said.when is WeighedWhen.NOT_SURE and self._said.attempt_id is None:
+            raw = self._answer(None, None, None, None)
+            raw.not_counted = NotCountedReason.ORDER_UNKNOWN
+            return raw
 
         plain, measured_id = self._saved_alone, self._measured_id
         weighed = Weighed(

@@ -52,6 +52,10 @@ describe('the one note of a spool', () => {
     const named = spoolData({ ...data, holds: [hold({ print_id: 'print-1', label: 'Bracket' })] });
 
     expect(noteOfSpool(named, NOW, false, [unsure])?.text).toContain('if Bracket had started');
+    const unlinked = { ...unsure, during_attempt_id: null };
+    expect(noteOfSpool(named, NOW, false, [unlinked])?.text).toBe(
+      'Your last weighing isn’t counted because its timing is uncertain.',
+    );
   });
 
   it('draws only a shortage, at most, empty and old readings as warnings', () => {

@@ -15,6 +15,7 @@ from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.filament import service as filament
 from filamentry.filament.routes_apply import apply_weigh_in
 from filamentry.filament.schemas_weighing import ApplyReading, WeighRequest, WeighResult
+from filamentry.printer.contracts import AttemptState
 from filamentry.printer.models import AttemptContentRow
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading, NewSpool, SpoolDescription, WeighedWhen
@@ -112,8 +113,12 @@ def test_old_client_gets_a_changed_question_but_weight_only_keeps_the_reading(sc
 
 
 @pytest.mark.postgres
-def test_old_explicit_yes_and_its_undo_only_change_weight_and_use(scene: Scene) -> None:
-    attempt = scene.end(scene.start_print("Clip", 1))
+@pytest.mark.parametrize("state", [AttemptState.SUCCEEDED, AttemptState.FAILED])
+def test_old_explicit_yes_and_its_undo_only_change_weight_and_use(
+    scene: Scene, state: AttemptState
+) -> None:
+    # Quick plan §2: a scale cannot establish the number of good or failed pieces.
+    attempt = scene.end(scene.start_print("Clip", 1), state=state)
     part = AttemptContentRow(attempt_id=attempt.id, revision_id=uuid4(), copies=2)
     scene.session.add(part)
     scene.session.flush()
@@ -125,9 +130,11 @@ def test_old_explicit_yes_and_its_undo_only_change_weight_and_use(scene: Scene) 
     )
     assert saved.saved_with and saved.saved_with.used_g == 23
     assert attempt.usage_confirmed and scene.free("Black A").net_g == 169
+    assert attempt.state == state
     assert (attempt.owner_result, part.good, part.failed) == (None, None, None)
     filament.undo(scene.session, OWNER, [saved.event_id])
     assert not attempt.usage_confirmed and scene.free("Black A").net_g == 192
+    assert attempt.state == state
     assert (attempt.owner_result, part.good, part.failed) == (None, None, None)
 
 
@@ -254,6 +261,27 @@ def test_weighing_inside_a_running_print_form_also_needs_placement(scene: Scene)
     assert saved.not_counted is NotCountedReason.ORDER_UNKNOWN
     assert saved.after.net_g == 192
     assert not attempt.usage_confirmed
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("when", ["not_sure", "after_start"])
+def test_missing_print_preview_and_count_only_refusal_keep_the_balance(
+    scene: Scene, when: str
+) -> None:
+    request = WeighRequest.model_validate(
+        {"gross_g": "350", "when": when, "seen_attempt_id": uuid4(), "weight_only": True}
+    )
+    preview = filament.preview_weighing(scene.session, scene.spools["Black A"], request)
+    assert preview.not_counted is NotCountedReason.ORDER_UNKNOWN
+    assert preview.reading_net_g is None and preview.delta_g is None
+    assert preview.used_g is None and preview.measures is None
+    request.retain_uncounted = False
+    with pytest.raises(InvalidInputError) as refused:
+        filament.save_weighing(scene.session, OWNER, scene.spools["Black A"], request, str(uuid4()))
+    assert refused.value.code == "reading_not_counted"
+    [issue] = refused.value.context["issues"]
+    assert issue["field"] == "gross_g" and "timing" in issue["message"]
+    assert scene.free("Black A").net_g == 192
 
 
 @pytest.mark.postgres
