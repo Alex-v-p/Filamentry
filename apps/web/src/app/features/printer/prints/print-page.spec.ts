@@ -169,9 +169,7 @@ describe('the page of one print', () => {
       state: 'running',
       ended_by: null,
       contents: [{ model_name: 'Clip', copies: 4 }],
-      suggested_lines: [
-        { spool_id: 'black', channel: 1, estimate_g: '12.345', suggested_g: null },
-      ],
+      suggested_lines: [{ spool_id: 'black', channel: 1, estimate_g: '12.345', suggested_g: null }],
     };
 
     await settle();
