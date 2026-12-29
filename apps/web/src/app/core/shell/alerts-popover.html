@@ -1,23 +1,29 @@
 <app-surface-frame>
   <div class="col g8">
-    <div class="row sp g8">
+    <div class="row sp g8 wrap">
       @if (surface.form() === 'popover') {
         <h2 class="t3">Alerts</h2>
       } @else {
         <span></span>
       }
 
-      @if (newest.data()?.newCount) {
-        <span class="row g8">
-          @if (connection.isOffline()) {
-            <span class="s m">Needs a connection</span>
+      @if (newest.data()?.summary?.as_of) {
+        <span class="row g8 wrap">
+          @if (connection.isOffline() || newest.data()?.summary?.new_count === 0) {
+            <span class="s m" id="popover-seen-reason">
+              {{ connection.isOffline() ? 'Needs a connection' : 'You have seen them all.' }}
+            </span>
           }
 
           <button
-            type="button"
-            class="btn quiet sm"
-            [disabled]="connection.isOffline()"
-            (click)="markAllSeen()"
+            #markAll
+            appButton
+            class="min-h-11"
+            kind="quiet"
+            [saving]="marks.saving()"
+            [unavailable]="connection.isOffline() || newest.data()?.summary?.new_count === 0"
+            reasonId="popover-seen-reason"
+            (click)="markAllSeen(markAll)"
           >
             Mark all as seen
           </button>
@@ -25,7 +31,7 @@
       }
     </div>
 
-    @if (newest.data(); as data) {
+    @if (newest.data()) {
       @if (mutedFailures() > 0) {
         <div class="note">
           <app-icon name="bell" />
@@ -34,10 +40,6 @@
             <p class="b">
               {{ mutedFailures() }} {{ mutedFailures() === 1 ? 'failure' : 'failures' }} while muted
             </p>
-
-            @if (data.mutedFailure; as failure) {
-              <p class="s m">{{ failure.title }} at {{ formatTime(failure.started_at) }}.</p>
-            }
           </div>
         </div>
       }
@@ -67,14 +69,18 @@
             <span class="s m flex-none">{{ row.time }}</span>
           </li>
         } @empty {
-          <li class="m py-2">No alerts</li>
+          <li class="m py-2">No alerts to check</li>
         }
       </ul>
+
+      <a class="btn quiet min-h-11 self-start" routerLink="/alerts" (click)="openInbox()">
+        All alerts
+      </a>
     } @else if (newest.status() === 'failed') {
       <div class="col g8 items-start" role="status">
         <p class="b">Alerts didn’t load</p>
 
-        <button type="button" class="btn sm" (click)="newest.reload()">
+        <button type="button" class="btn min-h-11" (click)="newest.reload()">
           <app-icon name="reset" />
           Try again
         </button>

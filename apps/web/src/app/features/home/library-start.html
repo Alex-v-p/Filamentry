@@ -1,0 +1,342 @@
+<section aria-label="Quick actions" class="col g8">
+  @if (alert(); as problem) {
+    <article class="note warn row g12 wrap" aria-label="Printer alert">
+      <div class="grow min-w-0">
+        <p class="b [overflow-wrap:anywhere]">{{ problem.title }}</p>
+        <app-demo-mark [demo]="problem.is_demo" />
+      </div>
+
+      <a class="btn min-h-11" [routerLink]="alertLink(problem.id)">View alert</a>
+    </article>
+  }
+
+  @if (receipt(); as print) {
+    <article class="panel row g8 wrap px-3 py-2.5">
+      <div class="grow min-w-0">
+        <p class="b [overflow-wrap:anywhere]">{{ printName(print) }}</p>
+
+        <p class="s m" role="status">
+          @if (print.waiting_because === 'same_print') {
+            Saved for review · possibly the same print
+          } @else {
+            @switch (print.owner_result) {
+              @case ('good') {
+                Saved as good
+              }
+              @case ('failed') {
+                Saved as failed
+              }
+              @case ('partly_good') {
+                Saved as partly good
+              }
+              @case ('cancelled') {
+                Saved as cancelled
+              }
+              @default {
+                Saved · result open
+              }
+            }
+            @if (knownGood(print); as good) {
+              · {{ good }} good
+            }
+            · {{ receiptUsage(print) }}
+          }
+        </p>
+      </div>
+
+      <button
+        #changeSaved
+        appButton
+        class="min-h-11"
+        [unavailable]="offline()"
+        reasonId="library-quick-offline"
+        (click)="openResult({ use: 'change', printId: print.id }, changeSaved)"
+      >
+        Change
+      </button>
+
+      <ng-container [ngTemplateOutlet]="undo" />
+    </article>
+  }
+
+  @if (!alert() && manualPrint(); as print) {
+    <article class="panel col g8 px-3 py-2.5">
+      <div class="row g8 wrap">
+        <p class="b grow [overflow-wrap:anywhere]">
+          Print recorded as started
+          @if (formatTime(print.started_at); as time) {
+            · {{ time }}
+          }
+        </p>
+
+        <app-demo-mark [demo]="print.is_demo" />
+      </div>
+
+      <p class="s m [overflow-wrap:anywhere]">{{ printName(print) }}</p>
+
+      <div class="row g8 wrap">
+        <button
+          #done
+          appButton
+          class="min-h-11"
+          [saving]="marking() === 'good'"
+          [unavailable]="offline() || marking() !== null"
+          [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+          (click)="record('good', done, print)"
+        >
+          Done
+        </button>
+
+        <button
+          #failed
+          appButton
+          class="min-h-11"
+          [saving]="marking() === 'failed'"
+          [unavailable]="offline() || marking() !== null"
+          [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+          (click)="record('failed', failed, print)"
+        >
+          Failed
+        </button>
+
+        <button
+          #change
+          appButton
+          class="min-h-11"
+          [unavailable]="offline()"
+          reasonId="library-quick-offline"
+          (click)="openResult({ use: 'change', printId: print.id }, change)"
+        >
+          Change
+        </button>
+
+        <ng-container [ngTemplateOutlet]="undo" />
+      </div>
+    </article>
+  } @else if (!alert() && situation(); as status) {
+    <article class="panel row g12 wrap px-3 py-2.5">
+      <div class="grow min-w-0">
+        <p class="b [overflow-wrap:anywhere]">{{ status.title }}</p>
+
+        @if (status.detail) {
+          <p class="s m [overflow-wrap:anywhere]">{{ status.detail }}</p>
+        }
+
+        <app-demo-mark [demo]="status.demo ?? false" />
+      </div>
+
+      @switch (status.action) {
+        @case ('check') {
+          <button #check appButton class="min-h-11" (click)="checkPrinter(check)">
+            Check again
+          </button>
+        }
+        @case ('view') {
+          <a class="btn min-h-11" [routerLink]="printerLink">View printer</a>
+        }
+        @case ('log') {
+          @if (resultInput(); as input) {
+            @if (resultFacts.data(); as facts) {
+              <app-quick-result-card
+                class="basis-full"
+                [input]="input"
+                [facts]="facts"
+                (completed)="completed($event)"
+              />
+            } @else {
+              <button #logThis appButton class="min-h-11" (click)="openResult(input, logThis)">
+                Log this print
+              </button>
+            }
+          }
+        }
+      }
+    </article>
+  }
+
+  @if (next(); as plate) {
+    <article class="panel row g8 wrap px-3 py-2.5">
+      <div class="min-w-0 grow">
+        <p class="b [overflow-wrap:anywhere]">
+          {{ plate.name }}
+          @if (plate.copy) {
+            · copy {{ plate.copy }}
+          }
+        </p>
+
+        <p class="s m [overflow-wrap:anywhere]">
+          {{ plate.material }} · {{ plate.estimate }} · {{ plate.duration }}
+        </p>
+
+        <app-demo-mark [demo]="plate.demo" />
+      </div>
+
+      @if (manualPrint()) {
+        <a class="btn min-h-11" [routerLink]="plannerLink">View queue</a>
+      } @else {
+        <div class="row g8 wrap">
+          <button
+            #started
+            appButton
+            class="min-h-11"
+            [saving]="marking() === 'started'"
+            [unavailable]="offline() || marking() !== null"
+            [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+            (click)="record('started', started, plate)"
+          >
+            Started
+          </button>
+
+          <button
+            #done
+            appButton
+            class="min-h-11"
+            [saving]="marking() === 'good'"
+            [unavailable]="offline() || marking() !== null"
+            [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+            (click)="record('good', done, plate)"
+          >
+            Done
+          </button>
+
+          <button
+            #failed
+            appButton
+            class="min-h-11"
+            [saving]="marking() === 'failed'"
+            [unavailable]="offline() || marking() !== null"
+            [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+            (click)="record('failed', failed, plate)"
+          >
+            Failed
+          </button>
+        </div>
+
+        <p class="s m basis-full">
+          Record what happened at the printer. Done means all pieces are good.
+        </p>
+      }
+    </article>
+  } @else if (waiting() > 0) {
+    <div class="row g8 wrap">
+      <p class="s m">{{ waiting() }} {{ waiting() === 1 ? 'plate waits' : 'plates wait' }}</p>
+      <a class="btn quiet min-h-11" [routerLink]="plannerLink">View queue</a>
+    </div>
+  }
+
+  @if (offline()) {
+    <p class="s m" id="library-quick-offline">These actions need a connection.</p>
+  }
+
+  @if (marking()) {
+    <span class="sr" id="library-quick-saving">Saving the print</span>
+  }
+
+  <div class="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-4">
+    <button
+      #log
+      appButton
+      kind="primary"
+      class="min-h-11"
+      data-library-log
+      [unavailable]="offline()"
+      reasonId="library-quick-offline"
+      (click)="openResult({ use: 'log' }, log)"
+    >
+      <app-icon name="printer" />
+      Log a print
+    </button>
+
+    <button
+      #weighAction
+      appButton
+      class="min-h-11"
+      [unavailable]="offline()"
+      reasonId="library-quick-offline"
+      (click)="weighOrAdd(weighAction)"
+    >
+      <app-icon [name]="addsSpool() ? 'plus' : 'scale'" />
+      {{ addsSpool() ? 'Add a spool' : 'Weigh' }}
+    </button>
+
+    @if (uploads) {
+      <input #picker type="file" multiple hidden (change)="filesChosen(picker)" />
+
+      <button
+        appButton
+        class="min-h-11"
+        [unavailable]="offline()"
+        reasonId="library-quick-offline"
+        (click)="picker.click()"
+      >
+        <app-icon name="upload" />
+        Add files
+      </button>
+    } @else {
+      <a
+        class="btn min-h-11"
+        [routerLink]="offline() ? null : library.addModel"
+        [attr.tabindex]="offline() ? 0 : null"
+        [attr.aria-disabled]="offline() || null"
+        [attr.aria-describedby]="offline() ? 'library-quick-offline' : null"
+      >
+        <app-icon name="upload" />
+        Add files
+      </a>
+    }
+
+    <a
+      class="btn min-h-11"
+      [routerLink]="offline() ? null : library.saveLink"
+      [attr.tabindex]="offline() ? 0 : null"
+      [attr.aria-disabled]="offline() || null"
+      [attr.aria-describedby]="offline() ? 'library-quick-offline' : null"
+    >
+      <app-icon name="link" />
+      Save a link
+    </a>
+  </div>
+
+  <a
+    class="btn quiet min-h-11 self-start"
+    [routerLink]="offline() ? null : library.watchFolder"
+    [attr.tabindex]="offline() ? 0 : null"
+    [attr.aria-disabled]="offline() || null"
+    [attr.aria-describedby]="offline() ? 'library-quick-offline' : null"
+  >
+    Watch a folder
+  </a>
+
+  @if (uploads?.summary(); as summary) {
+    <div class="row g8 wrap">
+      <p class="s m" role="status">
+        {{ summary.saved }} saved
+        @if (summary.pending) {
+          · {{ summary.pending }} adding
+        }
+        @if (summary.refused) {
+          · {{ summary.refused }} couldn’t be added
+        }
+      </p>
+
+      <a class="btn quiet min-h-11" routerLink="/imports">Show files</a>
+    </div>
+  }
+</section>
+
+<ng-template #undo>
+  @if (undoId()) {
+    <button
+      #undoAction
+      appButton
+      kind="quiet"
+      class="min-h-11"
+      [saving]="undoing()"
+      [unavailable]="offline() || marking() !== null"
+      [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
+      (click)="undoPrint(undoAction)"
+    >
+      Undo
+    </button>
+  }
+</ng-template>

@@ -23,7 +23,7 @@ export interface CountSource {
 
 const unknownCount = (): CountSource => ({ count: signal(null) });
 
-/** Alerts that are not handled yet. */
+/** Alerts that need attention. */
 export const ALERT_COUNT = new InjectionToken<AlertCountSource>('ALERT_COUNT', {
   providedIn: 'root',
   factory: alertSummarySource,

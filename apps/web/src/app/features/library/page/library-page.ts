@@ -18,7 +18,6 @@ import { Router, RouterLink } from '@angular/router';
 
 import { Connection } from '../../../core/shell/connection';
 import { PageChrome } from '../../../core/shell/page-chrome';
-import { PhonePrinterBar } from '../../../core/shell/phone-printer-bar';
 import { ShellSearch } from '../../../core/shell/shell-search';
 import { ShellSearchField } from '../../../core/shell/shell-search-field';
 import { Viewport } from '../../../core/shell/viewport';
@@ -36,6 +35,7 @@ import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { MovesFocusOn } from '../../../shared/ui/surface';
 import { LibraryAi } from '../../ai/library/library-ai';
 import { MeaningResults } from '../../ai/library/meaning-results';
+import { LibraryStart } from '../../home/library-start';
 import { CollectionEmpty } from '../collections/collection-empty';
 import { ContentsList } from '../contents/contents-list';
 import { LibraryAddress } from '../data/library-address';
@@ -88,6 +88,7 @@ const LARGE_FIRST_FROM = 4;
     Icon,
     ImportProgress,
     LibrarySkeleton,
+    LibraryStart,
     ListGone,
     LoadContent,
     LoadEmpty,
@@ -101,7 +102,6 @@ const LARGE_FIRST_FROM = 4;
     NoModelsHere,
     Note,
     OfflineAnswers,
-    PhonePrinterBar,
     ProblemBlock,
     RouterLink,
     SampleMark,
@@ -258,8 +258,6 @@ export class LibraryPage {
   protected readonly isWholeLibrary = computed(
     () => this.place().kind === 'all' && !this.isQuestioned(),
   );
-
-  protected readonly showsStrip = computed(() => this.viewport.isPhone() && this.isWholeLibrary());
 
   /**
    * Search results and the sections of the two filament filters have no place for new models, and

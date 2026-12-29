@@ -80,8 +80,13 @@ def list_alerts(
 
 @router.get("/summary", response_model=AlertSummary)
 def get_alert_summary(session: SessionDep) -> AlertSummary:
+    grouping.wait_for_uncommitted_alerts(session)
+    as_of = utc_now()
+
     return AlertSummary(
         new_count=inbox.new_count(session),
+        actionable_count=inbox.actionable_count(session),
+        as_of=as_of,
         failures_while_muted=inbox.failures_while_muted(session),
     )
 

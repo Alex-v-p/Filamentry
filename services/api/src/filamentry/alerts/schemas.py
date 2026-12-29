@@ -94,6 +94,8 @@ class AlertList(Page[AlertView]):
 class AlertSummary(BaseModel):
     new_count: int
     failures_while_muted: int
+    actionable_count: int
+    as_of: UtcInstant
 
 
 class SeenRequest(BaseModel):
