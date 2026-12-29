@@ -133,9 +133,11 @@ describe('the Library start section', () => {
 
     const done = button('Done');
     done.focus();
-    http.expectOne((request) => request.url === ALERTS).flush({
-      items: [{ id: 'check-camera', title: 'Check the print', is_demo: false }],
-    });
+    http
+      .expectOne((request) => request.url === ALERTS)
+      .flush({
+        items: [{ id: 'check-camera', title: 'Check the print', is_demo: false }],
+      });
     fixture.detectChanges();
 
     expect(page.textContent).toContain('Check the print');

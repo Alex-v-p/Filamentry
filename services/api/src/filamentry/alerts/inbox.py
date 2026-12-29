@@ -309,9 +309,7 @@ def set_seen(
     history.seen_changed(session, actor, incident, before, seen=seen)
 
 
-def mark_all_seen(
-    session: Session, actor: Actor, *, as_of: datetime
-) -> tuple[int, UUID | None]:
+def mark_all_seen(session: Session, actor: Actor, *, as_of: datetime) -> tuple[int, UUID | None]:
     """Only what was already new when the owner's page was read; muted kinds are left alone."""
     # A page cannot have held what had not happened yet.
     as_of = min(as_of, utc_now())

@@ -315,7 +315,9 @@ describe('the Alerts pages', () => {
     });
     anyButton('Undo')!.click();
 
-    const undone = await answer('/api/v1/activity/seen-snapshot/undo', { event_id: 'undo-snapshot' });
+    const undone = await answer('/api/v1/activity/seen-snapshot/undo', {
+      event_id: 'undo-snapshot',
+    });
     expect(undone.method).toBe('POST');
   });
 
