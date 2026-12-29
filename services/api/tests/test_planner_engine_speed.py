@@ -115,9 +115,7 @@ def test_tiny_search_still_finishes_a_path_and_considers_the_accepted_order() ->
 def test_repeated_enclosure_keeps_the_old_visits_and_loads() -> None:
     sample = enclosure()
     runs = tuple(
-        replace(run, id=f"{run.id}-{copy}", copy=copy)
-        for run in sample.runs
-        for copy in (1, 2, 3)
+        replace(run, id=f"{run.id}-{copy}", copy=copy) for run in sample.runs for copy in (1, 2, 3)
     )
     spools = tuple(
         replace(spool, id=f"{spool.id}-{copy}") for spool in sample.spools for copy in (1, 2, 3)
