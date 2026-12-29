@@ -9,6 +9,7 @@ import posixpath
 from array import array
 from dataclasses import dataclass, field
 from functools import lru_cache
+from urllib.parse import unquote
 
 import numpy as np
 
@@ -112,7 +113,16 @@ def painted_slots(stroke: str) -> frozenset[int]:
     return frozenset(slots - {0})
 
 
-def resolve_part(source_part: str, target: str) -> str:
+def resolve_part(archive: Archive, source_part: str, target: str) -> str:
+    """Prefer a literal archive name, then try the target as a URI relative to its part."""
+    name = _member_name(source_part, target)
+    if name not in archive and "%" in target:
+        return _member_name(source_part, unquote(target))
+
+    return name
+
+
+def _member_name(source_part: str, target: str) -> str:
     """A reference inside the archive as a member name. Anything that leads outside is refused."""
     if ":" in target or "\\" in target:
         raise ParseRefused("external_reference", "The file refers to something outside itself.")
@@ -150,7 +160,10 @@ def _transform(text: str | None) -> Matrix:
 class _PartReader:
     """Collects one model part while it streams past."""
 
-    def __init__(self, part: str, model: Model, is_root: bool, triangle_budget: list[int]) -> None:
+    def __init__(
+        self, archive: Archive, part: str, model: Model, is_root: bool, triangle_budget: list[int]
+    ) -> None:
+        self.archive = archive
         self.part = part
         self.model = model
         self.is_root = is_root
@@ -264,7 +277,7 @@ class _PartReader:
 
         for name, value in attributes.items():
             if local_name(name) == "path":
-                part = resolve_part(self.part, value)
+                part = resolve_part(self.archive, self.part, value)
 
         return Reference(
             (part, attributes.get("objectid", "")), _transform(attributes.get("transform"))
@@ -290,7 +303,7 @@ def read_model(
             raise ParseRefused("missing_part", "The model is damaged: a part of it is missing.")
 
         loaded.add(part)
-        reader = _PartReader(part, model, part == root_part, triangle_budget)
+        reader = _PartReader(archive, part, model, part == root_part, triangle_budget)
         first_object = len(model.objects)
 
         with archive.open(part) as source:

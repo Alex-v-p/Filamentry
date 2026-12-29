@@ -15,8 +15,9 @@ need exports from the actual slicers. Read the fields present in the file, regar
   estimated time. Only total time is taken from a combined model/total line. A slicing date needs
   an explicit date comment. UTF-8 with or without a BOM, LF, CRLF and CR are accepted. Invalid UTF-8
   bytes are replaced in text. Spaces and non-ASCII characters in names are kept.
-- Numbers use a decimal point. Commas or semicolons separate slots in lists. Retain their positions
-  across missing values. A multi-value `total filament …` header is treated as slot-ordered. A scalar
+- Numbers use a decimal point. Commas or semicolons separate slots in lists. Shorter lists leave
+  other slots in place, and disagreeing quantities for the same slot stay unknown. A multi-value
+  `total filament …` header is treated as slot-ordered. A scalar
   grams total keeps its existing single-filament meaning. Length in mm is recorded in metres. A
   volume in cm³ (`cm^3`, `cm3` or `cm³`) can show that a slot was used. Grams require a stated mass.
   Wipe/prime tower figures and flush volumes can be separate or incorporated. Their inclusion varies
@@ -25,14 +26,16 @@ need exports from the actual slicers. Read the fields present in the file, regar
 - A `.gcode.3mf` is a ZIP package. `Metadata/model_settings.config` describes plate IDs, names, model
   instances and any explicit toolpath path. `Metadata/plate_N.gcode` is the numbered fallback.
   `Metadata/slice_info.config` can name the producing version, plate index, prediction in seconds,
-  weight in grams, object names and filament `used_g` / `used_m`. Match by plate and slot IDs. A plate
-  listed in the layout may be absent from the export. Plate estimates and toolpath comments can both
-  be present. Where they disagree, the existing import review handles the conflict.
+  weight in grams, object names and filament `used_g` / `used_m`. Match by plate and slot IDs,
+  ignoring plate number padding while keeping the displayed number. A plate listed in the layout
+  may be absent from the export. Where estimates and toolpath comments disagree, the existing
+  import review handles the conflict.
 - A project `.3mf` can also carry plate metadata and estimates. Its model XML and linked model
   parts hold the shapes in the declared 3MF units, with the 3MF default of millimetres. Project
   settings typically come from JSON in `Metadata/project_settings.config`, with settings written as
   strings or numbers and some values in per-slot arrays. XML declarations and ZIP member names
   carry their own text encoding. A package reference can use a literal name or URI escapes.
+  Relative references are resolved from the part that contains them.
 - G-code can embed base64 PNG or JPEG thumbnails. 3MF can carry the package thumbnail relationship,
   plate PNGs or an Orca auxiliary thumbnail. Pictures go through the bounded image decoder. Broken
   optional settings and absent or unreadable slice figures produce import warnings, while unsafe

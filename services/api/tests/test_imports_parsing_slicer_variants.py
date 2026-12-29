@@ -287,3 +287,140 @@ def test_a_malformed_combined_print_time_is_not_read_as_a_valid_prefix(tmp_path:
 
     assert result.plates[0].duration_s is None
     assert [problem.code for problem in result.problems] == ["slicer_time_unknown"]
+
+
+def test_padded_plate_ids_match_toolpaths_and_keep_the_layout_number(tmp_path: Path) -> None:
+    path = samples.write_zip(
+        tmp_path / "padded.gcode.3mf",
+        {
+            "Metadata/model_settings.config": (
+                '<config><plate><metadata key="plater_id" value="002"/></plate></config>'
+            ),
+            "Metadata/slice_info.config": samples.slice_info(
+                {"02": '<object name="Synthetic part" skipped="false"/>'}
+            ),
+            "Metadata/PLATE_2.GCODE": samples.gcode_comments(commands=True),
+        },
+    )
+
+    result = _parse(path)
+    [plate] = result.plates
+
+    assert plate.slicer_plate_id == "002"
+    assert plate.object_names == ("Synthetic part",)
+    assert (plate.total_grams, plate.duration_s) == (Decimal("11.55"), 3925)
+    assert plate.has_printable_payload
+
+
+@pytest.mark.parametrize("header_label", ["filament used [g]", "total filament used [g]"])
+def test_a_shorter_footer_keeps_every_header_slot(header_label: str, tmp_path: Path) -> None:
+    path = tmp_path / "shorter-footer.gcode"
+    path.write_text(
+        f"; {header_label} = 3.25, 1.30, 2.10\nG90\n; filament used [g] = 3.25, 1.40\n",
+        encoding="utf-8",
+    )
+
+    result = _parse(path)
+    [plate] = result.plates
+
+    assert [channel.grams for channel in plate.channels] == [Decimal("3.25"), None, Decimal("2.10")]
+    assert plate.total_grams is None
+
+
+def test_a_zero_volume_does_not_hide_unreadable_mass_and_length(tmp_path: Path) -> None:
+    path = tmp_path / "zero-volume.gcode"
+    path.write_text(
+        "; filament used [g] = 3.25, bad\n; filament used [mm] = 1000, bad\n"
+        "; filament used [cm3] = 2.4, 0\nG90\n",
+        encoding="utf-8",
+    )
+
+    result = _parse(path)
+    [plate] = result.plates
+
+    assert [channel.grams for channel in plate.channels] == [Decimal("3.25"), None]
+    assert plate.total_grams is None
+
+
+def test_a_scalar_total_does_not_resolve_conflicting_slot_grams(tmp_path: Path) -> None:
+    path = tmp_path / "conflicting-slot.gcode"
+    path.write_text(
+        "; total filament used [g] = 3.25\n; filament used [g] = 3.25\n"
+        "G90\n; filament used [g] = 1.30\n",
+        encoding="utf-8",
+    )
+
+    [plate] = _parse(path).plates
+    [channel] = plate.channels
+
+    assert channel.grams is None and plate.total_grams is None
+
+
+def test_a_padded_setting_cannot_turn_twelve_grams_into_one(tmp_path: Path) -> None:
+    path = tmp_path / "padded.gcode"
+    key = "; filament used [g] = "
+    path.write_text(f"{key}{' ' * (4095 - len(key))}12\nG90\n", encoding="utf-8")
+
+    result = _parse(path)
+    [plate] = result.plates
+
+    assert plate.total_grams is None and not plate.channels
+    assert any(problem.code == "slicer_grams_unknown" for problem in result.problems)
+
+
+def test_invalid_plate_ids_are_not_repeated_in_warnings(tmp_path: Path) -> None:
+    path = samples.write_zip(
+        tmp_path / "unlabelled.gcode.3mf",
+        {"Metadata/slice_info.config": samples.slice_info({"Synthetic/private/path": ""})},
+    )
+
+    result = _parse(path)
+
+    assert {problem.code for problem in result.problems} == {
+        "slicer_time_unknown",
+        "slicer_grams_unknown",
+    }
+    assert all("Synthetic" not in problem.message for problem in result.problems)
+
+
+def test_escaped_component_paths_are_relative_to_the_containing_part(tmp_path: Path) -> None:
+    root = "3D/nested/root.model"
+    components = (
+        '<object id="1"><components>'
+        '<component p:path="shapes/Part%20A.model" objectid="2"/></components></object>'
+    )
+    path = samples.write_zip(
+        tmp_path / "escaped.3mf",
+        {
+            "_rels/.rels": samples.relationships("/" + root),
+            root: samples.model_xml(components, '<item objectid="1"/>'),
+            "3D/nested/shapes/Part A.model": samples.model_xml(
+                f'<object id="2">{samples.tetrahedron(10)}</object>'
+            ),
+        },
+    )
+
+    result = _parse(path)
+
+    assert result.geometry and result.geometry.triangle_count == 4
+
+
+@pytest.mark.parametrize("profile", ["bad profile record", "object_id=1|0;bad"])
+def test_unreadable_profile_is_unknown_and_reported(profile: str, tmp_path: Path) -> None:
+    path = samples.one_object_project(
+        tmp_path / "unreadable-profile.3mf",
+        {
+            "Metadata/model_settings.config": (
+                '<config><plate><metadata key="plater_id" value="1"/>'
+                '<model_instance><metadata key="object_id" value="1"/>'
+                '<metadata key="instance_id" value="0"/></model_instance></plate></config>'
+            ),
+            "Metadata/layer_heights_profile.txt": profile,
+        },
+    )
+
+    result = _parse(path)
+    [object_on_plate] = result.plates[0].objects
+
+    assert object_on_plate.height_profile is None
+    assert [problem.code for problem in result.problems] == ["slicer_metadata_skipped"]

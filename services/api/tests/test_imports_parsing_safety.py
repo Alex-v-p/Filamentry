@@ -289,3 +289,37 @@ def test_memory_limit_applies_to_the_child(tmp_path: Path) -> None:
         )
 
     assert refused.value.code in {"out_of_memory", "reader_crashed"}
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1, 4096])
+def test_child_answer_is_bounded_even_when_its_prefix_is_valid_json(
+    monkeypatch: pytest.MonkeyPatch, extra_bytes: int
+) -> None:
+    limit = 128
+    monkeypatch.setattr(reader, "_MAX_ANSWER_BYTES", limit)
+    response = b'{"result": true}'.ljust(limit + extra_bytes)
+    _child(monkeypatch, f"import sys; sys.stdout.buffer.write({response!r})")
+
+    if extra_bytes:
+        with pytest.raises(ParseRefused) as refused:
+            reader._run_child({}, 5, lambda: None)
+
+        assert refused.value.code == "reader_answer_too_large"
+    else:
+        assert reader._run_child({}, 5, lambda: None) is True
+
+
+def test_oversized_answer_stops_a_child_that_has_not_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reader, "_MAX_ANSWER_BYTES", 128)
+    _child(
+        monkeypatch,
+        "import sys, time; sys.stdout.buffer.write(b' ' * 4096); "
+        "sys.stdout.buffer.flush(); time.sleep(20)",
+    )
+
+    with pytest.raises(ParseRefused) as refused:
+        reader._run_child({}, 2, lambda: None)
+
+    assert refused.value.code == "reader_answer_too_large"

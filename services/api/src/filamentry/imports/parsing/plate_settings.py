@@ -141,10 +141,23 @@ def read_height_profiles(archive: Archive) -> dict[int, str] | None:
 
     profiles = {}
 
-    for line in data.decode("utf-8", "replace").splitlines():
-        if match := _OBJECT_PROFILE.fullmatch(line.strip()):
-            values = [_number(value.strip()) for value in match.group(2).split(";") if value]
-            profiles[int(match.group(1))] = ";".join(value or "?" for value in values)
+    for line in data.decode("utf-8-sig", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+
+        match = _OBJECT_PROFILE.fullmatch(line)
+        if match is None:
+            return None
+
+        values = []
+        for value in match.group(2).removesuffix(";").split(";"):
+            number = _number(value.strip())
+            if number is None:
+                return None
+            values.append(number)
+
+        profiles[int(match.group(1))] = ";".join(values)
 
     return profiles
 

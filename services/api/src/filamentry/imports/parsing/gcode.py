@@ -33,6 +33,7 @@ _HEAD_BYTES = 4 * 1024 * 1024
 _TAIL_BYTES = 1024 * 1024
 _CHUNK_BYTES = 256 * 1024
 _MAX_CHANNELS = 64
+_MAX_SETTING_CHARS = 4096
 
 # A line that is neither empty nor a comment, after spaces or a byte order mark.
 _COMMAND = re.compile(rb"^(?:[ \t]|\xef\xbb\xbf)*+[^;\s]", re.MULTILINE)
@@ -58,6 +59,10 @@ _TOTAL_VOLUME = tuple(
     for key in ("total filament used", "total filament volume")
     for unit in _VOLUME_UNITS
 )
+_MASS = ("filament used [g]",)
+_LENGTH = ("filament used [mm]",)
+_TOTAL_QUANTITIES = frozenset((*_TOTAL_GRAMS, *_TOTAL_LENGTH, *_TOTAL_VOLUME))
+_SLOT_QUANTITIES = frozenset((*_MASS, *_LENGTH, *_VOLUME)) | _TOTAL_QUANTITIES
 
 
 @dataclass(frozen=True)
@@ -149,27 +154,35 @@ def _text(data: bytearray) -> str:
     return data.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _comment_settings(text: str) -> dict[str, str]:
+def _comment_settings(text: str, usage: dict[str, list[str]]) -> dict[str, str]:
     values: dict[str, str] = {}
 
     for line in text.split("\n"):
+        if len(line) > _MAX_SETTING_CHARS:
+            continue
+
         line = line.lstrip(" \t")
         if not line.startswith(";"):
             continue
 
-        if match := _SETTING.match(line[:4096]):
+        if match := _SETTING.match(line):
             key = match.group(1).lower()
             value = match.group(2).strip()
             values[key] = value
             if key == "model printing time" and (total := _TOTAL_TIME.search(value)):
                 values["total estimated time"] = total.group(1).strip()
+            elif key in _SLOT_QUANTITIES and value:
+                slots = _split(value)
+                if key not in _TOTAL_QUANTITIES or len(slots) > 1:
+                    _merge_slots(usage.setdefault(key, []), slots)
 
     return values
 
 
 def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) -> GcodeSummary:
-    head = _comment_settings(first)
-    tail = _comment_settings(last)
+    usage: dict[str, list[str]] = {}
+    head = _comment_settings(first, usage)
+    tail = _comment_settings(last, usage)
     values = head | tail
 
     duration = next(
@@ -181,7 +194,8 @@ def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) ->
         ),
         None,
     )
-    channels = _channels(values)
+    masses = _quantities(usage, (*_MASS, *_TOTAL_GRAMS))
+    channels = _channels(values, usage, masses)
     total_grams = next(
         (
             grams
@@ -191,9 +205,9 @@ def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) ->
         None,
     )
 
-    # With several filaments the total is read past: it leaves out what the colour changes take,
-    # as the amounts do. A total that leaves a filament out would look complete too.
-    if used_filaments(channels) >= 2:
+    # Multi-filament comments can omit what colour changes take. A scalar also cannot settle
+    # an unreadable or disputed amount for a slot.
+    if used_filaments(channels) >= 2 or any(text and to_decimal(text) is None for text in masses):
         total_grams = None
     elif total_grams is None:
         total_grams = next((channel.grams for channel in channels if channel.grams), None)
@@ -228,60 +242,76 @@ def _split(value: str) -> list[str]:
     return [part.strip().strip('"') for part in re.split("[;,]", value)]
 
 
-def _quantities(values: dict[str, str], keys: tuple[str, ...]) -> list[str]:
-    return next((_split(values[key]) for key in keys if values.get(key)), [])
+def _merge_slots(first: list[str], later: list[str]) -> None:
+    """Keep earlier slots through a shorter list and flag contradictory quantities."""
+    for index, (before, after) in enumerate(zip(first, later, strict=False)):
+        if not before:
+            first[index] = after
+        elif after and before != after:
+            value = to_decimal(before)
+            if value is None or value != to_decimal(after):
+                first[index] = "?"
+
+    first.extend(later[len(first):])
+
+
+def _quantities(usage: dict[str, list[str]], keys: tuple[str, ...]) -> list[str]:
+    merged: list[str] = []
+    for key in keys:
+        if key in usage:
+            _merge_slots(merged, usage[key])
+
+    return merged
+
+
+def _scalar(values: dict[str, str], keys: tuple[str, ...]) -> list[str]:
+    for key in keys:
+        if value := values.get(key):
+            cells = _split(value)
+            if len(cells) == 1:
+                return cells
+
+    return []
 
 
 def _cell(values: list[str], index: int) -> str | None:
     return values[index] if index < len(values) else None
 
 
-def _channels(values: dict[str, str]) -> tuple[ParsedChannel, ...]:
+def _channels(
+    values: dict[str, str], usage: dict[str, list[str]], masses: list[str]
+) -> tuple[ParsedChannel, ...]:
     """Per filament figures; slots that were fed nothing are left out."""
-    grams = _quantities(values, ("filament used [g]",))
-    millimetres = _quantities(values, ("filament used [mm]",))
-    volume = _quantities(values, _VOLUME)
+    millimetres = _quantities(usage, (*_LENGTH, *_TOTAL_LENGTH))
+    volume = _quantities(usage, (*_VOLUME, *_TOTAL_VOLUME))
     materials = _split(values.get("filament_type", ""))
     colours = _split(values.get("filament_colour", ""))
 
     # ASSUMPTION(slicer-total-lists): a multi-value total header is in slot order.
     # A scalar total has no slot ID. Only use scalar length or volume for a sole slot.
-    header_grams = _quantities(values, _TOTAL_GRAMS)
-    header_length = _quantities(values, _TOTAL_LENGTH)
-    header_volume = _quantities(values, _TOTAL_VOLUME)
-    slots = max(
-        len(items)
-        for items in (
-            grams,
-            millimetres,
-            volume,
-            materials,
-            colours,
-            header_grams,
-            header_length,
-            header_volume,
-        )
-    )
-    if len(header_grams) > 1:
-        grams = grams or header_grams
-    if slots == 1 or len(header_length) > 1:
-        millimetres = millimetres or header_length
-    if slots == 1 or len(header_volume) > 1:
-        volume = volume or header_volume
+    if max(map(len, (masses, millimetres, volume, materials, colours))) == 1:
+        millimetres = millimetres or _scalar(values, _TOTAL_LENGTH)
+        volume = volume or _scalar(values, _TOTAL_VOLUME)
 
     channels = []
 
-    for index in range(min(max(len(grams), len(millimetres), len(volume)), _MAX_CHANNELS)):
-        text = _cell(grams, index)
+    for index in range(min(max(len(masses), len(millimetres), len(volume)), _MAX_CHANNELS)):
+        text = _cell(masses, index)
         length_text = _cell(millimetres, index)
         volume_text = _cell(volume, index)
         length = to_decimal(length_text)
         cubic_cm = to_decimal(volume_text)
+        mass = to_decimal(text)
         fed = length or cubic_cm
         unused = (length == 0 or cubic_cm == 0) and not fed
-        used = to_used_grams(to_decimal(text), fed, used=bool(fed))
+        unreadable = (
+            (bool(text) and mass is None)
+            or (bool(length_text) and length is None)
+            or (bool(volume_text) and cubic_cm is None)
+        )
+        used = to_used_grams(mass, fed, used=bool(fed))
 
-        if unused and not used:
+        if unused and not used and not unreadable:
             continue
 
         if text is None and not (length_text or volume_text):

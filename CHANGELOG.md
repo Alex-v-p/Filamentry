@@ -27,6 +27,8 @@ First version in progress. The library, filament, the live printer page, activit
 - G-code imports keep extra filaments and use the stated total for a sole filament.
 - Orca-family imports read more slicer headers, filament lists and packaged plate files.
 - Imports keep usable figures and warn when print time, grams or slicer metadata are unreadable.
+- Slicer imports match zero-padded plate numbers and keep filament slots across shorter footers.
+- The file reader stops oversized results while they are being written.
 - Import filenames keep both ends visible when shortened.
 - Filament shows held spools first, with Weigh, Confirm print or Enter grams.
 - Spool pages offer one Weigh action and keep unknown amounts explicit.
