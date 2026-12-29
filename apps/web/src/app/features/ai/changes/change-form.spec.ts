@@ -103,7 +103,9 @@ describe('a proposed library change', () => {
 
   it('explains an empty selection on the action and focuses its first checkbox', async () => {
     const { api, fixture } = await setup();
-    const models = fixture.nativeElement.querySelectorAll('input[type="checkbox"]') as NodeListOf<HTMLInputElement>;
+    const models = fixture.nativeElement.querySelectorAll(
+      'input[type="checkbox"]',
+    ) as NodeListOf<HTMLInputElement>;
     models.forEach((box) => box.click());
     await settle();
 

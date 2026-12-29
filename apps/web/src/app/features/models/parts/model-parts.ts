@@ -1,6 +1,17 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, output, untracked, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
@@ -22,7 +33,14 @@ import { modelPlates } from '../plates/plate-data';
 import { PlateFigureList } from '../plates/plate-figures';
 import { EDIT_PARTS_FRAGMENT, openEditParts } from './edit-parts';
 import { PartEdit, PartNow, editOf, editsWith } from './part-changes';
-import { ContentsSaid, PlateContentsRecord, PlateRow, askPartChoice, askPlateContents, openPartValues } from './part-dialogs';
+import {
+  ContentsSaid,
+  PlateContentsRecord,
+  PlateRow,
+  askPartChoice,
+  askPlateContents,
+  openPartValues,
+} from './part-dialogs';
 import {
   PURPOSE_TEXT,
   Part,
@@ -76,7 +94,13 @@ const UNLISTED_PART = 'A part that isn’t in this list';
     }
 
     <div class="row wrap g8">
-      <button #editPartsButton appButton small [unavailable]="isOffline()" (click)="editAll($event.currentTarget)">
+      <button
+        #editPartsButton
+        appButton
+        small
+        [unavailable]="isOffline()"
+        (click)="editAll($event.currentTarget)"
+      >
         Edit parts
       </button>
 
@@ -379,7 +403,10 @@ export class ModelParts {
 
   private async reopenEditParts(button: HTMLButtonElement): Promise<void> {
     const address = this.router.url.split('#')[0];
-    if (await this.router.navigateByUrl(address, { replaceUrl: true }) && !this.destroyed.destroyed) {
+    if (
+      (await this.router.navigateByUrl(address, { replaceUrl: true })) &&
+      !this.destroyed.destroyed
+    ) {
       await this.editAll(button);
     }
   }
@@ -467,39 +494,45 @@ export class ModelParts {
     const title = `plate ${plate.slicer_plate_id}`;
     const button = origin as HTMLElement;
     const modelId = this.modelId();
-    askPlateContents(this.surfaces, {
-      plateName: title,
-      record: this.contentsRecord(plate),
-      send: (rows, version, idempotencyKey) =>
-        this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
-          path: { plate_id: plate.plate_id },
-          body: {
-            version,
-            contents: rows.map((row) => ({
-              part_id: row.partId,
-              revision_id: row.revisionId,
-              copies: row.copies,
-            })),
-          },
-          idempotencyKey,
-        }),
-      readLatest: () =>
-        this.api.get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: modelId } }).pipe(
-          map(({ plates }) => {
-            const latest = plates.find((one) => one.plate_id === plate.plate_id);
-            if (!latest) {
-              throw new ApiProblem({
-                kind: 'problem',
-                status: 404,
-                code: 'not_found',
-                detail: 'This plate was removed.',
-              });
-            }
-            return this.contentsRecord(latest);
+    askPlateContents(
+      this.surfaces,
+      {
+        plateName: title,
+        record: this.contentsRecord(plate),
+        send: (rows, version, idempotencyKey) =>
+          this.api.put('/api/v1/catalogue/plates/{plate_id}/contents', {
+            path: { plate_id: plate.plate_id },
+            body: {
+              version,
+              contents: rows.map((row) => ({
+                part_id: row.partId,
+                revision_id: row.revisionId,
+                copies: row.copies,
+              })),
+            },
+            idempotencyKey,
           }),
-        ),
-      saved: (result) => void this.contentsSaved(title, result, button),
-    }, button);
+        readLatest: () =>
+          this.api
+            .get('/api/v1/imports/models/{model_id}/plates', { path: { model_id: modelId } })
+            .pipe(
+              map(({ plates }) => {
+                const latest = plates.find((one) => one.plate_id === plate.plate_id);
+                if (!latest) {
+                  throw new ApiProblem({
+                    kind: 'problem',
+                    status: 404,
+                    code: 'not_found',
+                    detail: 'This plate was removed.',
+                  });
+                }
+                return this.contentsRecord(latest);
+              }),
+            ),
+        saved: (result) => void this.contentsSaved(title, result, button),
+      },
+      button,
+    );
   }
 
   private contentsRecord(plate: Plate): PlateContentsRecord {
@@ -530,7 +563,11 @@ export class ModelParts {
     };
   }
 
-  private async contentsSaved(title: string, result: ContentsSaid | null, origin: HTMLElement): Promise<void> {
+  private async contentsSaved(
+    title: string,
+    result: ContentsSaid | null,
+    origin: HTMLElement,
+  ): Promise<void> {
     this.reload();
     const undo = result && this.undoContents(result);
     this.toasts.success(`What is on ${title} is saved`, {

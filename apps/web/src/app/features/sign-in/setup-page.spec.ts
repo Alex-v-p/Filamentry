@@ -419,7 +419,9 @@ describe('setup page', () => {
       http.expectOne(`/api/v1/auth/setup/${key}/outcome`).flush({ state: 'closed', problem: null }),
     );
     await vi.waitFor(() =>
-      expect(page().querySelector('app-submit-summary button')?.textContent?.trim()).toBe('Try again'),
+      expect(page().querySelector('app-submit-summary button')?.textContent?.trim()).toBe(
+        'Try again',
+      ),
     );
     await press('app-submit-summary button');
 

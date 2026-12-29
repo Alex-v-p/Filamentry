@@ -41,7 +41,17 @@ interface ChangeValues {
 
 @Component({
   selector: 'app-change-form',
-  imports: [Button, CheckboxField, DemoMark, EditFormDirective, FormField, SaveProblem, SubmitFieldDirective, SubmitSummary, TextField],
+  imports: [
+    Button,
+    CheckboxField,
+    DemoMark,
+    EditFormDirective,
+    FormField,
+    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
+    TextField,
+  ],
   templateUrl: './change-form.html',
 })
 export class ChangeForm {

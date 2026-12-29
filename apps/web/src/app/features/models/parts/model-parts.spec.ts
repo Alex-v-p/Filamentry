@@ -171,7 +171,9 @@ describe('changing what is on a plate', () => {
     await press('Add part');
 
     expect(http.expectOne('/api/v1/library/models/m1/parts').request.body).toEqual({
-      name: 'Part 4', quantity: 1, kind: 'needed',
+      name: 'Part 4',
+      quantity: 1,
+      kind: 'needed',
     });
   });
 
@@ -187,10 +189,12 @@ describe('changing what is on a plate', () => {
 
     const url = '/api/v1/catalogue/plates/a/contents';
     expect(document.querySelector('app-plate-contents-dialog')).not.toBeNull();
-    http.expectOne(url).flush(
-      { code: 'changed_elsewhere', detail: 'The plate changed.', about_key: true },
-      { status: 409, statusText: 'Conflict' },
-    );
+    http
+      .expectOne(url)
+      .flush(
+        { code: 'changed_elsewhere', detail: 'The plate changed.', about_key: true },
+        { status: 409, statusText: 'Conflict' },
+      );
     await settle();
     http.expectOne('/api/v1/imports/models/m1/plates').flush({
       plates: [{ ...PLATE, version: 2, contents: [{ revision_id: 'r1', copies: 2 }] }],
@@ -198,7 +202,9 @@ describe('changing what is on a plate', () => {
     await settle();
 
     expect(input.value).toBe('3');
-    expect(document.querySelector('app-submit-summary')?.textContent).toContain('Review the counts');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'Review the counts',
+    );
     http.expectNone(url);
     await press('Save');
     expect(http.expectOne(url).request.body).toEqual({
@@ -209,7 +215,9 @@ describe('changing what is on a plate', () => {
 
   it('opens the piece count on a reported older print and allows leaving it unknown', async () => {
     await open({ contents: [{ revision_id: 'r1', copies: 1 }] }, DETAIL);
-    const result = vi.spyOn(TestBed.inject(PrintResultForms), 'open').mockResolvedValue({ kind: 'cancelled' });
+    const result = vi
+      .spyOn(TestBed.inject(PrintResultForms), 'open')
+      .mockResolvedValue({ kind: 'cancelled' });
     await press('Change what is on Plate 06');
     await press('Save');
     http.expectOne('/api/v1/catalogue/plates/a/contents').flush({

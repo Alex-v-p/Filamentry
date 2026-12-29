@@ -220,7 +220,9 @@ describe('"Edit parts" after a change on another device', () => {
     expect(sessionStorage.getItem('filamentry.unsettled.edit-parts-m1')).toContain('#edit-parts');
 
     cleanUpPage();
-    Object.entries(savedInTab).forEach(([name, value]) => sessionStorage.setItem(name, String(value)));
+    Object.entries(savedInTab).forEach(([name, value]) =>
+      sessionStorage.setItem(name, String(value)),
+    );
     await openWith(...parts);
     const lookup = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
     lookup.flush({ state: 'closed' });

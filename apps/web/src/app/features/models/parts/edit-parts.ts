@@ -47,7 +47,12 @@ interface PartsDraft {
 
 function isPartsDraft(value: unknown): value is PartsDraft {
   const draft = value as Partial<PartsDraft> | null;
-  return !!draft && Array.isArray(draft.parts) && Array.isArray(draft.edits) && Array.isArray(draft.added);
+  return (
+    !!draft &&
+    Array.isArray(draft.parts) &&
+    Array.isArray(draft.edits) &&
+    Array.isArray(draft.added)
+  );
 }
 
 @Component({
@@ -129,9 +134,13 @@ class EditParts {
   private readonly current = signal<TrackedSave<Done | null> | null>(null);
 
   /** As the server had them when they were last read. */
-  private readonly parts = signal<readonly PartNow[]>(this.kept?.contents.parts ?? this.surface.data.parts);
+  private readonly parts = signal<readonly PartNow[]>(
+    this.kept?.contents.parts ?? this.surface.data.parts,
+  );
 
-  private readonly edits = signal<PartEdit[]>(this.kept?.contents.edits ?? this.parts().map((part) => editOf(part)));
+  private readonly edits = signal<PartEdit[]>(
+    this.kept?.contents.edits ?? this.parts().map((part) => editOf(part)),
+  );
 
   /** What each merge added to its target, by the merged part, to take it off again. */
   private added = new Map(this.kept?.contents.added);
@@ -335,7 +344,10 @@ class EditParts {
     });
   }
 
-  private keptSave(save: TrackedSave<Done | null>, problem: ApiProblem | null = null): KeptSave & { contents: PartsDraft } {
+  private keptSave(
+    save: TrackedSave<Done | null>,
+    problem: ApiProblem | null = null,
+  ): KeptSave & { contents: PartsDraft } {
     return {
       id: this.draftId,
       key: save.key,
@@ -356,7 +368,14 @@ class EditParts {
     const kept = this.keptSave(save, problem);
     const { id, name, title, about, contents, item } = kept;
     this.pending.keep({
-      id, name, title, about, contents, item, kept, problem,
+      id,
+      name,
+      title,
+      about,
+      contents,
+      item,
+      kept,
+      problem,
       save: problem ? null : save,
       reopen: () => void this.router.navigateByUrl(kept.address),
       saved: (result) => this.surface.data.savedLater?.(result),

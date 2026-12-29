@@ -389,7 +389,14 @@ function unrecognisedText(count: number): string {
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
-      <button surfaceMain appButton kind="primary" class="min-h-11" [saving]="feedback.busy()" (click)="feedback.submit()">
+      <button
+        surfaceMain
+        appButton
+        kind="primary"
+        class="min-h-11"
+        [saving]="feedback.busy()"
+        (click)="feedback.submit()"
+      >
         Save
       </button>
     </app-surface-frame>
@@ -406,7 +413,9 @@ class PlateContentsDialog {
 
   protected readonly keyOf = keyOf;
 
-  protected readonly hasUnlisted = computed(() => this.record().rows.some((row) => row.partId === null));
+  protected readonly hasUnlisted = computed(() =>
+    this.record().rows.some((row) => row.partId === null),
+  );
 
   protected readonly copies = signal<Record<string, number | null>>(
     Object.fromEntries(this.record().rows.map((row) => [keyOf(row), row.copies])),
@@ -420,7 +429,9 @@ class PlateContentsDialog {
     this.record().rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
   );
 
-  protected readonly unrecognisedText = computed(() => unrecognisedText(this.record().unrecognised));
+  protected readonly unrecognisedText = computed(() =>
+    unrecognisedText(this.record().unrecognised),
+  );
 
   protected readonly feedback = new SubmitFeedback({
     validate: () => this.validate(),
@@ -496,24 +507,30 @@ class PlateContentsDialog {
       const edited = new Set(changed.map(keyOf));
       const available = new Set(latest.rows.map(keyOf));
 
-      this.copies.set(Object.fromEntries(latest.rows.map((row) => {
-        const key = keyOf(row);
-        return [key, edited.has(key) ? typed[key] : row.copies];
-      })));
+      this.copies.set(
+        Object.fromEntries(
+          latest.rows.map((row) => {
+            const key = keyOf(row);
+            return [key, edited.has(key) ? typed[key] : row.copies];
+          }),
+        ),
+      );
       this.removedEdits.update((previous) => [
         ...previous,
-        ...changed.filter((row) => !available.has(keyOf(row))).map((row) =>
-          `${row.name} was removed. You entered ${typed[keyOf(row)] ?? 'no count'}.`,
-        ),
+        ...changed
+          .filter((row) => !available.has(keyOf(row)))
+          .map((row) => `${row.name} was removed. You entered ${typed[keyOf(row)] ?? 'no count'}.`),
       ]);
       this.record.set(latest);
       this.needsRefresh = false;
-      this.feedback.refuse(new ApiProblem({
-        kind: 'problem',
-        status: 409,
-        code: 'changed_elsewhere',
-        detail: 'The plate changed. Review the counts, then save again.',
-      }));
+      this.feedback.refuse(
+        new ApiProblem({
+          kind: 'problem',
+          status: 409,
+          code: 'changed_elsewhere',
+          detail: 'The plate changed. Review the counts, then save again.',
+        }),
+      );
     } catch (error) {
       this.feedback.refuse(ApiProblem.from(error));
     }

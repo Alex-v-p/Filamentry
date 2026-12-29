@@ -19,9 +19,7 @@
       class="col g16"
       #formEditor="appEditForm"
       [appEditForm]="edit"
-      [saveUnavailable]="
-        turningDown() || change().state === 'saving' || decisionPending()
-      "
+      [saveUnavailable]="turningDown() || change().state === 'saving' || decisionPending()"
     >
       @if (creating()) {
         <app-text-field
@@ -48,7 +46,11 @@
         <p class="b">{{ name() }}</p>
       }
 
-      <fieldset appSubmitField="modelIds" submitTarget="input[type=checkbox]" class="col g8 min-w-0">
+      <fieldset
+        appSubmitField="modelIds"
+        submitTarget="input[type=checkbox]"
+        class="col g8 min-w-0"
+      >
         <legend class="lab mb-2">Models affected</legend>
 
         @for (model of models(); track model.model_id) {
@@ -76,7 +78,11 @@
       <app-submit-summary [feedback]="formEditor.submission" />
       @if (turningDown() || change().state === 'saving' || decisionPending()) {
         <p id="ai-change-saving" class="s">
-          {{ decisionPending() ? 'Waiting for an answer about this change.' : 'This change is being saved.' }}
+          {{
+            decisionPending()
+              ? 'Waiting for an answer about this change.'
+              : 'This change is being saved.'
+          }}
         </p>
       }
 
@@ -86,9 +92,7 @@
           kind="primary"
           type="submit"
           [saving]="edit.saving()"
-          [unavailable]="
-            turningDown() || change().state === 'saving' || decisionPending()
-          "
+          [unavailable]="turningDown() || change().state === 'saving' || decisionPending()"
           reasonId="ai-change-saving"
         >
           @if (creating()) {
