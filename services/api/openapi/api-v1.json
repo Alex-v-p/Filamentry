@@ -1185,9 +1185,16 @@
             "title": "Finish"
           },
           "label": {
-            "maxLength": 60,
-            "title": "Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "lot": {
             "anyOf": [
@@ -1202,9 +1209,16 @@
             "title": "Lot"
           },
           "material": {
-            "maxLength": 20,
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           },
           "notes": {
             "anyOf": [
@@ -1273,10 +1287,6 @@
             "title": "Tare G"
           }
         },
-        "required": [
-          "label",
-          "material"
-        ],
         "title": "AddSpoolRequest",
         "type": "object"
       },
@@ -1537,6 +1547,22 @@
             "title": "Created At",
             "type": "string"
           },
+          "discrepancy_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discrepancy G"
+          },
           "estimated_since_g": {
             "examples": [
               "12.5"
@@ -1642,8 +1668,15 @@
             "title": "Lot"
           },
           "material": {
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           },
           "measured_at": {
             "anyOf": [
@@ -1719,6 +1752,22 @@
           "prints_miss_waste": {
             "title": "Prints Miss Waste",
             "type": "boolean"
+          },
+          "remaining_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining G"
           },
           "reserved_g": {
             "examples": [
@@ -25777,6 +25826,7 @@
         "enum": [
           "order_unknown",
           "empty_weight_unknown",
+          "below_empty_weight",
           "undone"
         ],
         "title": "NotCountedReason",
@@ -36971,13 +37021,20 @@
             "type": "string"
           },
           "net_g": {
-            "examples": [
-              "12.5"
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "format": "decimal",
-            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
-            "title": "Net G",
-            "type": "string"
+            "title": "Net G"
           },
           "previous_net_g": {
             "anyOf": [
@@ -40115,6 +40172,444 @@
         "title": "SavedSort",
         "type": "string"
       },
+      "SavedSpoolView": {
+        "properties": {
+          "amount_state": {
+            "$ref": "#/components/schemas/AmountState"
+          },
+          "available_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available G"
+          },
+          "bought_net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bought Net G"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "colour_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Hex"
+          },
+          "colour_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "discrepancy_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discrepancy G"
+          },
+          "estimated_since_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Estimated Since G",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "expected_leftover_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Leftover G"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "gross_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross G"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_upper_bound": {
+            "title": "Is Upper Bound",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_printed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Printed At"
+          },
+          "lot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "measured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured At"
+          },
+          "net_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net G"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "over_reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Reserved G"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "19.95"
+                ],
+                "format": "decimal",
+                "pattern": "^\\d+(\\.\\d{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "prints_miss_waste": {
+            "title": "Prints Miss Waste",
+            "type": "boolean"
+          },
+          "remaining_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining G"
+          },
+          "reserved_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Reserved G",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          },
+          "saved_tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Tare G"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "stock_revision": {
+            "title": "Stock Revision",
+            "type": "integer"
+          },
+          "tare_copied_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare Copied From"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "tare_is_guess": {
+            "title": "Tare Is Guess",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weighed_holds_g": {
+            "examples": [
+              "12.5"
+            ],
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+            "title": "Weighed Holds G",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "label",
+          "material",
+          "colour_name",
+          "colour_hex",
+          "brand",
+          "finish",
+          "family",
+          "lot",
+          "price",
+          "bought_net_g",
+          "notes",
+          "amount_state",
+          "gross_g",
+          "tare_g",
+          "saved_tare_g",
+          "tare_is_guess",
+          "tare_copied_from",
+          "net_g",
+          "reserved_g",
+          "available_g",
+          "expected_leftover_g",
+          "over_reserved_g",
+          "weighed_holds_g",
+          "measured_at",
+          "estimated_since_g",
+          "is_upper_bound",
+          "prints_miss_waste",
+          "simulated",
+          "label_printed_at",
+          "stock_revision",
+          "retired_at",
+          "created_at",
+          "version"
+        ],
+        "title": "SavedSpoolView",
+        "type": "object"
+      },
       "SavedWithPrint": {
         "description": "``used_g`` null: the print was already confirmed, so the weighing was saved alone.",
         "properties": {
@@ -41081,6 +41576,11 @@
             ],
             "title": "Grams"
           },
+          "line_id": {
+            "format": "uuid",
+            "title": "Line Id",
+            "type": "string"
+          },
           "part_after_unknown": {
             "title": "Part After Unknown",
             "type": "boolean"
@@ -41126,6 +41626,7 @@
           }
         },
         "required": [
+          "line_id",
           "settlement_number",
           "recorded_at",
           "superseded_by",
@@ -44583,6 +45084,22 @@
             "title": "Created At",
             "type": "string"
           },
+          "discrepancy_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discrepancy G"
+          },
           "estimated_since_g": {
             "examples": [
               "12.5"
@@ -44683,8 +45200,15 @@
             "title": "Lot"
           },
           "material": {
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           },
           "measured_at": {
             "anyOf": [
@@ -44760,6 +45284,22 @@
           "prints_miss_waste": {
             "title": "Prints Miss Waste",
             "type": "boolean"
+          },
+          "remaining_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining G"
           },
           "reserved_g": {
             "examples": [
@@ -48723,9 +49263,16 @@
             "title": "Finish"
           },
           "label": {
-            "maxLength": 60,
-            "title": "Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "lot": {
             "anyOf": [
@@ -48740,9 +49287,16 @@
             "title": "Lot"
           },
           "material": {
-            "maxLength": 20,
-            "title": "Material",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
           },
           "notes": {
             "anyOf": [
@@ -48755,6 +49309,14 @@
               }
             ],
             "title": "Notes"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
           },
           "price": {
             "anyOf": [
@@ -48772,14 +49334,22 @@
             ],
             "title": "Price"
           },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "title": "Version",
             "type": "integer"
           }
         },
         "required": [
-          "label",
-          "material",
           "version"
         ],
         "title": "UpdateSpoolRequest",
@@ -79325,7 +79895,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
+                  "$ref": "#/components/schemas/SavedSpoolView"
                 }
               }
             },
@@ -79619,7 +80189,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SpoolView"
+                  "$ref": "#/components/schemas/SavedSpoolView"
                 }
               }
             },
