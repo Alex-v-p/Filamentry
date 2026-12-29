@@ -24,7 +24,9 @@
       @if (drop.refused > 0 && !shown().has(drop.id) && !drop.restored) {
         <ul class="col g4">
           @for (item of refusedFiles(drop.items); track item.id) {
-            <li class="s [overflow-wrap:anywhere]">{{ item.file.name }} · {{ item.result?.reason }}</li>
+            <li class="s [overflow-wrap:anywhere]">
+              {{ item.file.name }} · {{ item.result?.reason }}
+            </li>
           }
         </ul>
       }
@@ -60,7 +62,9 @@
             </a>
           }
         } @else if (drop.write?.problem) {
-          <button type="button" class="btn min-h-11" (click)="uploads.finish(drop.id)">Try again</button>
+          <button type="button" class="btn min-h-11" (click)="uploads.finish(drop.id)">
+            Try again
+          </button>
         }
       </div>
 

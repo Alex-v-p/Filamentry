@@ -18,7 +18,10 @@ describe('Add files', () => {
 
     const picker = fixture.nativeElement.querySelector('input') as HTMLInputElement;
     const nativePicker = vi.spyOn(picker, 'click');
-    const files = Array.from({ length: count }, (_, index) => new File(['test'], `note-${index}.txt`));
+    const files = Array.from(
+      { length: count },
+      (_, index) => new File(['test'], `note-${index}.txt`),
+    );
 
     fixture.nativeElement.querySelector('button').click();
     expect(nativePicker).toHaveBeenCalledTimes(1);

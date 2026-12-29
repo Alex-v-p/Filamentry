@@ -123,8 +123,10 @@ def finish(session: Session, drop_id: UUID, item_ids: list[UUID]) -> DropOut:
     drop = _get(session, drop_id, lock=True)
     manifest = set(session.scalars(select(DropItem.item_id).where(DropItem.drop_id == drop_id)))
 
-    if manifest != set(item_ids) or len(manifest) != len(item_ids) or (
-        drop.expected_count is not None and len(manifest) != drop.expected_count
+    if (
+        manifest != set(item_ids)
+        or len(manifest) != len(item_ids)
+        or (drop.expected_count is not None and len(manifest) != drop.expected_count)
     ):
         raise ConflictError(
             "Some files in this selection have no receipt. Retry those files first."

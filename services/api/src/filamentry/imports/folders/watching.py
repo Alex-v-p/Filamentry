@@ -201,9 +201,7 @@ def _stop_location(session: Session, folder: Folder) -> None:
 def _is_under(
     places: Sequence[str], path: ColumnElement[str] = WatchedFile.path.expression
 ) -> ColumnElement[bool]:
-    return or_(
-        False, *(path.startswith(f"{place}/", autoescape=True) for place in places)
-    )
+    return or_(False, *(path.startswith(f"{place}/", autoescape=True) for place in places))
 
 
 # --- Changing -------------------------------------------------------------------------------------

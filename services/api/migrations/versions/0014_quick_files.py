@@ -31,9 +31,7 @@ def upgrade() -> None:
     op.execute("""
         ALTER TABLE imports_records ADD COLUMN automatic boolean NOT NULL DEFAULT false
     """)
-    op.execute(
-        "ALTER TABLE imports_folders ADD COLUMN automatic boolean NOT NULL DEFAULT false"
-    )
+    op.execute("ALTER TABLE imports_folders ADD COLUMN automatic boolean NOT NULL DEFAULT false")
 
 
 def downgrade() -> None:

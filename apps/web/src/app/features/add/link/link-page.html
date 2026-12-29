@@ -46,7 +46,13 @@
         <span class="lab">Name</span>
 
         <span class="input">
-          <input type="text" maxlength="120" [value]="values().name" [placeholder]="title()" (input)="type('name', $event)" />
+          <input
+            type="text"
+            maxlength="120"
+            [value]="values().name"
+            [placeholder]="title()"
+            (input)="type('name', $event)"
+          />
         </span>
       </label>
 
@@ -71,7 +77,9 @@
             <option value="" [selected]="!values().licence">Not known</option>
 
             @for (licence of licences; track licence) {
-              <option [value]="licence" [selected]="values().licence === licence">{{ licence }}</option>
+              <option [value]="licence" [selected]="values().licence === licence">
+                {{ licence }}
+              </option>
             }
 
             <option [value]="other" [selected]="values().licence === other">Something else</option>

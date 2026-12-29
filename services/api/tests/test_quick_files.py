@@ -54,7 +54,7 @@ def test_original_is_in_library_before_worker_reads_it(client: TestClient) -> No
     assert response.status_code == 201, response.text
     receipt = response.json()
     assert receipt["stored"] and receipt["file_id"] and receipt["entry_id"]
-    assert client.get(f'{LIBRARY}/models/{receipt["entry_id"]}').status_code == 200
+    assert client.get(f"{LIBRARY}/models/{receipt['entry_id']}").status_code == 200
     assert finish(client, drop, [item]).json()["saved"] == 1
     assert client.get(f"{IMPORTS}/drops/{drop}").json()["review"] == 0
 
@@ -124,8 +124,8 @@ def test_undo_preserves_another_drop_with_the_same_bytes(client: TestClient) -> 
 
     assert client.post(undo_url, headers=key(), json={"basis": "old"}).status_code == 409
     assert client.post(undo_url, headers=key(), json={"basis": batch["basis"]}).status_code == 200
-    assert client.get(f'{LIBRARY}/models/{original["entry_id"]}').json()["archived"] is False
-    assert client.get(f'{LIBRARY}/models/{copy["entry_id"]}').json()["archived"] is True
+    assert client.get(f"{LIBRARY}/models/{original['entry_id']}").json()["archived"] is False
+    assert client.get(f"{LIBRARY}/models/{copy['entry_id']}").json()["archived"] is True
 
 
 @pytest.mark.parametrize(
@@ -214,7 +214,7 @@ def test_late_gcode_is_associated_only_after_the_drop_is_complete(
     shape_receipt = hand_in(client, drop, shape, 2, "clip.stl", source.read_bytes()).json()
     watcher.work()
 
-    model_url = f'{LIBRARY}/models/{shape_receipt["entry_id"]}'
+    model_url = f"{LIBRARY}/models/{shape_receipt['entry_id']}"
     assert model_files(client, model_url) == {"clip.stl"}
 
     sliced_receipt = hand_in(client, drop, sliced, 2, "clip.gcode", gcode.read_bytes()).json()
@@ -224,7 +224,7 @@ def test_late_gcode_is_associated_only_after_the_drop_is_complete(
     watcher.work()
 
     assert model_files(client, model_url) == {"clip.stl", "clip.gcode"}
-    assert model_files(client, f'{LIBRARY}/models/{sliced_receipt["entry_id"]}') == {"clip.gcode"}
+    assert model_files(client, f"{LIBRARY}/models/{sliced_receipt['entry_id']}") == {"clip.gcode"}
 
 
 def test_undo_refuses_the_whole_drop_if_an_owner_changed_one_model(client: TestClient) -> None:
@@ -232,7 +232,7 @@ def test_undo_refuses_the_whole_drop_if_an_owner_changed_one_model(client: TestC
     earlier = hand_in(client, drop, first, 2, "first.txt", b"first").json()
     edited = hand_in(client, drop, second, 2, "second.txt", b"second").json()
     summary = finish(client, drop, [first, second]).json()
-    edit_url = f'{LIBRARY}/models/{edited["entry_id"]}'
+    edit_url = f"{LIBRARY}/models/{edited['entry_id']}"
     detail = client.get(edit_url).json()
     edit = {
         field: detail[field]
@@ -255,7 +255,7 @@ def test_undo_refuses_the_whole_drop_if_an_owner_changed_one_model(client: TestC
         f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
     )
     assert undo.status_code == 409
-    assert client.get(f'{LIBRARY}/models/{earlier["entry_id"]}').json()["archived"] is False
+    assert client.get(f"{LIBRARY}/models/{earlier['entry_id']}").json()["archived"] is False
     assert client.get(edit_url).json()["name"] == "Edited"
 
 
@@ -277,7 +277,7 @@ def test_watched_companions_are_linked_after_the_completed_scan(watcher: Watcher
 
     files = watcher.get(f"/{folder}/known-files")["items"]
     shape = next(row for row in files if row["path"] == "kit/clip.stl")
-    url = f'{LIBRARY}/models/{shape["model_id"]}'
+    url = f"{LIBRARY}/models/{shape['model_id']}"
     assert model_files(watcher.incoming.client, url) == {"clip.stl", "clip.gcode"}
 
 
