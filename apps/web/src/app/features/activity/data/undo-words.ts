@@ -1,11 +1,6 @@
 /** The words of the undo window (docs/design/D9.md, "Undo", boards F12). */
 import type { ApiProblem } from '../../../core/api/problem';
-import {
-  calendarDate,
-  formatTime,
-  joinDayAndTime,
-  localDay,
-} from '../../../core/format/instant';
+import { calendarDate, formatTime, joinDayAndTime, localDay } from '../../../core/format/instant';
 import { WEEKDAYS } from '../../../shared/ui/forms/values/date-text';
 import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
 import { plannerLinks } from '../../planner/data/planner-links';
