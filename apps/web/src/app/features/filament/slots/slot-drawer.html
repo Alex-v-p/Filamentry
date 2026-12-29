@@ -1,39 +1,39 @@
 <app-surface-frame [heading]="heading()" [unsaved]="unsaved()">
-  @if (receipt(); as saved) {
-    <p role="status">{{ saved.text }}</p>
+  <form #editor="appEditForm" class="col g16" [appEditForm]="form">
+    @if (receipt(); as saved) {
+      <p role="status">{{ saved.text }}</p>
 
-    @if (saved.changed.confirmed_prints.length) {
-      <p>{{ reviewMessage(saved.changed) }}</p>
-    }
+      @if (saved.changed.confirmed_prints.length) {
+        <p>{{ reviewMessage(saved.changed) }}</p>
+      }
 
-    @if (saved.evidence) {
-      <p class="s m">{{ saved.evidence }}</p>
-    }
+      @if (saved.evidence) {
+        <p class="s m">{{ saved.evidence }}</p>
+      }
 
-    @for (id of saved.changed.reopened_prints; track id) {
-      <div class="col g4">
-        <p>A print may have used both spools. Check how much came from each.</p>
-        <button
-          appButton
-          type="button"
-          class="min-h-11 self-start"
-          (click)="correctUsage(id, $event)"
-        >
-          Check print grams
+      @for (id of saved.changed.reopened_prints; track id) {
+        <div class="col g4">
+          <p>A print may have used both spools. Check how much came from each.</p>
+          <button
+            appButton
+            type="button"
+            class="min-h-11 self-start"
+            (click)="correctUsage(id, $event)"
+          >
+            Check print grams
+          </button>
+        </div>
+      }
+    } @else if (!slots()) {
+      @if (slotsProblem(); as problem) {
+        <p class="err-t" role="alert">{{ problem.detail }}</p>
+        <button appButton type="button" class="min-h-11 self-start" (click)="reloadSlots()">
+          Try again
         </button>
-      </div>
-    }
-  } @else if (!slots()) {
-    @if (slotsProblem(); as problem) {
-      <p class="err-t" role="alert">{{ problem.detail }}</p>
-      <button appButton type="button" class="min-h-11 self-start" (click)="reloadSlots()">
-        Try again
-      </button>
+      } @else {
+        <p class="s m" role="status">Loading slots</p>
+      }
     } @else {
-      <p class="s m" role="status">Loading slots</p>
-    }
-  } @else {
-    <form class="col g16" [appEditForm]="form">
       @if (current(); as current) {
         <div>
           <p class="s m">
@@ -304,12 +304,12 @@
           </div>
         </div>
       }
-    </form>
-  }
+    }
+  </form>
 
   <div surfaceNote class="w-full">
-    @if (editForm(); as edit) {
-      <app-submit-summary [feedback]="edit.submission" />
+    @if (!receipt() && slots()) {
+      <app-submit-summary [feedback]="editor.submission" />
     }
   </div>
 
@@ -326,8 +326,9 @@
       <button appButton surfaceMain kind="primary" type="button" (click)="review()">Review</button>
     }
   } @else if (
+    slots() &&
     !form.noAnswer() &&
-    !editForm()?.submission.warnings()?.length &&
+    !editor.submission.warnings().length &&
     (detailed() || values().content)
   ) {
     <button

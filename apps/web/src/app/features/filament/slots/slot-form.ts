@@ -74,7 +74,7 @@ export interface SlotFormOptions {
   now: () => string | null;
 
   /** The latest change of this slot or of the one the spool comes from. */
-  lastChange: () => string | null;
+  lastChange: (selection: Pick<SlotValues, 'content' | 'spoolId'>) => string | null;
 
   needsMove: () => boolean;
 
@@ -110,8 +110,8 @@ export function createSlotForm(options: SlotFormOptions) {
 
         return isChosen ? null : { kind: 'choose', message: 'Choose a spool.' };
       });
-      validate(path.move, ({ value }) =>
-        options.needsMove() && value() !== 'move'
+      validate(path.move, ({ value, valueOf }) =>
+        value() !== 'move' && valueOf(path.content) === 'spool' && options.needsMove()
           ? { kind: 'move', message: 'Choose to move the spool or pick another one.' }
           : null,
       );
@@ -131,7 +131,11 @@ export function createSlotForm(options: SlotFormOptions) {
           return null;
         }
 
-        const problem = earlierProblem(valueOf(path.day), value(), now, options.lastChange());
+        const lastChange = options.lastChange({
+          content: valueOf(path.content),
+          spoolId: valueOf(path.spoolId),
+        });
+        const problem = earlierProblem(valueOf(path.day), value(), now, lastChange);
 
         return problem ? { kind: 'since', message: problem } : null;
       });

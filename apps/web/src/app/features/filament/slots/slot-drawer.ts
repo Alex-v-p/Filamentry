@@ -48,7 +48,7 @@ import { onSpoolText } from '../text/amount-text';
 import { UndoFilamentEntry } from '../weigh/undo-entry';
 import { lateSwapQuestion } from './late-swap-question';
 import { openSlotReviews } from './slot-reviews';
-import { createSlotForm, slotRequest } from './slot-form';
+import { createSlotForm, slotRequest, type SlotValues } from './slot-form';
 import { createSlotPreview } from './slot-preview';
 import { printNotes, stayingNotes } from './slot-notes';
 import { SinceWhen, earlierInstant } from './slot-since';
@@ -137,11 +137,14 @@ export class SlotDrawer {
 
   protected readonly offers = computed(() => (this.slots()?.source === 'demo' ? 'demo' : 'own'));
 
+  /** Rules can read the last preview while the form is being created. */
+  private readonly preview = createSlotPreview(computed(() => this.previewRequest()));
+
   protected readonly form = createSlotForm({
     slot: this.slot,
     now: () => this.slots()?.now ?? null,
-    lastChange: () => this.lastChange(),
-    needsMove: () => this.detailed() && !!this.taken(),
+    lastChange: (selection) => this.lastChange(selection),
+    needsMove: () => this.detailed() && !!this.preview.answer()?.leaves,
     send: (body, idempotencyKey) =>
       this.api.put('/api/v1/filament/slots', { body, idempotencyKey }),
     reopen: () => openSlotDrawer(this.surfaces, { slot: this.slot, detailed: this.detailed() }),
@@ -153,7 +156,7 @@ export class SlotDrawer {
   /** What was sent may not change under it. */
   protected readonly locked = computed(() => this.form.saving() || this.form.noAnswer());
 
-  protected readonly editForm = viewChild(EditFormDirective);
+  private readonly editForm = viewChild(EditFormDirective);
 
   private readonly stock = createResource({
     params: () => (this.detailed() || this.receipt() ? undefined : true),
@@ -199,9 +202,6 @@ export class SlotDrawer {
         };
       });
   });
-
-  /** What the change would do with the latest choice. */
-  protected readonly preview = createSlotPreview(computed(() => this.previewRequest()));
 
   protected readonly unsaved = computed(() =>
     this.form.changed() && !this.form.noAnswer() && !this.receipt()
@@ -358,7 +358,7 @@ export class SlotDrawer {
     return now ? Date.parse(now) : this.clock.now();
   }
 
-  private lastChange(): string | null {
+  private lastChange({ content, spoolId }: Pick<SlotValues, 'content' | 'spoolId'>): string | null {
     const leaves = this.preview.answer()?.leaves;
     const slots = this.slots();
     const other = leaves
@@ -367,9 +367,7 @@ export class SlotDrawer {
         )
       : null;
     const place = this.place();
-    const values = this.values();
-    const sameContent =
-      place?.content === values.content && (place.spool?.id ?? null) === values.spoolId;
+    const sameContent = place?.content === content && (place.spool?.id ?? null) === spoolId;
     const changes = [sameContent ? null : place?.since, other?.since].filter(
       (since): since is string => !!since,
     );
@@ -448,6 +446,7 @@ export class SlotDrawer {
     }
 
     const { content, spoolId, spoolName } = this.form.fields;
+    this.preview.forget();
     this.takeSnapshot();
     this.form.fields.move().value.set(null);
 
