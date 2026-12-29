@@ -7825,11 +7825,8 @@ export interface components {
              * @default []
              */
             override_tokens: string[];
-            /**
-             * Printed Before
-             * @default []
-             */
-            printed_before: components["schemas"]["PrintedBeforeAnswer"][];
+            /** Printed Before */
+            printed_before?: components["schemas"]["PrintedBeforeAnswer"][];
             /** Version */
             version?: number | null;
         };

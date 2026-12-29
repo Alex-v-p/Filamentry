@@ -158,7 +158,6 @@
             "type": "array"
           },
           "printed_before": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/PrintedBeforeAnswer"
             },
