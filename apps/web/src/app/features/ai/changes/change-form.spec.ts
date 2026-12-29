@@ -101,6 +101,21 @@ function rename(name: string): void {
 describe('a proposed library change', () => {
   afterEach(() => cleanUpPage());
 
+  it('explains an empty selection on the action and focuses its first checkbox', async () => {
+    const { api, fixture } = await setup();
+    const models = fixture.nativeElement.querySelectorAll('input[type="checkbox"]') as NodeListOf<HTMLInputElement>;
+    models.forEach((box) => box.click());
+    await settle();
+
+    submit();
+    await settle();
+
+    expect(fixture.nativeElement.querySelector('app-submit-summary')?.textContent).toContain(
+      'Select at least one model.',
+    );
+    expect(document.activeElement).toBe(models[0]);
+    api.expectNone(`${PATH}/accept`);
+  });
   it('reports a deliberate close without turning down the change (D8.26)', async () => {
     const page = await setup();
 

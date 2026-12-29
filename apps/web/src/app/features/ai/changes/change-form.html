@@ -17,13 +17,15 @@
   } @else {
     <form
       class="col g16"
+      #formEditor="appEditForm"
       [appEditForm]="edit"
       [saveUnavailable]="
-        chosen().size === 0 || turningDown() || change().state === 'saving' || decisionPending()
+        turningDown() || change().state === 'saving' || decisionPending()
       "
     >
       @if (creating()) {
         <app-text-field
+          appSubmitField="name"
           label="Name of the new collection"
           [formField]="edit.fields.name"
           (keydown.enter)="keepEditingName($event)"
@@ -46,7 +48,7 @@
         <p class="b">{{ name() }}</p>
       }
 
-      <fieldset class="col g8 min-w-0">
+      <fieldset appSubmitField="modelIds" submitTarget="input[type=checkbox]" class="col g8 min-w-0">
         <legend class="lab mb-2">Models affected</legend>
 
         @for (model of models(); track model.model_id) {
@@ -71,11 +73,11 @@
       <p class="s m">The models and their files stay in your library.</p>
       <app-save-problem [form]="edit" [what]="'“' + name() + '”'" [adds]="creating()" />
 
-      @if (chosen().size === 0) {
-        <p id="ai-change-selection" class="s">Select at least one model.</p>
-      }
-      @if (change().state === 'saving') {
-        <p id="ai-change-saving" class="s">This change is being saved.</p>
+      <app-submit-summary [feedback]="formEditor.submission" />
+      @if (turningDown() || change().state === 'saving' || decisionPending()) {
+        <p id="ai-change-saving" class="s">
+          {{ decisionPending() ? 'Waiting for an answer about this change.' : 'This change is being saved.' }}
+        </p>
       }
 
       <div class="row g8 wrap">
@@ -85,9 +87,9 @@
           type="submit"
           [saving]="edit.saving()"
           [unavailable]="
-            chosen().size === 0 || turningDown() || change().state === 'saving' || decisionPending()
+            turningDown() || change().state === 'saving' || decisionPending()
           "
-          [reasonId]="chosen().size === 0 ? 'ai-change-selection' : 'ai-change-saving'"
+          reasonId="ai-change-saving"
         >
           @if (creating()) {
             Create with {{ chosen().size }} {{ chosen().size === 1 ? 'model' : 'models' }}

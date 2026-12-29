@@ -5,6 +5,16 @@ import { FilterDraft } from './filter-draft';
 const draftOf = (filters = {}) => new FilterDraft(question(filters).filters);
 
 describe('FilterDraft', () => {
+  it.each([
+    ['10001', 'Enter at most 10,000 g.'],
+    ['12.345', 'Use at most two decimal places for grams.'],
+  ])('explains the grams limit for %s without changing the typed value', (maxg, message) => {
+    const draft = draftOf({ maxg });
+
+    expect(draft.issues()).toEqual([{ field: 'maxg', message }]);
+    expect(draft.filters().maxg).toBe(maxg);
+    expect(draft.usable().maxg).toBe('');
+  });
   it('asks for grams above 0, and takes a comma for a point', () => {
     const draft = draftOf();
 

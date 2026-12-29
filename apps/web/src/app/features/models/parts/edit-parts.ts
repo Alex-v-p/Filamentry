@@ -1,9 +1,11 @@
 /** "Edit parts" (D10, Q24.28): the table of the import, saved all together. */
 import { Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
+import { KeptSave, keptProblem } from '../../../core/saves/kept-save';
 import { PendingSaves } from '../../../core/saves/pending-saves';
 import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Button } from '../../../shared/ui/button/button';
@@ -27,12 +29,25 @@ import { type PartEdit, type PartNow, editOf, rebase } from './part-changes';
 import { PartRowChange, PartTable, PartTableRow } from './part-table';
 import { nameKey, type Part } from './part-words';
 
+export const EDIT_PARTS_FRAGMENT = 'edit-parts';
+
 export interface EditPartsData {
   modelId: string;
 
   parts: readonly Part[];
 
   savedLater?: (result: Done | null) => void;
+}
+
+interface PartsDraft {
+  parts: readonly PartNow[];
+  edits: PartEdit[];
+  added: [string, number][];
+}
+
+function isPartsDraft(value: unknown): value is PartsDraft {
+  const draft = value as Partial<PartsDraft> | null;
+  return !!draft && Array.isArray(draft.parts) && Array.isArray(draft.edits) && Array.isArray(draft.added);
 }
 
 @Component({
@@ -103,15 +118,23 @@ class EditParts {
 
   private readonly pending = inject(PendingSaves);
 
+  private readonly router = inject(Router);
+
+  private readonly draftId = `edit-parts-${this.surface.data.modelId}`;
+
+  private readonly kept = this.pending.take<PartsDraft, Done | null>(this.draftId, isPartsDraft);
+
+  private handedOff = false;
+
   private readonly current = signal<TrackedSave<Done | null> | null>(null);
 
   /** As the server had them when they were last read. */
-  private readonly parts = signal<readonly PartNow[]>(this.surface.data.parts);
+  private readonly parts = signal<readonly PartNow[]>(this.kept?.contents.parts ?? this.surface.data.parts);
 
-  private readonly edits = signal<PartEdit[]>(this.parts().map((part) => editOf(part)));
+  private readonly edits = signal<PartEdit[]>(this.kept?.contents.edits ?? this.parts().map((part) => editOf(part)));
 
   /** What each merge added to its target, by the merged part, to take it off again. */
-  private added = new Map<string, number>();
+  private added = new Map(this.kept?.contents.added);
 
   /** What another device changed since the form opened. */
   protected readonly changes = signal<string[] | null>(null);
@@ -190,6 +213,29 @@ class EditParts {
     ];
   };
 
+  constructor() {
+    if (this.kept?.save) {
+      this.current.set(this.kept.save);
+      this.follow(this.kept.save);
+    } else if (this.kept?.problem) {
+      this.feedback.refuse(this.kept.problem);
+      this.feedback.present(false);
+    }
+
+    void this.surface.closed.then(() => {
+      if (this.handedOff) {
+        return;
+      }
+      const save = this.current();
+      if (save && !save.hasEnded && !save.isForgotten) {
+        this.current.set(null);
+        this.keepOnClose(save, null);
+      } else {
+        this.pending.forgetOverReload(this.draftId);
+      }
+    });
+  }
+
   protected change({ key, change }: PartRowChange): void {
     this.edit(key, {
       ...(change.name !== undefined && { name: change.name }),
@@ -266,23 +312,65 @@ class EditParts {
       },
     );
     this.current.set(save);
+    this.pending.keepOverReload(this.keptSave(save));
     const end = await save.send();
 
     this.surface.setSaving(false);
     if (end) {
-      await this.finish(end);
+      await this.finish(save, end);
     } else {
-      void save.ended.then(async (outcome) => {
-        await this.finish(outcome);
-        if (this.surface.isOpen() && !this.feedback.busy()) {
-          this.feedback.present(false);
-        }
-      });
+      this.follow(save);
     }
   }
 
-  private async finish(end: SaveEnd<Done | null>): Promise<void> {
+  private follow(save: TrackedSave<Done | null>): void {
+    void save.ended.then(async (outcome) => {
+      if (this.current() !== save) {
+        return;
+      }
+      await this.finish(save, outcome);
+      if (this.surface.isOpen() && !this.feedback.busy()) {
+        this.feedback.present(false);
+      }
+    });
+  }
+
+  private keptSave(save: TrackedSave<Done | null>, problem: ApiProblem | null = null): KeptSave & { contents: PartsDraft } {
+    return {
+      id: this.draftId,
+      key: save.key,
+      name: 'the parts',
+      title: 'Edit parts',
+      about: 'Parts',
+      doing: 'saving the parts',
+      savedText: 'Parts saved',
+      address: `${this.router.url.split('#')[0]}#${EDIT_PARTS_FRAGMENT}`,
+      item: { noun: 'model', id: this.surface.data.modelId },
+      contents: { parts: this.parts(), edits: this.edits(), added: [...this.added] },
+      problem: problem && keptProblem(problem),
+    };
+  }
+
+  private keepOnClose(save: TrackedSave<Done | null>, problem: ApiProblem | null): void {
+    this.handedOff = true;
+    const kept = this.keptSave(save, problem);
+    const { id, name, title, about, contents, item } = kept;
+    this.pending.keep({
+      id, name, title, about, contents, item, kept, problem,
+      save: problem ? null : save,
+      reopen: () => void this.router.navigateByUrl(kept.address),
+      saved: (result) => this.surface.data.savedLater?.(result),
+      released: () => undefined,
+    });
+  }
+
+  private async finish(save: TrackedSave<Done | null>, end: SaveEnd<Done | null>): Promise<void> {
     this.current.set(null);
+    if (!this.surface.isOpen() && (end.kind === 'refused' || end.kind === 'closed')) {
+      this.keepOnClose(save, end.problem);
+      return;
+    }
+    this.pending.forgetOverReload(this.draftId);
     if (end.kind === 'done') {
       if (this.surface.isOpen()) {
         this.surface.close(end.saved);

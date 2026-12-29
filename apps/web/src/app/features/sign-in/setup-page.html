@@ -161,6 +161,7 @@
             kind="primary"
             class="min-h-11"
             [saving]="feedback.busy()"
+            (click)="chooseEmpty()"
           >
             @if (wait.isWaiting()) {
               <!-- A name that changes every second would be read out every second. -->

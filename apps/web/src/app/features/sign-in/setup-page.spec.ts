@@ -405,4 +405,26 @@ describe('setup page', () => {
 
     expect(again.request.headers.get('Idempotency-Key')).not.toBe(key);
   });
+
+  it('retries the sample setup choice after the server never received it', async () => {
+    const { http, fill, press, page } = await openSetup('setup_required', { demo_offered: true });
+    await fill(CODE, PASSWORD);
+    await press('[data-sample-setup]');
+
+    const first = http.expectOne('/api/v1/auth/setup');
+    const key = first.request.headers.get('Idempotency-Key');
+    expect(first.request.body.start_with).toBe('demo');
+    first.error(new ProgressEvent('error'));
+    await vi.waitFor(() =>
+      http.expectOne(`/api/v1/auth/setup/${key}/outcome`).flush({ state: 'closed', problem: null }),
+    );
+    await vi.waitFor(() =>
+      expect(page().querySelector('app-submit-summary button')?.textContent?.trim()).toBe('Try again'),
+    );
+    await press('app-submit-summary button');
+
+    const retry = http.expectOne('/api/v1/auth/setup');
+    expect(retry.request.body).toEqual(first.request.body);
+    expect(retry.request.headers.get('Idempotency-Key')).not.toBe(key);
+  });
 });

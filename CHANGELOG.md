@@ -8,6 +8,8 @@ First version in progress. The library, filament, the live printer page, activit
 - Model and library forms explain what’s missing beside Save. Unchanged model and file edits close without saving.
 - Add a part with a suggested name and quantity of one. File renames and moves offer Undo when available.
 - Save searches with zero matches and name the filament channels you know.
+- Edit parts recovers an unanswered save after reload. Plate counts stay open for review if the plate changed elsewhere.
+- Search inside a collection picker without submitting its selections. A pending monitoring change can be checked after leaving Settings.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - What’s left and Plates show known failures, including while a retry is planned.

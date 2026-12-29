@@ -106,8 +106,10 @@ describe('part forms', () => {
       surfaces,
       {
         plateName: 'plate 2',
-        rows: [{ partId: 'p', revisionId: null, name: 'Rail', copies: 0 }],
-        unrecognised: 1,
+        record: { rows: [{ partId: 'p', revisionId: null, name: 'Rail', copies: 0 }], unrecognised: 1, version: 1 },
+        send: vi.fn(),
+        readLatest: vi.fn(),
+        saved: vi.fn(),
       },
       document.body,
     );

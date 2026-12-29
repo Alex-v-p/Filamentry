@@ -8,8 +8,6 @@ import type { SubmitIssue } from '../../../shared/ui/forms';
 import { LibraryFilters, NARROWING_NAMES } from '../data/library-filters';
 import { FilterDefinition, ListField, clearedFilter } from './filter-catalogue';
 
-const GRAMS_MISTAKE = 'Enter grams above 0.';
-
 const SIZE_MISTAKE = '“At most” is smaller than “At least”. Change one of them.';
 
 const SIZE_UNUSABLE_MISTAKE = 'Enter a size from 0.1 to 10,000 mm, with one decimal at most.';
@@ -111,7 +109,7 @@ export class FilterDraft {
     const issues: SubmitIssue[] = [];
 
     if (maxg.trim() && !amount(maxg, 2)) {
-      issues.push({ field: 'maxg', message: GRAMS_MISTAKE });
+      issues.push({ field: 'maxg', message: gramsMistake(maxg) });
     }
     if (minmm.trim() && !least) {
       issues.push({ field: 'minmm', message: SIZE_UNUSABLE_MISTAKE });
@@ -130,6 +128,24 @@ export class FilterDraft {
 
     this.change({ proven: isProvenOnly, fit: isProvenOnly ? [] : fit });
   }
+}
+
+function gramsMistake(text: string): string {
+  const written = withPoint(text);
+
+  if (!/^-?\d+(\.\d+)?$/.test(written)) {
+    return 'Enter a number in grams, like 24 or 12.5.';
+  }
+  if (Number(written) > MOST_AMOUNT) {
+    return 'Enter at most 10,000 g.';
+  }
+  if (Number(written) <= 0) {
+    return 'Enter grams above 0.';
+  }
+  if (/\.\d{3,}$/.test(written)) {
+    return 'Use at most two decimal places for grams.';
+  }
+  return 'Enter grams without extra leading zeros.';
 }
 
 /** A number above 0 up to 10,000 with at most `decimals` decimals, else empty. */

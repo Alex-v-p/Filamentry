@@ -1,8 +1,13 @@
 /** The forms and choices for parts and plate contents. */
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormField, required } from '@angular/forms/signals';
-import { Observable, of } from 'rxjs';
+import { Observable, firstValueFrom, of } from 'rxjs';
 
+import type { components } from '../../../core/api/generated/api';
+import { ApiProblem } from '../../../core/api/problem';
+import { withAnswerLimit } from '../../../core/saves/answer-limit';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Button } from '../../../shared/ui/button/button';
 import {
   ConflictChoice,
@@ -298,12 +303,20 @@ export interface PlateRow {
   copies: number;
 }
 
+export type ContentsSaid = components['schemas']['ContentsSaidOut'];
+
+export interface PlateContentsRecord {
+  rows: PlateRow[];
+  unrecognised: number;
+  version: number;
+}
+
 interface ContentsData {
   plateName: string;
-
-  rows: PlateRow[];
-
-  unrecognised: number;
+  record: PlateContentsRecord;
+  send: (rows: PlateRow[], version: number, key: string) => Observable<ContentsSaid>;
+  readLatest: () => Observable<PlateContentsRecord>;
+  saved: (result: ContentsSaid | null) => void;
 }
 
 const keyOf = (row: PlateRow): string => (row.partId ?? row.revisionId)!;
@@ -337,21 +350,29 @@ function unrecognisedText(count: number): string {
     <app-surface-frame
       [unsaved]="isChanged() ? 'What’s on ' + surface.data.plateName + ' isn’t saved.' : null"
     >
-      <div class="col g16" [appSubmitFeedback]="feedback">
+      <div
+        class="col g16"
+        [appSubmitFeedback]="feedback"
+        [attr.inert]="feedback.busy() || feedback.waiting() ? '' : null"
+      >
         <p class="m">How many of each part are on this plate? 0 means it isn’t on it.</p>
 
-        @if (hasUnlisted) {
+        @if (hasUnlisted()) {
           <p class="m">
             It also holds a part that was removed, or a part of another model. That stays, unless
             you make it 0.
           </p>
         }
 
-        @if (unrecognisedText) {
-          <p class="m">{{ unrecognisedText }}</p>
+        @if (unrecognisedText(); as text) {
+          <p class="m">{{ text }}</p>
         }
 
-        @for (row of surface.data.rows; track keyOf(row)) {
+        @for (line of removedEdits(); track $index) {
+          <p class="s m">{{ line }}</p>
+        }
+
+        @for (row of record().rows; track keyOf(row)) {
           <app-stepper-field
             [appSubmitField]="keyOf(row)"
             submitTarget="input"
@@ -368,47 +389,142 @@ function unrecognisedText(count: number): string {
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
-      <button surfaceMain appButton kind="primary" class="min-h-11" (click)="feedback.submit()">
+      <button surfaceMain appButton kind="primary" class="min-h-11" [saving]="feedback.busy()" (click)="feedback.submit()">
         Save
       </button>
     </app-surface-frame>
   `,
 })
 class PlateContentsDialog {
-  protected readonly surface = injectSurface<ContentsData, PlateRow[]>();
+  protected readonly surface = injectSurface<ContentsData>();
+
+  private readonly pending = inject(PendingSaves);
+
+  private readonly current = signal<TrackedSave<ContentsSaid> | null>(null);
+
+  protected readonly record = signal(this.surface.data.record);
 
   protected readonly keyOf = keyOf;
 
-  protected readonly hasUnlisted = this.surface.data.rows.some((row) => row.partId === null);
+  protected readonly hasUnlisted = computed(() => this.record().rows.some((row) => row.partId === null));
 
   protected readonly copies = signal<Record<string, number | null>>(
-    Object.fromEntries(this.surface.data.rows.map((row) => [keyOf(row), row.copies])),
+    Object.fromEntries(this.record().rows.map((row) => [keyOf(row), row.copies])),
   );
+
+  protected readonly removedEdits = signal<string[]>([]);
+
+  private needsRefresh = false;
 
   protected readonly isChanged = computed(() =>
-    this.surface.data.rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
+    this.record().rows.some((row) => this.copies()[keyOf(row)] !== row.copies),
   );
 
-  protected readonly unrecognisedText = unrecognisedText(this.surface.data.unrecognised);
+  protected readonly unrecognisedText = computed(() => unrecognisedText(this.record().unrecognised));
 
   protected readonly feedback = new SubmitFeedback({
     validate: () => this.validate(),
-    // Saving also confirms the contents of older prints that still have no piece counts.
-    submit: () => {
-      const contents = this.surface.data.rows.flatMap((row) => {
-        const copies = this.copies()[keyOf(row)];
-        return copies && copies > 0 ? [{ ...row, copies }] : [];
-      });
-      this.surface.close(contents);
+    noAnswer: () => this.current()?.isWaiting() ?? false,
+    checkAgain: async () => {
+      const current = this.current();
+      if (current) {
+        await this.pending.lookUp(current);
+      }
     },
+    submit: () => this.save(),
   });
+
+  constructor() {
+    this.surface.followSaving(this.feedback.busy);
+  }
+
+  private async save(): Promise<void> {
+    if (this.needsRefresh) {
+      await this.refresh();
+      return;
+    }
+
+    const { rows, version } = this.record();
+    const contents = rows.flatMap((row) => {
+      const copies = this.copies()[keyOf(row)];
+      return copies && copies > 0 ? [{ ...row, copies }] : [];
+    });
+    const save = this.pending.startQuick(
+      { contents, version },
+      (body, key) => this.surface.data.send(body.contents, body.version, key),
+      (stored) => of(stored as unknown as ContentsSaid),
+    );
+    this.current.set(save);
+    const end = await save.send();
+    if (end) {
+      await this.finish(end);
+    } else {
+      void save.ended.then(async (result) => {
+        await this.finish(result);
+        if (this.surface.isOpen() && !this.feedback.busy()) {
+          this.feedback.present(false);
+        }
+      });
+    }
+  }
+
+  private async finish(end: SaveEnd<ContentsSaid>): Promise<void> {
+    this.current.set(null);
+    if (end.kind === 'done') {
+      this.surface.close();
+      await this.surface.closed;
+      this.surface.data.saved(end.saved);
+      return;
+    }
+    if (end.kind === 'removed') {
+      this.surface.close();
+      return;
+    }
+    if (this.surface.isOpen() && ['changed_elsewhere', 'line_gone'].includes(end.problem.code)) {
+      this.needsRefresh = true;
+      await this.refresh();
+    } else {
+      this.feedback.refuse(end.problem);
+    }
+  }
+
+  private async refresh(): Promise<void> {
+    try {
+      const latest = await firstValueFrom(withAnswerLimit(this.surface.data.readLatest()));
+      const typed = this.copies();
+      const changed = this.record().rows.filter((row) => typed[keyOf(row)] !== row.copies);
+      const edited = new Set(changed.map(keyOf));
+      const available = new Set(latest.rows.map(keyOf));
+
+      this.copies.set(Object.fromEntries(latest.rows.map((row) => {
+        const key = keyOf(row);
+        return [key, edited.has(key) ? typed[key] : row.copies];
+      })));
+      this.removedEdits.update((previous) => [
+        ...previous,
+        ...changed.filter((row) => !available.has(keyOf(row))).map((row) =>
+          `${row.name} was removed. You entered ${typed[keyOf(row)] ?? 'no count'}.`,
+        ),
+      ]);
+      this.record.set(latest);
+      this.needsRefresh = false;
+      this.feedback.refuse(new ApiProblem({
+        kind: 'problem',
+        status: 409,
+        code: 'changed_elsewhere',
+        detail: 'The plate changed. Review the counts, then save again.',
+      }));
+    } catch (error) {
+      this.feedback.refuse(ApiProblem.from(error));
+    }
+  }
 
   protected set(key: string, value: number | null): void {
     this.copies.update((copies) => ({ ...copies, [key]: value }));
   }
 
   private validate(): SubmitIssue[] {
-    const rows = this.surface.data.rows;
+    const rows = this.record().rows;
     const issues = rows.flatMap((row) => {
       const field = keyOf(row);
       const copies = this.copies()[field];
@@ -433,11 +549,11 @@ export function askPlateContents(
   surfaces: Surfaces,
   data: ContentsData,
   origin: HTMLElement,
-): Promise<PlateRow[] | undefined> {
-  return surfaces.open<PlateContentsDialog, ContentsData, PlateRow[]>(PlateContentsDialog, {
+): void {
+  surfaces.open<PlateContentsDialog, ContentsData>(PlateContentsDialog, {
     kind: 'dialog',
     title: `What’s on ${data.plateName}`,
     origin,
     data,
-  }).closed;
+  });
 }

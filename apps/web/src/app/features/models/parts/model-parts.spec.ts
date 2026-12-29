@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { FORM_SURFACES } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -11,6 +12,7 @@ import {
   settle,
   setUpSurfaces,
 } from '../../../shared/ui/surface/surface-testing';
+import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { Toasts } from '../../../shared/ui/toast';
 import { ModelStore } from '../data/model-store';
 import { ModelParts } from './model-parts';
@@ -31,7 +33,7 @@ describe('the parts of a model', () => {
     };
 
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), ModelStore],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), ModelStore],
     });
 
     TestBed.inject(ModelStore).modelId.set('m1');
@@ -107,6 +109,7 @@ describe('changing what is on a plate', () => {
     plate: object,
     detail: object | undefined,
     extraPlates: object[] = [],
+    removed: object[] = [],
   ): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -134,7 +137,7 @@ describe('changing what is on a plate', () => {
         { ...PART, id: 'hood', name: 'Hood' },
         { ...PART, id: 'holder', name: 'Nut holder', kind: 'optional' },
       ],
-      removed: [],
+      removed,
     });
     document.querySelector('main')!.append(fixture.nativeElement);
     await settle();
@@ -160,6 +163,70 @@ describe('changing what is on a plate', () => {
 
   afterEach(() => {
     cleanUpPage();
+  });
+
+  it('suggests a free name when a removed part already holds Part 3', async () => {
+    await open({ contents: [] }, DETAIL, [], [{ ...PART, id: 'old', name: 'Part 3' }]);
+    await press('Add a part');
+    await press('Add part');
+
+    expect(http.expectOne('/api/v1/library/models/m1/parts').request.body).toEqual({
+      name: 'Part 4', quantity: 1, kind: 'needed',
+    });
+  });
+
+  it('keeps the typed plate counts through a stale refusal and uses the refreshed version', async () => {
+    await open({ contents: [{ revision_id: 'r1', copies: 1 }] }, DETAIL);
+    await press('Change what is on Plate 06');
+
+    const input = find('app-plate-contents-dialog input') as HTMLInputElement;
+    input.value = '3';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Save');
+
+    const url = '/api/v1/catalogue/plates/a/contents';
+    expect(document.querySelector('app-plate-contents-dialog')).not.toBeNull();
+    http.expectOne(url).flush(
+      { code: 'changed_elsewhere', detail: 'The plate changed.', about_key: true },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settle();
+    http.expectOne('/api/v1/imports/models/m1/plates').flush({
+      plates: [{ ...PLATE, version: 2, contents: [{ revision_id: 'r1', copies: 2 }] }],
+    });
+    await settle();
+
+    expect(input.value).toBe('3');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain('Review the counts');
+    http.expectNone(url);
+    await press('Save');
+    expect(http.expectOne(url).request.body).toEqual({
+      version: 2,
+      contents: [{ part_id: 'hood', revision_id: null, copies: 3 }],
+    });
+  });
+
+  it('opens the piece count on a reported older print and allows leaving it unknown', async () => {
+    await open({ contents: [{ revision_id: 'r1', copies: 1 }] }, DETAIL);
+    const result = vi.spyOn(TestBed.inject(PrintResultForms), 'open').mockResolvedValue({ kind: 'cancelled' });
+    await press('Change what is on Plate 06');
+    await press('Save');
+    http.expectOne('/api/v1/catalogue/plates/a/contents').flush({
+      to_count: [
+        { attempt_id: 'older', version: 2, result: 'partly_good' },
+        { attempt_id: 'another', version: 1, result: 'partly_good' },
+      ],
+      prints_undo_id: null,
+    });
+    await settle();
+
+    expect(result).toHaveBeenCalledOnce();
+    expect(result).toHaveBeenCalledWith(
+      { use: 'change', printId: 'older', version: 2, focus: 'pieces' },
+      expect.any(HTMLElement),
+    );
+    http.expectNone((request) => request.url.includes('/printer/') && request.method !== 'GET');
   });
 
   it('keeps what is on the plate and isn’t a part of this model now', async () => {

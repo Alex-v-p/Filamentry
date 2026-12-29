@@ -205,6 +205,35 @@ describe('"Edit parts" after a change on another device', () => {
     await expect(closed).resolves.toBeNull();
     http.expectNone(PARTS);
   });
+
+  it('restores both edited rows and checks the original save after reload', async () => {
+    const parts = [part('l', 'Rail', 4), part('f', 'Frame', 1)];
+    await openWith(...parts);
+    await typeName(0, 'Drive rail');
+    await typeName(1, 'Outer frame');
+    await press('Save parts');
+    const first = http.expectOne(PARTS);
+    const key = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+    const savedInTab = { ...sessionStorage };
+    expect(sessionStorage.getItem('filamentry.unsettled.edit-parts-m1')).toContain('#edit-parts');
+
+    cleanUpPage();
+    Object.entries(savedInTab).forEach(([name, value]) => sessionStorage.setItem(name, String(value)));
+    await openWith(...parts);
+    const lookup = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
+    lookup.flush({ state: 'closed' });
+    await settle();
+
+    const names = document.querySelectorAll<HTMLInputElement>('app-part-table input[maxlength]');
+    expect([...names].map((input) => input.value)).toEqual(['Drive rail', 'Outer frame']);
+    http.expectNone(PARTS);
+    await press('Save parts');
+    const retry = http.expectOne(PARTS);
+    expect(retry.request.body).toEqual(first.request.body);
+    expect(retry.request.headers.get('Idempotency-Key')).not.toBe(key);
+  });
 });
 
 describe('rebase', () => {

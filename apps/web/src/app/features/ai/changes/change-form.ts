@@ -23,6 +23,8 @@ import {
   EditForm,
   EditFormDirective,
   SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
   nameRule,
@@ -39,7 +41,7 @@ interface ChangeValues {
 
 @Component({
   selector: 'app-change-form',
-  imports: [Button, CheckboxField, DemoMark, EditFormDirective, FormField, SaveProblem, TextField],
+  imports: [Button, CheckboxField, DemoMark, EditFormDirective, FormField, SaveProblem, SubmitFieldDirective, SubmitSummary, TextField],
   templateUrl: './change-form.html',
 })
 export class ChangeForm {

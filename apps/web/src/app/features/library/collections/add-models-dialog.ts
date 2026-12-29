@@ -53,10 +53,12 @@ const MODELS_PER_REQUEST = 200;
           <input
             #find
             type="search"
+            form=""
             aria-label="Find a model"
             placeholder="Find a model"
             [value]="search()"
             (input)="search.set(find.value)"
+            (keydown.enter)="$event.preventDefault()"
           />
         </label>
 

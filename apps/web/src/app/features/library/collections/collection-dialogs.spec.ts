@@ -83,6 +83,16 @@ describe('the menu of a collection', () => {
     });
     find('input[type=checkbox]').click();
     await settle();
+    const search = find('app-add-models-dialog input[type="search"]') as HTMLInputElement;
+    expect(search.form).toBeNull();
+    search.value = 'clip';
+    search.dispatchEvent(new Event('input'));
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    search.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    http.expectNone('/api/v1/library/bulk/collections');
+    await answer(http, '/api/v1/catalogue/models', { items: [], total: 0, offset: 0, limit: 200 });
+
     await press('Add 1 model');
 
     expect(http.expectOne('/api/v1/library/bulk/collections').request.body).toEqual({

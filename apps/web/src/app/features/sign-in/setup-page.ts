@@ -181,6 +181,9 @@ export class SetupPage implements FormChecks {
   protected submitSample(): void {
     this.requestedStart = 'demo';
     void this.feedback.submit();
+  }
+
+  protected chooseEmpty(): void {
     this.requestedStart = 'empty';
   }
 

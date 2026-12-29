@@ -6,10 +6,12 @@
       <input
         #find
         type="search"
+        form=""
         aria-label="Find a collection"
         placeholder="Find a collection"
         [value]="search()"
         (input)="search.set(find.value)"
+        (keydown.enter)="$event.preventDefault()"
       />
     </label>
 

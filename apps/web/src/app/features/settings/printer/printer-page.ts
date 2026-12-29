@@ -1,5 +1,5 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -63,6 +63,8 @@ export class PrinterPage {
 
   private readonly surfaces = inject(Surfaces);
 
+  private readonly router = inject(Router);
+
   private readonly clock = inject(Clock);
 
   private readonly connection = inject(Connection);
@@ -109,6 +111,8 @@ export class PrinterPage {
 
   private readonly monitoringSave = signal<TrackedSave<unknown> | null>(null);
 
+  private pendingPrinterId: string | null = null;
+
   private approvedPauseFor: string | null = null;
 
   protected readonly monitoring = new SubmitFeedback({
@@ -127,17 +131,27 @@ export class PrinterPage {
   });
 
   protected readonly savingMonitoring = computed(
-    () => this.monitoring.busy() && this.monitoringSave() !== null && !this.monitoring.waiting(),
+    () => this.monitoringSave() !== null && !this.monitoring.waiting(),
   );
 
   constructor() {
+    effect(() => {
+      const printerId = this.printing.data()?.page.printer?.id;
+      if (printerId) {
+        untracked(() => this.restoreMonitoring(printerId));
+      }
+    });
+
     const timer = setInterval(() => {
       if (!this.printing.busy() && document.visibilityState !== 'hidden') {
         this.printing.reload();
       }
     }, REFRESH_MS);
 
-    this.destroyed.onDestroy(() => clearInterval(timer));
+    this.destroyed.onDestroy(() => {
+      clearInterval(timer);
+      this.keepMonitoring();
+    });
   }
 
   private async askToPause(printerId: string, now: string): Promise<void> {
@@ -175,6 +189,11 @@ export class PrinterPage {
       });
     }
 
+    this.restoreMonitoring(printer.id);
+    if (this.monitoringSave()) {
+      return;
+    }
+
     const approvedPause = this.approvedPauseFor;
     if (approvedPause && approvedPause !== printer.id) {
       throw new ApiProblem({
@@ -204,19 +223,60 @@ export class PrinterPage {
           idempotencyKey,
         }),
     );
+    this.pendingPrinterId = printer.id;
     this.monitoringSave.set(save);
     const end = await save.send();
 
     if (end) {
       this.settleMonitoring(end);
     } else {
-      void save.ended.then((outcome) => {
-        this.settleMonitoring(outcome);
-        if (!this.destroyed.destroyed && !this.monitoring.busy()) {
-          this.monitoring.present(false);
-        }
-      });
+      this.followMonitoring(save);
     }
+  }
+
+  private keepMonitoring(): void {
+    const save = this.monitoringSave();
+    const printerId = this.pendingPrinterId;
+    if (!save || !printerId || save.hasEnded || save.isForgotten) {
+      return;
+    }
+
+    this.pending.keep({
+      id: `settings-monitoring-${printerId}`,
+      name: 'the monitoring change',
+      title: 'Printer monitoring',
+      about: 'Printer monitoring',
+      contents: null,
+      save,
+      problem: null,
+      reopen: () => void this.router.navigateByUrl('/settings/printer'),
+      saved: () => undefined,
+      released: () => undefined,
+    });
+  }
+
+  private restoreMonitoring(printerId: string): void {
+    if (this.monitoringSave()) {
+      return;
+    }
+    const restored = this.pending.take<null, unknown>(`settings-monitoring-${printerId}`);
+    if (restored?.save) {
+      this.pendingPrinterId = printerId;
+      this.monitoringSave.set(restored.save);
+      this.followMonitoring(restored.save);
+    } else if (restored?.problem) {
+      this.monitoring.refuse(restored.problem);
+      this.monitoring.present(false);
+    }
+  }
+
+  private followMonitoring(save: TrackedSave<unknown>): void {
+    void save.ended.then((outcome) => {
+      this.settleMonitoring(outcome);
+      if (!this.destroyed.destroyed && !this.monitoring.busy()) {
+        this.monitoring.present(false);
+      }
+    });
   }
 
   private settleMonitoring(end: SaveEnd<unknown>): void {
@@ -225,6 +285,7 @@ export class PrinterPage {
     }
 
     this.monitoringSave.set(null);
+    this.pendingPrinterId = null;
     if (end.kind === 'done' || end.kind === 'removed') {
       this.printing.reload();
     } else {
