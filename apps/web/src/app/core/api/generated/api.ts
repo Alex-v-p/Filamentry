@@ -10170,6 +10170,7 @@ export interface components {
             grams: string | null;
             /** Name */
             name: string | null;
+            provenance?: components["schemas"]["Provenance"] | null;
             /** Settlement Number */
             settlement_number: number;
             /** Started At */
@@ -12196,6 +12197,8 @@ export interface components {
             active_is_fresh: boolean;
             /** Active Seen At */
             active_seen_at: string | null;
+            /** Basis */
+            basis?: string | null;
             /** Has Unreported Slots */
             has_unreported_slots: boolean;
             holder: components["schemas"]["filamentry__filament__schemas_slots__SlotOut"];
@@ -14062,6 +14065,27 @@ export interface components {
          * @enum {string}
          */
         InboxWhen: "today" | "7d" | "30d" | "all";
+        /** Issue */
+        Issue: {
+            /** Action */
+            action?: string | null;
+            /** Code */
+            code: string;
+            /** Field */
+            field?: string | null;
+            /**
+             * Kind
+             * @default error
+             * @enum {string}
+             */
+            kind: "error" | "warning";
+            /** Message */
+            message: string;
+            /** Row Id */
+            row_id?: string | null;
+            /** Token */
+            token?: string | null;
+        };
         /** ItemAdded */
         ItemAdded: {
             /**
@@ -14382,14 +14406,27 @@ export interface components {
          *     the meantime, the slot change was undone or corrected, or the spool is used up by now.
          */
         LateSwapResult: {
+            /** Event Id */
+            event_id?: string | null;
             /** Event Ids */
             event_ids: string[];
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
             /** Left Out */
             left_out: string[];
             /** Moved */
             moved: string[];
+            /**
+             * Reopened Prints
+             * @default []
+             */
+            reopened_prints: string[];
             /** Spools */
             spools: components["schemas"]["SpoolAfter"][];
+            undo?: components["schemas"]["UndoRef"] | null;
         };
         /**
          * LedgerStepView
@@ -20000,6 +20037,34 @@ export interface components {
             grams: string;
             spool: components["schemas"]["filamentry__printer__result_contracts__SpoolRef"];
         };
+        /** ReviewAnswer */
+        ReviewAnswer: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Basis */
+            basis?: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "move" | "keep" | "later" | "split";
+            /** Grams */
+            grams?: string | null;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /** Settlement Number */
+            settlement_number: number;
+            /** To Spool Id */
+            to_spool_id?: string | null;
+            /** Version */
+            version?: number | null;
+        };
         /**
          * ReviewOut
          * @description Everything a review page shows about where the file goes and what that does.
@@ -21751,14 +21816,20 @@ export interface components {
             /** Confirmed Prints */
             confirmed_prints: components["schemas"]["ConfirmedPrint"][];
             /** Event Id */
-            event_id: string | null;
+            event_id?: string | null;
             grams_can_move_to: components["schemas"]["SpoolRefOut"] | null;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
             left: components["schemas"]["SlotRefOut"] | null;
             /** Reopened Prints */
             reopened_prints: string[];
             /** Since */
             since: string | null;
             slot: components["schemas"]["SlotRefOut"];
+            undo?: components["schemas"]["UndoRef"] | null;
         };
         /**
          * SlotChangeRequest
@@ -21768,6 +21839,8 @@ export interface components {
          *     the slot it is in now; without it that is refused (409 ``spool_in_other_slot``).
          */
         SlotChangeRequest: {
+            /** Basis */
+            basis?: string | null;
             /** Channel */
             channel?: number | null;
             content: components["schemas"]["SlotContent"];
@@ -21776,6 +21849,8 @@ export interface components {
              * @default false
              */
             move: boolean;
+            /** Override Tokens */
+            override_tokens?: string[];
             /**
              * Printer Id
              * Format: uuid
@@ -21791,6 +21866,8 @@ export interface components {
             slot_kind: components["schemas"]["SlotKind"];
             /** Spool Id */
             spool_id?: string | null;
+            /** Version */
+            version?: number | null;
         };
         /**
          * SlotColourKept
@@ -21803,6 +21880,8 @@ export interface components {
             active_is_fresh: boolean;
             /** Active Seen At */
             active_seen_at: string | null;
+            /** Basis */
+            basis?: string | null;
             /** Event Id */
             event_id: string | null;
             /** Has Unreported Slots */
@@ -21861,6 +21940,34 @@ export interface components {
             /** Channel */
             channel: number | null;
             slot_kind: components["schemas"]["SlotKind"];
+        };
+        /** SlotReviewOut */
+        SlotReviewOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Channel */
+            channel: number | null;
+            from_spool: components["schemas"]["SpoolRefOut"] | null;
+            /** From Spool Id */
+            from_spool_id: string | null;
+            /** Grams */
+            grams: string | null;
+            /** Name */
+            name: string | null;
+            provenance: components["schemas"]["Provenance"] | null;
+            /**
+             * Review Id
+             * Format: uuid
+             */
+            review_id: string;
+            /** Settlement Number */
+            settlement_number: number;
+            to_spool: components["schemas"]["SpoolRefOut"] | null;
+            /** To Spool Id */
+            to_spool_id: string | null;
         };
         /**
          * SlotStay
@@ -23662,6 +23769,19 @@ export interface components {
             facts: {
                 [key: string]: unknown;
             };
+        };
+        /** UndoRef */
+        UndoRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "printer" | "planner" | "filament" | "activity" | "batch";
         };
         /**
          * UndoSeveral
@@ -29117,7 +29237,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SlotReviewOut"][];
                 };
             };
             /** @description Any failure */
@@ -29142,7 +29262,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewAnswer"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -29150,7 +29274,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LateSwapResult"];
                 };
             };
             /** @description Any failure */

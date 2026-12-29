@@ -8064,6 +8064,16 @@
             ],
             "title": "Name"
           },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "settlement_number": {
             "title": "Settlement Number",
             "type": "integer"
@@ -13209,6 +13219,17 @@
               }
             ],
             "title": "Active Seen At"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
           },
           "has_unreported_slots": {
             "title": "Has Unreported Slots",
@@ -19149,6 +19170,77 @@
         "title": "InboxWhen",
         "type": "string"
       },
+      "Issue": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "kind": {
+            "default": "error",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Id"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "type": "object"
+      },
       "ItemAdded": {
         "properties": {
           "project_id": {
@@ -20000,12 +20092,32 @@
       "LateSwapResult": {
         "description": "``event_ids``: one entry per print, to undo together; empty when that isn't possible.\n\n``left_out``: prints to which this no longer applies, because they were corrected or moved in\nthe meantime, the slot change was undone or corrected, or the spool is used up by now.",
         "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
           "event_ids": {
             "items": {
               "format": "uuid",
               "type": "string"
             },
             "title": "Event Ids",
+            "type": "array"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
             "type": "array"
           },
           "left_out": {
@@ -20024,12 +20136,31 @@
             "title": "Moved",
             "type": "array"
           },
+          "reopened_prints": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Reopened Prints",
+            "type": "array"
+          },
           "spools": {
             "items": {
               "$ref": "#/components/schemas/SpoolAfter"
             },
             "title": "Spools",
             "type": "array"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -37281,6 +37412,94 @@
         "title": "ReturnedGrams",
         "type": "object"
       },
+      "ReviewAnswer": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "decision": {
+            "enum": [
+              "move",
+              "keep",
+              "later",
+              "split"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
+          "settlement_number": {
+            "title": "Settlement Number",
+            "type": "integer"
+          },
+          "to_spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Spool Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "settlement_number",
+          "decision"
+        ],
+        "title": "ReviewAnswer",
+        "type": "object"
+      },
       "ReviewOut": {
         "description": "Everything a review page shows about where the file goes and what that does.",
         "properties": {
@@ -42334,6 +42553,17 @@
       "SlotChangeRequest": {
         "description": "What the owner says is in a slot, and since when.\n\n``since`` null is \"Just now\", ``since_unknown`` \"I don't know\". ``move`` takes the spool out of\nthe slot it is in now; without it that is refused (409 ``spool_in_other_slot``).",
         "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
           "channel": {
             "anyOf": [
               {
@@ -42354,6 +42584,13 @@
             "default": false,
             "title": "Move",
             "type": "boolean"
+          },
+          "override_tokens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
           },
           "printer_id": {
             "format": "uuid",
@@ -42391,6 +42628,17 @@
               }
             ],
             "title": "Spool Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -42437,6 +42685,14 @@
               }
             ]
           },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
           "left": {
             "anyOf": [
               {
@@ -42469,11 +42725,20 @@
           },
           "slot": {
             "$ref": "#/components/schemas/SlotRefOut"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "changed",
-          "event_id",
           "slot",
           "since",
           "left",
@@ -42513,6 +42778,17 @@
               }
             ],
             "title": "Active Seen At"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
           },
           "event_id": {
             "anyOf": [
@@ -42679,6 +42955,131 @@
           "channel"
         ],
         "title": "SlotRefOut",
+        "type": "object"
+      },
+      "SlotReviewOut": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "from_spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Spool Id"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grams"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_id": {
+            "format": "uuid",
+            "title": "Review Id",
+            "type": "string"
+          },
+          "settlement_number": {
+            "title": "Settlement Number",
+            "type": "integer"
+          },
+          "to_spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpoolRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_spool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Spool Id"
+          }
+        },
+        "required": [
+          "review_id",
+          "attempt_id",
+          "settlement_number",
+          "from_spool_id",
+          "to_spool_id",
+          "grams",
+          "name",
+          "from_spool",
+          "to_spool",
+          "channel",
+          "provenance"
+        ],
+        "title": "SlotReviewOut",
         "type": "object"
       },
       "SlotStay": {
@@ -48363,6 +48764,32 @@
           "facts"
         ],
         "title": "UndoPreview",
+        "type": "object"
+      },
+      "UndoRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "printer",
+              "planner",
+              "filament",
+              "activity",
+              "batch"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "UndoRef",
         "type": "object"
       },
       "UndoSeveral": {
@@ -61525,7 +61952,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SlotReviewOut"
+                  },
+                  "title": "Response Filament List Slot Reviews",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -61574,11 +62007,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewAnswer"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LateSwapResult"
+                }
               }
             },
             "description": "Successful Response"
