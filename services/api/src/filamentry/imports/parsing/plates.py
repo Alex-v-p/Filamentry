@@ -24,6 +24,7 @@ from filamentry.imports.parsing.types import (
     ParsedConflict,
     ParsedFilament,
     ParsedPlate,
+    ParseProblem,
 )
 
 _GRAMS_TOLERANCE = Decimal("0.1")
@@ -146,6 +147,38 @@ def build_plate(sources: PlateSources, settings: ProjectSettings, objects: Objec
     )
 
 
+def estimate_problems(plate: ParsedPlate, *, label: str) -> list[ParseProblem]:
+    """Explain missing figures for plates that were actually sliced or estimated."""
+    problems = []
+    if plate.duration_s is None:
+        problems.append(
+            ParseProblem(
+                code="slicer_time_unknown",
+                message=f"The file does not give a usable print time for {label}.",
+            )
+        )
+
+    missing = [channel.channel for channel in plate.channels if channel.grams is None]
+    if missing:
+        slots = ", ".join(map(str, missing))
+        filament = "filament" if len(missing) == 1 else "filaments"
+        problems.append(
+            ParseProblem(
+                code="slicer_grams_unknown",
+                message=f"The file does not give usable grams for {filament} {slots} on {label}.",
+            )
+        )
+    elif not plate.channels and plate.total_grams is None:
+        problems.append(
+            ParseProblem(
+                code="slicer_grams_unknown",
+                message=f"The file does not give a usable amount in grams for {label}.",
+            )
+        )
+
+    return problems
+
+
 def _plate_channels(
     entry: SliceEntry | None, gcode: GcodeSummary, settings: ProjectSettings
 ) -> list[ParsedChannel]:
@@ -157,8 +190,14 @@ def _plate_channels(
 
         if sliced is None or sliced.grams == 0:
             channels[channel.channel] = channel
-        elif sliced.grams is None and channel.grams is not None:
-            channels[channel.channel] = sliced.model_copy(update={"grams": channel.grams})
+        else:
+            channels[channel.channel] = sliced.model_copy(
+                update={
+                    key: getattr(channel, key)
+                    for key in ("grams", "metres", "material", "colour_hex")
+                    if getattr(sliced, key) is None
+                }
+            )
 
     found = [_with_settings(channel, settings) for channel in channels.values()]
     used = [channel for channel in found if channel.grams != 0]

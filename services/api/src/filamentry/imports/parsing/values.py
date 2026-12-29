@@ -73,7 +73,11 @@ def to_seconds(value: object) -> int | None:
 
 def duration_to_seconds(value: str) -> int | None:
     """Reads the slicer's "1d 2h 3m 4s" form."""
-    match = _DURATION.fullmatch(value.strip()[:40])
+    value = value.strip()
+    if len(value) > 40:
+        return None
+
+    match = _DURATION.fullmatch(value)
 
     if match is None:
         return None

@@ -65,6 +65,7 @@ class ModelSettings:
     # Listed settings and the filament slot, per object id and per (object id, part id).
     object_settings: dict[str, dict[str, str]] = field(default_factory=dict)
     part_settings: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)
+    incomplete: bool = False
 
 
 @dataclass
@@ -81,6 +82,7 @@ class SliceEntry:
 class SliceInfo:
     tool: str | None = None
     entries: list[SliceEntry] = field(default_factory=list)
+    incomplete: bool = False
 
 
 def read_project_settings(archive: Archive) -> ProjectSettings | None:
@@ -94,7 +96,7 @@ def read_project_settings(archive: Archive) -> ProjectSettings | None:
         return None
 
     try:
-        settings = json.loads(data)
+        settings = json.loads(data, parse_int=str, parse_float=str)
     except ValueError, RecursionError:
         return None
 
@@ -136,6 +138,7 @@ class _ModelSettingsReader:
         self.part_id: str | None = None
         self.plate: LayoutPlate | None = None
         self.instance: dict[str, str] | None = None
+        self.incomplete = False
 
     def start(self, tag: str, attributes: dict[str, str]) -> None:
         if tag == "object":
@@ -163,6 +166,8 @@ class _ModelSettingsReader:
         elif tag == "plate" and self.plate is not None:
             if self.plate.plate_id:
                 self.plates.append(self.plate)
+            else:
+                self.incomplete = True
 
             self.plate = None
 
@@ -196,14 +201,17 @@ class _ModelSettingsReader:
         instance = self.instance
         self.instance = None
 
-        if instance is None or self.plate is None or "object_id" not in instance:
+        if instance is None or self.plate is None:
+            return
+
+        object_id = instance.get("object_id")
+        number = instance.get("instance_id", "")
+        if not object_id or not number.isdecimal():
+            self.incomplete = True
             return
 
         if len(self.plate.instances) < MAX_PLATE_ITEMS:
-            number = instance.get("instance_id", "0")
-            self.plate.instances.append(
-                (instance["object_id"], int(number) if number.isdecimal() else 0)
-            )
+            self.plate.instances.append((object_id, int(number)))
 
 
 def read_model_settings(archive: Archive, budget: XmlBudget) -> ModelSettings:
@@ -217,7 +225,9 @@ def read_model_settings(archive: Archive, budget: XmlBudget) -> ModelSettings:
 
     names = ObjectNames(reader.objects, reader.parts, frozenset(reader.hidden))
 
-    return ModelSettings(names, reader.plates, reader.object_settings, reader.part_settings)
+    return ModelSettings(
+        names, reader.plates, reader.object_settings, reader.part_settings, reader.incomplete
+    )
 
 
 class _SliceInfoReader:
@@ -246,6 +256,8 @@ class _SliceInfoReader:
         if tag == "plate" and self.entry is not None:
             if self.entry.plate_id:
                 self.info.entries.append(self.entry)
+            else:
+                self.info.incomplete = True
 
             self.entry = None
 

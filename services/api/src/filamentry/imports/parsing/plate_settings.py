@@ -41,12 +41,18 @@ def _number(text: str) -> str | None:
     except InvalidOperation:
         return None
 
-    if not number.is_finite() or abs(number) > 1_000_000:
+    if not number.is_finite() or number.copy_abs() > 1_000_000:
+        return None
+
+    if number.is_zero():
+        return "0"
+
+    # Formatting a tiny exponent as a plain decimal could otherwise make a huge string.
+    if number.adjusted() < -_MAX_VALUE_LENGTH:
         return None
 
     plain = f"{number.normalize():f}"
-
-    return ("0" if number == 0 else plain) + share
+    return plain + share
 
 
 def _one_value(setting: SlicerSetting, value: object) -> str | None:
@@ -123,7 +129,7 @@ def overrides(raw: RawSettings, of_plate: Mapping[str, str]) -> dict[str, str]:
 # --- Layer heights of one object ------------------------------------------------------------------
 
 
-def read_height_profiles(archive: Archive) -> dict[int, str]:
+def read_height_profiles(archive: Archive) -> dict[int, str] | None:
     """The profile per object, by its place in the file (from 1), as text to compare."""
     if HEIGHT_PROFILES not in archive:
         return {}
@@ -131,7 +137,7 @@ def read_height_profiles(archive: Archive) -> dict[int, str]:
     data = archive.read(HEIGHT_PROFILES, _MAX_PROFILE_BYTES)
 
     if data is None:
-        return {}
+        return None
 
     profiles = {}
 

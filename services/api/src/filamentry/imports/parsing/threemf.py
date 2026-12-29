@@ -1,13 +1,18 @@
 """Reads a 3MF package: meshes, plate layout, slice results and embedded pictures."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 from filamentry.imports.parsing.archive import Archive
 from filamentry.imports.parsing.assembled import label_shapes
 from filamentry.imports.parsing.assembly import Assembly, assemble
 from filamentry.imports.parsing.config3mf import (
     MAX_PLATES,
+    MODEL_SETTINGS,
+    PROJECT_SETTINGS,
+    SLICE_INFO,
     ModelSettings,
     ProjectSettings,
     SliceInfo,
@@ -25,6 +30,7 @@ from filamentry.imports.parsing.model3mf import (
 )
 from filamentry.imports.parsing.moments import save_date
 from filamentry.imports.parsing.objects import Item, Objects, group_objects
+from filamentry.imports.parsing.orca_names import HEIGHT_PROFILES, HEIGHT_RANGES
 from filamentry.imports.parsing.own_settings import (
     OwnSettings,
     object_numbers,
@@ -37,7 +43,7 @@ from filamentry.imports.parsing.plate_settings import (
     read_height_profiles,
     read_height_ranges,
 )
-from filamentry.imports.parsing.plates import PlateSources, build_plate
+from filamentry.imports.parsing.plates import PlateSources, build_plate, estimate_problems
 from filamentry.imports.parsing.safe_xml import XmlBudget, stream_xml
 from filamentry.imports.parsing.scene import Instance, TooComplex
 from filamentry.imports.parsing.thumbnail import MAX_SOURCE_BYTES
@@ -51,9 +57,10 @@ from filamentry.imports.parsing.types import (
 
 _DEFAULT_ROOT = "3D/3dmodel.model"
 _RELATIONSHIPS = "_rels/.rels"
-_PLATE_GCODE = re.compile(r"Metadata/plate_(\d{1,4})\.gcode")
+_PLATE_GCODE = re.compile(r"Metadata/plate_(\d{1,4})\.gcode", re.IGNORECASE)
 # A part that can't be unpacked. Its commands, if any, stay unknown.
 _DAMAGED = frozenset({"damaged_file"})
+_UNREADABLE_METADATA = _DAMAGED | {"damaged_xml"}
 _METADATA_NAMES = {
     "Title": "title",
     "Designer": "designer",
@@ -82,6 +89,43 @@ THUMBNAIL_SKIPPED = ParseProblem(
 )
 
 
+def _optional_metadata[T](
+    archive: Archive,
+    part: str,
+    read: Callable[[], T],
+    fallback: T,
+    problems: list[ParseProblem],
+) -> T:
+    if part not in archive:
+        return fallback
+
+    try:
+        result = read()
+    except ParseRefused as refused:
+        if refused.code not in _UNREADABLE_METADATA:
+            raise
+    else:
+        if result is not None:
+            return result
+
+    problems.append(
+        ParseProblem(
+            code="slicer_metadata_skipped",
+            message=f"The slicer information in {part} could not be read.",
+        )
+    )
+    return fallback
+
+
+def _package_member(archive: Archive, target: str) -> str:
+    """Some references are package URIs, others are literal names."""
+    name = resolve_part("", target)
+    if name not in archive and "%" in target:
+        name = resolve_part("", unquote(target))
+
+    return name
+
+
 def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None, bool]:
     """The root model part and the package thumbnail, as named by ``_rels/.rels``.
 
@@ -100,10 +144,10 @@ def _relationships(archive: Archive, budget: XmlBudget) -> tuple[str, str | None
         kind = attributes.get("Type", "")
 
         if kind.endswith("/3dmodel") and root is None:
-            root = resolve_part("", attributes.get("Target", ""))
+            root = _package_member(archive, attributes.get("Target", ""))
         elif kind.endswith("/metadata/thumbnail"):
             try:
-                thumbnail = resolve_part("", attributes.get("Target", ""))
+                thumbnail = _package_member(archive, attributes.get("Target", ""))
             except ParseRefused:
                 unusable = True
 
@@ -120,7 +164,7 @@ def _gcode_members(archive: Archive, layout: ModelSettings) -> dict[str, str]:
 
     for plate in layout.plates:
         if plate.gcode_file:
-            name = resolve_part("", plate.gcode_file)
+            name = _package_member(archive, plate.gcode_file)
 
             if name in archive:
                 members[plate.plate_id] = name
@@ -222,7 +266,7 @@ def _assign_objects(
             object_ids = {object_id for object_id, _ in instances}
             source.used_slots = used_slots(own.layout, object_ids, own.painted_slots)
 
-            if has_settings:
+            if has_settings and own.ranges is not None:
                 ranges = {own.ranges.get(own.numbers.get(one, 0), "") for one in object_ids}
                 source.height_ranges = " | ".join(sorted(ranges - {""})) or NONE
 
@@ -292,16 +336,35 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     """``file_name`` only decides what the file is when it holds no sliced plate."""
     budget = XmlBudget(limits)
     root, declared_thumbnail, unusable_thumbnail = _relationships(archive, budget)
-    layout = read_model_settings(archive, budget)
-    info = read_slice_info(archive, budget)
-    found_settings = read_project_settings(archive)
+    problems: list[ParseProblem] = []
+    layout = _optional_metadata(
+        archive,
+        MODEL_SETTINGS,
+        lambda: read_model_settings(archive, budget),
+        ModelSettings(),
+        problems,
+    )
+    info = _optional_metadata(
+        archive, SLICE_INFO, lambda: read_slice_info(archive, budget), SliceInfo(), problems
+    )
+    found_settings = _optional_metadata(
+        archive, PROJECT_SETTINGS, lambda: read_project_settings(archive), None, problems
+    )
+    for part, incomplete in ((MODEL_SETTINGS, layout.incomplete), (SLICE_INFO, info.incomplete)):
+        if incomplete:
+            problems.append(
+                ParseProblem(
+                    code="slicer_metadata_skipped",
+                    message=f"Some plate details in {part} could not be matched.",
+                )
+            )
+
     settings = found_settings or ProjectSettings()
     members = _gcode_members(archive, layout)
 
     if root not in archive and not (layout.plates or info.entries or members):
         raise ParseRefused("unsupported_file", "This archive does not hold a 3D model or a slice.")
 
-    problems: list[ParseProblem] = []
     model: Model | None = None
     assembly = Assembly([], [], [])
     groups: dict[int, GroupShape] = {}
@@ -320,8 +383,16 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
     sources = _plate_sources(layout, info, gcodes)
     own = OwnSettings(
         layout,
-        read_height_profiles(archive),
-        read_height_ranges(archive, budget),
+        _optional_metadata(
+            archive, HEIGHT_PROFILES, lambda: read_height_profiles(archive), None, problems
+        )
+        if HEIGHT_PROFILES in archive
+        else {},
+        _optional_metadata(
+            archive, HEIGHT_RANGES, lambda: read_height_ranges(archive, budget), None, problems
+        )
+        if HEIGHT_RANGES in archive
+        else {},
         object_numbers(assembly),
         slots_in_paint(assembly),
     )
@@ -332,6 +403,19 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
 
     objects = _assign_objects(sources, items, own, found_settings is not None)
     plates = tuple(build_plate(source, settings, objects) for source in sources.values())
+    for plate in plates:
+        source = sources[plate.slicer_plate_id]
+        label = f"plate {plate.slicer_plate_id}"
+        if source.entry or (source.gcode and (source.gcode.is_sliced or source.gcode.has_estimate)):
+            problems.extend(estimate_problems(plate, label=label))
+        if source.gcode and source.gcode.is_cut_off:
+            problems.append(
+                ParseProblem(
+                    code="slicer_toolpath_unchecked",
+                    message=f"The G-code for {label} could not be checked in full.",
+                )
+            )
+
     geometry = describe_geometry(instances, groups, model.unit if model else None)
 
     if instances:
@@ -356,10 +440,13 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         for plate in plates
     )
     slice_nozzle = next((e.nozzle_mm for e in info.entries if e.nozzle_mm), None)
+    estimate_tool = info.tool
+    if gcode and gcode.tool and (estimate_tool is None or estimate_tool.startswith("Slicer ")):
+        estimate_tool = gcode.tool
 
     plate_ids = [plate.slicer_plate_id for plate in plates]
     thumbnails, skipped_thumbnail = _thumbnails(archive, declared_thumbnail, plate_ids)
-    thumbnails += [s.gcode.thumbnail for s in sources.values() if s.gcode and s.gcode.thumbnail]
+    thumbnails += [picture for summary in gcodes.values() for picture in summary.thumbnails]
 
     if unusable_thumbnail or skipped_thumbnail:
         problems.append(THUMBNAIL_SKIPPED)
@@ -381,7 +468,7 @@ def read_3mf(archive: Archive, limits: ParseLimits, file_name: str = "") -> Thre
         layer_height_mm=settings.layer_height_mm or (gcode.layer_height_mm if gcode else None),
         authoring_tool=model.metadata.get("Application") if model else None,
         # A settings header alone does not mean that anything was estimated.
-        estimate_tool=(info.tool or (gcode.tool if gcode else None)) if estimated else None,
+        estimate_tool=estimate_tool if estimated else None,
         metadata=_metadata(model),
         problems=tuple(problems),
     )
