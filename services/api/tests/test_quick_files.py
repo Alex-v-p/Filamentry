@@ -264,7 +264,7 @@ def test_switching_to_entire_folder_still_asks_about_the_replaced_disk(watcher: 
     watcher.now += timedelta(minutes=10)
     watched.check(watcher.factory, None, watcher.now)
     watcher.work()
-    assert watcher.models() == ["Old"]
+    assert watcher.models() == ["old"]
 
     watcher.location.rename(watcher.location.with_name("previous"))
     watcher.write("new.stl")
@@ -272,7 +272,7 @@ def test_switching_to_entire_folder_still_asks_about_the_replaced_disk(watcher: 
     watcher.check(root, times=2)
 
     assert watcher.get(f"/{root}")["state"] == "other_disk"
-    assert watcher.models() == ["Old"]
+    assert watcher.models() == ["old"]
 
 
 def test_a_changed_watched_file_does_not_replace_its_saved_original(watcher: Watcher) -> None:
