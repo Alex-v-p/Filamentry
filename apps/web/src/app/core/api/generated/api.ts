@@ -2708,7 +2708,7 @@ export interface paths {
         put?: never;
         /**
          * Add Weigh In
-         * @description Record the reading alone. A heavier amount can require a fresh override.
+         * @description Save weight alone by default. Older clients may explicitly accept the measured use.
          */
         post: operations["filament_add_weigh_in"];
         delete?: never;
@@ -24211,8 +24211,8 @@ export interface components {
          * @description Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).
          *
          *     ``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print
-         *     changes, retain the reading without counting it. Old print-use answers never confirm a
-         *     result. Applying measured grams is a separate write.
+         *     changes, retain the reading without counting it. Quick saves offer a separate use action.
+         *     Clients predating weight_only can still accept grams explicitly. Neither changes results.
          */
         WeighRequest: {
             /** Basis */
@@ -24245,11 +24245,8 @@ export interface components {
             retain_uncounted: boolean;
             /** Seen Attempt Id */
             seen_attempt_id?: string | null;
-            /**
-             * Seen Attempt Ids
-             * @default []
-             */
-            seen_attempt_ids: string[];
+            /** Seen Attempt Ids */
+            seen_attempt_ids?: string[];
             seen_question?: components["schemas"]["WeighQuestion"] | null;
             /** Stated Net G */
             stated_net_g?: string | null;

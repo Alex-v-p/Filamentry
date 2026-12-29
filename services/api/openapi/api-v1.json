@@ -50264,7 +50264,7 @@
         "type": "string"
       },
       "WeighRequest": {
-        "description": "Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).\n\n``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print\nchanges, retain the reading without counting it. Old print-use answers never confirm a\nresult. Applying measured grams is a separate write.",
+        "description": "Give ``gross_g`` (the weight on the scale) or ``stated_net_g`` (grams the owner types).\n\n``seen_attempt_id`` ties an optional timing answer to the print on screen. If the print\nchanges, retain the reading without counting it. Quick saves offer a separate use action.\nClients predating weight_only can still accept grams explicitly. Neither changes results.",
         "properties": {
           "basis": {
             "anyOf": [
@@ -50353,7 +50353,6 @@
             "title": "Seen Attempt Id"
           },
           "seen_attempt_ids": {
-            "default": [],
             "items": {
               "format": "uuid",
               "type": "string"
@@ -62527,7 +62526,7 @@
     },
     "/api/v1/filament/spools/{spool_id}/weigh-ins": {
       "post": {
-        "description": "Record the reading alone. A heavier amount can require a fresh override.",
+        "description": "Save weight alone by default. Older clients may explicitly accept the measured use.",
         "operationId": "filament_add_weigh_in",
         "parameters": [
           {
