@@ -46,11 +46,12 @@ def schedule_runs(prepared: Prepared, selection: Selection, meter: Meter) -> Sch
     selection.run_ids -= optional
     needed = schedule_or_block(prepared, selection, meter)
 
-    # Dropping optional plates only wins if the replacement is less late.
-    # A timeout can leave no replacement or one that merely ties.
+    # A timeout can leave no replacement or one that merely ties. With nothing
+    # required or running, an empty schedule is on time, so try optional subsets.
     if (
         together is not None
         and together.best is not None
+        and (selection.run_ids or prepared.problem.active)
         and (needed.best is None or needed.best.score.late >= together.best.score.late)
     ):
         selection.run_ids |= optional

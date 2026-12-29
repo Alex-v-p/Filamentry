@@ -27,6 +27,7 @@ from filamentry.planner.engine.types import (
     PlanningProblem,
     PlanStatus,
     Rules,
+    UnplacedReason,
     WeeklyWindow,
 )
 
@@ -300,3 +301,20 @@ def test_timeout_must_not_drop_an_optional_plate_without_improving_lateness() ->
         next(item.value for item in result.levels if item.level is Level.SOFT_DEADLINES) == 352755
     )
     assert len(result.planned) == 16
+
+
+def test_only_optional_plates_keep_the_most_that_meet_the_deadline() -> None:
+    ids = ("a", "b", "c", "d")
+    runs = tuple(
+        replace(simple_run(name, 3600), optional=True, rank=rank)
+        for rank, name in enumerate(ids)
+    )
+    due = Deadline("due", "Due", ids, local("2026-01-12 20:00"), hard=False)
+    problem = small(*runs, deadlines=(due,), rules=Rules(fewer_loads=False, avoid_leftovers=False))
+    result = plan(problem, with_proposals=False)
+
+    assert check_plan(problem, result) == ()
+    assert [run.run_id for run in result.planned] == ["a"]
+    assert {run.run_id for run in result.unplaced} == {"b", "c", "d"}
+    assert all(run.reason is UnplacedReason.OPTIONAL_NO_TIME for run in result.unplaced)
+    assert result.status is PlanStatus.OPTIMAL
