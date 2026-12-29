@@ -46,6 +46,18 @@ def schedule_runs(prepared: Prepared, selection: Selection, meter: Meter) -> Sch
     selection.run_ids -= optional
     needed = schedule_or_block(prepared, selection, meter)
 
+    # Dropping optional plates only wins if the replacement is less late.
+    # A timeout can leave no replacement or one that merely ties.
+    if (
+        together is not None
+        and together.best is not None
+        and (needed.best is None or needed.best.score.late >= together.best.score.late)
+    ):
+        selection.run_ids |= optional
+        if Level.SOFT_DEADLINES not in needed.proven:
+            together = replace(together, proven=frozenset())
+        return with_run_levels(together, selection)
+
     return _add_optional_runs(prepared, selection, optional, needed, meter)
 
 

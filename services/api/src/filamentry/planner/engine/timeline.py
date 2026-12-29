@@ -59,7 +59,9 @@ class TimelineSearch:
         self._count_order = timing.count_order and aim is Aim.DETAILS
         self._twin_before = twins(timing)
         self._kind = kinds(timing)
-        distinct = sum(not bit for bit in self._twin_before.values())
+        distinct = sum(
+            job.place is None and not self._twin_before[job.bit] for job in timing.jobs
+        )
         # Estimate branches along a path. Many copies of a few distinct jobs can
         # still be searched exactly without cutting the later window choices.
         self._many_orders = distinct * len(timing.jobs) > _SMALL_SEARCH**2
@@ -133,7 +135,12 @@ class TimelineSearch:
                     break
 
                 if not self._extend(step, following, self._meter):
-                    return SearchOutcome((), complete=False)
+                    if depth + 1 < job_count:
+                        return SearchOutcome((), complete=False)
+
+                    # Other branches may already have placed the last plate.
+                    complete = False
+                    break
 
             frontier = [step for steps in following.values() for step in steps]
 
@@ -163,6 +170,13 @@ class TimelineSearch:
             return (step.late, step.nights, expected, step.done)
 
         if self._aim is Aim.VISITS:
+            if self._large and self._timing.prefer_daytime_finish:
+                # A start delayed to avoid a night finish may push removal into
+                # another visit. Prefer a daytime finish we can still attend.
+                end = self._timing.calendar.windows[step.window].end
+                another_visit = step.finish + self._moves.between > end
+                return (step.visits, another_visit, expected, step.late, step.nights, step.done)
+
             if self._large and not self._timing.one_swap:
                 # A separate removal can add a long wait before the next start.
                 # Between equal visit counts, prefer the earlier free bed.

@@ -7,6 +7,9 @@ First version in progress. The library, filament, the live printer page, activit
 - Large plans calculate faster, especially with short swap hours and a project marked first.
 - The planner keeps a first plan ready while it looks for an earlier finish or fewer visits.
 - The time allowed to save a visit now counts from the fastest finish found during planning.
+- Recalculating tries the accepted order first and keeps completed plans when time runs out.
+- Pinned plates leave room for their prerequisites. Fixed orders can wait for a later swap to save a visit.
+- Better deadlines and earlier finishes found while refining a plan now count before plate order.
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

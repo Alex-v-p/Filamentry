@@ -31,6 +31,21 @@ class Turns:
             and not timing.reviews
         }
         self._at_place = {job.place: job for job in timing.jobs if job.place is not None}
+        self._before_pins: dict[int, int] = {}
+        required = 0
+        for place, pinned in sorted(self._at_place.items()):
+            # Earlier pins occupy places too. Include indirect prerequisites.
+            required |= pinned.waits_for
+            previous = -1
+            while required != previous:
+                previous = required
+                for job in timing.jobs:
+                    if job.bit & required:
+                        required |= job.waits_for
+
+            self._before_pins[place] = required
+            required |= pinned.bit
+
         self._on_bed = timing.on_bed.bit if timing.on_bed else 0
         self.first_ones = sum(job.bit for job in timing.jobs if job.goes_first)
         # Without others there is nobody to hold back.
@@ -38,7 +53,16 @@ class Turns:
 
     def candidates(self, step: Step) -> list[Job]:
         """The runs that this search may try next."""
-        return [job for job in self._could_be_next(step) if not job.kept_behind & ~step.done]
+        jobs = [job for job in self._could_be_next(step) if not job.kept_behind & ~step.done]
+        if self._before_pins:
+            position = self._next_place(step)
+            for place, required in self._before_pins.items():
+                # If every remaining place before a pin is spoken for, another
+                # job here would make the pin impossible. Apply this before pruning.
+                if place > position and (required & ~step.done).bit_count() >= place - position:
+                    return [job for job in jobs if job.bit & required]
+
+        return jobs
 
     def _could_be_next(self, step: Step) -> Iterator[Job]:
         """The runs that may come next, as far as places and waiting go."""
