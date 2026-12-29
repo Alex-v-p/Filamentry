@@ -306,8 +306,7 @@ def test_timeout_must_not_drop_an_optional_plate_without_improving_lateness() ->
 def test_only_optional_plates_keep_the_most_that_meet_the_deadline() -> None:
     ids = ("a", "b", "c", "d")
     runs = tuple(
-        replace(simple_run(name, 3600), optional=True, rank=rank)
-        for rank, name in enumerate(ids)
+        replace(simple_run(name, 3600), optional=True, rank=rank) for rank, name in enumerate(ids)
     )
     due = Deadline("due", "Due", ids, local("2026-01-12 20:00"), hard=False)
     problem = small(*runs, deadlines=(due,), rules=Rules(fewer_loads=False, avoid_leftovers=False))
