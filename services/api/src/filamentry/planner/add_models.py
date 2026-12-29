@@ -1,6 +1,7 @@
 """The list of models that can be added to the plan."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,11 +11,13 @@ from sqlalchemy.orm import Session
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import EstimateState, PlateRequirement
 from filamentry.library import service as library
-from filamentry.library.contracts import LibraryQuery, LibrarySort
+from filamentry.library.contracts import LibraryQuery, LibrarySort, PartKind
 from filamentry.library.schemas_browse import ModelSummary
 from filamentry.planner import service as planner
+from filamentry.planner.builds.wanted import select_copies
 from filamentry.planner.contracts import MaterialState, MaterialVerdict, ModelNeeds, PlateNeed
-from filamentry.planner.models import ProjectRow
+from filamentry.planner.engine.parts import PartNeed
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, QueueRow
 from filamentry.planner.schemas_builds import AddModelsFilter, ModelsToAdd, ModelToAdd
 from filamentry.planner.schemas_plan import SpoolInPlan
 from filamentry.spools import service as spools
@@ -27,6 +30,19 @@ def models_to_add(
     query = LibraryQuery(text=search.strip() or None, sort=LibrarySort.ADDED)
     found = library.ranked_models(session, query).model_ids
     needs = planner.model_needs(session, found)
+    # As in Add models, use the newest open build. Older projects can lack a queue row.
+    in_plan: dict[UUID, UUID | None] = {}
+    for model_id, queue_id in session.execute(
+        select(ProjectRow.model_id, QueueRow.id)
+        .outerjoin(QueueRow, QueueRow.id == ProjectRow.id)
+        .where(ProjectRow.model_id.in_(list(needs)), ProjectRow.state == "open")
+        .order_by(ProjectRow.created_at, ProjectRow.id)
+    ):
+        in_plan[model_id] = queue_id
+    plates = imports.plate_requirements(session, [
+        plate.plate.plate_id for model in needs.values() for plate in model.plates if plate.plate
+    ])
+    _preview(session, needs, plates, in_plan)
     estimated = [one for one in found if one in needs and has_estimate(needs[one])]
     # Only these can fit: without an estimate nobody knows what a model takes.
     verdicts = _verdicts(session, [needs[one] for one in estimated])
@@ -38,7 +54,7 @@ def models_to_add(
     }[chosen]
 
     return ModelsToAdd(
-        items=_items(session, shown[offset : offset + limit], needs, verdicts),
+        items=_items(session, shown[offset : offset + limit], needs, verdicts, plates, set(in_plan)),
         total=len(shown),
         limit=limit,
         offset=offset,
@@ -46,6 +62,48 @@ def models_to_add(
         has_estimate=len(estimated),
         fits_filament=len(fitting),
     )
+
+
+def _preview(
+    session: Session,
+    needs: dict[UUID, ModelNeeds],
+    plates: dict[UUID, PlateRequirement],
+    in_plan: dict[UUID, UUID | None],
+) -> None:
+    """Choose one set before filtering or totalling. Existing builds keep their own choices."""
+    by_project = {project: model for model, project in in_plan.items() if project}
+    copies_by_model: dict[UUID, dict[UUID, int]] = {model: {} for model in by_project.values()}
+    if by_project:
+        for row in session.scalars(select(ProjectPlateRow).where(
+            ProjectPlateRow.project_id.in_(list(by_project)), ProjectPlateRow.is_removed.is_(False)
+        )):
+            copies_by_model[by_project[row.project_id]][row.plate_id] = row.copies
+
+    parts = library.parts_of_models(session, needs.keys() - in_plan.keys())
+    refs = library.revision_refs(session, sorted({
+        item.revision_id for plate in plates.values() for item in plate.contents
+    }))
+    part_ids = {key: ref.part_id for key, ref in refs.items() if not ref.is_deleted}
+    for model_id, model_parts in parts.items():
+        model = needs[model_id]
+        requested = [
+            PartNeed(str(part.part_id), part.quantity, part.kind)
+            for part in model_parts if part.best_revision and part.kind != PartKind.OPTIONAL
+        ]
+        offers = [plates[p.plate.plate_id] for p in model.plates
+                  if p.plate and p.plate.plate_id in plates]
+        copies = select_copies(requested, offers, part_ids)
+        if len(model_parts) == 1 and requested:
+            for offer in offers:
+                copies.setdefault(offer.plate_id, 1)
+        copies_by_model[model_id] = copies
+
+    for model_id, copies in copies_by_model.items():
+        model = needs[model_id]
+        needs[model_id] = replace(model, plates=tuple(
+            replace(p, times=copies[p.plate.plate_id])
+            for p in model.plates if p.plate and p.plate.plate_id in copies
+        ))
 
 
 def has_estimate(needs: ModelNeeds) -> bool:
@@ -87,23 +145,10 @@ def _items(
     model_ids: Sequence[UUID],
     needs: dict[UUID, ModelNeeds],
     verdicts: dict[UUID, list[MaterialVerdict]],
+    plates: dict[UUID, PlateRequirement],
+    in_plan: set[UUID],
 ) -> list[ModelToAdd]:
     models = {one.id: one for one in library.model_summaries(session, model_ids)}
-    in_plan = set(
-        session.scalars(
-            select(ProjectRow.model_id).where(
-                ProjectRow.state == "open", ProjectRow.model_id.in_(model_ids)
-            )
-        )
-    )
-    plate_ids = [
-        plate.plate.plate_id
-        for one in model_ids
-        if one in needs
-        for plate in needs[one].plates
-        if plate.plate is not None
-    ]
-    plates = imports.plate_requirements(session, plate_ids)
     items = []
 
     for model_id in model_ids:
@@ -136,10 +181,6 @@ def _item(
     spool: SpoolInPlan | None,
 ) -> ModelToAdd:
     known = [one for one in needs.plates if one.plate is not None and one.plate.plate_id in plates]
-    # The quick action starts a new model with its required and test plates only.
-    # An existing build can have a deliberate choice of optional plates.
-    if not is_in_plan:
-        known = [one for one in known if not one.is_optional]
     why_not = None if known else "no_plates" if needs.has_file else "no_file"
 
     return ModelToAdd(

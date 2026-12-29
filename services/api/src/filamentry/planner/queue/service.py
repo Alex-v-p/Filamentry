@@ -7,17 +7,18 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ChangedElsewhereError, ConflictError, NotFoundError
+from filamentry.core.errors import ChangedElsewhereError, ConflictError, Issue, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.quick_contracts import QueueCreate, QueueItem, QueuePatch
 from filamentry.imports import service as imports
+from filamentry.library import service as library
 from filamentry.planner import plan_store, projects, stopping
 from filamentry.planner.accepting import holding
 from filamentry.planner.builds import snapshots, stored
 from filamentry.planner.builds.counted import PieceKey
 from filamentry.planner.models import ProjectPartRow, ProjectPlateRow, ProjectRow, QueueRow
 from filamentry.planner.queue import changes, commitments, history, reading
-from filamentry.planner.queue.materialize import check_quantity, invalid, materialize
+from filamentry.planner.queue.materialize import check_quantity, choose, invalid, materialize
 from filamentry.planner.queue.reading import list_items as list_items
 
 
@@ -25,23 +26,36 @@ def _find(session: Session, body: QueueCreate) -> tuple[QueueRow | None, Project
     if body.mode == "another_set":
         return None, None
 
-    wish = session.scalar(
+    candidates = session.scalars(
         select(QueueRow)
         .outerjoin(ProjectRow, ProjectRow.id == QueueRow.id)
         .where(
             QueueRow.model_id == body.model_id,
-            QueueRow.part_id == body.part_id,
-            QueueRow.plate_id == body.plate_id,
-            QueueRow.revision_id == body.revision_id,
             QueueRow.removed.is_(False),
             (ProjectRow.id.is_(None)) | (ProjectRow.state == stored.OPEN),
         )
         .order_by(QueueRow.created_at.desc(), QueueRow.id.desc())
-        .limit(1)
         .execution_options(populate_existing=True)
-    )
-    if wish:
-        return wish, session.get(ProjectRow, wish.id, populate_existing=True)
+    ).all()
+    for wish in candidates:
+        if (wish.part_id, wish.plate_id, wish.revision_id) == (body.part_id, body.plate_id, body.revision_id):
+            return wish, session.get(ProjectRow, wish.id, populate_existing=True)
+
+    # A default entry and a shortcut can describe the same work in either order.
+    # A single plate of a larger set or a different pinned revision stays separate.
+    if candidates:
+        target = QueueRow(model_id=body.model_id, part_id=body.part_id,
+                          revision_id=body.revision_id, plate_id=body.plate_id)
+        plates = imports.plates_for_model(session, body.model_id)
+        choose(session, target, library.parts_of(session, body.model_id), plates)
+        for wish in candidates:
+            if not target.revisions or target.revisions != wish.revisions:
+                continue
+            if wish.plate_id != target.plate_id and (
+                len(plates) != 1 or plates[0].plate_id != (wish.plate_id or target.plate_id)
+            ):
+                continue
+            return wish, session.get(ProjectRow, wish.id, populate_existing=True)
 
     # A plate or revision shortcut can refer to part of an already queued model.
     query = select(ProjectRow).where(
@@ -85,6 +99,16 @@ def add(session: Session, body: QueueCreate) -> QueueItem:
     projects.lock_model(session, body.model_id)
     wish, project = _find(session, body)
     if wish:
+        current_sets = project.sets if project and not wish.reason else wish.sets
+        if body.sets > 1 and body.sets != current_sets:
+            unit = "set" if current_sets == 1 else "sets"
+            message = (
+                f"Already queued for {current_sets} {unit}. "
+                f"Add {body.sets} more as a separate build?"
+            )
+            raise ConflictError(message, code="queue_sets", issues=[
+                Issue(code="queue_sets", field="sets", message=message)
+            ])
         if body.priority == "next" or wish.skipped or wish.missing or wish.reason:
             request = QueuePatch(
                 version=reading.version(wish, project),

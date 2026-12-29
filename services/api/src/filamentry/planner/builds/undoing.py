@@ -23,6 +23,7 @@ from filamentry.planner.builds.progress import progress_of
 from filamentry.planner.builds.revisions import REVISION_ANSWERED, stored_answer
 from filamentry.planner.builds.stored import lock_projects
 from filamentry.planner.contracts import PlannerUndo
+from filamentry.planner.models import ProjectRow
 from filamentry.planner.plan_contracts import PieceReason
 from filamentry.planner.queue import history as queue_history
 
@@ -44,6 +45,8 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     """Undoing an undo puts it back."""
     plan_store.lock_planner(session)
     root = activity.require_undoable(session, event_id)
+    expected_version = root.facts.get("created_version")
+    facts: dict[str, Any] = {}
     is_undo = True
 
     while root.undoes_event_id is not None:
@@ -54,7 +57,10 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
     subject = "project"
 
     if root.action == queue_history.ACTION:
-        changes, detail = queue_history.restore(session, root, is_undo=is_undo)
+        changes, detail = queue_history.restore(session, root, is_undo=is_undo, expected_version=expected_version)
+        if not is_undo and "created_version" in root.facts and root.target_id:
+            project = session.get(ProjectRow, root.target_id)
+            facts["created_version"] = project.version if project else None
     elif root.action == SPARE_MOVED:
         changes, detail = _undo_move(session, root, is_undo=is_undo)
     elif root.action == REVISION_ANSWERED:
@@ -76,6 +82,7 @@ def undo(session: Session, actor: Actor, event_id: UUID) -> PlannerUndo:
             sentence=words.sentence,
             detail=words.detail,
             changes=changes,
+            facts=facts,
             undoes_event_id=event_id,
         ),
     )

@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { makeQuickFixtures } from '../../../core/api/quick-fixtures';
+import { problemBody } from '../../../core/saves/save-testing';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, press, setUpOrganise } from '../../library/select/organise-testing';
 import { AddModelsPage } from './add-models-page';
@@ -78,7 +79,7 @@ describe('AddModelsPage', () => {
     await settle();
   }
 
-  it('queues twelve plates in two taps including Choose models, without asking about pieces', async () => {
+  it('queues twelve plates in one tap inside the picker, without asking about pieces', async () => {
     await showList([{ ...model('nas', 'Enclosure', true), plates: 12 }]);
     await press('Add 12 plates');
     const add = http.expectOne(QUEUE);
@@ -116,7 +117,7 @@ describe('AddModelsPage', () => {
     expect(text()).toContain('Taken out.');
   });
 
-  it('saves a wish without a file in the same two taps', async () => {
+  it('saves a wish without a file in one tap inside the picker', async () => {
     await showList([{ ...model('lid', 'Lid'), plates: 0, can_be_added: false }]);
     await press('Add to queue');
     http.expectOne(QUEUE).flush({
@@ -196,6 +197,36 @@ describe('AddModelsPage', () => {
     ]);
     add.flush({ project_ids: ['p1'], has_accepted_plan: true });
     await settle();
+  });
+
+  it('keeps three typed sets after a conflict and adds them separately only on request', async () => {
+    await showList([{ ...model('guard', 'Fan guard'), is_in_plan: true }]);
+    await tick();
+    const sets = document.querySelector<HTMLInputElement>('input[role=spinbutton]')!;
+    sets.value = '3';
+    sets.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    await press('Add 1 model');
+    const add = http.expectOne(QUEUE);
+    expect(add.request.body).toMatchObject({ sets: 3, mode: 'reuse' });
+    const message = 'Already queued for 1 set. Add 3 more as a separate build?';
+    add.flush(problemBody('queue_sets', 409, message, [{ field: 'sets', message }]), {
+      status: 409, statusText: 'Conflict',
+    });
+    await settle();
+    expect(sets.isConnected).toBe(true);
+    expect(sets.value).toBe('3');
+    expect(sets.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(sets);
+    expect(document.querySelector('app-submit-summary button')?.textContent?.trim()).toBe(message);
+    expect(text()).not.toContain('View queue');
+    http.expectNone(QUEUE);
+    await press('Add 3 more sets');
+    const extra = http.expectOne(QUEUE);
+    expect(extra.request.body).toMatchObject({ model_id: 'guard', sets: 3, mode: 'another_set' });
+    extra.flush(makeQuickFixtures().queue);
+    await settle();
+    expect(text()).toContain('View queue');
   });
 
   it('adds nothing while the question about printed pieces is open', async () => {

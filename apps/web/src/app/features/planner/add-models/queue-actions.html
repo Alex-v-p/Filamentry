@@ -13,11 +13,17 @@
     }
   }
 
-  <app-submit-summary [feedback]="feedback" />
+  @if (placement() !== 'batch' || !extraSets()) {
+    <app-submit-summary [feedback]="feedback" />
+  }
 
   @if (!feedback.waiting()) {
     <div class="row g8 wrap">
-      @if (item) {
+      @if (extraSets(); as sets) {
+        <button appButton class="min-h-11" [saving]="isSaving()" (click)="run('another_set')">
+          Add {{ sets }} more sets
+        </button>
+      } @else if (item) {
         @if (item.state === 'removed' || item.state === 'skipped') {
           <button appButton class="min-h-11" (click)="run('resume')">Resume</button>
         } @else if (item.state !== 'complete') {

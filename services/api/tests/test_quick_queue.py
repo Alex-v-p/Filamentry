@@ -1,6 +1,7 @@
 """One wish survives missing files, duplicate taps and later planner edits."""
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,13 +15,16 @@ from filamentry.core.quick_contracts import QueueCreate, QueueItem, QueuePatch
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import NewPlate, PlateContent
 from filamentry.library import service as library
-from filamentry.library.contracts import NewModel, NewPart, NewRevision
+from filamentry.library.contracts import NewModel, NewPart, NewRevision, PartKind
 from filamentry.planner import add_models
-from filamentry.planner.builds import following, undoing
+from filamentry.planner.builds import adding, draft_rows, following, undoing
 from filamentry.planner.models import ProjectPartRow, RunRow
+from filamentry.planner.plan_contracts import DraftKind
 from filamentry.planner.queue import service
-from filamentry.planner.schemas_builds import AddModelsFilter
+from filamentry.planner.schemas_builds import AddModelsFilter, NewProject
+from filamentry.planner.schemas_draft import CopiesChange, PartsChange
 from filamentry.spools.contracts import ReservationState
+from tests.test_planner_builds_pieces import finish_all
 from tests.test_planner_builds_support import PartsScene, enclosure_with_parts
 from tests.test_planner_items import BLACK, new_shop
 from tests.test_planner_stopping import reserve, states_of
@@ -281,3 +285,167 @@ def test_plate_and_part_shortcuts_reuse_the_existing_copy(scene: PartsScene) -> 
     ):
         with pytest.raises(InvalidInputError):
             service.add(session, request)
+
+
+@pytest.mark.parametrize("shortcut", ["part", "revision", "plate"])
+def test_print_next_reuses_a_shortcut_for_the_whole_model(session: Session, shortcut: str) -> None:
+    shop = new_shop(session)
+    plate = shop.plate(BLACK)
+    target = {"part": shop.part_id, "revision": shop.revision_id, "plate": plate}[shortcut]
+    first = service.add(session, QueueCreate.model_validate(
+        {"model_id": shop.model_id, f"{shortcut}_id": target}
+    ))
+    again = service.add(session, QueueCreate(model_id=shop.model_id, priority="next"))
+    assert first.item_id == again.item_id and first.run_ids == again.run_ids
+    assert len(service.list_items(session)) == 1
+
+
+def test_a_partial_shortcut_does_not_replace_a_whole_model(scene: PartsScene) -> None:
+    first = service.add(scene.session, QueueCreate(model_id=scene.model_id, part_id=scene.parts["Frame"]))
+    whole = service.add(scene.session, QueueCreate(model_id=scene.model_id, priority="next"))
+    assert first.item_id != whole.item_id
+    assert len(whole.run_ids) == 11
+
+
+def test_putting_back_the_same_build_does_not_block_its_next_undo(session: Session) -> None:
+    shop = new_shop(session)
+    shop.plate(BLACK)
+    first = service.add(session, QueueCreate(model_id=shop.model_id))
+    assert first.undo
+    removed = undoing.undo(session, OWNER, first.undo.id)
+    assert removed.event_id and not service.list_items(session)
+    returned = undoing.undo(session, OWNER, removed.event_id)
+    assert returned.event_id and service.list_items(session)[0].run_ids == first.run_ids
+    undoing.undo(session, OWNER, returned.event_id)
+    assert not service.list_items(session)
+
+
+@pytest.mark.parametrize(("extend", "hold"), [(True, False), (True, True), (False, True)])
+def test_undo_creation_keeps_later_detailed_copies_and_holds(
+    session: Session, extend: bool, hold: bool
+) -> None:
+    shop = new_shop(session)
+    shop.plate(BLACK)
+    spool = shop.spool("Guard black")
+    item = service.add(session, QueueCreate(model_id=shop.model_id))
+    assert item.undo
+    if extend:
+        added = adding.add_projects(session, OWNER, [NewProject(model_id=shop.model_id, printed_before=[])])
+        assert added.project_ids == [item.item_id]
+    [extended] = service.list_items(session)
+    assert len(extended.run_ids) == (2 if extend else 1)
+    last = extended.run_ids[-1]
+    if hold:
+        reserve(shop, last, spool, 29)
+    with pytest.raises(ConflictError, match="build changed"):
+        undoing.undo(session, OWNER, item.undo.id)
+    assert service.list_items(session) == [extended]
+    assert states_of(shop, last) == ([ReservationState.HELD] if hold else [])
+
+
+def test_reuse_never_acknowledges_a_different_explicit_quantity(session: Session) -> None:
+    shop = new_shop(session)
+    shop.plate(BLACK)
+    first = service.add(session, QueueCreate(model_id=shop.model_id))
+    with pytest.raises(ConflictError) as refused:
+        service.add(session, QueueCreate(model_id=shop.model_id, sets=3))
+    assert refused.value.code == "queue_sets"
+    assert refused.value.context["issues"][0]["field"] == "sets"
+    [kept] = service.list_items(session)
+    assert kept.run_ids == first.run_ids
+    three = service.add(session, QueueCreate(model_id=shop.model_id, sets=3, mode="another_set"))
+    assert len(three.run_ids) == 3 and three.item_id != first.item_id
+    assert service.add(session, QueueCreate(model_id=shop.model_id, sets=3)).run_ids == three.run_ids
+
+
+def test_draft_totals_follow_the_actual_set_and_plate_changes_and_undo(scene: PartsScene) -> None:
+    session = scene.session
+    first = service.add(session, QueueCreate(model_id=scene.model_id))
+    project = first.item_id
+    copies = CopiesChange(kind=DraftKind.COPIES, project_id=project, plate_id=scene.plates["04"], copies=3)
+    parts = PartsChange(kind=DraftKind.PARTS, project_id=project, sets=3, parts=scene.choices())
+    draft_rows.write(session, [copies, parts])
+    version = draft_rows.bump(session)
+
+    def totals() -> tuple[int, int]:
+        entries = [one.change for one in draft_rows.read_all(session)]
+        return (next(one.copies for one in entries if isinstance(one, CopiesChange)),
+                next(one.sets for one in entries if isinstance(one, PartsChange)))
+
+    more = patch(session, first, "increment")
+    assert more.undo and totals() == (4, 4)
+    assert draft_rows.version_of(session) > version
+    reverse = undoing.undo(session, OWNER, more.undo.id)
+    assert reverse.event_id and totals() == (3, 3)
+    undoing.undo(session, OWNER, reverse.event_id)
+    assert totals() == (4, 4)
+    latest = next(row for row in service.list_items(session) if row.item_id == project)
+    fewer = patch(session, latest, "decrement")
+    assert fewer.undo and totals() == (3, 3)
+    undoing.undo(session, OWNER, fewer.undo.id)
+    assert totals() == (4, 4)
+
+
+def test_draft_limit_never_silently_truncates_a_quantity(session: Session) -> None:
+    shop = new_shop(session)
+    plate = shop.plate(BLACK)
+    first = service.add(session, QueueCreate(model_id=shop.model_id))
+    draft = CopiesChange(kind=DraftKind.COPIES, project_id=first.item_id, plate_id=plate, copies=99)
+    draft_rows.write(session, [draft])
+    with pytest.raises(ConflictError, match="draft"):
+        patch(session, first, "increment")
+    assert draft_rows.read_all(session)[0].change == draft
+    assert service.list_items(session)[0].run_ids == first.run_ids
+
+
+def test_alternative_plate_is_not_added_to_preview_or_filament_check(session: Session) -> None:
+    shop = new_shop(session)
+    shop.spool("Black guard")
+    fast = shop.plate(BLACK, duration_s=600)
+    shop.plate(("PETG", "Black", "900"), duration_s=1800)
+    library.add_part(session, OWNER, NewPart(shop.model_id, "Optional", kind=PartKind.OPTIONAL, first_part_name="Guard"))
+    preview = add_models.models_to_add(session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0)
+    row = next(one for one in preview.items if one.model_id == shop.model_id)
+    assert (row.plates, row.grams, row.duration_s) == (1, Decimal("12.50"), 600)
+    item = service.add(session, QueueCreate(model_id=shop.model_id))
+    assert [session.get_one(RunRow, run).plate_id for run in item.run_ids] == [fast]
+    refreshed = add_models.models_to_add(session, search="", chosen=AddModelsFilter.FITS_FILAMENT, limit=24, offset=0)
+    queued = next(one for one in refreshed.items if one.model_id == shop.model_id)
+    assert queued.is_in_plan and (queued.plates, queued.grams) == (1, Decimal("12.50"))
+
+
+@pytest.mark.parametrize("archive", [True, False])
+def test_missing_part_edit_finishes_the_build_and_undo_reopens_it(scene: PartsScene, archive: bool) -> None:
+    session = scene.session
+    part = library.add_part(session, OWNER, NewPart(scene.model_id, "Missing lid"))
+    item = service.add(session, QueueCreate(model_id=scene.model_id))
+    assert item.missing_part_ids == [part]
+    finish_all(scene, item.item_id)
+    assert scene.project(item.item_id).state == "open"
+    edit = uuid4()
+    if archive:
+        library.update_part(session, OWNER, part, archived=True)
+    else:
+        library.update_part(session, OWNER, part, kind=PartKind.OPTIONAL)
+    following.part_edited(session, scene.model_id, part, edit_id=edit)
+    assert scene.project(item.item_id).state == "finished"
+    library.update_part(session, OWNER, part, archived=False, kind=PartKind.NEEDED)
+    following.part_edited(session, scene.model_id, part, edit_id=uuid4(), undoes_id=edit)
+    reopened = next(row for row in service.list_items(session) if row.item_id == item.item_id)
+    assert reopened.item_id == item.item_id and reopened.missing_part_ids == [part]
+    assert reopened.run_ids == item.run_ids
+
+
+def test_waiting_wish_does_not_restore_a_removed_part_when_a_file_arrives(session: Session) -> None:
+    model = library.create_model(session, OWNER, NewModel("Handle"))
+    lid = library.add_part(session, OWNER, NewPart(model.model_id, "Lid", first_part_name="Grip"))
+    waiting = service.add(session, QueueCreate(model_id=model.model_id))
+    assert set(waiting.missing_part_ids) == {model.part_id, lid}
+    library.update_part(session, OWNER, lid, archived=True)
+    following.part_edited(session, model.model_id, lid)
+    assert service.list_items(session)[0].missing_part_ids == [model.part_id]
+    revision = library.add_revision(session, OWNER, NewRevision(model.part_id, "1"))
+    imports.create_plate(session, OWNER, NewPlate(model.model_id, "Handle", (PlateContent(revision, 1),)))
+    service.refresh_waiting(session)
+    [now] = service.list_items(session)
+    assert now.project_id == waiting.item_id and not now.missing_part_ids

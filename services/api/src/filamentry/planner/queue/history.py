@@ -23,7 +23,7 @@ from filamentry.planner.accepting import holding
 from filamentry.planner.builds import draft_rows, runs, snapshots, stored
 from filamentry.planner.builds.counted import PieceKey
 from filamentry.planner.builds.finishing import settle_projects
-from filamentry.planner.models import ProjectRow, QueueRow
+from filamentry.planner.models import ProjectPlateRow, ProjectRow, QueueRow
 from filamentry.planner.plan_contracts import PieceReason
 from filamentry.planner.plan_models import PieceRow, PlanRunRow, ProjectRevisionRow
 from filamentry.planner.queue import changes, commitments
@@ -62,6 +62,9 @@ def record(
         "after": after,
         "pieces": [str(changes.piece_id(key)) for key in keys],
     }
+    if operation == "add":
+        facts["created_version"] = project.version if project else None
+        facts["created_runs"] = [str(run) for run in projects.run_ids_of(session, wish.id)]
     if not before["has_project"] and project and before["sets"] != wish.sets:
         facts["new_project"] = snapshots.take(session, [project.id])
 
@@ -98,7 +101,7 @@ def record(
     )
 
 
-def restore(session: Session, root: ActivityEntry, *, is_undo: bool) -> tuple[dict[str, Any], str]:
+def restore(session: Session, root: ActivityEntry, *, is_undo: bool, expected_version: int | None) -> tuple[dict[str, Any], str]:
     if root.target_id is None or (wish := session.get(QueueRow, root.target_id)) is None:
         raise ConflictError("This queue item no longer exists.")
 
@@ -114,6 +117,17 @@ def restore(session: Session, root: ActivityEntry, *, is_undo: bool) -> tuple[di
     if any(current[key] != source[key] for key in source if source[key] != target[key]):
         raise ConflictError("This item changed. Review the queue before changing it again.")
 
+    if project and is_undo and "created_version" in root.facts:
+        ids = projects.run_ids_of(session, project.id)
+        if (
+            project.version != expected_version
+            or {str(run) for run in ids} != set(root.facts["created_runs"])
+            or runs.started_runs(session, ids)
+            or holding.reserved_for(session, ids)
+            or any(row.project_id == project.id for row in draft_rows.read_all(session))
+        ):
+            raise ConflictError("This build changed. Adjust the remaining copies in the queue.")
+
     delta = root.facts.get("restore" if is_undo else "repeat", {})
     if project and project.state == stored.FINISHED and not root.facts["pieces"]:
         raise ConflictError("This build is complete. Its printed copies must stay.")
@@ -121,9 +135,17 @@ def restore(session: Session, root: ActivityEntry, *, is_undo: bool) -> tuple[di
         raise ConflictError("The number of sets changed. Adjust the remaining copies in the queue.")
 
     dropped = [UUID(key) for key in delta.get("runs", {}).get("added", [])]
+    if dropped and runs.started_runs(session, dropped):
+        raise ConflictError("A copy has started. Change the remaining copies in the queue.")
+    if delta and project:
+        sets = delta.get("projects", {}).get("changed", {}).get(str(project.id), {}).get("sets")
+        copies = {}
+        for key, fields in delta.get("plates", {}).get("changed", {}).items():
+            if "copies" in fields and (plate := session.get(ProjectPlateRow, UUID(key))):
+                old, new = fields["copies"]
+                copies[plate.plate_id] = old - new
+        changes.shift_draft(session, project.id, sets[0] - sets[1] if sets else 0, copies)
     if dropped:
-        if runs.started_runs(session, dropped):
-            raise ConflictError("A copy has started. Change the remaining copies in the queue.")
         removing.take_out_of_plan(session, OWNER, dropped)
     if delta:
         snapshots.put_back(session, delta)

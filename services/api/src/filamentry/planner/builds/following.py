@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from filamentry.imports import service as imports
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
 from filamentry.library.part_edits import PartsEdited
@@ -26,6 +27,7 @@ from filamentry.planner.builds.finishing import (
 from filamentry.planner.builds.pieces import take_late_pieces
 from filamentry.planner.builds.stored import FINISHED, OPEN, lock_projects
 from filamentry.planner.models import ProjectPartRow, ProjectRow, QueueRow
+from filamentry.planner.projects import plate_ids_of
 from filamentry.planner.queue.service import refresh_waiting
 
 
@@ -125,7 +127,12 @@ def part_edited(
         )
     )
 
+    part = next(
+        (one for one in library.parts_of(session, model_id) if one.part_id == part_id), None
+    )
+    _follow_missing(session, model_id, project_ids, part_id, part)
     if not project_ids:
+        session.flush()
         return []
 
     projects = lock_projects(session, project_ids)
@@ -136,9 +143,6 @@ def part_edited(
             snapshots.put_back(session, finished[project_id].before)
 
     before = {project_id: snapshots.take(session, [project_id]) for project_id in projects}
-    part = next(
-        (one for one in library.parts_of(session, model_id) if one.part_id == part_id), None
-    )
     rows = {row.project_id: row for row in _rows_of(session, project_ids, part_id)}
 
     for project_id in projects:
@@ -157,6 +161,34 @@ def part_edited(
     settle_projects(session, project_ids, edits=edits)
 
     return project_ids
+
+
+def _follow_missing(
+    session: Session, model_id: UUID, project_ids: Collection[UUID], part_id: UUID, part: PartInfo | None
+) -> None:
+    """Keep the pin for Undo, even while the model waits for its first plate."""
+    key = str(part_id)
+    wishes = session.scalars(
+        select(QueueRow).outerjoin(ProjectRow, ProjectRow.id == QueueRow.id).where(
+            QueueRow.model_id == model_id,
+            QueueRow.removed.is_(False),
+            QueueRow.part_id.is_(None),
+            QueueRow.revision_id.is_(None),
+            QueueRow.plate_id.is_(None),
+            or_(ProjectRow.id.is_(None), ProjectRow.id.in_(project_ids)),
+        )
+    )
+    for wish in wishes:
+        if key not in wish.revisions:
+            continue
+        missing = set(wish.missing)
+        missing.discard(key)
+        if part and part.kind != PartKind.OPTIONAL:
+            plates = imports.plate_requirements(session, list(plate_ids_of(session, wish.id)))
+            if not any(str(one.revision_id) == wish.revisions[key]
+                       for plate in plates.values() for one in plate.contents):
+                missing.add(key)
+        wish.missing = sorted(missing)
 
 
 def _copy_part(

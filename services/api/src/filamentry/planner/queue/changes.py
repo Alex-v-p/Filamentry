@@ -9,7 +9,7 @@ from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError
 from filamentry.imports import service as imports
 from filamentry.planner import removing
-from filamentry.planner.builds import adding, pieces, printed_before, runs, stored, wanted
+from filamentry.planner.builds import adding, draft_rows, pieces, printed_before, runs, stored, wanted
 from filamentry.planner.builds.counted import PieceKey
 from filamentry.planner.builds.finishing import settle_projects
 from filamentry.planner.builds.part_choice import part_rows
@@ -18,24 +18,50 @@ from filamentry.planner.items import MOST_COPIES
 from filamentry.planner.models import ProjectRow, QueueRow
 from filamentry.planner.plan_contracts import PieceReason
 from filamentry.planner.queue.materialize import check_quantity, invalid, materialize
+from filamentry.planner.schemas_draft import CopiesChange, DraftChange, PartsChange
+
+
+def shift_draft(session: Session, project_id: UUID, sets: int, copies: dict[UUID, int]) -> None:
+    """Draft quantities are totals. Preserve the owner's offset from the stored quantities."""
+    updates: list[DraftChange] = []
+    for row in draft_rows.read_all(session):
+        if row.project_id != project_id:
+            continue
+        change = row.change
+        if isinstance(change, CopiesChange) and (delta := copies.get(change.plate_id)):
+            total = change.copies + delta
+            updates.append(change.model_copy(update={"copies": total}))
+        elif isinstance(change, PartsChange) and sets:
+            total = change.sets + sets
+            updates.append(change.model_copy(update={"sets": total}))
+        else:
+            continue
+        if not 1 <= total <= MOST_COPIES:
+            raise ConflictError("Adjust the draft first. Keep each quantity between 1 and 99.")
+    if updates:
+        draft_rows.write(session, updates)
+        draft_rows.bump(session)
 
 
 def resize(session: Session, wish: QueueRow, project: ProjectRow | None, delta: int) -> None:
     if wish.sets + delta < 1:
         raise ConflictError("One set remains. Choose Remove from queue to take it out.")
 
-    check_quantity(wish.sets + delta)
-    wish.sets += delta
+    requested = wish.sets + delta
+    check_quantity(requested)
     if not project:
+        wish.sets = requested
         materialize(session, wish, project)
         return
 
-    if wish.sets > MOST_COPIES:
-        wish.reason = f"{wish.sets} sets requested. One build can hold up to 99 sets."
+    if requested > MOST_COPIES:
+        wish.sets = requested
+        wish.reason = f"{requested} sets requested. One build can hold up to 99 sets."
         return
 
-    wish.reason = None
-    if wish.sets == project.sets:
+    if requested == project.sets:
+        wish.sets = requested
+        wish.reason = None
         return
 
     plates = [row for row in adding.plate_rows(session, project.id) if not row.is_removed]
@@ -43,21 +69,22 @@ def resize(session: Session, wish: QueueRow, project: ProjectRow | None, delta: 
     requirements = imports.plate_requirements(session, [row.plate_id for row in plates])
     offers = list(requirements.values())
     before = wanted.plates_for_parts(session, parts, offers, project.sets)
-    after = wanted.plates_for_parts(session, parts, offers, wish.sets)
+    after = wanted.plates_for_parts(session, parts, offers, requested)
     demo = stored.is_demo_project(session, project.id)
     targets: dict[UUID, int] = {}
     for plate in plates:
         plate_id = plate.plate_id
         if wish.plate_id:
-            difference = wish.sets - project.sets
+            difference = requested - project.sets
         elif len(parts) <= 1:
-            difference = max(wish.sets, after.get(plate_id, 0)) - max(
+            difference = max(requested, after.get(plate_id, 0)) - max(
                 project.sets, before.get(plate_id, 0)
             )
         else:
             difference = after.get(plate_id, 0) - before.get(plate_id, 0)
         copies = plate.copies + difference
         if copies > MOST_COPIES:
+            wish.sets = requested
             wish.reason = "One plate needs more than 99 copies. Choose fewer sets."
             return
 
@@ -70,6 +97,12 @@ def resize(session: Session, wish: QueueRow, project: ProjectRow | None, delta: 
         and all(runs.started_copies(session, project.id, p.plate_id) >= p.copies for p in plates)
     ):
         raise ConflictError("Every copy has started. Keep the printed copies.")
+
+    shift_draft(session, project.id, requested - project.sets,
+                {plate.plate_id: targets[plate.plate_id] - plate.copies for plate in plates})
+
+    wish.sets = requested
+    wish.reason = None
 
     def release(ids: list[UUID]) -> None:
         removing.take_out_of_plan(session, OWNER, ids)

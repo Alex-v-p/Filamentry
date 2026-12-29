@@ -72,7 +72,7 @@ export class QueueActions {
   private operation: Operation = 'add';
   private readonly unanswered = signal<TrackedSave<Result> | null>(null);
 
-  protected readonly feedback = new SubmitFeedback({
+  readonly feedback = new SubmitFeedback({
     submit: () => this.send(),
     noAnswer: () => !!this.unanswered(),
     checkAgain: async () => {
@@ -85,6 +85,9 @@ export class QueueActions {
   });
 
   protected readonly isSaving = this.feedback.busy;
+  protected readonly extraSets = computed(() =>
+    this.feedback.errors().some((issue) => issue.code === 'queue_sets') ? this.request()?.sets : null,
+  );
 
   // Failure to read a count, forecast or optional pieces never blocks saving the intention.
   private readonly preview = createResource({
@@ -217,7 +220,7 @@ export class QueueActions {
       save = this.pending.startQuick<QueueCreate, Result>(
         {
           ...request,
-          sets: operation === 'another_set' ? 1 : (request.sets ?? 1),
+          sets: operation === 'another_set' && item ? 1 : (request.sets ?? 1),
           mode: operation === 'another_set' ? 'another_set' : 'reuse',
           priority: operation === 'front' ? 'next' : 'normal',
         },

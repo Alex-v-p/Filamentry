@@ -185,13 +185,17 @@ export class AddModelsPage {
         const message = 'Choose up to 200 models for details or add them to the queue.';
         return [{ field: 'models', message }];
       }
-      return this.selection().flatMap(({ model, copies }) => {
+      return this.selection().flatMap(({ model, copies }, index) => {
         if (copies === null || !Number.isSafeInteger(copies) || copies < 1) {
           return [{ field: model.model_id, message: `Enter at least one set for ${model.name}.` }];
         }
         if (this.detailed() && copies > 99) {
           const message = 'Choose up to 99 sets for details or add them to the queue.';
           return [{ field: model.model_id, message }];
+        }
+        const conflict = this.batch()[index]?.feedback.message('sets');
+        if (!this.detailed() && conflict) {
+          return [{ field: model.model_id, message: conflict }];
         }
         return [];
       });

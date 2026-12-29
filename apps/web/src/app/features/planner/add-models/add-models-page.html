@@ -126,7 +126,8 @@
               [appSubmitField]="model.model_id"
               [label]="'Sets of ' + model.name"
               [value]="choice.copies"
-              (valueChange)="setCopies(model, $event)"
+              [disabled]="isSaving() || batch.feedback.busy() || batch.feedback.waiting()"
+              (valueChange)="batch.feedback.corrected('sets'); setCopies(model, $event)"
               [least]="1"
             />
           }
