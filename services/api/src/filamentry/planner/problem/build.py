@@ -163,6 +163,7 @@ def ask(
     misfits: Mapping[UUID, datetime | None] | None = None,
     in_order_of: StoredPlan | None = None,
     budget: Budget | None = None,
+    for_queue: bool = False,
 ) -> PlanQuestion:
     """``misfits``: tests that don't fit by an answer that isn't saved, each with the moment that
     its new version is ready. ``in_order_of``: an earlier version to stay near, in the place of the
@@ -176,6 +177,7 @@ def ask(
         session,
         wishes,
         misfits=misfits,
+        for_schedule=not for_queue,
         planned_estimates=(
             {} if accepted is None else {run.run_id: run.estimate_id for run in accepted.runs}
         ),

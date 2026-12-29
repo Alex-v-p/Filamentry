@@ -128,9 +128,8 @@ export class ProposalPage {
         return [{ message: 'Reconnect to reserve filament.' }];
       }
 
-      return this.proposal.data()?.can_accept
-        ? []
-        : [{ message: 'No plates can be scheduled yet. Check the waiting plates.' }];
+      const view = this.proposal.data();
+      return view?.can_accept ? [] : [{ message: this.acceptReason(view) }];
     },
     submit: () => this.accept(this.proposal.data()!),
     review: () => this.proposal.reload(),
@@ -181,6 +180,12 @@ export class ProposalPage {
 
   protected isAboutOnePlate(view: ProposalView): boolean {
     return ABOUT_ONE_PLATE.includes(view.layout);
+  }
+
+  protected acceptReason(view: ProposalView | null | undefined): string {
+    return view?.has_accepted_plan && this.isAboutOnePlate(view)
+      ? 'This plate is still waiting. There’s nothing new to schedule.'
+      : 'No plates can be scheduled yet. Check the waiting plates.';
   }
 
   protected hasTwoClocks(view: ProposalView): boolean {
@@ -296,6 +301,7 @@ export class ProposalPage {
     const body = {
       basis: view.basis,
       feasible_only: true,
+      override_tokens: [],
       printed_before: view.printed_before
         .filter((question) => this.answers()[this.questionKey(question)] !== undefined)
         .map((question) => ({

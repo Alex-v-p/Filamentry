@@ -18,6 +18,7 @@ from filamentry.planner.engine.types import (
     CompletedRun,
     Dependency,
     FitGate,
+    GateState,
     PlanningProblem,
     Printer,
     SpoolPin,
@@ -99,6 +100,61 @@ def test_finished_predecessor_unblocks_only_its_immediate_successor() -> None:
         dependencies=(Dependency("done", "0"), Dependency("0", "1")),
     )
     assert set(readiness(problem)) == {"1"}
+
+
+def test_timetable_keeps_possible_fit_checks_but_the_queue_waits_for_the_answer() -> None:
+    gate = FitGate("clip", "Clip", ("0",), ("1",))
+    problem = replace(plates(3), gates=(gate,))
+    scheduled, waiting = eligible_problem(problem, for_schedule=True)
+    assert scheduled == problem
+    assert waiting == {}
+    assert set(readiness(problem)) == {"1"}
+
+    for unavailable in (
+        replace(gate, state=GateState.FAILED),
+        replace(gate, tests=("missing",)),
+    ):
+        reduced, waiting = eligible_problem(
+            replace(problem, gates=(unavailable,)), for_schedule=True
+        )
+        assert [run.id for run in reduced.runs] == ["0", "2"]
+        assert set(waiting) == {"1"}
+        assert not reduced.gates
+
+
+def test_fit_cycle_and_missing_slice_do_not_release_their_dependents() -> None:
+    problem = plates(4)
+    problem = replace(
+        problem,
+        gates=(FitGate("clip", "Clip", ("0",), ("1",)),),
+        dependencies=(Dependency("1", "0"), Dependency("1", "2")),
+    )
+    scheduled, waiting = eligible_problem(problem, for_schedule=True)
+    assert set(waiting) == {"0", "1", "2"}
+    assert [run.id for run in scheduled.runs] == ["3"]
+    assert not scheduled.gates
+
+    problem = replace(
+        problem,
+        runs=(replace(problem.runs[0], waits_for_slice=True), *problem.runs[1:]),
+        dependencies=(Dependency("1", "2"),),
+    )
+    scheduled, waiting = eligible_problem(problem, for_schedule=True)
+    assert set(waiting) == {"0", "1", "2"}
+    assert [run.id for run in scheduled.runs] == ["3"]
+    assert not scheduled.gates
+
+
+def test_a_must_rule_refusal_stays_visible_unless_independent_work_can_go_ahead() -> None:
+    from filamentry.planner.calculating.subset import has_independent_work
+
+    problem = replace(
+        plates(3),
+        gates=(FitGate("clip", "Clip", ("0",), ("1",)),),
+        dependencies=(Dependency("0", "2"),),
+    )
+    assert not has_independent_work(problem, {"1"})
+    assert has_independent_work(replace(problem, dependencies=()), {"1"})
 
 
 def test_revised_slice_can_rejoin_without_releasing_an_old_estimate() -> None:
@@ -245,6 +301,7 @@ def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
 
     from filamentry.planner.follow.round import keep_retries
     from filamentry.planner.models import RunRow
+    from filamentry.planner.problem.build import ask, planner_now
     from filamentry.printer.contracts import AttemptState, OwnerResult
     from filamentry.printer.saved_form import Confirmation
     from tests.planner_scene import _used
@@ -258,10 +315,18 @@ def test_failed_copy_has_one_durable_retry_even_before_a_schedule(
         form=Confirmation(result=OwnerResult.FAILED, lines=(_used(scene.spools["Black A"], None),)),
     )
     before = scene.amounts("Black A")
+    pending = read_forecast(session, [])
+    [retry_row] = [
+        row for row in pending.rows if row.reasons == ["Waiting for this copy to be saved."]
+    ]
+    assert retry_row.state == "waiting" and retry_row.reserved_g is None
+    assert retry_row.run_id not in ask(session, planner_now(session)).book.runs
     keep_retries(session)
     keep_retries(session)
     [retry] = session.scalars(select(RunRow).where(RunRow.retry_of_id == desk.run("01")))
     assert (retry.try_number, retry.copy_number) == (2, 1)
+    assert retry.id == retry_row.run_id
+    assert retry.id in ask(session, planner_now(session)).book.runs
     ids = [row.run_id for row in read_forecast(session, []).rows]
     assert ids.count(retry.id) == 1
     assert desk.run("01") not in ids
@@ -340,6 +405,41 @@ def test_outside_print_without_an_end_does_not_get_a_copy_or_future_times(
     assert all(row.starts_at is None for row in after.rows)
     assert after.basis != before.basis
     assert all(row.state != "running" for row in after.rows)
+
+
+@pytest.mark.postgres
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("marked_outside", [False, True])
+def test_logged_or_explicitly_outside_print_stays_independent_despite_a_matching_name(
+    session: Session,
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    marked_outside: bool,
+) -> None:
+    from filamentry.activity.contracts import OWNER
+    from filamentry.planner import marks
+    from filamentry.planner.follow.round import follow_plan
+    from filamentry.printer.contracts import AttemptOrigin
+    from tests.planner_scene import accepted_plan
+
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-15 18:16")
+    attempt = scene.start_label()
+    attempt.label = "01_Clip and sleeve tests.gcode"
+    if marked_outside:
+        attempt.origin = AttemptOrigin.OBSERVED
+        marks.leave_outside(session, OWNER, attempt.id)
+
+    session.commit()
+    [before] = [row for row in read_forecast(session, []).rows if row.run_id == scene.runs["01"]]
+    follow_plan(session_factory)
+    follow_plan(session_factory)
+    session.refresh(attempt)
+    assert attempt.planned_run_id is None and attempt.plate_id is None
+    [after] = [row for row in read_forecast(session, []).rows if row.run_id == scene.runs["01"]]
+    assert after.state == before.state
+    assert after.state in ("ready", "waiting")
+    assert after.reserved_g == before.reserved_g
 
 
 @pytest.mark.postgres
@@ -434,6 +534,49 @@ def test_one_stale_answer_is_recalculated_without_accepting(
 
 
 @pytest.mark.postgres
+def test_equivalent_overlaps_save_as_one_range_without_assuming_weekday_availability(
+    client: TestClient,
+) -> None:
+    """Quick plan §2 makes hours optional and merges equivalent overlaps."""
+    from tests.test_planner_settings_support import line, read, saved, undo
+
+    before = read(client)
+    result = saved(client, weekend_hours=[line("09:00", "12:00"), line("11:00", "13:00")])
+    assert result["weekend_hours"] == [line("09:00", "13:00")]
+    assert result["weekday_hours"] is None
+    assert result["hours_owner"] == "owner"
+    undo(client, result["event_id"])
+    restored = read(client)
+    for field in ("weekday_hours", "weekend_hours", "hours_owner"):
+        assert restored[field] == before[field]
+
+
+@pytest.mark.postgres
+def test_undo_of_a_separate_day_group_leaves_explicitly_empty_days_alone(
+    client: TestClient,
+) -> None:
+    from tests.test_planner_settings_support import UNDO, line, read, saved, undo
+
+    hours = [line("19:00", "21:00")]
+    saved(client, weekday_hours=hours)
+    second = saved(client, weekend_hours=hours)
+    saved(client, weekday_hours=[])
+    before = read(client)
+    preview = client.get(f"{UNDO}/{second['event_id']}")
+    assert preview.status_code == 200
+    assert read(client) == before
+    undone = undo(client, second["event_id"])
+    cleared = read(client)
+    assert cleared["weekday_hours"] == []
+    assert cleared["weekend_hours"] is None
+    assert cleared["hours_owner"] == "owner"
+    undo(client, undone["event_id"])
+    restored = read(client)
+    assert restored["weekday_hours"] == []
+    assert restored["weekend_hours"] == hours
+
+
+@pytest.mark.postgres
 def test_last_hours_can_be_cleared_and_undone(client: TestClient) -> None:
     from tests.test_planner_settings_support import line, read, saved, undo
 
@@ -490,6 +633,32 @@ def test_partial_patch_updates_time_and_preserves_a_precise_colour(
     estimate = session.get_one(Estimate, estimate_id)
     assert estimate.duration_s == 1234
     assert Decimal(estimate.channels[0]["grams"]) == Decimal("12.345")
+
+
+@pytest.mark.postgres
+@pytest.mark.usefixtures("client")
+def test_time_only_replacement_is_distinct_from_a_partial_edit(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from filamentry.activity.contracts import OWNER
+    from filamentry.imports import manual
+    from filamentry.imports.models import Estimate
+
+    scene = new_desk(session, monkeypatch).scene
+    scene.enter_figures("01", "12.345")
+    replacement = manual.set_manual_estimate(
+        session,
+        OWNER,
+        scene.plates["01"],
+        channels=[],
+        total_grams=None,
+        duration_s=1234,
+        patch=False,
+    )
+    saved = session.get_one(Estimate, replacement)
+    assert saved.duration_s == 1234
+    assert saved.total_grams is None
+    assert all(line.get("grams") is None for line in saved.channels)
 
 
 @pytest.mark.postgres

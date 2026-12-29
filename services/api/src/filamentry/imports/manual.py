@@ -244,7 +244,7 @@ def set_manual_estimate(
     not_used: Collection[int] = (),
     for_filaments: Sequence[FilamentChoice] | None = None,
     grams_include_waste: bool | None = None,
-    patch: bool = False,
+    patch: bool | None = None,
     supplied: set[str] | None = None,
     channel_fields: Mapping[int, set[str]] | None = None,
 ) -> UUID:
@@ -260,6 +260,28 @@ def set_manual_estimate(
     states = present_states(session, [plate_id])
     judged = judge_plates(session, [plate_id], states).get(plate_id)
     before = judged.estimate if judged else None
+
+    # Older callers have no field mask. A time on its own can amend the owner's
+    # current figures for this plate without borrowing grams from a file or print.
+    # Explicit replacement and edits for another filament keep their own meaning.
+    if (
+        patch is None
+        and duration_s is not None
+        and total_grams is None
+        and not channels
+        and not not_used
+        and for_filaments is None
+        and grams_include_waste is None
+        and judged is not None
+        and judged.state in (EstimateState.CURRENT, EstimateState.INCOMPLETE)
+        and before is not None
+        and before.source == Provenance.MANUAL
+        and before.for_filaments is None
+        and not before.conflicts
+    ):
+        patch = True
+        supplied = {"duration_s"}
+        channel_fields = {}
 
     if patch:
         if supplied is None or channel_fields is None:

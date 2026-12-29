@@ -217,13 +217,7 @@
             <p class="s m">Accepting reserves the filament. Filamentry never starts a print.</p>
 
             @if (!view.can_accept) {
-              <p class="s" id="accept-reason">
-                {{
-                  isAboutOnePlate(view)
-                    ? 'This can’t be accepted while the plate it is about can’t be planned.'
-                    : 'Nothing in this proposal can be planned.'
-                }}
-              </p>
+              <p class="s" id="accept-reason">{{ acceptReason(view) }}</p>
             }
           </section>
         }

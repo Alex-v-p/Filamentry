@@ -76,7 +76,7 @@ def plan_of_offer(session: Session, offer: str) -> NewPlan:
     """
     change, basis, fingerprint = _read_offer(offer)
     basis_before = _basis_before(session, change)
-    question = subset(_question(session, change))
+    question = subset(_question(session, change), preview_misfit=isinstance(change, FitPreview))
     changed = ConflictError(
         "Something changed since. Look at the new plan first.", code=PlanRefusal.PLAN_CHANGED
     )
@@ -189,7 +189,7 @@ def _about(change: PreviewChange | None) -> About:
 
 def _preview(session: Session, change: PreviewChange | None) -> PreviewView:
     basis_before = _basis_before(session, change)
-    question = subset(_question(session, change))
+    question = subset(_question(session, change), preview_misfit=isinstance(change, FitPreview))
 
     if question.why_not is not None:
         # The page asks when the print ends, or for the hours, before it asks for a preview.

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from functools import cached_property
 from itertools import pairwise
 from uuid import UUID
 
@@ -197,8 +198,10 @@ class BookReader:
         *,
         misfits: Mapping[UUID, datetime | None] | None = None,
         planned_estimates: Mapping[UUID, UUID | None] | None = None,
+        for_schedule: bool = False,
     ) -> None:
         self._session = session
+        self._for_schedule = for_schedule
         self._wishes = wishes
         self._misfits = dict(misfits or {})
         # The figures each print had in the accepted plan: other ones are a new slice.
@@ -483,6 +486,17 @@ class BookReader:
             ):
                 continue
 
+            # The queue owns this intention even with unknown use. Until follow has
+            # saved its identity, a calculation must not allocate another try against
+            # an unsettled print. Stored retries go through the ordinary stock checks.
+            if (
+                self._for_schedule
+                and run.attempt is not None
+                and not self._is_misfit(run.run_id)
+                and run.attempt.attempt_id in self._unsettled
+            ):
+                continue
+
             retry = self._retry(plate, run)
             pieces.count(retry)
             found.append((plate, retry))
@@ -492,6 +506,10 @@ class BookReader:
         )
 
         return [run for _, run in found if run.run_id in kept and self._is_of_this_source(run)]
+
+    @cached_property
+    def _unsettled(self) -> set[UUID]:
+        return {one.attempt_id for one in printer.unsettled_prints(self._session)}
 
     def _still_wanted(self, tries: list[RunInBook]) -> list[RunInBook]:
         """Without a second try whose first one turned out to be good after all."""

@@ -122,6 +122,7 @@ describe('ProposalPage', () => {
     expect(request.request.body).toEqual({
       basis: 'basis-1',
       feasible_only: true,
+      override_tokens: [],
       printed_before: [],
     });
 
@@ -227,7 +228,9 @@ describe('ProposalPage', () => {
     );
 
     await press('Use this schedule');
-    expect(document.body.textContent).toContain('No plates can be scheduled yet.');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'This plate is still waiting. There’s nothing new to schedule.',
+    );
     http.expectNone(ACCEPT);
 
     await press('Leave the plate out');

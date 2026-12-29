@@ -354,9 +354,24 @@ def _settings_plan(session: Session, row: SettingsRow, step: _Step) -> _Plan:
     others = {name: preferences.read_value(name, value) for name, value in target.items()}
     wanted = preferences.normalised(replace(current, **{**others, **hours.values}))
 
-    if not has_swap_hours(wanted):
-        for name in SWAP_HOURS:
-            hours.sources.pop(name, None)
+    # Removed demo ranges cannot return. With part of that week still in use, those
+    # days have no availability. Once the whole sample week is gone, forget only
+    # these derived empty ranges. An owner's explicit [] has its own source.
+    derived: dict[str, Any] = {}
+    for name in SWAP_HOURS:
+        if name in hours.sources:
+            if getattr(wanted, name) is None:
+                hours.sources.pop(name)
+            continue
+
+        origin = facts["hour_sources_before"].get(name)
+        if has_swap_hours(wanted) and preferences.is_removed_sample(origin, row):
+            derived[name] = ()
+        elif not has_swap_hours(wanted) and getattr(wanted, name) == ():
+            derived[name] = None
+
+    if derived:
+        wanted = replace(wanted, **derived)
 
     were_never_set = step.is_undo and all(
         name in before and before[name] is None for name in SWAP_HOURS
@@ -409,8 +424,8 @@ def _is_still(row: SettingsRow, step: _Step, name: str, now: Any, expected: Any)
     if name not in SWAP_HOURS or now:
         return False
 
-    # "Not set" and "none" are the same: which of the two follows from the other days.
-    if not expected:
+    # A missing sample range can appear as empty while the other days remain in use.
+    if not expected and name not in row.hour_sources:
         return True
 
     # Putting back: sample hours that left with the demo count as still there.

@@ -4,6 +4,8 @@ Every step has its own transaction and looks again at what is there, so it can r
 twice changes nothing. The accepted plan never changes here.
 """
 
+from pathlib import PurePath
+
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
@@ -17,16 +19,19 @@ from filamentry.planner.accepting.finishing import finish_if_done
 from filamentry.planner.builds.following import follow_prints
 from filamentry.planner.builds.stored import STOPPED
 from filamentry.planner.calculating.requests import start_calculation
-from filamentry.planner.follow.facts import PlanNow, StartedRun, read_plan_now
+from filamentry.planner.follow import print_log
+from filamentry.planner.follow.facts import OpenPrint, PlanNow, StartedRun, read_plan_now
 from filamentry.planner.follow.forecast import forecast_of
 from filamentry.planner.follow.panels import needs_second_try
+from filamentry.planner.follow.risk import is_noted, next_run
 from filamentry.planner.models import RunRow
-from filamentry.planner.plan_contracts import CauseCode, FitCheckAnswer, PlanRun
+from filamentry.planner.plan_contracts import CauseCode, FitCheckAnswer, PlanRun, SeenNote
 from filamentry.planner.plan_models import FitAnswerRow, SeenNoteRow
 from filamentry.planner.problem.added_prints import add_missing_prints
 from filamentry.planner.problem.book import BookReader
 from filamentry.planner.problem.wishes import current_wishes
 from filamentry.planner.schemas_calculate import CalculationRequest
+from filamentry.printer import service as printer
 
 # A plan was calculated for this. The key is the print that failed, or the new figures.
 _CALCULATED = "calculated_for"
@@ -36,6 +41,7 @@ def follow_plan(factory: sessionmaker[Session]) -> None:
     """Projects that are complete, the plan after a failure or a new slice, a plan that is finished,
     reminders and alerts."""
     for step in (
+        _link_the_next_plate,
         # Before the plan: whether that is finished depends on the projects.
         follow_prints,
         _finish_plan,
@@ -47,6 +53,64 @@ def follow_plan(factory: sessionmaker[Session]) -> None:
     ):
         with unit_of_work(factory) as session:
             step(session)
+
+
+# --- Prints ---------------------------------------------------------------------------------------
+
+
+def _link_the_next_plate(session: Session) -> None:
+    """Only an unclaimed printer observation can match the next scheduled file. The printer
+    service checks the origin under lock and refuses a manually logged print."""
+    now = read_plan_now(session)
+
+    if now is None or not now.is_followed or not now.running:
+        return
+
+    run = next_run(now, forecast_of(now))
+    plate = None if run is None else now.plates.get(run.plate_id)
+
+    if run is None or plate is None:
+        return
+
+    wanted = {
+        _plain(plate.name),
+        _plain(f"{plate.slicer_plate_id} {plate.name}"),
+    }
+
+    for one in now.running:
+        if one.print.name is None or _plain(one.print.name) not in wanted:
+            continue
+
+        if not _owner_answered(session, one):
+            printer.link_by_itself(session, one.attempt_id, run.plate_id, run.run_id)
+
+            return
+
+
+def _owner_answered(session: Session, one: OpenPrint) -> bool:
+    """It has a plate, or the owner took that away or left it out of the plan. Linking it again
+    would undo what he said, every minute."""
+    if one.print.planned_run_id is not None or one.print.plate_id is not None:
+        return True
+
+    if is_noted(session, SeenNote.PRINT_OUTSIDE, str(one.attempt_id)):
+        return True
+
+    return print_log.was_ever_linked(session, one.attempt_id)
+
+
+def _plain(name: str) -> str:
+    """The name of a file without its endings, whatever stands between the words."""
+    stem = PurePath(name.replace("\\", "/")).name
+
+    for ending in (".gcode.3mf", ".gcode", ".3mf"):
+        if stem.lower().endswith(ending):
+            stem = stem[: -len(ending)]
+            break
+
+    letters = "".join(one if one.isalnum() else " " for one in stem.casefold())
+
+    return " ".join(letters.split())
 
 
 # --- The plan -------------------------------------------------------------------------------------

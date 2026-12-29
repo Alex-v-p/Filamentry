@@ -6,7 +6,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from filamentry.planner.engine.matching import is_accepted, same_text
-from filamentry.planner.engine.run_rules import can_print
+from filamentry.planner.engine.run_rules import can_print, order_pairs
 from filamentry.planner.engine.types import GateState, PlanningProblem, Run, Spool, SpoolPin
 
 type Pins = Mapping[tuple[str, int], SpoolPin]
@@ -53,12 +53,20 @@ def _missing(run: Run, problem: PlanningProblem, pins: Pins) -> str | None:
 
 
 def eligible_problem(
-    problem: PlanningProblem, excluded: Mapping[str, str] | None = None
+    problem: PlanningProblem,
+    excluded: Mapping[str, str] | None = None,
+    *,
+    for_schedule: bool = False,
+    preview_misfit: bool = False,
 ) -> tuple[PlanningProblem, dict[str, str]]:
     """Remove only affected branches. A missing predecessor must never become permission."""
     waiting = dict(excluded or {})
     pins = {(p.run_id, p.channel): p for p in problem.spool_pins}
     for run in problem.runs:
+        # A detailed fit preview can show the tentative place of the proposed re-slice.
+        if preview_misfit and run.waits_for_slice:
+            continue
+
         reason = _missing(run, problem, pins)
         if reason:
             waiting.setdefault(run.id, reason)
@@ -71,22 +79,31 @@ def eligible_problem(
             for run_id in pinned:
                 waiting.setdefault(run_id, RULE)
 
+    ids = {run.id for run in problem.runs}
+    earlier = {one.run_id for one in problem.active} | {one.run_id for one in problem.completed}
+    pairs = {(edge.before, edge.after) for edge in problem.dependencies} | order_pairs(problem)
     for gate in problem.gates:
-        if gate.state is not GateState.PASSED:
+        if gate.state is GateState.PASSED:
+            continue
+
+        # A timetable can include an attended review after a test. In the queue only
+        # an actual verdict releases the next plate.
+        if for_schedule and gate.state is GateState.PENDING and gate.tests:
+            pairs.update((test, later) for test in gate.tests for later in gate.dependents)
+        else:
             for dependent in gate.dependents:
-                waiting.setdefault(dependent, FIT)
+                if dependent in ids:
+                    waiting.setdefault(dependent, FIT)
 
     # Topological traversal also catches cycles, their descendants and missing predecessors.
-    ids = {run.id for run in problem.runs}
-    earlier = {one.run_id for one in (*problem.active, *problem.completed)}
     after: defaultdict[str, list[str]] = defaultdict(list)
     needed = dict.fromkeys(ids, 0)
-    for edge in problem.dependencies:
-        if edge.after in ids and edge.before not in earlier:
-            after[edge.before].append(edge.after)
-            needed[edge.after] += 1
-            if edge.before not in ids:
-                waiting.setdefault(edge.after, BEFORE)
+    for before, later in pairs:
+        if later in ids and before not in earlier:
+            after[before].append(later)
+            needed[later] += 1
+            if before not in ids:
+                waiting.setdefault(later, BEFORE)
 
     queue = deque(one for one in needed if needed[one] == 0)
     while queue:
@@ -115,7 +132,13 @@ def eligible_problem(
         dependencies=tuple(
             d for d in problem.dependencies if d.before in named and d.after in keep
         ),
-        gates=(),
+        gates=tuple(
+            replace(gate, dependents=tuple(i for i in gate.dependents if i in keep))
+            for gate in problem.gates
+            if gate.state is GateState.PENDING
+            and set(gate.tests) <= named
+            and keep.intersection(gate.dependents)
+        ),
         spool_pins=tuple(p for p in problem.spool_pins if p.run_id in keep),
         place_pins=tuple(p for p in problem.place_pins if p.run_id in keep),
         start_pins=tuple(p for p in problem.start_pins if p.run_id in keep),

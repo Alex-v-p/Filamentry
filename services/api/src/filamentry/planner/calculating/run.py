@@ -34,7 +34,12 @@ from filamentry.planner.calculating.new_plan import (
     ran_out_of_time,
 )
 from filamentry.planner.calculating.solver_process import solve
-from filamentry.planner.calculating.subset import check_coverage, conflicts, subset
+from filamentry.planner.calculating.subset import (
+    check_coverage,
+    conflicts,
+    has_independent_work,
+    subset,
+)
 from filamentry.planner.engine.types import PlanResult
 from filamentry.planner.explain.changes import no_plan_view, smallest_changes
 from filamentry.planner.explain.names import PlanNames
@@ -175,7 +180,8 @@ def _calculate_proposal(
     checkpoint = _still_wanted(context)
     answers = solve([question.problem], limit_s=limit_s, while_waiting=checkpoint)
 
-    if answers and (blocked := conflicts(answers[0])):
+    blocked = conflicts(answers[0]) if answers else {}
+    if blocked and has_independent_work(question.problem, set(blocked)):
         # One bounded retry. Keep the original refusal when no independent branch remains.
         other = subset(question, blocked)
         remaining = limit_s - (time.monotonic() - started)

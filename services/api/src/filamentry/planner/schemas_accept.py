@@ -3,7 +3,7 @@
 from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from filamentry.core.quantities import Grams, UtcInstant
 from filamentry.core.quick_contracts import QuickResult, QuickWrite, UndoRef
@@ -34,7 +34,7 @@ class AcceptPlanRequest(QuickWrite):
     """A 409 has one of the codes of ``PlanRefusal``, and then nothing was saved."""
 
     basis: str  # as in ``ProposalView``
-    printed_before: list[PrintedBeforeAnswer] = []
+    printed_before: list[PrintedBeforeAnswer] = Field(default_factory=list)
     feasible_only: bool = False
 
 

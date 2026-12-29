@@ -89,7 +89,7 @@ def _reason(question: PlanQuestion, run: RunInBook) -> str | None:
 
 def read_forecast(session: Session, items: Sequence[QueueItem]) -> QueueForecast:
     """Queue wishes supply identity and priority. Older projects work without a wish."""
-    question = ask(session, planner_now(session))
+    question = ask(session, planner_now(session), for_queue=True)
     book = question.book
     by_run = {run_id: item for item in items for run_id in item.run_ids}
     by_project = {item.project_id: item for item in items if item.project_id is not None}
