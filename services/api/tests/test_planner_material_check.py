@@ -359,6 +359,20 @@ def test_plates_1_to_11_fit_and_the_nut_holder_is_16_g_short() -> None:
     assert (shortfall.short_g, shortfall.at_least) == (Decimal(16), False)
 
 
+def test_an_optional_plate_can_be_short_across_two_channels_sharing_one_spool() -> None:
+    needs = model(
+        plate("01", white("5")),
+        plate("02", black("10"), black("10"), optional="Nut holder"),
+    )
+
+    verdict = ask(needs, free(Black_A="14", White="50"))
+
+    assert verdict.state is FITS
+    shortfall = verdict.left_out_shortfall
+    assert shortfall is not None and shortfall.spool is not None
+    assert (shortfall.spool.label, shortfall.short_g) == ("Black A", Decimal(14))
+
+
 def test_two_whites_of_292_g_are_not_one_of_584_g() -> None:
     on_hand = free(
         Black_A="192", Black_B="158", Black_C="176", Black_D="164", White_1="292", White_2="292"

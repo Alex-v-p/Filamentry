@@ -90,11 +90,24 @@ describe('the page of one print', () => {
   });
 
   it.each([
-    ['2026-12-28T10:00:00Z', '28 Dec, 11:00'],
-    ['2025-12-28T10:00:00Z', '28 Dec 2025, 11:00'],
-  ])('shows when the earlier plan was accepted', async (acceptedAt, expected) => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T12:00:00Z'));
-    const { fixture, http } = await openPrint();
+    ['2026-12-28T10:00:00Z', false, false, '28 Dec, 11:00'],
+    ['2025-12-28T10:00:00Z', false, false, '28 Dec 2025, 11:00'],
+    ['2026-12-28T10:00:00Z', true, true, '28 Dec 2026, 11:00'],
+    ['2026-12-28T10:00:00Z', true, false, '28 Dec, 11:00'],
+    ['2026-12-28T10:00:00Z', false, true, '28 Dec, 11:00'],
+  ])('shows the acceptance date %s (demo plan: %s, full demo dates: %s)', async (acceptedAt, isDemo, fullDemoDates, expected) => {
+    const recordedNow = Date.parse('2026-12-29T12:00:00Z');
+    const followsRecording = isDemo && !fullDemoDates;
+    const now = followsRecording ? Date.parse('2027-01-03T12:00:00Z') : recordedNow;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { fixture, http } = await openPrint([
+      { provide: Clock, useValue: { now: signal(now) } },
+      { provide: DemoState, useValue: { usesFullDates: signal(fullDemoDates), showsMarks: signal(true) } },
+      {
+        provide: PRINTER_STATUS_SOURCE,
+        useValue: { snapshot: signal({ clockOffsetMs: followsRecording ? recordedNow - now : 0 }) },
+      },
+    ]);
     await settle();
     http.expectOne('/api/v1/printer/prints/print-1').flush({
       ...PRINT,
@@ -106,7 +119,7 @@ describe('the page of one print', () => {
           accepted_at: acceptedAt,
           plates: 1,
           reserved_g: '12',
-          is_demo: false,
+          is_demo: isDemo,
           is_accepted_now: false,
         },
       },

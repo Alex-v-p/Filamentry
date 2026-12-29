@@ -99,7 +99,15 @@ def change(session: Session, attempt: Attempt, times: PrintTimes) -> bool:
 def end_by_owner(session: Session, attempt: Attempt) -> None:
     """A print entered as "Still printing" turns out to have ended, at the latest now."""
     if attempt.ended_by is None:
-        attempt.ended_by = _now(session, attempt)
+        now = _now(session, attempt)
+
+        if attempt.started_at is not None and attempt.started_at > now:
+            raise InvalidInputError(
+                "Correct the start time before saving the result. It is still in the future.",
+                code="in_the_future",
+            )
+
+        attempt.ended_by = now
 
 
 def _now(session: Session, attempt: Attempt) -> datetime:

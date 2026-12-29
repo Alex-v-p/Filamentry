@@ -51,7 +51,7 @@ from filamentry.planner.schemas_follow import (
 )
 from filamentry.printer import completion, filament_use
 from filamentry.printer import service as printer
-from filamentry.printer.attempts import get_attempt
+from filamentry.printer.attempts import NewAttempt, get_attempt, log
 from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.saved_form import Confirmation
 from filamentry.spools import service as spools
@@ -375,8 +375,9 @@ def test_a_print_outside_the_plan_without_an_end_leaves_no_clock_times(
     assert [one.label for one in page.to_weigh.spools] == ["Black A", "White"]
 
 
+@pytest.mark.parametrize("newer_print", [None, "demo", "own"])
 def test_headline_names_an_ended_print_outside_the_plan(
-    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch, newer_print: str | None
 ) -> None:
     scene = accepted_plan(session, monkeypatch)
     scene.set_clock("2026-01-15 18:16")
@@ -387,12 +388,35 @@ def test_headline_names_an_ended_print_outside_the_plan(
     session.flush()
     filament_use.report(session, attempt)
 
+    if newer_print is not None:
+        scene.set_clock("2026-01-15 19:00")
+        is_demo = newer_print == "demo"
+        line = (
+            UsageLine(scene.spools["Black C"], 3, Decimal(6), Provenance.MANUAL)
+            if is_demo
+            else UsageLine(None, None, Decimal(0), Provenance.MANUAL)
+        )
+        newer = log(
+            session,
+            OWNER,
+            NewAttempt(
+                AttemptState.SUCCEEDED,
+                name="Another clip",
+                revision_id=scene.label_revision_id if is_demo else None,
+                started_at=at("2026-01-15 18:41"),
+                ended_at=at("2026-01-15 19:00"),
+                form=Confirmation(result=OwnerResult.GOOD, lines=(line,)),
+            ),
+        )
+        assert newer.planned_run_id is None and newer.usage_confirmed
+        assert not is_demo or newer.settlement_complete
+
     page = read_page(session)
 
     assert page.running is None
     assert page.headline is not None
     assert page.headline.takes_off is None
-    assert page.headline.takes_off_name == "Two-tone label"
+    assert page.headline.takes_off_name == (None if newer_print == "demo" else "Two-tone label")
 
 
 def test_a_risky_plate_is_named_until_the_owner_keeps_the_plan(

@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -231,7 +231,9 @@ def _confirmed_hand_spools(attempt: Attempt) -> frozenset[UUID]:
         return frozenset()
 
     return frozenset(
-        line.spool_id for line in as_usage(attempt.usage_lines) if line.spool_id is not None
+        line.spool_id
+        for line in as_usage(attempt.usage_lines)
+        if line.spool_id is not None and line.grams != 0
     )
 
 
@@ -311,6 +313,24 @@ def last_ended_print(session: Session, *, simulated: bool) -> UUID | None:
         .order_by(Attempt.ended_by.desc(), Attempt.id.desc())
         .limit(1)
     )
+
+
+def has_confirmed_print_since(session: Session, source: SourceState, since: datetime) -> bool:
+    """Whether a print of this source started at or after the given time and was confirmed."""
+    return session.scalar(
+        select(Attempt.id)
+        .where(
+            Attempt.started_at >= since,
+            Attempt.ended_by.is_not(None),
+            Attempt.usage_confirmed.is_(True),
+            Attempt.origin != AttemptOrigin.IMPORTED,
+            Attempt.merged_into_id.is_(None),
+            Attempt.removed_at.is_(None),
+            Attempt.simulated.is_(source.kind is SourceKind.DEMO),
+            or_(Attempt.printer_id == source.printer_id, Attempt.printer_id.is_(None)),
+        )
+        .limit(1)
+    ) is not None
 
 
 def last_status_at(session: Session, attempt_id: UUID) -> datetime | None:

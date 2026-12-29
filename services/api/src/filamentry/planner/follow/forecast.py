@@ -45,6 +45,7 @@ from filamentry.planner.plan_contracts import (
     ForecastVisit,
     PlanRun,
 )
+from filamentry.printer import service as printer
 from filamentry.printer.contracts import SourceKind
 
 _DAY_S = 24 * 60 * 60
@@ -404,16 +405,21 @@ def print_on_bed(now: PlanNow) -> OpenPrint | None:
         return None
 
     last = max(ended, key=lambda one: _seconds(one.ends_at))
+    ended_at = last.ends_at
+
+    if ended_at is None:
+        return last
+
     started_after = [
         *(one.starts_at for one in now.started if one.attempt.attempt_id != last.attempt_id),
         *(one.started_at for one in now.open_prints if one is not last),
     ]
-    is_replaced = any(
-        moment is not None and last.ends_at is not None and moment >= last.ends_at
-        for moment in started_after
-    )
+    is_replaced = any(moment is not None and moment >= ended_at for moment in started_after)
 
-    return None if is_replaced else last
+    if is_replaced or printer.has_confirmed_print_since(now.session, now.source, ended_at):
+        return None
+
+    return last
 
 
 def _seconds(moment: datetime | None) -> float:

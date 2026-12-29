@@ -400,6 +400,33 @@ def test_logging_a_running_print_allows_five_minutes_of_clock_skew(
     assert answer.json()["state"] == "running"
 
 
+def test_confirming_a_running_print_requires_a_start_that_has_passed(
+    workshop: Workshop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(print_times, "utc_now", lambda: at("19:30"))
+    started = workshop.log(
+        result=None,
+        status="started",
+        name="Synthetic hook",
+        started_at="19:35",
+        lines=[workshop.line("Black C", None)],
+    )
+    before = workshop.everything()
+    lines = [workshop.line("Black C", "6")]
+
+    answer = workshop.send(started["id"], "confirm", result="good", lines=lines)
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["code"] == "in_the_future"
+    assert workshop.everything() == before
+
+    corrected = {"started_at": at("19:25").isoformat(), "ended_at": None}
+    saved = workshop.confirm(started["id"], times=corrected, lines=lines)
+
+    assert saved["state"] == "succeeded"
+    assert workshop.net("Black C") == 170
+
+
 def test_a_print_logged_with_a_result_but_no_times_has_ended(workshop: Workshop) -> None:
     """Criterion 50."""
     workshop.log(name="Desk hook", lines=[{"spool_id": None, "grams": None}])

@@ -8,8 +8,11 @@ type Plans = components['schemas']['PlansOfPrintOut'];
 
 type PlanThen = components['schemas']['PlanThenOut'];
 
-function row(plan: PlanThen, lead: string, isRunning: boolean, now: number) {
-  const date = calendarDate(plan.accepted_at, now, { weekday: false });
+function row(plan: PlanThen, lead: string, isRunning: boolean, now: number, fullDemoDates: boolean) {
+  const date = calendarDate(plan.accepted_at, now, {
+    weekday: false,
+    full: plan.is_demo && fullDemoDates,
+  });
   const at = joinDayAndTime(date, formatTime(plan.accepted_at)) ?? 'at an unknown time';
   const plates = `${plan.plates} ${plan.plates === 1 ? 'plate' : 'plates'}`;
   const isNow = isRunning && plan.is_accepted_now;
@@ -23,12 +26,16 @@ function row(plan: PlanThen, lead: string, isRunning: boolean, now: number) {
   };
 }
 
-export function planRows({ at_start: start, accepted_during: during }: Plans, isRunning: boolean) {
-  const now = Date.now();
-  const rows = start ? [row(start, '', isRunning, now)] : [];
+export function planRows(
+  { at_start: start, accepted_during: during }: Plans,
+  isRunning: boolean,
+  now: number,
+  fullDemoDates: boolean,
+) {
+  const rows = start ? [row(start, '', isRunning, now, fullDemoDates)] : [];
 
   if (during && during.plan_id !== start?.plan_id) {
-    rows.push(row(during, 'Accepted during the print: ', isRunning, now));
+    rows.push(row(during, 'Accepted during the print: ', isRunning, now, fullDemoDates));
   }
 
   return rows;

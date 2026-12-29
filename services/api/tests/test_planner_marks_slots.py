@@ -201,6 +201,45 @@ def test_the_started_row_keeps_its_slot_after_confirmation(
     assert row["lines"][0]["slot"] == 3
 
 
+@pytest.mark.parametrize(("grams", "slot"), [("0", None), (None, 3)])
+def test_only_spools_that_may_have_been_used_keep_their_slot_after_confirmation(
+    scene: PlannerScene, client: TestClient, grams: str | None, slot: int | None
+) -> None:
+    attempt_id, _ = mark(scene, "10", "Black C")
+    scene.set_clock("2026-01-16 21:00")
+    scene.session.commit()
+    form = client.get(f"{ATTEMPTS}/{attempt_id}/form").json()
+    saved = client.post(
+        f"{ATTEMPTS}/{attempt_id}/confirm",
+        json={
+            "version": form["version"],
+            "basis": form["basis"],
+            "result": "good",
+            "lines": [
+                {"spool_id": str(scene.spools["Black C"]), "channel": 3, "grams": grams},
+                {"spool_id": str(scene.spools["Black B"]), "grams": "147"},
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert saved.status_code == 200, saved.text
+    [original] = [
+        line for line in saved.json()["usage_lines"] if line["spool_id"] == str(scene.spools["Black C"])
+    ]
+    assert (None if original["grams"] is None else Decimal(original["grams"])) == (
+        None if grams is None else Decimal(grams)
+    )
+
+    response = client.get("/api/v1/planner/plates", params={"q": "10"})
+    assert response.status_code == 200
+    [row] = [
+        item
+        for item in response.json()["items"]
+        if item["plate"]["run_id"] == str(scene.runs["10"])
+    ]
+    assert row["lines"][0]["slot"] == slot
+
+
 @pytest.mark.parametrize(
     ("slot", "is_asked"), [(3, True), (1, False)], ids=["its own slot", "the number in the file"]
 )
