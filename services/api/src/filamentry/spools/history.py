@@ -109,9 +109,7 @@ def entry_of_reading(session: Session, reading: WeighIn) -> ActivityEntry | None
 
 def entry_that_saved_tare(session: Session, spool_id: UUID, tare_id: str) -> ActivityEntry | None:
     """The weighing that this empty weight was entered with. None: it was entered another way."""
-    return _entry_with(
-        session, spool_id, ("spool.weighed", "spool.updated"), "tare_id", tare_id
-    )
+    return _entry_with(session, spool_id, ("spool.weighed", "spool.updated"), "tare_id", tare_id)
 
 
 def entry_of_slot_content(

@@ -252,9 +252,7 @@ def _confirm(
     }
     if isinstance(form, QuickConfirmation) and form.request.patch:
         # Expanded omissions are not owner assertions about provisional slot lines.
-        explicit = {
-            edit.spool_id for edit in form.request.lines or () if edit.spool_id is not None
-        }
+        explicit = {edit.spool_id for edit in form.request.lines or () if edit.spool_id is not None}
         named_without_grams.intersection_update(explicit)
     kept = KeptLines.of(session, attempt, form)
     has_new_times = form.times is not None and print_times.change(session, attempt, form.times)

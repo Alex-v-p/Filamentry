@@ -115,9 +115,7 @@ def _check_heavier(
         raise ConflictError(issue.message, code=issue.code, issues=[warning])
 
 
-def reading_facts(
-    session: Session, reading: WeighIn, tare_before: Tare | None
-) -> dict[str, Any]:
+def reading_facts(session: Session, reading: WeighIn, tare_before: Tare | None) -> dict[str, Any]:
     facts: dict[str, Any] = {
         "weigh_in_id": str(reading.id),
         "measured_at": reading.measured_at.isoformat(),

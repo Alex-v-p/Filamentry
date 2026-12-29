@@ -69,9 +69,7 @@ def list_spools(
 
 
 @router.post("", status_code=201)
-def add_spool(
-    session: SessionDep, key: IdempotencyKey, request: AddSpoolRequest
-) -> SavedSpoolView:
+def add_spool(session: SessionDep, key: IdempotencyKey, request: AddSpoolRequest) -> SavedSpoolView:
     def add() -> SavedSpoolView:
         spool_id, event_id = service.add_spool_with_event(session, OWNER, request.to_new_spool())
 
