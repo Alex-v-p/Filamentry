@@ -126,6 +126,7 @@ class PrintRows:
         attempt: AttemptUsage,
         *,
         answers: Sequence[UsageLine] | None = None,
+        for_unknown_spools: bool = False,
     ) -> list[Filament]:
         """The candidate spools and which still need an answer, by the given slot history."""
         uses = uses_of(attempt)
@@ -182,22 +183,34 @@ class PrintRows:
         provisional = uncertain_line_ids(settlements).intersection(
             line.id for line in lines if isinstance(line, SettlementLine)
         )
+        newly_named = {line.spool_id for line in answers or ()}
         inferred = []
+        explained = 0
         for use in _slots_of_named_spools(lines, provisional, stretch, slots):
             of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
+            # Naming the only spool during a print doesn't establish a swap.
+            # The printer never said it used this slot before that spool arrived.
             if (
                 of_slot.uncertain_swaps
                 or provisional
-                or any(one.joined_during for one in of_slot.spools)
+                or (len(of_slot.spools) > 1 and any(one.joined_during for one in of_slot.spools))
             ):
-                inferred.append((use, of_slot))
+                # Only a gap that opened during use belongs to this inferred slot.
+                # A spool first named mid-print answers one original question on
+                # the first form. Once saved, its slot accounts for that filament.
+                if not any(
+                    one.in_slot_from is not None and one.spool_id in newly_named
+                    for one in of_slot.spools
+                ):
+                    explained += 1
+                inferred.append((use, replace(of_slot, has_gap=of_slot.has_gap_since)))
 
-        # A named spool explains one filament, never all the other unknown ones.
-        # No slot tells which material or colour belongs to an unresolved line.
-        if any(line.spool_id is None and line.grams != 0 for line in lines):
+        # Each inferred slot accounts for one filament on the form. For a hold
+        # the unresolved line could still be any of the original materials or colours.
+        if for_unknown_spools:
             return [*inferred, *found]
 
-        return [*inferred, *found[len(inferred) :]]
+        return [*inferred, *found[explained:]]
 
     def uses_of(self, attempt: AttemptUsage) -> tuple[PrintUse, ...]:
         """Only the filaments themselves."""

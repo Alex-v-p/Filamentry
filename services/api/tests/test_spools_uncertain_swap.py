@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.printer.form_places import FormPlaces
-from filamentry.spools import forms_shown, placement, reopened_prints, slot_review
+from filamentry.spools import forms_shown, placement, print_answers, reopened_prints, slot_review
 from filamentry.spools.contracts import AttemptToReview, ShownSpool, SlotKind, SlotStart, UsageLine
 from filamentry.spools.forms_shown import SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, uncertain_line_ids
 from filamentry.spools.logged_uses import spools_of_logged
@@ -641,3 +641,78 @@ def test_only_the_incoming_spool_has_a_provisional_start(
     monkeypatch.setattr(placement, "counted_readings", Mock(return_value=[]))
     booked = placement.load_placement(session, attempt, [BLACK_A, BLACK_C])
     assert booked.provisional_starts == {BLACK_C}
+
+
+@pytest.mark.parametrize(
+    "swap", ["named during", "definite swap", "uncertain swap", "named then swapped"]
+)
+def test_correcting_one_colour_without_reported_slots_keeps_one_unknown(
+    monkeypatch: pytest.MonkeyPatch, swap: str
+) -> None:
+    attempt_id, other = UUID(int=4), UUID(int=7)
+    attempt = AttemptUsage(
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        is_voided=False,
+        is_removed=False,
+        settlement_number=1,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(12),
+        uses=stored_uses((PrintUse(colour_name="Black"), PrintUse(colour_name="White"))),
+    )
+    slots = {
+        "named during": [interval(BLACK_A, 11, None)],
+        "definite swap": [interval(BLACK_A, 8, 11), interval(BLACK_C, 11, None)],
+        "uncertain swap": [
+            interval(BLACK_A, 8, 13),
+            interval(BLACK_C, 13, None, given=SlotStart.UNKNOWN),
+        ],
+        "named then swapped": [
+            interval(BLACK_A, 11, 13),
+            interval(BLACK_C, 13, None, given=SlotStart.UNKNOWN),
+        ],
+    }[swap]
+    rows = PrintRows(
+        attempts={attempt_id: attempt},
+        lines={},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={PRINTER: [*slots, interval(other, 8, None, channel=2)]},
+        stock=[
+            Spool(id=spool, colour_name="Black", simulated=False)
+            for spool in (BLACK_A, BLACK_C, other)
+        ],
+    )
+    session = Mock(spec=Session)
+    monkeypatch.setattr(print_answers, "load_prints", Mock(return_value=rows))
+    black = UsageLine(BLACK_A, None, Decimal(9), Provenance.MANUAL)
+    first = FormPlaces(print_answers.spools_of_print(session, attempt_id, answers=[black]))
+    saved = first.with_open_lines([black])
+    assert [line.channel for line in saved if line.spool_id is None] == [None]
+    rows.lines[attempt_id] = [
+        SettlementLine(
+            id=UUID(int=10 + index),
+            attempt_id=attempt_id,
+            spool_id=line.spool_id,
+            channel=line.channel,
+            grams=line.grams,
+        )
+        for index, line in enumerate(saved)
+    ]
+    form = FormPlaces(print_answers.spools_of_print(session, attempt_id), saved)
+    corrected = replace(black, grams=Decimal(8))
+    changed = form.with_open_lines([corrected])
+    assert [line.channel for line in changed if line.spool_id is None] == [None]
+    assert other in {one.spool.spool_id for one in open_uses(rows, attempt)}
+    if swap != "named during":
+        assert any(line.spool_id == BLACK_C and line.grams is None for line in changed)
+
+    # Naming the second colour once must answer the remaining question.
+    second = UsageLine(other, None, Decimal(5), Provenance.MANUAL)
+    answered = form.with_open_lines([corrected, second])
+    assert all(line.spool_id is not None for line in answered)
+    if swap != "named during":
+        assert any(line.spool_id == BLACK_C and line.grams is None for line in answered)

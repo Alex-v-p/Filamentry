@@ -4,6 +4,7 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Correcting one colour keeps a single “Unknown spool” line for the other when no slot was reported.
 - A swap keeps other unknown filament held, even when the printer gave no slot.
 - Giving a missing swap time now settles weighings and keeps any split you entered.
 - Withdrawing a swap time after Empty keeps the hold. Editing the print’s end time still lets you clear it.

@@ -136,7 +136,7 @@ def _for_unknown_spools(
     by now (D4, "Slots").
     """
     named = {line.spool_id for line in lines if line.spool_id is not None}
-    filaments = rows.filaments_of(attempt)
+    filaments = rows.filaments_of(attempt, for_unknown_spools=True)
     stretch, slots, stock = stretch_of(attempt), rows.slots_of(attempt), rows.stock_for(attempt)
     unknown = open_gaps(rows, attempt)
 
