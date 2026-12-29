@@ -1,4 +1,5 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -16,7 +17,15 @@ import { PlateFigureList } from '../plates/plate-figures';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
 import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
-import { PURPOSE_TEXT, Part, Plate, countWords, partStatus, splitRefusal } from './part-words';
+import {
+  PURPOSE_TEXT,
+  Part,
+  Plate,
+  countWords,
+  failedText,
+  partStatus,
+  splitRefusal,
+} from './part-words';
 
 type PartsBlock = components['schemas']['PartsBlock'];
 
@@ -28,7 +37,7 @@ const UNLISTED_PART = 'A part that isn’t in this list';
 
 @Component({
   selector: 'app-model-parts',
-  imports: [Button, Icon, PlateFigureList],
+  imports: [Button, Icon, NgTemplateOutlet, PlateFigureList],
   host: { class: 'col g20' },
   template: `
     @for (group of groups(); track group.title) {
@@ -83,7 +92,13 @@ const UNLISTED_PART = 'A part that isn’t in this list';
     </div>
 
     <section class="col g8" aria-label="Plates">
-      <h2 class="t3">Plates</h2>
+      <div class="row g8 wrap">
+        <h2 class="t3">Plates</h2>
+
+        @if (plateCount(); as count) {
+          <span class="s m">{{ count }}</span>
+        }
+      </div>
 
       @if (plates.data()) {
         @if (plateRows().length === 0) {
@@ -91,39 +106,64 @@ const UNLISTED_PART = 'A part that isn’t in this list';
         } @else {
           <ul class="panel divide-y divide-line">
             @for (row of plateRows(); track row.plate.plate_id) {
-              <li class="col g8 p-3">
-                <div class="row wrap g8">
-                  <div class="col g4 grow min-w-0">
-                    <h3 class="b [overflow-wrap:anywhere]">{{ row.title }}</h3>
+              <li class="col g4 px-3 py-2">
+                <h3 class="b [overflow-wrap:anywhere]">{{ row.title }}</h3>
 
-                    <p class="s">{{ row.contents }}</p>
-                  </div>
+                @if (row.failure) {
+                  <p class="s text-bad">{{ row.failure }}</p>
+                }
+
+                @if (row.attention) {
+                  <p class="s text-warn">{{ row.attention }}</p>
+                }
+
+                <ng-template #contents>
+                  <p class="s wrap-anywhere">{{ row.contents }}</p>
 
                   <button
                     appButton
                     small
+                    class="self-start"
                     [unavailable]="isOffline() || !hasRevisions()"
                     [attr.aria-label]="'Change what is on ' + row.title"
                     (click)="changeContents(row.plate, $event.currentTarget)"
                   >
                     Change what is on it
                   </button>
-                </div>
+                </ng-template>
 
                 @if (row.figures; as figures) {
                   <app-plate-figure-list
                     [modelId]="modelId()"
                     [revisionId]="null"
                     [plate]="figures"
+                    [compact]="true"
                     [files]="figureData.data()!.files"
                     (changed)="reload()"
-                  />
-                } @else if (figureData.problem()) {
-                  <p class="s m">The figures didn’t load.</p>
+                  >
+                    <ng-container [ngTemplateOutlet]="contents" />
+                  </app-plate-figure-list>
+                } @else {
+                  @if (figureData.problem()) {
+                    <p class="s m">The figures didn’t load.</p>
 
-                  <button type="button" class="link self-start" (click)="figureData.reload()">
-                    Try again
-                  </button>
+                    <button
+                      type="button"
+                      class="link min-h-11 self-start"
+                      (click)="figureData.reload()"
+                    >
+                      Try again
+                    </button>
+                  } @else {
+                    <p class="s m">Loading figures…</p>
+                  }
+
+                  <details>
+                    <summary class="link min-h-11 content-center">Details</summary>
+                    <div class="col g8">
+                      <ng-container [ngTemplateOutlet]="contents" />
+                    </div>
+                  </details>
                 }
               </li>
             }
@@ -169,6 +209,30 @@ export class ModelParts {
 
   protected readonly figureData = modelPlates(() => this.modelId());
 
+  /** Use the plate of the print itself. The same part can be on more than one plate. */
+  private readonly plateFailures = computed(() => {
+    const seen = new Set<string>();
+    const failures = new Map<string, string>();
+
+    for (const print of this.store.printerHistory.data() ?? []) {
+      const plate = print.plate_id;
+
+      if (!plate || seen.has(plate) || !print.result || print.result === 'unknown') {
+        continue;
+      }
+
+      seen.add(plate);
+
+      if (print.result === 'failed') {
+        failures.set(plate, failedText(print.ended_at));
+      } else if (print.result === 'partly_good') {
+        failures.set(plate, 'Partly good');
+      }
+    }
+
+    return failures;
+  });
+
   protected readonly isOffline = computed(() => this.connection.isOffline());
 
   /** Without the revisions nobody can tell which parts are on a plate. */
@@ -208,12 +272,15 @@ export class ModelParts {
 
   protected readonly plateRows = computed(() =>
     (this.plates.data()?.plates ?? []).map((plate) => {
-      const onIt = plate.contents.map((content) => {
+      const partsOnPlate = plate.contents.map((content) => {
         const partId = this.partOfRevision().get(content.revision_id);
-        const name = this.parts().parts.find((part) => part.id === partId)?.name;
 
-        return `${content.copies} × ${name ?? 'a part that isn’t in this list'}`;
+        return this.parts().parts.find((part) => part.id === partId);
       });
+      const onIt = plate.contents.map(
+        (content, index) =>
+          `${content.copies} × ${partsOnPlate[index]?.name ?? 'a part that isn’t in this list'}`,
+      );
 
       if (plate.unassigned_objects.length > 0) {
         onIt.push(`${countWords(plate.unassigned_objects.length, 'piece')} not recognised`);
@@ -225,9 +292,54 @@ export class ModelParts {
 
       const figures = this.figureData.data()?.plates.find((one) => one.plate_id === plate.plate_id);
 
-      return { plate, title, contents: contents || 'Nothing yet', figures };
+      const attention = !plate.contents_known
+        ? 'Say what’s on this plate.'
+        : plate.unassigned_objects.length > 0
+          ? `${countWords(plate.unassigned_objects.length, 'piece')} not recognised.`
+          : plate.holds_older_version
+            ? 'An older revision is on this plate.'
+            : null;
+      const knowsParts =
+        plate.contents_known &&
+        !plate.unassigned_objects.length &&
+        partsOnPlate.length > 0 &&
+        partsOnPlate.every(Boolean);
+      const isOptional = knowsParts
+        ? partsOnPlate.every((part) => part?.kind === 'optional')
+        : null;
+
+      return {
+        plate,
+        title,
+        contents: contents || 'Nothing yet',
+        figures,
+        attention,
+        isOptional,
+        failure: this.plateFailures().get(plate.plate_id),
+      };
     }),
   );
+
+  protected readonly plateCount = computed(() => {
+    const rows = this.plateRows();
+    const optional = rows.filter((row) => row.isOptional === true).length;
+
+    if (!rows.length) {
+      return null;
+    }
+
+    if (!optional) {
+      return countWords(rows.length, 'plate');
+    }
+
+    if (rows.some((row) => row.isOptional === null)) {
+      return `${countWords(rows.length, 'plate')}, ${optional} known optional`;
+    }
+
+    return rows.length === optional
+      ? countWords(optional, 'optional plate')
+      : `${countWords(rows.length - optional, 'plate')}, ${optional} optional`;
+  });
 
   protected openPartMenu(part: Part, origin: EventTarget | null): void {
     const element = origin as HTMLElement;

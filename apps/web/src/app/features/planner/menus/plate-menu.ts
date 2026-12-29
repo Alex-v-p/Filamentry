@@ -63,7 +63,7 @@ export function plateMenu(
 
   if (status === 'to_confirm') {
     return [
-      item('Confirm this print', () => does.confirm(server)),
+      item('Confirm print', () => does.confirm(server)),
       item('Print this plate again', () => does.printAgain(server)),
     ];
   }

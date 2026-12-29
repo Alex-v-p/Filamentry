@@ -21,11 +21,12 @@ import {
 import { FilamentDot } from '../../../shared/ui/filament/filament-dot';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
+import { TimeText } from '../../../shared/ui/numbers/time-text';
 import { Surfaces, keepFocusNear } from '../../../shared/ui/surface';
 import { printerLinks } from '../printer-links';
 import { ask } from '../prints/ask-dialog';
 import { PrintForms } from '../prints/print-forms';
-import { attemptName, endedText, reportedWords } from '../prints/print-words';
+import { attemptName, reportedWords } from '../prints/print-words';
 import {
   Waiting,
   acceptSentence,
@@ -51,7 +52,8 @@ interface Row {
 
   isDemo: boolean;
 
-  ended: string;
+  ended: string | null;
+  endSeen: boolean;
 
   said: ReturnType<typeof reportedWords>;
 
@@ -86,11 +88,8 @@ function rowOf(print: Waiting): Row {
       .filter(Boolean)
       .join(', '),
     isDemo: attempt.is_demo,
-    ended: endedText({
-      ended_by: attempt.ended_by,
-      earliest_at: attempt.ended_after,
-      is_seen: attempt.end_seen,
-    }),
+    ended: attempt.ended_by,
+    endSeen: attempt.end_seen,
     said: reportedWords(attempt.state),
     isByHand: attempt.origin !== 'observed',
     spools: print.lines.map((line) => ({
@@ -114,6 +113,7 @@ function rowOf(print: Waiting): Row {
   selector: 'app-confirm-list',
   imports: [
     DemoMark,
+    TimeText,
     EmptyState,
     FilamentDot,
     Icon,
@@ -185,7 +185,18 @@ function rowOf(print: Waiting): Row {
                       }
                     </span>
 
-                    <span class="w-32">{{ row.ended }}</span>
+                    <span class="w-32">
+                      @if (row.ended && !row.endSeen) {
+                        {{ 'Before ' }}
+                      }
+                      <app-time
+                        [value]="row.ended"
+                        [demo]="row.isDemo"
+                        timeStyle="moment"
+                        withTime
+                        [capital]="row.endSeen"
+                      />
+                    </span>
 
                     <span class="w-32">
                       <app-status

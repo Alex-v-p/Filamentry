@@ -200,7 +200,7 @@ export function timeCell(row: PlateRow, which: 'start' | 'end', nowMs: number): 
 }
 
 /** The tags beside the name. */
-export function rowTags(row: PlateRow): string[] {
+export function rowTags(row: PlateRow, showDemo = true): string[] {
   const server = row.server;
 
   if (!server) {
@@ -218,7 +218,7 @@ export function rowTags(row: PlateRow): string[] {
     server.overnight === 'never' ? 'Never overnight' : null,
     server.overnight === 'always' ? 'May print at night' : null,
     server.shape_not_checked ? 'Shape not checked' : null,
-    server.plate.is_demo ? 'Demo' : null,
+    showDemo && server.plate.is_demo ? 'Demo' : null,
   ].filter((tag): tag is string => tag !== null);
 }
 

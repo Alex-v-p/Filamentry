@@ -137,7 +137,7 @@
           safeText="Your models and files are safe. It tries again by itself every 10 s."
           what="Loading the library"
           [filtered]="!!words() || address.isNarrowed()"
-          [loadedText]="'Loaded, ' + (store.total() ?? 0) + ' models'"
+          [loadedText]="loadedText()"
           (loaded)="address.rowsLoaded()"
           (stepFailed)="onStepFailed()"
         >

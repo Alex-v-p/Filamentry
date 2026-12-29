@@ -2,7 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { Surfaces } from '../../../shared/ui/surface';
-import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
+import { cleanUpPage, find, settle } from '../../../shared/ui/surface/surface-testing';
 import {
   answer,
   button,
@@ -143,4 +143,23 @@ describe('"Correct the amount"', () => {
       when: 'after_start',
     });
   });
+});
+
+describe('focus after a spool loads', () => {
+  afterEach(cleanUpPage);
+
+  it.each(['correct', 'rough'] as const)(
+    'moves from the %s heading to the first field',
+    async (mode) => {
+      const http = await setUpOrganise();
+      openCorrectAmountDialog(TestBed.inject(Surfaces), { spoolId: 'black-a', mode });
+      await settle();
+
+      expect(document.activeElement).toBe(find('[data-surface-title]'));
+      await answer(http, PAGE, spoolData().page);
+
+      const field = mode === 'correct' ? 'app-radio-field input' : 'app-grams-field input';
+      expect(document.activeElement).toBe(find(field));
+    },
+  );
 });

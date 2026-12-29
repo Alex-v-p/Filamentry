@@ -51,6 +51,29 @@ describe('the filament of one print', () => {
     expect(filamentRows(confirmed, facts)[0].slot).toBe('1');
   });
 
+  it('hides an automatic zero on an unknown slot and keeps entered and unknown amounts', () => {
+    const confirmed = page('2026-01-15T18:00:00Z', '9');
+    const [saved] = confirmed.attempt.usage_lines;
+    const unknown = { ...saved, spool_id: null, channel: null, provenance: 'slicer' as const };
+    const rows = filamentRows(
+      {
+        ...confirmed,
+        attempt: {
+          ...confirmed.attempt,
+          usage_lines: [
+            saved,
+            { ...unknown, grams: '0' },
+            { ...unknown, grams: '0', provenance: 'manual' },
+            { ...unknown, grams: null, after_weigh_in_g: '0' },
+          ],
+        },
+      },
+      FACTS,
+    );
+
+    expect(rows.map(({ used }) => used)).toEqual(['9 g', '0 g', 'Unknown']);
+  });
+
   it('says what goes back when a print is removed', () => {
     const removal = {
       returned: [{ spool: SPOOL, grams: '9.000' }],

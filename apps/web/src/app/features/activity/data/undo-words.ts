@@ -1,6 +1,12 @@
 /** The words of the undo window (docs/design/D9.md, "Undo", boards F12). */
 import type { ApiProblem } from '../../../core/api/problem';
-import { formatDate, formatTime, localDay } from '../../../core/format/instant';
+import {
+  calendarDate,
+  formatDate,
+  formatTime,
+  joinDayAndTime,
+  localDay,
+} from '../../../core/format/instant';
 import { WEEKDAYS } from '../../../shared/ui/forms/values/date-text';
 import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
 import { plannerLinks } from '../../planner/data/planner-links';
@@ -196,9 +202,10 @@ export function refusalOf(entry: Entry, problem: ApiProblem, today: LocalDay): R
     return refusal;
   }
 
-  const when = by_occurred_at
-    ? `${formatDate(by_occurred_at)}, ${formatTime(by_occurred_at)}`
-    : null;
+  const when = joinDayAndTime(
+    calendarDate(by_occurred_at, Date.parse(`${today}T12:00:00Z`)),
+    formatTime(by_occurred_at),
+  );
 
   if (entry.topic === 'settings') {
     const changed = when ? `You changed this again on ${when}.` : 'This was changed since.';
@@ -296,7 +303,7 @@ function obstacleText(
 
 function openOf(entry: Entry): Refusal['open'] {
   if (isAboutAPlan(entry)) {
-    return { words: 'Open the plan', page: plannerLinks.plan };
+    return { words: 'Open plan', page: plannerLinks.plan };
   }
 
   if (entry.topic === 'settings') {

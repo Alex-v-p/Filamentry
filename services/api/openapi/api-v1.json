@@ -12330,6 +12330,9 @@
             "title": "Shape Not Checked",
             "type": "boolean"
           },
+          "state_of_grams": {
+            "$ref": "#/components/schemas/EstimateState"
+          },
           "summary": {
             "$ref": "#/components/schemas/FigureSummaryOut"
           },
@@ -12359,6 +12362,7 @@
           "not_used",
           "total_grams",
           "duration_s",
+          "state_of_grams",
           "verdict",
           "shape_not_checked",
           "grams_include_waste",
@@ -50227,6 +50231,11 @@
       "WeighingQuestion": {
         "description": "The spool was weighed during the print, or at a moment that may lie before its end.",
         "properties": {
+          "effective_weighed_at": {
+            "format": "date-time",
+            "title": "Effective Weighed At",
+            "type": "string"
+          },
           "first_part_g": {
             "anyOf": [
               {
@@ -50271,6 +50280,7 @@
         },
         "required": [
           "weighed_at",
+          "effective_weighed_at",
           "net_g",
           "seen_running",
           "first_part_g"

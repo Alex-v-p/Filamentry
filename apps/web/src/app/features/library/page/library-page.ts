@@ -216,6 +216,12 @@ export class LibraryPage {
     return counts.all_models === 0 && counts.archived === 0;
   });
 
+  protected readonly loadedText = computed(() => {
+    const total = this.store.total();
+
+    return total === null ? 'Loaded' : `Loaded, ${total} ${total === 1 ? 'model' : 'models'}`;
+  });
+
   protected readonly showsLargeFirst = computed(() => {
     const { order, reversed } = this.address.order();
 

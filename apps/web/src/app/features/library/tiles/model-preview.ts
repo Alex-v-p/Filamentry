@@ -90,8 +90,8 @@ export class ModelPreview {
   });
 
   /**
-   * The server says "making" for every picture it doesn't have. Only while a file of the model
-   * is still being read is one on its way; while nobody knows, only the icon stands there.
+   * A preview job can still be queued after the file was read. Only an explicit failure
+   * from the server (or an image that won't load) gets the failure message.
    */
   private makingWords(): string | null {
     const state = this.facts();
@@ -101,7 +101,7 @@ export class ModelPreview {
       return null;
     }
 
-    return files.value?.is_being_added ? PREVIEW_WORDS.making : PREVIEW_WORDS.failed;
+    return files.value?.is_being_added ? PREVIEW_WORDS.making : 'Preview pending';
   }
 
   constructor() {

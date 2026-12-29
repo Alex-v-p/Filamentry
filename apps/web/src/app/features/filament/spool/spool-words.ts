@@ -1,3 +1,4 @@
+import { toThousandths } from '../../../core/format/decimal';
 /** The words around the figures of one spool (H1, H2, H3, H36). */
 import type { components } from '../../../core/api/generated/api';
 import { runningPrint, SpoolPageData } from '../forms/plan-words';
@@ -123,4 +124,17 @@ export function expectedCaption(page: SpoolPageData): string {
   const running = runningPrint(page) ? ', less what the print running now uses' : '';
 
   return `Estimated, after the plan${running}`;
+}
+
+/** A shortage or a print hold is different even when the stored grams are equal. */
+export function hasDifferentFreeAmount(page: SpoolPageData): boolean {
+  const { free_g, net_g, short_g, free_unknown_until } = page.amount;
+
+  return (
+    toThousandths(free_g) !== toThousandths(net_g) ||
+    isPositive(short_g) ||
+    free_unknown_until !== null ||
+    page.why_not_free === 'print_running' ||
+    page.why_not_free === 'print_not_confirmed'
+  );
 }

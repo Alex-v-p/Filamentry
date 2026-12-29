@@ -68,7 +68,13 @@ def _balance(before: Decimal | None, after: Decimal | None) -> str:
     if before == after:
         return "still unknown how much is left." if after is None else f"still {left(after)}"
 
-    return f"{known_amount(before)} to {known_amount(after)} left."
+    if before is None:
+        return f"{left(after)} Before, unknown how much was left."
+
+    if after is None:
+        return f"unknown how much is left. Before, {amount(before)}."
+
+    return f"{amount(before)} to {amount(after)} left."
 
 
 # --- Words ----------------------------------------------------------------------------------------

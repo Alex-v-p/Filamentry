@@ -39,6 +39,8 @@ export interface PlateMenuAsked {
 export class PlateTable {
   readonly rows = input.required<readonly PlanRow[]>();
 
+  readonly hasDemoMark = input(false);
+
   /** A proposal's table has no marking actions. */
   readonly isProposal = input(false);
 
@@ -58,6 +60,7 @@ export class PlateTable {
 
     return (this.rows() as readonly PlateRow[]).map((row) => {
       const server = row.server;
+      const missingSlot = server?.has_started ? 'Unknown' : 'None';
       const name = server
         ? plateName(server.plate)
         : [row.plateNumber, row.plateName ?? 'Unknown plate'].filter(Boolean).join(' ');
@@ -70,15 +73,15 @@ export class PlateTable {
               .filter(Boolean)
               .join(' · ')
           : '',
-        tags: rowTags(row),
+        tags: rowTags(row, !this.hasDemoMark()),
         spools:
           server && server.lines.length > 0
             ? server.lines.map((line) => (line.spool ? spoolName(line.spool) : 'None'))
             : [row.spoolName ?? 'None'],
         slots:
           server && server.lines.length > 0
-            ? server.lines.map((line) => line.slot ?? 'None')
-            : [row.slot ?? 'None'],
+            ? server.lines.map((line) => line.slot ?? missingSlot)
+            : [row.slot ?? missingSlot],
         reserve: reserveLines(row),
         duration: durationText(row),
         start: timeCell(row, 'start', now),

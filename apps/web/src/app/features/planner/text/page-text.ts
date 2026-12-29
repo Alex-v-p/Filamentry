@@ -16,7 +16,7 @@ export function acceptedText(acceptedAt: string | null | undefined, now: string)
 
   return localDay(acceptedAt) === localDay(now)
     ? `Plan accepted today at ${formatTime(acceptedAt)}`
-    : `Plan accepted ${formatDateTime(acceptedAt)}`;
+    : `Plan accepted ${formatDateTime(acceptedAt, Date.parse(now))}`;
 }
 
 /** "Ends" and "off the bed" are two things, and are never merged into one time. */

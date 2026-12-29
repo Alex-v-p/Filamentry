@@ -2,6 +2,7 @@
 import { formatDuration } from '../../../core/format/duration';
 import { formatTime, localDay } from '../../../core/format/instant';
 import type { HeadlineView } from '../data/page-types';
+import { plateLabel } from '../data/timeline-data';
 import { shortDay } from './when-text';
 import { timeText } from './tentative';
 
@@ -13,27 +14,51 @@ export interface HeadlineWords {
 }
 
 /** `onBed`: the print to take off, also when it isn't a plate of the plan. */
-export function headlineWords(headline: HeadlineView, onBed: string | null): HeadlineWords {
-  const starts = headline.starts?.name ?? 'the next plate';
-  const takesOff = headline.takes_off?.name ?? onBed;
-  const action = takesOff ? `Take off ${takesOff} and start` : 'Start';
-  const next = headline.starts ? [`${action} ${starts} from OrcaSlicer.`] : [];
+export function headlineWords(
+  headline: HeadlineView,
+  onBed: string | null,
+  needsFitCheck = false,
+): HeadlineWords {
+  const starts = headline.starts
+    ? (headline.starts.name ?? plateLabel(headline.starts))
+    : 'the next plate';
+  const takesOff = headline.takes_off ? headline.takes_off.name || 'the print on the bed' : onBed;
+  const takeOff = `Take off ${takesOff || 'the print on the bed'}`;
+  const start = `start ${starts} from OrcaSlicer`;
+  const checkFit = `Check the fit before starting ${starts} from OrcaSlicer.`;
   const late = lateText(headline);
-  const needed = late ? [...next, late] : next;
+  const timing = late ? [late] : [];
 
   switch (headline.code) {
     case 'start_now':
-      return { title: `Start ${starts} now`, sentences: ['Start it from OrcaSlicer.'] };
+      return needsFitCheck
+        ? { title: 'Check the fit first', sentences: [checkFit] }
+        : { title: `Start ${starts} now`, sentences: ['Start it from OrcaSlicer.'] };
     case 'check_bed':
       return {
         title: 'Check that the bed is empty',
-        sentences: headline.starts ? [`Then start ${starts} from OrcaSlicer.`] : [],
+        sentences: headline.starts ? [needsFitCheck ? checkFit : `Then ${start}.`] : [],
       };
-    case 'take_it_off':
-      return { title: 'You can take it off now', sentences: needed };
+    case 'take_it_off': {
+      if (headline.starts && needsFitCheck) {
+        return { title: takeOff, sentences: [checkFit, ...timing] };
+      }
+
+      return {
+        title: headline.starts ? `${takeOff}, then ${start}` : takeOff,
+        sentences: timing,
+      };
+    }
     case 'be_back_today':
-    case 'be_back_later':
-      return { title: beBack(headline), sentences: needed };
+    case 'be_back_later': {
+      const next = !headline.starts
+        ? []
+        : needsFitCheck
+          ? [...(takesOff ? [`${takeOff}.`] : []), checkFit]
+          : [takesOff ? `${takeOff} and ${start}.` : `Start ${starts} from OrcaSlicer.`];
+
+      return { title: beBack(headline), sentences: [...next, ...timing] };
+    }
     case 'add_slice':
       return { title: `Add the new slice of ${starts}`, sentences: [] };
     case 'no_clock_times':

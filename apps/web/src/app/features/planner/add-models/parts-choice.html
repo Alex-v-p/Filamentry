@@ -7,7 +7,7 @@
   <ng-template appLoadContent let-loaded>
     <div class="col g24">
       <div class="col g4">
-        <h2 class="t2 wrap-anywhere" tabindex="-1">What to build: {{ loaded.name }}</h2>
+        <h2 #title class="t2 wrap-anywhere" tabindex="-1">What to build: {{ loaded.name }}</h2>
 
         @if (line()) {
           <p class="s m">{{ line() }}</p>

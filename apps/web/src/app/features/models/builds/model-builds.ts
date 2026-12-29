@@ -21,11 +21,14 @@ import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
 import { formatDate } from '../../../core/format/instant';
 import { LoadContent, LoadState, Note } from '../../../shared/ui/feedback';
+import { Icon } from '../../../shared/ui/icon/icon';
+import { type MenuEntry, Surfaces, openMenu } from '../../../shared/ui/surface';
 import { CalculateRun } from '../../planner/add-models/calculate-run';
 import { PartsChoice, type PartsDone } from '../../planner/add-models/parts-choice';
 import { plannerLinks } from '../../planner/data/planner-links';
 import { modelLinks } from '../data/model-links';
 import { ModelStore } from '../data/model-store';
+import { failedText } from '../parts/part-words';
 import { AnotherBuild } from './another-build';
 import { type BuildRequest, BuildRequests, whenEnded } from './build-requests';
 import {
@@ -34,6 +37,8 @@ import {
   isOpen,
   isUnfinished,
   partText,
+  remainingText,
+  otherPartsText,
   piecesText,
   platesText,
 } from './build-words';
@@ -64,6 +69,7 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
     AnotherBuild,
     CalculateRun,
     FailedPiece,
+    Icon,
     LoadContent,
     LoadState,
     NgTemplateOutlet,
@@ -78,6 +84,8 @@ type ModelsAdded = components['schemas']['ModelsAdded'];
 })
 export class ModelBuilds {
   private readonly api = inject(ApiClient);
+
+  private readonly surfaces = inject(Surfaces);
 
   private readonly router = inject(Router);
 
@@ -100,6 +108,35 @@ export class ModelBuilds {
   protected readonly platesText = platesText;
 
   protected readonly partText = partText;
+
+  private readonly failures = computed(() => {
+    const parts = this.store.detail.data()?.parts ?? [];
+    const failures = new Map<string, string>();
+
+    for (const part of parts) {
+      const latest = part.revisions
+        .flatMap((revision) => revision.prints ?? [])
+        .filter(
+          (print) =>
+            !!print.copies_failed ||
+            (print.outcome === 'failed' && !print.copies_good) ||
+            (print.outcome === 'success' && (print.copies_good ?? 0) > 0),
+        )
+        .sort((first, second) =>
+          (second.finished_at ?? '').localeCompare(first.finished_at ?? ''),
+        )[0];
+
+      if (latest && (latest.copies_failed || latest.outcome === 'failed')) {
+        failures.set(part.id, failedText(latest.finished_at));
+      }
+    }
+
+    return failures;
+  });
+
+  protected remainingText(part: PartProgress): string {
+    return remainingText(part, this.failures().get(part.part_id));
+  }
 
   protected readonly isOpen = isOpen;
 
@@ -147,6 +184,27 @@ export class ModelBuilds {
   protected readonly extra = computed(() =>
     (this.build()?.progress.parts ?? []).filter((part) => part.kind !== 'needed'),
   );
+
+  protected readonly otherPartsText = computed(() => otherPartsText(this.finished(), this.extra()));
+
+  protected openPartMenu(part: PartProgress, origin: EventTarget | null): void {
+    if (!(origin instanceof HTMLElement)) {
+      return;
+    }
+
+    const entries: MenuEntry[] = [
+      { text: 'Print more of this part', run: () => this.openPanel('more', origin, part) },
+    ];
+
+    if (this.hasGoodPrint(part.part_id)) {
+      entries.push({
+        text: 'This one doesn’t work',
+        run: () => this.openPanel('failed', origin, part),
+      });
+    }
+
+    openMenu(this.surfaces, { title: this.partName(part), origin, entries });
+  }
 
   private readonly goodPrints = computed(() => {
     const byPart = new Map<string, GoodPrint[]>();
@@ -241,16 +299,7 @@ export class ModelBuilds {
       return;
     }
 
-    this.panel.set({
-      kind: 'plan',
-      projectId: '',
-      partId: '',
-      name: '',
-      request: this.planRequest(),
-    });
-    afterNextRender(() => this.element.nativeElement.scrollIntoView?.({ block: 'start' }), {
-      injector: this.injector,
-    });
+    this.openPanel('plan', null);
   }
 
   constructor() {
@@ -290,9 +339,14 @@ export class ModelBuilds {
       name: part ? this.partName(part) : '',
       request,
     });
-    // Focusing the heading also scrolls the panel into view.
     afterNextRender(
-      () => this.element.nativeElement.querySelector<HTMLElement>('h3[tabindex="-1"]')?.focus(),
+      () => {
+        const panel = this.element.nativeElement.querySelector<HTMLElement>('[data-build-panel]');
+        const heading = panel?.querySelector<HTMLElement>('h3[tabindex="-1"]');
+
+        (heading ?? panel)?.scrollIntoView?.({ block: 'center' });
+        heading?.focus({ preventScroll: true });
+      },
       { injector: this.injector },
     );
   }
@@ -307,8 +361,8 @@ export class ModelBuilds {
         return this.requests.of(`more:${projectId}:${partId}`, 'Nothing was added');
       case 'failed':
         return this.requests.of(`failed:${projectId}:${partId}`, 'Nothing was changed');
-      default:
-        return null;
+      case 'plan':
+        return this.planRequest();
     }
   }
 

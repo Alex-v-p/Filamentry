@@ -142,7 +142,7 @@ def _summarise(first: str, last: str, has_commands: bool, sha256: str | None) ->
 
     # With several filaments the total is read past: it leaves out what the colour changes take,
     # as the amounts do. A total that leaves a filament out would look complete too.
-    if used_filaments(channels) >= 2 or any(c.grams is None for c in channels):
+    if used_filaments(channels) >= 2:
         total_grams = None
     elif total_grams is None:
         total_grams = sum((c.grams for c in channels if c.grams is not None), Decimal(0)) or None
@@ -179,10 +179,7 @@ def _split(value: str) -> list[str]:
 
 def _channels(values: dict[str, str]) -> tuple[ParsedChannel, ...]:
     """Per filament figures; slots that were fed nothing are left out."""
-    if "filament used [g]" not in values:
-        return ()
-
-    grams = values["filament used [g]"].split(",")
+    grams = values["filament used [g]"].split(",") if "filament used [g]" in values else []
     millimetres = values.get("filament used [mm]", "").split(",")
     materials = values.get("filament_type", "").split(";")
     colours = values.get("filament_colour", "").split(";")

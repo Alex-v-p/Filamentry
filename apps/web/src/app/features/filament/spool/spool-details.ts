@@ -12,7 +12,7 @@ import { reservedText } from '../text/amount-text';
 import { freeText } from '../text/free-text';
 import { costText, emptySpoolText, priceText } from './detail-words';
 import { slotStays } from './slot-stays';
-import { SpoolData, freeCaption, reservedPlates } from './spool-words';
+import { SpoolData, freeCaption, hasDifferentFreeAmount, reservedPlates } from './spool-words';
 
 const MOST_STAYS = 5;
 
@@ -30,15 +30,17 @@ const MOST_STAYS = 5;
 
           <dd>{{ reserved() }}</dd>
 
-          <dt>Free to use</dt>
+          @if (showFree()) {
+            <dt>Free to use</dt>
 
-          <dd>
-            {{ free() }}
+            <dd>
+              {{ free() }}
 
-            @if (freeNote(); as note) {
-              <span class="s m block">{{ note }}</span>
-            }
-          </dd>
+              @if (freeNote(); as note) {
+                <span class="s m block">{{ note }}</span>
+              }
+            </dd>
+          }
         }
 
         <dt>Short code</dt>
@@ -169,6 +171,8 @@ export class SpoolDetailsList {
   protected readonly free = computed(() => freeText(this.page().amount).text);
 
   protected readonly freeNote = computed(() => freeCaption(this.page()));
+
+  protected readonly showFree = computed(() => hasDifferentFreeAmount(this.page()));
 
   protected readonly emptySpool = computed(() => emptySpoolText(this.spool()));
 

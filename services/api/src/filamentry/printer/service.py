@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from filamentry.activity import service as activity
-from filamentry.activity.contracts import ActivityEvent, Actor
+from filamentry.activity.contracts import APP, ActivityEvent, Actor
 from filamentry.activity.sentences import change
 from filamentry.alerts import service as alerts
 from filamentry.alerts.contracts import PrinterSource
@@ -357,6 +357,8 @@ def set_monitoring(
 
     printer = get_printer(session, printer_id, lock=True)
 
+    _record_expired_pause(session, printer, utc_now())
+
     if printer.paused == paused and (not paused or printer.paused_until == paused_until):
         return
 
@@ -377,7 +379,7 @@ def set_monitoring(
     if ended_at != paused_until:
         changes["paused_until"] = change(_moment(ended_at), _moment(paused_until))
 
-    words = history_text.monitoring_changed(paused=paused)
+    words = history_text.monitoring_changed(paused=paused, until=paused_until)
     activity.record(
         session,
         ActivityEvent(
@@ -388,6 +390,48 @@ def set_monitoring(
             target_label=printer.display_name,
             sentence=words.sentence,
             changes=changes,
+        ),
+    )
+
+
+def record_expired_pauses(session: Session) -> None:
+    now = utc_now()
+    expired = session.scalars(
+        select(Printer)
+        .where(Printer.paused_by_owner.is_(True), Printer.paused_until <= now)
+        .order_by(Printer.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+
+    for printer in expired:
+        _record_expired_pause(session, printer, now)
+
+
+def _record_expired_pause(session: Session, printer: Printer, now: datetime) -> None:
+    until = printer.paused_until
+
+    if not printer.paused_by_owner or until is None or until > now:
+        return
+
+    printer.paused = False
+    printer.paused_until = None
+
+    followed = followed_by(session, is_demo=printer.simulated)
+    if followed is None or followed.id != printer.id:
+        return
+
+    activity.record(
+        session,
+        ActivityEvent(
+            actor=APP,
+            action="printer.monitoring_resumed",
+            target_type="printer",
+            target_id=printer.id,
+            target_label=printer.display_name,
+            sentence=history_text.monitoring_changed(paused=False).sentence,
+            occurred_at=until,
+            changes={"paused": change(True, False), "paused_until": change(_moment(until), None)},
         ),
     )
 

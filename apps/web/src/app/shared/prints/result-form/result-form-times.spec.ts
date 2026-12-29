@@ -110,6 +110,27 @@ it('locks the times while saving', async () => {
 
 const log = { use: 'log', about: { name: 'Desk hook' } } as const;
 
+it('marks a future day and a future time beside their fields before saving', async () => {
+  vi.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+  await open(log, facts({ is_demo: false }));
+  const { endDay, endTime } = timeFields();
+
+  const feedback = (field: HTMLInputElement) =>
+    element.querySelector(`[id="${field.getAttribute('aria-describedby')}"]`)?.textContent;
+
+  await change(endDay, '16 Jan 2026');
+  expect(feedback(endDay)).toContain('A print cannot be logged in the future.');
+
+  await change(endDay, '15 Jan 2026');
+  await change(endTime, '19:01');
+  expect(feedback(endTime)).toContain('A print cannot be logged in the future.');
+
+  await press('Save print');
+  http.expectNone('/api/v1/printer/attempts');
+  await change(endTime, '19:00');
+  expect(endTime.getAttribute('aria-invalid')).toBeNull();
+});
+
 it('asks for the day beside the field when leaving a time without its day', async () => {
   await open(log);
   await change(timeFields().endTime, '19:30');

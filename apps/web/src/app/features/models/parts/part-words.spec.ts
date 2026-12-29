@@ -16,6 +16,10 @@ describe('part words', () => {
     expect(partStatus(partOf({ failed_prints: 2 }))).toBe('Failed twice');
   });
 
+  it('shows the known failure of a part even when other prints had unknown contents', () => {
+    expect(partStatus(partOf({ failed_prints: 1, has_unknown_prints: true }))).toBe('Failed once');
+  });
+
   it('offers splitting only for a part on several plates without a print', () => {
     expect(splitRefusal(partOf({}), 4)).toBeNull();
     expect(splitRefusal(partOf({}), 1)).not.toBeNull();

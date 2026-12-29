@@ -50,6 +50,12 @@ def original_files(session: Session) -> list[tuple[str, int]]:
     return [(sha256, size_bytes) for sha256, size_bytes in rows]
 
 
+def has_nonempty_originals(session: Session) -> bool:
+    nonempty = select(StoredFile.id).where(StoredFile.size_bytes > 0)
+
+    return session.scalar(select(nonempty.exists())) is True
+
+
 def count_originals(session: Session, *, until: datetime | None = None) -> int:
     counted = select(func.count()).select_from(StoredFile)
 

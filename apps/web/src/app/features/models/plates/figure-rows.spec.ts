@@ -22,6 +22,7 @@ function setOf(origin: 'gcode' | 'typed', grams: (string | null)[]): FigureSet {
     })),
     not_used: [],
     total_grams: '13.10',
+    state_of_grams: grams.includes(null) ? 'incomplete' : 'not_confirmed',
     duration_s: null,
     verdict: {
       state: 'not_confirmed',

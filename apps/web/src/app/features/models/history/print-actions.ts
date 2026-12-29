@@ -95,7 +95,7 @@ export class PrintActions {
 
     if (row.print.outcome === 'unknown') {
       entries.push({
-        text: 'Confirm the print',
+        text: 'Confirm print',
         unavailable: offline,
         run: () => void this.confirm(store, printId, origin),
       });

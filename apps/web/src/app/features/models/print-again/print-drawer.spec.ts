@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Surfaces } from '../../../shared/ui/surface';
 import { openPrintAgain } from './open-print-again';
-import { answerOf } from './print-testing';
-import type { PrintAgain, PrintWish } from './print-types';
+import { answerOf, lineOf } from './print-testing';
+import type { Need, PrintAgain, PrintWish } from './print-types';
 
 const URL = '/api/v1/catalogue/models/m1/print-again';
 
@@ -313,6 +313,22 @@ describe('the drawer of Print again', () => {
     });
   }
 
+  it('offers weighing before confirmation for a spool held by an ended print', async () => {
+    const line = lineOf({ verdict: 'in_use' });
+    const [spool] = line.spools;
+    line.spools = [
+      { ...spool, used_by: { attempt_id: 'print-1', end: 'ended', name: 'Test clip' } },
+    ];
+
+    await open(answerOf({ lines: [line], can_add: false }));
+
+    const actions = [...document.querySelectorAll('button')]
+      .map((item) => item.textContent?.trim())
+      .filter((label) => label === 'Weigh Black A' || label === 'Confirm print');
+
+    expect(actions).toEqual(['Weigh Black A', 'Confirm print']);
+  });
+
   it('only navigates to the planner, and closes once the page is there', async () => {
     const ref = await open(answerOf());
     const closed = vi.fn();
@@ -322,9 +338,12 @@ describe('the drawer of Print again', () => {
     await settle();
     ref.beforeClosed(closed);
 
-    [...document.querySelectorAll('a')]
-      .find((one) => one.textContent!.includes('planner'))!
-      .click();
+    const openPlan = [...document.querySelectorAll('a')].find(
+      (link) => link.textContent?.trim() === 'Open plan',
+    );
+
+    expect(openPlan?.getAttribute('href')).toBe('/planner');
+    openPlan!.click();
     await settle();
 
     // Closing steps back in the history, which would cancel the way to the planner.
@@ -360,6 +379,43 @@ describe('the drawer of Print again', () => {
 
     expect(document.body.textContent).toContain('Copy 1, Plate 1:');
     expect(document.body.textContent).toContain('Copy 1, Plate 3:');
+  });
+
+  it('puts the missing-time reason and shortcut beside Add to plan', async () => {
+    const plate = { ...answerOf().plates[0], duration_s: null, duration_from: null };
+
+    await open(
+      answerOf({
+        plates: [plate],
+        can_add: false,
+        still_needed: [{ code: 'print_time', plate_id: plate.plate_id } as Need],
+      }),
+    );
+
+    const add = button('Add to plan');
+    const footer = add.closest('[data-surface-buttons]')!;
+    const reason = footer.querySelector('#print-add-reason');
+
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('aria-describedby')).toBe('print-add-reason');
+    expect(reason?.textContent).toContain('Add a print time to continue.');
+    const quietCopy = [...document.querySelectorAll('fieldset p.s.m')].map((p) =>
+      p.textContent?.trim(),
+    );
+
+    expect(quietCopy).toContain('Print time unknown');
+
+    const shortcut = [...footer.querySelectorAll('button')].find(
+      (control) => control.textContent?.trim() === 'Add print time',
+    )!;
+    shortcut.click();
+    await settle();
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Hours, Plate 1');
+    expect(
+      document.querySelector<HTMLInputElement>('input[aria-label="Hours, Plate 1"]')?.value,
+    ).toBe('');
+    http.expectNone(`${URL}/plan-item`);
   });
 
   it('offers no fields for another material, and says where the sliced file goes', async () => {

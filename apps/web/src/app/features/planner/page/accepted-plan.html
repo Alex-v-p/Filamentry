@@ -1,7 +1,11 @@
 <div class="row sp wrap g12">
   <!-- The width it wants, so on a phone the buttons go below it instead of breaking the title. -->
   <div class="grow basis-60">
-    <h2 class="t1">{{ page().title }}</h2>
+    <div class="row g8 wrap">
+      <h2 class="t1">{{ page().title }}</h2>
+
+      <app-demo-mark [demo]="page().is_demo" />
+    </div>
 
     <p class="m">{{ subline() }}</p>
   </div>
@@ -237,7 +241,11 @@
 
   <ng-content select="[failedPlate]" />
 
-  <app-plate-table [rows]="tableRows()" (menuAsked)="openPlateMenu($event)" />
+  <app-plate-table
+    [rows]="tableRows()"
+    [hasDemoMark]="page().is_demo"
+    (menuAsked)="openPlateMenu($event)"
+  />
 
   @if (data().platesTotal > tableRows().length) {
     <p class="s m">

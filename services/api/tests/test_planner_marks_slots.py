@@ -79,6 +79,23 @@ def test_the_history_names_the_chosen_spool(scene: PlannerScene, number: str, sp
     assert named == [spool]
 
 
+@pytest.mark.parametrize(("spool", "slot"), [("Black C", 3), ("Black D", None)])
+def test_the_started_row_does_not_show_the_planned_slot(
+    scene: PlannerScene, client: TestClient, spool: str, slot: int | None
+) -> None:
+    mark(scene, "10", spool)
+
+    response = client.get("/api/v1/planner/plates", params={"q": "10"})
+    assert response.status_code == 200
+    [row] = [
+        item
+        for item in response.json()["items"]
+        if item["plate"]["run_id"] == str(scene.runs["10"])
+    ]
+    assert row["has_started"]
+    assert row["lines"][0]["slot"] == slot
+
+
 def test_the_running_print_holds_the_chosen_spool_and_no_other(scene: PlannerScene) -> None:
     before = scene.amounts("Black A")
     attempt_id, _ = mark(scene, "10", "Black C")

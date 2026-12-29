@@ -86,6 +86,10 @@ describe('ProjectsPage', () => {
       .click();
   }
 
+  it('links to the current plan', () => {
+    expect(button('Open plan').getAttribute('href')).toBe('/planner');
+  });
+
   it('stops a project after the question, and Undo opens it again', async () => {
     await askToStop();
 

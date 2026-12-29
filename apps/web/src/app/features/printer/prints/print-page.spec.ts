@@ -1,9 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 
+import { DemoState } from '../../../core/demo/demo-state';
+import { Clock } from '../../../core/format/clock';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import type { AttemptView } from '../../../shared/prints/result-form/api-types';
 import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import { cleanUpPage, setUpSurfaces, settle } from '../../../shared/ui/surface/surface-testing';
@@ -19,6 +23,7 @@ const PRINT = {
     version: 2,
     label: 'Test clip',
     origin: 'manual',
+    is_demo: false,
     state: 'succeeded',
     contents: [{ model_name: 'Clip' }],
     match: null,
@@ -56,7 +61,7 @@ const line = (spool: typeof BLACK, channel: number) => ({
   origin: 'slicer',
 });
 
-async function openPrint() {
+async function openPrint(providers: Provider[] = []) {
   const params = convertToParamMap({ id: 'print-1' });
 
   TestBed.configureTestingModule({
@@ -64,6 +69,7 @@ async function openPrint() {
   });
   await setUpSurfaces({
     providers: [
+      ...providers,
       {
         provide: ActivatedRoute,
         useValue: { paramMap: of(params), snapshot: { paramMap: params, routeConfig: null } },
@@ -78,7 +84,45 @@ async function openPrint() {
 }
 
 describe('the page of one print', () => {
-  afterEach(() => cleanUpPage());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanUpPage();
+  });
+
+  it('draws filled observation lanes with times and names the gaps in the table', async () => {
+    const { fixture, http } = await openPrint();
+    const attempt = { ...PRINT.attempt, origin: 'observed' };
+
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({ ...PRINT, attempt });
+    await settle();
+    http.expectOne('/api/v1/printer/attempts/print-1/form').flush({ lines: [] });
+    http
+      .expectOne((request) => request.url === '/api/v1/printer/attempts/print-1/timeline')
+      .flush({
+        items: [
+          {
+            kind: 'status_gap',
+            began_at: '2026-01-15T18:10:00Z',
+            ended_at: '2026-01-15T18:20:00Z',
+            values: {},
+          },
+        ],
+        total: 1,
+      });
+    await settle();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const timeline = [...page.querySelectorAll('section')].find(
+      (section) => section.querySelector('h2')?.textContent.trim() === 'What was seen',
+    )!;
+    const tracks = timeline.querySelector('table')?.previousElementSibling;
+    expect(tracks?.textContent).toContain('19:00 to 19:30');
+    expect(tracks?.querySelectorAll('span.bg-ink')).toHaveLength(3);
+    expect(tracks?.querySelectorAll('span.hatch')).toHaveLength(1);
+    expect(timeline.querySelector('tbody')?.textContent).toContain('19:10 to 19:20');
+    expect(timeline.querySelector('tbody')?.textContent).toContain('Status not observed');
+  });
 
   it('shows the saved fit before the print page reload answers', async () => {
     const { fixture, http } = await openPrint();
@@ -162,7 +206,64 @@ describe('the page of one print', () => {
     fixture.destroy();
   });
 
+  it.each([
+    {
+      isDemo: true,
+      showsFullDates: false,
+      startedAt: PRINT.attempt.started_at,
+      text: 'today, 19:00',
+    },
+    {
+      isDemo: true,
+      showsFullDates: true,
+      startedAt: PRINT.attempt.started_at,
+      text: 'Thu 15 Jan 2026, 19:00',
+    },
+    {
+      isDemo: false,
+      showsFullDates: false,
+      startedAt: PRINT.attempt.started_at,
+      text: '15 Jan 2026, 19:00',
+    },
+    {
+      isDemo: false,
+      showsFullDates: false,
+      startedAt: '2027-01-15T18:00:00Z',
+      text: 'today, 19:00',
+    },
+  ])(
+    'shows the manual start as $text (demo print: $isDemo, full demo dates: $showsFullDates)',
+    async ({ isDemo, showsFullDates, startedAt, text }) => {
+      const now = Date.parse('2027-01-15T19:00:00Z');
+      const recordedNow = Date.parse('2026-01-15T19:00:00Z');
+      const { fixture, http } = await openPrint([
+        { provide: Clock, useValue: { now: signal(now) } },
+        {
+          provide: DemoState,
+          useValue: { usesFullDates: signal(showsFullDates), showsMarks: signal(true) },
+        },
+        {
+          provide: PRINTER_STATUS_SOURCE,
+          useValue: { snapshot: signal({ clockOffsetMs: showsFullDates ? 0 : recordedNow - now }) },
+        },
+      ]);
+      await settle();
+      http.expectOne('/api/v1/printer/prints/print-1').flush({
+        ...PRINT,
+        attempt: { ...PRINT.attempt, is_demo: isDemo, started_at: startedAt },
+      });
+      await settle();
+
+      const start = fixture.nativeElement.querySelector(
+        `time[datetime="${startedAt}"]`,
+      ) as HTMLTimeElement;
+      expect(start.closest('p')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`Started ${text}`);
+    },
+  );
+
   it('shows the saved start and calls each slot by its filament number', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-20T12:00:00Z'));
+
     const params = convertToParamMap({ id: 'print-1' });
 
     TestBed.configureTestingModule({
@@ -195,7 +296,7 @@ describe('the page of one print', () => {
       [...one.children].map(textOf),
     );
 
-    expect(textOf(element)).toContain('Started 15 Jan 2026, 19:00');
+    expect(textOf(element)).toContain('Started Thu 15 Jan, 19:00');
     expect(used[0]).toMatch(/^Black A B-04.*Slot 1Before/);
     expect(used[1]).toMatch(/^White W-01.*Slot 2Before/);
     expect(loaded).toEqual([

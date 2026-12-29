@@ -4,11 +4,61 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
-- The sample AI answers the example questions in search. Filament questions use the whole colour and material name, and plan questions use the sample plan. Latest runs explains when an answer wasn’t prepared.
-- The Printer page explains how to start the simulated printer after 30 seconds without a first status or picture.
-- Search only offers questions while written answers are available. AI settings says “Not set up” when there is no connection configured.
-- Alerts and Settings agree on how many alert kinds are on, and say why camera alerts are unavailable.
-- Demo slots explain when your own slots come back.
+- What’s left and Plates show known failures, including while a retry is planned.
+- Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
+- Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.
+- Sample-spool weighing questions use the recording’s clock and show the real weighing time.
+- Build forms scroll into view and focus their heading.
+- Activity finds logged and removed prints under Filament when a spool is linked.
+- Print dates and Activity removal details use the shared short form.
+- Filament leaves room after its warning, and Printer has one phone title.
+- Settings shows the AI setup link in place of unavailable switches.
+- The fit question has three choices, and print details omit automatic zero-gram placeholder lines.
+- Figures from prints under a minute are excluded from planning.
+- The library’s large tile opens a pictured model.
+- Empty searches hide the save action.
+- Queued model previews say “Preview pending”.
+- Builds show pieces still needed and put part actions in menus.
+- Plate details expand in place.
+- Adding a print time keeps current slicer grams and the explicit plate total. Otherwise the grams fields start empty and say why.
+- Plate rows show estimates to confirm, known grams by colour, and unchecked shapes. Each plan warning has its own line.
+- Print again explains what blocks “Add to plan” and shows filament per copy.
+- Other names accepts comma-separated entries, keeps the first spelling, and offers Undo.
+- G-code imports keep extra filaments and use the stated total for a sole filament.
+- Import filenames keep both ends visible when shortened.
+- Filament shows held spools first, with Weigh, Confirm print or Enter grams.
+- Spool pages offer one Weigh action and keep unknown amounts explicit.
+- Slot pages explain when your own slots return and show clearer choices and times.
+- Spool corrections focus the field when it loads.
+- The planner names what to take off and what to start in OrcaSlicer.
+- Project rows count optional plates and omit repeated demo marks.
+- Started plates use recorded slot information.
+- Deadline and plan acceptance labels follow the planner’s clock across midnight.
+- Links to the current plan say “Open plan”.
+- Print confirmation actions say “Confirm print”.
+- Print again puts weighing before confirmation for a held spool.
+- Print details show filled observation bars.
+- “Started” uses the print’s own clock, with a full date for demo prints viewed beside another source.
+- Same print marks estimates and shows amounts after weighing when the total is unknown.
+- Future times on your own logged prints are flagged beside the fields.
+- Printer fits the whole camera picture and shows the last picture time while waiting.
+- Printer explains how to start the simulated printer after 30 seconds without status or a picture.
+- Camera detection keeps earlier print names and dates visible above results.
+- Sample alert and camera dates follow the recording when selected.
+- Alert amounts stay with their units, and finish changes read in time order.
+- Dates and times use a short form such as “today, 19:45”.
+- Alerts and Settings agree on how many alert kinds are on and why camera alerts are unavailable.
+- The sample AI answers example searches using full filament names and the sample plan.
+- Search offers questions while written answers are available.
+- AI settings explains setup and offers the sample AI when available.
+- AI settings shows the saved “Use AI” choice while the sample AI is off.
+- Latest runs explains when an answer wasn’t prepared.
+- AI requests time out while waiting for headers or replies.
+- Storage shows missing-backup status once, clarifies sizes, and distinguishes missing measurements and watched folders.
+- Activity finds single and grouped print settlements under Filament.
+- Activity records monitoring resuming only for the watched printer.
+- Older alerts without undo details no longer offer Undo.
+- Downloads ask the browser to avoid caching original files.
 
 - **Slicer and real use:** Planning settings compare slicer grams with confirmed prints that have weighed or typed grams. A suggested spare percentage fills the field for you to review and save.
 - **Estimate Undo:** Activity can undo a typed estimate and put it back again. Naming a missing filament colour or material stays in Activity without an Undo button.

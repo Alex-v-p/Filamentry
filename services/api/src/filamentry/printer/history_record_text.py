@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
-from filamentry.activity.sentences import amount
+from filamentry.activity.sentences import amount, calendar_date
 from filamentry.core.clock import utc_now
 from filamentry.library.contracts import FitResult
 from filamentry.printer.contracts import OwnerResult, WaitingBecause
@@ -217,7 +217,7 @@ def print_removed(
         sentence=t"Removed {subject.print_of}",
         detail=joined(
             [
-                f"Logged by hand on {logged_at:%-d %B}.",
+                f"Logged by hand on {calendar_date(logged_at)}.",
                 *(t"{amount(grams)} went back on {spool}." for grams, spool in went_back),
                 *reservations.lines,
             ]

@@ -42,13 +42,18 @@ const AT_18_12 = '2026-01-15T17:12:00Z';
 function weighed(changes: Partial<NonNullable<FormLine['question']>> = {}): ResultFormFacts {
   const question = {
     weighed_at: AT_18_12,
+    effective_weighed_at: changes.weighed_at ?? AT_18_12,
     net_g: '171',
     seen_running: false,
     first_part_g: '12',
     ...changes,
   };
 
-  return facts({ basis: 'weighed', lines: [{ ...line, question }] });
+  return facts({
+    basis: 'weighed',
+    end: { ended_by: '2026-01-15T18:30:00Z', earliest_at: null, is_seen: false },
+    lines: [{ ...line, question }],
+  });
 }
 
 /** Presses the main button; the server says that something came in between. */
@@ -236,6 +241,61 @@ function samePrint(other: string): ResultFormFacts['same_print'] {
     runs: 'ended',
   };
 }
+
+it('labels both records and compares known grams with unknown grams', async () => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  http.expectOne('/api/v1/printer/attempts/first').flush({
+    ...attempt,
+    id: 'first',
+    usage_lines: [{ grams: '7.25' }, { grams: null }],
+  });
+  await settle();
+
+  const table = element.querySelector('app-same-print-question table')!;
+  expect(
+    [...table.querySelectorAll('th[scope="col"]')].map((cell) => cell.textContent.trim()),
+  ).toEqual(['Detail', 'This record', 'Other record']);
+  const grams = [...table.querySelectorAll('tbody tr')].find(
+    (row) => row.querySelector('th')?.textContent === 'Filament used',
+  );
+  expect(grams?.textContent).toContain('Unknown');
+  expect(grams?.textContent).toContain('7.25 g known, total unknown');
+});
+
+it.each([
+  {
+    lines: [
+      { grams: '7.25', provenance: 'slicer' },
+      { grams: '2.75', provenance: 'measured', after_weigh_in_g: '1.00' },
+    ],
+    words: '10.00 g including estimates',
+  },
+  {
+    lines: [{ grams: null, after_weigh_in_g: '6.00' }, { grams: null }],
+    words: 'At least 6.00 g after weighing, total unknown',
+  },
+  {
+    lines: [
+      { grams: '7.25', provenance: 'slicer' },
+      { grams: null, after_weigh_in_g: '6.00' },
+    ],
+    words: '7.25 g including estimates. At least 6.00 g after weighing, total unknown',
+  },
+])('describes the source and limits of recorded grams as $words', async ({ lines, words }) => {
+  await open(confirm, facts({ same_print: samePrint('first') }));
+  http.expectOne('/api/v1/printer/attempts/first').flush({
+    ...attempt,
+    id: 'first',
+    usage_lines: lines,
+  });
+  await settle();
+
+  const grams = [...element.querySelectorAll('app-same-print-question tbody tr')].find(
+    (row) => row.querySelector('th')?.textContent === 'Filament used',
+  );
+
+  expect(grams?.querySelectorAll('td')[1].textContent?.trim()).toBe(words);
+});
 
 it('asks about the next print after "They’re two prints"', async () => {
   await open(confirm, facts({ same_print: samePrint('first') }));

@@ -3,6 +3,7 @@
  * plates on this page"). `PlateFigures` is the row "Estimate" of Details; `PlateFigureList` is the
  * same for one plate that the caller already has.
  */
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -25,6 +26,7 @@ import { Connection } from '../../../core/shell/connection';
 import { formatDuration } from '../../../core/format/duration';
 import { formatGrams } from '../../../core/format/grams';
 import { colourWords } from '../../../shared/estimate/estimate-values';
+import { verdictLines } from '../../../shared/figures/figure-words';
 import { Button } from '../../../shared/ui/button/button';
 import { Status } from '../../../shared/ui/feedback';
 import { Surfaces } from '../../../shared/ui/surface';
@@ -35,153 +37,249 @@ import { ProjectAnswer, ProjectQuestion } from '../../../shared/adding/project-q
 import { FileRow, SliceFirstNote } from '../files/file-actions';
 import { FigureDecision, PrintMemory } from '../print-again/print-memory';
 import { openEstimate } from './estimate-dialog';
-import { FiguresPlan } from './figures-plan';
+import { FiguresPlan, planLines } from './figures-plan';
 import { FigureRows, figureRows } from './figure-rows';
 import { PlateFiguresData, revisionPlates } from './plate-data';
 
 /** Without it the row "Estimate" stays closed. */
 export const PLATE_FIGURES_IS_BUILT = true;
 
+const EMPTY_GRAMS_NOTE = {
+  old: 'The grams are from an older slice.',
+  not_confirmed: 'The grams are from a slice that hasn’t been confirmed.',
+  couldnt_compare: 'The slice couldn’t be compared with this plate.',
+  incomplete: 'The grams are missing or need to be checked.',
+};
+
 @Component({
   selector: 'app-plate-figure-list',
-  imports: [Button, FiguresPlan, ProjectQuestion, SliceFirstNote, Status],
-  host: { class: 'col g12' },
+  imports: [Button, FiguresPlan, NgTemplateOutlet, ProjectQuestion, SliceFirstNote, Status],
+  host: { class: 'col', '[class.g4]': 'compact()', '[class.g12]': '!compact()' },
   template: `
-    @if (current(); as figures) {
-      <div class="col g4">
-        <div class="row wrap g12">
-          @if (figures.total) {
-            <b class="num">{{ figures.total }}</b>
+    <ng-template #numbers let-figures>
+      <div class="row wrap g8">
+        @if (figures.total) {
+          <b class="num">{{ figures.total }}</b>
+        } @else if (compact()) {
+          @for (line of figures.colours; track $index) {
+            <span class="s num">{{ line }}</span>
           }
-
-          <span class="num">{{ figures.time }}</span>
-
-          <app-status
-            [kind]="figures.state.kind"
-            [icon]="figures.state.icon"
-            [words]="figures.state.word"
-          />
-        </div>
-
-        @for (line of figures.colours; track $index) {
-          <span class="s num">{{ line }}</span>
         }
 
-        <span class="s m [overflow-wrap:anywhere]">{{ figures.source }}</span>
+        @if (figures.set.duration_s === null) {
+          <span class="s m">Time unknown</span>
+        } @else {
+          <span class="num">{{ figures.time }}</span>
+        }
 
-        @for (line of figures.lines; track $index) {
-          <span class="s m">{{ line }}</span>
+        <app-status
+          [kind]="figures.state.kind"
+          [icon]="figures.state.icon"
+          [words]="figures.state.word"
+        />
+
+        @if (figures.set.shape_not_checked) {
+          <span class="s text-warn">Shape not checked</span>
         }
       </div>
+    </ng-template>
+
+    @if (compact()) {
+      @if (current(); as figures) {
+        <ng-container
+          [ngTemplateOutlet]="numbers"
+          [ngTemplateOutletContext]="{ $implicit: figures }"
+        />
+      } @else {
+        <p class="s m">No estimate yet</p>
+      }
+
+      @if (attention(); as reason) {
+        <p class="s text-warn">{{ reason }}</p>
+      }
+
+      @for (warning of planWarnings(); track warning.text) {
+        <p class="s text-warn">{{ warning.text }}</p>
+      }
+
+      @if (hasUnconfirmedBeside()) {
+        <p class="s text-warn">Confirm the new estimate in Details.</p>
+      }
+
+      @if (isTimeMissing()) {
+        <button
+          type="button"
+          class="link min-h-11 self-start"
+          [disabled]="connection.isOffline() || isBusy()"
+          (click)="enter($event, true)"
+        >
+          Add print time
+        </button>
+      }
+
+      <details>
+        <summary
+          class="link min-h-11 content-center"
+          [attr.aria-label]="'Details for plate ' + plate().number"
+        >
+          Details
+        </summary>
+        <div class="col g12 pt-2">
+          <ng-content />
+          <ng-container [ngTemplateOutlet]="details" />
+        </div>
+      </details>
     } @else {
-      <p class="m">None yet</p>
+      <ng-container [ngTemplateOutlet]="details" />
     }
 
-    @for (figures of others(); track figures.id) {
-      <div class="col g4 border-line border-t pt-3">
-        <span class="s">
-          <b>{{ figures.set.summary.state === 'old' ? 'Old estimate' : 'Not used yet' }}</b>
-        </span>
-
-        <div class="row wrap g12" [class.line-through]="figures.set.summary.state === 'old'">
-          @if (figures.total) {
-            <span class="num">{{ figures.total }}</span>
+    <ng-template #details>
+      @if (current(); as figures) {
+        <div class="col g4">
+          @if (!compact()) {
+            <ng-container
+              [ngTemplateOutlet]="numbers"
+              [ngTemplateOutletContext]="{ $implicit: figures }"
+            />
           }
 
-          <span class="num">{{ figures.time }}</span>
+          @if (!compact() || figures.total) {
+            @for (line of figures.colours; track $index) {
+              <span class="s num">{{ line }}</span>
+            }
+          }
+
+          <span class="s m [overflow-wrap:anywhere]">{{ figures.source }}</span>
+
+          @for (line of figures.lines; track $index) {
+            <span class="s m">{{ line }}</span>
+          }
         </div>
+      } @else {
+        <p class="m">None yet</p>
+      }
 
-        @for (line of figures.colours; track $index) {
-          <span class="s num">{{ line }}</span>
-        }
+      @for (figures of others(); track figures.id) {
+        <div class="col g4 border-line border-t pt-3">
+          <span class="s">
+            <b>{{ figures.set.summary.state === 'old' ? 'Old estimate' : 'Not used yet' }}</b>
+          </span>
 
-        <span class="s m [overflow-wrap:anywhere]">{{ figures.source }}</span>
+          <div class="row wrap g12" [class.line-through]="figures.set.summary.state === 'old'">
+            @if (figures.total) {
+              <span class="num">{{ figures.total }}</span>
+            }
 
-        @for (line of figures.lines; track $index) {
-          <span class="s m">{{ line }}</span>
-        }
+            <span [class]="figures.set.duration_s === null ? 's m' : 'num'">{{
+              figures.time
+            }}</span>
 
-        @if (figures.set.summary.state === 'current') {
-          <button
-            appButton
-            small
-            class="self-start"
-            [busy]="isBusy()"
-            (click)="use(figures, $event.currentTarget)"
-          >
-            Use these figures
-          </button>
-        }
+            @if (figures.set.shape_not_checked) {
+              <span class="s text-warn">Shape not checked</span>
+            }
+          </div>
 
-        @if (figures.set.summary.state === 'not_confirmed') {
-          <button
-            appButton
-            small
-            class="self-start"
-            [busy]="isBusy()"
-            (click)="confirm(figures, $event.currentTarget)"
-          >
-            I sliced it as it is now
-          </button>
-        }
+          @for (line of figures.colours; track $index) {
+            <span class="s num">{{ line }}</span>
+          }
+
+          <span class="s m [overflow-wrap:anywhere]">{{ figures.source }}</span>
+
+          @for (line of figures.lines; track $index) {
+            <span class="s m">{{ line }}</span>
+          }
+
+          @if (figures.set.summary.state === 'current') {
+            <button
+              appButton
+              small
+              class="self-start"
+              [busy]="isBusy()"
+              (click)="use(figures, $event.currentTarget)"
+            >
+              Use these figures
+            </button>
+          }
+
+          @if (figures.set.summary.state === 'not_confirmed') {
+            <button
+              appButton
+              small
+              class="self-start"
+              [busy]="isBusy()"
+              (click)="confirm(figures, $event.currentTarget)"
+            >
+              I sliced it as it is now
+            </button>
+          }
+        </div>
+      }
+
+      @if (inPlan.problem()) {
+        <p class="s m">
+          Your plan didn’t load.
+          <button type="button" class="link" (click)="inPlan.reload()">Try again</button>
+        </p>
+      } @else if (inPlan.data()?.plan; as effect) {
+        <app-figures-plan [effects]="[effect]" />
+      }
+
+      @if (currentNotConfirmed(); as figures) {
+        <button
+          appButton
+          small
+          class="self-start"
+          [busy]="isBusy()"
+          (click)="confirm(figures, $event.currentTarget)"
+        >
+          I sliced it as it is now
+        </button>
+      }
+
+      @if (question(); as question) {
+        <app-project-question
+          code="which_project"
+          (answered)="answerProject($event, question.new_file_id)"
+        />
+      }
+
+      @if (asksShape(); as set) {
+        <app-project-question
+          code="shape_sliced"
+          (answered)="answerShape($event, set.estimate_id)"
+        />
+      }
+
+      @if (sliceFirst(); as file) {
+        <app-slice-first [file]="file.file" />
+      }
+
+      <div class="row wrap g8">
+        <button
+          type="button"
+          class="btn sm"
+          [disabled]="connection.isOffline() || isBusy()"
+          (click)="attach($event)"
+        >
+          Attach sliced file
+        </button>
+
+        <button
+          type="button"
+          class="btn sm quiet"
+          [disabled]="connection.isOffline() || isBusy()"
+          (click)="enter($event, !compact() && isTimeMissing())"
+        >
+          {{
+            isTimeMissing() && !compact()
+              ? 'Add print time'
+              : current()
+                ? 'Change estimate'
+                : 'Enter estimate'
+          }}
+        </button>
       </div>
-    }
-
-    @if (inPlan.problem()) {
-      <p class="s m">
-        Your plan didn’t load.
-        <button type="button" class="link" (click)="inPlan.reload()">Try again</button>
-      </p>
-    } @else if (inPlan.data()?.plan; as effect) {
-      <app-figures-plan [effects]="[effect]" />
-    }
-
-    @if (currentNotConfirmed(); as figures) {
-      <button
-        appButton
-        small
-        class="self-start"
-        [busy]="isBusy()"
-        (click)="confirm(figures, $event.currentTarget)"
-      >
-        I sliced it as it is now
-      </button>
-    }
-
-    @if (question(); as question) {
-      <app-project-question
-        code="which_project"
-        (answered)="answerProject($event, question.new_file_id)"
-      />
-    }
-
-    @if (asksShape(); as set) {
-      <app-project-question code="shape_sliced" (answered)="answerShape($event, set.estimate_id)" />
-    }
-
-    @if (sliceFirst(); as file) {
-      <app-slice-first [file]="file.file" />
-    }
-
-    <div class="row wrap g8">
-      <button
-        type="button"
-        class="btn sm"
-        [disabled]="connection.isOffline() || isBusy()"
-        (click)="attach($event)"
-      >
-        Attach sliced file
-      </button>
-
-      <button
-        type="button"
-        class="btn sm quiet"
-        [disabled]="connection.isOffline() || isBusy()"
-        (click)="enter($event)"
-      >
-        {{ current() ? 'Change' : 'Enter estimate' }}
-      </button>
-    </div>
+    </ng-template>
   `,
 })
 export class PlateFigureList {
@@ -192,6 +290,8 @@ export class PlateFigureList {
   readonly plate = input.required<PlateFiguresData>();
 
   readonly files = input.required<readonly FileRow[]>();
+
+  readonly compact = input(false);
 
   readonly changed = output<void>();
 
@@ -235,8 +335,14 @@ export class PlateFigureList {
     return set ? figureRows(set, this.files()) : null;
   });
 
+  protected readonly isTimeMissing = computed(() => this.current()?.set.duration_s == null);
+
   protected readonly others = computed(() =>
     this.plate().beside.map((set) => figureRows(set, this.files())),
+  );
+
+  protected readonly hasUnconfirmedBeside = computed(() =>
+    this.plate().beside.some((set) => set.summary.state === 'not_confirmed'),
   );
 
   protected readonly currentNotConfirmed = computed(() => {
@@ -267,6 +373,56 @@ export class PlateFigureList {
     }
 
     return { file: this.files().find((file) => file.id === next.model_file_id) ?? null };
+  });
+
+  protected readonly attention = computed(() => {
+    const figures = this.current();
+    const set = figures?.set;
+
+    if (this.question()) {
+      return 'Choose which project file to use.';
+    }
+
+    if (this.asksShape()) {
+      return 'Confirm which shape was sliced.';
+    }
+
+    if (this.sliceFirst()) {
+      return 'Add a sliced file for this plate.';
+    }
+
+    if (!set) {
+      if (this.hasUnconfirmedBeside()) {
+        return null;
+      }
+
+      return this.others().length ? 'Choose or confirm an estimate in Details.' : null;
+    }
+
+    if (set.conflicts.length) {
+      return 'The figures in the sliced file disagree.';
+    }
+
+    if (set.summary.state !== 'current') {
+      return (
+        verdictLines(set.verdict)[0] ??
+        (set.summary.state === 'not_confirmed'
+          ? 'Confirm that the file was sliced as it is now.'
+          : 'Check the estimate for this plate.')
+      );
+    }
+
+    if (set.colour_change_waste === 'probably_missing') {
+      return 'Filament flushed between colours is probably not included.';
+    }
+
+    return null;
+  });
+
+  protected readonly planWarnings = computed(() => {
+    const plan = this.inPlan.data()?.plan;
+
+    return plan ? planLines([plan]).filter((line) => line.isWarning) : [];
   });
 
   /** The plan or a spool may have changed elsewhere: read it again when the page is. */
@@ -374,15 +530,23 @@ export class PlateFigureList {
     );
   }
 
-  protected enter(event: Event): void {
+  protected enter(event: Event, addTime: boolean): void {
     const plate = this.plate();
 
-    // Slicer figures are replaced from an empty start; the owner's own are changed.
-    const figures = plate.figures?.summary.origin === 'typed' ? plate.figures : null;
+    const before = plate.figures;
+    const gramsState = before?.state_of_grams;
+    const fillGrams = addTime ? gramsState === 'current' : before?.summary.origin === 'typed';
+    const figures = fillGrams ? before : null;
 
     openEstimate(
       this.surfaces,
       {
+        addTime,
+        keepGrams: addTime && !!figures && figures.summary.origin !== 'typed',
+        emptyGramsNote:
+          addTime && gramsState && gramsState !== 'current'
+            ? EMPTY_GRAMS_NOTE[gramsState]
+            : undefined,
         typed: figures
           ? [
               {
@@ -390,6 +554,7 @@ export class PlateFigureList {
                 channels: figures.channels,
                 not_used: figures.not_used,
                 duration_s: figures.duration_s,
+                total_grams: figures.total_grams,
                 grams_include_waste: figures.grams_include_waste,
               },
             ]

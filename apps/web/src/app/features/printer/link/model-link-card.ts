@@ -34,7 +34,7 @@ type AttemptView = components['schemas']['AttemptView'];
 
         @if (planWords(); as words) {
           <p class="s m">{{ words }}</p>
-          <a class="link s self-start" [routerLink]="planLink">Open the plan</a>
+          <a class="link s self-start" [routerLink]="planLink">Open plan</a>
         }
 
         <div class="row g8 wrap">

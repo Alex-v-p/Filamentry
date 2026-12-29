@@ -15,7 +15,7 @@ const PRINTER = {
   camera: { state: 'fresh', frozen: false, received_at: null },
 } as unknown as PrinterData;
 
-async function setup() {
+async function setup(printer = PRINTER) {
   TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   await setUpSurfaces();
   vi.useFakeTimers({ now: Date.parse('2026-04-01T10:00:00Z') });
@@ -26,19 +26,21 @@ async function setup() {
   const fixture = TestBed.createComponent(CameraPanel);
   const set = (name: string, value: unknown) => fixture.componentRef.setInput(name, value);
 
-  set('printer', PRINTER);
+  set('printer', printer);
   set('state', 'printing');
   set('isStatusLost', false);
   set('nowMs', RECORDING_MS);
   document.body.append(fixture.nativeElement as HTMLElement);
   TestBed.tick();
 
-  TestBed.inject(HttpTestingController)
-    .expectOne('/api/v1/printer/printers/p1/camera/frame')
-    .flush(new Uint8Array([1]).buffer, {
-      headers: { 'X-Received-At': new Date(RECORDING_MS).toISOString() },
-    });
-  TestBed.tick();
+  if (!printer.monitoring_paused) {
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/printer/printers/p1/camera/frame')
+      .flush(new Uint8Array([1]).buffer, {
+        headers: { 'X-Received-At': new Date(RECORDING_MS).toISOString() },
+      });
+    TestBed.tick();
+  }
 
   return {
     set,
@@ -57,6 +59,30 @@ describe('the camera picture', () => {
   afterEach(() => {
     vi.useRealTimers();
     cleanUpPage();
+  });
+
+  it('shows a short neutral placeholder with the last picture time while paused', async () => {
+    const { element, set, wait } = await setup();
+
+    expect(element.querySelector('figure img')?.classList).toContain('object-contain');
+    set('printer', {
+      ...PRINTER,
+      monitoring_paused: true,
+      camera: { ...PRINTER.camera, received_at: new Date(RECORDING_MS).toISOString() },
+    });
+    await wait(0);
+
+    const placeholder = element.querySelector('.tile')!;
+    expect(placeholder.querySelector('img')).toBeNull();
+    expect(placeholder.className).toBe('tile col g8 items-center p-4 text-center');
+    expect(placeholder.textContent).toContain('Not watching');
+    expect(placeholder.textContent).toContain('Last picture 18:16');
+  });
+
+  it('keeps the last picture time unknown when there has been no picture', async () => {
+    const { element } = await setup({ ...PRINTER, monitoring_paused: true });
+
+    expect(element.querySelector('.tile')?.textContent).toContain('Last picture Unknown');
   });
 
   it('is grey and named "not live" once it is old, also on the full screen', async () => {

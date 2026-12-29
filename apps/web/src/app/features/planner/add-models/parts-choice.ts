@@ -5,7 +5,7 @@
 import {
   Component,
   ElementRef,
-  afterNextRender,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -13,6 +13,7 @@ import {
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -90,6 +91,8 @@ export class PartsChoice {
   private readonly api = inject(ApiClient);
 
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
   readonly modelId = input.required<string>();
 
@@ -216,7 +219,7 @@ export class PartsChoice {
     });
 
     // Focus moves to the title, so that each next model is announced.
-    afterNextRender(() => this.element.nativeElement.querySelector<HTMLElement>('h2')?.focus());
+    afterRenderEffect(() => this.focusTitle());
   }
 
   /** For the page around it, after the server said that pieces went elsewhere. */
@@ -227,7 +230,7 @@ export class PartsChoice {
   }
 
   focusTitle(): void {
-    this.element.nativeElement.querySelector<HTMLElement>('h2')?.focus();
+    this.title()?.nativeElement.focus();
   }
 
   /** "1 already printed, none to print" (Q24.32). */

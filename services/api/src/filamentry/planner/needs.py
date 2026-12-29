@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 
 from filamentry.core.signals import Provenance
 from filamentry.imports import service as imports
-from filamentry.imports.contracts import ChannelRequirement, ModelFileFacts, PlateFacts
+from filamentry.imports.contracts import (
+    MIN_PRINT_ESTIMATE_S,
+    ChannelRequirement,
+    ModelFileFacts,
+    PlateFacts,
+)
 from filamentry.library import service as library
 from filamentry.library.contracts import PartInfo, PartKind
 from filamentry.library.schemas import PrintOut
@@ -314,6 +319,9 @@ def _last_good_prints(session: Session, summaries: Sequence[ModelSummary]) -> di
 def _need_from_last_print(model: ModelSummary, found: PrintOut | None) -> PlateNeed | None:
     """What one copy of the model took the last time it came out Good."""
     if found is None or found.grams is None or not found.copies:
+        return None
+
+    if found.duration_s is not None and found.duration_s < MIN_PRINT_ESTIMATE_S:
         return None
 
     # Grams of more colours are one total, and nobody knows how it is divided.

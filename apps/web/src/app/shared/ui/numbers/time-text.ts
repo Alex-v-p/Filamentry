@@ -3,6 +3,7 @@ import { Component, booleanAttribute, computed, inject, input } from '@angular/c
 import { Clock } from '../../../core/format/clock';
 import { ServerClock } from '../../../core/format/server-clock';
 import { DemoState } from '../../../core/demo/demo-state';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { Tooltip } from '../surface';
 import { TimeStyle, formatWhen } from './times';
 
@@ -60,13 +61,20 @@ export class TimeText {
 
   private readonly demoState = inject(DemoState);
 
-  protected readonly when = computed(() =>
-    formatWhen(this.value(), this.clock.now() + this.serverClock.offsetMs(), {
+  private readonly printer = inject(PRINTER_STATUS_SOURCE);
+
+  protected readonly when = computed(() => {
+    const demo = this.demo();
+    const recorded = demo && !this.demoState.usesFullDates();
+    const recordingOffset = recorded ? this.printer.snapshot()?.clockOffsetMs : undefined;
+    const nowMs = this.clock.now() + (recordingOffset ?? this.serverClock.offsetMs());
+
+    return formatWhen(this.value(), nowMs, {
       style: this.timeStyle(),
       expected: this.expected(),
       withTime: this.withTime(),
       capital: this.capital(),
-      fullDate: this.demo() && this.demoState.usesFullDates(),
-    }),
-  );
+      fullDate: demo && recordingOffset === undefined,
+    });
+  });
 }

@@ -42,6 +42,9 @@ import type { SpoolEffect } from './api-types';
               type="radio"
               [name]="id() + '-weighed'"
               [checked]="line().state.weighed === option.value"
+              [disabled]="
+                line().state.timedAnswer !== null && line().state.timedAnswer !== option.value
+              "
               [attr.aria-disabled]="locked() || null"
               (change)="answered.emit(option.value)"
               (click)="holdWhileLocked($event)"

@@ -1,4 +1,4 @@
-/** "Enter estimate" and "Change" for one plate (M70.14, G6.7). The figures are the owner's. */
+/** "Enter estimate" and "Change estimate" for one plate (M70.14, G6.7). The figures are the owner's. */
 import { Component, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -11,6 +11,7 @@ import type { TrackedSave } from '../../../core/saves/tracked-save';
 import { EstimateForm } from '../../../shared/estimate/estimate-form';
 import type { EstimatePlate } from '../../../shared/estimate/estimate-values';
 import { Button } from '../../../shared/ui/button/button';
+import { DurationField } from '../../../shared/ui/forms/fields/duration-field';
 import {
   SurfaceFrame,
   SurfaceMain,
@@ -21,22 +22,43 @@ import {
 } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 
+type TypedEstimate = components['schemas']['TypedEstimateIn'] &
+  Pick<components['schemas']['ManualEstimateIn'], 'total_grams'>;
+
 interface Data {
   plate: EstimatePlate;
 
-  /** The owner's own figures, to change them; empty to start from nothing. */
-  typed: components['schemas']['TypedEstimateIn'][];
+  addTime?: boolean;
+
+  keepGrams?: boolean;
+
+  emptyGramsNote?: string;
+
+  /** Existing figures for this plate, or empty when starting from nothing. */
+  typed: TypedEstimate[];
 
   saved: () => void;
 }
 
 @Component({
   selector: 'app-estimate-dialog',
-  imports: [Button, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [Button, DurationField, EstimateForm, SurfaceFrame, SurfaceMain, SurfaceOther],
   template: `
     <app-surface-frame [unsaved]="unsaved()" [problem]="problem()">
       <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="!!attempt()">
-        <app-estimate-form [plates]="plates" [typed]="typed" />
+        @if (keepGrams) {
+          <app-duration-field
+            label="Print time"
+            [(value)]="printTime"
+            (input)="timeEdited.set(true)"
+          />
+          <p class="s m mt-2">The existing grams stay the same.</p>
+        } @else {
+          @if (surface.data.emptyGramsNote; as note) {
+            <p class="s m mb-2">{{ note }}</p>
+          }
+          <app-estimate-form [plates]="plates" [typed]="typed" />
+        }
       </fieldset>
 
       <button surfaceOther appButton (click)="surface.requestClose()">
@@ -79,6 +101,12 @@ class EstimateDialog {
 
   protected readonly typed = this.kept?.contents ?? this.surface.data.typed;
 
+  protected readonly keepGrams = !!this.surface.data.keepGrams;
+
+  protected readonly printTime = signal(this.typed[0]?.duration_s ?? null);
+
+  protected readonly timeEdited = signal(false);
+
   protected readonly attempt = signal<TrackedSave<unknown> | null>(null);
 
   private readonly refusal = signal<SurfaceProblem | null>(
@@ -97,7 +125,9 @@ class EstimateDialog {
   private readonly isDrawn = signal(false);
 
   protected readonly unsaved = computed(() =>
-    this.isDrawn() && !this.attempt() && (this.kept || this.form()?.isChanged())
+    this.isDrawn() &&
+    !this.attempt() &&
+    (this.kept || this.timeEdited() || this.form()?.isChanged())
       ? 'You haven’t saved these figures.'
       : null,
   );
@@ -123,7 +153,16 @@ class EstimateDialog {
       return;
     }
 
-    const typed = this.form()?.read() ?? null;
+    const printTime = this.printTime();
+
+    if (this.keepGrams && printTime === null) {
+      this.refusal.set({ title: 'Enter a print time.' });
+      return;
+    }
+
+    const typed: TypedEstimate[] | null = this.keepGrams
+      ? [{ ...this.typed[0], duration_s: printTime }]
+      : (this.form()?.read() ?? null);
 
     if (typed === null) {
       return;
@@ -140,6 +179,7 @@ class EstimateDialog {
       duration_s: estimate.duration_s,
       not_used: estimate.not_used ?? [],
       grams_include_waste: estimate.grams_include_waste,
+      ...(this.keepGrams && { total_grams: estimate.total_grams }),
     };
 
     const save = this.pending.start<unknown>({
@@ -229,7 +269,11 @@ class EstimateDialog {
 export function openEstimate(surfaces: Surfaces, data: Data, origin: HTMLElement): void {
   surfaces.open<EstimateDialog, Data>(EstimateDialog, {
     kind: 'drawer',
-    title: data.typed.length > 0 ? 'Change' : 'Enter estimate',
+    title: data.addTime
+      ? 'Add print time'
+      : data.typed.length > 0
+        ? 'Change estimate'
+        : 'Enter estimate',
     origin,
     data,
   });

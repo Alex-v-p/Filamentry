@@ -31,13 +31,10 @@ describe('the parts of a model', () => {
     };
 
     TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: ModelStore, useValue: { detail: { data: signal(detail) } } },
-      ],
+      providers: [provideHttpClient(), provideHttpClientTesting(), ModelStore],
     });
 
+    TestBed.inject(ModelStore).modelId.set('m1');
     const fixture = TestBed.createComponent(ModelParts);
 
     fixture.componentRef.setInput('modelId', 'm1');
@@ -46,6 +43,7 @@ describe('the parts of a model', () => {
       removed: [{ id: 'old', name: 'Clip', quantity: 1, kind: 'needed', version: 1 }],
     });
     TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/library/models/m1').flush(detail);
 
     const plate = { name: 'Plate 01', version: 1, unassigned_objects: [] };
 
@@ -72,11 +70,24 @@ describe('the parts of a model', () => {
       });
     await fixture.whenStable();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    TestBed.inject(HttpTestingController)
+      .expectOne((request) => request.url === '/api/v1/printer/models/m1/prints')
+      .flush({
+        items: [{ plate_id: 'a', result: 'failed', ended_at: null }],
+        offset: 0,
+        total: 1,
+      });
+    await fixture.whenStable();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const text = root.textContent!;
+    const titles = [...root.querySelectorAll('section[aria-label="Plates"] h3')];
 
     expect(text).toContain('2 × Frame');
     expect(text).toContain('Not set');
     expect(text).toContain('Plate 01');
+    expect(titles[0].closest('li')?.textContent).toContain('Failed');
+    expect(titles[1].closest('li')?.textContent).not.toContain('Failed');
   });
 });
 
@@ -92,7 +103,11 @@ describe('changing what is on a plate', () => {
 
   let http: HttpTestingController;
 
-  async function open(plate: object, detail: object | undefined): Promise<HTMLElement> {
+  async function open(
+    plate: object,
+    detail: object | undefined,
+    extraPlates: object[] = [],
+  ): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -100,7 +115,11 @@ describe('changing what is on a plate', () => {
       providers: [
         {
           provide: ModelStore,
-          useValue: { detail: { data: signal(detail) }, page: { updatedAt: signal(null) } },
+          useValue: {
+            detail: { data: signal(detail) },
+            page: { updatedAt: signal(null) },
+            printerHistory: { data: signal(undefined) },
+          },
         },
         { provide: FORM_SURFACES, useExisting: Surfaces },
       ],
@@ -111,12 +130,17 @@ describe('changing what is on a plate', () => {
 
     fixture.componentRef.setInput('modelId', 'm1');
     fixture.componentRef.setInput('parts', {
-      parts: [{ ...PART, id: 'hood', name: 'Hood' }],
+      parts: [
+        { ...PART, id: 'hood', name: 'Hood' },
+        { ...PART, id: 'holder', name: 'Nut holder', kind: 'optional' },
+      ],
       removed: [],
     });
     document.querySelector('main')!.append(fixture.nativeElement);
     await settle();
-    http.expectOne('/api/v1/imports/models/m1/plates').flush({ plates: [{ ...PLATE, ...plate }] });
+    http
+      .expectOne('/api/v1/imports/models/m1/plates')
+      .flush({ plates: [{ ...PLATE, ...plate }, ...extraPlates] });
     await settle();
 
     return fixture.nativeElement as HTMLElement;
@@ -171,9 +195,25 @@ describe('changing what is on a plate', () => {
     await settle();
 
     expect(page.querySelectorAll('h3')).toHaveLength(1);
-    expect(page.textContent).toContain('2 × Hood');
-    expect(page.textContent).toContain('None yet');
-    expect(page.textContent).toContain('Attach sliced file');
+    const details = page.querySelector<HTMLDetailsElement>('app-plate-figure-list details')!;
+
+    expect(details.open).toBe(false);
+    expect(page.textContent).toContain('No estimate yet');
+    expect(details.textContent).toContain('2 × Hood');
+    expect(details.textContent).toContain('Change what is on it');
+    expect(details.textContent).toContain('Attach sliced file');
+  });
+
+  it('counts an optional-only plate separately from the other plates', async () => {
+    const page = await open(
+      { contents: [{ revision_id: 'r1', copies: 1 }] },
+      { parts: [...DETAIL.parts, { id: 'holder', revisions: [{ id: 'r2' }] }] },
+      [{ ...PLATE, plate_id: 'b', contents: [{ revision_id: 'r2', copies: 1 }] }],
+    );
+
+    expect(page.querySelector('[aria-label="Plates"]')?.textContent).toContain(
+      '1 plate, 1 optional',
+    );
   });
 
   it('says that pieces that aren’t recognised count as named after saving', async () => {

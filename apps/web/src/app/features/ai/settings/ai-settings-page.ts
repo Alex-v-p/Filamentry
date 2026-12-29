@@ -27,6 +27,7 @@ import { LoadContent, LoadSkeleton, LoadState, SkeletonRows } from '../../../sha
 import { SwitchField } from '../../../shared/ui/forms';
 import { SampleMark } from '../../../shared/ui/numbers/sample-mark';
 import { Surfaces } from '../../../shared/ui/surface';
+import { GuideLink } from '../../guide/guide-link';
 import { SettingRow } from '../../settings/setting-row';
 import { AiSettingsActions } from './ai-settings-actions';
 import { hours, openLimitsDialog } from './limits-dialog';
@@ -59,6 +60,7 @@ interface SwitchRow {
   imports: [
     AiRunAction,
     Button,
+    GuideLink,
     LoadContent,
     LoadSkeleton,
     LoadState,
@@ -161,6 +163,16 @@ export class AiSettingsPage {
 
     return settings ? nodeState(settings, this.settings.refreshFailed() || this.offline()) : null;
   });
+
+  protected readonly needsSetup = computed(() => {
+    const current = this.settings.data();
+
+    return current?.node.state === 'not_configured';
+  });
+
+  protected readonly inactiveFeatures = computed(() =>
+    this.switches().filter(({ key }) => key !== 'ai_on' && key !== 'tags_for_new_models'),
+  );
 
   protected readonly switches = computed<SwitchRow[]>(() => {
     const settings = this.settings.data();

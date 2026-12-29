@@ -3,6 +3,7 @@
 from datetime import timedelta
 from threading import Thread
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -10,11 +11,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from filamentry.activity.models import ActivityRecord
+from filamentry.activity.sentences import moment
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import AlertCategory
+from filamentry.alerts.contracts import AlertCategory, PrinterSource
+from filamentry.core.clock import utc_now
 from filamentry.core.signals import SignalState
 from filamentry.printer.config import get_printer_settings
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.jobs import finish_pauses
 from filamentry.printer.models import Observation as ObservationRow
 from filamentry.printer.models import Printer
 from filamentry.printer.observer import Observation
@@ -247,3 +252,63 @@ def test_pausing_stops_looking_and_raises_no_outage(
 
     assert replay_requests == []
     assert incidents_of(session_factory, AlertCategory.TELEMETRY_INTERRUPTED) == []
+
+
+@pytest.mark.parametrize("still_followed", [True, False], ids=["watching", "source-off"])
+def test_a_simulated_printer_pause_ends_and_only_records_a_resume_if_followed(
+    client: TestClient,
+    session_factory: sessionmaker[Session],
+    others: Others,
+    replay_requests: list[httpx.Request],
+    monkeypatch: pytest.MonkeyPatch,
+    still_followed: bool,
+) -> None:
+    Observation().run(session_factory)
+    printer_id = _bench(client)["id"]
+    url = f"/api/v1/printer/printers/{printer_id}/monitoring"
+    until = utc_now() + timedelta(hours=1)
+
+    assert client.put(url, json={"paused": True, "paused_until": until.isoformat()}).is_success
+    finish_pauses(session_factory)
+    with session_factory() as session:
+        assert (
+            session.scalar(
+                select(ActivityRecord.id).where(
+                    ActivityRecord.action == "printer.monitoring_resumed"
+                )
+            )
+            is None
+        )
+
+    if not still_followed:
+        monkeypatch.setattr(alerts, "printer_source", lambda _: PrinterSource.OFF)
+
+    monkeypatch.setattr("filamentry.printer.service.utc_now", lambda: until)
+    finish_pauses(session_factory)
+    finish_pauses(session_factory)
+
+    with session_factory() as session:
+        printer = session.get_one(Printer, UUID(printer_id))
+        assert not printer.paused_by_owner
+        assert printer.paused_until is None
+        entries = session.scalars(
+            select(ActivityRecord)
+            .where(
+                ActivityRecord.action.in_(
+                    ("printer.monitoring_resumed", "printer.monitoring_paused")
+                )
+            )
+            .order_by(ActivityRecord.occurred_at)
+        ).all()
+
+    paused, *remaining = entries
+    assert paused.summary == f"Paused monitoring until {moment(until)}"
+
+    if not still_followed:
+        assert remaining == []
+        return
+
+    [resumed] = remaining
+    assert resumed.summary == "Started monitoring again"
+    assert resumed.actor_type == "app"
+    assert resumed.occurred_at == until

@@ -29,7 +29,7 @@ import { Health, HealthContext, healthRows } from './health-rows';
 
     <ul class="panel px-4 min-[900px]:px-5">
       @for (row of rows(); track row.name) {
-        <li class="row g16 border-line py-3 not-first:border-t">
+        <li class="row g16 flex-wrap border-line py-3 not-first:border-t">
           <div class="grow min-w-0">
             <p class="b">{{ row.name }}</p>
 
@@ -38,7 +38,7 @@ import { Health, HealthContext, healthRows } from './health-rows';
             }
           </div>
 
-          <app-status class="flex-none" [kind]="row.kind" [icon]="row.icon" [words]="row.words" />
+          <app-status class="max-w-full" [kind]="row.kind" [icon]="row.icon" [words]="row.words" />
         </li>
       }
     </ul>
@@ -46,6 +46,8 @@ import { Health, HealthContext, healthRows } from './health-rows';
 })
 export class HealthSection {
   readonly health = input.required<Health>();
+
+  readonly folderCount = input<number>();
 
   readonly source = input<HealthContext['source']>();
 
@@ -60,6 +62,11 @@ export class HealthSection {
   private readonly clock = inject(Clock);
 
   protected readonly rows = computed(() =>
-    healthRows(this.health(), { source: this.source(), ai: this.ai(), nowMs: this.clock.now() }),
+    healthRows(this.health(), {
+      source: this.source(),
+      ai: this.ai(),
+      folderCount: this.folderCount(),
+      nowMs: this.clock.now(),
+    }),
   );
 }

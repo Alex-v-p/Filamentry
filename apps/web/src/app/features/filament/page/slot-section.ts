@@ -9,7 +9,7 @@ import { FilamentStore } from '../data/filament-store';
 import type { FilamentSlots, SlotOut } from '../data/filament-types';
 import { SlotCard } from '../slots/slot-card';
 import { SlotColourNote } from '../slots/slot-colour-note';
-import { DEMO_SLOTS_NOTE } from '../text/slot-text';
+import { SAMPLE_SLOTS_NOTE } from '../text/slot-text';
 
 @Component({
   selector: 'app-slot-section',
@@ -79,7 +79,7 @@ export class SlotSection {
 
   protected readonly store = inject(FilamentStore);
 
-  protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
+  protected readonly demoSlotsNote = SAMPLE_SLOTS_NOTE;
 
   private readonly router = inject(Router);
 

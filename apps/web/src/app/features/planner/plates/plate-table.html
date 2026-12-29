@@ -5,7 +5,7 @@
         @if (ticked(); as chosen) {
           <input
             type="checkbox"
-            class="h-6 w-6 flex-none"
+            class="size-11 flex-none"
             [attr.aria-label]="'Choose ' + item.name"
             [checked]="chosen.has(item.row.runId)"
             (change)="tickAsked.emit(item.row.runId)"
@@ -34,7 +34,7 @@
 
         <button
           type="button"
-          class="btn quiet icon flex-none"
+          class="btn quiet icon min-h-11 min-w-11 flex-none"
           aria-haspopup="menu"
           [attr.aria-label]="'Options for ' + item.name"
           (click)="ask(item.row, $event)"

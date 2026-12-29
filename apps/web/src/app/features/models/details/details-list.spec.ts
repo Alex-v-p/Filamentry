@@ -20,12 +20,12 @@ describe('the size in the details', () => {
   }
 
   it('can be entered for a model without a revision', async () => {
-    expect(await show(pageOf({}, [], { shown: null, size: null }))).toContain('Enter it');
+    expect(await show(pageOf({}, [], { shown: null, size: null }))).toContain('Enter size');
   });
 
   it('is not asked for a model with several parts, whose revisions have their own', async () => {
     expect(await show(pageOf({}, undefined, { shown: null, size: null }))).not.toContain(
-      'Enter it',
+      'Enter size',
     );
   });
 });

@@ -18,7 +18,11 @@
     <ng-template appLoadContent let-view>
       <div class="col g24">
         <header class="col g4">
-          <h1 class="t1" data-page-title>{{ view.title }}</h1>
+          <div class="row g8 wrap">
+            <h1 class="t1" data-page-title>{{ view.title }}</h1>
+
+            <app-demo-mark [demo]="view.is_demo" />
+          </div>
 
           <p class="m">{{ view.cause }}</p>
 
@@ -121,11 +125,11 @@
         <!-- Deciding: the only place that reserves filament. -->
         @if (view.state === 'accepted') {
           <app-note kind="ok" heading="This plan is accepted">
-            <a noteAction class="btn sm" [routerLink]="links.plan">Open the plan</a>
+            <a noteAction class="btn sm" [routerLink]="links.plan">Open plan</a>
           </app-note>
         } @else if (!isOpen(view)) {
           <app-note heading="This proposal is over">
-            <a noteAction class="btn sm" [routerLink]="links.plan">Open the plan</a>
+            <a noteAction class="btn sm" [routerLink]="links.plan">Open plan</a>
           </app-note>
         } @else if (view.accepted_elsewhere) {
           <app-note kind="warn" heading="Your plan was changed on another device">
@@ -292,6 +296,7 @@
           <h2 class="t2" id="plates-heading">Plates in order</h2>
 
           <app-plate-table
+            [hasDemoMark]="view.is_demo"
             [rows]="rows(view)"
             [isProposal]="true"
             (menuAsked)="plateMenus.open($event)"

@@ -429,3 +429,16 @@ def test_an_undo_is_told_about_the_same_spool(session: Session, white: UUID) -> 
         under=f"Undoes the entry of {moment(utc_now())}.",
         linked={white},
     )
+
+
+def test_undoing_a_first_rough_amount_says_the_amount_left_is_unknown(session: Session) -> None:
+    spool = spools.add_spool(session, OWNER, NewSpool(WHITE, None))
+    spools.record_reading(session, OWNER, spool, NewReading(rough_net_g=grams(400)))
+
+    estimated = the_entry(session, "spool.amount_estimated")
+    spools.undo(session, OWNER, estimated.id)
+
+    undone = the_entry(session, "spool.undone")
+    assert "unknown how much is left. Before, 400 g." in "".join(
+        part.plain for part in undone.detail
+    )

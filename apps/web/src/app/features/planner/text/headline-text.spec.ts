@@ -30,10 +30,49 @@ describe('headlineWords', () => {
     expect(words.title).toBe('Be back Thu at about 19:01');
   });
 
+  it('names the print to remove and the next plate to start in OrcaSlicer', () => {
+    const words = headlineWords(headline('take_it_off'), 'Test clip');
+
+    expect(words).toEqual({
+      title: 'Take off Test clip, then start Clip tests from OrcaSlicer',
+      sentences: ['Up to 1 h 15 min later changes nothing.'],
+    });
+  });
+
+  it('names just the print to remove when there is no next plate', () => {
+    const takes_off = { name: 'Test clip' } as HeadlineView['takes_off'];
+    const words = headlineWords(headline('take_it_off', { starts: null, takes_off }), null);
+
+    expect(words.title).toBe('Take off Test clip');
+    expect(headlineWords(headline('all_printed', { starts: null }), null).title).toBe(
+      'All plates are printed',
+    );
+  });
+
+  it('calls an unnamed planned print the print on the bed', () => {
+    const takes_off = { name: null, number: null } as HeadlineView['takes_off'];
+
+    expect(headlineWords(headline('take_it_off', { takes_off, starts: null }), null).title).toBe(
+      'Take off the print on the bed',
+    );
+  });
+
+  it.each(['start_now', 'check_bed', 'be_back_today', 'be_back_later'] as const)(
+    'makes the fit check explicit with %s',
+    (code) => {
+      const words = headlineWords(headline(code), 'Test clip', true);
+
+      expect(words.sentences).toContain(
+        'Check the fit before starting Clip tests from OrcaSlicer.',
+      );
+      expect(words.title).not.toContain('Start Clip tests now');
+      expect(words.sentences.join(' ')).not.toContain('start Clip tests');
+    },
+  );
+
   it.each([
     ['start_now', 'Start Clip tests now'],
     ['check_bed', 'Check that the bed is empty'],
-    ['take_it_off', 'You can take it off now'],
     ['add_slice', 'Add the new slice of Clip tests'],
     ['no_clock_times', 'No clock times until this print ends'],
     ['all_printed', 'All plates are printed'],

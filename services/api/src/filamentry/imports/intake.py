@@ -40,7 +40,11 @@ def safe_name(name: str | None) -> str:
     last = PurePosixPath((name or "").replace("\\", "/")).name
     cleaned = "".join(character for character in last if character.isprintable()).strip()
 
-    return cleaned[-200:] or "file"
+    if len(cleaned) > 200:
+        # Keep the identifying beginning and the slicer suffix used to recognise the file.
+        return f"{cleaned[:120]}…{cleaned[-79:]}"
+
+    return cleaned or "file"
 
 
 def classify(path: Path, name: str) -> FileRole:

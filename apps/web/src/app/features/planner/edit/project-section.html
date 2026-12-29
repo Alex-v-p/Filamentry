@@ -5,7 +5,11 @@
     <app-demo-mark [demo]="project().is_demo" />
   </div>
 
-  <p class="s m">{{ colours() }}</p>
+  <p class="s m">{{ plateCount() }}</p>
+
+  @if (colours(); as text) {
+    <p class="s m">{{ text }}</p>
+  }
 
   <p class="s">Needed: {{ needed() }}</p>
 

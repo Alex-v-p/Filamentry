@@ -2,7 +2,7 @@ import { slotStays } from './slot-stays';
 
 const NOW = Date.parse('2026-01-15T18:00:00Z');
 
-function when(loadedFrom: string, loadedUntil: string, sinceUnknown = false): string {
+function when(loadedFrom: string, loadedUntil: string | null, sinceUnknown = false): string {
   const stay = {
     slot_kind: 'feeder' as const,
     channel: 1,
@@ -15,6 +15,10 @@ function when(loadedFrom: string, loadedUntil: string, sinceUnknown = false): st
 }
 
 describe('a stay in a slot', () => {
+  it('uses lower-case today for a stay that is still open', () => {
+    expect(when('2026-01-15T07:00:00Z', null)).toBe('Since today, 08:00');
+  });
+
   it('gives the times of a stay within one day, and one time within one minute', () => {
     expect(when('2026-01-15T09:00:00Z', '2026-01-15T11:00:00Z')).toBe('15 Jan, 10:00 to 12:00');
     expect(when('2026-01-15T09:00:00Z', '2026-01-15T09:00:40Z')).toBe('15 Jan, 10:00');

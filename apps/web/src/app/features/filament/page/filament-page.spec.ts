@@ -100,6 +100,77 @@ describe('the Filament page', () => {
 
   const withMaterials = { ...list().choices, materials: [{ value: 'PETG', count: 2 }] };
 
+  it.each([true, false])(
+    'puts the held-spool warning and actions before the list (phone %s)',
+    async (phone) => {
+      await open(
+        phone,
+        list({
+          in_the_way: [
+            {
+              attempt_id: 'clip',
+              name: 'Test clip',
+              phase: 'ended',
+              spools: [row('1', 'Black A').spool],
+              may_use: [],
+              has_unknown_spool: false,
+              unknown_slot: null,
+            },
+          ],
+        }),
+      );
+
+      const note = page().querySelector('.note.warn')!;
+      expect(note.classList.contains('mb-4')).toBe(true);
+      expect(note.textContent).toContain('Some spools can’t be used for new plates yet');
+      expect(note.textContent).toContain('Black A');
+      expect(note.compareDocumentPosition(page().querySelector('app-spool-list')!)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const [weigh, confirm] = note.querySelectorAll('a');
+      expect(weigh.textContent.trim()).toBe('Weigh');
+      expect(confirm.textContent.trim()).toBe('Confirm print');
+      expect(confirm.getAttribute('href')).toBe('/printer/confirm/clip');
+
+      loseConnection();
+      expect(note.querySelector('a')).toBeNull();
+    },
+  );
+
+  it.each([false, true])(
+    'offers Enter grams for a confirmed print with unknown use (also has an ended print: %s)',
+    async (hasEnded) => {
+      const held = {
+        attempt_id: 'needs-grams',
+        name: 'Test clip',
+        phase: 'grams_unknown',
+        spools: [row('1', 'Black A').spool],
+        may_use: [],
+        has_unknown_spool: false,
+        unknown_slot: null,
+      };
+      const ended = { ...held, attempt_id: 'needs-confirming', phase: 'ended' };
+
+      await open(false, list({ in_the_way: hasEnded ? [held, ended] : [held] }));
+
+      const note = page().querySelector('.note.warn')!;
+      const action = (label: string) =>
+        [...note.querySelectorAll('a')].find((link) => link.textContent.trim() === label);
+
+      expect([...note.querySelectorAll('a')].map((link) => link.textContent.trim())).toEqual(
+        hasEnded ? ['Weigh', 'Confirm print', 'Enter grams'] : ['Weigh', 'Enter grams'],
+      );
+      expect(action('Enter grams')?.getAttribute('href')).toBe('/printer/confirm/needs-grams');
+      if (hasEnded) {
+        expect(action('Confirm print')?.getAttribute('href')).toBe(
+          '/printer/confirm/needs-confirming',
+        );
+      } else {
+        expect(action('Confirm print')).toBeUndefined();
+      }
+    },
+  );
+
   it('gives only the number of spools once the server can’t be reached', async () => {
     await open(false, list());
     query.set({ material: 'PETG', colour: 'Black' });

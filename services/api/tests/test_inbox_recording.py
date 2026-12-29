@@ -87,7 +87,7 @@ def test_step_7_is_the_page_of_the_design(session_factory: Factory, client: Test
     assert _titles(page, "also") == [
         "Possible lifted corner",
         "No printer status for 10 min",
-        "Finish moved to 19:05",
+        "Expected finish moved from 19:16 to 19:05.",
         "Nozzle dropped 30 °C, to 205 °C",
     ]
     assert _titles(page, "closed") == ["No camera picture for 10 min"]
@@ -101,7 +101,7 @@ def test_step_7_is_the_page_of_the_design(session_factory: Factory, client: Test
     assert rows["Nozzle dropped 30 °C, to 205 °C"]["text"] == (
         "235 °C again. Back at 18:31, closes after 60 s without problems."
     )
-    assert rows["Finish moved to 19:05"]["text"] == "It was 19:01, then 19:16."
+    assert rows["Expected finish moved from 19:16 to 19:05."]["text"] == ""
     assert rows["No camera picture for 10 min"]["text"] == (
         "From 18:16 to 18:26. The print wasn't checked in that time."
     )
@@ -163,7 +163,9 @@ def test_seen_at_step_7_and_lost_again_at_step_8(
     # Nothing says "still printing" while the status is lost.
     rows = {row["title"]: row for row in page["items"]}
     assert "At 18:31 the printer reported printing, 48 %." in rows["Possible loose strands"]["text"]
-    assert rows["Finish moved to 19:05"]["text"].startswith("Last known at 18:31.")
+    assert rows["Expected finish moved from 19:16 to 19:05."]["text"].startswith(
+        "Last known at 18:31."
+    )
     dropped = rows["Nozzle dropped 30 °C, to 205 °C"]
     assert dropped["text"] == "235 °C in the last status, 18:31. Unknown since then."
 

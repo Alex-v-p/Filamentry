@@ -87,12 +87,23 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
   const slotOf = (channel: number | null) => (channel === null ? 'Unknown' : String(channel));
 
   if (isConfirmed(page)) {
-    return page.attempt.usage_lines.map((saved) => {
+    const savedLines = page.attempt.usage_lines.filter(
+      (line) =>
+        line.spool_id !== null ||
+        line.channel !== null ||
+        line.provenance === 'manual' ||
+        toThousandths(line.grams) !== 0n,
+    );
+
+    return savedLines.map((saved) => {
       const line = lines.find(
         (one) => (one.spool?.spool_id ?? null) === saved.spool_id && one.channel === saved.channel,
       );
       const atStart = page.slots_at_start.find((one) => one.spool?.spool_id === saved.spool_id);
-      const after = saved.grams === null ? (saved.after_weigh_in_g ?? null) : null;
+      const after =
+        saved.grams === null && (toThousandths(saved.after_weigh_in_g) ?? 0n) > 0n
+          ? saved.after_weigh_in_g
+          : null;
 
       return {
         ...spoolOf(line?.spool ?? atStart?.spool),

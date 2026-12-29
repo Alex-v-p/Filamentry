@@ -1,7 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { Clock } from '../../../core/format/clock';
 import {
   cleanUpPage,
   find,
@@ -39,9 +41,13 @@ const LIST = {
   releases: [],
 };
 
-async function show() {
+async function show(answer = LIST) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting()],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: Clock, useValue: { now: signal(Date.parse('2026-01-15T20:00:00Z')) } },
+    ],
   });
   await setUpSurfaces();
 
@@ -49,7 +55,7 @@ async function show() {
   const http = TestBed.inject(HttpTestingController);
 
   await settle();
-  http.expectOne('/api/v1/printer/attempts/to-confirm').flush(LIST);
+  http.expectOne('/api/v1/printer/attempts/to-confirm').flush(answer);
   await settle();
 
   return { element: fixture.nativeElement as HTMLElement, http };
@@ -68,6 +74,22 @@ describe('prints to confirm', () => {
     expect(element.textContent).toContain('21.54 g');
     expect(element.textContent).toContain('Estimated by the slicer');
     expect(element.textContent).toContain('Takes 21.54 g off Black A.');
+  });
+
+  it('displays today in the shared date format and keeps Before for an unseen end', async () => {
+    const { element } = await show({
+      ...LIST,
+      with_estimate: [
+        WAITING,
+        { ...WAITING, attempt: { ...WAITING.attempt, id: 'unseen', end_seen: false } },
+      ],
+    });
+
+    const dates = [...element.querySelectorAll('app-time')];
+    expect(dates[0].textContent?.trim()).toBe('Today, 19:30');
+    expect(dates[1].parentElement?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Before today, 19:30',
+    );
   });
 
   it('accepts exactly the rows that were shown, after asking', async () => {

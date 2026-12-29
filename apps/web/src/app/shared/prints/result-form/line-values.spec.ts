@@ -48,6 +48,7 @@ function answered(answer: WeighedAnswer, weighedAt = AT_18_40) {
 
 const weighed = {
   weighed_at: AT_18_40,
+  effective_weighed_at: AT_18_40,
   net_g: '180',
   seen_running: false,
   first_part_g: '12',
@@ -292,6 +293,17 @@ it('leaves the field empty when a saved "Yes" becomes "No"', () => {
   const asked = source({ question: weighed }, yes, AT_18_40);
 
   expect(lineState(asked, { weighed: answered('no') }, 'good').grams).toBe('');
+});
+
+it('shows the saved whole-print grams when a changed end puts the weighing inside the print', () => {
+  const saved = { ...SAVED_AFTER_ONLY, grams: '44', after_weigh_in_g: null };
+  const before = source({}, saved, AT_18_40);
+
+  expect(lineState(before, {}, 'good', weighed, false, 'no')).toMatchObject({
+    weighed: 'no',
+    grams: '',
+    leftOut: { grams: '44', after: null },
+  });
 });
 
 it('names what was saved for after a weighing when the line gets another spool', () => {

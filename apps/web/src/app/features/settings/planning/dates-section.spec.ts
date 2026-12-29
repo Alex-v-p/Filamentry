@@ -11,7 +11,7 @@ import { FORM_SURFACES } from '../../../shared/ui/forms/pickers/form-surfaces';
 import { Surfaces } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { button, loseConnection, press, pressEscape, settingsView } from '../testing';
-import type { DatesView } from './date-words';
+import { type DatesView, rowTitle } from './date-words';
 import { DatesSection } from './dates-section';
 import { PlanningRecord } from './planning-record';
 
@@ -103,6 +103,16 @@ afterEach(() => {
 });
 
 describe('dates away and at home', () => {
+  it('uses the short date and keeps a year for recorded dates or dates outside this year', () => {
+    const day = { ...AWAY, last_day: AWAY.first_day };
+
+    expect(rowTitle(day, '2026-01-15')).toBe('Sat 24 Jan, 08:00 to 20:00');
+    expect(rowTitle(day, '2027-01-15')).toBe('24 Jan 2026, 08:00 to 20:00');
+    expect(rowTitle({ ...day, is_demo: true }, '2026-01-15')).toBe(
+      'Sat 24 Jan 2026, 08:00 to 20:00',
+    );
+  });
+
   it('are added from the dialog, and the list is read again', async () => {
     const { http, app, inputs, fillIn, submit, isListRead } = await openPage();
 

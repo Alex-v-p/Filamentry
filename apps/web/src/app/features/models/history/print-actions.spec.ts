@@ -134,10 +134,30 @@ describe('the drawer of one print', () => {
     await settle();
 
     expect(opened.element().textContent).toContain('didn’t load');
-    expect(button(opened.element(), 'Change')).toBeUndefined();
+    expect(button(opened.element(), 'Change print result')).toBeUndefined();
 
     await press(opened.element(), 'Try again');
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('offers Confirm print on an unconfirmed print and in its menu', async () => {
+    const { answer, close, element, store, surfaces } = await openStore(
+      pageOf(),
+      detailOf([{ ...PRINT, outcome: 'unknown' }]),
+    );
+    const [row] = historyRows(store.detail.data()!);
+
+    openOnePrint(surfaces, { store, printId: 'one' });
+    await settle();
+    expect(button(element(), 'Confirm print')).toBeDefined();
+    close();
+    await settle();
+
+    void TestBed.inject(PrintActions).openMenu(store, row, document.body);
+    await answer(ATTEMPT_URL, { id: 'one', version: 1, origin: 'observed' });
+
+    const actions = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(actions.map((action) => action.textContent?.trim())).toContain('Confirm print');
   });
 
   it('offers to remove a print that was logged by hand, and shows its photo', async () => {
@@ -152,6 +172,7 @@ describe('the drawer of one print', () => {
     await answer(RECORD_URL, { attempt, cost: '0.279', cost_is_minimum: false });
 
     expect(button(element(), 'Remove from history')).toBeDefined();
+    expect(button(element(), 'Change print result')).toBeDefined();
     const photo = element().querySelector('img')!;
 
     expect(photo.getAttribute('src')).toBe(`${ATTEMPT_URL}/photo#1`);

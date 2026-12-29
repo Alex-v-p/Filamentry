@@ -30,6 +30,7 @@ import {
   viewFromQuery,
 } from '../data/list-address';
 import { isUnreachable, localList } from '../data/local-list';
+import { underListSentences } from '../list/list-sentences';
 import { SpoolList } from '../list/spool-list';
 import { FilamentSkeleton, FirstUse, SpoolsLoadFailed } from '../states/list-states';
 import { ListNavigation } from './list-navigation';
@@ -110,6 +111,44 @@ import { SlotSection } from './slot-section';
             @if (isFirstUse()) {
               <app-first-use [isOffline]="connection.isOffline()" />
             } @else {
+              @if (heldSpools(); as held) {
+                @if (held.sentences.length && !(viewport.isPhone() && selection.selecting())) {
+                  <div class="note warn mb-4">
+                    <app-icon name="warn" />
+
+                    <div class="col g8 min-w-0 grow">
+                      <div class="col g4" role="status">
+                        <p class="b">Some spools can’t be used for new plates yet</p>
+
+                        @for (sentence of held.sentences; track $index) {
+                          <p class="s wrap-anywhere">{{ sentence }}</p>
+                        }
+                      </div>
+
+                      @if (!connection.isOffline()) {
+                        <div class="row g8 wrap">
+                          <a
+                            class="btn"
+                            [routerLink]="held.weigh.path"
+                            [queryParams]="held.weigh.query"
+                          >
+                            Weigh
+                          </a>
+
+                          @if (held.confirm; as confirm) {
+                            <a class="btn" [routerLink]="confirm">Confirm print</a>
+                          }
+
+                          @if (held.enterGrams; as enterGrams) {
+                            <a class="btn" [routerLink]="enterGrams">Enter grams</a>
+                          }
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+              }
+
               <!-- On a phone a filtered list stands above the slots, so that it is in sight. -->
               <div class="flex flex-col gap-11">
                 @if (store.slots(); as slots) {
@@ -221,6 +260,34 @@ export class FilamentPage {
     const shownList = this.isUnreachable() ? { ...list, free_total: null } : list;
 
     return { list: shownList, key };
+  });
+
+  protected readonly heldSpools = computed(() => {
+    const prints = this.answer()?.list.in_the_way ?? [];
+    const ended = prints.filter((print) => print.phase === 'ended');
+    const missingGrams = prints.filter((print) => print.phase === 'grams_unknown');
+    const spools = new Set(
+      prints.flatMap((print) => [...print.spools, ...print.may_use].map((spool) => spool.id)),
+    );
+    let confirm: string | null = null;
+
+    if (ended.length === 1) {
+      confirm = filamentLinks.confirmPrint(ended[0].attempt_id);
+    } else if (ended.length > 1) {
+      confirm = filamentLinks.confirmPrints;
+    }
+
+    return {
+      sentences: underListSentences(prints, this.offlineSince()),
+      weigh: filamentLinks.weigh(spools.size === 1 ? [...spools][0] : undefined),
+      confirm,
+      enterGrams:
+        missingGrams.length === 1
+          ? filamentLinks.confirmPrint(missingGrams[0].attempt_id)
+          : missingGrams.length > 1
+            ? filamentLinks.confirmPrints
+            : null,
+    };
   });
 
   protected readonly selection = createSelection({ query: () => this.answer()?.key ?? '' });

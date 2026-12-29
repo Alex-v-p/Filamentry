@@ -16,6 +16,8 @@ import { map, of, switchMap, tap } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { SessionStore } from '../../../core/auth/session-store';
+import { Clock } from '../../../core/format/clock';
+import { ServerClock } from '../../../core/format/server-clock';
 import { OpenSurface, PhoneForm } from '../../ui/surface';
 import { createEditForm } from '../../ui/forms';
 import { Answers, FoundWeighings, NO_ANSWERS } from './answers';
@@ -51,6 +53,8 @@ export function createResultController({
   saved,
 }: ControllerOptions) {
   const api = inject(ApiClient);
+  const clock = inject(Clock);
+  const serverClock = inject(ServerClock);
   const injector = inject(Injector);
   const messages = inject(SavedMessages);
   const session = inject(SessionStore);
@@ -281,9 +285,22 @@ export function createResultController({
     }
   });
 
-  const problems = computed<Problems | null>(() =>
-    attempts() > 0 ? problemsOf(context(), state(), answers()) : null,
+  // Sample prints can use the furthest point of the recording, which the form does not have.
+  const latestEnd = computed(() =>
+    context().facts.is_demo ? null : clock.now() + serverClock.offsetMs(),
   );
+  const latestStart = computed(() => {
+    const end = latestEnd();
+
+    // The server allows five minutes of clock skew when logging a print still in progress.
+    return end !== null && input.use === 'log' && state().result === 'running'
+      ? end + 5 * 60_000
+      : end;
+  });
+  const allProblems = computed(() =>
+    problemsOf(context(), state(), answers(), latestStart(), latestEnd()),
+  );
+  const problems = computed<Problems | null>(() => (attempts() > 0 ? allProblems() : null));
 
   /** What would be lost on closing; the frame of a drawer asks with it. */
   const unsaved = computed(() => {
@@ -324,7 +341,7 @@ export function createResultController({
   }
 
   function hasMistakes(): boolean {
-    return hasProblems(problemsOf(context(), state(), answers()));
+    return hasProblems(allProblems());
   }
 
   async function save(): Promise<'saved' | 'mistakes' | 'stopped'> {
@@ -417,6 +434,8 @@ export function createResultController({
 
   return {
     context,
+    latestStart,
+    latestEnd,
     input,
     name,
     title,

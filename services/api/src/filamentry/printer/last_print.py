@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.imports import service as imports
 from filamentry.imports.contracts import (
+    MIN_PRINT_ESTIMATE_S,
     ChannelRequirement,
     LastPrint,
     PlateContent,
@@ -49,7 +50,11 @@ def forget(session: Session, attempt: Attempt) -> None:
 
 def _figures_of(session: Session, attempt: Attempt, plate: PlateRequirement) -> LastPrint | None:
     """Only a Good print with its grams and time known says something."""
-    if attempt.owner_result != OwnerResult.GOOD or attempt.elapsed_s is None:
+    if (
+        attempt.owner_result != OwnerResult.GOOD
+        or attempt.elapsed_s is None
+        or attempt.elapsed_s < MIN_PRINT_ESTIMATE_S
+    ):
         return None
 
     if not attempt.settlement_complete or _is_only_simulated(session, attempt, plate):
@@ -91,6 +96,7 @@ def _has_newer_good_print(session: Session, attempt: Attempt) -> bool:
             Attempt.plate_id == attempt.plate_id,
             Attempt.id != attempt.id,
             Attempt.owner_result == OwnerResult.GOOD,
+            (Attempt.elapsed_s >= MIN_PRINT_ESTIMATE_S) | Attempt.elapsed_s.is_(None),
             Attempt.merged_into_id.is_(None),
             Attempt.removed_at.is_(None),
         )

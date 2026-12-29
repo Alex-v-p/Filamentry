@@ -14,7 +14,7 @@ import { GuideData, GuideDialog } from './guide-dialog';
 import { GuideKind } from './guide-steps';
 
 const DIALOG_TITLES: Record<GuideKind, string> = {
-  backup: 'How to back up',
+  backup: 'How to make a backup',
   restore: 'How to restore',
   'new-server': 'Restore on a new server',
 };
@@ -42,9 +42,9 @@ const DIALOG_TITLES: Record<GuideKind, string> = {
 
     @if (note(); as said) {
       <app-note [kind]="said.kind" [icon]="said.icon" [heading]="said.heading" [body]="said.body">
-        @if (said.offersHowTo) {
+        @if (said.offersHowTo && !noBackup()) {
           <button noteAction appButton small (click)="open('backup', $event)">
-            How to back up
+            How to make a backup
           </button>
         }
       </app-note>
@@ -54,9 +54,13 @@ const DIALOG_TITLES: Record<GuideKind, string> = {
       <p class="s m">{{ count() }}</p>
     }
 
+    @if (noBackup()) {
+      <p class="s m">Not in any backup yet</p>
+    }
+
     <div class="row g12 wrap">
-      @if (!note()?.offersHowTo) {
-        <button appButton (click)="open('backup', $event)">How to back up</button>
+      @if (noBackup() || !note()?.offersHowTo) {
+        <button appButton (click)="open('backup', $event)">How to make a backup</button>
       }
 
       <button appButton (click)="openRestore($event)">How to restore</button>
@@ -69,6 +73,10 @@ export class BackupSection {
   readonly nowMs = input.required<number>();
 
   private readonly surfaces = inject(Surfaces);
+
+  protected readonly noBackup = computed(
+    () => !this.backups().last_good && this.backups().can_read_folder,
+  );
 
   protected readonly note = computed(() => backupNote(this.backups(), this.nowMs()));
 

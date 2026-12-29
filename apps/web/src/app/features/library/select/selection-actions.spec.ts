@@ -130,7 +130,7 @@ describe('the bar while selecting', () => {
     await press('Archive');
 
     expect(dialogText()).toContain('is in your plan');
-    expect(dialogText()).toContain('Open the planner');
+    expect(dialogText()).toContain('Open plan');
 
     await press('Archive the other 1');
 

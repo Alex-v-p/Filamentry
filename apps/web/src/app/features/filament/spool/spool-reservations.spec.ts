@@ -82,6 +82,13 @@ async function startsShown(changes: Partial<Setup>): Promise<string> {
   });
   await fixture.whenStable();
 
+  const element = fixture.nativeElement as HTMLElement;
+  const planLink = [...element.querySelectorAll('a')].find(
+    (link) => link.textContent.trim() === 'Open plan',
+  );
+
+  expect(planLink?.getAttribute('href')).toBe('/planner');
+
   const text = (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
 
   // Desktop shows a table and a phone a list; both hold the start right after the grams or name.
@@ -90,11 +97,11 @@ async function startsShown(changes: Partial<Setup>): Promise<string> {
 
 describe('the planned starts on the page of a spool', () => {
   it('go by the clock of the recording for your own spool too', async () => {
-    expect(await startsShown({ isDemoSpool: false, weighedAt: null })).toBe('Today 19:16');
+    expect(await startsShown({ isDemoSpool: false, weighedAt: null })).toBe('Today, 19:16');
   });
 
   it('keep that clock after you weighed a sample spool', async () => {
-    expect(await startsShown({ weighedAt: '2026-12-24T11:00:00Z' })).toBe('Today 19:16');
+    expect(await startsShown({ weighedAt: '2026-12-24T11:00:00Z' })).toBe('Today, 19:16');
   });
 
   it('have the full date for the sample plan with another source', async () => {

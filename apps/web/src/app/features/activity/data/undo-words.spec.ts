@@ -37,6 +37,12 @@ const refused = (context: Record<string, unknown>) =>
     context,
   });
 
+it('links a plan refusal to the current plan in the same words as the planner', () => {
+  const refusal = refusalOf(entry({ action: 'plan.accepted' }), refused({}), TODAY);
+
+  expect(refusal.open).toEqual({ words: 'Open plan', page: '/planner' });
+});
+
 const textOf = (context: Record<string, unknown>) =>
   asPlainText(refusalOf(entry(), refused(context), TODAY).reason);
 
@@ -107,7 +113,7 @@ describe('the words of the undo window', () => {
       newer_changes: { name: { from: 'Cable comb', to: 'Comb' } },
     });
 
-    expect(text).toContain('You changed this name again on 15 Jan 2026, 17:55, to “Comb”.');
+    expect(text).toContain('You changed this name again on Thu 15 Jan, 17:55, to “Comb”.');
   });
 
   it.each(['mute_ended', 'mute_end_passed', 'print_already_ended', 'print_not_running'])(
@@ -138,7 +144,7 @@ describe('the words of the undo window', () => {
     );
     expect(until('2026-01-15T19:00:00Z')).toBe('It stays muted until 20:00.');
     expect(until('2026-01-16T06:00:00Z')).toBe('It stays muted until tomorrow 07:00.');
-    expect(until('2026-01-18T06:00:00Z')).toBe('It stays muted until 18 January, 07:00.');
+    expect(until('2026-01-18T06:00:00Z')).toBe('It stays muted until 18 Jan, 07:00.');
     expect(kindNowText(kindNow({ until_attempt_id: 'print-1' }))).toBe(
       'It stays muted until this print ends.',
     );
@@ -175,7 +181,7 @@ describe('the words of the undo window', () => {
     );
 
     expect(asPlainText(refusal.reason)).toBe(
-      'You changed this again on 15 Jan 2026, 17:55. Suggest tags for new models on to off. Change it in Settings instead.',
+      'You changed this again on Thu 15 Jan, 17:55. Suggest tags for new models on to off. Change it in Settings instead.',
     );
     expect(refusal.open).toEqual({ words: 'Open settings', page: '/settings' });
   });

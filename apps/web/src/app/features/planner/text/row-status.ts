@@ -47,7 +47,7 @@ const TABLE: Table = {
   failed: () => view('Failed', 'bad', 'x'),
   partly_good: ({ good, of }) => view(`Partly good, ${good} of ${of}`, 'warn', 'warn'),
   cancelled: () => view('Cancelled', 'none', 'x'),
-  to_confirm: () => view('Confirm this print', 'warn', 'scale'),
+  to_confirm: () => view('Confirm print', 'warn', 'scale'),
   // Without a percentage there is none: never 0 %.
   printing: ({ percent, name }) => {
     const state = percent === null ? 'Printing' : `Printing, ${percent} %`;
@@ -77,7 +77,12 @@ const TABLE: Table = {
     );
   },
   plate_not_planned: ({ plate }) => view(`${plate} isn’t planned`, 'warn', 'warn'),
-  waits_for_fit: ({ plates }) => view(`Fit of ${plates.join(' and ')}`, 'none', 'ruler'),
+  waits_for_fit: ({ plates }) =>
+    view(
+      `Waits for the fit check of ${plates.length === 1 ? 'plate' : 'plates'} ${plates.join(' and ')}`,
+      'none',
+      'ruler',
+    ),
   planned: () => view('Planned', 'none', 'clock'),
 };
 

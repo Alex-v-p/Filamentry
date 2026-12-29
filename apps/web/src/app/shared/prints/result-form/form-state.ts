@@ -21,7 +21,7 @@ import {
 } from './line-values';
 import { Goods, goodsForResult } from './parts-rules';
 import type { ResultFormInput } from './result-form-types';
-import { questionAbout } from './weighing-questions';
+import { questionAbout, answerFromTimes } from './weighing-questions';
 
 export interface FormContext {
   input: ResultFormInput;
@@ -197,12 +197,21 @@ function lineEntries(context: FormContext, answers: Answers, result: Choice | nu
     const answer = answers.lines[source.key] ?? {};
     const question = questionAbout(context, answers, source.server, answer);
 
-    return { source, state: lineState(source, answer, result, question, held.has(source.key)) };
+    const timed = answerFromTimes(context, answers, question);
+
+    return {
+      source,
+      state: lineState(source, answer, result, question, held.has(source.key), timed),
+    };
   });
-  const added = answers.added.map((line) => ({
-    source: null,
-    state: addedLineState(line, questionAbout(context, answers, null, line)),
-  }));
+  const added = answers.added.map((line) => {
+    const question = questionAbout(context, answers, null, line);
+
+    return {
+      source: null,
+      state: addedLineState(line, question, answerFromTimes(context, answers, question)),
+    };
+  });
 
   return [...fromServer, ...added];
 }

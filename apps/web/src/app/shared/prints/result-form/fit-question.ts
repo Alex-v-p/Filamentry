@@ -15,11 +15,11 @@ const FITS: readonly { value: FitResult; text: string }[] = [
   template: `
     <span class="lab">Does it fit?</span>
 
-    <div class="seg" role="group" [attr.aria-label]="label()">
+    <div class="seg self-start max-w-full" role="group" [attr.aria-label]="label()">
       @for (choice of choices; track choice.value) {
         <button
           type="button"
-          class="justify-center whitespace-nowrap"
+          class="min-h-11 min-w-0 flex-1 justify-center px-2 text-center leading-tight"
           [attr.aria-pressed]="choice.value === fit()"
           [attr.aria-disabled]="locked() || null"
           (click)="choose(choice.value)"

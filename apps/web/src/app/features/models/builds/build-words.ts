@@ -1,6 +1,7 @@
 /** The words of the builds block (docs/design/D10.md). Every number is the server's. */
 import type { components } from '../../../core/api/generated/api';
 import { formatDate } from '../../../core/format/instant';
+import { countWords } from '../parts/part-words';
 
 export type Build = components['schemas']['ProjectView'];
 
@@ -27,7 +28,18 @@ export function piecesText(progress: Progress): string {
 }
 
 export function platesText(progress: Progress): string {
-  return `${progress.plates_done} of ${progress.plates_total} plates`;
+  const remaining = progress.pieces_needed - progress.pieces_ready;
+
+  if (progress.plates_done > 0 && progress.plates_done === progress.plates_total && remaining > 0) {
+    const plates = `${countWords(progress.plates_done, 'plate')} counted so far.`;
+    const pieces = progress.plates_unknown
+      ? 'Some pieces couldn’t be counted.'
+      : `${countWords(remaining, 'piece')} still needed.`;
+
+    return `${plates} ${pieces}`;
+  }
+
+  return `${progress.plates_done} of ${countWords(progress.plates_total, 'plate')}`;
 }
 
 /** One line of the build menu, and the line under the heading of a closed build. */
@@ -73,6 +85,36 @@ export function partText(part: PartProgress): string {
   }
 
   return words.join(', ');
+}
+
+export function remainingText(part: PartProgress, failure?: string): string {
+  const count = part.still_to_do;
+  const waiting = `${countWords(count, 'piece')} still needed`;
+  const states = [
+    part.to_confirm ? `${part.to_confirm} to confirm` : '',
+    part.printing ? `${part.printing} printing now` : '',
+    part.planned ? `${part.planned} planned` : '',
+  ].filter(Boolean);
+
+  const needed = failure ? `${failure}, ${waiting}` : waiting;
+
+  return `${needed} · ${states.length ? states.join(', ') : 'Not planned yet'}`;
+}
+
+export function otherPartsText(
+  ready: readonly PartProgress[],
+  extra: readonly PartProgress[],
+): string {
+  const optional = extra.filter((part) => part.kind === 'optional').length;
+  const tests = extra.length - optional;
+
+  return [
+    ready.length ? `${countWords(ready.length, 'part')} ready` : '',
+    optional ? countWords(optional, 'optional part') : '',
+    tests ? countWords(tests, 'test part') : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 export function isUnfinished(part: PartProgress): boolean {

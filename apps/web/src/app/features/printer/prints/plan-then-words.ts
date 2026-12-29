@@ -18,7 +18,7 @@ function row(plan: PlanThen, lead: string, isRunning: boolean) {
     is_demo: plan.is_demo,
     text: `${lead}Version ${plan.number}, accepted ${at}. ${plates}, ${grams(plan.reserved_g)} reserved.`,
     link: isNow ? plannerLinks.plan : plannerLinks.version(plan.plan_id),
-    linkWords: isNow ? 'Open the plan' : 'Open that plan',
+    linkWords: isNow ? 'Open plan' : 'Open that plan',
   };
 }
 

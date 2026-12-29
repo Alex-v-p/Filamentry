@@ -1,11 +1,15 @@
 import { HttpTestingController } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { Clock } from '../../../core/format/clock';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, button, press, setUpOrganise } from '../../library/select/organise-testing';
 import { EditPage } from './edit-page';
+import { startedText } from './plate-words';
 
 const EDIT = '/api/v1/planner/edit';
+const PLAN = '/api/v1/planner/page';
 const DRAFT = '/api/v1/planner/draft';
 
 const TOTALS = { plates: 0, grams: null, duration_s: null, without: [] };
@@ -74,7 +78,9 @@ describe('EditPage', () => {
   it('says what is missing, and has nothing to discard or calculate yet', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 
+    expect(text).toContain('1 plate');
     expect(text).toContain('No estimate');
+    expect(button('Last print done by: no deadline')).toBeTruthy();
     expect(text).toContain('Nothing changed yet');
     expect(button('Discard changes').getAttribute('aria-disabled')).toBe('true');
     expect(button('See the new plan').getAttribute('aria-disabled')).toBe('true');
@@ -100,6 +106,45 @@ describe('EditPage', () => {
     expect(button('Needed').getAttribute('aria-pressed')).toBe('true');
     expect(button('Optional').getAttribute('aria-pressed')).toBe('false');
   });
+});
+
+describe('EditPage deadlines', () => {
+  afterEach(cleanUpPage);
+
+  it.each([false, true])(
+    'uses the planner day across midnight (sample project: %s)',
+    async (isDemo) => {
+      const deviceTime = Date.parse('2026-12-28T12:00:00Z');
+      const now = signal(deviceTime);
+      const http = await setUpOrganise([{ provide: Clock, useValue: { now } }]);
+      const fixture = TestBed.createComponent(EditPage);
+      document.querySelector('main')!.append(fixture.nativeElement);
+
+      await settle();
+      http.expectOne(PLAN).flush({ now: '2026-01-15T22:59:59Z' });
+      await answer(http, EDIT, {
+        ...VIEW,
+        projects: [
+          {
+            ...VIEW.projects[0],
+            is_demo: isDemo,
+            deadline_at: '2026-01-16T18:45:00Z',
+          },
+        ],
+      });
+      expect(button('Last print done by: tomorrow, 19:45')).toBeTruthy();
+
+      now.set(deviceTime + 1_000);
+      await settle();
+
+      expect(button('Last print done by: today, 19:45')).toBeTruthy();
+      http.expectNone(PLAN);
+    },
+  );
+});
+
+it('uses the same confirmation wording when editing a plate that needs a result', () => {
+  expect(startedText('to_confirm')).toBe('Confirm print');
 });
 
 const REFUSED = { code: 'refused', detail: 'Not now.', status: 409, about_key: true };

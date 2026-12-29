@@ -134,6 +134,13 @@ describe('a plate row', () => {
     ).toEqual(['27 g, grams unknown', '5 g, old estimate']);
   });
 
+  it('offers confirmation before repeating a plate that needs a result', () => {
+    expect(menuOf(serverRow('1', { status: 'to_confirm' }))).toEqual([
+      'Confirm print',
+      'Print this plate again',
+    ]);
+  });
+
   it('offers no marking on a proposal', () => {
     const offered = menuOf(serverRow('1'), { isProposal: true });
 

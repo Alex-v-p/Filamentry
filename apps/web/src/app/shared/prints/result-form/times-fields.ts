@@ -59,6 +59,10 @@ export class TimesFields {
   /** Not while it still prints. */
   readonly hasEnd = input(true);
 
+  readonly latestStart = input<number | null>(null);
+
+  readonly latestEnd = input<number | null>(null);
+
   readonly startedProblem = input<MomentProblem | null>(null);
 
   readonly endedProblem = input<MomentProblem | null>(null);
@@ -110,7 +114,9 @@ export class TimesFields {
   }
 
   private fieldProblem(which: WhichMoment): MomentProblem | null {
-    return this.checked()[which] ? momentProblem(this.fieldMoment(which)) : null;
+    const latest = which === 'started' ? this.latestStart() : this.latestEnd();
+
+    return this.checked()[which] ? momentProblem(this.fieldMoment(which), latest) : null;
   }
 
   private fieldMoment(which: WhichMoment): MomentAnswer {

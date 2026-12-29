@@ -11,6 +11,7 @@ import { Connection } from '../../../core/shell/connection';
 import { LoadContent, LoadState } from '../../../shared/ui/feedback';
 import { SwitchField, createImmediateSave } from '../../../shared/ui/forms';
 import { Surfaces } from '../../../shared/ui/surface';
+import { GuideLink } from '../../guide/guide-link';
 import { ask } from '../ask-dialog';
 import { SectionTitle } from '../section-title';
 import { SettingRow } from '../setting-row';
@@ -43,7 +44,7 @@ function missingText(): string {
 /** The two AI switches of the settings; the rest is on the AI settings page. */
 @Component({
   selector: 'app-ai-section',
-  imports: [LoadContent, LoadState, RouterLink, SectionTitle, SettingRow, SwitchField],
+  imports: [GuideLink, LoadContent, LoadState, RouterLink, SectionTitle, SettingRow, SwitchField],
   host: { class: 'col g8' },
   template: `
     <div class="row sp">
@@ -54,44 +55,51 @@ function missingText(): string {
       }
     </div>
 
-    <app-load-state
-      variant="part"
-      [resource]="controls"
-      failedTitle="Your AI settings didn’t load"
-      safeText="Nothing was changed."
-      what="Loading your AI settings"
-    >
-      <ng-template appLoadContent>
-        <app-setting-row title="Use AI" [text]="useText">
-          <app-switch-field
-            label="Use AI"
-            hideLabel
-            [(checked)]="showsEnabled"
-            [saveStatus]="switches.status()"
-            [saveProblem]="switches.problem()"
-            [unavailable]="useUnavailable()"
-            (checkedChange)="setEnabled($event)"
-          />
-        </app-setting-row>
-
-        @if (pages.suggestedTags) {
-          <app-setting-row
-            title="Accept AI tags by themselves"
-            text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
-          >
+    @if (needsSetup()) {
+      <p class="s m">AI is not set up</p>
+      <app-guide-link section="ai" look="button" class="self-start"
+        >How to set up AI</app-guide-link
+      >
+    } @else {
+      <app-load-state
+        variant="part"
+        [resource]="controls"
+        failedTitle="Your AI settings didn’t load"
+        safeText="Nothing was changed."
+        what="Loading your AI settings"
+      >
+        <ng-template appLoadContent>
+          <app-setting-row title="Use AI" [text]="useText">
             <app-switch-field
-              label="Accept AI tags by themselves"
+              label="Use AI"
               hideLabel
-              [(checked)]="showsAutoAccept"
+              [(checked)]="showsEnabled"
               [saveStatus]="switches.status()"
               [saveProblem]="switches.problem()"
               [unavailable]="useUnavailable()"
-              (checkedChange)="setAutoAccept($event)"
+              (checkedChange)="setEnabled($event)"
             />
           </app-setting-row>
-        }
-      </ng-template>
-    </app-load-state>
+
+          @if (pages.suggestedTags) {
+            <app-setting-row
+              title="Accept AI tags by themselves"
+              text="Only tags. Each one is marked as AI and can be undone. Your own tags are never changed."
+            >
+              <app-switch-field
+                label="Accept AI tags by themselves"
+                hideLabel
+                [(checked)]="showsAutoAccept"
+                [saveStatus]="switches.status()"
+                [saveProblem]="switches.problem()"
+                [unavailable]="useUnavailable()"
+                (checkedChange)="setAutoAccept($event)"
+              />
+            </app-setting-row>
+          }
+        </ng-template>
+      </app-load-state>
+    }
   `,
 })
 export class AiSection {
@@ -105,6 +113,10 @@ export class AiSection {
 
   private readonly ai = inject(AiState);
 
+  protected readonly needsSetup = computed(
+    () => this.ai.settings.data()?.node.state === 'not_configured',
+  );
+
   protected readonly useUnavailable = computed(() => {
     if (this.connection.isOffline()) {
       return 'Needs a connection';
@@ -112,11 +124,7 @@ export class AiSection {
 
     const settings = this.ai.settings.data();
 
-    return settings
-      ? settings.node.state === 'not_configured'
-        ? 'Not set up'
-        : null
-      : 'Checking AI settings';
+    return settings ? null : 'Checking AI settings';
   });
 
   private readonly surfaces = inject(Surfaces);
@@ -124,7 +132,7 @@ export class AiSection {
   protected readonly connection = inject(Connection);
 
   protected readonly controls = createResource({
-    params: () => 'settings-ai',
+    params: () => (this.needsSetup() ? undefined : 'settings-ai'),
     load: () => this.api.get('/api/v1/ai/controls'),
   });
 

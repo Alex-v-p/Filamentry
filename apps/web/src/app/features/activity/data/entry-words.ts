@@ -1,21 +1,10 @@
 /** What the page itself adds to an entry: the time, the day, the result word and the undo part. */
-import { localDay } from '../../../core/format/instant';
+import { calendarDate, localDay } from '../../../core/format/instant';
 import type { StatusKind } from '../../../shared/ui/feedback/status';
-import { MONTHS } from '../../../shared/ui/forms/values/date-text';
-import { LocalDay, addDays, weekday } from '../../../shared/ui/forms/values/local-time';
+import { LocalDay, addDays } from '../../../shared/ui/forms/values/local-time';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import type { ActorType, Entry, Group, Result } from './activity-types';
 import { RESULT_NAMES } from './filter-words';
-
-const WEEKDAY_NAMES = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-];
 
 export interface ResultLook {
   words: string;
@@ -69,9 +58,13 @@ export function groupLook(group: Group): ResultLook | null {
   return isWhole && looks.every((look) => look.words === looks[0].words) ? looks[0] : null;
 }
 
-/** "Today, Thursday 15 January", "Tuesday 13 January", "Friday 12 December 2025" */
+/** "Today, Thu 15 Jan", "Tue 13 Jan", "12 Dec 2025" */
 export function dayHeading(day: LocalDay, today: LocalDay): string {
-  const date = `${WEEKDAY_NAMES[weekday(day)]} ${dayAndMonth(day, today)}`;
+  const date = calendarDate(`${day}T12:00:00Z`, Date.parse(`${today}T12:00:00Z`));
+
+  if (!date) {
+    return 'Unknown date';
+  }
 
   if (day === today) {
     return `Today, ${date}`;
@@ -80,15 +73,16 @@ export function dayHeading(day: LocalDay, today: LocalDay): string {
   return day === addDays(today, -1) ? `Yesterday, ${date}` : date;
 }
 
-/** "15 January", with the year when it isn't this one. */
+/** "15 Jan", with the year when it isn't this one. */
 export function dayAndMonth(day: LocalDay, today: LocalDay): string {
-  const text = `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
-  const year = day.slice(0, 4);
-
-  return today.startsWith(year) ? text : `${text} ${year}`;
+  return (
+    calendarDate(`${day}T12:00:00Z`, Date.parse(`${today}T12:00:00Z`), {
+      weekday: false,
+    }) ?? 'unknown date'
+  );
 }
 
-/** "Showing 12 to 15 January." */
+/** "Showing 12 to 15 Jan." */
 export function shownDays(oldest: LocalDay, newest: LocalDay, today: LocalDay): string {
   if (oldest === newest) {
     return `Showing ${dayAndMonth(newest, today)}.`;
@@ -100,7 +94,7 @@ export function shownDays(oldest: LocalDay, newest: LocalDay, today: LocalDay): 
   return `Showing ${first} to ${dayAndMonth(newest, today)}.`;
 }
 
-/** "That’s everything, back to 2 December 2025." */
+/** "That’s everything, back to 2 Dec 2025." */
 export function everythingText(oldestAt: string, today: LocalDay): string {
   return `That’s everything, back to ${dayAndMonth(localDay(oldestAt)!, today)}.`;
 }

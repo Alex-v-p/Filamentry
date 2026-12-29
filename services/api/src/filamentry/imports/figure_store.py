@@ -19,9 +19,10 @@ from filamentry.core.clock import utc_now
 from filamentry.core.ids import new_id
 from filamentry.core.listeners import announce
 from filamentry.imports import plates
-from filamentry.imports.contracts import PlateContent
+from filamentry.imports.contracts import MIN_PRINT_ESTIMATE_S, PlateContent
 from filamentry.imports.figures import events as event_types
 from filamentry.imports.figures.events import Event, Numbered, ProjectKept
+from filamentry.imports.figures.facts import Origin
 from filamentry.imports.figures.fold import apply, fold, recorded
 from filamentry.imports.figures.plate_state import PlateState
 from filamentry.imports.models import (
@@ -82,7 +83,23 @@ def read_states(session: Session, plate_ids: Collection[UUID]) -> dict[UUID, Pla
         )
     )
 
-    return {plate_id: _STATE.validate_json(state) for plate_id, state in rows}
+    states = {plate_id: _STATE.validate_json(state) for plate_id, state in rows}
+
+    for plate_id, state in states.items():
+        if _has_short_print(state):
+            states[plate_id], _ = _replay(session, plate_id)
+
+    return states
+
+
+def _has_short_print(state: PlateState) -> bool:
+    """Cached states from before the minimum may still point to a short print."""
+    return any(
+        entry.figures.origin is Origin.LAST_PRINT
+        and entry.figures.duration_s is not None
+        and entry.figures.duration_s < MIN_PRINT_ESTIMATE_S
+        for entry in state.sets.values()
+    )
 
 
 def lock_plates(session: Session, plate_ids: Collection[UUID]) -> None:
@@ -106,6 +123,12 @@ def append(
     row = session.get(PlateStateRow, plate_id, populate_existing=True)
     state = PlateState() if row is None else _STATE.validate_python(row.state)
     number = 0 if row is None else row.last_number
+
+    if _has_short_print(state):
+        state, number = _replay(session, plate_id)
+
+        if not events:
+            _save(session, plate_id, state, number)
 
     if not events:
         return state
@@ -179,6 +202,13 @@ def keep_project(
 
 
 def _worked_out_again(session: Session, plate_id: UUID) -> PlateState:
+    state, last_number = _replay(session, plate_id)
+    _save(session, plate_id, state, last_number)
+
+    return state
+
+
+def _replay(session: Session, plate_id: UUID) -> tuple[PlateState, int]:
     rows = session.execute(
         select(PlateEvent.number, PlateEvent.kind, PlateEvent.payload, PlateEvent.undone_at)
         .where(PlateEvent.plate_id == plate_id)
@@ -189,9 +219,7 @@ def _worked_out_again(session: Session, plate_id: UUID) -> PlateState:
         for row in rows
         if row.undone_at is None
     )
-    _save(session, plate_id, state, rows[-1].number if rows else 0)
-
-    return state
+    return state, rows[-1].number if rows else 0
 
 
 def state_at(session: Session, plate_id: UUID, moment: datetime) -> PlateState:

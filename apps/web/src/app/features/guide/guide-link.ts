@@ -14,6 +14,7 @@ export const GUIDE_SECTIONS = [
   'new-server',
   'rights',
   'printer',
+  'ai',
   'timezone',
 ] as const;
 

@@ -7,6 +7,7 @@ import { Observable, catchError, map, throwError } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { ApiProblem } from '../../../core/api/problem';
+import { parseInstant } from '../../../core/format/instant';
 import type { Answers, FoundWeighings, LineAnswer } from './answers';
 import type { ConfirmRequest, FormLine, UsageLineRequest, WeighingQuestion } from './api-types';
 import type { FormContext } from './form-state';
@@ -15,6 +16,37 @@ import { hasOtherTimes, instantOf } from './print-times';
 import { draftRequest } from './request';
 
 type Questions = FoundWeighings['questions'];
+
+/** An exact end orders the weighing even when the start is unknown. */
+export function answerFromTimes(
+  context: FormContext,
+  answers: Answers,
+  question: WeighingQuestion | null,
+): 'yes' | 'no' | null {
+  const weighedAt = parseInstant(question?.effective_weighed_at);
+
+  if (weighedAt === null) {
+    return null;
+  }
+
+  const { facts, input } = context;
+  const entered = input.use === 'log' || answers.ended !== undefined;
+  const end = entered ? instantOf(context, answers, 'ended') : facts.end.ended_by;
+  const latest = parseInstant(end);
+
+  if (latest !== null && latest <= weighedAt) {
+    return 'yes';
+  }
+
+  if (question?.seen_running) {
+    // This form asks whether the owner knows the amount after the weighing.
+    return null;
+  }
+
+  const earliest = entered || facts.end.is_seen ? latest : parseInstant(facts.end.earliest_at);
+
+  return earliest !== null && weighedAt < earliest ? 'no' : null;
+}
 
 /** The ledger only looks for a weighing when something comes off. Nothing of this is stored. */
 const A_LITTLE_G = '0.001';
@@ -186,28 +218,35 @@ function usageOf(spoolId: string, grams: string | null): UsageLineRequest {
 /**
  * The question in a refused save or preview.
  *
- * ASSUMPTION(weighing-in-refusal): the refusal only has the spool and the moment. Whether the print
- * was seen running then follows from its end. How much it had used by then stays unknown, so the
- * total reads "at least", also where the server could tell. Goes once the API sends both.
+ * ASSUMPTION(weighing-in-refusal): whether the print was seen running then follows from its end.
+ * The refusal does not include usage before the weighing, so the total reads "at least".
  */
 export function questionInRefusal(
   problem: ApiProblem,
   { facts }: FormContext,
 ): { spoolId: string; question: WeighingQuestion } | null {
-  const { spool_id: spoolId, weighed_at: weighedAt } = problem.context;
+  const {
+    spool_id: spoolId,
+    weighed_at: weighedAt,
+    effective_weighed_at: effectiveWeighedAt,
+  } = problem.context;
 
   if (
     problem.code !== 'weigh_in_during_print' ||
     typeof spoolId !== 'string' ||
-    typeof weighedAt !== 'string'
+    typeof weighedAt !== 'string' ||
+    typeof effectiveWeighedAt !== 'string'
   ) {
     return null;
   }
 
-  const moment = Date.parse(weighedAt);
+  const moment = Date.parse(effectiveWeighedAt);
   const known = facts.lines.find(
     ({ spool, question }) =>
-      spool?.spool_id === spoolId && !!question && Date.parse(question.weighed_at) === moment,
+      spool?.spool_id === spoolId &&
+      !!question &&
+      Date.parse(question.weighed_at) === Date.parse(weighedAt) &&
+      Date.parse(question.effective_weighed_at) === moment,
   );
 
   if (known) {
@@ -221,6 +260,7 @@ export function questionInRefusal(
     question: {
       // As the facts write it: answers are kept by this text.
       weighed_at: weighedAt.replace('+00:00', 'Z'),
+      effective_weighed_at: effectiveWeighedAt.replace('+00:00', 'Z'),
       net_g: null,
       seen_running: seenRunningUntil !== null && moment < Date.parse(seenRunningUntil),
       first_part_g: null,

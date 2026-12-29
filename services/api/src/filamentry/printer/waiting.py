@@ -6,7 +6,7 @@ since that the form would have asked about (D6, I366 and I367). Then it waits fo
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -99,8 +99,8 @@ def _seen_now(session: Session, attempt: Attempt, form: WaitingForm) -> SeenThen
     return SeenThen(
         spools=tuple(sorted(spools_in_slots(session, attempt.id))),
         weighed={
-            str(spool_id): weighed_at.isoformat()
-            for spool_id, weighed_at in weighed_during(session, attempt, form.lines or ()).items()
+            str(spool_id): weighing.weighed_at.isoformat()
+            for spool_id, weighing in weighed_during(session, attempt, form.lines or ()).items()
         },
     )
 
@@ -114,15 +114,21 @@ def spools_in_slots(session: Session, attempt_id: UUID) -> set[str]:
     }
 
 
+@dataclass(frozen=True)
+class WeighingMoment:
+    weighed_at: datetime
+    effective_weighed_at: datetime
+
+
 def weighed_during(
     session: Session, attempt: Attempt, lines: Sequence[UsageLine]
-) -> dict[UUID, datetime]:
+) -> dict[UUID, WeighingMoment]:
     """Per spool, the weighing that lies or may lie before the end of the print.
 
     The ledger is asked, by trying to book a little without an answer, so that the form asks exactly
     what the save would refuse.
     """
-    found: dict[UUID, datetime] = {}
+    found: dict[UUID, WeighingMoment] = {}
 
     for spool_id in {line.spool_id for line in lines if line.spool_id is not None}:
         try:
@@ -133,7 +139,12 @@ def weighed_during(
             )
         except ConflictError as refusal:
             if refusal.code == "weigh_in_during_print":
-                found[spool_id] = datetime.fromisoformat(refusal.context["weighed_at"])
+                found[spool_id] = WeighingMoment(
+                    weighed_at=datetime.fromisoformat(refusal.context["weighed_at"]),
+                    effective_weighed_at=datetime.fromisoformat(
+                        refusal.context["effective_weighed_at"]
+                    ),
+                )
 
     return found
 

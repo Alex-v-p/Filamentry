@@ -114,6 +114,7 @@ class FigureSetOut(FromAttributes):
     not_used: list[int]
     total_grams: Grams | None
     duration_s: Seconds | None
+    state_of_grams: EstimateState
     verdict: EstimateVerdictOut
     shape_not_checked: bool
     grams_include_waste: bool | None

@@ -4,6 +4,7 @@ import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
+import { formatGrams, sumGrams } from '../../../core/format/grams';
 import { formatTime } from '../../../core/format/instant';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { ErrorText } from '../../ui/forms';
@@ -55,15 +56,25 @@ const RESULT_NAMES: Partial<Record<string, string>> = {
       <p class="s">{{ intro() }}</p>
     </div>
 
-    <dl class="col g4 s">
-      @for (row of rows(); track row.label) {
-        <div class="row sp g12">
-          <dt class="m">{{ row.label }}</dt>
-          <dd>{{ row.mine }}</dd>
-          <dd>{{ row.other }}</dd>
-        </div>
-      }
-    </dl>
+    <table class="w-full table-fixed text-left s wrap-anywhere">
+      <thead>
+        <tr>
+          <th class="w-1/4" scope="col"><span class="sr">Detail</span></th>
+          <th class="px-1" scope="col">This record</th>
+          <th class="px-1" scope="col">Other record</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        @for (row of rows(); track row.label) {
+          <tr class="align-top">
+            <th class="m font-normal" scope="row">{{ row.label }}</th>
+            <td class="px-1">{{ row.mine }}</td>
+            <td class="px-1">{{ row.other }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
 
     <p class="s m">{{ consequence() }}</p>
 
@@ -156,6 +167,7 @@ export class SamePrintQuestion {
       { label: 'Name', mine: this.name(), other: other?.label ?? 'Unnamed print' },
       { label: 'Time', mine: time(mine), other: time(other) },
       { label: 'Result', mine: result(mine), other: result(other) },
+      { label: 'Filament used', mine: usedGrams(mine), other: usedGrams(other) },
     ];
   });
 
@@ -327,4 +339,41 @@ function keptDetail(print: AttemptView): string {
   const how = print.origin === 'observed' ? 'You confirmed it' : 'You logged it';
 
   return time ? `${how} at ${time}` : `${how}, not counted yet`;
+}
+
+function usedGrams(print: AttemptView | undefined): string {
+  if (!print) {
+    return 'Unknown';
+  }
+
+  if (!print.usage_lines?.length) {
+    return formatGrams(print.history_grams) ?? 'Unknown';
+  }
+
+  const lines = print.usage_lines;
+  const total = sumGrams(lines.map((line) => line.grams));
+  const known = formatGrams(total.known);
+  const hasEstimate = lines.some(
+    (line) =>
+      line.grams != null && (line.provenance === 'slicer' || line.provenance === 'predicted'),
+  );
+  const summary = known && hasEstimate ? `${known} including estimates` : known;
+
+  if (total.unknownCount === 0) {
+    return summary ?? 'Unknown';
+  }
+
+  const afterOnly = sumGrams(
+    lines.map((line) => (line.grams === null ? line.after_weigh_in_g : null)),
+  );
+  const after = formatGrams(afterOnly.known);
+  const partial = hasEstimate ? summary : summary && `${summary} known`;
+
+  if (after !== null) {
+    const minimum = `At least ${after} after weighing`;
+
+    return partial ? `${partial}. ${minimum}, total unknown` : `${minimum}, total unknown`;
+  }
+
+  return partial ? `${partial}, total unknown` : 'Unknown';
 }

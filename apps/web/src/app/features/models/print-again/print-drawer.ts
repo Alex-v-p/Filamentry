@@ -31,7 +31,7 @@ import { durationText } from '../../../shared/ui/forms/values/duration-text';
 import { gramsText } from '../../../shared/ui/forms/values/grams-text';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
-import { formatGramsAmount, formatWhen } from '../../../shared/ui/numbers';
+import { formatWhen } from '../../../shared/ui/numbers';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { stateWords, verdictLines } from '../../../shared/figures/figure-words';
 import {
@@ -87,6 +87,7 @@ import {
   changeWords,
   duration,
   fitTitle,
+  incompleteWords,
   fits,
   grams,
   needWords,
@@ -94,6 +95,7 @@ import {
   plateTitle,
   sinceWords,
   spoolName,
+  spoolText,
   timeRows,
   verdictWords,
 } from './print-words';
@@ -285,6 +287,54 @@ export class PrintDrawer {
       !this.connection.isOffline(),
   );
 
+  protected readonly missingTime = computed(() => {
+    const answer = this.answer();
+    const need = answer?.still_needed.find((one) => one.code === 'print_time');
+
+    if (!answer || !need) {
+      return null;
+    }
+
+    return answer.plates.find(
+      (plate) => plate.is_ticked && plate.plate_id === (need.plate_id ?? null),
+    );
+  });
+
+  protected readonly addReason = computed(() => {
+    const held = this.unanswered();
+
+    if (held) {
+      return held.action === 'add' ? null : 'Check whether the figures were saved.';
+    }
+
+    const answer = this.answer();
+
+    if (!answer || this.canAdd()) {
+      return null;
+    }
+
+    if (this.connection.isOffline()) {
+      return 'Needs a connection';
+    }
+
+    if (this.figuresChanged() || hasMistake(this.choices())) {
+      return 'Check your figures to continue.';
+    }
+
+    if (this.isStale()) {
+      return 'Work it out again to continue.';
+    }
+
+    if (this.isWaiting()) {
+      return this.problem() ? 'Try again to check the plan.' : 'Checking your choices…';
+    }
+
+    const need =
+      answer.still_needed.find((one) => one.code === 'print_time') ?? answer.still_needed[0];
+
+    return need ? needWords(need, answer.plates) : 'Check the choices above to continue.';
+  });
+
   protected readonly canSave = computed(
     () =>
       !this.isWaiting() &&
@@ -338,9 +388,11 @@ export class PrintDrawer {
   protected readonly words = {
     changeWords,
     duration,
+    incompleteWords,
     grams,
     needWords,
     plateTitle,
+    spoolText,
     spoolName,
     stateWords,
     verdictLines,
@@ -564,6 +616,17 @@ export class PrintDrawer {
     this.openForms.update((open) => new Set(open).add(plateKey(plate.plate_id)));
   }
 
+  protected timeFieldId(plate: PrintPlate): string {
+    return `print-time-${plateKey(plate.plate_id)}`;
+  }
+
+  protected openTime(plate: PrintPlate): void {
+    this.openForm(plate);
+    afterNextRender(() => this.document.getElementById(this.timeFieldId(plate))?.focus(), {
+      injector: this.injector,
+    });
+  }
+
   protected rowsOf(plate: PrintPlate): LineRow[] {
     const choices = this.choices();
     const answer = this.answer()!;
@@ -620,22 +683,6 @@ export class PrintDrawer {
   protected questionOf(row: LineRow, plate: PrintPlate) {
     return this.answer()!.questions.find(
       (one) => one.plate_id === plate.plate_id && one.channel === row.channel,
-    );
-  }
-
-  protected spoolText(line: CheckedLine): string {
-    const need = line.need_g ? ` needs ${grams(line.need_g)} with spare` : '';
-
-    return (
-      line.spools
-        .map((one) => {
-          const free = formatGramsAmount(one.free_g, 'free');
-          const copies =
-            one.copies > 0 && this.answer()!.copies > 1 ? `, ${one.copies} copies` : '';
-
-          return `${spoolName(one.spool)}${free ? `, ${free} free` : ''}${copies}`;
-        })
-        .join(' and ') + need
     );
   }
 

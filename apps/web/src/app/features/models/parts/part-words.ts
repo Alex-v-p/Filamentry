@@ -1,5 +1,6 @@
 /** The words for parts, pieces and plates (D10 "Words"). */
 import type { components } from '../../../core/api/generated/api';
+import { calendarDate } from '../../../core/format/instant';
 
 type Schemas = components['schemas'];
 
@@ -28,16 +29,18 @@ export function countWords(count: number, one: string): string {
   return `${count} ${one}${count === 1 ? '' : 's'}`;
 }
 
+export function failedText(finishedAt: string | null): string {
+  const date = calendarDate(finishedAt, Date.now(), { weekday: false });
+
+  return date ? `Failed on ${date}` : 'Failed';
+}
+
 /** From the confirmed prints only. A number nobody knows is never shown as 0. */
 export function partStatus(part: Part): string {
   const good = part.good_pieces;
 
   if (good !== null && good > 0) {
     return countWords(good, 'good piece');
-  }
-
-  if (good === null || part.has_unknown_prints) {
-    return 'Printed, parts unknown';
   }
 
   if (part.failed_prints > 0) {
@@ -49,6 +52,10 @@ export function partStatus(part: Part): string {
           : `${part.failed_prints} times`;
 
     return `Failed ${times}`;
+  }
+
+  if (good === null || part.has_unknown_prints) {
+    return 'Printed, parts unknown';
   }
 
   return 'Not printed yet';

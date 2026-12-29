@@ -23,9 +23,7 @@ export const PLANNER_REFUSALS: ReadonlySet<string> = new Set(['planned', 'open_p
       <p>{{ surface.data.reason }}</p>
 
       @if (surface.data.isPlanned) {
-        <a surfaceOther class="btn" [routerLink]="plan" (click)="surface.close()">
-          Open the planner
-        </a>
+        <a surfaceOther class="btn" [routerLink]="plan" (click)="surface.close()"> Open plan </a>
       }
 
       <button surfaceMain type="button" class="btn pri" (click)="surface.requestClose()">

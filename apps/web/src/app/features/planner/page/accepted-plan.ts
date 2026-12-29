@@ -6,6 +6,7 @@ import { OFFLINE_REASON_ID } from '../../../core/shell/connection';
 import { Viewport } from '../../../core/shell/viewport';
 import { Button } from '../../../shared/ui/button/button';
 import { FilamentDot } from '../../../shared/ui/filament';
+import { DemoMark } from '../../../shared/ui/numbers/demo-mark';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { printerLinks } from '../../printer/printer-links';
 import { plannerLinks } from '../data/planner-links';
@@ -39,7 +40,17 @@ import { VisitList } from '../visits/visit-list';
 
 @Component({
   selector: 'app-accepted-plan',
-  imports: [Button, DayTimeline, FilamentDot, Icon, PlanPanel, PlateTable, RouterLink, VisitList],
+  imports: [
+    Button,
+    DayTimeline,
+    DemoMark,
+    FilamentDot,
+    Icon,
+    PlanPanel,
+    PlateTable,
+    RouterLink,
+    VisitList,
+  ],
   templateUrl: './accepted-plan.html',
   styleUrl: './accepted-plan.css',
   host: { class: 'col g32' },
@@ -101,9 +112,19 @@ export class AcceptedPlan {
   );
 
   protected readonly headline = computed(() => {
-    const headline = this.page().headline;
+    const { headline, running } = this.page();
 
-    return headline ? headlineWords(headline, this.outsidePrint()) : null;
+    if (!headline) {
+      return null;
+    }
+
+    if (running && ['take_it_off', 'start_now', 'check_bed'].includes(headline.code)) {
+      return { title: 'Wait for the current print to end', sentences: [] };
+    }
+
+    const next = this.rows().find((row) => row.plate.run_id === headline.starts?.run_id);
+
+    return headlineWords(headline, this.outsidePrint(), Boolean(next?.waits_for_fit_of));
   });
 
   /**

@@ -89,7 +89,7 @@
                 <dt class="m w-24 flex-none">{{ fact.name }}</dt>
 
                 <dd class="min-w-0 [overflow-wrap:anywhere]">
-                  {{ fact.state }}{{ fact.value ? ': ' + fact.value : '' }}
+                  {{ fact.sentence }}
                 </dd>
               </div>
             }
@@ -151,7 +151,13 @@
 
           @if (plate.is_ticked) {
             @if (plate.state && plate.state !== 'current') {
-              <p class="s text-warn b">{{ words.stateWords(plate.state).word }}</p>
+              <p class="s text-warn b">
+                {{
+                  plate.state === 'incomplete'
+                    ? words.incompleteWords(plate)
+                    : words.stateWords(plate.state).word
+                }}
+              </p>
             }
 
             @if (plate.figures; as figures) {
@@ -290,7 +296,9 @@
                     </p>
 
                     @if (line.spools.length > 0) {
-                      <p class="s [overflow-wrap:anywhere]">{{ spoolText(line) }}</p>
+                      <p class="s [overflow-wrap:anywhere]">
+                        {{ words.spoolText(line, answer.copies) }}
+                      </p>
                     }
 
                     @for (note of verdict.notes; track note) {
@@ -311,18 +319,6 @@
                         <button type="button" class="btn sm" (click)="addSpool()">Add spool</button>
                       }
 
-                      @if (usedSpool(line); as used) {
-                        @if (used.used_by!.end === 'ended') {
-                          <button
-                            type="button"
-                            class="btn sm"
-                            (click)="confirmPrint(used.used_by!.attempt_id)"
-                          >
-                            Confirm the print
-                          </button>
-                        }
-                      }
-
                       @if (needsWeighing(line) && line.spools.length > 0) {
                         <button
                           type="button"
@@ -331,6 +327,18 @@
                         >
                           Weigh {{ line.spools[line.spools.length - 1].spool.label }}
                         </button>
+                      }
+
+                      @if (usedSpool(line); as used) {
+                        @if (used.used_by!.end === 'ended') {
+                          <button
+                            type="button"
+                            class="btn sm"
+                            (click)="confirmPrint(used.used_by!.attempt_id)"
+                          >
+                            Confirm print
+                          </button>
+                        }
                       }
                     </div>
                   </div>
@@ -353,6 +361,7 @@
                   <input
                     class="input w-20"
                     inputmode="numeric"
+                    [id]="timeFieldId(plate)"
                     [attr.aria-label]="'Hours, ' + words.plateTitle(plate)"
                     [attr.aria-invalid]="!!time.mistake || null"
                     [value]="time.hours"
@@ -382,11 +391,15 @@
                 <p class="err-t" role="alert">{{ time.mistake }}</p>
               }
             } @else {
-              <p class="row g8">
-                <span class="grow">Print time per copy</span>
+              @if (plate.duration_s === null) {
+                <p class="s m">Print time unknown</p>
+              } @else {
+                <p class="row g8">
+                  <span class="grow">Print time per copy</span>
 
-                <span>{{ words.duration(plate.duration_s) }}</span>
-              </p>
+                  <span>{{ words.duration(plate.duration_s) }}</span>
+                </p>
+              }
 
               @if (plate.duration_from) {
                 <p class="s m">{{ words.from[plate.duration_from] }}</p>
@@ -398,9 +411,15 @@
                   on the model page, then open this again.
                 </p>
               } @else {
-                <button type="button" class="link self-start" (click)="openForm(plate)">
-                  Enter estimate
-                </button>
+                @if (plate.duration_s === null) {
+                  <button type="button" class="link min-h-11 self-start" (click)="openTime(plate)">
+                    Add print time
+                  </button>
+                } @else {
+                  <button type="button" class="link min-h-11 self-start" (click)="openForm(plate)">
+                    {{ plate.state === 'current' ? 'Change estimate' : 'Enter estimate' }}
+                  </button>
+                }
               }
             }
 
@@ -523,6 +542,20 @@
       </app-note>
     }
 
+    @if (addReason(); as reason) {
+      <div class="row g8 wrap">
+        <p id="print-add-reason" class="s m" role="status">{{ reason }}</p>
+
+        @if (missingTime(); as plate) {
+          @if (!unanswered() && !connection.isOffline() && !needsSlice(plate)) {
+            <button type="button" class="link min-h-11" (click)="openTime(plate)">
+              Add print time
+            </button>
+          }
+        }
+      </div>
+    }
+
     @if (addProblem(); as text) {
       <p class="err-t" role="alert">{{ text }}</p>
     }
@@ -533,7 +566,7 @@
   }
 
   @if (added()) {
-    <a surfaceMain class="btn pri" routerLink="/planner">Open the planner</a>
+    <a surfaceMain class="btn pri" routerLink="/planner">Open plan</a>
   }
 
   @if (!added()) {
@@ -550,7 +583,7 @@
       busyText="Adding"
       [saving]="isSaving()"
       [unavailable]="unanswered() ? unanswered()!.action !== 'add' : !canAdd()"
-      [reasonId]="answer()!.still_needed.length > 0 ? 'print-needed' : null"
+      [reasonId]="addReason() ? 'print-add-reason' : null"
       (click)="add()"
     >
       Add to plan

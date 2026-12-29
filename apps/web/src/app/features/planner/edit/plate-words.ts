@@ -50,7 +50,7 @@ const DONE_WORDS: Partial<Record<Status, string>> = {
   failed: 'Failed',
   partly_good: 'Partly good',
   cancelled: 'Cancelled',
-  to_confirm: 'Confirm this print',
+  to_confirm: 'Confirm print',
   printing: 'Printing',
   finished: 'Finished',
 };

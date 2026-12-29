@@ -39,6 +39,8 @@
 @if (state().shown.times) {
   <app-times-fields
     [times]="times()"
+    [latestStart]="form().latestStart()"
+    [latestEnd]="form().latestEnd()"
     [hasEnd]="state().result !== 'running'"
     [startedProblem]="form().problems()?.started ?? null"
     [endedProblem]="form().problems()?.ended ?? null"

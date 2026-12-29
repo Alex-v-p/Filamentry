@@ -10,23 +10,24 @@ describe('formatWhen', () => {
     expect(text('2026-01-15T17:15:52Z', { style: 'live' })).toBe('8 s ago');
     expect(text('2026-01-15T17:15:52Z')).toBe('Just now');
     expect(text('2026-01-15T17:11:00Z')).toBe('5 min ago');
-    expect(text('2026-01-15T17:11:00Z', { style: 'moment' })).toBe('today 18:11');
+    expect(text('2026-01-15T17:11:00Z', { style: 'moment' })).toBe('today, 18:11');
   });
 
   it('names the day by how far away it is', () => {
-    expect(text('2026-01-15T18:01:00Z')).toBe('today 19:01');
-    expect(text('2026-01-16T06:00:00Z')).toBe('tomorrow 07:00');
-    expect(text('2026-01-14T19:05:00Z')).toBe('yesterday 20:05');
-    expect(text('2026-01-19T08:49:00Z')).toBe('Mon 19 Jan 09:49');
+    expect(text('2026-01-15T18:01:00Z')).toBe('today, 19:01');
+    expect(text('2026-01-16T06:00:00Z')).toBe('tomorrow, 07:00');
+    expect(text('2026-01-14T19:05:00Z')).toBe('yesterday, 20:05');
+    expect(text('2026-01-19T08:49:00Z')).toBe('Mon 19 Jan, 09:49');
     expect(text('2026-01-04T08:00:00Z')).toBe('Sun 4 Jan');
     expect(text('2025-11-12T08:00:00Z')).toBe('12 Nov 2025');
+    expect(text('2025-11-12T08:00:00Z', { withTime: true })).toBe('12 Nov 2025, 09:00');
   });
 
   it('keeps the hours of the next six days across New Year', () => {
     const newYearsEve = Date.parse('2025-12-30T11:00:00Z');
     const when = formatWhen('2026-01-02T08:49:00Z', newYearsEve, { style: 'moment' });
 
-    expect(when?.text).toBe('Fri 2 Jan 09:49');
+    expect(when?.text).toBe('Fri 2 Jan, 09:49');
   });
 
   it('marks a time that is not certain', () => {
@@ -39,7 +40,7 @@ describe('formatWhen', () => {
   });
 
   it('gives the full time for a relative one', () => {
-    expect(formatWhen('2026-01-15T17:16:00Z', NOW)?.full).toBe('Thu 15 Jan 2026, 18:16');
+    expect(formatWhen('2026-01-15T17:16:00Z', NOW)?.full).toBe('Thu 15 Jan, 18:16');
   });
 });
 
@@ -49,7 +50,7 @@ describe('formatWhen for demo items and line starts', () => {
   });
 
   it('gives the first word a capital at the start of a line', () => {
-    expect(text('2026-01-15T18:01:00Z', { capital: true })).toBe('Today 19:01');
+    expect(text('2026-01-15T18:01:00Z', { capital: true })).toBe('Today, 19:01');
   });
 });
 

@@ -15,7 +15,7 @@ export function dayMonth(value: string, nowMs: number): string {
 }
 
 /** "Today, 18:01" or "Tue 13 Jan, 18:40". */
-export function lineMoment(value: string | null, nowMs: number): string {
+export function lineMoment(value: string | null, nowMs: number, lowerCaseToday = false): string {
   const instant = parseInstant(value);
 
   if (instant === null) {
@@ -23,7 +23,8 @@ export function lineMoment(value: string | null, nowMs: number): string {
   }
 
   const isToday = localDay(value) === localDay(new Date(nowMs).toISOString());
-  const day = isToday ? 'Today' : `${WEEKDAY.format(instant)} ${dayMonth(value!, nowMs)}`;
+  const today = lowerCaseToday ? 'today' : 'Today';
+  const day = isToday ? today : `${WEEKDAY.format(instant)} ${dayMonth(value!, nowMs)}`;
 
   return `${day}, ${formatTime(value)}`;
 }

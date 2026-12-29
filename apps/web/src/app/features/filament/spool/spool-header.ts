@@ -79,7 +79,7 @@ import { SpoolData, onSpoolCaption, spoolSentence } from './spool-words';
           @if (!page().retired_at) {
             <a class="btn pri" [routerLink]="weigh().path" [queryParams]="weigh().query">
               <app-icon name="scale" />
-              Weigh this spool
+              Weigh
             </a>
           }
         </div>
@@ -90,7 +90,7 @@ import { SpoolData, onSpoolCaption, spoolSentence } from './spool-words';
       @if (!page().retired_at) {
         <a class="btn pri w-full" [routerLink]="weigh().path" [queryParams]="weigh().query">
           <app-icon name="scale" />
-          Weigh this spool
+          Weigh
         </a>
       }
 

@@ -129,13 +129,15 @@ class Placement:
         is_during = self.order_of(spool.id) is Order.AROUND_ANCHOR
 
         if is_during and not (usage.part_after_unknown or self._was_accepted(usage, spool)):
+            reading = self.readings[spool.id][-1]
             raise ConflictError(
                 f"{spool.label} was weighed while this print may have been running. How much of the"
                 " filament was used after that weighing?",
                 code="weigh_in_during_print",
                 context={
                     "spool_id": str(spool.id),
-                    "weighed_at": self.readings[spool.id][-1].measured_at.isoformat(),
+                    "weighed_at": reading.measured_at.isoformat(),
+                    "effective_weighed_at": reading.place_at.isoformat(),
                 },
             )
 

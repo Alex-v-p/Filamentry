@@ -143,7 +143,7 @@ describe('the note about backups', () => {
       offersHowTo: true,
     });
     expect(backupNote(left, nextDay)!.heading).toBe(
-      'There is no backup since the restore of 15 January, 17:05',
+      'There is no backup since the restore of Thu 15 Jan, 17:05',
     );
     expect(backupNote({ ...left, own_models_since: 0 }, NOW)).toBeNull();
   });
@@ -157,7 +157,7 @@ describe('the note about backups', () => {
       'The backup disk was full. There is no good backup since the restore of 17:05.',
     );
     expect(backupNote(left, NOW + 86_400_000)!.body).toBe(
-      'The backup disk was full. There is no good backup since the restore of 15 January, 17:05.',
+      'The backup disk was full. There is no good backup since the restore of Thu 15 Jan, 17:05.',
     );
   });
 
@@ -225,9 +225,9 @@ describe('the backup column of the table', () => {
   const row = { kind: 'database' as const, size_bytes: 1, has_newer_changes: false };
 
   it('follows the last good backup', () => {
-    expect(rowBackupText(row, facts(), NOW)).toBe('In the backup of today 03:00');
+    expect(rowBackupText(row, facts(), NOW)).toBe('In the backup of today, 03:00');
     expect(rowBackupText({ ...row, has_newer_changes: true }, facts(), NOW)).toBe(
-      'In the backup of today 03:00, newer changes not yet',
+      'In the backup of today, 03:00, newer changes not yet',
     );
   });
 

@@ -1,9 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { Clock } from '../../../core/format/clock';
 import { forgetKeptSaves } from '../../../core/saves/save-testing';
+import { PRINTER_STATUS_SOURCE } from '../../../core/shell/shell-sources';
 import { DetectionPage } from './detection-page';
 import type { DetectionPageView } from './detection-words';
 
@@ -30,6 +33,45 @@ const PAGE: DetectionPageView = {
 describe('the page Camera detection', () => {
   afterEach(() => forgetKeptSaves());
 
+  it('keeps the model name and date together above the result', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+
+    const fixture = TestBed.createComponent(DetectionPage);
+    const http = TestBed.inject(HttpTestingController);
+    const element: HTMLElement = fixture.nativeElement;
+    const name = 'Long multipart model for workshop storage';
+
+    fixture.detectChanges();
+    const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+    request.flush({
+      ...PAGE,
+      earlier_prints: [
+        {
+          attempt_id: 'earlier',
+          alerts: [],
+          coverage: null,
+          is_demo: false,
+          name,
+          started_at: '2025-01-15T18:00:00Z',
+        },
+      ],
+    } satisfies DetectionPageView);
+    fixture.detectChanges();
+
+    const link = [...element.querySelectorAll('a')].find((item) =>
+      item.textContent?.includes(name),
+    );
+    const [heading, result] = Array.from(link?.children ?? []);
+
+    expect(link?.classList.contains('min-h-11')).toBe(true);
+    expect(heading?.classList.contains('flex')).toBe(true);
+    expect(heading?.querySelector('.min-w-0.truncate')?.textContent?.trim()).toBe(name);
+    expect(heading?.querySelector('.whitespace-nowrap')?.textContent).toMatch(/15 Jan/);
+    expect(result?.textContent).toContain('Not checked');
+  });
+
   it('says that the demo supplies its findings when detection is on', async () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
@@ -52,6 +94,57 @@ describe('the page Camera detection', () => {
     expect(element.textContent).toContain('Its findings come with the recording.');
     expect(element.textContent).not.toContain('Checks one picture every 30 s');
   });
+
+  it.each([
+    ['demo', 'Thu 15 Jan'],
+    ['own', 'Thu 15 Jan 2026'],
+  ] as const)(
+    'uses the right year for earlier demo prints with source %s',
+    async (source, date) => {
+      const now = Date.parse('2027-01-16T18:00:00Z');
+      const recordedNow = Date.parse('2026-01-15T18:00:00Z');
+
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          { provide: Clock, useValue: { now: signal(now) } },
+          {
+            provide: PRINTER_STATUS_SOURCE,
+            useValue: { snapshot: signal({ clockOffsetMs: recordedNow - now }) },
+          },
+        ],
+      });
+
+      const fixture = TestBed.createComponent(DetectionPage);
+      const http = TestBed.inject(HttpTestingController);
+      const element: HTMLElement = fixture.nativeElement;
+
+      fixture.detectChanges();
+      const request = await vi.waitFor(() => http.expectOne('/api/v1/ai/detection/page'));
+      request.flush({
+        ...PAGE,
+        source,
+        earlier_prints: [
+          {
+            attempt_id: 'earlier',
+            alerts: [],
+            coverage: null,
+            is_demo: true,
+            name: 'Recorded print',
+            started_at: '2026-01-15T17:00:00Z',
+          },
+        ],
+      } satisfies DetectionPageView);
+      fixture.detectChanges();
+
+      const link = [...element.querySelectorAll('a')].find((item) =>
+        item.textContent?.includes('Recorded print'),
+      );
+      expect(link?.querySelector('.whitespace-nowrap')?.textContent?.trim()).toBe(date);
+    },
+  );
 
   it('says that a trial with sample pictures was not tried on the camera', async () => {
     TestBed.configureTestingModule({

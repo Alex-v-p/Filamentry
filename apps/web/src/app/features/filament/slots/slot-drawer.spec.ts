@@ -498,6 +498,28 @@ describe('the slot drawer', () => {
     expect(drawer.querySelector('app-spool-picker button')!.textContent).toContain('Slot is empty');
   });
 
+  it('uses Home and End to move to the first and last choices', async () => {
+    const drawer = await open();
+
+    await pick(drawer, (list) => {
+      const search = list.querySelector('input')!;
+      const active = () =>
+        list.querySelector('#' + search.getAttribute('aria-activedescendant'))?.textContent;
+      const key = (key: string) => {
+        search.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+        TestBed.inject(ApplicationRef).tick();
+      };
+
+      key('End');
+      expect(active()).toContain('I don’t know what’s in it');
+      key('Home');
+      expect(active()).toContain('Black A');
+      key('Enter');
+    });
+
+    expect(drawer.querySelector('app-spool-picker button')!.textContent).toContain('Black A');
+  });
+
   it('does not choose "Slot is empty" for a name that no spool has', async () => {
     const drawer = await open();
 

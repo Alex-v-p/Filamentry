@@ -40,7 +40,13 @@ export function hasPrintSubject(printed: Answers['printed']): boolean {
   return Boolean(printed?.name.trim() || printed?.plateId || printed?.revisionId);
 }
 
-export function problemsOf(context: FormContext, state: FormState, answers: Answers): Problems {
+export function problemsOf(
+  context: FormContext,
+  state: FormState,
+  answers: Answers,
+  latestStart: number | null,
+  latestEnd: number | null,
+): Problems {
   const problems: Problems = { weighing: {}, lines: {} };
   const { use } = context.input;
 
@@ -71,7 +77,7 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
   }
 
   if (state.shown.times) {
-    addTimeProblems(problems, context, state, answers);
+    addTimeProblems(problems, context, state, answers, latestStart, latestEnd);
   }
 
   for (const { state: line } of state.lines) {
@@ -87,7 +93,11 @@ export function problemsOf(context: FormContext, state: FormState, answers: Answ
 
     if (problem !== null) {
       problems.lines[line.key] = problem;
-    } else if (!line.isUnknown && line.grams.trim() === '' && (use !== 'log' || line.leftOut)) {
+    } else if (
+      !line.isUnknown &&
+      line.grams.trim() === '' &&
+      (use !== 'log' || line.leftOut || line.timedAnswer === 'no')
+    ) {
       // Only in the log an empty field simply counts as "Don't know yet", but not when grams that
       // were typed stand under it: they'd be lost without a word.
       problems.lines[line.key] = 'Fill in the grams, or choose Don’t know yet.';
@@ -129,8 +139,10 @@ function addTimeProblems(
   context: FormContext,
   state: FormState,
   answers: Answers,
+  latestStart: number | null,
+  latestEnd: number | null,
 ): void {
-  const startedProblem = momentProblem(shownMoment(context, answers, 'started'));
+  const startedProblem = momentProblem(shownMoment(context, answers, 'started'), latestStart);
 
   if (startedProblem) {
     problems.started = startedProblem;
@@ -141,7 +153,7 @@ function addTimeProblems(
     return;
   }
 
-  const endedProblem = momentProblem(shownMoment(context, answers, 'ended'));
+  const endedProblem = momentProblem(shownMoment(context, answers, 'ended'), latestEnd);
 
   if (endedProblem) {
     problems.ended = endedProblem;

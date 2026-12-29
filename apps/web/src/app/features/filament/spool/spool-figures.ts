@@ -4,10 +4,11 @@
  */
 import { Component, computed, inject, input } from '@angular/core';
 
+import { toThousandths } from '../../../core/format/decimal';
 import { DemoState } from '../../../core/demo/demo-state';
 import { Viewport } from '../../../core/shell/viewport';
 import { Icon } from '../../../shared/ui/icon/icon';
-import { Figure, Hatch } from '../../../shared/ui/numbers';
+import { Figure } from '../../../shared/ui/numbers';
 import {
   WASTE_MISSING_TEXT,
   onSpoolText,
@@ -24,13 +25,14 @@ import {
   SpoolData,
   expectedCaption,
   freeCaption,
+  hasDifferentFreeAmount,
   onSpoolCaption,
   reservedCaption,
 } from './spool-words';
 
 @Component({
   selector: 'app-spool-figures',
-  imports: [Figure, Hatch, Icon, ShareBarView],
+  imports: [Figure, Icon, ShareBarView],
   host: { class: 'col g16' },
   template: `
     @if (!viewport.isPhone()) {
@@ -40,10 +42,6 @@ import {
 
           <app-figure [value]="onSpool()">
             {{ onSpoolNote() }}
-
-            @if (isUnknown()) {
-              <app-hatch />
-            }
           </app-figure>
         </div>
 
@@ -59,27 +57,31 @@ import {
           </app-figure>
         </div>
 
-        <div>
-          <p class="s m">Free to use</p>
+        @if (showFree()) {
+          <div>
+            <p class="s m">Free to use</p>
 
-          <app-figure [value]="free().text" [isShort]="free().isShort">
-            @if (free().isShort) {
-              <app-icon name="warn" [size]="14" />
-            }
+            <app-figure [value]="free().text" [isShort]="free().isShort">
+              @if (free().isShort) {
+                <app-icon name="warn" [size]="14" />
+              }
 
-            {{ freeNote() }}
-          </app-figure>
-        </div>
+              {{ freeNote() }}
+            </app-figure>
+          </div>
+        }
 
-        <div>
-          <p class="s m">Expected left</p>
+        @if (showExpected()) {
+          <div>
+            <p class="s m">Expected left</p>
 
-          <app-figure [value]="expected().text" [isShort]="expected().isShort">
-            {{ expectedNote() }}
-          </app-figure>
-        </div>
+            <app-figure [value]="expected().text" [isShort]="expected().isShort">
+              {{ expectedNote() }}
+            </app-figure>
+          </div>
+        }
       </div>
-    } @else if (bar()) {
+    } @else if (bar() && showExpected()) {
       <p class="b">{{ expectedSentence() }}</p>
     }
 
@@ -148,6 +150,12 @@ export class SpoolFigures {
   protected readonly free = computed(() => freeText(this.amount()));
 
   protected readonly freeNote = computed(() => freeCaption(this.page()));
+
+  protected readonly showFree = computed(() => hasDifferentFreeAmount(this.page()));
+
+  protected readonly showExpected = computed(
+    () => toThousandths(this.amount().expected_left_g) !== toThousandths(this.amount().net_g),
+  );
 
   protected readonly expected = computed(() => expectedLeftText(this.amount()));
 

@@ -16,6 +16,14 @@ export const printerRoutes: Routes = [
   {
     path: '',
     pathMatch: 'full',
+    data: {
+      page: {
+        title: 'Printer',
+        kind: 'main',
+        destination: 'printer',
+        hideBarTitle: true,
+      } satisfies PageInfo,
+    },
     loadComponent: () => import('./live/printer-page').then((module) => module.PrinterPage),
   },
   {

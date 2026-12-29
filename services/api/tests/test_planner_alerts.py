@@ -1,7 +1,7 @@
 """What the accepted plan tells, through the real alerts (docs/design/D7.md, "Kinds")."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -202,6 +202,9 @@ def test_a_missed_visit_closes_once_the_plate_prints(
     session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Upper panel had to start on Saturday evening, and nobody was there."""
+    monkeypatch.setattr(
+        "filamentry.activity.sentences.utc_now", lambda: datetime(2026, 1, 17, tzinfo=UTC)
+    )
     scene = accepted_plan(session, monkeypatch)
     scene.set_clock("2026-01-17 23:30")
 
@@ -212,7 +215,7 @@ def test_a_missed_visit_closes_once_the_plate_prints(
         tell(scene, f"2026-01-17 {clock}")
 
     [missed] = incidents(session, AlertCategory.VISIT_MOVED)
-    assert missed.title == "You are now needed at 18 January, 09:00"
+    assert missed.title == "You are now needed at Sun 18 Jan, 09:00"
     assert missed.resolved_at is None
 
     scene.start("11")

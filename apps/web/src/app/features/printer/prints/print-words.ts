@@ -1,7 +1,7 @@
 /** The words of the lists of prints and of One print (D6, "One print and all prints"). */
 import type { components } from '../../../core/api/generated/api';
 import { formatDuration } from '../../../core/format/duration';
-import { formatDate, formatTime, parseInstant } from '../../../core/format/instant';
+import { calendarDate } from '../../../core/format/instant';
 import type { StatusKind } from '../../../shared/ui/feedback/status';
 import type { IconName } from '../../../shared/ui/icon/icons';
 import { formatGramsAmount } from '../../../shared/ui/numbers/amounts';
@@ -22,32 +22,9 @@ export interface ResultWords {
   words: string;
 }
 
-const WEEKDAY = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Brussels',
-  weekday: 'short',
-});
-
 /** `"Thu 15 Jan"`, or "Unknown". */
-export function dayText(value: string | null | undefined): string {
-  const instant = parseInstant(value);
-
-  // Without the year.
-  return instant === null
-    ? 'Unknown'
-    : `${WEEKDAY.format(instant)} ${formatDate(value)!.slice(0, -5)}`;
-}
-
-/** `"Fri 01:02"`; "before" goes with an end that nobody saw. */
-export function endedText(end: EndView): string {
-  const instant = parseInstant(end.ended_by);
-
-  if (instant === null) {
-    return 'Unknown';
-  }
-
-  const moment = `${WEEKDAY.format(instant)} ${formatTime(end.ended_by)}`;
-
-  return end.is_seen ? moment : `Before ${moment}`;
+export function dayText(value: string | null | undefined, nowMs = Date.now()): string {
+  return calendarDate(value, nowMs) ?? 'Unknown';
 }
 
 export function reportedWords(state: AttemptView['state']): ResultWords {

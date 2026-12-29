@@ -1,3 +1,6 @@
+import { TestBed } from '@angular/core/testing';
+
+import { FitQuestion } from './fit-question';
 import {
   AFTER_TYPING_MS,
   DRAFT_FORM,
@@ -21,6 +24,23 @@ import {
 } from './result-form-testing';
 
 setUpResultForm();
+
+it('gives the fit question only its three visible choices with phone-height targets', () => {
+  const fixture = TestBed.createComponent(FitQuestion);
+  fixture.componentRef.setInput('fit', 'untested');
+  fixture.detectChanges();
+
+  const group = (fixture.nativeElement as HTMLElement).querySelector('[role=group]')!;
+  const choices = [...group.children];
+
+  expect(group.classList.contains('self-start')).toBe(true);
+  expect(choices.map((choice) => choice.textContent?.trim())).toEqual([
+    'Fits',
+    'Doesn’t fit',
+    'Not sure yet',
+  ]);
+  expect(choices.every((choice) => choice.classList.contains('min-h-11'))).toBe(true);
+});
 
 it('saves what it was filled with, once, and says how to undo it', async () => {
   await open(confirm);
