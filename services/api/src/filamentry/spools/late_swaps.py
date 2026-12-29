@@ -93,17 +93,24 @@ def _still_current(session: Session, rows: PrintRows, move: UsageMove) -> UsageM
 
             # When the holder arrived on this spool the existing feeder line had
             # to take its number. Only that line can answer the earlier question.
-            if isinstance(move.named_in, int) and SlotKind.EXTERNAL in moved and any(
-                line.settlement_id == row.id and line.spool_id == move.from_spool_id
-                and line.channel == move.named_in for line in lines
+            if (
+                isinstance(move.named_in, int)
+                and SlotKind.EXTERNAL in moved
+                and any(
+                    line.settlement_id == row.id
+                    and line.spool_id == move.from_spool_id
+                    and line.channel == move.named_in
+                    for line in lines
+                )
             ):
                 move = replace(move, channel=move.named_in, named_in=None)
                 through = row.number
 
     source = [line for line in lines if move.between.takes(line.spool_id, line.channel)]
-    if not source or (through < attempt.settlement_number and any(
-        numbers[line.settlement_id] > through for line in source
-    )):
+    if not source or (
+        through < attempt.settlement_number
+        and any(numbers[line.settlement_id] > through for line in source)
+    ):
         return None
 
     return move

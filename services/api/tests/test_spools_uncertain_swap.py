@@ -463,23 +463,44 @@ def test_unreported_filaments_keep_their_own_candidates(
 ) -> None:
     attempt_id, other = UUID(int=4), UUID(int=7)
     attempt = AttemptUsage(
-        attempt_id=attempt_id, printer_id=PRINTER, settlement_number=1, is_voided=False,
-        is_removed=False, simulated=False, started_at=hour(10), effective_at=hour(12),
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        settlement_number=1,
+        is_voided=False,
+        is_removed=False,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(12),
         uses=stored_uses(uses),
     )
     lines = [
         SettlementLine(id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_A, grams=Decimal(9)),
-        SettlementLine(id=UUID(int=6), attempt_id=attempt_id, spool_id=None,
-                       grams=None if unknown_g is None else Decimal(unknown_g)),
+        SettlementLine(
+            id=UUID(int=6),
+            attempt_id=attempt_id,
+            spool_id=None,
+            grams=None if unknown_g is None else Decimal(unknown_g),
+        ),
     ]
     since = 11 if given == SlotStart.ENTERED else 13
     rows = PrintRows(
-        attempts={attempt_id: attempt}, lines={attempt_id: lines}, entries={}, ended_before=set(),
-        settlements={}, not_before={}, slots={PRINTER: [
-            interval(BLACK_A, 8, since), interval(BLACK_C, since, None, given=given),
-            interval(other, 8, None, channel=2),
-        ]},
-        stock=[Spool(id=spool, material="PETG" if spool == other else "PLA", simulated=False) for spool in (BLACK_A, BLACK_C, other)],
+        attempts={attempt_id: attempt},
+        lines={attempt_id: lines},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_A, 8, since),
+                interval(BLACK_C, since, None, given=given),
+                interval(other, 8, None, channel=2),
+            ]
+        },
+        stock=[
+            Spool(id=spool, material="PETG" if spool == other else "PLA", simulated=False)
+            for spool in (BLACK_A, BLACK_C, other)
+        ],
     )
     held = open_uses(rows, attempt)
     assert {one.spool.spool_id for one in held if one.is_unknown_use} == {BLACK_C}
@@ -491,7 +512,8 @@ def test_unreported_filaments_keep_their_own_candidates(
 @pytest.mark.parametrize("empty_at", [11, 12])
 def test_withdrawn_time_after_empty_keeps_only_possible_prints(empty_at: int) -> None:
     slots = [
-        interval(BLACK_A, 8, empty_at), interval(None, empty_at, 14),
+        interval(BLACK_A, 8, empty_at),
+        interval(None, empty_at, 14),
         interval(BLACK_C, 14, None, given=SlotStart.UNKNOWN),
     ]
     use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
@@ -503,13 +525,24 @@ def test_withdrawn_time_after_empty_keeps_only_possible_prints(empty_at: int) ->
 
 def test_resolving_a_provisional_start_places_an_unsplit_booking_after_the_scale() -> None:
     attempt_id = UUID(int=4)
-    line = SettlementLine(id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_C,
-                          channel=1, began_at=hour(10), grams=Decimal(9), part_after_unknown=True)
+    line = SettlementLine(
+        id=UUID(int=5),
+        attempt_id=attempt_id,
+        spool_id=BLACK_C,
+        channel=1,
+        began_at=hour(10),
+        grams=Decimal(9),
+        part_after_unknown=True,
+    )
     settlement = SettlementRow(opened_lines=[{"provisional_start_line_id": str(line.id)}])
     use = PrintUse(slot_kind=SlotKind.FEEDER, channel=1)
     stretch = PrintStretch(hour(10), hour(10), hour(13))
     stock = [Spool(id=spool_id) for spool_id in (BLACK_A, BLACK_C)]
-    for given, expected in [(SlotStart.UNKNOWN, 10), (SlotStart.ENTERED, 12), (SlotStart.UNKNOWN, 10)]:
+    for given, expected in [
+        (SlotStart.UNKNOWN, 10),
+        (SlotStart.ENTERED, 12),
+        (SlotStart.UNKNOWN, 10),
+    ]:
         slots = [interval(BLACK_A, 8, 12), interval(BLACK_C, 12, None, given=given)]
         found = certain_spools(use, stretch, slots, stock)
         spool = spool_for_line(line, [(use, found)], [settlement])
@@ -523,7 +556,12 @@ def test_surviving_review_uses_the_current_settlement_number() -> None:
     closed = AttemptToReview(attempt_id, 2, BLACK_A, None, hour(11), 1)
     kept = AttemptToReview(attempt_id, 2, other, Decimal(9), hour(11), 1)
     changed = slot_review.contradicted_by_content(
-        session, [], [], hour(9), BLACK_C, [closed, kept],
+        session,
+        [],
+        [],
+        hour(9),
+        BLACK_C,
+        [closed, kept],
         closed=[OpenLine(attempt_id, BLACK_A, 1)],
     )
     assert changed.to_ask == (replace(kept, settlement_number=3),)
@@ -540,14 +578,25 @@ def test_a_known_empty_slot_keeps_a_weighing_before_the_spool_joined() -> None:
 def test_zero_grams_alone_do_not_identify_a_slot_the_printer_never_reported() -> None:
     attempt_id = UUID(int=4)
     attempt = AttemptUsage(
-        attempt_id=attempt_id, printer_id=PRINTER, settlement_number=1, is_voided=False,
-        is_removed=False, simulated=False, started_at=hour(10), effective_at=hour(12),
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        settlement_number=1,
+        is_voided=False,
+        is_removed=False,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(12),
         uses=stored_uses(()),
     )
     line = SettlementLine(id=UUID(int=5), attempt_id=attempt_id, spool_id=BLACK_A, grams=Decimal(0))
     rows = PrintRows(
-        attempts={attempt_id: attempt}, lines={attempt_id: [line]}, entries={}, ended_before=set(),
-        settlements={}, not_before={}, slots={PRINTER: [interval(BLACK_A, 8, 11), interval(BLACK_C, 11, None)]},
+        attempts={attempt_id: attempt},
+        lines={attempt_id: [line]},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={PRINTER: [interval(BLACK_A, 8, 11), interval(BLACK_C, 11, None)]},
         stock=[Spool(id=spool, simulated=False) for spool in (BLACK_A, BLACK_C)],
     )
     assert open_uses(rows, attempt) == []
@@ -559,15 +608,29 @@ def test_only_the_incoming_spool_has_a_provisional_start(
 ) -> None:
     attempt_id = UUID(int=4)
     attempt = AttemptUsage(
-        attempt_id=attempt_id, printer_id=PRINTER, settlement_number=1, is_voided=False,
-        is_removed=False, simulated=False, started_at=hour(10), effective_at=hour(13),
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        settlement_number=1,
+        is_voided=False,
+        is_removed=False,
+        simulated=False,
+        started_at=hour(10),
+        effective_at=hour(13),
         uses=stored_uses((PrintUse(slot_kind=SlotKind.FEEDER, channel=1),)),
     )
     rows = PrintRows(
-        attempts={attempt_id: attempt}, lines={}, entries={}, ended_before=set(),
-        settlements={}, not_before={}, slots={PRINTER: [
-            interval(BLACK_A, 8, 12), interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN),
-        ]},
+        attempts={attempt_id: attempt},
+        lines={},
+        entries={},
+        ended_before=set(),
+        settlements={},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_A, 8, 12),
+                interval(BLACK_C, 12, None, given=SlotStart.UNKNOWN),
+            ]
+        },
         stock=[Spool(id=spool, simulated=False) for spool in (BLACK_A, BLACK_C)],
     )
     if before == "unknown":

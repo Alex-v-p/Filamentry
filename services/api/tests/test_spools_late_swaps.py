@@ -102,20 +102,42 @@ def test_the_holder_is_a_specific_place_even_without_a_number(
         KnownContent(SlotKind.FEEDER, 2, BLACK_C, hour(8)),
     )
     attempt = AttemptUsage(
-        attempt_id=attempt_id, printer_id=PRINTER, settlement_number=1,
-        is_voided=False, started_at=hour(10), effective_at=hour(11),
-        uses=stored_uses(tuple(PrintUse(chosen_spool_id=spool, known_when_named=known)
-                               for spool in (BLACK_A, BLACK_C))),
+        attempt_id=attempt_id,
+        printer_id=PRINTER,
+        settlement_number=1,
+        is_voided=False,
+        started_at=hour(10),
+        effective_at=hour(11),
+        uses=stored_uses(
+            tuple(
+                PrintUse(chosen_spool_id=spool, known_when_named=known)
+                for spool in (BLACK_A, BLACK_C)
+            )
+        ),
     )
     lines = [
-        SettlementLine(settlement_id=UUID(int=5), spool_id=spool, channel=slot,
-                       grams=Decimal(grams), provenance=Provenance.MANUAL)
+        SettlementLine(
+            settlement_id=UUID(int=5),
+            spool_id=spool,
+            channel=slot,
+            grams=Decimal(grams),
+            provenance=Provenance.MANUAL,
+        )
         for spool, slot, grams in [(BLACK_A, None, 9), (BLACK_C, channel, 6)]
     ]
     rows = PrintRows(
-        attempts={attempt_id: attempt}, lines={attempt_id: lines}, entries={}, ended_before=set(),
-        settlements={attempt_id: [SettlementRow(id=UUID(int=5), number=1)]}, not_before={},
-        slots={PRINTER: [interval(BLACK_C, 9, None, channel=None), interval(BLACK_A, 9, None, channel=2)]},
+        attempts={attempt_id: attempt},
+        lines={attempt_id: lines},
+        entries={},
+        ended_before=set(),
+        settlements={attempt_id: [SettlementRow(id=UUID(int=5), number=1)]},
+        not_before={},
+        slots={
+            PRINTER: [
+                interval(BLACK_C, 9, None, channel=None),
+                interval(BLACK_A, 9, None, channel=2),
+            ]
+        },
         stock=[],
     )
     session = Mock(spec=Session)
@@ -138,10 +160,22 @@ def test_the_holder_is_a_specific_place_even_without_a_number(
     rows.settlements[attempt_id].append(SettlementRow(id=UUID(int=6), number=2))
     lines[:] = [
         SettlementLine(
-            settlement_id=next((line.settlement_id for line in lines if line.spool_id == one.spool_id
-                                and line.channel == one.channel and line.grams == one.grams), UUID(int=6)),
-            spool_id=one.spool_id, channel=one.channel, grams=one.grams, provenance=one.provenance,
-        ) for one in after
+            settlement_id=next(
+                (
+                    line.settlement_id
+                    for line in lines
+                    if line.spool_id == one.spool_id
+                    and line.channel == one.channel
+                    and line.grams == one.grams
+                ),
+                UUID(int=6),
+            ),
+            spool_id=one.spool_id,
+            channel=one.channel,
+            grams=one.grams,
+            provenance=one.provenance,
+        )
+        for one in after
     ]
     if holder_first:
         charged = [
@@ -159,5 +193,6 @@ def test_the_holder_is_a_specific_place_even_without_a_number(
     [resolved] = late_swaps.moves_that_apply(session, [second])
     final = voiding._moved_lines(session, attempt, [resolved], placement)
     assert {(one.spool_id, one.channel, one.grams) for one in final} == {
-        (BLACK_A, 2, Decimal(6)), (BLACK_C, None, Decimal(9)),
+        (BLACK_A, 2, Decimal(6)),
+        (BLACK_C, None, Decimal(9)),
     }

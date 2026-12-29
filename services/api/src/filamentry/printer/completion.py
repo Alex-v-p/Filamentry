@@ -144,7 +144,9 @@ def confirm(
             and all(place.slot_kind is None for place in places.in_print)
         ):
             inferred = spools.spools_of_print(session, attempt.id, answers=form.lines)
-            if any(place.from_uncertain_swap or place.in_slot_from is not None for place in inferred):
+            if any(
+                place.from_uncertain_swap or place.in_slot_from is not None for place in inferred
+            ):
                 places = replace(places, in_print=inferred)
 
         form = replace(form, lines=places.with_open_lines(form.lines))

@@ -296,7 +296,11 @@ def _with_slot_of(
     for line in staying:
         channel = None if line.channel is not None else _slot_when_named(attempt, line.spool_id)
         place = (line.spool_id, channel)
-        is_joined = channel is not None and place not in taken and (place in arriving or (line.spool_id, None) in arriving)
+        is_joined = (
+            channel is not None
+            and place not in taken
+            and (place in arriving or (line.spool_id, None) in arriving)
+        )
         found.append(replace(line, channel=channel) if is_joined else line)
 
     return found

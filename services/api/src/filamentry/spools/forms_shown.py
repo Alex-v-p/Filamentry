@@ -99,7 +99,12 @@ def note_booked_again(
                 line
                 for row in found
                 for line in row.opened_lines
-                if not {SLOT_LINE_FACT, UNCERTAIN_LINE_FACT, OWNER_LINE_FACT, PROVISIONAL_START_FACT}.intersection(line)
+                if not {
+                    SLOT_LINE_FACT,
+                    UNCERTAIN_LINE_FACT,
+                    OWNER_LINE_FACT,
+                    PROVISIONAL_START_FACT,
+                }.intersection(line)
             ),
         ]
         uncertain_ids = uncertain_line_ids(found)

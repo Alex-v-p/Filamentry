@@ -371,7 +371,11 @@ def with_uncertain_swaps(
                 spool = found.get(row.spool_id)
                 if spool is None:
                     found[row.spool_id] = SpoolInPrint(
-                        row.spool_id, use, is_certain=True, began_at=began_at, provisional_start=True
+                        row.spool_id,
+                        use,
+                        is_certain=True,
+                        began_at=began_at,
+                        provisional_start=True,
                     )
                 # An in-print loading after a known Empty keeps its own
                 # position relative to the scale (D4, criterion 53).
@@ -382,7 +386,8 @@ def with_uncertain_swaps(
                         else min(began_at, spool.began_at)
                     )
                     found[row.spool_id] = replace(
-                        spool, began_at=earlier,
+                        spool,
+                        began_at=earlier,
                         provisional_start=(
                             spool.provisional_start
                             or spool.in_slot_from == row.loaded_from

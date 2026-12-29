@@ -77,8 +77,11 @@ def contradicted_by_content(
     # The pre-change scan can have seen an open line that the definite time just ruled out.
     changed = {line.attempt_id for line in closed}
     still_charged = {
-        replace(one, settlement_number=session.get_one(AttemptUsage, one.attempt_id).settlement_number)
-        if one.attempt_id in changed else one
+        replace(
+            one, settlement_number=session.get_one(AttemptUsage, one.attempt_id).settlement_number
+        )
+        if one.attempt_id in changed
+        else one
         for one in without_content
         if OpenLine(one.attempt_id, one.charged_spool_id, one.channel) not in closed
     }
@@ -216,9 +219,7 @@ def charged_beside_no_content(
     if not found:
         return ()
 
-    rows = load_prints(
-        session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})]
-    )
+    rows = load_prints(session, [AttemptUsage.attempt_id.in_({one.attempt_id for one in found})])
     with_spool = session.scalars(
         select(SlotInterval).where(
             SlotInterval.printer_id == change.printer_id,
@@ -229,11 +230,7 @@ def charged_beside_no_content(
         )
     ).all()
 
-    return tuple(
-        one
-        for one in found
-        if _used_without_content(with_spool, rows, one, change)
-    )
+    return tuple(one for one in found if _used_without_content(with_spool, rows, one, change))
 
 
 def _used_without_content(

@@ -160,7 +160,8 @@ def _load_prints(session: Session, spool_id: UUID) -> dict[UUID, _PrintRows]:
         item.spools.update(
             (line.id, spool)
             for line in item.lines
-            if line.spool_id == spool_id and (spool := spool_for_line(line, filaments, item.settlements)) is not None
+            if line.spool_id == spool_id
+            and (spool := spool_for_line(line, filaments, item.settlements)) is not None
         )
 
     by_line = {line.id: line.attempt_id for rows in prints.values() for line in rows.lines}

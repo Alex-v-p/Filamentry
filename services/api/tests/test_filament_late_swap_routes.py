@@ -690,7 +690,9 @@ def test_swapping_the_holder_and_a_feeder_keeps_each_line_separate(
     desk: Desk, saves: tuple[str, str], answers: tuple[str, str], *, numbered: bool
 ) -> None:
     desk.put_in(None, "Black", "08:10")
-    print_id = desk.log(desk.line("Black", "60"), desk.line("White", "4", channel=2 if numbered else None))
+    print_id = desk.log(
+        desk.line("Black", "60"), desk.line("White", "4", channel=2 if numbered else None)
+    )
     positions = {"White": None, "Black": 2}
     asked = {name: desk.put_in(positions[name], name, "09:00") for name in saves}
     before = []

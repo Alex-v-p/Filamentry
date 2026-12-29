@@ -324,7 +324,10 @@ def load_placement(
         },
         books_again=books_again,
         provisional_starts=frozenset(
-            spool.spool_id for of_use in of_uses for spool in of_use.spools if spool.provisional_start
+            spool.spool_id
+            for of_use in of_uses
+            for spool in of_use.spools
+            if spool.provisional_start
         ),
     )
 

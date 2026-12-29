@@ -185,7 +185,11 @@ class PrintRows:
         inferred = []
         for use in _slots_of_named_spools(lines, provisional, stretch, slots):
             of_slot = certain_spools(use, stretch, slots, stock, answered=answered(use))
-            if of_slot.uncertain_swaps or provisional or any(one.joined_during for one in of_slot.spools):
+            if (
+                of_slot.uncertain_swaps
+                or provisional
+                or any(one.joined_during for one in of_slot.spools)
+            ):
                 inferred.append((use, of_slot))
 
         # A named spool explains one filament, never all the other unknown ones.
