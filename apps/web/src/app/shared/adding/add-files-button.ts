@@ -27,7 +27,7 @@ export class AddFilesButton {
   });
 
   protected chosen(picker: HTMLInputElement): void {
-    this.uploads.queue.add(Array.from(picker.files ?? []));
+    this.uploads.add(Array.from(picker.files ?? []));
     picker.value = '';
   }
 }

@@ -10,6 +10,7 @@ from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.database import SessionDep
+from filamentry.core.errors import InvalidInputError
 from filamentry.core.idempotency import IdempotencyKey, change_once, hold_key, run_once
 from filamentry.core.pagination import Limit, Offset
 from filamentry.imports import (
@@ -49,10 +50,15 @@ def upload_import(
     item_id: Annotated[UUID | None, Form()] = None,
     relative_path: Annotated[str | None, Form(max_length=1024)] = None,
     expected_count: Annotated[int | None, Form(ge=1, le=2**31 - 1)] = None,
+    proxy_refused_bytes: Annotated[int | None, Form(gt=0, le=2**53 - 1)] = None,
 ) -> UploadOut:
     """One file of a drop. A refused one is an answer too, with ``turned_down`` and its reason."""
     # Storing a large file takes a while; a look-up in that time must not close the key.
     hold_key(session, key)
+
+    if proxy_refused_bytes is not None and (item_id is None or file.size != 0):
+        raise InvalidInputError("Report a size refusal with an item ID and no file bytes.")
+
     found = receiving.look_at(file.file, file.filename)
     if item_id is not None:
         path = drops.checked_path(relative_path)
@@ -67,10 +73,19 @@ def upload_import(
                 "relative_path": path,
                 "device": device,
                 "expected_count": expected_count,
+                **({"proxy_refused_bytes": proxy_refused_bytes} if proxy_refused_bytes else {}),
             },
             result_type=UploadOut,
             operation=lambda: drops.receive_item(
-                session, file.file, found, drop_id, item_id, device, path, expected_count
+                session,
+                file.file,
+                found,
+                drop_id,
+                item_id,
+                device,
+                path,
+                expected_count,
+                proxy_refused_bytes=proxy_refused_bytes,
             ),
         )
 

@@ -207,7 +207,7 @@ export class AddPage {
     if (this.detailed()) {
       this.take(files);
     } else {
-      this.uploads.queue.add(files);
+      this.uploads.add(files);
     }
   }
 

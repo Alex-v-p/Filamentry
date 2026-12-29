@@ -78,18 +78,7 @@ def receive(
     try:
         role = role_of(stream, found)
     except Refused as refusal:
-        row = TurnedDownFile(
-            drop_id=drop_id,
-            file_name=found.name,
-            code=refusal.code,
-            limit=refusal.limit,
-            measured=refusal.measured,
-            device=device,
-        )
-        session.add(row)
-        session.flush()
-
-        return HandedIn(id=row.id)
+        return turn_down(session, found.name, drop_id, device, refusal)
 
     stored = store(session, stream)
     known = None if auto_file else _waiting_with(session, stored, role)
@@ -103,6 +92,23 @@ def receive(
     )
 
     return HandedIn(id=record.id)
+
+
+def turn_down(
+    session: Session, name: str, drop_id: UUID, device: Device | None, refusal: Refused
+) -> HandedIn:
+    row = TurnedDownFile(
+        drop_id=drop_id,
+        file_name=name,
+        code=refusal.code,
+        limit=refusal.limit,
+        measured=refusal.measured,
+        device=device,
+    )
+    session.add(row)
+    session.flush()
+
+    return HandedIn(id=row.id)
 
 
 def store(session: Session, stream: BinaryIO) -> StoredFileInfo:

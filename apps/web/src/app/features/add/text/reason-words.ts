@@ -107,6 +107,11 @@ const REASONS: Record<string, (numbers: ReasonNumbers) => Reason> = {
       'It is safe, but too heavy to read here. Simplify the model in OrcaSlicer, or read it again.',
     ),
   reader_crashed: () => notRead('Couldn’t be read', 'Filamentry tried twice.'),
+  model_changed: () => ({
+    turnedDown: false,
+    short: 'Parts need a look',
+    text: 'The original is saved. Open the model to review its parts, then read the file again.',
+  }),
   unreadable: () => notRead('Couldn’t be read', 'Filamentry tried twice.'),
 };
 

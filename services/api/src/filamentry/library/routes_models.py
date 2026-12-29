@@ -33,7 +33,7 @@ from filamentry.library.schemas import (
     TagName,
 )
 from filamentry.library.schemas_browse import ModelOpened
-from filamentry.library.sources import exact_saved_source, title_from_source
+from filamentry.library.sources import saved_source_for_create, title_from_source
 from filamentry.library.text import check_url
 
 router = APIRouter()
@@ -81,9 +81,9 @@ def create_model(session: SessionDep, body: ModelCreate, key: IdempotencyKey) ->
                     detail, issues=[Issue(code="source_url", field="source_url", message=detail)]
                 ) from None
 
-            match = exact_saved_source(session, url)
+            match = saved_source_for_create(session, url, reuse=not body.keep_separate)
 
-            if match is not None and not body.keep_separate:
+            if match is not None:
                 part = service.parts_of(session, match.model_id)[0]
 
                 return ModelCreated(

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from filamentry.core.settings import get_settings
-from filamentry.imports import watched
+from filamentry.imports import watched, watched_preview
 from tests.test_imports_folders_support import (
     Watcher,
     fake_reader,
@@ -16,6 +16,7 @@ from tests.test_imports_folders_support import (
     watcher,
 )
 from tests.test_imports_folders_support import sliced as gcode_facts
+from tests.test_imports_support import plate, project
 
 __all__ = ["fake_reader", "incoming", "watcher"]
 
@@ -109,6 +110,38 @@ def test_replay_different_key_keeps_identity_and_seal_refuses_a_late_member(
     assert hand_in(client, drop, uuid4(), 2, "third.txt", b"third").status_code == 409
 
 
+def test_proxy_size_refusal_seals_the_drop_and_leaves_existing_receipts_alone(
+    client: TestClient,
+) -> None:
+    drop, kept, rejected = uuid4(), uuid4(), uuid4()
+    saved = hand_in(client, drop, kept, 2, "clip.txt", b"saved").json()
+
+    def proxy_refused(item: UUID, name: str) -> Response:
+        return hand_in(client, drop, item, 2, name, b"", proxy_refused_bytes="1400000000")
+
+    invalid = hand_in(
+        client, drop, rejected, 2, "large.3mf", b"unexpected", proxy_refused_bytes="1400000000"
+    )
+    assert invalid.status_code == 422
+
+    refusal = proxy_refused(rejected, "large.3mf")
+    assert refusal.status_code == 201, refusal.text
+    result = refusal.json()
+    assert (result["stored"], result["reason_code"], result["measured"]) == (
+        False, "file_too_large", 1_400_000_000,
+    )
+    assert result["reason"]
+    assert proxy_refused(rejected, "large.3mf").json() == result
+    assert proxy_refused(kept, "clip.txt").json() == saved
+
+    receipt = finish(client, drop, [kept, rejected]).json()
+    assert (receipt["saved"], receipt["refused"], receipt["pending"]) == (1, 1, 0)
+    undo = client.post(
+        f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": receipt["basis"]}
+    )
+    assert undo.status_code == 200, undo.text
+
+
 def test_unsafe_relative_path_is_refused_with_a_field(client: TestClient) -> None:
     response = hand_in(
         client, uuid4(), uuid4(), 1, "file.txt", b"test", relative_path="../file.txt"
@@ -137,22 +170,42 @@ def test_undo_preserves_another_drop_with_the_same_bytes(client: TestClient) -> 
         ("https://example.invalid", "example.invalid"),
     ],
 )
-def test_a_link_needs_no_name_and_exact_duplicates_can_be_kept_apart(
+def test_a_link_needs_no_name_and_quick_duplicates_can_be_kept_apart(
     client: TestClient, url: str, title: str
 ) -> None:
     models = f"{LIBRARY}/models"
-    first = client.post(models, headers=key(), json={"source_url": url})
+    first = client.post(models, headers=key(), json={"source_url": url, "keep_separate": False})
     assert first.status_code == 201, first.text
     result = first.json()
     assert result["model_name"] == title
 
-    repeat = client.post(models, headers=key(), json={"source_url": url}).json()
+    repeat = client.post(
+        models, headers=key(), json={"source_url": url.rstrip("/") + "/", "keep_separate": False}
+    ).json()
     assert repeat["already_saved"]
     assert repeat["model_id"] == result["model_id"]
     separate = client.post(
         models, headers=key(), json={"source_url": url, "keep_separate": True}
     ).json()
     assert separate["model_id"] != result["model_id"]
+
+
+def test_legacy_link_create_keeps_the_submitted_name_and_note(client: TestClient) -> None:
+    models = f"{LIBRARY}/models"
+    url = "https://example.invalid/guard"
+    first = client.post(models, headers=key(), json={"name": "Guard", "source_url": url}).json()
+
+    response = client.post(
+        models,
+        headers=key(),
+        json={"name": "Rear guard", "notes": "Check the clearance.", "source_url": url},
+    )
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["model_id"] != first["model_id"]
+    assert result["already_saved"] is False
+    detail = client.get(f"{models}/{result['model_id']}").json()
+    assert (detail["name"], detail["notes"]) == ("Rear guard", "Check the clearance.")
 
 
 @pytest.mark.parametrize("url", ["http://", "ftp://example.invalid", "https://name@site.invalid"])
@@ -179,6 +232,45 @@ def test_folder_root_is_explicit_and_keeps_inner_watches(watcher: Watcher) -> No
     assert watcher.models() == ["Clip"]
     assert watcher.get(f"/{inner}")["path"] == "sub"
     assert watcher.snapshot() == before
+
+
+def test_replacing_a_watch_keeps_its_first_look_until_reviewed(watcher: Watcher) -> None:
+    watcher.write("kit/inner/clip.stl")
+    inner = watcher.watch("kit/inner")
+    watcher.work()
+    before = watcher.get(f"/{inner}/first-look")
+    body = {"path": "kit", "automatic": True, "inner_folders": "replace"}
+
+    refused = watcher.send("POST", "", body, 409).json()
+    assert refused["code"] == "inner_review_pending"
+    assert refused["errors"][0]["field"] == "inner_folders"
+    assert watcher.get(f"/{inner}/first-look") == before
+
+    watcher.add(inner)
+    outer = watcher.send("POST", "", body, 201).json()
+    assert outer["first_look"] == "done"
+    assert watcher.models() == ["Clip"]
+
+
+def test_switching_to_entire_folder_still_asks_about_the_replaced_disk(watcher: Watcher) -> None:
+    watcher.write("old.stl")
+    for _ in range(2):
+        watcher.now += timedelta(minutes=10)
+        watched.check(watcher.factory, None, watcher.now)
+    with watcher.factory.begin() as session:
+        watched_preview.accept_preview(session)
+    watcher.now += timedelta(minutes=10)
+    watched.check(watcher.factory, None, watcher.now)
+    watcher.work()
+    assert watcher.models() == ["Old"]
+
+    watcher.location.rename(watcher.location.with_name("previous"))
+    watcher.write("new.stl")
+    root = watcher.watch(".", automatic=True, include_root=True)
+    watcher.check(root, times=2)
+
+    assert watcher.get(f"/{root}")["state"] == "other_disk"
+    assert watcher.models() == ["Old"]
 
 
 def test_a_changed_watched_file_does_not_replace_its_saved_original(watcher: Watcher) -> None:
@@ -232,13 +324,79 @@ def test_late_gcode_is_associated_only_after_the_drop_is_complete(
     assert model_files(client, f"{LIBRARY}/models/{sliced_receipt['entry_id']}") == {"clip.gcode"}
 
 
+def test_renaming_a_model_before_reading_keeps_its_plates_and_prevents_batch_undo(
+    client: TestClient, watcher: Watcher
+) -> None:
+    drop, item = uuid4(), uuid4()
+    source = watcher.write(
+        "clip.3mf", parsed=project(plate("1", grams="12.345", has_slice=True, printable=True))
+    )
+    receipt = hand_in(client, drop, item, 1, "clip.3mf", source.read_bytes()).json()
+    summary = finish(client, drop, [item]).json()
+    model_id = receipt["entry_id"]
+    url = f"{LIBRARY}/models/{model_id}"
+
+    rename_model(client, url, "My clip")
+    watcher.work()
+
+    assert client.get(url).json()["name"] == "My clip"
+    [parsed_plate] = client.get(f"{IMPORTS}/models/{model_id}/plates").json()["plates"]
+    assert parsed_plate["total_grams"] == "12.345"
+    assert parsed_plate["estimate_provenance"] == "slicer"
+    assert client.get(f"{IMPORTS}/files/{receipt['id']}").json()["status"] == "added"
+    assert client.post(
+        f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
+    ).status_code == 409
+
+
+def test_enrichment_conflict_preserves_parsed_facts_for_review(
+    client: TestClient, watcher: Watcher
+) -> None:
+    drop, item = uuid4(), uuid4()
+    source = watcher.write(
+        "clip.3mf", parsed=project(plate("1", grams="12.345", has_slice=True, printable=True))
+    )
+    receipt = hand_in(client, drop, item, 1, "clip.3mf", source.read_bytes()).json()
+    assert finish(client, drop, [item]).status_code == 200
+    model_id = receipt["entry_id"]
+    model_url = f"{LIBRARY}/models/{model_id}"
+    added = client.post(
+        f"{model_url}/parts",
+        headers=key(),
+        json={"name": "Rail", "first_part_name": "Frame"},
+    )
+    assert added.status_code == 201, added.text
+
+    watcher.work()
+
+    import_url = f"{IMPORTS}/files/{receipt['id']}"
+    review = client.get(import_url).json()
+    assert (review["status"], review["reason_code"], review["found"]["plates"]) == (
+        "not_read", "model_changed", 1,
+    )
+    assert client.get(f"{IMPORTS}/drops/{drop}").json()["review"] == 1
+    assert client.get(f"{IMPORTS}/models/{model_id}/plates").json()["plates"] == []
+    assert client.post(f"{import_url}/read-again", headers=key()).status_code == 200
+
+
 def test_undo_refuses_the_whole_drop_if_an_owner_changed_one_model(client: TestClient) -> None:
     drop, first, second = uuid4(), uuid4(), uuid4()
     earlier = hand_in(client, drop, first, 2, "first.txt", b"first").json()
     edited = hand_in(client, drop, second, 2, "second.txt", b"second").json()
     summary = finish(client, drop, [first, second]).json()
     edit_url = f"{LIBRARY}/models/{edited['entry_id']}"
-    detail = client.get(edit_url).json()
+    rename_model(client, edit_url, "Edited")
+
+    undo = client.post(
+        f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
+    )
+    assert undo.status_code == 409
+    assert client.get(f"{LIBRARY}/models/{earlier['entry_id']}").json()["archived"] is False
+    assert client.get(edit_url).json()["name"] == "Edited"
+
+
+def rename_model(client: TestClient, url: str, name: str) -> None:
+    detail = client.get(url).json()
     edit = {
         field: detail[field]
         for field in (
@@ -254,14 +412,7 @@ def test_undo_refuses_the_whole_drop_if_an_owner_changed_one_model(client: TestC
             "collections",
         )
     }
-    assert client.patch(edit_url, headers=key(), json={**edit, "name": "Edited"}).status_code == 200
-
-    undo = client.post(
-        f"{IMPORTS}/drops/{drop}/undo", headers=key(), json={"basis": summary["basis"]}
-    )
-    assert undo.status_code == 409
-    assert client.get(f"{LIBRARY}/models/{earlier['entry_id']}").json()["archived"] is False
-    assert client.get(edit_url).json()["name"] == "Edited"
+    assert client.patch(url, headers=key(), json={**edit, "name": name}).status_code == 200
 
 
 def model_files(client: TestClient, url: str) -> set[str]:
@@ -286,11 +437,39 @@ def test_watched_companions_are_linked_after_the_completed_scan(watcher: Watcher
     assert model_files(watcher.incoming.client, url) == {"clip.stl", "clip.gcode"}
 
 
+def test_interrupted_scan_links_its_late_companion_when_resumed(watcher: Watcher) -> None:
+    watcher.write("kit/clip.stl")
+    watcher.write("kit/clip.gcode", parsed=gcode_facts())
+    folder = watcher.watch("kit", automatic=True)
+    watcher.check(folder)
+
+    interrupt_after_one_file(watcher, folder, RuntimeError)
+    assert watcher.models() == ["Clip"]
+
+    watcher.check(folder)
+
+    files = watcher.get(f"/{folder}/known-files")["items"]
+    shape = next(row for row in files if row["path"] == "kit/clip.stl")
+    url = f"{LIBRARY}/models/{shape['model_id']}"
+    assert model_files(watcher.incoming.client, url) == {"clip.stl", "clip.gcode"}
+
+
 def test_interrupted_scan_keeps_the_files_already_copied(watcher: Watcher) -> None:
     watcher.write("kit/clip.stl")
     watcher.write("kit/holder.stl")
     folder = watcher.watch("kit", automatic=True)
     watcher.check(folder)
+    interrupt_after_one_file(watcher, folder)
+    assert watcher.models() == ["Clip"]
+
+    watcher.check(folder)
+
+    assert watcher.models() == ["Clip", "Holder"]
+
+
+def interrupt_after_one_file(
+    watcher: Watcher, folder: str, stopped: type[Exception] = watched.CheckEnded
+) -> None:
     watcher.now += timedelta(minutes=10)
 
     copied = False
@@ -299,15 +478,9 @@ def test_interrupted_scan_keeps_the_files_already_copied(watcher: Watcher) -> No
         nonlocal copied
 
         if copied:
-            raise watched.CheckEnded
+            raise stopped
 
         copied = True
 
-    with pytest.raises(watched.CheckEnded):
+    with pytest.raises(stopped):
         watched.check(watcher.factory, UUID(folder), watcher.now, between_files=stop_after_one)
-
-    assert watcher.models() == ["Clip"]
-
-    watcher.check(folder)
-
-    assert watcher.models() == ["Clip", "Holder"]

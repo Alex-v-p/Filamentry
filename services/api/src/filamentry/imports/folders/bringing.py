@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from filamentry.imports import gcode_names, receiving, stored_bytes, watched_moves
+from filamentry.imports.drops.models import Drop
 from filamentry.imports.folders import left_out
 from filamentry.imports.folders.drops import Drops
 from filamentry.imports.folders.models import Folder
@@ -44,6 +45,11 @@ def bring_in(
     if folder.automatic:
         watched_moves.release_path(session, row.path, keep_stored_file_id=stored.id)
         drop_id = drops.id_for(row.path, lambda _: False)
+
+        if session.get(Drop, drop_id) is None:
+            # The next check can find this group even if this worker stops without warning.
+            session.add(Drop(id=drop_id))
+
         make_import(session, folder, row, stored, role, drop_id=drop_id)
         return True
 

@@ -9,8 +9,9 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { filter, firstValueFrom, map } from 'rxjs';
+import { catchError, filter, firstValueFrom, map, throwError } from 'rxjs';
 
+import { ApiProblem } from '../api/problem';
 import type { DropFinish, DropSummary, QuickResult, UploadReceipt } from '../api/quick-contracts';
 import { SessionStore } from '../auth/session-store';
 import { PendingSaves } from '../saves/pending-saves';
@@ -140,6 +141,10 @@ export class QuickUploads {
     });
   }
 
+  add(files: readonly File[]): string | null {
+    return this.queue.add(files, this.viewport.isPhone() ? 'phone' : 'computer');
+  }
+
   finish(dropId: string): void {
     const drop = this.drops().find((one) => one.id === dropId);
     if (!drop || drop.write?.saving || drop.items.some((item) => !item.result)) {
@@ -251,36 +256,51 @@ export class QuickUploads {
   }
 
   private send(upload: Upload) {
-    const form = new FormData();
-    form.append('file', upload.file);
-    form.append('drop_id', upload.dropId);
-    form.append('item_id', upload.itemId);
-    form.append('expected_count', String(upload.expectedCount));
-    form.append('device', this.viewport.isPhone() ? 'phone' : 'computer');
+    const request = (proxyRefused = false) => {
+      const form = new FormData();
+      form.append('file', proxyRefused ? new Blob() : upload.file, upload.file.name);
+      form.append('drop_id', upload.dropId);
+      form.append('item_id', upload.itemId);
+      form.append('expected_count', String(upload.expectedCount));
+      if (upload.device) {
+        form.append('device', upload.device);
+      }
 
-    if (upload.file.webkitRelativePath) {
-      form.append('relative_path', upload.file.webkitRelativePath);
-    }
+      if (upload.file.webkitRelativePath) {
+        form.append('relative_path', upload.file.webkitRelativePath);
+      }
 
-    return this.http
-      .post<FileReceipt>('/api/v1/imports/uploads/files', form, {
-        headers: new HttpHeaders({ 'Idempotency-Key': upload.key }),
+      if (proxyRefused) {
+        form.append('proxy_refused_bytes', String(upload.file.size));
+      }
+
+      return this.http.post<FileReceipt>('/api/v1/imports/uploads/files', form, {
+        headers: new HttpHeaders({
+          'Idempotency-Key': proxyRefused ? `${upload.key}:too-large` : upload.key,
+        }),
         reportProgress: true,
         observe: 'events',
-      })
-      .pipe(
-        map((event): SendEvent<FileReceipt> | null => {
-          if (event.type === HttpEventType.UploadProgress) {
-            return { kind: 'progress', loaded: event.loaded };
-          }
+      });
+    };
 
-          if (event.type === HttpEventType.Response && event.body) {
-            return { kind: 'done', result: event.body };
-          }
+    return request().pipe(
+      catchError((error: unknown) =>
+        ApiProblem.from(error).status === 413 && upload.file.size > 0
+          ? request(true)
+          : throwError(() => error),
+      ),
+      map((event): SendEvent<FileReceipt> | null => {
+        if (event.type === HttpEventType.UploadProgress) {
+          return { kind: 'progress', loaded: event.loaded };
+        }
 
-          return null;
-        }),
-        filter((event) => event !== null),
-      );
+        if (event.type === HttpEventType.Response && event.body) {
+          return { kind: 'done', result: event.body };
+        }
+
+        return null;
+      }),
+      filter((event) => event !== null),
+    );
   }
 }

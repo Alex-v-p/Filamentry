@@ -253,7 +253,14 @@ def _parse_and_file(context: JobContext, record_id: UUID) -> None:
         actor = attaching.handed_in_by(record)
 
         if record.automatic:
-            automatic.enrich(session, record, parsed, actor)
+            if not automatic.enrich(session, record, parsed, actor):
+                record.status = ImportStatus.FAILED
+                record.reason_code = automatic.MODEL_CHANGED
+                record.reason = automatic.MODEL_CHANGED_DETAIL
+                record.finished_at = utc_now()
+                _record_read(session, record, record.reason)
+                return
+
             record.status = ImportStatus.DONE
         else:
             filing.file_parsed(session, record, parsed)

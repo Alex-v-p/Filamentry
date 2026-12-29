@@ -54,15 +54,19 @@ def title_from_source(url: str) -> str:
     return label[:1].upper() + label[1:120] if label else (parts.hostname or url)[:120]
 
 
-def exact_saved_source(session: Session, url: str) -> ModelMatch | None:
+def saved_source_for_create(session: Session, url: str, *, reuse: bool) -> ModelMatch | None:
     """Two quick saves of the same address see the same entry."""
-    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"link:{url}", 0))))
+    key = url_key(url)
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"link:{key}", 0))))
+
+    if not reuse:
+        return None
+
     row = session.execute(
         select(Model.id, Model.name, SourceLink.url)
         .join(SourceLink, SourceLink.model_id == Model.id)
         .where(
-            SourceLink.url_key == url_key(url),
-            SourceLink.url == url,
+            SourceLink.url_key == key,
             Model.archived_at.is_(None),
         )
         .order_by(Model.id)

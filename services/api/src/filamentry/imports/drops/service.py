@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import BinaryIO
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,8 @@ def receive_item(
     device: Device | None,
     relative_path: str | None,
     expected_count: int | None,
+    *,
+    proxy_refused_bytes: int | None = None,
 ) -> UploadOut:
     session.execute(
         insert(Drop).values(id=drop_id, expected_count=expected_count).on_conflict_do_nothing()
@@ -63,12 +65,19 @@ def receive_item(
             "relative_path": relative_path,
             "device": device,
             "expected_count": expected_count,
+            **({"proxy_refused_bytes": proxy_refused_bytes} if proxy_refused_bytes else {}),
         }
     )
     previous = session.get(DropItem, (drop_id, item_id))
 
     if previous is not None:
-        if previous.request_key != identity:
+        # After a proxy refusal, an earlier committed receipt is still the answer.
+        reports_same_file = (
+            proxy_refused_bytes is not None
+            and previous.file_name == found.name
+            and previous.relative_path == relative_path
+        )
+        if previous.request_key != identity and not reports_same_file:
             raise ConflictError(
                 "This item already has a receipt. Add the changed file in a new drop."
             )
@@ -87,7 +96,12 @@ def receive_item(
     if drop.expected_count is not None and _item_count(session, drop_id) >= drop.expected_count:
         raise ConflictError("All files in this drop arrived. Add more files in a new drop.")
 
-    result = receiving.receive(session, stream, found, drop_id, device, auto_file=True)
+    if proxy_refused_bytes is None:
+        result = receiving.receive(session, stream, found, drop_id, device, auto_file=True)
+    else:
+        refusal = gate.Refused(gate.RefusalCode.TOO_BIG, measured=proxy_refused_bytes)
+        result = receiving.turn_down(session, found.name, drop_id, device, refusal)
+
     session.flush()
     row = incoming_list.row_of(session, result.id)
     record = session.get(ImportRecord, result.id)
@@ -237,7 +251,10 @@ def _summary(session: Session, drop: Drop, *, event_id: UUID | None = None) -> D
         select(func.count()).where(
             ImportRecord.drop_id == drop.id,
             ImportRecord.automatic,
-            ImportRecord.question.is_not(None),
+            or_(
+                ImportRecord.question.is_not(None),
+                ImportRecord.reason_code == automatic.MODEL_CHANGED,
+            ),
             ImportRecord.gone_at.is_(None),
         )
     )

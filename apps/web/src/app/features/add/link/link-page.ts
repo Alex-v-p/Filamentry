@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
-import { PendingSaves } from '../../../core/saves/pending-saves';
+import { PendingSaves, type ClosedForm } from '../../../core/saves/pending-saves';
 import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
@@ -55,6 +55,7 @@ type Field = keyof typeof EMPTY;
 interface KeptLink {
   values: typeof EMPTY;
   tags: string[];
+  known: LinkMatch | null;
 }
 
 const KEPT_ID = 'add.link';
@@ -248,21 +249,34 @@ export class LinkPage {
     const values = this.values();
     const name = this.title();
 
-    this.pending.keep<KeptLink, ModelCreated | null>({
+    const form: ClosedForm<KeptLink, ModelCreated | null> = {
       id: KEPT_ID,
       name: `the link to ${name}`,
       title: name,
       about: 'Save a link',
       reopen: () => void this.router.navigateByUrl('/add/link'),
-      contents: { values, tags: this.tags() },
+      contents: { values, tags: this.tags(), known: null },
       save,
       problem: null,
-      saved: (saved) =>
-        this.toasts.success(
-          saved?.already_saved ? `Already saved as ${name}` : `${name} was saved to your library`,
-        ),
+      saved: (saved) => {
+        if (saved?.already_saved) {
+          const known = {
+            model_id: saved.model_id,
+            model_name: saved.model_name ?? name,
+            url: values.link,
+          };
+          this.pending.keep({ ...form, contents: { ...form.contents, known }, save: null });
+          this.toasts.success(`Already saved as ${known.model_name}`, {
+            action: { label: 'Review', run: form.reopen },
+          });
+          return;
+        }
+
+        this.toasts.success(`${name} was saved to your library`);
+      },
       released: () => undefined,
-    });
+    };
+    this.pending.keep(form);
   }
 
   /** Shows again what an earlier visit left behind, with its save while that has no answer. */
@@ -275,6 +289,7 @@ export class LinkPage {
 
     this.values.set(left.contents.values);
     this.tags.set(left.contents.tags);
+    this.known.set(left.contents.known);
     if (left.problem) {
       this.feedback.refuse(left.problem);
       this.feedback.present(false);

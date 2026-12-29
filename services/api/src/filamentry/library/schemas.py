@@ -37,7 +37,8 @@ Quantity = Annotated[int, Field(ge=1, le=10_000)]
 
 class ModelCreate(BaseModel):
     name: Name | None = None
-    keep_separate: bool = False
+    # Send false to reuse the existing model for a matching saved address.
+    keep_separate: bool = True
     description: LongText | None = None
     creator: ShortText | None = None
     origin: ShortText | None = None

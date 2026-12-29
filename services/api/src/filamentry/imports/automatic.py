@@ -5,7 +5,7 @@ from collections.abc import Collection
 from pathlib import PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import APP, Actor
@@ -13,11 +13,16 @@ from filamentry.imports import attaching, gcode_names, pairing
 from filamentry.imports.contracts import ImportStatus
 from filamentry.imports.drops.models import Drop, DropItem
 from filamentry.imports.drops.schemas import UploadReceipt
-from filamentry.imports.models import ImportRecord
+from filamentry.imports.folders.drops import Drops
+from filamentry.imports.models import ImportRecord, Plate, WatchedFile
 from filamentry.imports.parsing.types import FileContainer, ParsedFile
 from filamentry.imports.values import file_stem
+from filamentry.imports.watched_states import FileState
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, NewModelFile
+
+MODEL_CHANGED = "model_changed"
+MODEL_CHANGED_DETAIL = "The original is saved. Review its parts before adding the plates."
 
 
 def place_original(
@@ -45,13 +50,68 @@ def remember_state(session: Session, record: ImportRecord) -> None:
     record.added_state = model_state(session, record)
 
 
-def enrich(session: Session, record: ImportRecord, parsed: ParsedFile, actor: Actor) -> None:
+def enrich(session: Session, record: ImportRecord, parsed: ParsedFile, actor: Actor) -> bool:
     model_id = record.model_id
 
-    # Later owner edits take precedence. The read facts still belong to this receipt.
-    if model_id is not None and record.added_state == model_state(session, record):
-        attaching.attach(session, record, parsed, model_id, actor=actor)
+    if model_id is None or not _can_attach_original(session, record, model_id):
+        return False
+
+    # A rename or other edit can coexist with enrichment. It still prevents batch Undo.
+    can_undo = record.added_state == model_state(session, record)
+    attaching.attach(session, record, parsed, model_id, actor=actor)
+
+    if can_undo:
         remember_state(session, record)
+
+    return True
+
+
+def _can_attach_original(session: Session, record: ImportRecord, model_id: UUID) -> bool:
+    parts = library.parts_of(session, model_id)
+
+    if len(parts) != 1 or parts[0].best_revision is not None:
+        return False
+
+    if session.scalar(select(Plate.id).where(Plate.model_id == model_id).limit(1)) is not None:
+        return False
+
+    # Moving the original into a revision is safe only while it is still an unassigned file here.
+    return any(
+        file.id == record.model_file_id
+        and file.stored_file_id == record.stored_file_id
+        and file.revision_id is None
+        for file in library.files_of_page(session, model_id)
+    )
+
+
+def resume_watched_groups(session: Session, folder_id: UUID, drops: Drops) -> None:
+    session.flush()
+    groups = (
+        select(ImportRecord.watched_path, Drop.id)
+        .join(Drop, Drop.id == ImportRecord.drop_id)
+        .join(
+            WatchedFile,
+            and_(
+                WatchedFile.folder_id == ImportRecord.folder_id,
+                WatchedFile.path == ImportRecord.watched_path,
+                WatchedFile.stored_file_id == ImportRecord.stored_file_id,
+            ),
+        )
+        .where(
+            ImportRecord.folder_id == folder_id,
+            ImportRecord.automatic,
+            ImportRecord.gone_at.is_(None),
+            ~Drop.finished,
+            WatchedFile.state == FileState.IMPORTED,
+            ~WatchedFile.is_displaced,
+            ~WatchedFile.is_gone,
+        )
+        .order_by(Drop.id)
+    )
+
+    for path, drop_id in session.execute(groups):
+        if path is not None:
+            drops.resume(path, drop_id)
 
 
 def seal_watched_groups(session: Session, drop_ids: Collection[UUID]) -> list[UUID]:
@@ -74,10 +134,20 @@ def seal_watched_groups(session: Session, drop_ids: Collection[UUID]) -> list[UU
     sealed = []
 
     for drop_id, records in sorted(groups.items()):
-        if len(records) < 2:
+        drop = session.get(Drop, drop_id)
+
+        if drop is not None and drop.finished:
             continue
 
-        session.add(Drop(id=drop_id, expected_count=len(records), finished=True))
+        if drop is None:
+            if len(records) < 2:
+                continue
+
+            drop = Drop(id=drop_id)
+            session.add(drop)
+
+        drop.expected_count = len(records)
+        drop.finished = True
         session.flush()
 
         for record in records:

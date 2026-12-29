@@ -116,6 +116,47 @@ describe('LinkPage', () => {
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/models/model');
   });
 
+  it('reopens typed details when a late answer finds an existing link', async () => {
+    await typeAddress('https://example.invalid/guard/');
+    await type('textarea', 'Allow space behind the guard.');
+    await press('Save');
+    await loseAnswer(http, MODELS);
+    fixture.destroy();
+
+    lookUps.answer = {
+      state: 'done',
+      result: { model_id: 'existing', model_name: 'Guard', already_saved: true },
+      problem: null,
+    };
+    const pending = TestBed.inject(PendingSaves);
+    await pending.lookUpNow();
+    await settle();
+
+    const [draft] = pending.unsaved();
+    expect(draft.name).toBe('the link to Guard');
+    draft.reopen();
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/add/link');
+
+    const again = TestBed.createComponent(LinkPage);
+    document.querySelector('main')!.append(again.nativeElement);
+    await settle();
+
+    expect(again.nativeElement.querySelector('textarea').value).toBe('Allow space behind the guard.');
+    expect(again.nativeElement.querySelector('a[href="/models/existing"]')?.textContent?.trim()).toBe(
+      'Open',
+    );
+
+    await press('Save another copy');
+    const copy = http.expectOne(MODELS);
+    expect(copy.request.body).toMatchObject({
+      keep_separate: true,
+      source_url: 'https://example.invalid/guard/',
+      notes: 'Allow space behind the guard.',
+    });
+    copy.flush({ model_id: 'copy', model_name: 'Guard' });
+    await settle();
+  });
+
   it('keeps the link when the page is left and the save is refused later', async () => {
     await typeAddress('https://example.invalid/guard');
     await press('Save');

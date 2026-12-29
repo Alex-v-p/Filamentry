@@ -198,6 +198,9 @@ def _scan(
         candidates = _observe(session, folder, listing, now)
 
         if isinstance(folder, Folder):
+            if folder.automatic:
+                automatic.resume_watched_groups(session, folder.id, summary.drops)
+
             folder.files_to_check = len(listing.files)
             folder.files_checked = len(listing.files) - len(candidates)
 

@@ -96,6 +96,9 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
         inner_choice = "replace"
 
     if inner_choice == "replace":
+        if new.automatic:
+            _require_finished_reviews(session, inner)
+
         choices.replaces = [one.path for one in inner]
 
         if len(inner) == 1:
@@ -143,6 +146,19 @@ def _check_others(session: Session, place: str) -> list[Folder]:
     return inner
 
 
+def _require_finished_reviews(session: Session, folders: Sequence[Folder]) -> None:
+    for folder in folders:
+        look = look_store.load(session, folder.id, lock=True)
+
+        if look is not None and look.state != FirstLookState.DONE:
+            detail = f"Finish the review for {folder.name}, or choose Keep both."
+            raise ConflictError(
+                detail,
+                code="inner_review_pending",
+                issues=[Issue(code="inner_review_pending", field="inner_folders", message=detail)],
+            )
+
+
 def _take_over_location(session: Session, folder: Folder) -> None:
     """What was found here while the whole location was watched as one folder. That ends now, for
     good. What was only seen is left to the first look."""
@@ -185,6 +201,10 @@ def _stop_location(session: Session, folder: Folder) -> None:
     """Its shares inside this folder go along: they can be out of reach at this moment."""
     location = lock_location(session)
     now = utc_now()
+
+    if folder.path == ".":
+        folder.root_identity = location.root_identity
+
     ask_about_disk(location, None)
     keep_alert(session, location, location, None, now)
     set_state(location, FolderState.RESTS, now)

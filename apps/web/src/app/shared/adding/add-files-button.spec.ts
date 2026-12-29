@@ -9,7 +9,7 @@ describe('Add files', () => {
     const add = vi.fn();
     TestBed.configureTestingModule({
       providers: [
-        { provide: QuickUploads, useValue: { queue: { add } } },
+        { provide: QuickUploads, useValue: { add } },
         { provide: Connection, useValue: { isOffline: () => false } },
       ],
     });
@@ -37,7 +37,7 @@ describe('Add files', () => {
   it('explains why Add files cannot open while offline', async () => {
     TestBed.configureTestingModule({
       providers: [
-        { provide: QuickUploads, useValue: { queue: { add: vi.fn() } } },
+        { provide: QuickUploads, useValue: { add: vi.fn() } },
         { provide: Connection, useValue: { isOffline: () => true } },
       ],
     });

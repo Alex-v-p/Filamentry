@@ -20,6 +20,7 @@ export interface Upload {
   dropId: string;
 
   expectedCount: number;
+  device?: 'phone' | 'computer';
 }
 
 export type UploadState = 'waiting' | 'uploading' | 'retrying' | 'stopped' | 'done';
@@ -64,13 +65,13 @@ export class UploadQueue<Result> {
     private readonly atOnce: () => number = () => 1,
   ) {}
 
-  add(files: readonly File[]): string | null {
+  add(files: readonly File[], device?: Upload['device']): string | null {
     if (files.length === 0) {
       return null;
     }
 
     const dropId = randomId();
-    this.enqueue(files, dropId);
+    this.enqueue(files, dropId, device);
 
     return dropId;
   }
@@ -111,7 +112,7 @@ export class UploadQueue<Result> {
     this.list.set([]);
   }
 
-  private enqueue(files: readonly File[], dropId: string): void {
+  private enqueue(files: readonly File[], dropId: string, device?: Upload['device']): void {
     const added = files.map<UploadItem<Result>>((file) => ({
       id: this.nextId++,
       file,
@@ -119,6 +120,7 @@ export class UploadQueue<Result> {
       itemId: randomId(),
       dropId,
       expectedCount: files.length,
+      device,
       state: 'waiting',
       loaded: 0,
       attempts: 0,
