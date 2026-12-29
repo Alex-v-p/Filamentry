@@ -27,7 +27,7 @@ const NAMES: Record<Choice, string> = {
         @for (choice of outcomes(); track choice) {
           <button
             type="button"
-            class="grow justify-center whitespace-nowrap"
+            class="grow min-h-11 justify-center whitespace-nowrap"
             [attr.aria-pressed]="choice === result()"
             [attr.aria-disabled]="locked() || null"
             (click)="choose(choice)"

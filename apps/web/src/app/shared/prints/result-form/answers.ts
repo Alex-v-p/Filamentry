@@ -13,6 +13,7 @@ export type Choice = OwnerResult | 'running';
 export type WeighedAnswer = 'yes' | 'no' | 'unknown';
 
 export interface PartAnswer {
+  typed?: string;
   /** Null: not answered. */
   good?: number | null;
 
@@ -42,6 +43,8 @@ export interface AmountAnswer {
 }
 
 export interface LineAnswer {
+  lineId?: string;
+
   amount?: AmountAnswer;
 
   /** Null is "Unknown spool". */
@@ -107,6 +110,8 @@ export interface MomentAnswer extends DayAndTime {
 
 /** "What did you print?" in the log. */
 export interface PrintedThing {
+  modelId?: string;
+
   name: string;
 
   /** Shown under the name, such as "Plate 03, First rail pair". */

@@ -1,7 +1,7 @@
 """What the owner does with attempts: logging by hand, editing, merging and listing."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import NO_UNDO, Actor, LinkedItem, Wording
 from filamentry.activity.sentences import amount, change
+from filamentry.core.clock import local_timezone, utc_now
 from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
 from filamentry.core.signals import Provenance
 from filamentry.core.text import visible_text
@@ -21,6 +22,7 @@ from filamentry.printer import (
     completion,
     facts,
     filament_use,
+    form_facts,
     history,
     history_record_text,
     history_text,
@@ -33,7 +35,7 @@ from filamentry.printer import (
 from filamentry.printer.answers import answers_of
 from filamentry.printer.contents import replace_contents
 from filamentry.printer.contracts import AttemptOrigin, AttemptState, SourceKind
-from filamentry.printer.form_lines import draft_lines, places_of_form
+from filamentry.printer.form_lines import draft_lines, places_of_form, quick_lines
 from filamentry.printer.history import About
 from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
@@ -47,7 +49,7 @@ from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, UsageLine
 
 @dataclass(frozen=True)
 class NewAttempt:
-    """A print logged by hand: a name, a plate, or copies of a revision.
+    """A print logged by hand, optionally linked to a model, plate or revision.
 
     ``form`` is what the result form says; without one the print waits for confirmation. With
     ``state`` RUNNING its lines only say which spool is in use.
@@ -69,6 +71,10 @@ class NewAttempt:
     history_grams: Decimal | None = None
     # Internal callers recording a running print may be on a slightly different clock.
     allow_running_start_skew: bool = True
+    model_id: UUID | None = None
+    outside_plan: bool = False
+    quick_defaults: bool = False
+    basis: str | None = None
 
 
 # --- Finding one ----------------------------------------------------------------------------------
@@ -134,11 +140,20 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     plate = None if new.plate_id is None else matching.plate_of(session, new.plate_id)
     revision = None if new.revision_id is None else _revision(session, new.revision_id)
     model_id = plate.model_id if plate else None if revision is None else revision.model_id
-    attempt = _new_record(session, new, model_id)
+    if new.model_id is not None and model_id is not None and new.model_id != model_id:
+        raise InvalidInputError("Choose a plate or part of this model.", code="other_model")
+
+    model = None
+    if model_id is None and new.model_id is not None:
+        model = library.model_context(session, new.model_id)
+
+    attempt = _new_record(session, new, model_id or new.model_id)
     attempt.label = (
         visible_text(new.name)
         or (visible_text(plate.name) if plate else None)
         or (None if revision is None else revision.part_name or revision.model_name)
+        or (model.name if model else None)
+        or f"Print · logged {utc_now().astimezone(local_timezone()):%H:%M}"
     )
     # Asked before the print is stored, or the plan would count it already.
     planned_run_id = new.planned_run_id or matching.planned_run_for(session, attempt, new.plate_id)
@@ -169,6 +184,9 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
     if planned_run_id is not None:
         matching.link_run(session, attempt, planned_run_id)
 
+    if new.basis is not None and new.basis != form_facts.draft_basis(session, attempt):
+        raise ConflictError("The plate or spools changed. Check the new details.", code="form_changed")
+
     _save_form(session, actor, attempt, new, request_key)
     filament_use.report_same_prints(session, same_ids)
 
@@ -181,8 +199,8 @@ def log(session: Session, actor: Actor, new: NewAttempt, request_key: str = "log
 
 
 def _check_new(new: NewAttempt) -> None:
-    if new.plate_id is None and new.revision_id is None and visible_text(new.name) is None:
-        raise InvalidInputError("Give the print a name.", code="name_missing")
+    if new.outside_plan and new.planned_run_id is not None:
+        raise InvalidInputError("Remove the planned print or link it to the queue.")
 
     if new.plate_id is not None and new.revision_id is not None:
         raise InvalidInputError("Choose a plate or a part, not both.")
@@ -223,7 +241,7 @@ def _new_record(session: Session, new: NewAttempt, model_id: UUID | None) -> Att
 
     now = print_times.present_for(session, is_demo=is_demo, printer=printer)
     is_running = new.state is AttemptState.RUNNING
-    times = PrintTimes(new.started_at, new.ended_at)
+    times = PrintTimes(new.started_at or (now if is_running else None), new.ended_at)
     print_times.check(
         times, now, is_running=is_running, allow_running_start_skew=new.allow_running_start_skew
     )
@@ -234,7 +252,9 @@ def _new_record(session: Session, new: NewAttempt, model_id: UUID | None) -> Att
         state=new.state,
         simulated=is_demo,
         logged_on_recording_at=_moment_of_recording(session),
-        started_at=new.started_at,
+        logged_model_id=new.model_id if not (new.plate_id or new.revision_id) else None,
+        outside_plan=new.outside_plan,
+        started_at=times.started_at,
         ended_after=new.ended_at,
         # Logged without an end, it ended at the latest now.
         ended_by=None if is_running else new.ended_at or (None if new.imported else now),
@@ -255,7 +275,12 @@ def _moment_of_recording(session: Session) -> datetime | None:
 def _save_form(
     session: Session, actor: Actor, attempt: Attempt, new: NewAttempt, request_key: str
 ) -> None:
-    if new.form is None:
+    form = new.form
+    if new.quick_defaults and (form is None or form.lines is None):
+        form = form or Confirmation()
+        form = replace(form, lines=quick_lines(session, attempt, form.result, is_draft=True))
+
+    if form is None:
         return
 
     places = places_of_form(session, attempt, is_draft=True)
@@ -265,7 +290,7 @@ def _save_form(
             session,
             actor,
             attempt,
-            new.form,
+            form,
             request_key,
             record_event=False,
             places=places,
@@ -273,11 +298,11 @@ def _save_form(
         return
 
     # "Still printing" only says which spool is in use.
-    if new.form.notes is not None:
-        attempt.notes = new.form.notes if new.form.notes.strip() else None
+    if form.notes is not None:
+        attempt.notes = form.notes if form.notes.strip() else None
 
-    if new.form.lines:
-        lines = _spools_in_use(places.with_open_lines(new.form.lines))
+    if form.lines:
+        lines = _spools_in_use(places.with_open_lines(form.lines))
         keep_form(attempt, WaitingForm(result=None, lines=lines), because=None)
         filament_use.report(session, attempt)
 

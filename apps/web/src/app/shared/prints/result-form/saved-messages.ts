@@ -33,7 +33,7 @@ export class SavedMessages {
     });
   }
 
-  private undo(name: string, undoId: string): Promise<unknown> {
+  undo(name: string, undoId: string): Promise<unknown> {
     return this.actions.run({
       doing: `undoing ${name}`,
       notDone: 'Couldn’t undo this.',

@@ -21,7 +21,7 @@ from filamentry.library.contracts import (
 )
 from filamentry.printer import last_print
 from filamentry.printer.contents import contents_of, known_plate, used_channels
-from filamentry.printer.contracts import AttemptOrigin, AttemptState
+from filamentry.printer.contracts import AttemptOrigin, AttemptState, OwnerResult
 from filamentry.printer.models import Attempt, AttemptContentRow, Printer
 from filamentry.printer.results import counts_for_library, outcome_of
 
@@ -118,6 +118,8 @@ def lock_models(session: Session, attempts: Sequence[Attempt]) -> None:
     model_ids: set[UUID] = set()
 
     for attempt in attempts:
+        if attempt.logged_model_id is not None:
+            model_ids.add(attempt.logged_model_id)
         revision_ids |= {row.revision_id for row in contents_of(session, attempt.id)}
         plate = known_plate(session, attempt.plate_id)
 
@@ -183,6 +185,10 @@ def report(session: Session, attempt: Attempt) -> None:
             for model_id in _models_with_unknown_contents(session, plate, contents)
         ]
 
+    if not contents and plate is None and attempt.logged_model_id is not None:
+        if library.model_summaries(session, [attempt.logged_model_id]):
+            unknown_contents = [_unknown_contents(shared, attempt.logged_model_id)]
+
     library.record_prints(
         session,
         attempt.id,
@@ -211,7 +217,9 @@ def sync(
     if counts_for_library(attempt):
         report(session, attempt)
     else:
-        take_back(session, actor, attempt, fits_given)
+        take_back(
+            session, actor, attempt, fits_given, keep_fit=attempt.owner_result == OwnerResult.UNKNOWN
+        )
 
 
 def take_back(
@@ -219,6 +227,8 @@ def take_back(
     actor: Actor,
     attempt: Attempt,
     fits_given: Mapping[UUID, str] | None = None,
+    *,
+    keep_fit: bool = False,
 ) -> None:
     """The print stops counting: its prints, its pieces and the fits it gave."""
     if attempt.reported_to_library:
@@ -226,7 +236,8 @@ def take_back(
         library.record_prints(session, attempt.id, [])
 
     last_print.forget(session, attempt)
-    take_back_fits(session, actor, attempt, fits_given)
+    if not keep_fit:
+        take_back_fits(session, actor, attempt, fits_given)
 
 
 def fits_given_by(session: Session, attempt: Attempt) -> dict[UUID, str]:

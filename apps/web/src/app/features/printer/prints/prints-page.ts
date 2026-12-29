@@ -14,7 +14,6 @@ import {
   textFilter,
   urlFilters,
 } from '../../../core/data/url-filters';
-import { Connection } from '../../../core/shell/connection';
 import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
 import {
   EmptyState,
@@ -107,7 +106,6 @@ function viewOf(row: PrintRow) {
       <button
         type="button"
         class="btn"
-        [attr.aria-disabled]="offline() || null"
         (click)="log($event)"
       >
         <app-icon name="plus" />
@@ -261,7 +259,6 @@ export class PrintsPage {
 
   private readonly toasts = inject(Toasts);
 
-  private readonly connection = inject(Connection);
 
   private readonly forms = inject(PrintForms);
 
@@ -271,7 +268,6 @@ export class PrintsPage {
 
   protected readonly pageSize = PAGE_SIZE;
 
-  protected readonly offline = computed(() => this.connection.isOffline());
 
   protected readonly filters = urlFilters({
     q: textFilter(),
@@ -425,9 +421,7 @@ export class PrintsPage {
   }
 
   protected log(event: Event): void {
-    if (!this.offline()) {
-      void this.forms.open({ use: 'log' }, event.currentTarget as HTMLElement);
-    }
+    void this.forms.open({ use: 'log' }, event.currentTarget as HTMLElement);
   }
 
   /** A page, filter or sort that didn't load: back to the rows still shown. */

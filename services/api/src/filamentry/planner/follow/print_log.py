@@ -6,7 +6,7 @@ are, so it is the only one that changes when they get a public place.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -14,13 +14,23 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor, LinkedItem, Wording
+from filamentry.core.errors import ConflictError, InvalidInputError
 from filamentry.core.signals import Provenance
-from filamentry.printer import attempts, history, print_acts, undoing
+from filamentry.printer import attempts, form_facts, history, print_acts, undoing
 from filamentry.printer.attempts import NewAttempt
 from filamentry.printer.contracts import AttemptState
+from filamentry.printer.form_lines import quick_lines
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt, Match, UndoStep
+from filamentry.printer.requests import confirmation_of, new_attempt_of
 from filamentry.printer.saved_form import Confirmation
+from filamentry.printer.schemas import (
+    MAX_CONTENTS,
+    AttemptReference,
+    ConfirmRequest,
+    LogAttemptRequest,
+    RecordRunRequest,
+)
 from filamentry.spools.contracts import UsageLine
 
 
@@ -125,3 +135,69 @@ def _entry_of(session: Session, attempt_id: UUID) -> UUID:
     assert entry is not None  # noqa: S101 - the act was just written down
 
     return entry.id
+
+
+def record(
+    session: Session,
+    actor: Actor,
+    run_id: UUID,
+    plate_id: UUID,
+    request: RecordRunRequest,
+    key: str,
+) -> AttemptReference:
+    """The planner lock serializes two devices reporting the same copy."""
+    attempt = session.scalar(
+        select(Attempt)
+        .where(Attempt.planned_run_id == run_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if request.attempt_id is not None and (not attempt or request.attempt_id != attempt.id):
+        raise ConflictError("This print belongs to another plate. Check the queue.")
+
+    fields = request.model_dump(exclude_unset=True, exclude={"action", "attempt_id", "version"})
+    if len(request.contents or ()) > MAX_CONTENTS:
+        raise InvalidInputError(f"Use at most {MAX_CONTENTS} parts.")
+
+    starting = request.action == "started"
+    if starting and (
+        request.photo
+        or request.contents
+        or any(line.grams is not None for line in request.lines or ())
+    ):
+        raise InvalidInputError("Save the start first. Add pieces, grams or a photo on the print.")
+    if attempt is None:
+        if request.version is not None or request.corrects is not None:
+            raise ConflictError("This plate no longer has that print. Check the queue.")
+
+        fields.update(plate_id=plate_id, planned_run_id=run_id)
+        if starting:
+            fields["status"] = "started"
+        else:
+            fields["result"] = request.action
+        new = new_attempt_of(session, LogAttemptRequest.model_validate(fields))
+        done = print_acts.log(session, actor, replace(new, quick_defaults=True), key)
+    else:
+        if starting or attempt.plate_id != plate_id or attempt.removed_at is not None:
+            raise ConflictError("This plate already has a print. Check it before saving.")
+        if attempt.owner_result is not None and (
+            request.attempt_id is None or request.version is None
+        ):
+            raise ConflictError("This print already has a result. Open it to make a change.")
+
+        version = request.version if request.version is not None else attempt.version
+        attempt.check_version(version)
+        form_facts.check_basis(session, attempt, request.basis)
+        if "started_at" in fields or "ended_at" in fields:
+            fields["times"] = {
+                "started_at": fields.pop("started_at", attempt.started_at),
+                "ended_at": fields.pop("ended_at", attempt.ended_after),
+            }
+        fields.update(result=request.action, version=version, patch=True)
+        body = ConfirmRequest.model_validate(fields)
+        form = confirmation_of(session, attempt, body)
+        if form.lines is None and not attempt.usage_confirmed:
+            form = replace(form, lines=quick_lines(session, attempt, form.result))
+        done = print_acts.save_result(session, actor, attempt.id, version, form, key)
+
+    return AttemptReference(id=done.attempt.id, undo_id=done.undo_id)

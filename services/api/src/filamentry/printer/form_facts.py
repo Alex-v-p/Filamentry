@@ -45,7 +45,7 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
     return ResultFormFacts(
         attempt_id=None if is_draft else attempt.id,
         version=None if is_draft else attempt.version,
-        basis=_fingerprint(session, attempt, lines),
+        basis=draft_basis(session, attempt, lines) if is_draft else _fingerprint(session, attempt, lines),
         said=_what_was_said(attempt),
         end=end_view(attempt),
         parts=_parts(session, attempt),
@@ -58,6 +58,25 @@ def form_of(session: Session, attempt: Attempt, *, is_draft: bool = False) -> Re
         can_weigh=not is_draft and not is_counted(attempt),
         is_demo=attempt.simulated,
     )
+
+
+def draft_basis(session: Session, attempt: Attempt, lines: list[FormLine] | None = None) -> str:
+    """Compare the proposed allocation and pieces, never an ephemeral ID or the clock."""
+    if lines is None:
+        lines = as_form_lines(session, attempt, draft_lines(session, attempt, is_draft=True))
+
+    facts = {
+        "subject": [str(attempt.plate_id), str(attempt.logged_model_id), str(attempt.planned_run_id)],
+        "parts": sorted((str(row.revision_id), row.copies) for row in contents_of(session, attempt.id)),
+        "lines": [
+            line.model_dump(
+                mode="json",
+                exclude={"before_g", "suggested_g", "origin", "empty_because", "provenance"},
+            )
+            for line in lines
+        ],
+    }
+    return sha256(dumps(facts, sort_keys=True).encode()).hexdigest()[:32]
 
 
 def basis_of(session: Session, attempt: Attempt) -> str:

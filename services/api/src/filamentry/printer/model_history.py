@@ -213,6 +213,7 @@ def _prints_of(session: Session, model_id: UUID) -> list[_Print]:
         .where(
             or_(
                 Attempt.id.in_(of_revisions),
+                (Attempt.logged_model_id == model_id) & Attempt.plate_id.is_(None) & ~_HAS_CONTENTS,
                 Attempt.plate_id.in_(plate_ids) & ~_HAS_CONTENTS,
             ),
             Attempt.merged_into_id.is_(None),

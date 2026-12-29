@@ -85,3 +85,24 @@ describe('MarkStartedDialog', () => {
     expect(button('Mark as started')).toBeTruthy();
   });
 });
+
+it('quick rule 2 records a physical start in one tap without a slice or a spool', async () => {
+  TestBed.configureTestingModule({
+    providers: [{ provide: FORM_SURFACES, useExisting: Surfaces }],
+  });
+  const http = await setUpOrganise();
+  TestBed.inject(Surfaces).open(MarkStartedDialog, {
+    kind: 'dialog',
+    title: 'Mark as started',
+    data: { runId: 'run-1' },
+  });
+  await answer(http, STARTED, { ...FACTS, can_start: false, why_not: 'no_estimate', spools: [] });
+  await press('Mark as started');
+  const write = http.expectOne('/api/v1/planner/runs/run-1/record');
+  expect(write.request.body.action).toBe('started');
+  expect(Date.parse(write.request.body.started_at)).toBe(Date.parse(FACTS.now));
+  expect(write.request.body.lines).toBeUndefined();
+  write.flush({ id: 'a', undo_id: 'u' });
+  await settle();
+  cleanUpPage();
+});

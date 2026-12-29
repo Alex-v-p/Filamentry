@@ -5,7 +5,7 @@
  */
 import { fromThousandths, toThousandths } from '../../../core/format/decimal';
 import { formatGramsAmount } from '../../ui/numbers/amounts';
-import { gramsText, parseGrams } from '../../ui/forms';
+import { parsePrintGrams, printGramsText } from './print-grams';
 import type {
   AddedLine,
   AmountAnswer,
@@ -40,6 +40,8 @@ export interface LineSource {
 }
 
 export interface LineState {
+  lineId?: string;
+
   key: string;
 
   spool: SpoolRef | null;
@@ -188,12 +190,14 @@ export function lineState(
   const grams = isTyped ? typed : filled.grams;
   const isSavedUnknown =
     !!saved && saved.grams === null && !isAfterOnly && !leftOut && !isSavedLeftOut;
-  const isMeasuredNow = answered === 'yes' && question!.first_part_g !== null;
+  const isMeasuredNow =
+    server.origin === 'measured' || (answered === 'yes' && question!.first_part_g !== null);
   const isUnknown = chosenUnknown(answer.amount, asksAfter) ?? (isSavedUnknown && !isMeasuredNow);
   const note = isTyped ? (grams ? 'Entered by you' : null) : filled.note;
 
   return {
     key: source.key,
+    lineId: server.line_id ?? answer.lineId,
     spool,
     channel: server.channel,
     isAdded: false,
@@ -230,6 +234,7 @@ export function addedLineState(
     key: added.id,
     server: {
       spool: added.spool,
+      line_id: added.id,
       channel: null,
       shape_not_checked: false,
       waste_missing: false,
@@ -287,14 +292,17 @@ function filledIn(
   }: FillingRules,
 ): FilledIn {
   const entered = (grams: string | null | undefined, note: string): FilledIn =>
-    grams ? { grams: gramsText(grams), note, isSlicerValue: false } : NOTHING;
+    grams ? { grams: printGramsText(grams), note, isSlicerValue: false } : NOTHING;
 
   // The estimate is for the whole print, so it is left out after "No".
   if (isAfterOnly) {
     return entered(savedAfterG, 'Entered by you. Only this comes off.');
   }
 
-  // A weighing that measured the print goes before everything; it says nothing of another spool.
+  if (saved?.grams && saved.provenance === 'manual') {
+    return entered(saved.grams, 'Entered by you');
+  }
+
   if (server.origin === 'measured' && !isOtherSpool) {
     return entered(server.suggested_g, 'Measured');
   }
@@ -307,9 +315,13 @@ function filledIn(
   }
 
   if (saved?.grams) {
-    return server.origin === 'slicer'
+    const estimate = !['manual', 'measured'].includes(saved.provenance);
+    if (estimate && result !== 'good') {
+      return NOTHING;
+    }
+    return estimate
       ? slicerValue(server, saved.grams)
-      : entered(saved.grams, 'Entered by you');
+      : entered(saved.grams, saved.provenance === 'measured' ? 'Measured' : 'Entered by you');
   }
 
   // The estimate is of the print, so it stays when the owner names another spool.
@@ -325,7 +337,7 @@ function filledIn(
 function slicerValue(server: FormLine, grams: string): FilledIn {
   const mark = server.shape_not_checked ? '. Shape not checked' : '';
 
-  return { grams: gramsText(grams), note: `Estimated by the slicer${mark}`, isSlicerValue: true };
+  return { grams: printGramsText(grams), note: `Estimated by the slicer${mark}`, isSlicerValue: true };
 }
 
 function savedAnswer(saved: UsageLineView | null): WeighedAnswer | null {
@@ -409,12 +421,12 @@ function oldGrams(saved: UsageLineView): LeftOut | null {
     return null;
   }
 
-  return { grams: gramsText(grams), after: isAfterOnly ? 'earlier' : null };
+  return { grams: printGramsText(grams), after: isAfterOnly ? 'earlier' : null };
 }
 
 /** The line as it is saved. `source` is null for a line that the owner added. */
 export function usageLine(state: LineState, source: LineSource | null): UsageLineRequest {
-  const typed = state.isUnknown ? null : parseGrams(state.grams).value;
+  const typed = state.isUnknown ? null : parsePrintGrams(state.grams).value;
   const line: UsageLineRequest = {
     spool_id: state.spool?.spool_id ?? null,
     channel: state.channel,
@@ -424,7 +436,13 @@ export function usageLine(state: LineState, source: LineSource | null): UsageLin
     part_after_unknown: false,
   };
 
-  if (state.weighed === 'yes') {
+  if (state.lineId) {
+    line.line_id = state.lineId;
+  }
+
+  if (state.asksWeighing && state.weighed === null) {
+    line.part_after_unknown = true;
+  } else if (state.weighed === 'yes') {
     line.after_weigh_in_g = '0';
   } else if (state.weighed === 'unknown') {
     line.part_after_unknown = true;
@@ -472,7 +490,7 @@ function provenanceOf(state: LineState, source: LineSource | null): Provenance {
   }
 
   if (state.isSlicerValue) {
-    return source?.saved?.provenance ?? source?.estimateProvenance ?? 'slicer';
+    return source?.saved?.provenance ?? source?.server.provenance ?? source?.estimateProvenance ?? 'slicer';
   }
 
   return 'manual';

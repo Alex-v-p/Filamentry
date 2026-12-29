@@ -15,7 +15,6 @@ from filamentry.activity.contracts import OWNER
 from filamentry.auth.dependencies import OwnerDep
 from filamentry.core.database import SessionDep
 from filamentry.core.idempotency import IdempotencyKey, change_once, run_once
-from filamentry.core.text import visible_text
 from filamentry.printer import (
     attempts,
     completion,
@@ -23,6 +22,7 @@ from filamentry.printer import (
     form_facts,
     photos,
     print_acts,
+    proposals,
     removing,
     to_confirm,
     undoing,
@@ -60,11 +60,7 @@ def list_prints_to_confirm(session: SessionDep) -> PrintsToConfirm:
 
 def _draft(session: Session, request: LogAttemptRequest) -> Attempt:
     """The print as it would be logged. Whoever calls it takes it back."""
-    new = new_attempt_of(session, request)
-    has_name = visible_text(new.name) or new.plate_id or new.revision_id
-
-    # The form shows its lines before anything is filled in.
-    return attempts.log(session, OWNER, new if has_name else replace(new, name="-"))
+    return attempts.log(session, OWNER, new_attempt_of(session, request))
 
 
 @router.post("/attempts/draft-form", response_model=ResultFormFacts)
@@ -73,7 +69,13 @@ def get_draft_form(session: SessionDep, request: LogAttemptRequest) -> ResultFor
     tried = session.begin_nested()
 
     try:
-        return form_facts.form_of(session, _draft(session, request), is_draft=True)
+        # No provisional result can be mistaken for an earlier owner answer.
+        new = new_attempt_of(session, request)
+        # A caller naming extra spools still needs their weighing questions.
+        if request.lines is None:
+            new = replace(new, form=None)
+        attempt = attempts.log(session, OWNER, replace(new, basis=None))
+        return form_facts.form_of(session, attempt, is_draft=True)
     finally:
         tried.rollback()
 
@@ -95,7 +97,8 @@ def preview_confirm(session: SessionDep, attempt_id: UUID, request: ConfirmReque
     def save() -> Attempt:
         attempt = attempts.for_edit(session, attempt_id, request.version)
         form = confirmation_of(session, attempt, request)
-        completion.confirm(session, OWNER, attempt, form, _PREVIEW)
+        if not proposals.keep_if_disputed(session, OWNER, attempt, form):
+            completion.confirm(session, OWNER, attempt, form, _PREVIEW)
 
         return attempt
 

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from filamentry.activity.kept_values import NotUsed
 from filamentry.alerts.contracts import PrinterSource
 from filamentry.core.quantities import Grams, Seconds, UtcInstant
+from filamentry.core.quick_contracts import QuickResult, QuickWrite, RecordRun
 from filamentry.core.signals import Provenance, Reading, SignalState
 from filamentry.core.text import StorableText
 from filamentry.library.contracts import FitResult
@@ -184,6 +185,7 @@ class MatchView(BaseModel):
 
 
 class UsageLineView(BaseModel):
+    line_id: UUID | None = None
     spool_id: UUID | None
     channel: int | None
     grams: Grams | None
@@ -205,7 +207,8 @@ class SuggestedLineView(BaseModel):
     estimate_stale: bool
 
 
-class AttemptView(BaseModel):
+class AttemptView(QuickResult):
+    outside_plan: bool = False
     id: UUID
     version: int
     printer_id: UUID | None
@@ -260,6 +263,7 @@ class AttemptView(BaseModel):
 
 
 class UsageLineRequest(BaseModel):
+    line_id: UUID | None = None
     spool_id: UUID | None = None
     channel: Channel | None = None
     grams: Grams | None = None
@@ -283,7 +287,7 @@ class PhotoChoice(BaseModel):
     use_camera_picture: bool = False
 
 
-class ResultFields(BaseModel):
+class ResultFields(QuickWrite):
     """What the result form has on every screen (D6, "Result form").
 
     ``lines`` None: nothing was said about the filament yet.
@@ -291,13 +295,16 @@ class ResultFields(BaseModel):
 
     result: OwnerResult | None = None
     lines: Annotated[list[UsageLineRequest], Field(max_length=MAX_LINES)] | None = None
-    contents: Annotated[list[ContentResultRequest], Field(max_length=MAX_CONTENTS)] = []
+    contents: Annotated[list[ContentResultRequest], Field(max_length=MAX_CONTENTS)] | None = None
     notes: Notes | None = None
     photo: PhotoChoice | None = None
 
 
 class LogAttemptRequest(ResultFields):
-    """What was printed: a name, a plate, or ``copies`` of a revision."""
+    """All subject fields may be left blank."""
+
+    model_id: UUID | None = None
+    outside_plan: bool = False
 
     # Without a ``result``: "started" is still printing, the others wait for confirmation.
     status: Literal["started", "finished", "failed"] | None = None
@@ -311,6 +318,15 @@ class LogAttemptRequest(ResultFields):
     planned_run_id: UUID | None = None
     imported: bool = False
     history_grams: Grams | None = None
+
+
+class RecordRunRequest(RecordRun):
+    """The same optional evidence as the result form, with the run as the subject."""
+
+    started_at: UtcInstant | None = None
+    ended_at: UtcInstant | None = None
+    notes: Notes | None = None
+    photo: PhotoChoice | None = None
 
 
 class VersionRequest(BaseModel):
@@ -350,6 +366,8 @@ class TimesRequest(BaseModel):
 
 
 class ConfirmRequest(ResultFields, ChangeRequest):
+    version: int
+    patch: bool = False
     # The same as ``result``, in the words of the printer.
     outcome: Literal["succeeded", "failed", "cancelled"] | None = None
     # ``ResultFormFacts.basis`` of the form. When it is different by now, nothing is saved.

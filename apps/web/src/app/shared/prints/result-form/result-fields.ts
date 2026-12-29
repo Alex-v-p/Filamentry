@@ -1,6 +1,7 @@
 /** The fields of the form, always in the order of D6. The sheet around them has the buttons. */
 import { Component, computed, inject, input, output } from '@angular/core';
 
+import { randomId } from '../../../core/api/random-id';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { SubmitFieldDirective } from '../../ui/forms';
@@ -14,7 +15,7 @@ import type { FitResult, SpoolEffect } from './api-types';
 import { FilamentLine } from './filament-line';
 import { FitQuestion } from './fit-question';
 import { LineEntry, savedResult } from './form-state';
-import { goodsForResult, resultAfterPart } from './parts-rules';
+import { resultAfterPart } from './parts-rules';
 import { PartGood, PartsQuestion } from './parts-question';
 import { PhotoField } from './photo-field';
 import { shownMoment } from './print-times';
@@ -26,8 +27,7 @@ import { chooseSpool } from './spool-choice';
 import { ChangedMoment, PrintMoments, TimesFields } from './times-fields';
 import { leftOutSentence, swapNote, wasteNote } from './words';
 
-/** At most this many spools on one print (D6, "Filament lines"). */
-const MOST_LINES = 8;
+const MOST_LINES = 64;
 
 const MOST_NOTE_CHARACTERS = 4000;
 
@@ -70,8 +70,6 @@ export class ResultFields implements FormChecks {
     params: () => true,
     load: () => this.api.get('/api/v1/filament'),
   });
-
-  protected readonly logging = computed(() => this.form().input.use === 'log');
 
   protected readonly state = computed(() => this.form().state());
 
@@ -133,14 +131,6 @@ export class ResultFields implements FormChecks {
     };
   });
 
-  protected lineError(entry: LineEntry): string | null {
-    return this.form().problems()?.lines[entry.state.key] ?? null;
-  }
-
-  protected weighingError(entry: LineEntry): string | null {
-    return this.form().problems()?.weighing[entry.state.key] ?? null;
-  }
-
   protected overOf(entry: LineEntry): SpoolEffect | null {
     if (!this.form().isOverShown()) {
       return null;
@@ -166,31 +156,18 @@ export class ResultFields implements FormChecks {
 
   protected chooseResult(result: Choice): void {
     this.submission?.feedback()?.corrected('result');
-    const parts = this.state().parts;
-    const goods = goodsForResult(
-      result,
-      parts.map((part) => ({ id: part.line.revision_id, copies: part.line.copies })),
-      Object.fromEntries(parts.map((part) => [part.line.revision_id, part.good])),
-    );
-
-    this.form().answer((current) => ({
-      ...current,
-      result,
-      parts: Object.fromEntries(
-        Object.entries(goods).map(([id, good]) => [id, { ...current.parts[id], good }]),
-      ),
-    }));
+    this.form().chooseResult(result);
   }
 
-  protected answerPart({ revisionId, good }: PartGood): void {
+  protected answerPart({ revisionId, good, typed }: PartGood): void {
     this.submission?.feedback()?.corrected('contents');
-    const parts = this.state().parts;
+    const { parts, result: before } = this.state();
     const goods = Object.fromEntries(parts.map((part) => [part.line.revision_id, part.good]));
 
     goods[revisionId] = good;
 
     const result = resultAfterPart(
-      this.state().result,
+      before,
       parts.map((part) => ({ id: part.line.revision_id, copies: part.line.copies })),
       goods,
     );
@@ -201,7 +178,12 @@ export class ResultFields implements FormChecks {
       parts: {
         ...current.parts,
         ...Object.fromEntries(
-          Object.entries(goods).map(([id, value]) => [id, { ...current.parts[id], good: value }]),
+          Object.entries(goods)
+            .filter(([id]) => id === revisionId || result !== before)
+            .map(([id, value]) => [
+              id,
+              { ...current.parts[id], good: value, ...(id === revisionId && { typed }) },
+            ]),
         ),
       },
     }));
@@ -219,7 +201,7 @@ export class ResultFields implements FormChecks {
   }
 
   protected chooseUnknown(entry: LineEntry, isUnknown: boolean): void {
-    this.submission?.feedback()?.corrected(`lines.${entry.state.key}.grams`);
+    this.submission?.feedback()?.corrected(`lines.${entry.state.lineId ?? entry.state.key}.grams`);
     this.changeAmount(entry, { isUnknown });
   }
 
@@ -300,7 +282,15 @@ export class ResultFields implements FormChecks {
           }
         : {
             ...current,
-            lines: { ...current.lines, [key]: { ...current.lines[key], ...change, of } },
+            lines: {
+              ...current.lines,
+              [key]: {
+                ...current.lines[key],
+                lineId: state.lineId ?? randomId(),
+                ...change,
+                of,
+              },
+            },
           },
     );
   }
@@ -331,7 +321,14 @@ export class ResultFields implements FormChecks {
 
     this.form().answer((current) => ({
       ...current,
-      added: [...current.added, { id: `added-${Date.now()}`, spool: picked }],
+      added: [
+        ...current.added,
+        {
+          id: randomId(),
+          spool: picked,
+          of: { label: picked?.label ?? 'Unknown spool', lines: formLineKeys(this.facts().lines) },
+        },
+      ],
     }));
   }
 
@@ -342,7 +339,6 @@ export class ResultFields implements FormChecks {
       failed: computed(() => this.spools.status() === 'failed'),
       retry: () => this.spools.reload(),
       isDemoPrint: this.facts().is_demo,
-      taken: this.state().lines.flatMap(({ state }) => (state.spool ? [state.spool.spool_id] : [])),
       chosen,
     });
   }

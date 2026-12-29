@@ -32,6 +32,7 @@ export function createPhotoUpload(owner: PhotoOwner) {
   const problem = signal<string | null>(null);
 
   /** Uploaded and not attached to a print yet. */
+  const failed = signal<File | null>(null);
   let loosePhotoId: string | null = null;
   let isClosed = false;
 
@@ -65,6 +66,7 @@ export function createPhotoUpload(owner: PhotoOwner) {
 
       return true;
     } catch (error) {
+      failed.set(file);
       problem.set(ApiProblem.from(error).detail);
 
       return false;
@@ -97,7 +99,13 @@ export function createPhotoUpload(owner: PhotoOwner) {
     /** Resolves to false when an upload that is under way fails. */
     finished: (): Promise<boolean> => running() ?? Promise.resolve(true),
 
+    failed: failed.asReadonly(),
+
     add(file: File): void {
+      if (running() || !owner.canTake()) {
+        return;
+      }
+      failed.set(null);
       problem.set(photoProblem(file));
 
       if (problem() !== null) {
@@ -108,6 +116,11 @@ export function createPhotoUpload(owner: PhotoOwner) {
 
       running.set(upload);
       void upload.finally(() => running.set(null));
+    },
+
+    clearFailure(): void {
+      problem.set(null);
+      failed.set(null);
     },
 
     remove(): void {

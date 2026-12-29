@@ -101,6 +101,9 @@ def why_it_needs_a_number(
     if _asks_whether_it_is_the_same(session, attempt):
         return NeedsNumber.SAME_PRINT
 
+    if attempt.waiting_because == WaitingBecause.CHANGED:
+        return NeedsNumber.NOT_CONFIRMED
+
     if attempt.waiting_because == WaitingBecause.MERGED:
         return NeedsNumber.MERGED
 

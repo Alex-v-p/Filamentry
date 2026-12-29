@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { attempt, facts } from '../../../shared/prints/result-form/result-form-testing';
 import { PAGE } from './page-testing';
 import type { PrintData, PrinterData, PrinterPageData } from './page-types';
 import { PrinterPage } from './printer-page';
@@ -61,12 +62,20 @@ async function show(page: PrinterPageData): Promise<HTMLElement> {
 }
 
 describe('the Printer page', () => {
-  it('gives an ended print its place, without a form', async () => {
+  it('offers one-tap results inline for an ended print', async () => {
     const element = await show(FINISHED);
 
     expect(element.querySelector('app-ended-print-place')).not.toBeNull();
-    expect(element.querySelector('app-ended-print-place button')).toBeNull();
-    expect(element.querySelector('app-ended-print-place input')).toBeNull();
+    const http = TestBed.inject(HttpTestingController);
+    const path = '/api/v1/printer/attempts/print-1';
+    http.expectOne(path).flush({ ...attempt, id: PRINT.id });
+    http.expectOne(path + '/form').flush(facts({ attempt_id: PRINT.id }));
+    TestBed.tick();
+    const panel = element.querySelector('app-ended-print-place')!;
+    expect(panel.textContent).toContain('Confirm good · ≈');
+    expect(panel.textContent).toContain('Confirm failed · grams unknown');
+    expect(panel.textContent).toContain('Save with result open');
+    expect(panel.querySelector('input[data-grams]')).not.toBeNull();
   });
 
   it('has no such place for a print whose form was folded away', async () => {
@@ -419,4 +428,20 @@ describe('the buttons of the Printer page', () => {
 
     expect(requests.map((one) => one.request.method)).toEqual(['POST']);
   });
+});
+
+it('offers Done and Failed in one tap on a manual print even without a monitor', async () => {
+  const element = await show({ ...PAGE, state: 'no_printer' });
+  const http = TestBed.inject(HttpTestingController);
+  http.expectOne('/api/v1/printer/attempts?state=running').flush({
+    items: [{ ...attempt, state: 'running', origin: 'manual', started_at: NOW }],
+  });
+  TestBed.tick();
+  http.expectOne('/api/v1/printer/attempts/print/form').flush(facts({ said: 'by_hand' }));
+  TestBed.tick();
+  const active = element.querySelector('app-manual-prints')!;
+  expect(active.textContent).toContain('Printing since');
+  expect(active.textContent).toContain('≈4 g');
+  expect(active.textContent).toContain('Done');
+  expect(active.textContent).toContain('Failed');
 });

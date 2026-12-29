@@ -3,8 +3,8 @@
  * an injection context.
  */
 import {
+  ApplicationRef,
   DestroyRef,
-  Injector,
   Signal,
   computed,
   effect,
@@ -20,16 +20,18 @@ import { Clock } from '../../../core/format/clock';
 import { ServerClock } from '../../../core/format/server-clock';
 import { OpenSurface, PhoneForm } from '../../ui/surface';
 import { createEditForm } from '../../ui/forms';
-import { Answers, FoundWeighings, NO_ANSWERS } from './answers';
+import { Answers, type Choice, FoundWeighings, NO_ANSWERS } from './answers';
 import type { AttemptView, ResultEffect, ResultFormFacts } from './api-types';
 import { carriedOver } from './carried-over';
 import { createEffectPreview } from './effect-preview';
 import { FormContext, FormState, formState } from './form-state';
+import { goodsForResult } from './parts-rules';
+import { RecordApi } from './record-api';
 import { createPhotoUpload } from './photo-upload';
 import { confirmRequest, draftRequest, logRequest } from './request';
 import { SavedMessages } from './saved-messages';
 import type { ResultFormInput, ResultFormOutcome } from './result-form-types';
-import { Problems, hasPrintSubject, hasProblems, problemsOf } from './validation';
+import { Problems, hasProblems, problemsOf } from './validation';
 import {
   askAboutWeighings,
   questionInRefusal,
@@ -40,6 +42,7 @@ import { formTitle, printName } from './words';
 
 export interface ControllerOptions {
   context: Signal<FormContext>;
+  compact?: boolean;
 
   /** False while the lines and parts are of an earlier plate or time in the log. */
   areFactsCurrent: Signal<boolean>;
@@ -49,13 +52,15 @@ export interface ControllerOptions {
 
 export function createResultController({
   context: given,
+  compact = false,
   areFactsCurrent,
   saved,
 }: ControllerOptions) {
   const api = inject(ApiClient);
+  const records = inject(RecordApi);
   const clock = inject(Clock);
   const serverClock = inject(ServerClock);
-  const injector = inject(Injector);
+  const injector = inject(ApplicationRef).injector;
   const messages = inject(SavedMessages);
   const session = inject(SessionStore);
   const surface = inject(OpenSurface, { optional: true });
@@ -74,6 +79,13 @@ export function createResultController({
 
   const { input, attempt } = context();
   const printId = attempt?.id ?? null;
+  const draftId =
+    input.use === 'log'
+      ? (input.about?.plannedRunId ??
+        input.about?.plateId ??
+        input.about?.revisionId ??
+        input.about?.modelId)
+      : null;
   const name = printName(attempt);
   const title = formTitle(input.use, context().facts.said, attempt);
 
@@ -108,7 +120,11 @@ export function createResultController({
 
   function outcomeOf(view: AttemptView): ResultFormOutcome {
     if (view.waiting_because === 'same_print') {
-      return { kind: 'not-counted', printId: view.id };
+      return {
+        kind: 'not-counted',
+        printId: view.id,
+        ...(view.undo_id && { undo: { kind: 'printer' as const, id: view.undo_id } }),
+      };
     }
 
     const stillOpen =
@@ -132,24 +148,64 @@ export function createResultController({
     api.get('/api/v1/printer/attempts/{attempt_id}', { path: { attempt_id: id } });
 
   const form = createEditForm<{ answers: Answers }, AttemptView>({
-    id: `print-result-${input.use}-${printId ?? 'new'}`,
+    id: `print-result-${input.use}-${printId ?? draftId ?? 'new'}`,
     record: { values: { answers: startingAnswers(input) }, version: null },
     fields: { answers: { label: 'Your answers', noun: nounOf(input.use, name) } },
     whatStays: input.use === 'confirm' ? 'The print stays in “Prints to confirm”.' : undefined,
     neverCombines: true,
-    send: ({ values, idempotencyKey }) => {
+    send: ({ values, idempotencyKey, override_tokens }) => {
       const now = formState(context(), values.answers);
 
       if (input.use === 'log') {
+        const body = logRequest(context(), now, values.answers);
+        const run = body.planned_run_id;
+        const action = body.status === 'started' ? 'started' : body.result;
+        if (
+          compact && run &&
+          (action === 'started' || action === 'good' || action === 'failed' || action === 'unknown') &&
+          !body.photo && !body.notes && !body.started_at && !body.ended_at
+        ) {
+          return records.post('/api/v1/planner/runs/{run_id}/record', {
+            path: { run_id: run },
+            body: {
+              action,
+              basis: body.basis,
+              lines: body.lines,
+              contents: body.contents,
+              override_tokens,
+            },
+            idempotencyKey,
+          });
+        }
         return api.post('/api/v1/printer/attempts', {
-          body: logRequest(context(), now, values.answers),
+          body: { ...body, ...(override_tokens && { override_tokens }) },
           idempotencyKey,
         });
       }
 
+      const body = confirmRequest(context(), now, values.answers);
+      const run = attempt?.planned_run_id;
+      const action = body.result;
+      if (compact && run && (action === 'good' || action === 'failed' || action === 'unknown')) {
+        return records.post('/api/v1/planner/runs/{run_id}/record', {
+          path: { run_id: run },
+          body: {
+            action,
+            attempt_id: printId,
+            version: body.version,
+            basis: body.basis,
+            patch: true,
+            corrects: body.corrects,
+            lines: body.lines,
+            contents: body.contents,
+            override_tokens,
+          },
+          idempotencyKey,
+        });
+      }
       return api.post('/api/v1/printer/attempts/{attempt_id}/confirm', {
         path: { attempt_id: printId! },
-        body: confirmRequest(context(), now, values.answers),
+        body: { ...body, ...(override_tokens && { override_tokens }) },
         idempotencyKey,
       });
     },
@@ -197,10 +253,9 @@ export function createResultController({
   const preview = createEffectPreview({
     body: computed(() => {
       const isChanged = input.use !== 'change' || form.changed();
-      const hasSubject = input.use !== 'log' || hasPrintSubject(answers().printed);
 
       // Not emptied while saving: the fields are locked, so the last answer stays true.
-      return state().result !== null && isChanged && hasSubject && areFactsCurrent()
+      return isChanged && areFactsCurrent()
         ? request()
         : null;
     }),
@@ -327,6 +382,28 @@ export function createResultController({
     }
   }
 
+  function chooseResult(result: Choice): void {
+    const parts = state().parts;
+    const goods = goodsForResult(
+      result,
+      parts.map((part) => ({ id: part.line.revision_id, copies: part.line.copies })),
+      result === 'partly_good' && state().result !== 'partly_good'
+        ? {}
+        : Object.fromEntries(parts.map((part) => [part.line.revision_id, part.good])),
+    );
+
+    answer((current) => ({
+      ...current,
+      result,
+      parts: Object.fromEntries(
+        Object.entries(goods).map(([id, good]) => [
+          id,
+          { ...current.parts[id], good, typed: undefined },
+        ]),
+      ),
+    }));
+  }
+
   function setAnswers(changed: Answers): void {
     form.fields.answers().value.set(changed);
   }
@@ -344,7 +421,7 @@ export function createResultController({
     return hasProblems(allProblems());
   }
 
-  async function save(): Promise<'saved' | 'mistakes' | 'stopped'> {
+  async function save(tokens: string[] = []): Promise<'saved' | 'mistakes' | 'stopped'> {
     if (form.saving() || form.noAnswer()) {
       await form.save();
       return 'stopped';
@@ -372,14 +449,14 @@ export function createResultController({
       }
 
       // Also waits for the lines of the plate that was just chosen.
-      return areFactsCurrent() ? await saveChecked() : 'stopped';
+      return areFactsCurrent() ? await saveChecked(tokens) : 'stopped';
     } finally {
       isPreparing.set(false);
     }
   }
 
   /** The fields are locked, but the form can close and other facts can come in while it waits. */
-  async function saveChecked(): Promise<'saved' | 'mistakes' | 'stopped'> {
+  async function saveChecked(tokens: string[]): Promise<'saved' | 'mistakes' | 'stopped'> {
     const checked = typedKey();
 
     // A running upload is waited for; when it fails nothing is saved.
@@ -389,7 +466,7 @@ export function createResultController({
       return 'stopped';
     }
 
-    if (!hasPhoto) {
+    if (!hasPhoto || (state().shown.photo && photo.problem())) {
       return 'mistakes';
     }
 
@@ -408,7 +485,7 @@ export function createResultController({
     }
 
     if (requestKey() !== asked) {
-      return saveChecked();
+      return saveChecked(tokens);
     }
 
     lastEffect = effect;
@@ -419,7 +496,7 @@ export function createResultController({
       return 'stopped';
     }
 
-    return (await form.save()) === 'saved' ? 'saved' : 'stopped';
+    return (await form.save(tokens)) === 'saved' ? 'saved' : 'stopped';
   }
 
   /** Without the photo and the questions, which arrive by themselves. */
@@ -451,6 +528,7 @@ export function createResultController({
     isOverShown,
     photo,
     answer,
+    chooseResult,
     keepApart,
     save,
   };
@@ -464,9 +542,9 @@ export function startingAnswers(input: ResultFormInput): Answers {
     return NO_ANSWERS;
   }
 
-  const { name = '', plateId, revisionId } = input.about;
+  const { name = '', modelId, plateId, revisionId } = input.about;
 
-  return { ...NO_ANSWERS, printed: { name, detail: '', plateId, revisionId } };
+  return { ...NO_ANSWERS, printed: { name, detail: '', modelId, plateId, revisionId } };
 }
 
 function nounOf(use: 'confirm' | 'change' | 'log', name: string): string {

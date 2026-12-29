@@ -65,6 +65,8 @@ class Confirmation:
     times: PrintTimes | None = None
     # The number of the settlement being corrected.
     corrects: int | None = None
+    patch: bool = False
+    result_given: bool = True
 
     @property
     def is_only_an_addition(self) -> bool:
@@ -160,6 +162,13 @@ def saved_form(session: Session, attempt: Attempt) -> WaitingForm | None:
     )
 
 
+def line_identity(identity: UUID | None) -> dict[str, Any]:
+    """The settlement adapter supplies the allocation identity when the ledger supports it."""
+    if identity is not None and "line_id" in UsageLine.__dataclass_fields__:
+        return {"line_id": identity}
+    return {}
+
+
 def as_usage(stored: Sequence[Mapping[str, Any]]) -> tuple[UsageLine, ...]:
     """The confirmed lines, as the print keeps them (``filament_use.stored_line``)."""
     return tuple(
@@ -172,6 +181,7 @@ def as_usage(stored: Sequence[Mapping[str, Any]]) -> tuple[UsageLine, ...]:
             if line["after_weigh_in_g"] is None
             else Decimal(line["after_weigh_in_g"]),
             part_after_unknown=line.get("part_after_unknown", False),
+            **line_identity(UUID(line["line_id"]) if line.get("line_id") else None),
         )
         for line in stored
     )
@@ -189,6 +199,7 @@ def as_stored(lines: Sequence[UsageLine]) -> list[dict[str, Any]]:
             if line.after_weigh_in_g is None
             else format_decimal(line.after_weigh_in_g),
             "part_after_unknown": line.part_after_unknown,
+            **({"line_id": str(identity)} if (identity := getattr(line, "line_id", None)) else {}),
         }
         for line in lines
     ]

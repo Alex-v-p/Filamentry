@@ -21,6 +21,7 @@ from filamentry.printer import (
     history,
     history_record_text,
     matching,
+    proposals,
     releasing,
     same_print,
 )
@@ -63,7 +64,8 @@ def save_result(
     attempt = for_edit(session, attempt_id, version)
 
     with undoable(session, UndoKind.CONFIRMED, [attempt]) as act:
-        completion.confirm(session, actor, attempt, form, request_key)
+        if not proposals.keep_if_disputed(session, actor, attempt, form):
+            completion.confirm(session, actor, attempt, form, request_key)
         act.event_id = _newest_entry_id(session, attempt)
 
     return Done(attempt, act.undo_id)

@@ -97,9 +97,12 @@ def change(session: Session, attempt: Attempt, times: PrintTimes) -> bool:
 
 
 def end_by_owner(session: Session, attempt: Attempt) -> None:
-    """A print entered as "Still printing" turns out to have ended, at the latest now."""
+    """The owner reports the end of a running manual print now."""
     if attempt.ended_by is None:
         attempt.ended_by = _now(session, attempt)
+        if attempt.started_at is None or attempt.started_at <= attempt.ended_by:
+            attempt.ended_after = attempt.ended_by
+            attempt.elapsed_s = length_of(times_as_entered(attempt))
 
 
 def _now(session: Session, attempt: Attempt) -> datetime:

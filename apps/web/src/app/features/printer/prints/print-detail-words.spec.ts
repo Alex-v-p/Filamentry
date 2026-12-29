@@ -32,7 +32,7 @@ function page(
 describe('the filament of one print', () => {
   it('marks grams that are not booked as not taken off', () => {
     expect(filamentRows(page(null, null), FACTS)[0]).toEqual(
-      expect.objectContaining({ used: '9 g', how: 'Estimated, not taken off' }),
+      expect.objectContaining({ used: '≈9 g', how: 'Estimated, not taken off' }),
     );
   });
 
@@ -142,7 +142,7 @@ describe('the filament of one print', () => {
     } as unknown as Parameters<typeof filamentRows>[1];
 
     expect(filamentRows(page(null, null), facts).map((row) => [row.used, row.how])).toEqual([
-      ['3 g', 'Estimated, not taken off'],
+      ['≈3 g', 'Estimated, not taken off'],
       ['7 g', 'Entered by you, not taken off'],
     ]);
   });

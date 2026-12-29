@@ -2,7 +2,7 @@
  * "Mark as started" (boards K27.3, K27.25 and K27.26). It only writes down a print that the owner
  * started in OrcaSlicer: nothing here talks to the printer.
  */
-import { Component, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
+import { Component, computed, inject, linkedSignal } from '@angular/core';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -11,11 +11,18 @@ import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
 import { formatDateTime } from '../../../core/format/instant';
 import { SaveActions } from '../../../core/saves/save-actions';
+import { RecordApi } from '../../../shared/prints/result-form/record-api';
+import { SavedMessages } from '../../../shared/prints/result-form/saved-messages';
+import type { AttemptView } from '../../../shared/prints/result-form/api-types';
 import { PrintResultForms } from '../../../shared/prints/result-form/print-result-forms';
 import { momentInstant } from '../../../shared/prints/result-form/print-times';
 import { Button } from '../../../shared/ui/button/button';
 import {
   DateField,
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
   RadioField,
   TimeField,
   localMoment,
@@ -34,13 +41,11 @@ export interface MarkStartedData {
 }
 
 const CANNOT_START: Record<string, string> = {
-  waits_for_slice: 'Add the new slice of this plate first.',
   already_started: 'This plate has a print already.',
-  no_estimate: 'This plate has no current estimate. Mark it as printed instead.',
 };
 
 export function cannotStartText(facts: StartFacts): string | null {
-  if (facts.can_start) {
+  if (facts.can_start || facts.why_not === 'no_estimate' || facts.why_not === 'waits_for_slice') {
     return null;
   }
 
@@ -57,9 +62,10 @@ export function cannotStartText(facts: StartFacts): string | null {
 
 @Component({
   selector: 'app-planner-mark-started-dialog',
-  imports: [Button, DateField, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther, TimeField],
+  imports: [Button, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary, DateField, RadioField, SurfaceFrame, SurfaceMain, SurfaceOther, TimeField],
   template: `
     <app-surface-frame
+      [appSubmitFeedback]="feedback"
       [problem]="save.problem()"
       [unsaved]="isChanged() ? 'You haven’t saved this start time.' : null"
     >
@@ -72,9 +78,9 @@ export function cannotStartText(facts: StartFacts): string | null {
           <p class="s m">Filamentry never starts a print. Say when you started it.</p>
 
           <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-            <app-date-field label="Day" short [(value)]="day" [latest]="now().day" />
+            <app-date-field appSubmitField="day" label="Day" short [(value)]="day" [latest]="now().day" />
 
-            <app-time-field label="Time" [(value)]="time" />
+            <app-time-field appSubmitField="time" label="Time" [(value)]="time" />
           </div>
 
           @for (colour of colours(); track colour.channel) {
@@ -90,9 +96,6 @@ export function cannotStartText(facts: StartFacts): string | null {
             <p class="note warn">The fit check of {{ checkName() }} isn’t answered yet.</p>
           }
 
-          @if (mistake()) {
-            <p class="err-t" role="alert">{{ mistake() }}</p>
-          }
         }
       } @else if (facts.status() === 'failed') {
         <p role="alert">This didn’t load.</p>
@@ -111,7 +114,7 @@ export function cannotStartText(facts: StartFacts): string | null {
           } @else if (facts.data()?.busy_with) {
             <button appButton kind="primary" (click)="markBusy()">Mark it as printed</button>
           } @else if (!blocked()) {
-            <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
+            <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
               Mark as started
             </button>
           }
@@ -121,6 +124,7 @@ export function cannotStartText(facts: StartFacts): string | null {
       @if (facts.status() === 'failed') {
         <button appButton surfaceOther (click)="facts.reload()">Try again</button>
       }
+      <app-submit-summary surfaceNote [feedback]="feedback" />
     </app-surface-frame>
   `,
 })
@@ -136,6 +140,8 @@ export class MarkStartedDialog {
   private readonly changes = inject(ProjectChanges);
 
   private readonly forms = inject(PrintResultForms);
+  private readonly records = inject(RecordApi);
+  private readonly messages = inject(SavedMessages);
 
   protected readonly save = createDialogSave();
 
@@ -229,13 +235,7 @@ export class MarkStartedDialog {
       Object.keys(this.picked()).length > 0,
   );
 
-  private readonly tried = signal(false);
-
   protected readonly mistake = computed(() => {
-    if (!this.tried()) {
-      return null;
-    }
-
     const at = momentInstant({ day: this.day(), time: this.time() });
     const view = this.facts.data();
 
@@ -260,12 +260,20 @@ export class MarkStartedDialog {
     }
   }
 
-  protected submit(): void {
-    this.tried.set(true);
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const message = this.mistake();
+      return message ? [{ field: this.day() ? 'time' : 'day', message }] : [];
+    },
+    noAnswer: this.save.unanswered,
+    checkAgain: this.save.checkAgain,
+    submit: () => this.submit(),
+  });
 
+  private async submit(): Promise<void> {
     const startedAt = momentInstant({ day: this.day(), time: this.time() });
 
-    if (!startedAt || this.mistake() !== null) {
+    if (!startedAt || this.mistake() !== null || this.blocked()) {
       return;
     }
 
@@ -276,7 +284,29 @@ export class MarkStartedDialog {
       spool_id: this.picked()[colour.channel] ?? colour.first,
     }));
 
-    void this.save.run<components['schemas']['MarkedView']>({
+    if (!this.facts.data()?.can_start || !spools.length) {
+      await this.save.run<AttemptView>({
+        refused: 'Nothing was saved',
+        refusedLater: `${name} isn’t marked as started.`,
+        send: (idempotencyKey) =>
+          this.records.post('/api/v1/planner/runs/{run_id}/record', {
+            path: { run_id: runId },
+            body: {
+              action: 'started',
+              started_at: startedAt,
+              ...(spools.length && { lines: spools }),
+            },
+            idempotencyKey,
+          }),
+        done: (saved) => {
+          this.changes.changed();
+          this.messages.withUndo(`${name} marked as started`, name, saved?.undo_id ?? null);
+        },
+      });
+      return;
+    }
+
+    await this.save.run<components['schemas']['MarkedView']>({
       refused: 'Nothing was saved',
       refusedLater: `${name} isn’t marked as started.`,
       send: (idempotencyKey) =>

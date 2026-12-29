@@ -91,7 +91,7 @@ const log = { use: 'log', about: { name: 'Desk hook' } } as const;
 it('asks about the weighing of a spool that is chosen in the log', async () => {
   await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
   await chooseSpool(button('Choose'), blackC);
-  await press('Save print');
+  await settle(AFTER_TYPING_MS);
   http.expectNone('/api/v1/printer/attempts');
 
   const [asked] = http.match(DRAFT_FORM);
@@ -101,7 +101,7 @@ it('asks about the weighing of a spool that is chosen in the log', async () => {
   await settle();
 
   expect(element.textContent).toContain('You weighed Black C at 18:12.');
-  expect(element.textContent).toContain('Choose an answer.');
+  expect(element.textContent).toContain('Was the print done when you weighed it?');
   http.expectNone('/api/v1/printer/attempts');
 
   radios()[1].click();
@@ -111,7 +111,7 @@ it('asks about the weighing of a spool that is chosen in the log', async () => {
     request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
   );
   await settle();
-  await press('Save print');
+  await press('Primary action');
 
   const save = http.expectOne('/api/v1/printer/attempts');
 
@@ -127,7 +127,7 @@ async function askedAfterTyping(): Promise<void> {
   await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
   await chooseSpool(button('Choose'), blackC);
   await type('30');
-  await press('Save print');
+  await press('Primary action');
   http.match(DRAFT_FORM).forEach((request) =>
     request.flush(
       facts({
@@ -145,7 +145,7 @@ async function askedAfterTyping(): Promise<void> {
 
 async function saveLog(): Promise<void> {
   await settle(AFTER_TYPING_MS);
-  await press('Save print');
+  await press('Primary action');
   previews(`${LOG}/preview`).forEach((request) =>
     request.flush({ spools: [], is_saved_as: 'done', held_unknown_spool: false }),
   );
@@ -178,7 +178,7 @@ it('asks again after "No", and never saves without the grams that were typed', a
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('You entered 30 g for the whole print.');
 
-  await press('Save print');
+  await press('Primary action');
   http.expectNone(LOG);
 
   await type('12');
@@ -214,7 +214,7 @@ it('never empties typed grams in silence, whichever answer came first', async ()
   expect(gramsField().value).toBe('');
   expect(element.textContent).toContain('You entered 30 g for the whole print.');
 
-  await press('Save print');
+  await press('Primary action');
   http.expectNone(LOG);
   expect(element.textContent).toContain('Fill in the grams');
 
@@ -264,12 +264,12 @@ it('asks about every chosen or added spool before it is confirmed', async () => 
 
   // The print was seen running then, so only what came after it is asked.
   expect(element.textContent).toContain('while this print was running');
-  await press('Confirm print');
+  expect(gramsField().placeholder).toBe('Unknown');
   expect(saves()).toEqual([]);
 
   await type('10');
   await answerAsLedger({ 'black-c': AT_18_12 });
-  await press('Confirm print');
+  await press('Primary action');
 
   expect(saves()[0].request.body.lines).toMatchObject([
     { spool_id: 'black-c', grams: null, after_weigh_in_g: '10.00' },
@@ -292,7 +292,7 @@ it('asks what the save refuses when asking before didn’t work', async () => {
   await type('30');
   previews().forEach((request) => request.flush(null, { status: 500, statusText: 'Broken' }));
   await settle();
-  await press('Confirm print');
+  await press('Primary action');
 
   saves()[0].flush(weighedDuring('black-c', AT_18_12), refusal);
   await settle();
@@ -355,7 +355,7 @@ it.each([
     await typeIn(endDay, '2026-01-15');
     await endAt('20:00');
     await chooseSpool(button('Choose'), blackC);
-    await press('Save print');
+    await settle(AFTER_TYPING_MS);
     const drafts = http.match(DRAFT_FORM).filter((request) => !request.cancelled);
 
     expect(drafts).not.toHaveLength(0);
@@ -373,7 +373,7 @@ it.each([
     expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
     expect(radios()[0].disabled).toBe(true);
     expect(gramsField().value).toBe('');
-    await press('Save print');
+    expect(gramsField().placeholder).toBe('Unknown');
     http.expectNone(LOG);
     await type('5');
     await saveLog();
@@ -419,7 +419,7 @@ it.each([
     expect(gramsField().value).toBe('');
     expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');
 
-    await press('Save changes');
+    await press('Save change');
     expect(saves()).toEqual([]);
   },
 );
@@ -431,7 +431,7 @@ it('keeps the answer when the same weighing is still inside the print', async ()
 
   expect(gramsField().value).toBe('6');
 
-  await press('Save changes');
+  await press('Save change');
   await answerPreviews();
 
   expect(saves()[0].request.body.lines).toMatchObject([{ grams: '26', after_weigh_in_g: '6.00' }]);

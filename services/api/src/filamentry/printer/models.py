@@ -236,6 +236,10 @@ class Attempt(IdMixin, TimestampMixin, VersionMixin, Base):
     # places it in the plan. ``created_at`` is the real time.
     logged_on_recording_at: Mapped[datetime | None]
 
+    # A model-only log does not imply a revision or a piece count.
+    logged_model_id: Mapped[UUID | None]
+    outside_plan: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
     # Cross-module references, checked through the owning module.
     plate_id: Mapped[UUID | None]
     planned_run_id: Mapped[UUID | None]

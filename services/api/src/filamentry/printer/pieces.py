@@ -80,8 +80,9 @@ def result_of(session: Session, attempt: Attempt, form: Confirmation) -> OwnerRe
     if chosen in _FOLLOWS_PIECES and has_good and has_failed:
         return OwnerResult.PARTLY_GOOD
 
-    if form.result is OwnerResult.PARTLY_GOOD:
-        raise InvalidInputError("Choose which parts are good.", code="choose_parts")
+    # A partial report with incomplete counts is evidence only for the pieces named.
+    if chosen is OwnerResult.PARTLY_GOOD:
+        return chosen
 
     if chosen in _FOLLOWS_PIECES and has_good != has_failed:
         return OwnerResult.GOOD if has_good else OwnerResult.FAILED
@@ -97,22 +98,21 @@ def apply(
     news = []
     today = utc_now().astimezone(local_timezone()).date()
 
-    if result is OwnerResult.UNKNOWN:
-        # "Don't know yet": nothing counts.
+    if result != attempt.owner_result or result is OwnerResult.UNKNOWN:
+        # Never use the succeeded printer state to fill a partial plate.
         for row in rows.values():
-            row.good = row.failed = row.fit = None
-    elif not form.contents and result != attempt.owner_result:
-        # Another result without the pieces: those that were counted follow it.
-        state = results.STATE_OF_RESULT[result]
+            if result in (OwnerResult.UNKNOWN, OwnerResult.PARTLY_GOOD):
+                row.good = row.failed = None
+            elif not form.contents:
+                row.good, row.failed = proposed_copies(results.STATE_OF_RESULT[result], row.copies)
+            else:
+                row.good = row.failed = None
 
-        for row in rows.values():
-            if row.good is not None or row.failed is not None:
-                row.good, row.failed = proposed_copies(state, row.copies)
-
-    for answer in form.contents if result is not OwnerResult.UNKNOWN else ():
+    for answer in form.contents:
         row = rows[answer.revision_id]
-        row.good = answer.good
-        row.failed = answer.failed
+        if result is not OwnerResult.UNKNOWN:
+            row.good = answer.good
+            row.failed = answer.failed
 
         # A form that is saved again repeats its verdict: only a new one is news to the library,
         # where the owner may have said something else since.

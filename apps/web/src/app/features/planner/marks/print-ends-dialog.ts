@@ -4,7 +4,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 import { momentInstant } from '../../../shared/prints/result-form/print-times';
 import { Button } from '../../../shared/ui/button/button';
-import { DateField, TimeField, localMoment } from '../../../shared/ui/forms';
+import { DateField, TimeField, localMoment, SubmitFeedback, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { ProjectChanges } from '../data/project-changes';
@@ -17,21 +17,19 @@ export interface PrintEndsData {
 
 @Component({
   selector: 'app-planner-print-ends-dialog',
-  imports: [Button, DateField, SurfaceFrame, SurfaceMain, SurfaceOther, TimeField],
+  imports: [Button, SubmitFeedbackDirective, SubmitFieldDirective, SubmitSummary, DateField, SurfaceFrame, SurfaceMain, SurfaceOther, TimeField],
   template: `
     <app-surface-frame
+      [appSubmitFeedback]="feedback"
       [problem]="save.problem()"
       [unsaved]="day() || time() ? 'You haven’t saved this end time.' : null"
     >
       <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-        <app-date-field label="Day" short [(value)]="day" [earliest]="now().day" />
+        <app-date-field appSubmitField="day" label="Day" short [(value)]="day" [earliest]="now().day" />
 
-        <app-time-field label="Time" [(value)]="time" />
+        <app-time-field appSubmitField="time" label="Time" [(value)]="time" />
       </div>
 
-      @if (mistake()) {
-        <p class="err-t" role="alert">{{ mistake() }}</p>
-      }
 
       <button appButton surfaceOther (click)="surface.requestClose()">Cancel</button>
 
@@ -39,11 +37,12 @@ export interface PrintEndsData {
         @if (save.unanswered()) {
           <button appButton kind="primary" (click)="save.checkAgain()">Check again</button>
         } @else {
-          <button appButton kind="primary" [saving]="surface.saving()" (click)="submit()">
+          <button appButton kind="primary" [saving]="surface.saving()" (click)="feedback.submit()">
             Save
           </button>
         }
       </span>
+      <app-submit-summary surfaceNote [feedback]="feedback" />
     </app-surface-frame>
   `,
 })
@@ -67,13 +66,7 @@ export class PrintEndsDialog {
 
   protected readonly time = signal<string | null>(null);
 
-  private readonly tried = signal(false);
-
   protected readonly mistake = computed(() => {
-    if (!this.tried()) {
-      return null;
-    }
-
     if (!momentInstant({ day: this.day(), time: this.time() })) {
       return 'Enter a day and a time.';
     }
@@ -83,16 +76,24 @@ export class PrintEndsDialog {
       : null;
   });
 
-  protected submit(): void {
-    this.tried.set(true);
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => {
+      const message = this.mistake();
+      return message ? [{ field: this.day() ? 'time' : 'day', message }] : [];
+    },
+    noAnswer: this.save.unanswered,
+    checkAgain: this.save.checkAgain,
+    submit: () => this.submit(),
+  });
 
+  private async submit(): Promise<void> {
     const endsAt = momentInstant({ day: this.day(), time: this.time() });
 
     if (!endsAt || this.mistake() !== null) {
       return;
     }
 
-    void this.save.run({
+    await this.save.run({
       refused: 'Nothing was saved',
       refusedLater: 'The end of the print isn’t saved.',
       send: (idempotencyKey) =>

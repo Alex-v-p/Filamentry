@@ -127,7 +127,7 @@ export interface SavedMessageInput {
 export function savedMessage(input: SavedMessageInput): string {
   const { use, view, effect } = input;
   const message = resultMessage(input);
-  const isCounted = view.waiting_because !== 'same_print' && view.owner_result !== 'unknown';
+  const isCounted = !view.waiting_because && view.owner_result !== 'unknown';
   const plan = use !== 'change' && isCounted ? planMessage(effect) : null;
 
   return plan ? `${message}. ${plan}` : message;
@@ -136,6 +136,11 @@ export function savedMessage(input: SavedMessageInput): string {
 function resultMessage(input: SavedMessageInput): string {
   const { use, name, view, effect, isPhone } = input;
 
+  if (view.state === 'running' && view.waiting_because === 'changed') {
+    return view.origin === 'observed'
+      ? 'Result saved for review. The printer still reports printing. Nothing was taken off.'
+      : 'Saved for review when the print ends. Nothing was taken off.';
+  }
   if (view.waiting_because === 'same_print') {
     return 'Not counted yet, maybe the same as another print';
   }

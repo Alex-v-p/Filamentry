@@ -1,46 +1,141 @@
-import { button, element, http, open, setUpResultForm, settle } from './result-form-testing';
+import {
+  DRAFT_FORM,
+  answerPreviews,
+  attempt,
+  button,
+  confirm,
+  effect,
+  element,
+  facts,
+  gramsField,
+  http,
+  open,
+  press,
+  previews,
+  saves,
+  setUpResultForm,
+  settle,
+  type,
+} from './result-form-testing';
 
 setUpResultForm();
 
-it('Log a print, 1 open + 1 blank Save, explains the name at the input and action', async () => {
+const log = '/api/v1/printer/attempts';
+
+it.each([
+  ['Save as good', 'good', '4.00'],
+  ['Save failure', 'failed', null],
+  ['Save with result open', 'unknown', null],
+])('quick rule 2 allows 1 open + 1 %s without a name', async (label, result, grams) => {
   await open({ use: 'log' });
-  button('Save print').click();
+  await press(label!);
+  previews(log + '/preview').forEach((request) => request.flush(effect()));
   await settle();
 
-  const name = element.querySelector<HTMLInputElement>('[data-printed-name]')!;
-  const summary = element.querySelector('app-submit-summary')!;
-
-  http.expectNone('/api/v1/printer/attempts');
-  expect(document.activeElement).toBe(name);
-  expect(name.getAttribute('aria-invalid')).toBe('true');
-  expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toContain(
-    'Give the print a name.',
-  );
-  expect(summary.textContent).toContain('Give the print a name.');
-  name.value = 'Clip';
-  name.dispatchEvent(new Event('input', { bubbles: true }));
-  await settle();
-  expect(summary.querySelector('button')).toBeNull();
-  expect(name.hasAttribute('aria-invalid')).toBe(false);
-  expect(name.value).toBe('Clip');
+  const saved = http.expectOne(log);
+  expect(saved.request.body).toMatchObject({
+    name: null,
+    result,
+    lines: [{ grams }],
+    started_at: null,
+    ended_at: null,
+  });
+  expect(saved.request.body.status).toBeUndefined();
 });
 
-it('1 open + 1 Save shows every missing field and keeps unreadable grams through correction', async () => {
+it('1 open + 1 Started on a model keeps it outside the queue', async () => {
+  await open({ use: 'log', outsidePlan: true, about: { modelId: 'clip' } });
+  await press('Started');
+  previews(DRAFT_FORM).forEach((request) => request.flush(facts()));
+  await settle();
+  previews(log + '/preview').forEach((request) => request.flush(effect()));
+  await settle();
+  const saved = http.expectOne(log);
+  expect(saved.request.body).toMatchObject({
+    status: 'started',
+    model_id: 'clip',
+    outside_plan: true,
+    planned_run_id: null,
+    lines: [{ grams: null }],
+  });
+});
+
+it.each([
+  ['Confirm good', 'good', '4.00'],
+  ['Confirm failed', 'failed', null],
+  ['Save with result open', 'unknown', null],
+])('1 tap on %s records only applicable grams', async (label, result, grams) => {
+  await open(confirm);
+  await press(label!);
+  await answerPreviews();
+  const [saved] = saves();
+  expect(saved.request.body).toMatchObject({ patch: true, result, lines: [{ grams }] });
+});
+
+it('1 tap on saved grams + 1 entry + 1 Save change keeps thousandths', async () => {
+  await open(
+    { use: 'change', printId: 'print', focus: 'grams' },
+    facts(),
+    { ...attempt, usage_confirmed: true, settlement_number: 2 },
+  );
+  expect(document.activeElement).toBe(gramsField());
+  await type('12.345');
+  await answerPreviews();
+  await press('Save change');
+  expect(saves()[0].request.body).toMatchObject({
+    patch: true,
+    corrects: 2,
+    lines: [{ grams: '12.345', provenance: 'manual' }],
+  });
+});
+
+it('1 open + 1 Save explains invalid grams at the field and the action, preserving text', async () => {
   await open({ use: 'log' });
-  const grams = element.querySelector<HTMLInputElement>('[data-grams]')!;
+  const grams = gramsField();
   grams.value = '12,,5';
   grams.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
-  button('Save print').click();
+  button('Save as good').click();
   await settle();
 
   const summary = element.querySelector('app-submit-summary')!;
-  expect(summary.querySelectorAll('button')).toHaveLength(2);
-  summary.querySelectorAll('button')[1].click();
+  expect(summary.querySelectorAll('button')).toHaveLength(1);
+  summary.querySelector('button')!.click();
   await settle();
   expect(document.activeElement).toBe(grams);
   expect(grams.value).toBe('12,,5');
   expect(grams.getAttribute('aria-invalid')).toBe('true');
   expect(grams.getAttribute('aria-describedby')).toContain('result-grams-0-help');
-  http.expectNone('/api/v1/printer/attempts');
+  expect(summary.textContent).toContain('Enter a number');
+  http.expectNone(log);
+
+  await type('0');
+  expect(summary.querySelector('button')).toBeNull();
+  expect(grams.hasAttribute('aria-invalid')).toBe(false);
+});
+
+it('More + one piece entry + Save refuses an impossible count without clamping it', async () => {
+  await open(confirm, facts({
+    parts: [{
+      revision_id: 'clip',
+      model_name: 'Clip',
+      part_name: 'Clip',
+      revision_label: 'A',
+      copies: 4,
+      good: null,
+      failed: null,
+      fit: null,
+      asks_fit: false,
+    }],
+  }));
+  element.querySelector<HTMLElement>('app-result-fields summary')!.click();
+  const field = element.querySelector<HTMLInputElement>('app-parts-question input')!;
+  field.value = '5';
+  field.dispatchEvent(new Event('input'));
+  await settle();
+  element.querySelector<HTMLButtonElement>('[data-result-save]')!.click();
+  await settle();
+  expect(field.value).toBe('5');
+  expect(element.querySelector('app-submit-summary')!.textContent).toContain('Enter 0 to 4');
+  expect(saves()).toHaveLength(0);
 });

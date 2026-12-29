@@ -38,7 +38,7 @@ function withLines(...lines: FormLine[]): ResultFormFacts {
 
 /** The save is refused because something came in between; the form reads its facts again. */
 async function readAgain(now: ResultFormFacts): Promise<void> {
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
   saves()[0].flush(formChanged, refusal);
   await settle();
@@ -74,7 +74,7 @@ it('keeps the grams of a slot that got a name', async () => {
 
   expect(gramsField().value).toBe('9');
 
-  await press('Confirm print');
+  await press('Primary action');
   await answerPreviews();
 
   expect(saves()[0].request.body.lines).toMatchObject([
@@ -187,7 +187,7 @@ it('keeps the grams when the form is opened again after no answer and the slot g
   await open(confirm, withLines(line(null, 1, null)));
   await type('9');
   await answerPreviews();
-  await press('Confirm print');
+  await press('Primary action');
   expect(saves()).toHaveLength(1);
   await settle(16_000);
   fixture.destroy();

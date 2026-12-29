@@ -109,7 +109,9 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
         ...spoolOf(line?.spool ?? atStart?.spool),
         slot: slotOf(saved.channel),
         before: grams(line?.before_g ?? atStart?.net_g),
-        used: after === null ? grams(saved.grams) : `At least ${grams(after)}`,
+        used: after !== null
+          ? `At least ${grams(after)}`
+          : (saved.grams != null && saved.provenance === 'slicer' ? '≈' : '') + grams(saved.grams),
         how:
           saved.grams === null && after === null
             ? 'Needs you'
@@ -136,7 +138,7 @@ export function filamentRows(page: PrintPageData, facts: Facts | undefined): Fil
       ...spoolOf(line.spool),
       slot: slotOf(line.channel),
       before: grams(line.before_g),
-      used: isKnown ? grams(value) : 'Unknown',
+      used: isKnown ? (origin === 'slicer' ? '≈' : '') + grams(value) : 'Unknown',
       how: isKnown ? (NOT_TAKEN_OFF[origin] ?? 'Not taken off') : 'Needs you',
       cost: lineCost(page, line.spool?.spool_id ?? null, line.channel),
     };

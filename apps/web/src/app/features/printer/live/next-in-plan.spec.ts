@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -25,7 +27,7 @@ const PLATE: PlannedPrint = {
 };
 
 function shown(isBedInUse: boolean): string {
-  TestBed.configureTestingModule({ providers: [provideRouter([])] });
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
 
   const fixture = TestBed.createComponent(NextInPlan);
 
@@ -46,4 +48,12 @@ it('names the latest start only while the bed is free, and an unknown time as un
 
 it('gives no time to start by while an ended print is on the bed', () => {
   expect(shown(true)).toContain('when the bed is clear');
+});
+
+it('offers one tap each for a physical start, a missed start or a failure', () => {
+  const text = shown(false);
+  expect(text).toContain('Started');
+  expect(text).toContain('Done');
+  expect(text).toContain('Failed');
+  expect(text).toContain('Copy 1');
 });

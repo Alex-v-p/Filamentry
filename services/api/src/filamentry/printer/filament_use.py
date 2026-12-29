@@ -31,7 +31,7 @@ from filamentry.printer.models import Attempt, Job, Printer
 from filamentry.printer.own_slots import OWN_CHANNELS, slots_id
 from filamentry.printer.print_filaments import uses_of
 from filamentry.printer.results import outcome_of
-from filamentry.printer.saved_form import as_stored
+from filamentry.printer.saved_form import as_stored, line_identity
 from filamentry.spools import service as spools
 from filamentry.spools.contracts import (
     OWN_SLOTS,
@@ -310,6 +310,7 @@ def stored_line(line: SettledLine | SettledUsageLine | UsageLine) -> dict[str, A
                 line.provenance,
                 line.after_weigh_in_g,
                 line.part_after_unknown,
+                **line_identity(getattr(line, "line_id", None)),
             )
         ]
     )[0]

@@ -32,8 +32,14 @@ class UndoKind(StrEnum):
     REMOVED = "removed"
 
 
-# D9 gives these an undo in the history too, so they have no time limit.
-ALSO_LATER = (UndoKind.LINKED, UndoKind.KEPT_APART)
+# The print history keeps a way back after the toast has gone.
+ALSO_LATER = (
+    UndoKind.LINKED,
+    UndoKind.KEPT_APART,
+    UndoKind.LOGGED,
+    UndoKind.CONFIRMED,
+    UndoKind.ACCEPTED,
+)
 
 _KEPT_FOR = timedelta(days=1)
 
@@ -105,6 +111,12 @@ def snapshot(session: Session, attempt: Attempt) -> Snapshot:
         moment = getattr(attempt, name)
         taken[name] = None if moment is None else moment.isoformat()
 
+    # Omit defaults so old snapshots still compare equal.
+    if attempt.logged_model_id:
+        taken["logged_model_id"] = str(attempt.logged_model_id)
+    if attempt.outside_plan:
+        taken["outside_plan"] = True
+
     taken["contents"] = [
         {
             "revision_id": str(row.revision_id),
@@ -136,6 +148,9 @@ def left_behind(session: Session, attempt: Attempt) -> Snapshot:
 
 def restore(session: Session, attempt: Attempt, before: Snapshot) -> None:
     """Writes back everything but the usage, which goes through the ledger."""
+    model = before.get("logged_model_id")
+    attempt.logged_model_id = UUID(model) if model else None
+    attempt.outside_plan = before.get("outside_plan", False)
     for name in (*_PLAIN, *_IDS, *_MOMENTS):
         value = before[name]
 

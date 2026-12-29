@@ -41,7 +41,10 @@ export function carriedOver(answers: Answers, server: readonly FormLine[]): Answ
   for (const line of answers.added) {
     const { id: _, spool, ...answer } = line;
 
-    if (spool && linesOfSpool(spool.spool_id, given).length > 0) {
+    if (
+      spool &&
+      linesOfSpool(spool.spool_id, given).some((index) => !answer.of?.lines.includes(keys[index]))
+    ) {
       homeless.push({ key: `${spool.spool_id}:-:1`, answer });
     } else {
       added.push(line);
@@ -93,7 +96,10 @@ function isStillThere({ key, answer }: KeptAnswer, lines: Lines): boolean {
   const chosen = answer.spool?.spool_id;
   // The spool that the owner chose here can have a line of its own by now.
   const isElsewhere =
-    !!chosen && linesOfSpool(chosen, lines).some((index) => lines.keys[index] !== key);
+    !!chosen &&
+    linesOfSpool(chosen, lines).some(
+      (index) => lines.keys[index] !== key && !answer.of?.lines.includes(lines.keys[index]),
+    );
 
   return lines.keys.includes(key) && isSamePlace({ key, answer }, lines.keys) && !isElsewhere;
 }

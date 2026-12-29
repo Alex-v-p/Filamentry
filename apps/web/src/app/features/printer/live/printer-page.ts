@@ -19,6 +19,7 @@ import { EarlierPrints } from './earlier-prints';
 import { EndedFacts } from './ended-facts';
 import { EndedPrintPlace } from './ended-print-place';
 import { statusReceivedAt } from './last-status';
+import { ManualPrints } from './manual-prints';
 import { NextInPlan } from './next-in-plan';
 import { NoPrinter } from './no-printer';
 import { headlineFacts, headlineText, isEndedState, stateText } from './page-view';
@@ -78,6 +79,7 @@ function cameraAgeOf(camera: Printer['camera'], isAppReached: boolean, nowMs: nu
     EndedFacts,
     EndedPrintPlace,
     Icon,
+    ManualPrints,
     ModelLinkCard,
     MovesFocusOn,
     NextInPlan,

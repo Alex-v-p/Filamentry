@@ -45,6 +45,7 @@ from filamentry.printer.contracts import (
     CameraFrame,
     Capability,
     CapabilitySupport,
+    OwnerResult,
     PauseLength,
     PrintAnswers,
     ReportedSlots,
@@ -211,7 +212,14 @@ def _summaries(session: Session, *conditions: ColumnElement[bool]) -> list[Attem
             plate_id=attempt.plate_id,
             contents=_contents(session, attempt.id),
             origin=AttemptOrigin(attempt.origin),
-            state=results.outcome_of(attempt),
+            state=(
+                AttemptState.ENDED_UNKNOWN
+                if attempt.owner_result == OwnerResult.PARTLY_GOOD
+                or (attempt.waiting_because and attempt.state != AttemptState.RUNNING)
+                else results.outcome_of(attempt)
+            ),
+            owner_result=OwnerResult(attempt.owner_result) if attempt.owner_result else None,
+            outside_plan=attempt.outside_plan,
             simulated=attempt.simulated,
             started_at=attempt.started_at,
             ended_after=attempt.ended_after,

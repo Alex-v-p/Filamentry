@@ -191,8 +191,10 @@ def _model_id(
         if ref := revisions.get(row.revision_id):
             return ref.model_id
 
-    if contents or attempt.plate_id is None:
+    if contents:
         return None
+    if attempt.plate_id is None:
+        return attempt.logged_model_id
 
     return models_of_plates.get(attempt.plate_id, (None, None))[0]
 
@@ -250,6 +252,7 @@ def attempt_views(session: Session, rows: list[Attempt]) -> list[AttemptView]:
                 plate_id=attempt.plate_id,
                 model_id=_model_id(contents[attempt.id], revisions, attempt, models_of_plates),
                 planned_run_id=attempt.planned_run_id,
+                outside_plan=attempt.outside_plan and attempt.planned_run_id is None,
                 started_at=attempt.started_at,
                 ended_after=None if end_seen else attempt.ended_after,
                 ended_by=form_facts.end_view(attempt).ended_by,

@@ -7,7 +7,10 @@ export type AttemptView = Schemas['AttemptView'];
 
 export type ResultFormFacts = Schemas['ResultFormFacts'];
 
-export type FormLine = Schemas['FormLine'];
+export type FormLine = Schemas['FormLine'] & {
+  line_id?: string | null;
+  provenance?: Provenance | null;
+};
 
 export type WeighingQuestion = Schemas['WeighingQuestion'];
 
@@ -21,11 +24,15 @@ export type ResultEffect = Schemas['ResultEffect'];
 
 export type SpoolEffect = Schemas['SpoolEffect'];
 
-export type ConfirmRequest = Schemas['ConfirmRequest'];
+export type ConfirmRequest = Schemas['ConfirmRequest'] & { patch?: boolean };
 
-export type LogAttemptRequest = Schemas['LogAttemptRequest'];
+export type LogAttemptRequest = Schemas['LogAttemptRequest'] & {
+  model_id?: string | null;
+  outside_plan?: boolean;
+  basis?: string;
+};
 
-export type UsageLineRequest = Schemas['UsageLineRequest'];
+export type UsageLineRequest = Schemas['UsageLineRequest'] & { line_id?: string | null };
 
 export type ContentResultRequest = Schemas['ContentResultRequest'];
 
