@@ -144,6 +144,19 @@
             "title": "Basis",
             "type": "string"
           },
+          "feasible_only": {
+            "default": false,
+            "title": "Feasible Only",
+            "type": "boolean"
+          },
+          "override_tokens": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Override Tokens",
+            "type": "array"
+          },
           "printed_before": {
             "default": [],
             "items": {
@@ -151,6 +164,17 @@
             },
             "title": "Printed Before",
             "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -483,6 +507,14 @@
             ],
             "title": "Event Id"
           },
+          "issues": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -505,16 +537,26 @@
             "title": "Spools",
             "type": "integer"
           },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "was_accepted": {
             "title": "Was Accepted",
             "type": "boolean"
           }
         },
         "required": [
+          "event_id",
           "plan_id",
           "number",
           "was_accepted",
-          "event_id",
           "reserved_g",
           "spools"
         ],
@@ -15754,6 +15796,106 @@
         "title": "FolderTreeOut",
         "type": "object"
       },
+      "ForecastRow": {
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "estimate_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate G"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "reserved_g": {
+            "anyOf": [
+              {
+                "examples": [
+                  "12.5"
+                ],
+                "format": "decimal",
+                "pattern": "^-?\\d+(\\.\\d{1,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved G"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "run_id",
+          "state",
+          "reasons",
+          "duration_s",
+          "starts_at",
+          "estimate_g",
+          "reserved_g"
+        ],
+        "title": "ForecastRow",
+        "type": "object"
+      },
       "FormLine": {
         "description": "One spool of the print. ``spool`` None: \"Unknown spool\".",
         "properties": {
@@ -19148,6 +19290,77 @@
         ],
         "title": "InboxWhen",
         "type": "string"
+      },
+      "Issue": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "kind": {
+            "default": "error",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Id"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "type": "object"
       },
       "ItemAdded": {
         "properties": {
@@ -36325,6 +36538,50 @@
         "title": "QuestionSubject",
         "type": "object"
       },
+      "QueueForecast": {
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "next_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run Id"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "next_run_id",
+          "rows",
+          "ready",
+          "waiting"
+        ],
+        "title": "QueueForecast",
+        "type": "object"
+      },
       "ReadingRequest": {
         "description": "Give ``gross_g`` (the weight on the scale) or ``rough_net_g`` (an estimate), not both.",
         "properties": {
@@ -37978,6 +38235,7 @@
           "too_little_filament",
           "waits_for_plate",
           "waits_for_fit",
+          "not_found",
           "planned"
         ],
         "title": "RowStatus",
@@ -48363,6 +48621,32 @@
           "facts"
         ],
         "title": "UndoPreview",
+        "type": "object"
+      },
+      "UndoRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "printer",
+              "planner",
+              "filament",
+              "activity",
+              "batch"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "UndoRef",
         "type": "object"
       },
       "UndoSeveral": {
@@ -75677,7 +75961,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QueueForecast"
+                }
               }
             },
             "description": "Successful Response"

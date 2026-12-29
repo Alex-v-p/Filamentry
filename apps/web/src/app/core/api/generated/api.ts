@@ -7770,6 +7770,11 @@ export interface components {
         AcceptedView: {
             /** Event Id */
             event_id: string | null;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: components["schemas"]["Issue"][];
             /** Number */
             number: number;
             /**
@@ -7785,6 +7790,7 @@ export interface components {
             reserved_g: string;
             /** Spools */
             spools: number;
+            undo?: components["schemas"]["UndoRef"] | null;
             /** Was Accepted */
             was_accepted: boolean;
         };
@@ -7810,10 +7816,22 @@ export interface components {
             /** Basis */
             basis: string;
             /**
+             * Feasible Only
+             * @default false
+             */
+            feasible_only: boolean;
+            /**
+             * Override Tokens
+             * @default []
+             */
+            override_tokens: string[];
+            /**
              * Printed Before
              * @default []
              */
             printed_before: components["schemas"]["PrintedBeforeAnswer"][];
+            /** Version */
+            version?: number | null;
         };
         /** AcceptPreviewIn */
         AcceptPreviewIn: {
@@ -13057,6 +13075,28 @@ export interface components {
             /** Has Location */
             has_location: boolean;
         };
+        /** ForecastRow */
+        ForecastRow: {
+            /** Duration S */
+            duration_s: number | null;
+            /** Estimate G */
+            estimate_g: string | null;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Reasons */
+            reasons: string[];
+            /** Reserved G */
+            reserved_g: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** State */
+            state: string;
+        };
         /**
          * FormLine
          * @description One spool of the print. ``spool`` None: "Unknown spool".
@@ -14062,6 +14102,27 @@ export interface components {
          * @enum {string}
          */
         InboxWhen: "today" | "7d" | "30d" | "all";
+        /** Issue */
+        Issue: {
+            /** Action */
+            action?: string | null;
+            /** Code */
+            code: string;
+            /** Field */
+            field?: string | null;
+            /**
+             * Kind
+             * @default error
+             * @enum {string}
+             */
+            kind: "error" | "warning";
+            /** Message */
+            message: string;
+            /** Row Id */
+            row_id?: string | null;
+            /** Token */
+            token?: string | null;
+        };
         /** ItemAdded */
         ItemAdded: {
             /**
@@ -19656,6 +19717,19 @@ export interface components {
             id: string;
             kind: components["schemas"]["SubjectKind"];
         };
+        /** QueueForecast */
+        QueueForecast: {
+            /** Basis */
+            basis: string;
+            /** Next Run Id */
+            next_run_id: string | null;
+            /** Ready */
+            ready: number;
+            /** Rows */
+            rows: components["schemas"]["ForecastRow"][];
+            /** Waiting */
+            waiting: number;
+        };
         /** Reading[float] */
         Reading_float_: {
             /** Observed At */
@@ -20264,7 +20338,7 @@ export interface components {
          * @description The status of a plate's row, the first that applies in this order (D5, "Row status").
          * @enum {string}
          */
-        RowStatus: "failed" | "partly_good" | "cancelled" | "to_confirm" | "printing" | "finished" | "left_out_by_you" | "no_estimate" | "waits_for_slice" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "waits_for_fit" | "planned";
+        RowStatus: "failed" | "partly_good" | "cancelled" | "to_confirm" | "printing" | "finished" | "left_out_by_you" | "no_estimate" | "waits_for_slice" | "needs_new_slice" | "old_estimate" | "not_confirmed" | "spool_not_weighed" | "spool_in_use" | "no_spool" | "deadline" | "too_little_filament" | "waits_for_plate" | "waits_for_fit" | "not_found" | "planned";
         /**
          * RulesPreview
          * @description "With these changes" on the rules page.
@@ -23662,6 +23736,19 @@ export interface components {
             facts: {
                 [key: string]: unknown;
             };
+        };
+        /** UndoRef */
+        UndoRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "printer" | "planner" | "filament" | "activity" | "batch";
         };
         /**
          * UndoSeveral
@@ -37060,7 +37147,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueForecast"];
                 };
             };
             /** @description Any failure */
