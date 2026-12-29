@@ -73,12 +73,10 @@ export class LibraryStart {
   private readonly forecast = createResource({
     params: () => true,
     load: () =>
-      this.api
-        .get('/api/v1/planner/queue/forecast')
-        .pipe(
-          map((forecast) => forecast as HomeReads['forecast']),
-          timeout(READ_TIMEOUT_MS),
-        ),
+      this.api.get('/api/v1/planner/queue/forecast').pipe(
+        map((forecast) => forecast as HomeReads['forecast']),
+        timeout(READ_TIMEOUT_MS),
+      ),
   });
 
   private readonly weigh = createResource({

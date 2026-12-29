@@ -20,8 +20,8 @@ describe('the saved print summary', () => {
   });
 
   it('keeps an unknown portion visible beside a known estimate', () => {
-    expect(
-      receiptUsage({ ...print, usage_lines: [estimate, { ...estimate, grams: null }] }),
-    ).toBe('≈24 g recorded · total unknown');
+    expect(receiptUsage({ ...print, usage_lines: [estimate, { ...estimate, grams: null }] })).toBe(
+      '≈24 g recorded · total unknown',
+    );
   });
 });

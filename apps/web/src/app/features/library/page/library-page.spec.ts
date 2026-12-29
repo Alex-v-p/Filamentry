@@ -588,7 +588,13 @@ describe('LibraryPage', () => {
       one.textContent?.trim(),
     );
 
-    expect(shortcuts).toEqual(['Log a print', 'Weigh', 'Add files', 'Save a link', 'Watch a folder']);
+    expect(shortcuts).toEqual([
+      'Log a print',
+      'Weigh',
+      'Add files',
+      'Save a link',
+      'Watch a folder',
+    ]);
     expect(start.compareDocumentPosition(page().querySelector('app-first-use')!)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
