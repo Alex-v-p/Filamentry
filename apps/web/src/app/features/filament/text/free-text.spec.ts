@@ -3,7 +3,7 @@ import { amount } from './test-amounts';
 
 describe('Free to use (list)', () => {
   it.each([
-    ['estimated', '29.52', 'About 29 g'],
+    ['estimated', '29.52', '≈29 g'],
     ['at_most', '18.00', 'At most 18 g'],
     ['measured', '19.90', '19 g'],
   ] as const)('writes a %s amount of %s free, rounded down', (certainty, free, expected) => {
@@ -39,7 +39,7 @@ describe('Expected left', () => {
     const left = amount({ expected_left_g: '37.32' });
 
     expect(expectedLeftText(left).text).toBe('37 g');
-    expect(expectedLeftText(left, { inRunningText: true }).text).toBe('About 37 g');
+    expect(expectedLeftText(left, { inRunningText: true }).text).toBe('≈37 g');
     expect(expectedLeftText(amount({ expected_left_g: '-21.20' })).text).toBe('22 g short');
   });
 

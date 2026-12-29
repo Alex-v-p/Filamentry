@@ -15,7 +15,7 @@ describe('readGrams', () => {
   });
 
   it.each([
-    ['', 'Enter the weight.'],
+    ['', 'Enter the weight on the scale.'],
     ['35o', 'Use a number, like 356.'],
     ['-3', 'Use a number, like 356.'],
     ['1.214', 'Use at most two decimals.'],

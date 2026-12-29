@@ -69,11 +69,26 @@ describe('WeighPanel', () => {
     await page.answerPreview(preview());
   });
 
-  it('does not save without a weight, and says so', async () => {
+  it('scene 7 takes three taps and one entry including the blank save', async () => {
     await page.press('Save weight');
 
-    expect(page.element.textContent).toContain('Enter the weight.');
+    const message = 'Enter the weight on the scale.';
+    expect(page.weight.closest('.field')?.textContent).toContain(message);
+    expect(page.element.querySelector('app-submit-summary')?.textContent).toContain(message);
+    expect(document.activeElement).toBe(page.weight);
+    expect(page.weight.getAttribute('aria-invalid')).toBe('true');
     expect(page.saves()).toHaveLength(0);
+
+    await page.answerFacts('200');
+    await page.weigh('600', preview({ reading_net_g: '400' }));
+    await page.press('Save weight');
+    expect(page.save().request.body).toMatchObject({
+      gross_g: '600',
+      tare_g: null,
+      weight_only: true,
+      retain_uncounted: true,
+    });
+    expect(page.weight.hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('reports the stored weighing and is done', async () => {

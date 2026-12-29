@@ -10,7 +10,8 @@ import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
   FieldRefusals,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
   nameRule,
@@ -41,7 +42,8 @@ const LONGEST_NAME = 60;
     Button,
     EditFormDirective,
     FormField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -51,14 +53,15 @@ const LONGEST_NAME = 60;
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g12" #editor="appEditForm" [appEditForm]="form">
         <app-text-field
+          appSubmitField="name"
           label="Name"
           [formField]="form.fields.name"
           [mistake]="takenText()"
           [hint]="codeHint"
         />
-
-        <app-save-problem [form]="form" [what]="spool.label" />
       </form>
+
+      <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}

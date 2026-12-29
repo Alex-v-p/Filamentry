@@ -44,6 +44,14 @@ describe('the empty weight dialog', () => {
 
   afterEach(cleanUpPage);
 
+  it('points to an impossible empty weight without writing (rule 4)', async () => {
+    await type('app-grams-field input', '2001');
+    await press('Confirm 2,001 g');
+    expect(dialogText()).toContain('Enter 0 to 2,000 g.');
+    expect(document.activeElement).toBe(document.querySelector('app-grams-field input'));
+    http.expectNone(TARE);
+  });
+
   it('confirms a guess by saving the same number', async () => {
     await press('Confirm 199 g');
 

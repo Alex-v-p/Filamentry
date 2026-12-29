@@ -39,7 +39,7 @@ export function createAnswers(question: WeighQuestionState, form: () => WeighFor
 
     isChosen(kind: Choices['kind'], value: string): boolean {
       if (kind === 'when') {
-        return question.when() === value;
+        return (question.when() ?? 'not_sure') === value;
       }
 
       return question.useForPrint() === (value === 'yes');

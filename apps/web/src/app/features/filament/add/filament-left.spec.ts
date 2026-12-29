@@ -32,7 +32,12 @@ describe('"Filament left" while adding a spool', () => {
     });
     http = TestBed.inject(HttpTestingController);
 
-    const values = { ...emptyValues('Black E'), gross: '1214', tare: '214' };
+    const values = {
+      ...emptyValues('Black E'),
+      howMuch: 'weigh' as const,
+      gross: '1214',
+      tare: '214',
+    };
 
     fixture = TestBed.createComponent(FilamentLeft, {
       bindings: [inputBinding('values', () => values)],

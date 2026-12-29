@@ -67,7 +67,7 @@ function sentence(page: SpoolPageData, extra: string): string {
   const left = roundedGrams(expected, 'estimate');
 
   return (
-    `You should end up with about ${left}${less}: the ${roundedGrams(free, 'free')} that is ` +
+    `You should end up with ≈${left}${less}: the ${roundedGrams(free, 'free')} that is ` +
     `free, plus the ${roundedGrams(extra, 'reserved')} extra if the prints don’t need it. ` +
     'The extra comes back when you confirm each print.'
   );

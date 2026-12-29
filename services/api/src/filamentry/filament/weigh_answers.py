@@ -40,20 +40,27 @@ def answer_that_counts(
     """``running``: the prints that are using the spool now, or may be."""
     when = request.when
 
-    if when is None:
-        return _NONE
-
     if running:
         first = running[0]
         # Never store "After it ended" while the printer says that it is still going on.
         is_possible = when is not WeighedWhen.AFTER_END or first.can_have_ended
 
-        return WeighAnswer(first.attempt_id, when) if is_possible else _NONE
+        changed = request.seen_attempt_id not in (None, first.attempt_id)
+        if when is None or changed or not is_possible or len(running) > 1:
+            return WeighAnswer(first.attempt_id, WeighedWhen.NOT_SURE)
+
+        return WeighAnswer(first.attempt_id, when)
+
+    if when is None:
+        return _NONE
 
     print_ = _named_print(session, request)
 
-    # Running, but not on this spool: then it says nothing.
+    # A print can disappear or cease to match while the drawer is open. An uncertain
+    # placement must never turn into a counted reading just because its print went away.
     if print_ is None or print_.is_running:
+        if when is WeighedWhen.NOT_SURE or request.seen_attempt_id is not None:
+            return WeighAnswer(when=WeighedWhen.NOT_SURE)
         return _NONE
 
     if when is WeighedWhen.AFTER_END:

@@ -74,6 +74,22 @@ describe('"Correct the amount"', () => {
 
   afterEach(cleanUpPage);
 
+  it('saves without a timing tap and keeps the amount uncounted (rule 5)', async () => {
+    await press('Save, not counted');
+    expect(http.expectOne(WEIGH).request.body).toMatchObject({
+      when: 'not_sure',
+      seen_attempt_id: 'print-a',
+    });
+  });
+
+  it('explains a disposal larger than the stock without writing', async () => {
+    await choose('I threw some away');
+    await type('app-grams-field input', '350');
+    await press('Take off 350 g');
+    expect(find('app-submit-summary').textContent).toContain('Enter less, or weigh it.');
+    http.expectNone('/api/v1/spools/black-a/adjustments');
+  });
+
   it('asks again, about the print that is running now, when a form is opened again', async () => {
     await choose('Before the print started');
     await answerPreview({ ...printing('print-a', 'Desk hook'), question: null });

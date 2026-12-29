@@ -17,7 +17,7 @@ export interface GramsRange {
 
 export const SCALE_WEIGHT: GramsRange = {
   maximum: 9999,
-  emptyMessage: 'Enter the weight.',
+  emptyMessage: 'Enter the weight on the scale.',
   tooMuchMessage: 'Enter at most 9,999 g.',
 };
 

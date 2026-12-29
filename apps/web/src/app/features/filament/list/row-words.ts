@@ -7,7 +7,9 @@ import type { LastWeighedText } from '../text/state-text';
 
 /** "PETG, black". */
 export function kindText(spool: SpoolRef): string {
-  return [spool.material, spool.colour_name?.toLowerCase()].filter(Boolean).join(', ');
+  return [spool.material ?? 'Material unknown', spool.colour_name?.toLowerCase()]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /** "Measured 2 days ago", "Estimated, weighed 3 days ago", or only "Never weighed". */

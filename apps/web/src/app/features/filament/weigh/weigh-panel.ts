@@ -11,6 +11,7 @@ import {
   input,
   output,
   runInInjectionContext,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -19,7 +20,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiClient } from '../../../core/api/api-client';
 import { randomId } from '../../../core/api/random-id';
 import { Button } from '../../../shared/ui/button/button';
-import { SaveProblem } from '../../../shared/ui/forms';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { OpenSurface, Surfaces } from '../../../shared/ui/surface';
 import { openAddSpoolDrawer } from '../add/add-spool-drawer';
@@ -27,6 +33,8 @@ import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
 import { SpoolChanges } from '../forms/spool-changes';
 import { PickedSpool, SpoolPicker } from '../picker/spool-picker';
+import { ApplyMeasurement, UsageOffer, usageOffer } from './apply-reading';
+import { UndoFilamentEntry } from './undo-entry';
 import { AfterWeighing } from './weigh-after-save';
 import { WeighForm, createWeighForm, emptyValues } from './weigh-form';
 import { createLivePreview, previewQuery } from './weigh-preview';
@@ -52,7 +60,14 @@ export interface WeighButtonWords {
  */
 @Component({
   selector: 'app-weigh-panel',
-  imports: [Button, Icon, SaveProblem, SpoolPicker],
+  imports: [
+    Button,
+    Icon,
+    SpoolPicker,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+  ],
   templateUrl: './weigh-panel.html',
   host: { class: 'block' },
 })
@@ -81,7 +96,9 @@ export class WeighPanel implements OnInit {
   readonly unsaved = computed(() => {
     const form = this.state.form();
 
-    return form && form.changed() && !form.noAnswer() ? 'You haven’t saved this weight.' : null;
+    return form && !this.state.isStored() && form.changed() && !form.noAnswer()
+      ? 'You haven’t saved this weight.'
+      : null;
   });
 
   private readonly api = inject(ApiClient);
@@ -100,11 +117,39 @@ export class WeighPanel implements OnInit {
 
   private readonly weightInput = viewChild<ElementRef<HTMLInputElement>>('weightInput');
 
+  private readonly useButton = viewChild<ElementRef<HTMLButtonElement>>('useButton');
+
   private readonly picker = viewChild(SpoolPicker);
 
   protected readonly state = createWeighState({
     printId: () => this.print()?.attemptId ?? null,
     words: () => this.buttonWords(),
+  });
+
+  private readonly apply = inject(ApplyMeasurement);
+  private readonly undo = inject(UndoFilamentEntry);
+
+  protected readonly offer = signal<UsageOffer | null>(null);
+  protected readonly saving = signal(false);
+
+  protected readonly feedback = new SubmitFeedback({
+    revision: () => {
+      const values = this.state.entered();
+      return JSON.stringify([values?.spoolId, values?.weight, values?.tare, values?.when]);
+    },
+    issues: () => {
+      const form = this.state.form();
+      return form?.attempts()
+        ? form.mistakes().map(({ field, message, text }) => ({
+            field: field === 'weight' ? 'gross_g' : field === 'tare' ? 'tare_g' : field,
+            message: message ?? text,
+          }))
+        : [];
+    },
+    problem: () => this.state.form()?.problem() ?? null,
+    noAnswer: () => this.state.form()?.noAnswer() ?? false,
+    checkAgain: () => this.state.form()?.checkAgain(),
+    submit: (tokens) => this.saveWeight(tokens),
   });
 
   /** The spools that were weighed since the drawer opened, for "Save and weigh next". */
@@ -136,7 +181,8 @@ export class WeighPanel implements OnInit {
       const problem = this.state.form()?.problem();
 
       untracked(() => {
-        if (problem?.code === 'question_changed') {
+        this.feedback.follow(problem ?? null);
+        if (problem?.code === 'question_changed' && problem.context['preview']) {
           const preview = problem.context['preview'] as WeighPreview;
 
           this.state.live()?.replace(preview);
@@ -198,6 +244,7 @@ export class WeighPanel implements OnInit {
     });
 
     this.state.form.set(form);
+    this.focusWeight();
 
     this.state.spoolFacts.set(createSpoolFacts(() => form.values().spoolId));
 
@@ -242,11 +289,13 @@ export class WeighPanel implements OnInit {
     switch (button.action) {
       case 'save':
       case 'next':
-        void this.submit(button.action === 'next');
-        break;
-      case 'save_right':
-        this.state.form()!.fields.isHeavierRight().value.set(true);
-        void this.submit();
+        if (this.state.form()?.noAnswer()) {
+          // Explicit retry replays the original body and key. Check again only looks it up.
+          void this.state.form()?.save();
+        } else if (!this.feedback.busy()) {
+          this.isNextWanted = button.action === 'next';
+          void this.feedback.submit();
+        }
         break;
       case 'weigh_again':
         this.state.form()!.fields.weight().value.set('');
@@ -264,45 +313,18 @@ export class WeighPanel implements OnInit {
     }
   }
 
-  protected async submit(isNextWanted = false): Promise<void> {
+  private async saveWeight(tokens: string[]): Promise<void> {
     const form = this.state.form()!;
-
-    // Stored already: the same weighing would be saved again, with a new key.
-    if (this.state.isStored()) {
-      return;
-    }
-
-    if (!form.saving()) {
-      this.isNextWanted = isNextWanted;
-    }
-
-    if (form.saving() || form.noAnswer()) {
-      await form.save();
-      return;
-    }
-
-    this.state.isChecked.set(true);
-
-    if (!form.values().spoolId) {
-      this.picker()?.open();
-      return;
-    }
-
-    if (this.state.view().fieldProblem) {
-      this.focusWeight();
-      return;
-    }
-
-    if (this.state.question.shown().running && this.state.question.when() === null) {
+    if (this.state.isStored() || form.saving()) {
       return;
     }
 
     form.fields.tare().value.set(this.state.entered()!.tare);
-    form.fields.seen().value.set(this.state.question.seen());
-
-    if ((await form.save()) === 'invalid') {
-      this.focusWeight();
+    if (!tokens.length) {
+      // Consent is bound to the exact snapshot the server warned about.
+      form.fields.seen().value.set(this.state.question.seen());
     }
+    await form.save(tokens);
   }
 
   protected type(field: 'weight' | 'tare', event: Event): void {
@@ -342,6 +364,7 @@ export class WeighPanel implements OnInit {
 
     const fields = this.state.form()!.fields;
 
+    this.feedback.corrected('spoolId');
     fields.spoolId().value.set(spoolId);
     fields.tare().value.set('');
     this.state.answers.forget();
@@ -391,15 +414,38 @@ export class WeighPanel implements OnInit {
     this.seenRevision = this.changes.revision();
     this.saved.emit(result);
 
+    const offer = usageOffer(result);
     // In the form of a print the form itself shows the result.
     if (this.print()) {
       this.finished.emit();
+    } else if (offer && !this.isNextWanted) {
+      this.offer.set(offer);
+      afterNextRender(() => this.useButton()?.nativeElement.focus(), { injector: this.injector });
     } else if (this.isNextWanted) {
       this.goOnToNext(result, typed);
     } else {
       this.afterWeighing.tell(result, typed);
       this.finished.emit();
     }
+  }
+
+  protected async use(offer: UsageOffer): Promise<void> {
+    if (this.saving()) {
+      return;
+    }
+
+    this.saving.set(true);
+    const outcome = await this.apply.use(offer);
+    this.saving.set(false);
+
+    if (outcome !== 'refused') {
+      this.finished.emit();
+    }
+  }
+
+  protected undoWeight({ result }: UsageOffer): void {
+    this.undo.run(`undoing the weighing of ${result.spool.label}`, result.event_id);
+    this.finished.emit();
   }
 
   private goOnToNext(result: WeighResult, typed: string): void {
@@ -428,6 +474,7 @@ export class WeighPanel implements OnInit {
       return;
     }
 
+    this.isNextWanted = false;
     this.state.form()!.load({ values: emptyValues(spool.id, null), version: null });
     this.state.question.forget();
     this.state.isStored.set(false);

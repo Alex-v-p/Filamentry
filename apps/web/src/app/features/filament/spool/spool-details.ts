@@ -49,7 +49,7 @@ const MOST_STAYS = 5;
 
         <dt>Material</dt>
 
-        <dd>{{ spool().material }}</dd>
+        <dd>{{ spool().material ?? 'Unknown' }}</dd>
 
         <dt>Colour</dt>
 

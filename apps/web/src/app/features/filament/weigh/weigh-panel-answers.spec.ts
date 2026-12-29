@@ -96,10 +96,10 @@ describe('the answers of the weigh panel', () => {
       await page.answerPreview(asksWhen(Y));
 
       expect(page.radios).toHaveLength(3);
-      expect(chosen()).toBe(-1);
+      expect(chosen()).toBe(2);
 
       await page.pressEnter();
-      expect(page.saves()).toHaveLength(0);
+      expect(page.save().request.body).toMatchObject({ when: 'not_sure', weight_only: true });
     });
 
     it('is asked anew when saving finds another print', async () => {
@@ -107,10 +107,7 @@ describe('the answers of the weigh panel', () => {
       await page.press('Save weight');
       await page.askAnotherQuestion(page.save(), asksWhen(Y));
 
-      expect(chosen()).toBe(-1);
-
-      await page.pressEnter();
-      expect(page.saves()).toHaveLength(0);
+      expect(chosen()).toBe(2);
 
       await page.settle(300);
       await page.answerPreview(asksWhen(Y));
@@ -129,9 +126,9 @@ describe('the answers of the weigh panel', () => {
       await refresh();
       await page.answerPreview(asksWhen());
 
-      expect(chosen()).toBe(-1);
+      expect(chosen()).toBe(2);
       await page.pressEnter();
-      expect(page.saves()).toHaveLength(0);
+      expect(page.save().request.body).toMatchObject({ when: 'not_sure', weight_only: true });
     });
 
     it('is gone when the print ended and the weighing measures it', async () => {
@@ -140,11 +137,11 @@ describe('the answers of the weigh panel', () => {
       await page.answerPreview(measured('44'));
       await page.settle(300);
       await page.answerPreview(measured('44'));
-      await page.press('Save weight and use');
+      await page.press('Save weight');
 
       expect(page.save().request.body).toMatchObject({
         when: null,
-        use_for_print: true,
+        use_for_print: false,
         seen_question: 'measured_print',
         seen_attempt_id: 'print-x',
       });
@@ -184,72 +181,67 @@ describe('the answers of the weigh panel', () => {
     });
   });
 
-  describe('to "Save the grams with that print?"', () => {
-    it('is "Yes" beforehand, with the print that was shown', async () => {
-      await page.weigh('315', measured('44'));
-      expect(chosen()).toBe(0);
-      await page.press('Save weight and use');
-
-      expect(page.save().request.body).toMatchObject({
-        use_for_print: true,
-        seen_question: 'measured_print',
-        seen_attempt_id: 'print-x',
-      });
-    });
-
-    it('is sent as "No" when that was chosen', async () => {
-      await page.weigh('315', measured('44'));
-      await page.choose(1);
-      await page.answerPreview(answered());
-      await page.press('Save weight');
-
-      expect(page.save().request.body).toMatchObject({
-        use_for_print: false,
-        seen_attempt_id: 'print-x',
-      });
-    });
-
-    it('does not count for a weight that was typed after it', async () => {
-      await page.weigh('315', measured('44'));
-      page.enter('215');
-      await page.pressEnter();
-
-      const save = page.save();
-
-      expect(save.request.body).toMatchObject({
-        gross_g: '215',
-        use_for_print: null,
-        seen_question: null,
-        seen_attempt_id: null,
-      });
-
-      await page.askAnotherQuestion(save, measured('144'));
-      expect(page.element.textContent).toContain('144 g');
-      await page.press('Save weight and use');
-
-      expect(page.save().request.body).toMatchObject({
-        use_for_print: true,
-        seen_attempt_id: 'print-x',
-      });
+  it('takes two taps and one entry during a print without opening timing', async () => {
+    await page.weigh('356', asksWhen());
+    expect(page.radios[0].closest('details')?.open).toBe(false);
+    expect(page.element.textContent).toContain('Timing uncertain');
+    await page.press('Save weight');
+    expect(page.save().request.body).toMatchObject({
+      weight_only: true,
+      when: 'not_sure',
+      seen_attempt_id: X.attempt_id,
     });
   });
 
-  it('sends "It’s right" together with the questions before it', async () => {
-    const after = { ...preview().after!, net_g: '200' };
+  it('saves the weight alone in two taps with a measured print (rule 5)', async () => {
+    await page.weigh('315', measured('44'));
+    expect(page.radios).toHaveLength(0);
+    await page.press('Save weight');
+    expect(page.save().request.body).toMatchObject({
+      weight_only: true,
+      use_for_print: false,
+      seen_attempt_id: 'print-x',
+    });
+  });
 
+  it('does not apply an earlier measurement when the typed weight changes', async () => {
+    await page.weigh('315', measured('44'));
+    page.enter('215');
+    await page.pressEnter();
+    expect(page.save().request.body).toMatchObject({
+      gross_g: '215',
+      use_for_print: false,
+      seen_question: null,
+      seen_attempt_id: null,
+    });
+  });
+
+  it('binds Do it anyway to the warning and sends a fresh key', async () => {
     await page.weigh('400', preview({ question: 'unconfirmed_prints', prints: [X] }));
     await page.press('Save weight');
-    await page.askAnotherQuestion(
-      page.save(),
-      preview({ question: 'heavier', after, delta_g: '42', prints: [X] }),
+    const first = page.save();
+    const warning = {
+      code: 'heavier',
+      kind: 'warning',
+      message: 'This leaves 42 g more than before.',
+      token: 'only-for-400',
+    };
+    first.flush(
+      { code: 'heavier', detail: warning.message, context: { issues: [warning] }, about_key: true },
+      { status: 409, statusText: 'Conflict' },
     );
-    await page.press('It’s right');
-
-    expect(page.save().request.body).toMatchObject({
-      heavier_is_right: true,
-      seen_question: 'heavier',
+    await page.settle();
+    expect(page.element.textContent).toContain(warning.message);
+    await page.press('Do it anyway');
+    const second = page.save();
+    expect(second.request.body).toMatchObject({
+      gross_g: '400',
+      override_tokens: ['only-for-400'],
       seen_attempt_ids: ['print-x'],
     });
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
   });
 
   it('keeps the weight for another spool, and drops an answer about the first one', async () => {

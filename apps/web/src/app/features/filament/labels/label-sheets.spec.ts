@@ -46,7 +46,7 @@ describe('label sheets', () => {
 describe('what a label says and which are ticked', () => {
   it('says unknown, never 0, without an empty weight', () => {
     expect(emptyWeightText(null, false)).toBe('empty weight unknown');
-    expect(emptyWeightText('199.00', true)).toBe('empty about 199 g');
+    expect(emptyWeightText('199.00', true)).toBe('empty ≈199 g');
   });
 
   it('ticks the spools that were asked for', () => {

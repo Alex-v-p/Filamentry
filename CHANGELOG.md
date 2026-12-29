@@ -4,6 +4,9 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Save a spool with its details and amount unknown. Full uses the capacity you enter.
+- Save a weight without answering print questions. Apply measured use separately and undo either step.
+- Spool forms show what needs fixing beside the field and the save button.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - What’s left and Plates show known failures, including while a retry is planned.

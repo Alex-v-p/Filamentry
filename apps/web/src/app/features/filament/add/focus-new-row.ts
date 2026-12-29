@@ -7,7 +7,7 @@ export function focusNewRow(document: Document, link: string): void {
   let tries = 0;
 
   const look = () => {
-    const row = document.querySelector<HTMLElement>(`a[href="${link}"]`);
+    const row = document.querySelector<HTMLElement>(`a[data-spool][href="${link}"]`);
 
     if (row) {
       row.focus();

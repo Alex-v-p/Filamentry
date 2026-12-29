@@ -17,12 +17,12 @@ import { filamentLinks } from '../data/filament-links';
       <h2 class="t2">Add your first spool</h2>
 
       <p>
-        Give it a name, a material and a colour. Weigh it if you have a kitchen scale, or leave the
-        amount unknown for now. You don’t need tags or a feeder.
+        Save it now and we’ll give it a name and a code. You can add the material, colour and
+        weight later.
       </p>
 
       <a
-        class="btn pri"
+        class="btn pri min-h-11"
         [routerLink]="isOffline() ? null : links.addSpool"
         [attr.tabindex]="isOffline() ? 0 : null"
         [attr.aria-disabled]="isOffline() || null"
@@ -30,6 +30,9 @@ import { filamentLinks } from '../data/filament-links';
         <app-icon name="plus" />
         Add spool
       </a>
+      @if (isOffline()) {
+        <p class="s m">Reconnect to add a spool.</p>
+      }
     </div>
 
     <div class="col g4">

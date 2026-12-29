@@ -103,7 +103,7 @@ export function unconfirmedText(preview: WeighPreview): string {
     const difference = grams(delta_g!.replace('-', ''));
 
     return (
-      `${grams(before.net_g)} was a rough amount, so the ${difference} isn’t saved as filament ` +
+      `≈${grams(before.net_g)} was a rough amount, so the ${difference} isn’t saved as filament ` +
       `of ${name}. It only corrects the spool. ${name} stays in “Prints to confirm”.`
     );
   }

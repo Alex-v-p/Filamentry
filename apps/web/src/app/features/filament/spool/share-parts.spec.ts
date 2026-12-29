@@ -26,7 +26,7 @@ describe('the share bar of a spool', () => {
       ['extra', 19320],
       ['free', 18000],
     ]);
-    expect(bar()!.sentence).toContain('about 37 g');
+    expect(bar()!.sentence).toContain('≈37 g');
   });
 
   it('has no free part and no sentence when the spool is short', () => {

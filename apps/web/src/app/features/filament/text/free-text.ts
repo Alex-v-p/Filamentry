@@ -38,7 +38,7 @@ export function freeText(amount: AmountOut): LeftText {
   return { text: qualified(amount, roundedGrams(amount.free_g, 'free')), isShort: false };
 }
 
-/** `inRunningText` puts "About" in front, as a sentence does. */
+/** `inRunningText` puts "≈" in front, as a sentence does. */
 export function expectedLeftText(
   amount: AmountOut,
   { inRunningText = false }: { inRunningText?: boolean } = {},
@@ -58,5 +58,5 @@ export function expectedLeftText(
   const grams = roundedGrams(amount.expected_left_g, 'estimate');
   const isAbout = inRunningText && !grams.startsWith('Less than');
 
-  return { text: isAbout ? `About ${grams}` : grams, isShort: false };
+  return { text: isAbout ? `≈${grams}` : grams, isShort: false };
 }

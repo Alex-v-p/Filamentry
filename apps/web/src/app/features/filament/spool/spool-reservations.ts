@@ -153,6 +153,6 @@ export class SpoolReservations {
       return null;
     }
 
-    return { estimate: exactGrams(estimate), reserved: exactGrams(reserved) };
+    return { estimate: `≈${exactGrams(estimate)}`, reserved: exactGrams(reserved) };
   });
 }

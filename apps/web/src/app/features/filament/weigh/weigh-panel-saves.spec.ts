@@ -32,6 +32,64 @@ describe('saving in the weigh panel', () => {
 
   afterEach(cleanUpWeighing);
 
+  it('takes one extra tap to use the measured grams, with a separate key (rule 5)', async () => {
+    await page.weigh('356');
+    await page.press('Save weight');
+    const weight = page.save();
+    const evidence = { attempt_id: 'clip', version: 3, basis: 'before' };
+    weight.flush(result({ measures: { ...evidence, name: 'Clip', used_g: '23', reason: null } }));
+    await page.settle();
+
+    const url = '/api/v1/filament/weigh-ins/weigh-in-1/apply';
+    page.http.expectNone(url);
+    expect(page.finished).toBe(0);
+    await page.press('Use 23 g');
+    const use = page.http.expectOne(url);
+    expect(use.request.body).toEqual(evidence);
+    expect(keyOf(use)).not.toBe(keyOf(weight));
+    use.flush({ event_id: 'use-event', used_g: '23' });
+    await page.settle();
+    expect(page.finished).toBe(1);
+    expect(messages).toContain('Clip · 23 g used');
+  });
+
+  it('Later leaves the reading alone', async () => {
+    await page.weigh('356');
+    await page.press('Save weight');
+    page.save().flush(
+      result({
+        measures: { attempt_id: 'clip', version: 3, basis: 'before', used_g: '23', reason: null },
+      }),
+    );
+    await page.settle();
+    await page.press('Later');
+    expect(page.finished).toBe(1);
+    page.http.expectNone('/api/v1/filament/weigh-ins/weigh-in-1/apply');
+  });
+
+  it('refuses stale evidence without saving or undoing the weight again', async () => {
+    await page.weigh('356');
+    await page.press('Save weight');
+    page.save().flush(
+      result({
+        measures: { attempt_id: 'clip', version: 3, basis: 'old', used_g: '23', reason: null },
+      }),
+    );
+    await page.settle();
+    await page.press('Use 23 g');
+    page.http.expectOne('/api/v1/filament/weigh-ins/weigh-in-1/apply').flush(
+      problemBody('print_not_measured', 409, 'Check the print’s grams.'),
+      { status: 409, statusText: 'Conflict' },
+    );
+    await page.settle();
+    expect(page.finished).toBe(0);
+    expect(page.element.textContent).toContain('Weight saved');
+    expect(page.saves()).toHaveLength(0);
+    expect(messages).toEqual([]);
+    await page.press('Later');
+    expect(page.finished).toBe(1);
+  });
+
   describe('and weighing the next one', () => {
     async function saveAndGoOn(): Promise<void> {
       await page.weigh('356');
@@ -165,7 +223,7 @@ describe('saving in the weigh panel', () => {
         expect(page.weight.readOnly).toBe(false);
       });
 
-      expect(page.element.textContent).toContain('isn’t saved');
+      expect(page.element.textContent).toContain('It is used up.');
 
       page.enter('352');
       await page.pressEnter();

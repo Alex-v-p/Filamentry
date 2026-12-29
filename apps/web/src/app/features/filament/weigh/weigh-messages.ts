@@ -20,7 +20,7 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
 
   if (result.not_counted === 'empty_weight_unknown') {
     return {
-      text: `${name}: ${typedGrams} g saved. Enter the empty weight to see what is left`,
+      text: `${name}: ${typedGrams} g saved · Empty weight unknown. Stock unchanged.`,
       asksEmptyWeight: true,
     };
   }
@@ -28,7 +28,15 @@ export function savedMessage(result: WeighResult, typedGrams: string): SavedMess
   if (result.not_counted === 'order_unknown') {
     const amount = left.replace(/^At most/, 'at most');
 
-    return message(`${name}: ${amount}. This weighing isn’t counted`);
+    return message(`${name}: ${typedGrams} g saved · Timing uncertain. Still ${amount}.`);
+  }
+
+  if (result.not_counted === 'undone') {
+    return message(`${name} · This reading was undone.`);
+  }
+
+  if (result.not_counted) {
+    return message(`${name}: ${typedGrams} g saved · Below empty weight. Stock unchanged.`);
   }
 
   if (alreadyConfirmed) {

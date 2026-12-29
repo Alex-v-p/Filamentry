@@ -1,14 +1,8 @@
-"""A weighing that also says what a print used: "Yes" on "Save the 44 g with that print?" (D4, H6).
+"""Measured usage is an independent action. Only historical combined entries undo as a pair."""
 
-The weighing, the use of the print, its reported result and the end of its reservation are one act.
-It makes two entries in the history, one of the spool and one of the print, which are one step of
-the owner: both have the same request, and undoing one of them undoes the other.
-"""
-
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -22,27 +16,26 @@ from filamentry.activity.contracts import (
 )
 from filamentry.activity.sentences import amount, change
 from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.idempotency import fingerprint
+from filamentry.core.quantities import format_decimal
 from filamentry.core.signals import Provenance
-from filamentry.printer import filament_use, history, history_text
-from filamentry.printer.answers import answer_changes
+from filamentry.printer import filament_use, history, history_text, same_print, start_estimates
 from filamentry.printer.completion import confirm, take_back
-from filamentry.printer.completion_history import Confirmed, ended_by
+from filamentry.printer.completion_history import Confirmed
 from filamentry.printer.contents import contents_of
-from filamentry.printer.contracts import OwnerResult, WeighedPrint
+from filamentry.printer.contracts import AttemptState, OwnerResult, WeighedPrint
 from filamentry.printer.form_places import NOTHING_ASKED
 from filamentry.printer.history import About
-from filamentry.printer.history_format import joined
-from filamentry.printer.history_reservations import Reservations
 from filamentry.printer.history_subject import subject_of
 from filamentry.printer.models import Attempt
 from filamentry.printer.pieces import all_pieces, proposed_copies
 from filamentry.printer.results import outcome_of
 from filamentry.printer.saved_form import Confirmation, ContentResult, as_usage
 from filamentry.spools import service as spools
-from filamentry.spools.administration import NewReading, ReadingResult, UsageSuggestion
-from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, UsageLine
+from filamentry.spools.administration import NewReading, ReadingResult
+from filamentry.spools.contracts import SETTLEMENT_NUMBER_FACT, LineEffect, Settlement, UsageLine
 from filamentry.spools.history_contracts import UndoOutcome
-from filamentry.spools.print_contracts import VoidReason
+from filamentry.spools.print_contracts import Measured, SpoolChange, VoidReason
 
 # In the entry of the print: the entry of the weighing that it was saved with.
 _WEIGHED_WITH = "weighed_with"
@@ -62,34 +55,18 @@ def confirm_from_weighing(
     reading: NewReading,
     request_key: str,
 ) -> WeighedPrint:
-    """Saves the weighing, and what it shows as the use of this print, with its reported result.
-
-    Only the owner's "Yes" may call this. A print with two spools is settled for this one only.
-    When the print was confirmed for this spool in the meantime, the weighing alone is saved
-    (``used_g`` None). Raises ConflictError (``print_not_measured``) when the weighing doesn't say
-    what the print used; then nothing is saved.
-    """
-    # Prints, then plan runs, then spools. The weighing itself would lock its spool first.
+    """Compatibility entry point. The reading never confirms a result or counts pieces."""
     attempt = _locked_print(session, attempt_id)
-    filament_use.report(session, attempt)
     filament_use.lock_spools(session, attempt.planned_run_id)
-
-    if _is_confirmed_for(attempt, spool_id):
-        result = spools.record_reading(session, actor, spool_id, reading)
-
-        return _answer(attempt, result, used_g=None)
-
-    result = spools.record_reading(
-        session, actor, spool_id, replace(reading, saved_with_print=True)
+    filament_use.report(session, attempt)
+    result = spools.record_reading(session, actor, spool_id, reading)
+    return WeighedPrint(
+        attempt_id=attempt.id,
+        name=attempt.label,
+        reading=result,
+        used_g=None,
+        is_complete=attempt.settlement_complete,
     )
-    used_g = _used_by(attempt, result.suggestion)
-    before = _usage_before(attempt)
-    result_before = attempt.owner_result
-    weighing = _entry_of_weighing(session, spool_id, result)
-    confirmed = _use(session, actor, attempt, spool_id, used_g, request_key)
-    _record(session, actor, attempt, spool_id, used_g, confirmed, before, weighing, result_before)
-
-    return _answer(attempt, result, used_g)
 
 
 def _locked_print(session: Session, attempt_id: UUID) -> Attempt:
@@ -101,44 +78,187 @@ def _locked_print(session: Session, attempt_id: UUID) -> Attempt:
     return attempt
 
 
-def _answer(attempt: Attempt, result: ReadingResult, used_g: Decimal | None) -> WeighedPrint:
-    return WeighedPrint(
-        attempt_id=attempt.id,
-        name=attempt.label,
-        reading=result,
-        used_g=used_g,
-        is_complete=attempt.settlement_complete,
+@dataclass(frozen=True)
+class Measurement:
+    attempt_id: UUID
+    name: str | None
+    spool_id: UUID
+    used_g: Decimal
+    version: int
+    basis: str
+
+
+def offer_measurement(session: Session, reading: ReadingResult) -> Measurement | None:
+    """Only the new, counted reading can offer grams. Never turn a guess into a measurement."""
+    suggestion = reading.suggestion
+    if (
+        reading.weigh_in_id is None
+        or not reading.is_latest
+        or reading.not_counted is not None
+        or suggestion is None
+        or suggestion.includes_estimates
+        or len(suggestion.prints) != 1
+    ):
+        return None
+
+    attempt_id = suggestion.prints[0].attempt_id
+    attempt = session.get(Attempt, attempt_id) if attempt_id is not None else None
+    if attempt is None:
+        return None
+
+    found = _measurement(session, attempt, reading.weigh_in_id)
+    if found and found.spool_id == reading.spool_id and found.used_g == suggestion.used_g:
+        return found
+
+    return None
+
+
+def _measurement(session: Session, attempt: Attempt, weigh_in_id: UUID) -> Measurement | None:
+    if (
+        attempt.state == AttemptState.RUNNING
+        or attempt.removed_at is not None
+        or attempt.merged_into_id is not None
+        or attempt.waiting_because is not None
+        or same_print.open_questions(session, attempt)
+    ):
+        return None
+
+    for spool_id, measured in spools.measured_by_weighing(session, attempt.id).items():
+        if not isinstance(measured, Measured):
+            continue
+
+        anchor = spools.explain_balance(session, spool_id).anchor
+        if anchor is None or anchor.id != weigh_in_id or anchor.provenance != Provenance.MEASURED:
+            continue
+
+        # A loss since a mid-print weighing is only the last part, never the whole print.
+        if spools.used_before_weighing(session, attempt.id, spool_id) is not None:
+            return None
+
+        # A partial line or a second known channel must never be replaced by the whole loss.
+        lines = [line for line in as_usage(attempt.usage_lines) if line.spool_id == spool_id]
+        if len(lines) > 1 or any(
+            line.grams is not None or line.after_weigh_in_g is not None or line.part_after_unknown
+            for line in lines
+        ):
+            return None
+
+        stock = spools.get_spool(session, spool_id)
+        if stock.tare_is_guess or stock.stock.simulated != attempt.simulated:
+            return None
+
+        basis = fingerprint(
+            {
+                "reading": anchor.id,
+                "spool": spool_id,
+                "revision": stock.stock.stock_revision,
+                "attempt": attempt.id,
+                "version": attempt.version,
+                "settlement": attempt.settlement_number,
+                "used": format_decimal(measured.used_g),
+            }
+        )
+        return Measurement(
+            attempt.id, attempt.label, spool_id, measured.used_g, attempt.version, basis
+        )
+
+    return None
+
+
+def _changed() -> ConflictError:
+    return ConflictError(
+        "This reading no longer shows what that print used. Check the print’s grams.",
+        code="print_not_measured",
     )
 
 
-def _is_confirmed_for(attempt: Attempt, spool_id: UUID) -> bool:
-    if not attempt.usage_confirmed:
-        return False
+def apply_measurement(
+    session: Session,
+    actor: Actor,
+    weigh_in_id: UUID,
+    attempt_id: UUID,
+    *,
+    version: int,
+    basis: str,
+    request_key: str,
+) -> tuple[Decimal, UUID]:
+    """Re-read the ledger under the print, run and spool locks before using its evidence."""
+    attempt = _locked_print(session, attempt_id)
+    filament_use.lock_spools(session, attempt.planned_run_id)
+    filament_use.report(session, attempt)
+    session.flush()
+    found = _measurement(session, attempt, weigh_in_id)
+    if found is None or found.version != version or found.basis != basis:
+        raise _changed()
 
-    of_spool = [line for line in attempt.usage_lines if line["spool_id"] == str(spool_id)]
+    before = list(attempt.usage_lines) if attempt.usage_confirmed else None
+    lines = _lines(session, attempt, found.spool_id, found.used_g)
+    with session.begin_nested():
+        _settle_use(session, actor, attempt, lines, request_key, measured_spool=found.spool_id)
 
-    # Two colours can come from one spool: while one of them is open, the spool isn't confirmed.
-    has_all_grams = bool(of_spool) and all(line["grams"] is not None for line in of_spool)
+    subject = subject_of(session, attempt)
+    spool = history.spool_items(session, [found.spool_id])[found.spool_id]
+    usage = spools.usage_value(attempt.id)
+    event_id = history.log(
+        session,
+        actor,
+        "ledger.consumed" if before is None else "ledger.corrected",
+        attempt,
+        About(subject, (spool,), history.planned_run(session, attempt)),
+        history_text.Words(t"{subject.print} used {amount(found.used_g)} from {spool}"),
+        changes={"used": change(before, attempt.usage_lines)},
+        facts={
+            SETTLEMENT_NUMBER_FACT: attempt.settlement_number,
+            "measured_by": str(weigh_in_id),
+            "spool_id": str(found.spool_id),
+            "used_g": str(found.used_g),
+        },
+        undo=history.while_unchanged(usage, history.link(attempt.id)),
+        ends_undo=history.changed(usage),
+    )
+    return found.used_g, event_id
 
-    return attempt.settlement_complete or has_all_grams
 
-
-def _used_by(attempt: Attempt, suggestion: UsageSuggestion | None) -> Decimal:
-    is_this_one = suggestion is not None and [one.attempt_id for one in suggestion.prints] == [
-        attempt.id
-    ]
-
-    if suggestion is None or not is_this_one:
-        raise ConflictError(
-            "This weighing doesn't show what that print used.", code="print_not_measured"
+def _settle_use(
+    session: Session,
+    actor: Actor,
+    attempt: Attempt,
+    lines: tuple[UsageLine, ...],
+    request_key: str,
+    *,
+    measured_spool: UUID | None = None,
+) -> None:
+    settled = spools.settle_attempt(
+        session,
+        actor,
+        Settlement(
+            attempt_id=attempt.id,
+            planned_run_id=attempt.planned_run_id,
+            times=filament_use.times_of(attempt),
+            lines=start_estimates.with_estimates(session, attempt, lines),
+            request_key=f"{attempt.id}:{request_key}",
+            corrects=attempt.settlement_number,
+            simulated=attempt.simulated,
+            label=attempt.label,
+            record_event=False,
+        ),
+    )
+    # A weighing after the print already contains this use. Reject any other placement.
+    if not settled.changed or (
+        measured_spool is not None
+        and not any(
+            line.spool_id == measured_spool and line.effect == LineEffect.ALREADY_WEIGHED
+            for line in settled.lines
         )
+    ):
+        raise _changed()
 
-    return suggestion.used_g
+    attempt.usage_confirmed = True
+    filament_use.read_usage_again(session, attempt)
+    filament_use.report(session, attempt)
 
 
-# --- The use of the print -------------------------------------------------------------------------
-
-
+# Only for replaying a historical combined Undo.
 def _use(
     session: Session,
     actor: Actor,
@@ -177,73 +297,65 @@ def _lines(
     channels = {line.channel for line in lines if line.spool_id == spool_id}
     # Of two colours from the same spool, nobody knows how the grams are divided.
     channel = channels.pop() if len(channels) == 1 else None
-    others = dict.fromkeys(line for line in lines if line.spool_id != spool_id)
+    others = [line for line in lines if line.spool_id != spool_id]
 
     return (UsageLine(spool_id, channel, used_g, Provenance.MEASURED), *others)
 
 
-def _usage_before(attempt: Attempt) -> list[dict[str, Any]] | None:
-    """None: nothing was confirmed yet."""
-    return list(attempt.usage_lines) if attempt.usage_confirmed else None
+def _undo_measurement(session: Session, actor: Actor, event_id: UUID) -> UndoOutcome | None:
+    entry = activity.get_event(session, event_id)
+    undo = True
+    while entry.undoes_event_id is not None:
+        entry = activity.get_event(session, entry.undoes_event_id)
+        undo = not undo
 
+    if "measured_by" not in entry.facts or entry.target_id is None:
+        return None
 
-# --- History --------------------------------------------------------------------------------------
+    attempt = _locked_print(session, entry.target_id)
+    filament_use.lock_spools(session, attempt.planned_run_id)
+    activity.require_undoable(session, event_id)
+    key = f"undo:{event_id}:{attempt.version}"
+    restore = entry.changes["used"]["from" if undo else "to"]
+    amounts: tuple[SpoolChange, ...] = ()
+    if restore is None:
+        voided = spools.void_usage(session, attempt.id, key, because=VoidReason.UNDONE)
+        amounts = voided.went_back
+        attempt.usage_confirmed = False
+        attempt.usage_lines = []
+        attempt.settlement_number = None
+        attempt.settlement_complete = False
+        filament_use.report(session, attempt)
+    else:
+        if not undo:
+            evidence = _measurement(session, attempt, UUID(entry.facts["measured_by"]))
+            if evidence is None or evidence.used_g != Decimal(entry.facts["used_g"]):
+                raise _changed()
 
+        _settle_use(
+            session,
+            actor,
+            attempt,
+            as_usage(restore),
+            key,
+            measured_spool=None if undo else UUID(entry.facts["spool_id"]),
+        )
 
-def _record(
-    session: Session,
-    actor: Actor,
-    attempt: Attempt,
-    spool_id: UUID,
-    used_g: Decimal,
-    confirmed: Confirmed,
-    before: list[dict[str, Any]] | None,
-    weighing: ActivityEntry,
-    result_before: str | None,
-) -> None:
-    subject = subject_of(session, attempt)
-    words = history_text.result_saved(
-        actor, subject, confirmed.after, Reservations(), has_grams=True
-    )
-    spool = history.spool_items(session, [spool_id])[spool_id]
-    kept = Reservations(kept=history.reserved_for(session, attempt.planned_run_id))
-    detail = joined([words.detail, t"{amount(used_g)} of {spool} used.", *kept.lines])
-    usage = spools.usage_value(attempt.id)
-    history.log(
+    words = activity.undo_text(session, event_id)
+    step = activity.record(
         session,
-        actor,
-        "ledger.consumed",
-        attempt,
-        About(subject, (spool, *kept.spools), history.planned_run(session, attempt)),
-        history_text.Words(words.sentence, detail, words.in_print, words.in_model),
-        changes={
-            **answer_changes(confirmed.before, confirmed.after),
-            "used": change(before, attempt.usage_lines),
-        },
-        facts={
-            history.RESULT_FACT: confirmed.after.state.value,
-            SETTLEMENT_NUMBER_FACT: attempt.settlement_number,
-            _WEIGHED_WITH: str(weighing.id),
-            "spool_id": str(spool_id),
-            "used_g": str(used_g),
-            "result_before": result_before,
-        },
-        undo=history.while_unchanged(
-            usage, history.outcome(attempt.id), history.pieces(attempt.id)
+        ActivityEvent(
+            actor=actor,
+            action="ledger.undone" if undo else "ledger.put_back",
+            target_type="attempt",
+            target_id=attempt.id,
+            target_label=attempt.label,
+            sentence=words.sentence,
+            detail=words.detail,
+            undoes_event_id=event_id,
         ),
-        ends_undo={**ended_by(attempt, confirmed), **history.changed(usage)},
     )
-
-
-def _entry_of_weighing(session: Session, spool_id: UUID, result: ReadingResult) -> ActivityEntry:
-    entries, _ = activity.list_events(
-        session, ActivityFilter(item_ids=(spool_id,), actions=_WEIGHED), limit=_LOOK_BACK
-    )
-
-    return next(entry for entry in entries if entry.facts["weigh_in_id"] == str(result.weigh_in_id))
-
-
-# --- Undo -----------------------------------------------------------------------------------------
+    return UndoOutcome(event_id=step, amounts=amounts)
 
 
 @dataclass(frozen=True)
@@ -264,6 +376,10 @@ def undo_with_print(
     ``event_id`` is the entry of either. None: this entry is not of such a weighing, and nothing
     was done. The print gets the answers it had. Raises what ``spools.service.undo`` raises.
     """
+    measured = _undo_measurement(session, actor, event_id)
+    if measured is not None:
+        return measured
+
     pair = _pair_of(session, event_id)
 
     if pair is None or pair.saved.target_id is None:

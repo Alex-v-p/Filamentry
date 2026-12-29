@@ -92,7 +92,7 @@ export class WeighPanelPage {
   /** Types without waiting for anything. */
   enter(value: string, input = this.weight): void {
     input.value = value;
-    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   async type(value: string): Promise<void> {
@@ -111,6 +111,10 @@ export class WeighPanelPage {
   }
 
   async choose(index: number): Promise<void> {
+    const timing = this.radios[index].closest('details');
+    if (timing && !timing.open) {
+      timing.querySelector('summary')!.click();
+    }
     this.radios[index].click();
     await this.settle(AFTER_TYPING_MS);
   }
@@ -123,7 +127,7 @@ export class WeighPanelPage {
   }
 
   async pressEnter(): Promise<void> {
-    this.weight.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    this.weight.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await this.settle();
   }
 

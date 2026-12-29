@@ -24,6 +24,10 @@ export class SpoolChanges {
 
   private readonly count = signal(0);
 
+  readonly added = signal<Pick<components['schemas']['SpoolView'], 'id' | 'code' | 'label'> & {
+    event_id?: string | null;
+  } | null>(null);
+
   /** Rises with every saved change. */
   readonly revision = this.count.asReadonly();
 
@@ -58,6 +62,9 @@ export class SpoolChanges {
           idempotencyKey,
         }),
       done: (result) => {
+        if (this.added()?.event_id === eventId) {
+          this.added.set(null);
+        }
         this.changed();
 
         const text = done?.(result as UndoResult | null);

@@ -3,8 +3,8 @@ import { amount, weighing } from './test-amounts';
 
 describe('On the spool (list and slot card)', () => {
   it.each([
-    ['estimated', '29.52', 'About 30 g'],
-    ['rough', '500.00', 'About 500 g'],
+    ['estimated', '29.52', '≈30 g'],
+    ['rough', '500.00', '≈500 g'],
     ['at_most', '192.00', 'At most 192 g'],
     ['probably_empty', '-2.00', 'Probably empty'],
     ['measured', '0.00', '0 g'],
@@ -21,7 +21,7 @@ describe('On the spool (list and slot card)', () => {
     const old = amount({ certainty: 'old_reading' });
 
     expect(onSpoolText(old)).toBe('192 g');
-    expect(onSpoolText({ ...old, estimated_since_g: '12.70' })).toBe('About 192 g');
+    expect(onSpoolText({ ...old, estimated_since_g: '12.70' })).toBe('≈192 g');
   });
 
   it('shows the scale weight only while the number is exactly that weighing', () => {

@@ -7,6 +7,7 @@ import { AddValues, addBody, addRules, emptyValues } from './add-values';
 function values(changes: Partial<AddValues> = {}): AddValues {
   return {
     ...emptyValues('Black E'),
+    howMuch: 'weigh',
     material: 'PETG',
     colour: 'Black',
     gross: '1214.00',
@@ -33,8 +34,13 @@ describe('a new spool', () => {
     expect(mistakes({})).toEqual([]);
   });
 
-  it('asks for a weight or the other answer, for both weights', () => {
-    expect(mistakes({ gross: null, tare: null })).toEqual(['gross', 'tare']);
+  it('requires only the chosen shortcut’s defining value (quick rule 2)', () => {
+    expect(mistakes({ gross: null, tare: null })).toEqual(['gross']);
+    expect(mistakes({ howMuch: 'rough' })).toEqual(['rough']);
+    expect(mistakes({ howMuch: 'full' })).toEqual(['full']);
+    expect(addBody(values({ howMuch: 'full', full: '750' })).reading).toEqual({
+      rough_net_g: '750',
+    });
   });
 
   it('accepts an unknown empty weight and an unknown amount', () => {
@@ -42,15 +48,20 @@ describe('a new spool', () => {
     expect(mistakes({ howMuch: 'unknown', gross: null, tare: null })).toEqual([]);
   });
 
-  it('refuses a weight below the empty spool', () => {
-    expect(mistakes({ gross: '180.00' })).toEqual(['gross']);
+  it('keeps a below-tare reading as evidence (quick rule 5)', () => {
+    expect(mistakes({ gross: '180.00' })).toEqual([]);
+    expect(addBody(values({ gross: '180.00' })).reading).toEqual({
+      gross_g: '180.00',
+      tare_g: '214.00',
+    });
   });
 
-  it('needs a material, a colour and a full weight within range', () => {
-    expect(mistakes({ material: null, colour: null, full: '0.00' })).toEqual([
-      'material',
-      'colour',
+  it('allows missing descriptions but still checks supplied numbers (quick rule 2)', () => {
+    expect(mistakes({ material: null, colour: null, full: '0.00' })).toEqual(['full']);
+    expect(mistakes({ full: '10001', tare: '2001', gross: '10000' }).sort()).toEqual([
       'full',
+      'gross',
+      'tare',
     ]);
   });
 

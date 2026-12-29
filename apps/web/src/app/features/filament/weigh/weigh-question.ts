@@ -52,12 +52,8 @@ export function createQuestion(sources: QuestionSources) {
     return answer && answer.attemptId === shown().running?.attempt_id ? answer.value : null;
   });
 
-  /** "Yes" is chosen beforehand, for every print anew. */
-  const useForPrint = computed(() => {
-    const answer = values()?.useForPrint ?? null;
-
-    return answer && answer.attemptId === shown().measured?.attempt_id ? answer.value : true;
-  });
+  // Legacy drafts may include an old answer. Saving the reading never applies it.
+  const useForPrint = computed(() => false);
 
   /**
    * While another answer is worked out for the same grams, the last one stays on screen, so that
@@ -139,7 +135,7 @@ export function createQuestion(sources: QuestionSources) {
 
       return {
         question: latest ?? answered,
-        attemptId: answeredPrint ?? measured?.attempt_id ?? null,
+        attemptId: answeredPrint ?? running?.attempt_id ?? measured?.attempt_id ?? null,
         attemptIds,
         useForPrint: measured ? useForPrint() : null,
       };

@@ -3,7 +3,7 @@ import { SchemaPath, SchemaPathTree, validate } from '@angular/forms/signals';
 
 import type { components } from '../../../core/api/generated/api';
 import type { FieldDescriptions, FilamentColour } from '../../../shared/ui/forms';
-import { lengthProblem, nameRule } from '../../../shared/ui/forms/values/text-rules';
+import { lengthProblem } from '../../../shared/ui/forms/values/text-rules';
 import { SWATCHES } from '../../../shared/ui/forms/values/colour';
 import { sameGrams } from '../../../shared/ui/forms/values/grams-text';
 import { isLess, isPositive } from '../text/compare-grams';
@@ -57,7 +57,7 @@ export const EMPTY_DESCRIPTION: DescriptionValues = {
   finish: '',
   lot: '',
   price: '',
-  full: '1000.00',
+  full: null,
 };
 
 export const DESCRIPTION_FIELDS: FieldDescriptions<DescriptionValues> = {
@@ -81,24 +81,8 @@ export const DESCRIPTION_FIELDS: FieldDescriptions<DescriptionValues> = {
 
 type SpoolView = components['schemas']['SpoolView'];
 
-/** What a stored spool doesn't know. Editing it may leave that unknown. */
-export interface UnknownBefore {
-  colour: () => boolean;
-
-  full: () => boolean;
-}
-
-const ALL_REQUIRED: UnknownBefore = { colour: () => false, full: () => false };
-
-export function descriptionRules(
-  path: SchemaPathTree<DescriptionValues>,
-  unknownBefore: UnknownBefore = ALL_REQUIRED,
-): void {
-  nameRule(path.name, 'Give the spool a name.', LONGEST_NAME);
-
-  validate(path.material, ({ value }) =>
-    value() === null ? { kind: 'required', message: 'Choose a material.' } : null,
-  );
+export function descriptionRules(path: SchemaPathTree<DescriptionValues>): void {
+  optionalText(path.name);
 
   validate(path.materialOther, ({ value, valueOf }) => {
     if (valueOf(path.material) !== OTHER) {
@@ -106,22 +90,10 @@ export function descriptionRules(
     }
 
     const text = value().trim();
-    const message = text ? lengthProblem(text, LONGEST_MATERIAL) : 'Choose a material.';
+    const message = lengthProblem(text, LONGEST_MATERIAL);
 
     return message ? { kind: 'material', message } : null;
   });
-
-  validate(path.colour, ({ value }) =>
-    value() === null && !unknownBefore.colour()
-      ? { kind: 'required', message: 'Choose a colour.' }
-      : null,
-  );
-
-  validate(path.otherColour, ({ value, valueOf }) =>
-    valueOf(path.colour) === OTHER && value() === null
-      ? { kind: 'required', message: 'Choose a colour.' }
-      : null,
-  );
 
   for (const field of [path.brand, path.family, path.finish, path.lot]) {
     optionalText(field);
@@ -138,11 +110,11 @@ export function descriptionRules(
   validate(path.full, ({ value }) => {
     const grams = value();
 
-    if (grams === null && unknownBefore.full()) {
+    if (grams === null) {
       return null;
     }
 
-    const isInRange = grams !== null && isPositive(grams) && !isLess(grams, '1');
+    const isInRange = isPositive(grams) && !isLess(grams, '1');
 
     return isInRange && !isLess('10000', grams)
       ? null
@@ -191,8 +163,8 @@ export function descriptionBody(values: DescriptionValues, stored?: SpoolView) {
   const text = (typed: string) => typed.trim() || null;
 
   return {
-    label: values.name.trim(),
-    material: materialOf(values),
+    label: text(values.name),
+    material: text(materialOf(values)),
     colour_name: colour?.name ?? null,
     colour_hex: colour?.hex ?? null,
     brand: text(values.brand),
@@ -231,8 +203,8 @@ export function descriptionOf(spool: SpoolView): DescriptionValues {
 
   return {
     name: spool.label,
-    material: material ?? OTHER,
-    materialOther: material ? '' : spool.material,
+    material: material ?? (spool.material ? OTHER : null),
+    materialOther: material ? '' : (spool.material ?? ''),
     colour: chip ?? (otherColour ? OTHER : null),
     otherColour,
     brand: spool.brand ?? '',

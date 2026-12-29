@@ -45,7 +45,7 @@ export interface WeighValues {
 
   when: AnswerAboutPrint<WeighedWhen> | null;
 
-  /** Null is "Yes", which is chosen beforehand. */
+  /** Retained for drafts from before usage became a separate action. */
   useForPrint: AnswerAboutPrint<boolean> | null;
 
   isHeavierRight: boolean;
@@ -82,14 +82,22 @@ export function previewRequest(values: WeighValues): WeighRequest {
   });
 }
 
-export function weighRequest(values: WeighValues): WeighRequest {
+export const READING_ONLY = {
+  weight_only: true,
+  retain_uncounted: true,
+  override_tokens: [] as string[],
+} as const;
+
+export function weighRequest(values: WeighValues, tokens: string[] = []): WeighRequest {
   return {
+    ...READING_ONLY,
+    override_tokens: tokens,
     gross_g: readGrams(values.weight, SCALE_WEIGHT).value,
     tare_g: readGrams(values.tare, EMPTY_SPOOL_WEIGHT).value,
     corrects_amount: false,
-    when: values.when?.value ?? null,
-    use_for_print: values.seen.useForPrint,
-    heavier_is_right: values.isHeavierRight,
+    when: values.when?.value ?? (values.seen.question === 'print_running' ? 'not_sure' : null),
+    use_for_print: false,
+    heavier_is_right: false,
     seen_question: values.seen.question,
     seen_attempt_id: values.seen.attemptId,
     seen_attempt_ids: values.seen.attemptIds,
@@ -134,6 +142,9 @@ export function createWeighForm(options: WeighFormOptions) {
       forAttemptId: { label: 'Print', noun: 'the print', same },
     },
     rules: (path) => {
+      validate(path.spoolId, ({ value }) =>
+        value() ? null : { kind: 'required', message: 'Choose the spool you weighed.' },
+      );
       validate(path.weight, ({ value }) => {
         const { problem } = readGrams(value(), SCALE_WEIGHT);
 
@@ -145,8 +156,8 @@ export function createWeighForm(options: WeighFormOptions) {
         return problem ? { kind: 'grams', message: problem } : null;
       });
     },
-    send: ({ values, idempotencyKey }) =>
-      options.send(values.spoolId!, weighRequest(values), idempotencyKey),
+    send: ({ values, idempotencyKey, override_tokens }) =>
+      options.send(values.spoolId!, weighRequest(values, override_tokens), idempotencyKey),
     readStored: (result) => of(result as unknown as WeighResult),
     whenClosed: {
       name: () => `the weight of ${options.spoolName()}`,

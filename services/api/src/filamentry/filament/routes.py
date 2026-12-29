@@ -240,12 +240,15 @@ def add_weigh_in(
     spool_id: UUID,
     request: WeighRequest,
 ) -> WeighResult:
-    """409 ``question_changed`` with a new preview when another question applies by now."""
+    """Record the reading alone. A heavier amount can require a fresh override."""
+    # A pending save from an older client must still match its stored request fingerprint.
+    added = {"weight_only", "retain_uncounted", "basis", "version", "override_tokens"}
+    legacy = added.isdisjoint(request.model_fields_set)
     return run_once(
         session,
         scope=f"filament.weigh:{spool_id}",
         key=key,
-        request=request,
+        request=request.model_dump(mode="json", exclude=added) if legacy else request,
         result_type=WeighResult,
         operation=lambda: service.save_weighing(session, actor, spool_id, request, key),
     )

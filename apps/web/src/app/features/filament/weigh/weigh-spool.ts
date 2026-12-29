@@ -4,7 +4,7 @@ import { forkJoin } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
-import { roundedGrams } from '../text/amount-text';
+import { exactGrams } from '../text/amount-text';
 import type { SpoolView } from './weigh-types';
 
 /** Call in an injection context. */
@@ -33,7 +33,7 @@ export function savedTareOf(spool: SpoolView | undefined) {
   const guess = copied ? `A guess, copied from ${copied}` : 'A guess';
 
   return {
-    grams: roundedGrams(spool.saved_tare_g, 'onSpool'),
+    grams: `${spool.tare_is_guess ? '≈' : ''}${exactGrams(spool.saved_tare_g)}`,
     source: spool.tare_is_guess ? guess : 'Saved with this spool',
     button: spool.tare_is_guess ? 'Confirm or change' : 'Change',
   };

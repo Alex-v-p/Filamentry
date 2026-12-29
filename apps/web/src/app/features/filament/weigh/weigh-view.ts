@@ -56,13 +56,11 @@ function contextOf(running: PrintInQuestion, slot: number | null): string | null
 }
 
 function belowEmpty(preview: WeighPreview): Message {
-  const below = roundedGrams(preview.below_empty_by_g ?? '0', 'onSpool');
+  const below = preview.below_empty_by_g && roundedGrams(preview.below_empty_by_g, 'onSpool');
 
   return {
-    title: `That’s ${below} less than the empty spool.`,
-    text:
-      `Check that nothing else touches the scale and that this is ${preview.spool.label}. ` +
-      'If the empty weight is wrong, change that instead.',
+    title: below ? `That’s ${below} less than the empty spool.` : 'Below the empty weight.',
+    text: 'You can save the reading. It won’t change the amount left.',
   };
 }
 
@@ -83,7 +81,7 @@ function messageOf({ preview, running }: WeighState): Message | null {
 
   switch (question) {
     case 'heavier':
-      return { title: changed, text: 'A spool can’t gain filament. Is this the right spool?' };
+      return { title: changed, text: 'Check the spool and the reading.' };
     case 'short': {
       const short = roundedGrams(preview.after.short_g ?? '0', 'short').replace(/ short$/, '');
       const atLeast = preview.after.short_is_at_least ? 'at least ' : '';

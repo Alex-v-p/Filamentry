@@ -10,6 +10,7 @@ import { ToastAction, Toasts } from '../../../shared/ui/toast';
 import { filamentLinks } from '../data/filament-links';
 import type { SpoolRef, WeighResult } from '../data/filament-types';
 import { openEmptyWeightDialog } from '../forms/empty-weight-dialog';
+import { ApplyMeasurement, usageOffer } from './apply-reading';
 import { UndoFilamentEntry } from './undo-entry';
 import { savedMessage } from './weigh-messages';
 
@@ -23,12 +24,21 @@ export class AfterWeighing {
 
   private readonly toasts = inject(Toasts);
 
+  private readonly apply = inject(ApplyMeasurement);
+
   private readonly undo = inject(UndoFilamentEntry);
 
   /** `typed` is the weight as it was typed, for a weighing that waits for the empty weight. */
   tell(result: WeighResult, typed: string): void {
     const message = savedMessage(result, typed.trim());
     let action = this.undoAction(result);
+
+    const offer = usageOffer(result);
+    if (offer) {
+      action = { label: `Use ${offer.grams}`, run: () => void this.apply.use(offer) };
+      this.toasts.success(`${message.text} · ${offer.name}`, { action });
+      return;
+    }
 
     if (message.asksEmptyWeight) {
       action = { label: 'Enter it', run: () => this.enterEmptyWeight(result.spool.id) };
@@ -55,7 +65,7 @@ export class AfterWeighing {
     return withAnswerLimit(next).pipe(
       switchMap(({ spool }) => {
         // A weighing that waits for the empty weight says so, also on the way to the next spool.
-        if (result.not_counted === 'empty_weight_unknown') {
+        if (result.not_counted || usageOffer(result)) {
           this.tell(result, typed);
 
           return of(spool);

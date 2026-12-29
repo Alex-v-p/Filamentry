@@ -40,7 +40,7 @@ export function reservationRows(
       plate: plateText(hold),
       parts: hold.planned?.part_names.join(', ') ?? '',
       starts: startsText(hold, now, usesFullDates),
-      estimate: hold.estimate_g === null ? 'Unknown' : exactGrams(hold.estimate_g),
+      estimate: hold.estimate_g === null ? 'Unknown' : `≈${exactGrams(hold.estimate_g)}`,
       reserved: exactGrams(hold.grams),
       now: nowText(hold),
     }));
