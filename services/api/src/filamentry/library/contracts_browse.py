@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 # "Unknown" is a normal choice for a material, a colour, a maker and a printer.
@@ -238,13 +239,18 @@ class Choice:
 
 
 @dataclass(frozen=True)
+class TagChoice(Choice):
+    automatic_origin: Literal["ai", "sample_ai"] | None = None
+
+
+@dataclass(frozen=True)
 class FilterChoices:
     """Every choice of the library's own filters. What gives nothing is there with 0."""
 
     total: int  # with every filter as it is now
     materials: tuple[Choice, ...]
     colours: tuple[Choice, ...]
-    tags: tuple[Choice, ...]
+    tags: tuple[TagChoice, ...]
     collections: tuple[Choice, ...]
     creators: tuple[Choice, ...]
     source_kinds: tuple[Choice, ...]

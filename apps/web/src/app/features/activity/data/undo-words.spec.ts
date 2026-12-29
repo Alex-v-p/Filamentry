@@ -93,6 +93,9 @@ describe('the words of the undo window', () => {
     expect(textOf({ reason: 'overlaps_day_at_home', date: '2026-01-24' })).toBe(
       'Can’t be undone: these hours overlap a day at home, 24 Jan.',
     );
+    expect(textOf({ reason: 'overlaps_day_at_home', date: '2025-12-28' })).toBe(
+      'Can’t be undone: these hours overlap a day at home, 28 Dec 2025.',
+    );
   });
 
   it('says that the spool was weighed again', () => {

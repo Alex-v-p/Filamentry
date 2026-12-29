@@ -183,8 +183,10 @@ def test_ai_is_off_in_settings_when_neither_provider_is_set_up(
 
     settings = client.get(SETTINGS).json()
     assert (settings["ai_on"], settings["node"]["state"]) == (False, "not_configured")
+    assert settings["ai_saved_on"] is True
     saved = client.put(SETTINGS, json={**settings, "answers_on": False})
     assert saved.status_code == 200 and saved.json()["settings"]["ai_on"] is False
+    assert saved.json()["settings"]["ai_saved_on"] is True
     with session_factory() as session:
         assert service.controls(session).enabled
 

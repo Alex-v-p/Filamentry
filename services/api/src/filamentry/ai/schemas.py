@@ -188,6 +188,8 @@ class AiSettingsPage(AiSettingValues):
     node: AiNode
     # Only with demo data and without a real node.
     has_sample_ai: bool
+    # The stored switch. Older saved responses may only carry the effective ai_on.
+    ai_saved_on: bool | None = None
 
 
 class AiSettingsSaved(BaseModel):

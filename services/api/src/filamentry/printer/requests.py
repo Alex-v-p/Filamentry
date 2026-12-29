@@ -77,7 +77,6 @@ def new_attempt_of(session: Session, request: LogAttemptRequest) -> NewAttempt:
         form=form,
         imported=request.imported,
         history_grams=request.history_grams,
-        allow_running_start_skew=False,
     )
 
 

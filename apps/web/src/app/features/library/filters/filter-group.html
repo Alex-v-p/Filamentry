@@ -28,6 +28,14 @@
 
           <span class="grow [overflow-wrap:anywhere]">{{ row.words }}</span>
 
+          @if (row.automaticOrigin) {
+            <span class="s m">Added by AI</span>
+
+            @if (row.automaticOrigin === 'sample_ai') {
+              <app-sample-mark />
+            }
+          }
+
           @if (row.count === undefined) {
             <span class="skel block h-3 w-5" aria-hidden="true"></span>
           } @else if (row.count !== null) {

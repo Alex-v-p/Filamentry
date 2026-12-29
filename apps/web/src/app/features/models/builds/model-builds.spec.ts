@@ -183,6 +183,7 @@ describe('ModelBuilds', () => {
             prints: [
               {
                 outcome: 'failed',
+                project_id: 'build',
                 copies_good: 0,
                 copies_failed: 1,
                 finished_at: '2026-12-28T19:00:00Z',
@@ -208,6 +209,7 @@ describe('ModelBuilds', () => {
             prints: [
               {
                 outcome: 'failed',
+                project_id: 'build',
                 copies_good: null,
                 copies_failed: null,
                 finished_at: '2026-12-28T19:00:00Z',
@@ -220,6 +222,39 @@ describe('ModelBuilds', () => {
 
     expect(text().match(/Failed on 28 Dec, 1 piece still needed/g)).toHaveLength(2);
     expect(text().match(/1 planned/g)).toHaveLength(2);
+  });
+
+  it('only shows a failed print on the build it was made for', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T10:00:00Z'));
+    const [part] = detail.parts;
+    await open([project, { ...project, project_id: 'other' }], {
+      parts: [
+        {
+          ...part,
+          revisions: [
+            {
+              prints: [
+                {
+                  project_id: 'other',
+                  outcome: 'failed',
+                  copies_failed: 1,
+                  finished_at: '2026-12-28T19:00:00Z',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(text()).not.toContain('Failed on 28 Dec');
+
+    const menu: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+    menu.value = 'other';
+    menu.dispatchEvent(new Event('change'));
+    await settle();
+
+    expect(text()).toContain('Failed on 28 Dec');
   });
 
   it('puts the part actions behind menus with one link to the plan', async () => {

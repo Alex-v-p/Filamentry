@@ -322,6 +322,8 @@ class AttemptSummary:
     # False: ``contents`` is only the known part, possibly nothing. Count this plate as unknown,
     # never as 0 good copies.
     contents_known: bool = False
+    # Confirmed spool identities for a print logged by hand, even if some grams are unknown.
+    used_spool_ids: frozenset[UUID] = frozenset()
 
 
 # --- What happened during a print -----------------------------------------------------------------

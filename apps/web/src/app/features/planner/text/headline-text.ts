@@ -22,7 +22,9 @@ export function headlineWords(
   const starts = headline.starts
     ? (headline.starts.name ?? plateLabel(headline.starts))
     : 'the next plate';
-  const takesOff = headline.takes_off ? headline.takes_off.name || 'the print on the bed' : onBed;
+  const takesOff = headline.takes_off
+    ? headline.takes_off.name || 'the print on the bed'
+    : (headline.takes_off_name ?? onBed);
   const takeOff = `Take off ${takesOff || 'the print on the bed'}`;
   const start = `start ${starts} from OrcaSlicer`;
   const checkFit = `Check the fit before starting ${starts} from OrcaSlicer.`;

@@ -89,6 +89,33 @@ describe('the page of one print', () => {
     cleanUpPage();
   });
 
+  it.each([
+    ['2026-12-28T10:00:00Z', '28 Dec, 11:00'],
+    ['2025-12-28T10:00:00Z', '28 Dec 2025, 11:00'],
+  ])('shows when the earlier plan was accepted', async (acceptedAt, expected) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-29T12:00:00Z'));
+    const { fixture, http } = await openPrint();
+    await settle();
+    http.expectOne('/api/v1/printer/prints/print-1').flush({
+      ...PRINT,
+      plans: {
+        accepted_during: null,
+        at_start: {
+          plan_id: 'earlier-plan',
+          number: 2,
+          accepted_at: acceptedAt,
+          plates: 1,
+          reserved_g: '12',
+          is_demo: false,
+          is_accepted_now: false,
+        },
+      },
+    });
+    await settle();
+
+    expect(fixture.nativeElement.textContent).toContain(`Version 2, accepted ${expected}.`);
+  });
+
   it('draws filled observation lanes with times and names the gaps in the table', async () => {
     const { fixture, http } = await openPrint();
     const attempt = { ...PRINT.attempt, origin: 'observed' };

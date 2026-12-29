@@ -158,6 +158,7 @@ describe('AI settings and runs', () => {
     const { page } = await openPage(
       {
         ...READY,
+        ai_on: false,
         node: { ...READY.node, state: 'not_configured', name: 'Demo AI', checked_at: null },
       },
       {
@@ -465,6 +466,8 @@ describe('AI settings and runs', () => {
   it('shows the confirmed Use AI value while the sample AI is off', async () => {
     const { switches, page } = await openPage({
       ...READY,
+      ai_on: false,
+      ai_saved_on: true,
       has_sample_ai: true,
       node: { ...READY.node, state: 'not_configured' },
     });

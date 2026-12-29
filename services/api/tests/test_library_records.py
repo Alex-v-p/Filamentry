@@ -81,6 +81,25 @@ def test_an_automatic_tag_is_marked_and_can_be_undone(session: Session, model_id
     assert "bracket" not in tags(session, model_id)
 
 
+def test_filter_choices_mark_an_automatic_ai_tag_until_it_is_kept(
+    session: Session, model_id: UUID
+) -> None:
+    proposal_id = suggest(session, model_id, "bracket")
+    library.decide_tag(session, AUTOMATIC, proposal_id, accept=True)
+
+    def origins() -> dict[str, str | None]:
+        return {
+            choice.label: choice.automatic_origin
+            for choice in library.filter_choices(session, LibraryQuery()).tags
+        }
+
+    assert origins() == {"PETG": None, "bracket": "ai"}
+
+    library.set_tag_lock(session, OWNER, model_id, "bracket", True)
+
+    assert origins() == {"PETG": None, "bracket": None}
+
+
 def test_proposals_never_change_the_owners_own_tags(session: Session, model_id: UUID) -> None:
     library.set_tag_lock(session, OWNER, model_id, "petg", True)
     proposal_id = suggest(session, model_id, "PETG")

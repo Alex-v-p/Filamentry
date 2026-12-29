@@ -45,6 +45,7 @@ import {
   nodeState,
   providerReason,
   settingsUpdate,
+  switchValue,
   testBlock,
 } from './settings-words';
 
@@ -96,6 +97,7 @@ export class AiSettingsPage {
   protected readonly stepLabel = STEP_LABELS;
   protected readonly stepOutcome = STEP_OUTCOMES;
   protected readonly providerReason = providerReason;
+  protected readonly switchValue = switchValue;
 
   protected readonly detection = createResource({
     params: () => true,
@@ -288,7 +290,7 @@ export class AiSettingsPage {
     value: boolean,
     control: SwitchField,
   ): Promise<void> {
-    const savedValue = settings[row.key];
+    const savedValue = switchValue(settings, row.key);
 
     // Resetting the model emits checkedChange as well. Only a new choice can be saved.
     if (value === savedValue) {

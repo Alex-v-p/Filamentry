@@ -68,14 +68,14 @@
             @if (
               !needsSetup() ||
               row.key === 'tags_for_new_models' ||
-              (row.key === 'ai_on' && current.has_sample_ai && current.ai_on)
+              (row.key === 'ai_on' && switchValue(current, row.key))
             ) {
               <app-setting-row [title]="row.label" [text]="row.hint ?? ''" stacks>
                 <app-switch-field
                   #control
                   [label]="row.label"
                   hideLabel
-                  [checked]="current[row.key]"
+                  [checked]="switchValue(current, row.key)"
                   [disabled]="actions.busy() || confirmation() || settings.refreshFailed()"
                   [unavailable]="offline() ? 'Needs a connection' : row.reason"
                   [saveStatus]="actions.isSaving(row.key) ? actions.status() : 'idle'"

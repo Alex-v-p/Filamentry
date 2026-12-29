@@ -6,6 +6,7 @@ shows that a repeat changes nothing. The rows about linking, merging and removin
 ``test_printer_merges.py`` and ``test_printer_removing.py``.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -353,7 +354,10 @@ def test_route_19_still_printing_holds_its_spool_until_it_is_finished(workshop: 
             "ended_at": at("19:31").isoformat(),
         },
         {"result": "good", "started_at": at("19:31").isoformat()},
-        {"status": "started", "started_at": at("19:31").isoformat()},
+        {
+            "status": "started",
+            "started_at": (at("19:35") + timedelta(seconds=1)).isoformat(),
+        },
     ],
     ids=["future-end", "future-start-without-end", "future-start-still-printing"],
 )
@@ -375,6 +379,25 @@ def test_logging_a_future_time_leaves_the_print_and_spool_unchanged(
     assert answer.status_code == 422, answer.text
     assert answer.json()["code"] == "in_the_future"
     assert workshop.everything() == before
+
+
+def test_logging_a_running_print_allows_five_minutes_of_clock_skew(
+    workshop: Workshop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(print_times, "utc_now", lambda: at("19:30"))
+    answer = workshop.client.post(
+        ATTEMPTS,
+        headers=key(),
+        json={
+            "status": "started",
+            "name": "Synthetic hook",
+            "started_at": at("19:35").isoformat(),
+            "lines": [workshop.line("Black C", None)],
+        },
+    )
+
+    assert answer.status_code == 201, answer.text
+    assert answer.json()["state"] == "running"
 
 
 def test_a_print_logged_with_a_result_but_no_times_has_ended(workshop: Workshop) -> None:

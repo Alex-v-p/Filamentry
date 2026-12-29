@@ -49,10 +49,10 @@ from filamentry.planner.schemas_follow import (
     PlateSort,
     PlatesView,
 )
-from filamentry.printer import completion
+from filamentry.printer import completion, filament_use
 from filamentry.printer import service as printer
 from filamentry.printer.attempts import get_attempt
-from filamentry.printer.contracts import OwnerResult
+from filamentry.printer.contracts import AttemptState, OwnerResult
 from filamentry.printer.saved_form import Confirmation
 from filamentry.spools import service as spools
 from filamentry.spools.administration import NewReading
@@ -373,6 +373,26 @@ def test_a_print_outside_the_plan_without_an_end_leaves_no_clock_times(
     assert page.totals.waiting_s is None
     assert page.to_weigh is not None
     assert [one.label for one in page.to_weigh.spools] == ["Black A", "White"]
+
+
+def test_headline_names_an_ended_print_outside_the_plan(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = accepted_plan(session, monkeypatch)
+    scene.set_clock("2026-01-15 18:16")
+    attempt = scene.start_label()
+    scene.set_clock("2026-01-15 18:40")
+    attempt.state = AttemptState.SUCCEEDED
+    attempt.ended_after = attempt.ended_by = at("2026-01-15 18:40")
+    session.flush()
+    filament_use.report(session, attempt)
+
+    page = read_page(session)
+
+    assert page.running is None
+    assert page.headline is not None
+    assert page.headline.takes_off is None
+    assert page.headline.takes_off_name == "Two-tone label"
 
 
 def test_a_risky_plate_is_named_until_the_owner_keeps_the_plan(

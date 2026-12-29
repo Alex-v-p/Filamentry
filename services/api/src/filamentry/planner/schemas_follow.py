@@ -55,6 +55,7 @@ class HeadlineView(BaseModel):
     be_on_time: bool
     # The next plate has no spool for a second try, and the owner didn't answer that yet.
     risky_plate: PlateView | None
+    takes_off_name: str | None = None  # The print on the bed if it has no plate in the plan.
 
 
 class PanelCode(StrEnum):

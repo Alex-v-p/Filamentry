@@ -108,6 +108,7 @@ def settings_page(session: Session) -> AiSettingsPage:
         parts=_parts(session, row),
         node=_node(session, row),
         has_sample_ai=sample_scope.exists(session),
+        ai_saved_on=row.enabled,
     )
 
 

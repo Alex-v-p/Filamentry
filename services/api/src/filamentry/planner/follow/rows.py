@@ -171,9 +171,18 @@ class PlanRows:
     # --- Spools ---
 
     def lines(self, run: PlanRun) -> list[PlannedLineView]:
-        return [self._line(run, line) for line in run.lines]
+        started = self._started.get(run.run_id)
+        hand_slots = (
+            self._slots_when_started(started)
+            if started is not None and started.attempt.origin is AttemptOrigin.MANUAL
+            else None
+        )
 
-    def _line(self, run: PlanRun, line: PlanLine) -> PlannedLineView:
+        return [self._line(run, line, hand_slots) for line in run.lines]
+
+    def _line(
+        self, run: PlanRun, line: PlanLine, hand_slots: dict[UUID, int] | None
+    ) -> PlannedLineView:
         channel = self._channel(run, line.channel)
         step = self.slots.of(run.run_id, line.channel)
         plate = self.now.plates.get(run.plate_id)
@@ -182,8 +191,8 @@ class PlanRows:
 
         slot = line.slot if step is None else step.slot
 
-        if started is not None and started.attempt.origin is AttemptOrigin.MANUAL:
-            slot = self._slot_when_started(started, line.spool_id) if len(run.lines) == 1 else None
+        if hand_slots is not None:
+            slot = None if line.spool_id is None else hand_slots.get(line.spool_id)
 
         return PlannedLineView(
             channel=line.channel,
@@ -213,33 +222,36 @@ class PlanRows:
             ),
         )
 
-    def _slot_when_started(self, started: StartedRun, spool_id: UUID | None) -> int | None:
-        """A planned slot is not evidence of where a hand-logged print used a spool."""
+    def _slots_when_started(self, started: StartedRun) -> dict[UUID, int]:
+        """Recorded feeder slots of the spools this hand-logged print used."""
         at = started.attempt.started_at
-        if at is None or spool_id is None or started.open_print is None:
-            return None
 
-        print_used_spool = any(
-            spool.is_certain and spool.spool_id == spool_id
-            for filament in started.open_print.print.filaments
-            for spool in filament.spools
-        )
-        if not print_used_spool:
-            return None
+        if at is None:
+            return {}
+
+        used = set(started.attempt.used_spool_ids)
+
+        if started.open_print is not None:
+            used.update(
+                spool.spool_id
+                for filament in started.open_print.print.filaments
+                for spool in filament.spools
+                if spool.is_certain
+            )
 
         slots = self.now.source
-        if started.attempt.simulated and slots.kind is not SourceKind.DEMO:
-            return None
+        if not used or (started.attempt.simulated and slots.kind is not SourceKind.DEMO):
+            return {}
 
         slots_id = slots.slots_id if started.attempt.simulated else OWN_SLOTS
-        return next(
-            (
-                one.channel
-                for one in spools.slots_at(self.now.session, slots_id, at)
-                if one.slot_kind is SlotKind.FEEDER and one.spool_id == spool_id
-            ),
-            None,
-        )
+        return {
+            one.spool_id: one.channel
+            for one in spools.slots_at(self.now.session, slots_id, at)
+            if one.slot_kind is SlotKind.FEEDER
+            and one.channel is not None
+            and one.spool_id is not None
+            and one.spool_id in used
+        }
 
     def _channel(self, run: PlanRun, number: int | None) -> ChannelRequirement | None:
         plate = self.now.plates.get(run.plate_id)

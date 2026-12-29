@@ -1,7 +1,7 @@
 """Puts the response bodies together from the library's tables."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from filamentry.core.errors import ConflictError
+from filamentry.core.plan_port import plan
 from filamentry.library.catalogue import alias_labels
 from filamentry.library.contracts import FileRole, FitResult, PrintOutcome, TagState
 from filamentry.library.files import file_facts, size_in_mm
@@ -36,6 +37,7 @@ from filamentry.library.schemas import (
     FitOut,
     ModelDetail,
     PartOut,
+    PartPrintOut,
     PrintOut,
     RevisionOut,
     SameFile,
@@ -156,7 +158,12 @@ def _references(session: Session, model_ids: Sequence[UUID]) -> dict[UUID, list[
     return by_model
 
 
-def _revision_out(item: RevisionStanding, part: PartStanding, files: list[FileOut]) -> RevisionOut:
+def _revision_out(
+    item: RevisionStanding,
+    part: PartStanding,
+    files: list[FileOut],
+    projects: Mapping[UUID, UUID],
+) -> RevisionOut:
     revision = item.revision
     best = part.best
 
@@ -176,7 +183,13 @@ def _revision_out(item: RevisionStanding, part: PartStanding, files: list[FileOu
             FitOut.model_validate(record, from_attributes=True) for record in item.fit_records
         ],
         files=[file for file in files if file.revision_id in item.ids],
-        prints=[print_out(record) for record in item.prints],
+        prints=[
+            PartPrintOut(
+                **print_out(record).model_dump(),
+                project_id=None if record.attempt_id is None else projects.get(record.attempt_id),
+            )
+            for record in item.prints
+        ],
         copies=Copies.model_validate(item.copies, from_attributes=True),
     )
 
@@ -221,6 +234,16 @@ def _archived_parts(session: Session, model_id: UUID) -> list[ArchivedPart]:
 def model_detail(session: Session, model_id: UUID) -> ModelDetail:
     model = get_model(session, model_id)
     parts = load_standings(session, [model.id]).get(model.id, [])
+    projects = plan().projects_of_prints(
+        session,
+        {
+            record.attempt_id
+            for part in parts
+            for revision in part.kept_revisions
+            for record in revision.prints
+            if record.attempt_id is not None
+        },
+    )
     references = _references(session, [model.id]).get(model.id, [])
     files = _file_outs(session, references, parts)
     tags = session.scalars(
@@ -273,7 +296,9 @@ def model_detail(session: Session, model_id: UUID) -> ModelDetail:
                 version=part.part.version,
                 is_proven=part.is_proven,
                 best_revision_id=part.best.revision.id if part.best else None,
-                revisions=[_revision_out(item, part, files) for item in part.kept_revisions],
+                revisions=[
+                    _revision_out(item, part, files, projects) for item in part.kept_revisions
+                ],
             )
             for part in parts
         ],

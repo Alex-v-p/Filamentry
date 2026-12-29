@@ -67,7 +67,7 @@ class NewAttempt:
     # History from before the app: kept for the record, never deducted from a spool.
     imported: bool = False
     history_grams: Decimal | None = None
-    # Internal callers recording a running print may be on a slightly different clock.
+    # Callers recording a running print may be on a slightly different clock.
     allow_running_start_skew: bool = True
 
 

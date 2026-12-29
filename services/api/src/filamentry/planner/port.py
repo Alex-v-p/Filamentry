@@ -40,6 +40,7 @@ from filamentry.planner.in_plan import PlanReading
 from filamentry.planner.models import ProjectRow, RunRow
 from filamentry.planner.plan_contracts import ExtraWanted, PlanRun, PlanState
 from filamentry.planner.plan_models import PlanRow
+from filamentry.printer import service as printer
 
 _ZERO = Decimal(0)
 
@@ -85,6 +86,28 @@ class PlannerPort:
             run.run_id: reading.planned_print(run)
             for run in reading.now.plan.runs
             if run.run_id in run_ids and run.place is not None
+        }
+
+    def projects_of_prints(
+        self, session: Session, attempt_ids: Collection[UUID]
+    ) -> dict[UUID, UUID]:
+        runs = printer.planned_runs_of_prints(session, attempt_ids)
+
+        if not runs:
+            return {}
+
+        projects = {
+            run_id: project_id
+            for run_id, project_id in session.execute(
+                select(RunRow.id, RunRow.project_id).where(RunRow.id.in_(set(runs.values())))
+            )
+            if project_id is not None
+        }
+
+        return {
+            attempt_id: projects[run_id]
+            for attempt_id, run_id in runs.items()
+            if run_id in projects
         }
 
     # --- The result of a print ---

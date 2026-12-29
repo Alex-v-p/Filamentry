@@ -214,6 +214,9 @@ class _Page:
         visit = forecast.visits[0] if forecast.visits else None
         needed_at = None if visit is None else visit.first_action_at
         on_bed = print_on_bed(now)
+        takes_off = (
+            None if on_bed is None else self._names.plate_if_planned(on_bed.print.planned_run_id)
+        )
         following = next_run(now, forecast)
         code = headline_code(
             HeadlineFacts(
@@ -241,11 +244,8 @@ class _Page:
                 if code is HeadlineCode.ADD_SLICE and following is not None
                 else starts
             ),
-            takes_off=(
-                None
-                if on_bed is None
-                else self._names.plate_if_planned(on_bed.print.planned_run_id)
-            ),
+            takes_off=takes_off,
+            takes_off_name=on_bed.print.name if on_bed is not None and takes_off is None else None,
             latest_arrival_at=latest,
             be_on_time=starts is not None and latest is None,
             risky_plate=(

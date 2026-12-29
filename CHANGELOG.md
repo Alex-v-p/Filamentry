@@ -4,6 +4,14 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Library fits explain why an optional part was left out.
+- What’s left shows failed prints for the build they were made for.
+- The planner names finished prints outside the plan and keeps known spool slots for hand-started plates after confirmation.
+- Library tag filters mark tags applied automatically by AI.
+- Logging a print as still printing allows five minutes of clock difference.
+- AI settings shows the saved “Use AI” switch when setup is unavailable.
+- Activity and print-plan dates use the shared short form.
+
 - What’s left and Plates show known failures, including while a retry is planned.
 - Model history and the print drawer show the known whole-plate grams, including “At least 44 g” while another spool is unknown.
 - Print forms use the entered times to ask for filament used after weighing. The previous whole-print grams stay visible below that field.

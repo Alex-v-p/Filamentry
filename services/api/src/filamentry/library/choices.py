@@ -23,10 +23,14 @@ from filamentry.library.contracts import (
     ResultChoice,
     SizeClass,
     SourceKind,
+    SuggestionOrigin,
+    TagAppliedBy,
+    TagState,
 )
+from filamentry.library.contracts_browse import TagChoice
 from filamentry.library.filters import filter_of
 from filamentry.library.models import Collection as CollectionRow
-from filamentry.library.models import TagName
+from filamentry.library.models import Tag, TagName
 from filamentry.library.ranking import Library, ModelCache, open_library
 from filamentry.library.text import fold
 from filamentry.library.traits import NAME_ORDER, ModelTraits
@@ -53,7 +57,7 @@ def filter_choices(
         colours=counter.of_labels(
             "colours", lambda model: [one.colour_name for one in model.filaments] or [None]
         ),
-        tags=_most_first(counter.of_rows("tag_ids", _rows(session, TagName.id, TagName.label))),
+        tags=_tag_choices(session, counter),
         collections=(
             *counter.of_rows(
                 "collection_ids", _rows(session, CollectionRow.id, CollectionRow.name)
@@ -69,6 +73,35 @@ def filter_choices(
         printed_within=counter.of_codes("printed_within", PrintedWithin, is_single=True),
         sizes=counter.of_codes("sizes", SizeClass),
         part_counts=counter.of_codes("part_count", PartCount, is_single=True),
+    )
+
+
+def _tag_choices(session: Session, counter: _Counter) -> tuple[TagChoice, ...]:
+    automatic = {
+        (str(tag_id), origin)
+        for tag_id, origin in session.execute(
+            select(TagName.id, Tag.origin)
+            .join(Tag, Tag.key == TagName.key)
+            .where(Tag.applied_by == TagAppliedBy.AUTOMATIC, Tag.state == TagState.ACCEPTED)
+            .distinct()
+        )
+    }
+    choices = _most_first(counter.of_rows("tag_ids", _rows(session, TagName.id, TagName.label)))
+
+    return tuple(
+        TagChoice(
+            choice.value,
+            choice.label,
+            choice.count,
+            automatic_origin=(
+                "ai"
+                if (choice.value, SuggestionOrigin.AI) in automatic
+                else "sample_ai"
+                if (choice.value, SuggestionOrigin.SAMPLE_AI) in automatic
+                else None
+            ),
+        )
+        for choice in choices
     )
 
 

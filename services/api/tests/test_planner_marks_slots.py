@@ -4,6 +4,7 @@ Slots 1 to 4 hold Black A, Black B, Black C and White. Every plate has one colou
 in its file, so nothing may go by slot 1. Nothing here starts a print.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -16,6 +17,12 @@ from filamentry.activity import service as activity
 from filamentry.activity.contracts import OWNER
 from filamentry.demo.data import at
 from filamentry.planner import marks
+from filamentry.planner.follow import print_log
+from filamentry.planner.follow.facts import PlanNow, read_plan_now
+from filamentry.planner.follow.filament import PlanFilament
+from filamentry.planner.follow.forecast import forecast_of
+from filamentry.planner.follow.names import Names
+from filamentry.planner.follow.rows import PlanRows
 from filamentry.planner.schemas_follow import StartSpool
 from filamentry.printer import service as printer
 from filamentry.spools import service as spools
@@ -110,6 +117,29 @@ def test_the_running_print_holds_the_chosen_spool_and_no_other(scene: PlannerSce
     assert scene.amounts("Black A") == before
 
 
+def test_a_hand_logged_row_shows_the_slots_of_both_spools(scene: PlannerScene) -> None:
+    run_id = scene.runs["10"]
+    black, white = scene.spools["Black C"], scene.spools["White"]
+    print_log.write_start(
+        scene.session,
+        OWNER,
+        plate_id=scene.plates["10"],
+        run_id=run_id,
+        started_at=at(STARTED_AT),
+        spools={1: black, 2: white},
+    )
+    current = read_plan_now(scene.session)
+    assert current is not None
+    run = next(one for one in current.plan.runs if one.run_id == run_id)
+    [line] = run.lines
+    two_colours = replace(run, lines=(line, replace(line, channel=2, spool_id=white, slot=2)))
+    runs = tuple(two_colours if one.run_id == run_id else one for one in current.plan.runs)
+    now = PlanNow(scene.session, replace(current.plan, runs=runs))
+    rows = PlanRows(now, forecast_of(now), Names(now), PlanFilament(now))
+
+    assert [line.slot for line in rows.by_run[run_id].lines] == [3, 4]
+
+
 def change_slot(
     client: TestClient, scene: PlannerScene, slot: int, spool: str
 ) -> dict[str, object]:
@@ -150,6 +180,25 @@ def finish_as_the_form_says(client: TestClient, attempt_id: UUID) -> None:
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert saved.status_code == 200, saved.text
+
+
+def test_the_started_row_keeps_its_slot_after_confirmation(
+    scene: PlannerScene, client: TestClient
+) -> None:
+    attempt_id, _ = mark(scene, "10", "Black C")
+    scene.set_clock("2026-01-16 21:00")
+    scene.session.commit()
+    finish_as_the_form_says(client, attempt_id)
+
+    response = client.get("/api/v1/planner/plates", params={"q": "10"})
+    assert response.status_code == 200
+    [row] = [
+        item
+        for item in response.json()["items"]
+        if item["plate"]["run_id"] == str(scene.runs["10"])
+    ]
+    assert row["status"] == "finished"
+    assert row["lines"][0]["slot"] == 3
 
 
 @pytest.mark.parametrize(

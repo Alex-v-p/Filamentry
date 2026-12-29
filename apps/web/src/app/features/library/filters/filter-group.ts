@@ -14,6 +14,7 @@ import {
 import { FilamentDot } from '../../../shared/ui/filament';
 import { ErrorText } from '../../../shared/ui/forms';
 import { SWATCHES } from '../../../shared/ui/forms/values/colour';
+import { SampleMark } from '../../../shared/ui/numbers';
 import { plainText } from '../../../shared/ui/surface';
 import { LibraryStore } from '../data/library-store';
 import {
@@ -43,6 +44,8 @@ export interface Row {
 
   words: string;
 
+  automaticOrigin?: Choice['automatic_origin'];
+
   /** Undefined while the number is on its way, null when it didn't come. */
   count: number | null | undefined;
 
@@ -54,7 +57,7 @@ export interface Row {
 
 @Component({
   selector: 'app-filter-group',
-  imports: [ErrorText, FilamentDot],
+  imports: [ErrorText, FilamentDot, SampleMark],
   templateUrl: './filter-group.html',
   host: { class: 'block' },
 })
@@ -188,11 +191,12 @@ export class FilterGroup {
       definition.id === 'collection'
         ? this.store.contents()?.collections.find((one) => one.id === value)?.name
         : undefined;
-    const label = listed.find((choice) => choice.value === value)?.label ?? known;
+    const choice = listed.find((choice) => choice.value === value);
 
     return {
       value,
-      words: choiceWords(definition, value, label),
+      words: choiceWords(definition, value, choice?.label ?? known),
+      automaticOrigin: choice?.automatic_origin,
       count,
       ticked,
       blocked: count === 0 && !ticked,

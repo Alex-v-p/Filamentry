@@ -221,6 +221,12 @@ class PlanPort(Protocol):
         """Those with a place in the accepted plan, started ones too."""
         ...
 
+    def projects_of_prints(
+        self, session: Session, attempt_ids: Collection[UUID]
+    ) -> dict[UUID, UUID]:
+        """Which build each print was made for, including older plans."""
+        ...
+
     def effect_of_result(self, session: Session, result: ResultMeant) -> PlanEffect | None:
         """None: this print is no plate of a project, and neither it nor its spools are in the
         accepted plan."""
@@ -267,6 +273,11 @@ class NoPlan:
         return {}
 
     def planned_runs(self, session: Session, run_ids: Collection[UUID]) -> dict[UUID, PlannedPrint]:
+        return {}
+
+    def projects_of_prints(
+        self, session: Session, attempt_ids: Collection[UUID]
+    ) -> dict[UUID, UUID]:
         return {}
 
     def effect_of_result(self, session: Session, result: ResultMeant) -> PlanEffect | None:
