@@ -109,4 +109,8 @@ def test_booked_day(
         prints = prints_on_spool(rows, black_c, {}, SpoolReadings(None, ()), [], SpareWanted())
         facts = SpoolFacts(Anchor(Decimal(176), at(15), at(15)), prints=prints)
         free = what_is_free(facts, now=at(59))
-        assert (free.net_g, free.new_plates_g, free.is_upper_bound) == (net, available, upper_bound)
+        assert (free.net_g, free.new_plates_g, free.is_upper_bound) == (
+            Decimal(net),
+            Decimal(available),
+            upper_bound,
+        )

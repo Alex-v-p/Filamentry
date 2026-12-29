@@ -620,4 +620,8 @@ def test_known_day_keeps_the_0c8fa100_balance_and_history(scene: Scene, steps: s
             [last], _ = spools.spool_ledger(scene.session, spool_id, limit=1, offset=0)
             history, _ = spools.spool_history(scene.session, spool_id, limit=100, offset=0)
             [entry] = [row for row in history if row.attempt_id == printed.id]
-            assert (last.balance_g, entry.left_g, entry.left_is_at_most) == (167, 167, False)
+            assert (last.balance_g, entry.left_g, entry.left_is_at_most) == (
+                Decimal(167),
+                Decimal(167),
+                False,
+            )
