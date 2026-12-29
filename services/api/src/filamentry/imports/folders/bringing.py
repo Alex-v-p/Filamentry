@@ -1,8 +1,4 @@
-"""A new or changed file of a watched folder becomes an import that waits for the owner.
-
-By the same rules as a file that is dropped on the page: nothing joins the library before he adds
-it, and its page works out where it belongs.
-"""
+"""Keep a stable watched original using the same intake policy as a drop."""
 
 from pathlib import PurePosixPath
 from typing import BinaryIO
@@ -44,9 +40,16 @@ def bring_in(
         role = check_content(stream, row.path)
 
     row.state = FileState.IMPORTED
+
+    if folder.automatic:
+        watched_moves.release_path(session, row.path, keep_stored_file_id=stored.id)
+        drop_id = drops.id_for(row.path, lambda _: False)
+        make_import(session, folder, row, stored, role, drop_id=drop_id)
+        return True
+
+    # In the review-first flow the newer file replaces one that still waits for a decision.
     waiting = watched_moves.lock_waiting_imports(session, row.path)
 
-    # The owner has not said where the earlier save goes: the newer one takes its place.
     if waiting:
         _replace(session, waiting[0], stored, safe_name(row.path), role)
     else:
@@ -92,11 +95,16 @@ def make_import(
     """``name``: what the owner called the model. Else it is made from the file."""
     looked_at = LookedAt(PurePosixPath(row.path).name, stored.sha256)
     record = receiving.new_record(
-        session, stored, looked_at, role, drop_id=drop_id, goes_with_id=goes_with_id
+        session,
+        stored,
+        looked_at,
+        role,
+        drop_id=drop_id,
+        goes_with_id=goes_with_id,
+        auto_file=folder.automatic,
+        watched=row,
+        collection=folder.collection,
     )
-    record.source = "watched"
-    record.folder_id = folder.id
-    record.watched_path = row.path
     record.draft = {"collection": folder.collection, **({"name": name} if name else {})}
     session.flush()
 

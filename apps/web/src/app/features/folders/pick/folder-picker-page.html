@@ -1,111 +1,131 @@
-<div class="col g4">
-  <h1 class="t1" data-page-title>Choose a folder</h1>
+<div class="col g16" [appSubmitFeedback]="feedback">
+  <div class="col g4">
+    <h1 class="t1" data-page-title>Choose a folder</h1>
 
-  <p class="s m">
-    Filamentry reads the folder and never changes it. You see what was found before anything is
-    added.
-  </p>
-</div>
+    <p class="s m">Filamentry reads the folder and keeps its own copies.</p>
+  </div>
 
-@if (problem()) {
-  <app-note kind="bad" [heading]="problem()">
-    <button noteAction type="button" class="btn sm" (click)="start()">Try again</button>
-  </app-note>
-}
+  @if (problem()) {
+    <app-note kind="bad" [heading]="problem()">
+      <button noteAction type="button" class="btn sm" (click)="start()">Try again</button>
+    </app-note>
+  }
 
-@if (hasLocation() === false) {
-  <app-note
-    kind="warn"
-    heading="There is no folder to choose from yet"
-    body="The folder with your model files is set up when Filamentry is installed. Ask whoever installed it to add it."
-  />
-} @else if (hasLocation()) {
-  <p class="b">Your model files</p>
+  @if (hasLocation() === false) {
+    <app-note
+      kind="warn"
+      heading="No model folder is connected"
+      body="Set FILAMENTRY_WATCHED_PATH on the server and restart Filamentry."
+    >
+      <a noteAction class="btn min-h-11" routerLink="/add">Upload files instead</a>
+    </app-note>
+  } @else if (hasLocation()) {
+    <p class="b">Your model files</p>
 
-  <ul class="panel col py-2" role="tree" aria-label="Folders in your model files">
-    @for (row of rows(); track row.entry.path; let index = $index) {
-      <li
-        #item
-        role="treeitem"
-        class="row g8 min-h-11 cursor-pointer px-3 hover:bg-hover"
-        [class.bg-hover]="chosen()?.path === row.entry.path"
-        [style.padding-left.px]="row.level * 24"
-        [attr.aria-level]="row.level"
-        [attr.aria-selected]="chosen()?.path === row.entry.path"
-        [attr.aria-expanded]="row.entry.has_subfolders ? row.isOpen : null"
-        [tabindex]="focused() === index ? 0 : -1"
-        (click)="choose(index)"
-        (keydown)="onKey($event, index)"
+    <section class="col g8" appSubmitField="path" submitTarget="button">
+      <button
+        type="button"
+        class="btn min-h-11 self-start"
+        [attr.aria-pressed]="chosen()?.path === '.'"
+        (click)="chooseRoot()"
       >
-        @if (row.entry.has_subfolders) {
-          <button
-            type="button"
-            class="btn sm quiet icon"
-            tabindex="-1"
-            [attr.aria-label]="(row.isOpen ? 'Close ' : 'Open ') + row.entry.name"
-            (click)="$event.stopPropagation(); toggle(row.entry.path)"
+        Entire model folder
+      </button>
+
+      <ul class="panel col py-2" role="tree" aria-label="Folders in your model files">
+        @for (row of rows(); track row.entry.path; let index = $index) {
+          <li
+            #item
+            role="treeitem"
+            class="row g8 min-h-11 cursor-pointer px-3 hover:bg-hover"
+            [class.bg-hover]="chosen()?.path === row.entry.path"
+            [style.padding-left.px]="row.level * 24"
+            [attr.aria-level]="row.level"
+            [attr.aria-selected]="chosen()?.path === row.entry.path"
+            [attr.aria-expanded]="row.entry.has_subfolders ? row.isOpen : null"
+            [tabindex]="focused() === index ? 0 : -1"
+            (click)="choose(index)"
+            (keydown)="onKey($event, index)"
           >
-            <app-icon [name]="row.isOpen ? 'down' : 'right'" />
-          </button>
-        } @else {
-          <span class="w-11"></span>
+            @if (row.entry.has_subfolders) {
+              <button
+                type="button"
+                class="btn sm quiet icon"
+                tabindex="-1"
+                [attr.aria-label]="(row.isOpen ? 'Close ' : 'Open ') + row.entry.name"
+                (click)="$event.stopPropagation(); toggle(row.entry.path)"
+              >
+                <app-icon [name]="row.isOpen ? 'down' : 'right'" />
+              </button>
+            } @else {
+              <span class="w-11"></span>
+            }
+
+            <span class="grow [overflow-wrap:anywhere]">{{ row.entry.name }}</span>
+
+            <span class="s m">
+              {{ row.entry.is_watched ? 'Watched' : fileCount(row.entry) }}
+            </span>
+          </li>
+        } @empty {
+          <li class="s m px-3">There are no folders in your model files yet.</li>
         }
+      </ul>
+    </section>
 
-        <span class="grow [overflow-wrap:anywhere]">{{ row.entry.name }}</span>
-
-        <span class="s m">
-          {{ row.entry.is_watched ? 'Watched' : fileCount(row.entry) }}
-        </span>
-      </li>
-    } @empty {
-      <li class="s m px-3">There are no folders in your model files yet.</li>
+    @if (chosen(); as folder) {
+      @if (isInsideWatched()) {
+        <app-note kind="warn" [heading]="folder.name + ' is watched already'" />
+      }
     }
-  </ul>
+  }
 
-  @if (chosen(); as folder) {
-    @if (isInsideWatched()) {
-      <app-note kind="warn" [heading]="folder.name + ' is watched already'" />
-    } @else if (around().length > 0) {
+  <details>
+    <summary class="link flex min-h-11 items-center">More</summary>
+    <label class="row g8 min-h-11">
+      <input
+        type="checkbox"
+        [checked]="reviewFirst()"
+        (change)="reviewFirst.set($any($event.target).checked)"
+      />
+      Review files first
+    </label>
+
+    @if (around().length > 0) {
       <fieldset class="col g8">
-        <legend class="b">{{ around().join(', ') }} is watched already</legend>
+        <legend class="b">Folders inside are already watched</legend>
 
-        <label class="radio">
-          <input
-            type="radio"
-            name="inner"
-            [checked]="inner() === 'replace'"
-            (change)="inner.set('replace')"
-          />
-
-          <span>Watch {{ folder.name }} in its place</span>
-        </label>
-
-        <label class="radio">
+        <label class="radio min-h-11">
           <input
             type="radio"
             name="inner"
             [checked]="inner() === 'keep_both'"
             (change)="inner.set('keep_both')"
           />
+          Keep both. Skip the folders inside.
+        </label>
 
-          <span>Keep both. {{ folder.name }} skips the folder inside.</span>
+        <label class="radio min-h-11">
+          <input
+            type="radio"
+            name="inner"
+            [checked]="inner() === 'replace'"
+            (change)="inner.set('replace')"
+          />
+          Watch these folders together
         </label>
       </fieldset>
     }
-  }
-}
+  </details>
 
-<div class="row g8">
-  <a class="btn quiet" routerLink="/folders">Cancel</a>
+  <app-submit-summary [feedback]="feedback" />
 
-  @if (chosen(); as folder) {
-    <button
-      type="button"
-      class="btn pri"
-      [disabled]="isInsideWatched() || isStarting()"
-      (click)="watch()"
-    >
-      Look at {{ folder.name }}
-    </button>
-  }
+  <div class="row wrap g8">
+    <a class="btn quiet min-h-11" routerLink="/folders">Cancel</a>
+    @if (!waiting()) {
+      <button appButton kind="primary" [saving]="isSaving()" (click)="feedback.submit()">
+        {{ reviewFirst() ? 'Look at folder' : 'Watch and add files' }}
+      </button>
+    }
+  </div>
 </div>

@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import { QuickUploads } from '../../../core/uploads/quick-uploads';
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
 import { answer, setUpOrganise } from '../../library/select/organise-testing';
 import { AddPage } from './add-page';
@@ -35,6 +36,31 @@ describe('AddPage', () => {
   });
 
   afterEach(cleanUpPage);
+
+  it('keeps sending when the person leaves the page', async () => {
+    const list = { items: [], total: 0, waiting: 0, checker_seen_at: null };
+    await answer(http, FILES, list);
+
+    const queue = TestBed.inject(QuickUploads).queue;
+    const drop = queue.add([new File(['test'], 'clip.txt')]);
+    const upload = http.expectOne('/api/v1/imports/uploads/files');
+    const item = upload.request.body.get('item_id');
+
+    fixture.destroy();
+    expect(upload.cancelled).toBe(false);
+    upload.flush(
+      { id: 'receipt', stored: true, entry_id: 'clip' },
+      { status: 201, statusText: 'Created' },
+    );
+    await settle();
+
+    const finish = http.expectOne(`/api/v1/imports/drops/${drop}/finish`);
+    expect(finish.request.body.item_ids).toEqual([item]);
+    finish.flush({ saved: 1, refused: 0, pending: 0, review: 0, finished: true, undone: false });
+    await settle();
+
+    expect(queue.items()[0].result?.stored).toBe(true);
+  });
 
   it('says which file a joined upload goes with, and never discards it', async () => {
     const list = { items: [], total: 0, waiting: 0, checker_seen_at: null };

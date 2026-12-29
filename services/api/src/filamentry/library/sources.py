@@ -1,12 +1,13 @@
 """Saved web addresses of models. They are stored and shown, never fetched."""
 
+import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
@@ -41,6 +42,35 @@ def saved_elsewhere(session: Session, url: str) -> list[ModelMatch]:
     ).all()
 
     return [ModelMatch(model_id, name, saved) for model_id, name, saved in rows]
+
+
+def title_from_source(url: str) -> str:
+    """An editable default from an already validated address."""
+    parts = urlsplit(url)
+    slug = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1])
+    words = re.sub(r"[-_+]+", " ", re.sub(r"\.[a-zA-Z0-9]{2,4}$", "", slug))
+    label = " ".join("".join(ch for ch in words if ch.isprintable()).split())
+
+    return label[:1].upper() + label[1:120] if label else (parts.hostname or url)[:120]
+
+
+def exact_saved_source(session: Session, url: str) -> ModelMatch | None:
+    """Two quick saves of the same address see the same entry."""
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"link:{url}", 0))))
+    row = session.execute(
+        select(Model.id, Model.name, SourceLink.url)
+        .join(SourceLink, SourceLink.model_id == Model.id)
+        .where(
+            SourceLink.url_key == url_key(url),
+            SourceLink.url == url,
+            Model.archived_at.is_(None),
+        )
+        .order_by(Model.id)
+        .with_for_update(of=Model)
+        .limit(1)
+    ).first()
+
+    return ModelMatch(*row) if row is not None else None
 
 
 def _file_name_words(name: str) -> set[str]:

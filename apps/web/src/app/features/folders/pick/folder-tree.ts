@@ -69,9 +69,9 @@ export function moveFor(key: string, rows: readonly TreeRow[], index: number): T
 
 /** A folder inside a watched one can't be watched again; one around a watched one can. */
 export function isInside(path: string, watched: readonly string[]): boolean {
-  return watched.some((one) => path === one || path.startsWith(`${one}/`));
+  return watched.some((one) => path === one || (path !== '.' && (one === '.' || path.startsWith(`${one}/`))));
 }
 
 export function watchedBelow(path: string, watched: readonly string[]): string[] {
-  return watched.filter((one) => one.startsWith(`${path}/`));
+  return watched.filter((one) => one !== path && (path === '.' || one.startsWith(`${path}/`)));
 }

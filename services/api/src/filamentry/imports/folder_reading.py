@@ -180,6 +180,12 @@ def folder_inside(location: Path, place: str) -> Path | None:
     path = location
     names = PurePosixPath(place)
 
+    if place == ".":
+        try:
+            return location if stat.S_ISDIR(location.lstat().st_mode) else None
+        except OSError:
+            return None
+
     if not names.parts or names.is_absolute() or ".." in names.parts:
         return None
 
@@ -219,7 +225,7 @@ def read_folder(
         [],
         [],
         folder_id=folder_id,
-        prefix=f"{place}/",
+        prefix="" if place == "." else f"{place}/",
         suffixes=ACCEPTED_SUFFIXES,
         apart=frozenset(f"{one}/" for one in apart),
     )

@@ -37,6 +37,7 @@ class Folder(IdMixin, TimestampMixin, _OwnerVersionMixin, Base):
     interval: Mapped[str]  # a ``schemas.CheckInterval``
     collection: Mapped[str | None]  # where its models go; None: no collection
     is_paused: Mapped[bool] = mapped_column(default=False)
+    automatic: Mapped[bool] = mapped_column(default=False)
     # Folders inside this one that are watched apart ("Keep both").
     skips: Mapped[list[str]]
     is_demo: Mapped[bool] = mapped_column(default=False)

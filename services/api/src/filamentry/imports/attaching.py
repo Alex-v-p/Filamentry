@@ -289,11 +289,20 @@ def _plates_known_by_objects(session: Session, project: SlicerProject) -> set[UU
 
 
 def attach_to_new_model(
-    session: Session, record: ImportRecord, parsed: ParsedFile | None, actor: Actor = APP
+    session: Session,
+    record: ImportRecord,
+    parsed: ParsedFile | None,
+    actor: Actor = APP,
+    *,
+    collection: str | None = None,
 ) -> None:
     title = visible_text(parsed.metadata.get("title")) if parsed else None
     name = record.new_model_name or title or file_stem(record.file_name)
-    new = NewModel(name=name[:_MODEL_NAME_MAX], file_name=record.file_name)
+    new = NewModel(
+        name=name[:_MODEL_NAME_MAX],
+        file_name=record.file_name,
+        collections=(collection,) if collection else (),
+    )
     created = library.create_model(session, actor, new)
     record.model_id = created.model_id
     record.starts_model = True

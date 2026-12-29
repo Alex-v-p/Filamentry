@@ -4,6 +4,10 @@
 
 First version in progress. The library, filament, the live printer page, activity, settings and storage have their pages; much of the rest works through the API and the worker so far.
 
+- Add files opens the picker. Originals appear as they arrive, and transfers continue while you browse.
+- File transfers show each refusal and offer batch Undo for unchanged uploads.
+- A web address is enough to save a link. An exact match opens from the receipt.
+- Watch a folder adds stable files as they arrive, including from the entire model folder.
 - Log a print shows missing details beside each field and at Save. Tap a reason to go there.
 - Unchanged edits in shared forms close without another save.
 - What’s left and Plates show known failures, including while a retry is planned.

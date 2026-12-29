@@ -13,8 +13,13 @@ export interface Upload {
   /** One per file, kept for every attempt, so a repeat never makes a second import. */
   key: string;
 
-  /** One per drop. */
+  /** One per member. It survives a new request key after a refusal. */
+  itemId: string;
+
+  /** One per selection. */
   dropId: string;
+
+  expectedCount: number;
 }
 
 export type UploadState = 'waiting' | 'uploading' | 'retrying' | 'stopped' | 'done';
@@ -32,8 +37,6 @@ export interface UploadItem<Result> extends Upload {
 /** The waits after a lost connection (docs/design/D3.md, "Lost connection"). */
 export const RETRY_AFTER_S = [5, 10, 20, 40, 60];
 
-export const MOST_PER_DROP = 100;
-
 /**
  * Sends files in drop order, `atOnce` at a time. A file leaves the list only when the owner takes
  * it out; every other end is shown with its reason.
@@ -41,20 +44,15 @@ export const MOST_PER_DROP = 100;
 export class UploadQueue<Result> {
   private readonly list = signal<readonly UploadItem<Result>[]>([]);
 
-  private readonly leftOver = signal<readonly File[]>([]);
-
   private readonly requests = new Map<number, Subscription>();
 
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
 
   private nextId = 1;
 
-  private dropId = '';
+  private pumping = false;
 
   readonly items = this.list.asReadonly();
-
-  /** Files of a drop that didn't fit in one go: "Add the next 100". */
-  readonly held = this.leftOver.asReadonly();
 
   /** Something isn't on the server yet, so leaving would lose it. */
   readonly isSending = computed(() =>
@@ -66,21 +64,15 @@ export class UploadQueue<Result> {
     private readonly atOnce: () => number = () => 1,
   ) {}
 
-  add(files: readonly File[]): void {
+  add(files: readonly File[]): string | null {
     if (files.length === 0) {
-      return;
+      return null;
     }
 
-    this.dropId = randomId();
-    this.enqueue(files.slice(0, MOST_PER_DROP));
-    this.leftOver.set(files.slice(MOST_PER_DROP));
-  }
+    const dropId = randomId();
+    this.enqueue(files, dropId);
 
-  addHeld(): void {
-    const held = this.leftOver();
-
-    this.enqueue(held.slice(0, MOST_PER_DROP));
-    this.leftOver.set(held.slice(MOST_PER_DROP));
+    return dropId;
   }
 
   /** Stops this file and takes it out of the list. */
@@ -91,9 +83,15 @@ export class UploadQueue<Result> {
   }
 
   /** Also for "Try now": from the start of the file, with the same key. */
-  retry(id: number): void {
+  retry(id: number, renewKey = false): void {
     this.stop(id);
-    this.change(id, { state: 'waiting', attempts: 0, problem: null, retryInSeconds: null });
+    this.change(id, {
+      ...(renewKey ? { key: randomId() } : {}),
+      state: 'waiting',
+      attempts: 0,
+      problem: null,
+      retryInSeconds: null,
+    });
     this.startNext();
   }
 
@@ -108,12 +106,19 @@ export class UploadQueue<Result> {
     }
   }
 
-  private enqueue(files: readonly File[]): void {
+  clear(): void {
+    this.destroy();
+    this.list.set([]);
+  }
+
+  private enqueue(files: readonly File[], dropId: string): void {
     const added = files.map<UploadItem<Result>>((file) => ({
       id: this.nextId++,
       file,
       key: randomId(),
-      dropId: this.dropId,
+      itemId: randomId(),
+      dropId,
+      expectedCount: files.length,
       state: 'waiting',
       loaded: 0,
       attempts: 0,
@@ -127,20 +132,29 @@ export class UploadQueue<Result> {
   }
 
   private startNext(): void {
-    // A file between two attempts keeps its place, so the drop order stays.
-    let free =
-      this.atOnce() -
-      this.list().filter((item) => item.state === 'uploading' || item.state === 'retrying').length;
+    if (this.pumping) {
+      return;
+    }
 
-    for (const item of this.list()) {
-      if (free <= 0) {
-        return;
-      }
+    this.pumping = true;
 
-      if (item.state === 'waiting') {
-        free--;
-        this.start(item.id);
+    try {
+      // A file between two attempts keeps its place, so the drop order stays.
+      const active = () =>
+        this.list().filter((item) => item.state === 'uploading' || item.state === 'retrying')
+          .length;
+
+      while (active() < this.atOnce()) {
+        const next = this.list().find((item) => item.state === 'waiting');
+
+        if (!next) {
+          break;
+        }
+
+        this.start(next.id);
       }
+    } finally {
+      this.pumping = false;
     }
   }
 
@@ -165,6 +179,7 @@ export class UploadQueue<Result> {
           }
 
           this.requests.delete(id);
+          request.unsubscribe();
           this.change(id, { state: 'done', result: event.result, problem: null });
           this.startNext();
         },

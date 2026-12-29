@@ -9,16 +9,18 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from filamentry.activity.contracts import APP, OWNER
 from filamentry.core.clock import utc_now
 from filamentry.core.errors import ConflictError, NotFoundError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
-from filamentry.imports import gate, locks, pipeline, stored_bytes
+from filamentry.imports import automatic, gate, locks, pipeline, stored_bytes
 from filamentry.imports.contracts import ImportStatus, ImportTargetKind
 from filamentry.imports.contracts_adding import Device
+from filamentry.imports.filled_in import DEFAULT_COLLECTION
 from filamentry.imports.gate import RefusalCode, Refused
 from filamentry.imports.intake import safe_name
-from filamentry.imports.models import ImportRecord, TurnedDownFile
+from filamentry.imports.models import ImportRecord, TurnedDownFile, WatchedFile
 from filamentry.library import service as library
 from filamentry.library.contracts import FileRole, StoredFileInfo
 
@@ -64,7 +66,13 @@ def role_of(stream: BinaryIO, found: LookedAt) -> FileRole:
 
 
 def receive(
-    session: Session, stream: BinaryIO, found: LookedAt, drop_id: UUID, device: Device | None
+    session: Session,
+    stream: BinaryIO,
+    found: LookedAt,
+    drop_id: UUID,
+    device: Device | None,
+    *,
+    auto_file: bool = False,
 ) -> HandedIn:
     """The import of the file, or the row that says why it was turned down."""
     try:
@@ -84,13 +92,15 @@ def receive(
         return HandedIn(id=row.id)
 
     stored = store(session, stream)
-    known = _waiting_with(session, stored, role)
+    known = None if auto_file else _waiting_with(session, stored, role)
 
     # Two imports with the same bytes would ask the same questions twice (B32.39).
     if known is not None:
         return HandedIn(id=known.goes_with_id or known.id)
 
-    record = new_record(session, stored, found, role, drop_id=drop_id, device=device)
+    record = new_record(
+        session, stored, found, role, drop_id=drop_id, device=device, auto_file=auto_file
+    )
 
     return HandedIn(id=record.id)
 
@@ -128,13 +138,18 @@ def new_record(
     device: Device | None = None,
     model_draft_id: UUID | None = None,
     goes_with_id: UUID | None = None,
+    auto_file: bool = False,
+    watched: WatchedFile | None = None,
+    collection: str | None = DEFAULT_COLLECTION,
 ) -> ImportRecord:
     """Holds the bytes, so nothing removes them while the import waits."""
     record = ImportRecord(
         id=new_id(),
-        batch_id=drop_id,
+        batch_id=new_id() if auto_file else drop_id,
         drop_id=drop_id,
-        source="upload",
+        source="watched" if watched is not None else "upload",
+        folder_id=watched.folder_id if watched is not None else None,
+        watched_path=watched.path if watched is not None else None,
         file_name=found.name,
         stored_file_id=stored.id,
         size_bytes=stored.size_bytes,
@@ -149,7 +164,12 @@ def new_record(
     )
     session.add(record)
     session.flush()
-    library.hold_file(session, stored.id, HOLDER, record.id)
+    if auto_file:
+        actor = APP if watched is not None else OWNER
+        automatic.place_original(session, record, actor, collection=collection)
+    else:
+        library.hold_file(session, stored.id, HOLDER, record.id)
+
     queue_reading(session, record)
 
     return record
@@ -160,9 +180,10 @@ def queue_reading(session: Session, record: ImportRecord, *, is_again: bool = Fa
     if record.role in (FileRole.MODEL, FileRole.IMAGE):
         pipeline.queue_parsing(session, record, is_again=is_again)
     else:
-        record.status = ImportStatus.READY
+        record.status = ImportStatus.DONE if record.automatic else ImportStatus.READY
         record.finished_at = utc_now()
-        pipeline.after_reading(session, record)
+        if not record.automatic:
+            pipeline.after_reading(session, record)
 
 
 def load_waiting(session: Session, import_id: UUID) -> ImportRecord:
@@ -199,7 +220,13 @@ def _locked(session: Session, import_id: UUID) -> ImportRecord | None:
 
 def read_again(session: Session, import_id: UUID) -> None:
     """ "Read it again": two new tries, also for a file whose shape was too detailed."""
-    record = load_waiting(session, import_id)
+    locks.lock_files(session, import_id)
+    record = _locked(session, import_id)
+
+    if record is None or not record.automatic:
+        record = load_waiting(session, import_id)
+    elif record.gone_at is not None or record.status != ImportStatus.FAILED:
+        raise ConflictError("Only a saved file that could not be read can be read again.")
 
     if record.status in BEING_READ:
         return

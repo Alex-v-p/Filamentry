@@ -1,10 +1,10 @@
 <div class="col g24">
   <div class="col g4">
-    <h1 class="t1" data-page-title>Add a model</h1>
+    <h1 class="t1" data-page-title>Add files</h1>
 
-    <p class="s m">
-      You see what was found first. Nothing joins your library until you confirm it.
-    </p>
+    @if (detailed()) {
+      <p class="s m">Review what was found before adding it.</p>
+    }
   </div>
 
   @if (isForPlate()) {
@@ -24,7 +24,7 @@
     <app-note
       kind="warn"
       heading="The part that checks files isn’t running"
-      body="Uploading still works. The files wait until it runs again."
+      body="Your originals are safe. Previews and file details will appear when it runs again."
     />
   }
 
@@ -39,17 +39,6 @@
       </div>
 
       <app-upload-list [rows]="rows()" (act)="act($event)" (remove)="remove($event)" />
-
-      @if (queue.held().length > 0) {
-        <app-note
-          kind="warn"
-          [heading]="'100 files fit in one go. ' + queue.held().length + ' more are not added yet.'"
-        >
-          <button noteAction type="button" class="btn sm" (click)="queue.addHeld()">
-            Add the next 100
-          </button>
-        </app-note>
-      }
     </section>
 
     @if (queue.isSending()) {
@@ -67,19 +56,16 @@
 
     <h2 class="t3">{{ queue.items().length > 0 ? 'Drop more files' : 'Drop files here' }}</h2>
 
-    <p class="s m">.gcode, 3MF and STL. Drop a model and its .gcode together.</p>
+    <p class="s m">STL, 3MF, G-code, ZIP and other model files.</p>
 
-    <button
-      type="button"
-      class="btn pri"
-      [attr.aria-disabled]="connection.isOffline() || null"
-      (click)="choose()"
-    >
-      Choose files
-    </button>
+    @if (detailed()) {
+      <button type="button" class="btn pri min-h-11" (click)="choose()">Choose files</button>
 
-    @if (connection.isOffline()) {
-      <p class="s m">Adding files needs a connection.</p>
+      @if (connection.isOffline()) {
+        <p class="s m">Adding files needs a connection.</p>
+      }
+    } @else {
+      <app-add-files-button />
     }
 
     <p class="s m max-w-lg">
@@ -87,16 +73,32 @@
       shape. A .gcode.3mf works too.
     </p>
 
-    <p class="s m">Up to 1 GB each. Photos, PDFs, notes and CAD files are kept with the model.</p>
+    <p class="s m">Photos, PDFs, notes and CAD files are saved too.</p>
 
     @if (links.saveLink) {
-      <a class="link" [routerLink]="links.saveLink">Save a link</a>
+      <a class="link flex min-h-11 items-center" [routerLink]="links.saveLink">Save a link</a>
     }
 
     @if (links.watchFolder) {
-      <a class="link" [routerLink]="links.watchFolder">Watch a folder</a>
+      <a class="link flex min-h-11 items-center" [routerLink]="links.watchFolder">Watch a folder</a>
     }
   </section>
+
+  <app-upload-transfers />
+
+  @if (!isForPlate()) {
+    <details>
+      <summary class="link flex min-h-11 items-center">More</summary>
+      <label class="row g8 min-h-11">
+        <input
+          type="checkbox"
+          [checked]="reviewFirst()"
+          (change)="reviewFirst.set($any($event.target).checked)"
+        />
+        Review before adding
+      </label>
+    </details>
+  }
 
   <app-load-state
     [resource]="recent"

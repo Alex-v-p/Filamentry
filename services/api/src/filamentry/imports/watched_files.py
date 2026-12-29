@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import OWNER
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import DomainError
+from filamentry.core.errors import DiskFullError, DomainError
 from filamentry.core.ids import new_id
 from filamentry.core.settings import get_settings
 from filamentry.imports import pipeline, watched_known, watched_moves, watched_versions
@@ -102,6 +102,9 @@ def take_in(
             stored = library.store_file(session, stream, limit)
             status = os.fstat(stream.fileno())
     except DomainError as error:
+        if isinstance(error, DiskFullError) and chosen is not None and chosen.automatic:
+            raise
+
         _skip(row, error.detail)
 
         if isinstance(error, Refused):
@@ -150,6 +153,9 @@ def take_in(
             row.state = FileState.IMPORTED
 
             if chosen is not None:
+                if chosen.automatic:
+                    watched_known.displace(session, row, previous_sha256, previous_stored_file_id)
+
                 bringing.bring_in(session, chosen, row, stored, summary.drops)
             else:
                 _queue(session, row, stored.id, stored.size_bytes, row.model_id)
@@ -228,7 +234,7 @@ def _take_in_new(
         is_unseen = row.state == FileState.OBSERVED and is_first_read
 
         if bringing.bring_in(session, chosen, row, stored, summary.drops):
-            row.is_untold = is_unseen
+            row.is_untold = is_unseen and not chosen.automatic
             summary.imported += 1
 
         return

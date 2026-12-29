@@ -42,7 +42,7 @@ def name_of(folder: AnyFolder) -> str:
 
 
 def prefix_of(folder: AnyFolder) -> str:
-    return f"{folder.path}/" if isinstance(folder, Folder) else ""
+    return f"{folder.path}/" if isinstance(folder, Folder) and folder.path != "." else ""
 
 
 def place_inside(folder: AnyFolder, path: str) -> str:

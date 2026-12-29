@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, NotFoundError
+from filamentry.core.errors import ConflictError, InvalidInputError, Issue, NotFoundError
 from filamentry.core.settings import get_settings
 from filamentry.imports import history
 from filamentry.imports.filled_in import DEFAULT_COLLECTION
@@ -27,7 +27,13 @@ from filamentry.imports.history_text import Words
 from filamentry.imports.models import ImportRecord, WatchedFile, WatchedSubfolder
 from filamentry.imports.watched_alerts import keep_alert
 from filamentry.imports.watched_disk import FolderState, ask_about_disk, set_state
-from filamentry.imports.watched_scope import FolderGone, is_in, lock_chosen, lock_location
+from filamentry.imports.watched_scope import (
+    FolderGone,
+    is_in,
+    lock_chosen,
+    lock_location,
+    prefix_of,
+)
 from filamentry.imports.watched_states import CURRENT_CONTENT, FileState
 from filamentry.imports.watched_subfolders import shares_of
 from filamentry.library import service as library
@@ -54,7 +60,13 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
     path = PurePosixPath(new.path)
     place = str(path)
 
-    if path.is_absolute() or ".." in path.parts or place == ".":
+    if place == "." and not new.include_root:
+        detail = "Choose a folder, or choose Entire model folder."
+        raise InvalidInputError(
+            detail, issues=[Issue(code="folder_path", field="path", message=detail)]
+        )
+
+    if path.is_absolute() or ".." in path.parts:
         raise NotFoundError("Choose a folder inside the location.", code="folder_not_found")
 
     if folder_inside(get_settings().watched_dir, place) is None:
@@ -63,7 +75,8 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
     inner = _check_others(session, place)
     folder = Folder(
         path=place,
-        name=path.name,
+        name="Entire model folder" if place == "." else path.name,
+        automatic=new.automatic,
         interval=new.interval,
         collection=DEFAULT_COLLECTION,
         # Also those that it replaces, until "Add" or "Not now": see ``taking_over.py``.
@@ -75,18 +88,31 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
     session.flush()
     choices = LookChoices()
 
-    if new.inner_folders == "replace":
+    inner_choice = new.inner_folders
+    if not new.automatic and "inner_folders" not in new.model_fields_set:
+        # Keep the existing default in the explicit first-look workflow.
+        inner_choice = "replace"
+
+    if inner_choice == "replace":
         choices.replaces = [one.path for one in inner]
 
         if len(inner) == 1:
             choices.collection = folder.collection = inner[0].collection
 
     _take_over_location(session, folder)
-    look = FirstLook(folder_id=folder.id, state=FirstLookState.READING, groups={}, choices={})
+    state = FirstLookState.DONE if new.automatic else FirstLookState.READING
+    look = FirstLook(folder_id=folder.id, state=state, groups={}, choices={})
     look_store.save_facts(look, LookFacts())
     look_store.save_choices(look, choices)
     session.add(look)
-    reading.queue_reading(session, folder.id)
+    if new.automatic:
+        taking_over.take_over(session, folder, choices)
+        look_store.save_choices(look, choices)
+        folder.next_check_at = utc_now()
+        look.finished_at = folder.next_check_at
+    else:
+        reading.queue_reading(session, folder.id)
+
     _log(session, actor, "folder.added", history_words.added(folder.name))
 
     return folder.id
@@ -102,14 +128,14 @@ def _check_others(session: Session, place: str) -> list[Folder]:
 
         is_apart = any(f"{place}/".startswith(f"{skipped}/") for skipped in other.skips)
 
-        if place.startswith(f"{other.path}/") and not is_apart:
+        if place != "." and place.startswith(prefix_of(other)) and not is_apart:
             raise ConflictError(
                 "This folder is inside one that is watched already.",
                 code="inside_watched_folder",
                 context={"folder_id": str(other.id)},
             )
 
-        if other.path.startswith(f"{place}/"):
+        if place == "." or other.path.startswith(f"{place}/"):
             inner.append(other)
 
     return inner
@@ -120,7 +146,8 @@ def _take_over_location(session: Session, folder: Folder) -> None:
     good. What was only seen is left to the first look."""
     _stop_location(session, folder)
     session.flush()
-    is_inside = WatchedFile.path.startswith(f"{folder.path}/", autoescape=True)
+    prefix = prefix_of(folder)
+    is_inside = WatchedFile.path.startswith(prefix, autoescape=True)
     of_folder = (is_in(None), is_inside, ~_is_under(folder.skips))
     is_settled = or_(
         WatchedFile.model_file_id.is_not(None),
@@ -143,7 +170,8 @@ def _take_over_location(session: Session, folder: Folder) -> None:
         .where(
             ImportRecord.source == "watched",
             ImportRecord.folder_id.is_(None),
-            ImportRecord.watched_path.startswith(f"{folder.path}/", autoescape=True),
+            ImportRecord.watched_path.startswith(prefix, autoescape=True),
+            ~_is_under(folder.skips, ImportRecord.watched_path.expression),
         )
         .values(folder_id=folder.id)
         .execution_options(synchronize_session=False)
@@ -161,7 +189,8 @@ def _stop_location(session: Session, folder: Folder) -> None:
 
     for share in session.scalars(select(WatchedSubfolder).where(shares_of(None))).all():
         keep_alert(session, share, location, None, now)
-        is_inside = share.path.startswith(f"{folder.path}/") and share.path != f"{folder.path}/"
+        prefix = prefix_of(folder)
+        is_inside = share.path.startswith(prefix) and share.path != prefix
 
         if is_inside and not share.path.startswith(tuple(f"{one}/" for one in folder.skips)):
             share.folder_id = folder.id
@@ -169,9 +198,11 @@ def _stop_location(session: Session, folder: Folder) -> None:
             session.delete(share)
 
 
-def _is_under(places: Sequence[str]) -> ColumnElement[bool]:
+def _is_under(
+    places: Sequence[str], path: ColumnElement[str] = WatchedFile.path.expression
+) -> ColumnElement[bool]:
     return or_(
-        False, *(WatchedFile.path.startswith(f"{place}/", autoescape=True) for place in places)
+        False, *(path.startswith(f"{place}/", autoescape=True) for place in places)
     )
 
 

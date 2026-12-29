@@ -19,7 +19,7 @@ import {
 } from '../../library/select/organise-testing';
 import { LinkPage } from './link-page';
 
-const CHECK = '/api/v1/library/links/check';
+const MODELS = '/api/v1/library/models';
 
 describe('LinkPage', () => {
   let http: HttpTestingController;
@@ -45,59 +45,62 @@ describe('LinkPage', () => {
     forgetKeptSaves();
   });
 
-  async function typeAddress(address: string, matches: unknown[] = []): Promise<void> {
+  async function typeAddress(address: string): Promise<void> {
     await type('input[inputmode="url"]', address);
-    document.querySelector('input[inputmode="url"]')!.dispatchEvent(new Event('blur'));
-    await answer(http, CHECK, { matches });
   }
 
-  it('saves the link as a model and never opens the address', async () => {
-    await typeAddress('example.invalid/headset-stand');
-    await press('Save link');
+  it('saves in one tap after opening the link form and pasting', async () => {
+    await typeAddress('example.invalid');
 
-    const request = http.expectOne('/api/v1/library/models');
+    expect(fixture.nativeElement.querySelector('details').open).toBe(false);
+    await press('Save');
 
+    const request = http.expectOne(MODELS);
     expect(request.request.body).toMatchObject({
-      name: 'Headset stand',
-      source_url: 'https://example.invalid/headset-stand',
+      name: null,
+      source_url: 'https://example.invalid',
+      keep_separate: false,
     });
-    request.flush({ model_id: 'model', part_id: 'part', same_link: [] });
+    request.flush({ model_id: 'model', part_id: 'part', model_name: 'example.invalid' });
     await settle();
 
     expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/models/model');
     http.verify();
   });
 
-  it('warns about a known link and can still save it', async () => {
-    await typeAddress('https://example.invalid/guard', [
-      { model_id: 'fan', model_name: 'Fan guard' },
-    ]);
+  it('opens the existing link or saves an explicit second copy', async () => {
+    await typeAddress('https://example.invalid/guard');
+    await press('Save');
+    await answer(http, MODELS, {
+      model_id: 'fan',
+      part_id: 'part',
+      model_name: 'Fan guard',
+      already_saved: true,
+    });
 
-    expect(document.body.textContent).toContain('Fan guard has this link already');
+    expect(document.body.textContent).toContain('Already saved as Fan guard');
+    expect(fixture.nativeElement.querySelector('a[href="/models/fan"]')).not.toBeNull();
 
-    await press('Save it again anyway');
-
-    http.expectOne('/api/v1/library/models');
+    await press('Save another copy');
+    expect(http.expectOne(MODELS).request.body.keep_separate).toBe(true);
   });
 
-  it('waits for the check when Save is pressed before its answer', async () => {
-    await type('input[inputmode="url"]', 'https://example.invalid/guard');
-    document.querySelector('input[inputmode="url"]')!.dispatchEvent(new Event('blur'));
-    await press('Save link');
-    http.expectNone('/api/v1/library/models');
+  it('explains a missing address at its field and at Save', async () => {
+    await press('Save');
+    const address = fixture.nativeElement.querySelector('input[inputmode="url"]');
 
-    await answer(http, CHECK, { matches: [{ model_id: 'fan', model_name: 'Fan guard' }] });
-
-    expect(document.body.textContent).toContain('Fan guard has this link already');
-    http.expectNone('/api/v1/library/models');
+    expect(address.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(address);
+    expect(fixture.nativeElement.textContent.match(/Paste the web address first/g)).toHaveLength(2);
+    http.expectNone(MODELS);
   });
 
   it('looks a save without an answer up by its key instead of calling it unsaved', async () => {
     await typeAddress('https://example.invalid/guard');
-    await press('Save link');
+    await press('Save');
     await loseAnswer(http, '/api/v1/library/models');
 
-    expect(document.body.textContent).toContain('No answer. It may have worked.');
+    expect(document.body.textContent).toContain('No answer yet. It may have worked.');
     expect(document.body.textContent).not.toContain('isn’t saved');
 
     lookUps.answer = { state: 'done', result: { model_id: 'model' }, problem: null };
@@ -108,7 +111,7 @@ describe('LinkPage', () => {
 
   it('keeps the link when the page is left and the save is refused later', async () => {
     await typeAddress('https://example.invalid/guard');
-    await press('Save link');
+    await press('Save');
     await loseAnswer(http, '/api/v1/library/models');
     fixture.destroy();
 
@@ -135,6 +138,6 @@ describe('LinkPage', () => {
     const address = again.nativeElement.querySelector('input[inputmode="url"]');
 
     expect(address.value).toBe('https://example.invalid/guard');
-    expect(again.nativeElement.textContent).toContain('The link isn’t saved. The disk is full.');
+    expect(again.nativeElement.textContent).toContain('The disk is full.');
   });
 });

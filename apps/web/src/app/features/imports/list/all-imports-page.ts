@@ -4,12 +4,14 @@ import { Router, RouterLink } from '@angular/router';
 
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
-import { choiceFilter, shownFilter, textFilter, urlFilters } from '../../../core/data/url-filters';
+import { choiceFilter, pageFilter, textFilter, urlFilters } from '../../../core/data/url-filters';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
+import { AddFilesButton } from '../../../shared/adding/add-files-button';
+import { UploadTransfers } from '../../../shared/adding/upload-transfers';
 import { formatFileSize } from '../../../shared/adding/file-size';
 import { LoadContent, LoadSkeleton, LoadState, Status } from '../../../shared/ui/feedback';
 import { SearchField } from '../../../shared/ui/forms';
-import { ShowMore } from '../../../shared/ui/lists';
+import { Pager } from '../../../shared/ui/lists';
 import { pastMoment } from '../../library/tiles/tile-dates';
 import type { ImportList, ImportRow } from '../../add/data/import-types';
 import { reasonFor } from '../../add/text/reason-words';
@@ -17,9 +19,6 @@ import { foundWords, isBeingRead, rowAction, statusWords } from '../../add/text/
 import { MOST_TO_REVIEW, canTick, needsYou, sourceWords } from '../data/list-words';
 
 const STEP = 50;
-
-/** The server gives at most this many rows at once. */
-const MOST_ROWS = 200;
 
 const WHILE_READING_MS = 2_000;
 
@@ -45,7 +44,17 @@ const CHIPS: Record<StatusChoice, string> = {
 
 @Component({
   selector: 'app-all-imports-page',
-  imports: [LoadContent, LoadSkeleton, LoadState, RouterLink, SearchField, ShowMore, Status],
+  imports: [
+    AddFilesButton,
+    LoadContent,
+    LoadSkeleton,
+    LoadState,
+    Pager,
+    RouterLink,
+    SearchField,
+    Status,
+    UploadTransfers,
+  ],
   templateUrl: './all-imports-page.html',
   host: { class: 'block' },
 })
@@ -62,7 +71,7 @@ export class AllImportsPage {
     from: choiceFilter(SOURCES, 'any'),
     within: choiceFilter(TIMES, 'any'),
     sort: choiceFilter(SORTS, 'newest'),
-    shown: shownFilter(STEP),
+    page: pageFilter(),
   });
 
   protected readonly statuses = STATUSES;
@@ -70,8 +79,6 @@ export class AllImportsPage {
   protected readonly chips = CHIPS;
 
   protected readonly step = STEP;
-
-  protected readonly mostRows = MOST_ROWS;
 
   protected readonly mostToReview = MOST_TO_REVIEW;
 
@@ -212,7 +219,7 @@ export class AllImportsPage {
   }
 
   private query(): Record<string, unknown> {
-    const { q, status, from, within, sort, shown } = this.filters.values();
+    const { q, status, from, within, sort, page } = this.filters.values();
 
     return {
       text: q || undefined,
@@ -220,7 +227,8 @@ export class AllImportsPage {
       from: from === 'any' ? undefined : from,
       within: within === 'any' ? undefined : within,
       sort,
-      limit: Math.min(shown, MOST_ROWS),
+      limit: STEP,
+      offset: (page - 1) * STEP || undefined,
     };
   }
 

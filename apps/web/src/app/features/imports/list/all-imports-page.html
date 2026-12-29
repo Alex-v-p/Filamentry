@@ -2,8 +2,13 @@
   <div class="row wrap sp g12">
     <h1 class="t1" data-page-title>All imports</h1>
 
-    <a class="btn" routerLink="/add">Add files</a>
+    <div class="row wrap g8">
+      <app-add-files-button />
+      <a class="btn min-h-11" routerLink="/add">More ways to add</a>
+    </div>
   </div>
+
+  <app-upload-transfers />
 
   <app-search-field
     label="Search file names"
@@ -204,20 +209,12 @@
             }
           </ul>
 
-          <app-show-more
+          <app-pager
             noun="files"
-            [shown]="rows().length"
-            [total]="list.data()!.total < mostRows ? list.data()!.total : mostRows"
-            [step]="step"
-            [busy]="list.busy()"
-            (more)="filters.replace({ shown: filters.values().shown + step })"
+            [page]="filters.values().page"
+            [total]="list.data()!.total"
+            [pageSize]="step"
           />
-
-          @if (list.data()!.total > mostRows) {
-            <p class="s m">
-              Only the first {{ mostRows }} are shown. Search or filter to find the others.
-            </p>
-          }
         </div>
       }
     </ng-template>

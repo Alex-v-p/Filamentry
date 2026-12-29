@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from filamentry.core.database import Base, CreatedMixin, IdMixin, TimestampMixin, VersionMixin
 
 # Tables that live in files of their own. This module is the one that gets registered.
+from filamentry.imports.drops import models as _drop_tables  # noqa: F401
 from filamentry.imports.folders import models as _folder_tables  # noqa: F401
 from filamentry.imports.models_adding import CheckerSign, ModelDraft, TurnedDownFile
 
@@ -90,6 +91,7 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     # Nothing of the file joins the library before the owner adds it. False: he already did, such as
     # for a group of a watched folder, so it is filed as soon as it is read.
     waits_for_owner: Mapped[bool] = mapped_column(default=False)
+    automatic: Mapped[bool] = mapped_column(default=False)
     # Files dropped together. The page sends one request per file, so ``batch_id`` can't tell.
     drop_id: Mapped[UUID | None] = mapped_column(index=True)
     # The import that this file goes with. Together they are one import, with one address.
@@ -113,7 +115,7 @@ class ImportRecord(IdMixin, TimestampMixin, VersionMixin, Base):
     # The first file after "Replace the file", until its undo has passed.
     replaced_file: Mapped[dict[str, Any] | None]
     added_at: Mapped[datetime | None]
-    # What the model looked like right after it was added, for its undo.
+    # What the model looked like after adding or automatic enrichment, for Undo.
     added_state: Mapped[str | None]
     # The files of the import, also those that stayed behind; when it joined a model that was there
     # also the rows that it changed, as they were. Kept until its undo has passed: ``adding.py``.
