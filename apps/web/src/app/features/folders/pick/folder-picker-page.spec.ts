@@ -1,5 +1,5 @@
 import { HttpTestingController } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { cleanUpPage, settle } from '../../../shared/ui/surface/surface-testing';
@@ -10,10 +10,11 @@ const FOLDERS = '/api/v1/imports/folders';
 
 describe('Watch a folder', () => {
   let http: HttpTestingController;
+  let fixture: ComponentFixture<FolderPickerPage>;
 
   beforeEach(async () => {
     http = await setUpOrganise();
-    const fixture = TestBed.createComponent(FolderPickerPage);
+    fixture = TestBed.createComponent(FolderPickerPage);
     document.querySelector('main')!.append(fixture.nativeElement);
 
     await answer(http, FOLDERS, [{ id: 'existing', path: 'Projects' }]);
@@ -44,9 +45,19 @@ describe('Watch a folder', () => {
 
   it('explains why Watch cannot save and focuses the picker', async () => {
     await press('Watch and add files');
+    const host: HTMLElement = fixture.nativeElement;
+    const picker = host.querySelector('button[aria-pressed]')!;
+    const summary = host.querySelector('app-submit-summary')!;
+    const reason = 'Choose a folder first.';
 
-    expect(document.activeElement?.textContent?.trim()).toBe('Entire model folder');
-    expect(document.body.textContent.match(/Choose a folder first/g)).toHaveLength(2);
+    expect(picker.textContent?.trim()).toBe('Entire model folder');
+    expect(document.activeElement).toBe(picker);
+    expect(picker.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(picker.getAttribute('aria-describedby')!)?.textContent).toBe(
+      reason,
+    );
+    expect(summary.querySelector('.note button')?.textContent?.trim()).toBe(reason);
+    expect(summary.querySelector('[aria-live="polite"]')?.textContent).toBe(`Attempt 1. ${reason}`);
     http.expectNone(FOLDERS);
   });
 });

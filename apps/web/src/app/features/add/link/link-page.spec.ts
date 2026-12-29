@@ -87,11 +87,18 @@ describe('LinkPage', () => {
 
   it('explains a missing address at its field and at Save', async () => {
     await press('Save');
-    const address = fixture.nativeElement.querySelector('input[inputmode="url"]');
+    const host: HTMLElement = fixture.nativeElement;
+    const address = host.querySelector('input[inputmode="url"]')!;
+    const summary = host.querySelector('app-submit-summary')!;
+    const reason = 'Paste the web address first.';
 
     expect(address.getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(address);
-    expect(fixture.nativeElement.textContent.match(/Paste the web address first/g)).toHaveLength(2);
+    expect(document.getElementById(address.getAttribute('aria-describedby')!)?.textContent).toBe(
+      reason,
+    );
+    expect(summary.querySelector('.note button')?.textContent?.trim()).toBe(reason);
+    expect(summary.querySelector('[aria-live="polite"]')?.textContent).toBe(`Attempt 1. ${reason}`);
     http.expectNone(MODELS);
   });
 

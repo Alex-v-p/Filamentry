@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError, Issue, NotFoundError
+from filamentry.core.errors import ConflictError, Issue, NotFoundError
 from filamentry.core.settings import get_settings
 from filamentry.imports import history
 from filamentry.imports.filled_in import DEFAULT_COLLECTION
@@ -62,8 +62,10 @@ def watch(session: Session, actor: Actor, new: NewFolderIn) -> UUID:
 
     if place == "." and not new.include_root:
         detail = "Choose a folder, or choose Entire model folder."
-        raise InvalidInputError(
-            detail, issues=[Issue(code="folder_path", field="path", message=detail)]
+        raise NotFoundError(
+            detail,
+            code="folder_not_found",
+            issues=[Issue(code="folder_path", field="path", message=detail)],
         )
 
     if path.is_absolute() or ".." in path.parts:
@@ -199,7 +201,8 @@ def _stop_location(session: Session, folder: Folder) -> None:
 
 
 def _is_under(
-    places: Sequence[str], path: ColumnElement[str] = WatchedFile.path.expression
+    places: Sequence[str],
+    path: ColumnElement[str] | ColumnElement[str | None] = WatchedFile.path.expression,
 ) -> ColumnElement[bool]:
     return or_(False, *(path.startswith(f"{place}/", autoescape=True) for place in places))
 

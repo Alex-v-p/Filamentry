@@ -13,9 +13,9 @@ from tests.test_imports_folders_support import (
     Watcher,
     fake_reader,
     incoming,
-    sliced as gcode_facts,
     watcher,
 )
+from tests.test_imports_folders_support import sliced as gcode_facts
 
 __all__ = ["fake_reader", "incoming", "watcher"]
 
@@ -32,20 +32,22 @@ def key() -> dict[str, str]:
 def hand_in(
     client: TestClient, drop: UUID, item: UUID, count: int, name: str, data: bytes, **extra: str
 ) -> Response:
-    return client.post(
+    response: Response = client.post(
         f"{IMPORTS}/uploads/files",
         headers=key(),
         files={"file": (name, data)},
         data={"drop_id": str(drop), "item_id": str(item), "expected_count": count, **extra},
     )
+    return response
 
 
 def finish(client: TestClient, drop: UUID, items: list[UUID]) -> Response:
-    return client.post(
+    response: Response = client.post(
         f"{IMPORTS}/drops/{drop}/finish",
         headers=key(),
         json={"item_ids": [str(item) for item in items]},
     )
+    return response
 
 
 def test_original_is_in_library_before_worker_reads_it(client: TestClient) -> None:
@@ -164,8 +166,11 @@ def test_folder_root_is_explicit_and_keeps_inner_watches(watcher: Watcher) -> No
     watcher.write("clip.stl")
     watcher.write("sub/inner.stl")
     inner = watcher.watch("sub", automatic=True)
-    refused = watcher.send("POST", "", {"path": ".", "automatic": True}, 422)
-    assert refused.json()["errors"][0]["field"] == "path"
+    refused = watcher.send("POST", "", {"path": ".", "automatic": True}, 404).json()
+    assert refused["code"] == "folder_not_found"
+    assert refused["errors"] == [
+        {"field": "path", "message": "Choose a folder, or choose Entire model folder."}
+    ]
 
     outer = watcher.watch(".", automatic=True, include_root=True)
     assert watcher.get(f"/{outer}")["first_look"] == "done"
