@@ -59,9 +59,7 @@ class TimelineSearch:
         self._count_order = timing.count_order and aim is Aim.DETAILS
         self._twin_before = twins(timing)
         self._kind = kinds(timing)
-        distinct = sum(
-            job.place is None and not self._twin_before[job.bit] for job in timing.jobs
-        )
+        distinct = sum(job.place is None and not self._twin_before[job.bit] for job in timing.jobs)
         # Estimate branches along a path. Many copies of a few distinct jobs can
         # still be searched exactly without cutting the later window choices.
         self._many_orders = distinct * len(timing.jobs) > _SMALL_SEARCH**2

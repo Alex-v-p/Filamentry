@@ -183,7 +183,9 @@ def test_timeout_after_two_complete_orders_keeps_a_plan() -> None:
 
 def due_tomorrow(problem: PlanningProblem, plates: int) -> Deadline:
     ids = tuple(run.id for run in problem.runs[:plates])
-    return Deadline("due", "Due", ids, problem.as_of + timedelta(days=1), hard=False, at_finish=True)
+    return Deadline(
+        "due", "Due", ids, problem.as_of + timedelta(days=1), hard=False, at_finish=True
+    )
 
 
 def test_timeout_reconsidering_an_optional_plate_keeps_the_complete_plan() -> None:
@@ -251,8 +253,7 @@ def test_fixed_places_can_wait_until_saturday_to_save_a_visit() -> None:
     hours = replace(
         DEMO_HOURS,
         weekly=tuple(
-            WeeklyWindow(day, span("18:00" if day < 5 else "09:00", "23:00"))
-            for day in range(7)
+            WeeklyWindow(day, span("18:00" if day < 5 else "09:00", "23:00")) for day in range(7)
         ),
     )
     problem = small(
@@ -295,5 +296,7 @@ def test_timeout_must_not_drop_an_optional_plate_without_improving_lateness() ->
 
     assert result.stopped_by_clock
     assert check_plan(problem, result) == ()
-    assert next(item.value for item in result.levels if item.level is Level.SOFT_DEADLINES) == 352755
+    assert (
+        next(item.value for item in result.levels if item.level is Level.SOFT_DEADLINES) == 352755
+    )
     assert len(result.planned) == 16
