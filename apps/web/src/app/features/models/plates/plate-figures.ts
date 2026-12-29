@@ -544,7 +544,9 @@ export class PlateFigureList {
         addTime,
         keepGrams: addTime && !!figures && figures.summary.origin !== 'typed',
         emptyGramsNote:
-          addTime && gramsState && gramsState !== 'current' ? EMPTY_GRAMS_NOTE[gramsState] : undefined,
+          addTime && gramsState && gramsState !== 'current'
+            ? EMPTY_GRAMS_NOTE[gramsState]
+            : undefined,
         typed: figures
           ? [
               {

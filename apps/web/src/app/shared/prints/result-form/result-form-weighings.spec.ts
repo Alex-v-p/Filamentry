@@ -35,7 +35,13 @@ const AT_18_50 = '2026-01-15T17:50:00Z';
 const unknownLine = { ...line, spool: null, suggested_g: null, estimate_g: null };
 
 function question(weighed_at: string, effective_weighed_at = weighed_at): WeighingQuestion {
-  return { weighed_at, effective_weighed_at, net_g: '172', seen_running: false, first_part_g: '20' };
+  return {
+    weighed_at,
+    effective_weighed_at,
+    net_g: '172',
+    seen_running: false,
+    first_part_g: '20',
+  };
 }
 
 function weighedDuring(spoolId: string, weighedAt: string, effectiveAt = weighedAt) {
@@ -340,41 +346,44 @@ async function endAt(time: string): Promise<void> {
 it.each([
   ['2026-01-15T10:45:00Z', '11:45'],
   ['2026-01-16T14:10:00Z', '15:10'],
-])('uses the ledger weighing time when logging with no start (real time %s)', async (real, shown) => {
-  await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
-  const endDay = element.querySelectorAll<HTMLInputElement>('app-times-fields input')[2];
+])(
+  'uses the ledger weighing time when logging with no start (real time %s)',
+  async (real, shown) => {
+    await open(log, facts({ said: 'by_hand', lines: [unknownLine] }));
+    const endDay = element.querySelectorAll<HTMLInputElement>('app-times-fields input')[2];
 
-  await typeIn(endDay, '2026-01-15');
-  await endAt('20:00');
-  await chooseSpool(button('Choose'), blackC);
-  await press('Save print');
-  const drafts = http.match(DRAFT_FORM).filter((request) => !request.cancelled);
+    await typeIn(endDay, '2026-01-15');
+    await endAt('20:00');
+    await chooseSpool(button('Choose'), blackC);
+    await press('Save print');
+    const drafts = http.match(DRAFT_FORM).filter((request) => !request.cancelled);
 
-  expect(drafts).not.toHaveLength(0);
-  drafts.forEach((request) =>
-    request.flush(
-      facts({
-        said: 'by_hand',
-        lines: [{ ...line, spool: blackC, question: question(real, '2026-01-15T10:45:00Z') }],
-      }),
-    ),
-  );
-  await settle();
+    expect(drafts).not.toHaveLength(0);
+    drafts.forEach((request) =>
+      request.flush(
+        facts({
+          said: 'by_hand',
+          lines: [{ ...line, spool: blackC, question: question(real, '2026-01-15T10:45:00Z') }],
+        }),
+      ),
+    );
+    await settle();
 
-  expect(element.textContent).toContain(`You weighed ${blackC.label} at ${shown}.`);
-  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
-  expect(radios()[0].disabled).toBe(true);
-  expect(gramsField().value).toBe('');
-  await press('Save print');
-  http.expectNone(LOG);
-  await type('5');
-  await saveLog();
-  expect(http.expectOne(LOG).request.body).toMatchObject({
-    started_at: null,
-    ended_at: '2026-01-15T19:00:00.000Z',
-    lines: [{ grams: '25', after_weigh_in_g: '5.00' }],
-  });
-});
+    expect(element.textContent).toContain(`You weighed ${blackC.label} at ${shown}.`);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
+    expect(radios()[0].disabled).toBe(true);
+    expect(gramsField().value).toBe('');
+    await press('Save print');
+    http.expectNone(LOG);
+    await type('5');
+    await saveLog();
+    expect(http.expectOne(LOG).request.body).toMatchObject({
+      started_at: null,
+      ended_at: '2026-01-15T19:00:00.000Z',
+      lines: [{ grams: '25', after_weigh_in_g: '5.00' }],
+    });
+  },
+);
 
 it('uses a reported end to choose No even if a saved answer said Yes', async () => {
   const saved = loggedWithAnswer.saved!;
@@ -396,21 +405,24 @@ it('uses a reported end to choose No even if a saved answer said Yes', async () 
 it.each([
   [AT_18_50, '18:50'],
   ['2026-01-15T19:50:00Z', '20:50'],
-])('asks again when the new end is after the ledger weighing (real time %s)', async (real, shown) => {
-  await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
-  expect(gramsField().value).toBe('6');
+])(
+  'asks again when the new end is after the ledger weighing (real time %s)',
+  async (real, shown) => {
+    await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);
+    expect(gramsField().value).toBe('6');
 
-  await endAt('19:00');
-  await answerAsLedger({ 'black-a': real }, { 'black-a': AT_18_50 });
+    await endAt('19:00');
+    await answerAsLedger({ 'black-a': real }, { 'black-a': AT_18_50 });
 
-  expect(element.textContent).toContain(`You weighed Black A at ${shown}.`);
-  expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
-  expect(gramsField().value).toBe('');
-  expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');
+    expect(element.textContent).toContain(`You weighed Black A at ${shown}.`);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true, false]);
+    expect(gramsField().value).toBe('');
+    expect(element.textContent).toContain('You entered 6 g for after an earlier weighing.');
 
-  await press('Save changes');
-  expect(saves()).toEqual([]);
-});
+    await press('Save changes');
+    expect(saves()).toEqual([]);
+  },
+);
 
 it('keeps the answer when the same weighing is still inside the print', async () => {
   await open({ use: 'change', printId: 'print' }, loggedWithAnswer, byHand);

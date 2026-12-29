@@ -329,27 +329,30 @@ describe('the plan beside the figures of a plate', () => {
   it.each([
     ['old', 'The grams are from an older slice.'],
     ['not_confirmed', 'The grams are from a slice that hasn’t been confirmed.'],
-  ] as const)('leaves grams empty and explains why when the grams verdict is %s', async (state, note) => {
-    const plate = plateOf('12.345');
-    const page = await compactPlate({
-      ...plate,
-      figures: {
-        ...plate.figures,
-        summary: { ...plate.figures.summary, origin: 'sliced_3mf', state: 'incomplete' },
-        verdict: { ...plate.figures.verdict, state: 'incomplete' },
-        state_of_grams: state,
-        duration_s: null,
-      },
-    });
+  ] as const)(
+    'leaves grams empty and explains why when the grams verdict is %s',
+    async (state, note) => {
+      const plate = plateOf('12.345');
+      const page = await compactPlate({
+        ...plate,
+        figures: {
+          ...plate.figures,
+          summary: { ...plate.figures.summary, origin: 'sliced_3mf', state: 'incomplete' },
+          verdict: { ...plate.figures.verdict, state: 'incomplete' },
+          state_of_grams: state,
+          duration_s: null,
+        },
+      });
 
-    [...page.querySelectorAll('button')]
-      .find((button) => button.textContent?.trim() === 'Add print time')!
-      .click();
-    await settle();
+      [...page.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Add print time')!
+        .click();
+      await settle();
 
-    expect(document.body.textContent).toContain(note);
-    expect((find('input[aria-label^="Grams of"]') as HTMLInputElement).value).toBe('');
-  });
+      expect(document.body.textContent).toContain(note);
+      expect((find('input[aria-label^="Grams of"]') as HTMLInputElement).value).toBe('');
+    },
+  );
 
   it('keeps the exact slicer grams, explicit total and waste flag when only a time is entered', async () => {
     const plate = plateOf('12.345');
