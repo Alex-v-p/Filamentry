@@ -32,7 +32,7 @@ export interface EditPartsData {
 
   parts: readonly Part[];
 
-  savedLater?: (result: Done) => void;
+  savedLater?: (result: Done | null) => void;
 }
 
 @Component({
@@ -97,13 +97,13 @@ export interface EditPartsData {
   `,
 })
 class EditParts {
-  protected readonly surface = injectSurface<EditPartsData, Done>();
+  protected readonly surface = injectSurface<EditPartsData, Done | null>();
 
   private readonly api = inject(ApiClient);
 
   private readonly pending = inject(PendingSaves);
 
-  private readonly current = signal<TrackedSave<Done> | null>(null);
+  private readonly current = signal<TrackedSave<Done | null> | null>(null);
 
   /** As the server had them when they were last read. */
   private readonly parts = signal<readonly PartNow[]>(this.surface.data.parts);
@@ -243,16 +243,27 @@ class EditParts {
   }
 
   private async save(): Promise<void> {
+    const body = { parts: this.edits() };
+
     this.surface.setSaving(true);
-    const save = this.pending.startQuick(
-      { parts: this.edits() },
+    const save = this.pending.startQuick<typeof body, Done | null>(
+      body,
       (body, idempotencyKey) =>
         this.api.put('/api/v1/catalogue/models/{model_id}/parts', {
           path: { model_id: this.surface.data.modelId },
           body,
           idempotencyKey,
         }),
-      (result) => of(result as unknown as Done),
+      (result) => {
+        const id = result?.['id'];
+        const eventId = result?.['event_id'];
+
+        return of(
+          typeof id === 'string'
+            ? { id, event_id: typeof eventId === 'string' ? eventId : null }
+            : null,
+        );
+      },
     );
     this.current.set(save);
     const end = await save.send();
@@ -270,7 +281,7 @@ class EditParts {
     }
   }
 
-  private async finish(end: SaveEnd<Done>): Promise<void> {
+  private async finish(end: SaveEnd<Done | null>): Promise<void> {
     this.current.set(null);
     if (end.kind === 'done') {
       if (this.surface.isOpen()) {
@@ -348,8 +359,8 @@ export function openEditParts(
   surfaces: Surfaces,
   data: EditPartsData,
   origin: HTMLElement,
-): Promise<Done | undefined> {
-  return surfaces.open<EditParts, EditPartsData, Done>(EditParts, {
+): Promise<Done | null | undefined> {
+  return surfaces.open<EditParts, EditPartsData, Done | null>(EditParts, {
     kind: 'drawer',
     title: 'Edit parts',
     width: 720,

@@ -182,6 +182,29 @@ describe('"Edit parts" after a change on another device', () => {
     expect(document.activeElement).toBe(names[0]);
     http.expectNone(PARTS);
   });
+
+  it('distinguishes a confirmed save without a receipt from closing without saving', async () => {
+    const page = await setUpWithHttp();
+    const http = TestBed.inject(HttpTestingController);
+    const closed = openEditParts(
+      TestBed.inject(Surfaces),
+      { modelId: 'm1', parts: [part('l', 'Rail', 4)] },
+      page.opener,
+    );
+    await settle();
+    await typeName(0, 'Drive rail');
+    await press('Save parts');
+
+    const sent = http.expectOne(PARTS);
+    const key = sent.request.headers.get('Idempotency-Key');
+    sent.error(new ProgressEvent('error'));
+    const lookup = await vi.waitFor(() => http.expectOne(`/api/v1/system/saves/${key}/outcome`));
+    lookup.flush({ state: 'done' });
+    await settle();
+
+    await expect(closed).resolves.toBeNull();
+    http.expectNone(PARTS);
+  });
 });
 
 describe('rebase', () => {

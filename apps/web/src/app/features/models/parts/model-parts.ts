@@ -17,7 +17,7 @@ import { ModelStore } from '../data/model-store';
 import { modelPlates } from '../plates/plate-data';
 import { PlateFigureList } from '../plates/plate-figures';
 import { openEditParts } from './edit-parts';
-import { PartEdit, editOf, editsWith } from './part-changes';
+import { PartEdit, PartNow, editOf, editsWith } from './part-changes';
 import { PlateRow, askPartChoice, askPlateContents, openPartValues } from './part-dialogs';
 import {
   PURPOSE_TEXT,
@@ -365,7 +365,7 @@ export class ModelParts {
       origin as HTMLElement,
     );
 
-    if (done) {
+    if (done !== undefined) {
       this.saves.saved(done, 'Parts saved', () => this.reload());
     }
   }
@@ -582,8 +582,7 @@ export class ModelParts {
   }
 
   private changePart(part: Part, origin: HTMLElement): void {
-    let parts = this.parts().parts;
-    let current = part;
+    let parts: readonly PartNow[] = this.parts().parts;
     const modelId = this.modelId();
     openPartValues(
       this.surfaces,
@@ -597,7 +596,7 @@ export class ModelParts {
         send: (values, idempotencyKey) =>
           this.api.put('/api/v1/catalogue/models/{model_id}/parts', {
             path: { model_id: modelId },
-            body: { parts: editsWith(parts, current.id, editOf(current, values)) },
+            body: { parts: editsWith(parts, part.id, values) },
             idempotencyKey,
           }),
         readCurrent: () =>
@@ -614,7 +613,6 @@ export class ModelParts {
               }
 
               parts = model.parts;
-              current = found;
               return {
                 values: { name: found.name ?? '', quantity: found.quantity, kind: found.kind },
                 version: found.version,

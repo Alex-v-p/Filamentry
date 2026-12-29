@@ -230,6 +230,38 @@ describe('changing what is on a plate', () => {
     expect(document.querySelector('app-plate-contents-dialog')).toBeNull();
   });
 
+  it('uses the refreshed library parts when retrying a change to one part', async () => {
+    await open({ contents: [{ revision_id: 'r1', copies: 1 }] }, DETAIL);
+    await press('More for Hood');
+    find('[data-menu-stop="Change name, purpose or number"]').click();
+    await settle();
+
+    const name = find('app-part-values-dialog input[type="text"]') as HTMLInputElement;
+    name.value = 'Tall hood';
+    name.dispatchEvent(new Event('input'));
+    await settle();
+    await press('Save');
+
+    const url = '/api/v1/catalogue/models/m1/parts';
+    http.expectOne(url).flush(
+      { code: 'changed_elsewhere', detail: 'The parts changed.', about_key: true },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await settle();
+    http.expectOne('/api/v1/library/models/m1').flush({
+      parts: [
+        { id: 'hood', name: 'Hood', quantity: 3, version: 2, kind: 'needed' },
+        { id: 'holder', name: 'Nut holder', quantity: 2, version: 3, kind: 'optional' },
+      ],
+    });
+    await settle();
+
+    expect(http.expectOne(url).request.body.parts).toMatchObject([
+      { id: 'hood', name: 'Tall hood', quantity: 3, version: 2, kind: 'needed' },
+      { id: 'holder', name: 'Nut holder', quantity: 2, version: 3, kind: 'optional' },
+    ]);
+  });
+
   it('undoes the prints that were filled in along with the plate', async () => {
     await open({ contents: [], contents_known: false }, DETAIL);
 

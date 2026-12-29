@@ -393,8 +393,7 @@ class PlateContentsDialog {
 
   protected readonly feedback = new SubmitFeedback({
     validate: () => this.validate(),
-    unchanged: () => !this.isChanged(),
-    finish: () => this.surface.close(),
+    // Saving also confirms the contents of older prints that still have no piece counts.
     submit: () => {
       const contents = this.surface.data.rows.flatMap((row) => {
         const copies = this.copies()[keyOf(row)];
