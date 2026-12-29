@@ -137,7 +137,11 @@ export class ResultSheet implements OnInit {
 
   protected readonly log = new SubmitFeedback({
     issues: () => this.logIssues(),
-    rows: () => ({ lines: this.controller()!.state().lines.map((line) => line.state.key) }),
+    rows: () => ({
+      lines: this.controller()!
+        .state()
+        .lines.map((line) => line.state.key),
+    }),
     noAnswer: () => this.controller()?.form.noAnswer() ?? false,
     checkAgain: () => this.controller()!.form.checkAgain(),
     problem: () => this.controller()?.form.problem() ?? null,

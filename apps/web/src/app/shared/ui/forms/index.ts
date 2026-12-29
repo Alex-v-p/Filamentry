@@ -64,7 +64,12 @@ export {
 } from './values/local-time';
 export { lengthRule, nameRule, requiredRule } from './values/text-rules';
 
-export { SubmitFeedback, fieldKey, type SubmitIssue, type SubmitOptions } from './form/submit-feedback';
+export {
+  SubmitFeedback,
+  fieldKey,
+  type SubmitIssue,
+  type SubmitOptions,
+} from './form/submit-feedback';
 export { SubmitFeedbackDirective } from './form/submit-feedback-directive';
 export { SubmitFieldDirective } from './form/submit-field-directive';
 export { SubmitSummary } from './form/submit-summary';

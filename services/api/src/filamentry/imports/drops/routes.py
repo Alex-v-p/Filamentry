@@ -18,13 +18,9 @@ def get_drop(drop_id: UUID) -> None:
 
 @router.post("/{drop_id}/finish")
 def finish_drop(session: SessionDep, key: IdempotencyKey, drop_id: UUID) -> None:
-    change_once(
-        session, scope="unbuilt.finish_drop", key=key, request={}, operation=not_built_yet
-    )
+    change_once(session, scope="unbuilt.finish_drop", key=key, request={}, operation=not_built_yet)
 
 
 @router.post("/{drop_id}/undo")
 def undo_drop(session: SessionDep, key: IdempotencyKey, drop_id: UUID) -> None:
-    change_once(
-        session, scope="unbuilt.undo_drop", key=key, request={}, operation=not_built_yet
-    )
+    change_once(session, scope="unbuilt.undo_drop", key=key, request={}, operation=not_built_yet)

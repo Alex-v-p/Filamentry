@@ -36,9 +36,7 @@
       <app-submit-summary [feedback]="editor.submission" />
 
       <div class="flex flex-wrap items-center gap-3">
-        <button appButton kind="primary" type="submit" [saving]="form.saving()">
-          Save
-        </button>
+        <button appButton kind="primary" type="submit" [saving]="form.saving()">Save</button>
         <button appButton [unavailable]="form.saving()" (click)="cancel()">
           {{ form.noAnswer() ? 'Close' : 'Cancel' }}
         </button>

@@ -13,6 +13,4 @@ router = APIRouter(prefix="/planner/runs", tags=["planner"])
 
 @router.post("/{run_id}/record")
 def record_run(session: SessionDep, key: IdempotencyKey, run_id: UUID) -> None:
-    change_once(
-        session, scope="unbuilt.record_run", key=key, request={}, operation=not_built_yet
-    )
+    change_once(session, scope="unbuilt.record_run", key=key, request={}, operation=not_built_yet)

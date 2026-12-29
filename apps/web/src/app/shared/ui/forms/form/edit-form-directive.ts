@@ -67,11 +67,13 @@ export class EditFormDirective implements FormChecks {
     revision: () => this.form().values?.(),
     issues: () =>
       this.attempts()
-        ? this.form().mistakes().map(({ field, message, text, focus }) => ({
-            field,
-            message: message ?? text,
-            focus,
-          }))
+        ? this.form()
+            .mistakes()
+            .map(({ field, message, text, focus }) => ({
+              field,
+              message: message ?? text,
+              focus,
+            }))
         : [],
     submit: async (tokens) => {
       const outcome = await this.form().save(tokens);

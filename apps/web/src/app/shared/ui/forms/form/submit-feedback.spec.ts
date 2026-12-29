@@ -43,10 +43,12 @@ class Host {
   readonly reveal = () => this.more.set(true);
   readonly revision = signal(0);
   readonly validate = vi.fn(() =>
-    this.chosen() ? [] : [
-      { field: 'spool', message: 'Choose a spool.' },
-      { field: 'lines.blue.grams', message: 'Enter the weight on the scale.' },
-    ],
+    this.chosen()
+      ? []
+      : [
+          { field: 'spool', message: 'Choose a spool.' },
+          { field: 'lines.blue.grams', message: 'Enter the weight on the scale.' },
+        ],
   );
   readonly send = vi.fn(async (_tokens: string[]) => {});
   readonly feedback = new SubmitFeedback({
@@ -149,9 +151,16 @@ it('Enter, Ctrl and Cmd with Enter, and 2 rapid taps use one submission path', a
   const { host, page, save, fixture } = await setup();
   host.chosen.set(true);
   const enter = (selector: string, modifiers: KeyboardEventInit = {}) =>
-    page.querySelector(selector)!.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', ...modifiers }),
-    );
+    page
+      .querySelector(selector)!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          key: 'Enter',
+          ...modifiers,
+        }),
+      );
 
   enter('textarea');
   expect(host.send).not.toHaveBeenCalled();
@@ -170,10 +179,11 @@ it('Enter, Ctrl and Cmd with Enter, and 2 rapid taps use one submission path', a
 it('1 tap warns, a second allows only that warning and an edit invalidates consent', async () => {
   const { host, save, summary, fixture } = await setup();
   host.chosen.set(true);
-  const warn = () => ApiProblem.fromBody({
-    code: 'over',
-    context: { issues: [quickFixtures.warning] },
-  })!;
+  const warn = () =>
+    ApiProblem.fromBody({
+      code: 'over',
+      context: { issues: [quickFixtures.warning] },
+    })!;
   host.send.mockRejectedValueOnce(warn());
   save.click();
   await fixture.whenStable();

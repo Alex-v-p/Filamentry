@@ -106,12 +106,16 @@ export class SubmitSummary {
     return this.expanded() ? errors : errors.slice(0, 3);
   });
   protected readonly hasFields = computed(() =>
-    this.feedback().errors().some((issue) => this.feedback().canFocus(issue)),
+    this.feedback()
+      .errors()
+      .some((issue) => this.feedback().canFocus(issue)),
   );
   protected readonly remaining = computed(
     () => this.feedback().errors().length - this.shown().length,
   );
   protected readonly overridable = computed(() =>
-    this.feedback().warnings().every((issue) => !!issue.token),
+    this.feedback()
+      .warnings()
+      .every((issue) => !!issue.token),
   );
 }

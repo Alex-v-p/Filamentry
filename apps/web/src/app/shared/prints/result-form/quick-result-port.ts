@@ -87,9 +87,10 @@ export class QuickResultCard {
 
     try {
       const repair = input.use !== 'log' && facts.attempt_id !== input.printId;
-      const outcome = action === 'change' || repair
-        ? await this.forms.open(input, origin)
-        : await this.forms.commit(seen, action, origin);
+      const outcome =
+        action === 'change' || repair
+          ? await this.forms.open(input, origin)
+          : await this.forms.commit(seen, action, origin);
 
       this.completed.emit(outcome);
     } finally {

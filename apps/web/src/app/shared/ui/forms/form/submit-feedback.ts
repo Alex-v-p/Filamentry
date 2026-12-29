@@ -11,11 +11,12 @@ import {
 import { ApiProblem } from '../../../../core/api/problem';
 import type { Issue } from '../../../../core/api/quick-contracts';
 
-export type SubmitIssue = Pick<Issue, 'message'> & Partial<Omit<Issue, 'message'>> & {
-  /** Fallback for an existing signal-form binding without a field directive. */
-  focus?: () => void;
-  retry?: () => void;
-};
+export type SubmitIssue = Pick<Issue, 'message'> &
+  Partial<Omit<Issue, 'message'>> & {
+    /** Fallback for an existing signal-form binding without a field directive. */
+    focus?: () => void;
+    retry?: () => void;
+  };
 
 type Rows = Readonly<Record<string, readonly string[]>>;
 

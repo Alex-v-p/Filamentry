@@ -32,7 +32,10 @@ export interface QuickResult {
 }
 
 export type ResultAction = 'started' | 'good' | 'failed' | 'unknown';
-export type UsageLine = WithDefaults<Schema['UsageLineRequest'], 'part_after_unknown' | 'provenance'> & {
+export type UsageLine = WithDefaults<
+  Schema['UsageLineRequest'],
+  'part_after_unknown' | 'provenance'
+> & {
   line_id?: string | null;
 };
 export type ContentResult = Schema['ContentResultRequest'];

@@ -12,7 +12,8 @@ import {
 import { nextId } from '../fields/next-id';
 import { SUBMIT_HOST } from './submit-feedback';
 
-const CONTROLS = 'input:not([type=hidden]), textarea, select, button, [role=radio], [role=combobox]';
+const CONTROLS =
+  'input:not([type=hidden]), textarea, select, button, [role=radio], [role=combobox]';
 
 /** Attach to the field, or to an always-rendered wrapper when its control lives inside More. */
 @Directive({

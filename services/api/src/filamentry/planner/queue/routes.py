@@ -18,9 +18,7 @@ def list_queue() -> None:
 
 @router.post("")
 def add_to_queue(session: SessionDep, key: IdempotencyKey) -> None:
-    change_once(
-        session, scope="unbuilt.add_to_queue", key=key, request={}, operation=not_built_yet
-    )
+    change_once(session, scope="unbuilt.add_to_queue", key=key, request={}, operation=not_built_yet)
 
 
 @router.patch("/{item_id}")
