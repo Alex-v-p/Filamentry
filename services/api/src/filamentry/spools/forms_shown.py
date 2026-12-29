@@ -35,9 +35,7 @@ def note_form(
     for the settlement that counts already."""
     row = _row(session, attempt_id, number)
     form = [_stored(one) for one in shown]
-    named = {
-        one.spool_id for one in shown if one.spool_id is not None and one.named_without_grams
-    }
+    named = {one.spool_id for one in shown if one.spool_id is not None and one.named_without_grams}
     if named:
         _claim_open_lines(session, attempt_id, named)
 
