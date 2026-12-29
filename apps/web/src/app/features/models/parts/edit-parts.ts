@@ -1,12 +1,19 @@
 /** "Edit parts" (D10, Q24.28): the table of the import, saved all together. */
 import { Component, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { RequestKey } from '../../../core/api/idempotency';
 import { ApiProblem } from '../../../core/api/problem';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Button } from '../../../shared/ui/button/button';
 import { Note } from '../../../shared/ui/feedback';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitIssue,
+  SubmitSummary,
+} from '../../../shared/ui/forms';
 import {
   MenuEntry,
   SurfaceFrame,
@@ -18,20 +25,35 @@ import {
 import type { Done } from '../data/model-saves';
 import { type PartEdit, type PartNow, editOf, rebase } from './part-changes';
 import { PartRowChange, PartTable, PartTableRow } from './part-table';
-import type { Part } from './part-words';
+import { nameKey, type Part } from './part-words';
 
 export interface EditPartsData {
   modelId: string;
 
   parts: readonly Part[];
+
+  savedLater?: (result: Done) => void;
 }
 
 @Component({
   selector: 'app-edit-parts',
-  imports: [Button, Note, PartTable, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    Button,
+    Note,
+    PartTable,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame [unsaved]="isChanged() ? 'Your changes to the parts aren’t saved.' : null">
-      <div class="col g12">
+      <div
+        class="col g12"
+        [appSubmitFeedback]="feedback"
+        [attr.inert]="surface.saving() || feedback.waiting() ? '' : null"
+      >
         @if (changes(); as lines) {
           <app-note
             kind="warn"
@@ -46,7 +68,7 @@ export interface EditPartsData {
           </ul>
         }
 
-        <app-part-table [rows]="rows()" [menu]="rowMenu" (changed)="change($event)" />
+        <app-part-table [rows]="rows()" [menu]="rowMenu" sharedErrors (changed)="change($event)" />
 
         @for (gone of leaving(); track gone.id) {
           <p class="row g8 wrap s m">
@@ -56,10 +78,9 @@ export interface EditPartsData {
           </p>
         }
 
-        @if (problem(); as message) {
-          <p class="err-t" role="alert">{{ message }}</p>
-        }
       </div>
+
+      <app-submit-summary surfaceNote [feedback]="feedback" />
 
       <button surfaceOther appButton (click)="surface.requestClose()">Cancel</button>
 
@@ -69,7 +90,7 @@ export interface EditPartsData {
         kind="primary"
         busyText="Saving"
         [saving]="surface.saving()"
-        (click)="save()"
+        (click)="feedback.submit()"
       >
         Save parts
       </button>
@@ -81,7 +102,9 @@ class EditParts {
 
   private readonly api = inject(ApiClient);
 
-  private readonly key = new RequestKey();
+  private readonly pending = inject(PendingSaves);
+
+  private readonly current = signal<TrackedSave<Done> | null>(null);
 
   /** As the server had them when they were last read. */
   private readonly parts = signal<readonly PartNow[]>(this.surface.data.parts);
@@ -90,8 +113,6 @@ class EditParts {
 
   /** What each merge added to its target, by the merged part, to take it off again. */
   private added = new Map<string, number>();
-
-  protected readonly problem = signal<string | null>(null);
 
   /** What another device changed since the form opened. */
   protected readonly changes = signal<string[] | null>(null);
@@ -127,6 +148,22 @@ class EditParts {
   private readonly staying = computed(() =>
     this.edits().filter((edit) => !edit.is_removed && !edit.merge_into_id),
   );
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => this.validate(),
+    rows: () => ({ parts: this.edits().map((edit) => edit.id!) }),
+    revision: this.edits,
+    noAnswer: () => this.current()?.isWaiting() ?? false,
+    checkAgain: async () => {
+      const save = this.current();
+      if (save) {
+        await this.pending.lookUp(save);
+      }
+    },
+    unchanged: () => !this.isChanged(),
+    finish: () => this.surface.close(),
+    submit: () => this.save(),
+  });
 
   protected readonly rowMenu = (partId: string): MenuEntry[] => {
     const others = this.staying().filter((edit) => edit.id !== partId);
@@ -176,53 +213,78 @@ class EditParts {
     this.edit(partId, { is_removed: false, merge_into_id: null });
   }
 
-  protected async save(): Promise<void> {
-    const isValid = this.staying().every(
-      (edit) => edit.name?.trim() && edit.quantity >= 1 && edit.quantity <= 999,
-    );
+  private validate(): SubmitIssue[] {
+    const firstNames = new Map<string, string>();
 
-    if (!isValid) {
-      this.problem.set('Every part needs a name and a number from 1 to 999. Nothing was saved.');
-      return;
-    }
+    return this.staying().flatMap((edit, index) => {
+      const name = edit.name?.trim();
+      const label = name || `Part ${index + 1}`;
+      const issues: SubmitIssue[] = [];
+      const nameField = `parts.${edit.id}.name`;
 
-    const body = { parts: this.edits() };
+      if (!name) {
+        issues.push({ field: nameField, message: `${label} needs a name.` });
+      } else {
+        const key = nameKey(name);
+        const first = firstNames.get(key);
+        if (first) {
+          issues.push({ field: nameField, message: `There is already a part called ${first}.` });
+        } else {
+          firstNames.set(key, name);
+        }
+      }
+      if (!Number.isInteger(edit.quantity) || edit.quantity < 1 || edit.quantity > 999) {
+        issues.push({
+          field: `parts.${edit.id}.quantity`,
+          message: `${label} needs a number from 1 to 999.`,
+        });
+      }
+      return issues;
+    });
+  }
 
-    this.problem.set(null);
+  private async save(): Promise<void> {
     this.surface.setSaving(true);
-
-    try {
-      const done = await firstValueFrom(
+    const save = this.pending.startQuick(
+      { parts: this.edits() },
+      (body, idempotencyKey) =>
         this.api.put('/api/v1/catalogue/models/{model_id}/parts', {
           path: { model_id: this.surface.data.modelId },
           body,
-          idempotencyKey: this.key.keyFor(body),
+          idempotencyKey,
         }),
-      );
+      (result) => of(result as unknown as Done),
+    );
+    this.current.set(save);
+    const end = await save.send();
 
-      this.surface.setSaving(false);
-      this.surface.close(done);
-    } catch (error) {
-      const refused = ApiProblem.from(error);
+    this.surface.setSaving(false);
+    if (end) {
+      await this.finish(end);
+    } else {
+      void save.ended.then(async (outcome) => {
+        await this.finish(outcome);
+        if (this.surface.isOpen() && !this.feedback.busy()) {
+          this.feedback.present(false);
+        }
+      });
+    }
+  }
 
-      // The same key again tells the server it is the same save.
-      if (!refused.isConnectionProblem) {
-        this.key.reset();
+  private async finish(end: SaveEnd<Done>): Promise<void> {
+    this.current.set(null);
+    if (end.kind === 'done') {
+      if (this.surface.isOpen()) {
+        this.surface.close(end.saved);
+      } else {
+        this.surface.data.savedLater?.(end.saved);
       }
-
-      if (refused.code === 'changed_elsewhere') {
-        await this.takeOverChanges();
-        this.surface.setSaving(false);
-
-        return;
-      }
-
-      this.surface.setSaving(false);
-      this.problem.set(
-        refused.isConnectionProblem
-          ? 'No answer. It may have worked. Save parts again to find out.'
-          : `The parts aren’t saved. ${refused.detail}`,
-      );
+    } else if (end.kind === 'removed') {
+      this.surface.close();
+    } else if (end.problem.code === 'changed_elsewhere') {
+      await this.takeOverChanges();
+    } else {
+      this.feedback.refuse(end.problem);
     }
   }
 
@@ -241,9 +303,13 @@ class EditParts {
       this.added = rebased.added;
       this.changes.set(rebased.changes);
     } catch {
-      this.problem.set(
-        'The parts aren’t saved. They changed on another device, and those changes didn’t load. ' +
-          'What you typed is still here. Save parts again to retry.',
+      this.feedback.refuse(
+        new ApiProblem({
+          kind: 'problem',
+          status: 409,
+          code: 'changed_elsewhere',
+          detail: 'The parts changed on another device and those changes didn’t load. Try again.',
+        }),
       );
     }
   }

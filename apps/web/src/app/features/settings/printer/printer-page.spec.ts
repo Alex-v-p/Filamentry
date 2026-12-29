@@ -90,6 +90,24 @@ describe('monitoring in the printer settings', () => {
 
     expect(monitoring().request.body).toEqual({ paused: false });
   });
+
+  it('explains a monitoring refusal beside Watch again and can retry there', async () => {
+    const { monitoring } = await openPage(true);
+
+    await press(button('Watch again now'));
+    monitoring().flush(
+      { code: 'unavailable', detail: 'The monitoring settings are unavailable.' },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+        'The monitoring settings are unavailable.',
+      ),
+    );
+    await press(button('Try again'));
+    expect(monitoring().request.body).toEqual({ paused: false });
+  });
 });
 
 describe('the printer settings without a printer', () => {

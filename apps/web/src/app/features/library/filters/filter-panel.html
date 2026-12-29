@@ -1,5 +1,5 @@
 <app-surface-frame titleFirst>
-  <div class="col">
+  <div class="col" [appSubmitFeedback]="feedback">
     @if (hasSort()) {
       <button
         type="button"
@@ -83,7 +83,17 @@
           </span>
         </button>
 
-        @if (openGroups().has(definition.id)) {
+        @if (definition.kind === 'grams' || definition.kind === 'size') {
+          <div [hidden]="!openGroups().has(definition.id)">
+            <app-filter-group
+              class="pb-3"
+              [definition]="definition"
+              [draft]="draft"
+              [counts]="counts"
+              [reveal]="definition.kind === 'grams' ? revealGrams : revealSize"
+            />
+          </div>
+        } @else if (openGroups().has(definition.id)) {
           <app-filter-group
             class="pb-3"
             [definition]="definition"
@@ -95,7 +105,11 @@
     }
   </div>
 
-  <button surfaceMain type="button" class="btn pri" (click)="apply()">{{ showWords() }}</button>
+  <app-submit-summary surfaceNote [feedback]="feedback" />
+
+  <button surfaceMain type="button" class="btn pri min-h-11" (click)="feedback.submit()">
+    {{ showWords() }}
+  </button>
 
   <button surfaceOther type="button" class="btn" (click)="clearAll()">Clear all</button>
 </app-surface-frame>

@@ -1,6 +1,6 @@
 /** "Set colour" and "Set material": the grams are shown, only the name is chosen (B26.11). */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
-import { FieldTree, FormField, applyEach, validate } from '@angular/forms/signals';
+import { FieldTree, FormField, validate } from '@angular/forms/signals';
 import { of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -11,6 +11,8 @@ import {
   EditFormDirective,
   FilamentColour,
   SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
 } from '../../../shared/ui/forms';
@@ -58,6 +60,8 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
     EditFormDirective,
     FormField,
     SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -65,15 +69,11 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
   ],
   template: `
     <app-surface-frame>
-      <form
-        class="col g16"
-        #editor="appEditForm"
-        [appEditForm]="form"
-        [saveUnavailable]="!canSave()"
-      >
+      <form class="col g16" #editor="appEditForm" [appEditForm]="form">
         <p class="b [overflow-wrap:anywhere]">{{ data.subject }}</p>
 
         @if (plate.data(); as loaded) {
+          <section class="col g16" appSubmitField="chosen">
           @for (filament of filaments(); track filament.channel) {
             <div class="col g8">
               <p class="s m">{{ about(filament) }}</p>
@@ -101,6 +101,7 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
               }}
             </p>
           }
+          </section>
         } @else if (plate.problem(); as problem) {
           <p role="alert">{{ problem.detail }}</p>
 
@@ -111,24 +112,31 @@ const FINAL_REFUSALS = new Set(['named_by_file', 'no_estimate']);
           <p class="m">Loading</p>
         }
 
-        <app-save-problem [form]="form" [what]="words.what" />
+        @if (isRefusedForGood()) {
+          <app-save-problem [form]="form" [what]="words.what" />
+        }
       </form>
 
+      @if (!isRefusedForGood()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
+
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
-        {{ form.noAnswer() ? 'Close' : 'Cancel' }}
+        {{ canEdit() && !form.noAnswer() ? 'Cancel' : 'Close' }}
       </button>
 
-      <button
-        surfaceMain
-        appButton
-        kind="primary"
-        busyText="Saving"
-        [saving]="form.saving()"
-        [disabled]="!canSave() && !form.noAnswer()"
-        (click)="editor.save()"
-      >
-        Save
-      </button>
+      @if (canEdit() && !form.noAnswer()) {
+        <button
+          surfaceMain
+          appButton
+          kind="primary"
+          busyText="Saving"
+          [saving]="form.saving()"
+          (click)="editor.save()"
+        >
+          Save
+        </button>
+      }
     </app-surface-frame>
   `,
 })
@@ -171,17 +179,16 @@ export class FilamentNameDialog {
           JSON.stringify(this.namesIn(first)) === JSON.stringify(this.namesIn(second)),
       },
     },
-    rules: (path) => {
-      applyEach(path.chosen, (choice) => {
-        validate(choice, ({ key, value }) => {
-          const isAsked = this.filaments().some(({ channel }) => String(channel) === key());
-
-          return isAsked && !this.nameIn(Number(key()), value())
-            ? { kind: 'missing', message: this.words.missing }
-            : undefined;
-        });
-      });
-    },
+    rules: (path) => validate(path.chosen, ({ value }) =>
+      this.namesIn(value()).length
+        ? null
+        : {
+          kind: 'missing',
+          message: this.data.fact === 'material'
+            ? 'Enter at least one material.'
+            : 'Choose at least one colour.',
+        },
+    ),
     send: (request) =>
       this.api.post('/api/v1/imports/plates/{plate_id}/filament-names', {
         path: { plate_id: this.data.plateId },
@@ -201,11 +208,11 @@ export class FilamentNameDialog {
     },
   });
 
-  private readonly isRefusedForGood = computed(() =>
+  protected readonly isRefusedForGood = computed(() =>
     FINAL_REFUSALS.has(this.form.problem()?.code ?? ''),
   );
 
-  protected readonly canSave = computed(
+  protected readonly canEdit = computed(
     () => this.filaments().length > 0 && !this.isRefusedForGood(),
   );
 

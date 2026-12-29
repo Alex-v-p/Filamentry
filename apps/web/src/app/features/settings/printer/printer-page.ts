@@ -1,12 +1,14 @@
-import { Component, DestroyRef, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { forkJoin, map } from 'rxjs';
+import { Observable, forkJoin, map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
+import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
 import { Clock } from '../../../core/format/clock';
 import { formatTime, parseInstant } from '../../../core/format/instant';
-import { SaveActions } from '../../../core/saves/save-actions';
+import { PendingSaves } from '../../../core/saves/pending-saves';
+import type { SaveEnd, TrackedSave } from '../../../core/saves/tracked-save';
 import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import {
@@ -16,6 +18,7 @@ import {
   SkeletonRows,
   Status,
 } from '../../../shared/ui/feedback';
+import { SubmitFeedback, SubmitSummary } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { Surfaces } from '../../../shared/ui/surface';
 import { DEMO_SLOTS_NOTE } from '../../filament/text/slot-text';
@@ -47,19 +50,22 @@ const PAUSE_MS = 60 * 60_000;
     SettingsFrame,
     SkeletonRows,
     Status,
+    SubmitSummary,
   ],
   templateUrl: './printer-page.html',
 })
 export class PrinterPage {
   private readonly api = inject(ApiClient);
 
-  private readonly saves = inject(SaveActions);
+  private readonly pending = inject(PendingSaves);
+
+  private readonly destroyed = inject(DestroyRef);
 
   private readonly surfaces = inject(Surfaces);
 
   private readonly clock = inject(Clock);
 
-  protected readonly connection = inject(Connection);
+  private readonly connection = inject(Connection);
 
   protected readonly demoSlotsNote = DEMO_SLOTS_NOTE;
 
@@ -101,6 +107,23 @@ export class PrinterPage {
     formatTime(this.printing.data()?.page.watching_paused_until),
   );
 
+  private readonly monitoringSave = signal<TrackedSave<unknown> | null>(null);
+
+  protected readonly monitoring = new SubmitFeedback({
+    validate: () =>
+      this.connection.isOffline()
+        ? [{ message: 'No connection. Reconnect to change monitoring.' }]
+        : [],
+    noAnswer: () => this.monitoringSave()?.isWaiting() ?? false,
+    checkAgain: async () => {
+      const save = this.monitoringSave();
+      if (save) {
+        await this.pending.lookUp(save);
+      }
+    },
+    submit: () => this.changeMonitoring(),
+  });
+
   constructor() {
     const timer = setInterval(() => {
       if (!this.printing.busy() && document.visibilityState !== 'hidden') {
@@ -108,14 +131,13 @@ export class PrinterPage {
       }
     }, REFRESH_MS);
 
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    this.destroyed.onDestroy(() => clearInterval(timer));
   }
 
-  protected async pause(): Promise<void> {
-    const printer = this.printing.data()!.page.printer!;
-    const until = formatTime(new Date(parseInstant(printer.now)! + PAUSE_MS).toISOString());
+  private async askToPause(now: string): Promise<boolean> {
+    const until = formatTime(new Date(parseInstant(now)! + PAUSE_MS).toISOString());
 
-    const agreed = await ask(this.surfaces, {
+    return ask(this.surfaces, {
       title: 'Pause monitoring for 1 hour?',
       paragraphs: [
         `Filamentry lets go of the printer until ${until}. A running print goes on. ` +
@@ -124,29 +146,62 @@ export class PrinterPage {
       stay: 'Keep watching',
       go: 'Pause monitoring',
     });
+  }
 
-    if (agreed) {
-      this.setMonitoring(printer.id, true);
+  private async changeMonitoring(): Promise<void> {
+    const printer = this.printing.data()?.page.printer;
+    if (!printer) {
+      throw new ApiProblem({
+        kind: 'problem',
+        status: 404,
+        code: 'printer_missing',
+        detail: 'The monitored printer is unavailable. Check the printer settings.',
+      });
+    }
+
+    const paused = !printer.monitoring_paused;
+    if (paused && !(await this.askToPause(printer.now))) {
+      return;
+    }
+    if (this.destroyed.destroyed) {
+      return;
+    }
+
+    const save = this.pending.startQuick(
+      paused ? { paused, length: 'hour' as const } : { paused },
+      (body, idempotencyKey): Observable<unknown> =>
+        this.api.put('/api/v1/printer/printers/{printer_id}/monitoring', {
+          path: { printer_id: printer.id },
+          body,
+          idempotencyKey,
+        }),
+    );
+    this.monitoringSave.set(save);
+    const end = await save.send();
+
+    if (end) {
+      this.settleMonitoring(end);
+    } else {
+      void save.ended.then((outcome) => {
+        this.settleMonitoring(outcome);
+        if (!this.destroyed.destroyed && !this.monitoring.busy()) {
+          this.monitoring.present(false);
+        }
+      });
     }
   }
 
-  protected watchAgain(): void {
-    this.setMonitoring(this.printing.data()!.page.printer!.id, false);
-  }
+  private settleMonitoring(end: SaveEnd<unknown>): void {
+    if (this.destroyed.destroyed) {
+      return;
+    }
 
-  private setMonitoring(printerId: string, paused: boolean): void {
-    void this.saves.run({
-      doing: paused ? 'pausing monitoring' : 'watching again',
-      subject: printerId,
-      notDone: paused ? 'Monitoring isn’t paused.' : 'Watching hasn’t started again.',
-      send: (idempotencyKey) =>
-        this.api.put('/api/v1/printer/printers/{printer_id}/monitoring', {
-          path: { printer_id: printerId },
-          body: paused ? { paused, length: 'hour' } : { paused },
-          idempotencyKey,
-        }),
-      done: () => this.printing.reload(),
-    });
+    this.monitoringSave.set(null);
+    if (end.kind === 'done' || end.kind === 'removed') {
+      this.printing.reload();
+    } else {
+      this.monitoring.refuse(end.problem);
+    }
   }
 
   private read() {

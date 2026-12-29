@@ -3,7 +3,7 @@
  * The unit changes what is shown and searched; it never changes a file or an estimate.
  */
 import { Component, computed, effect, inject, untracked } from '@angular/core';
-import { FormField, applyWhen, required } from '@angular/forms/signals';
+import { FormField, applyWhen, required, validate } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
@@ -18,7 +18,8 @@ import {
   EditFormDirective,
   RadioField,
   RecordGone,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
 } from '../../../shared/ui/forms';
@@ -71,7 +72,8 @@ interface Data {
     FormField,
     RadioField,
     RecordGone,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -81,12 +83,18 @@ interface Data {
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
         @if (question() !== 'own_size') {
-          <app-radio-field label="Unit" [choices]="choices()" [formField]="form.fields.choice" />
+          <app-radio-field
+            appSubmitField="choice"
+            label="Unit"
+            [choices]="choices()"
+            [formField]="form.fields.choice"
+          />
         }
 
         @if (form.values().choice === 'measured') {
           @for (side of sides; track side.key) {
             <app-text-field
+              [appSubmitField]="side.key"
               inputmode="decimal"
               [label]="side.label"
               [formField]="form.fields[side.key]"
@@ -102,7 +110,6 @@ interface Data {
           <app-conflict-values [form]="form" />
         } @else {
           <app-changed-elsewhere-note class="empty:hidden" [form]="form" />
-          <app-save-problem [form]="form" [what]="what()" />
         }
 
         @if (form.gone()) {
@@ -119,6 +126,10 @@ interface Data {
       }
 
       @if (!form.question() && !form.gone()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
+
+      @if (!form.question() && !form.gone()) {
         <button surfaceOther appButton (click)="surface.requestClose()">
           {{ form.noAnswer() ? 'Close' : 'Cancel' }}
         </button>
@@ -131,7 +142,6 @@ interface Data {
           kind="primary"
           busyText="Saving"
           [saving]="form.saving()"
-          [unavailable]="!canSave()"
           (click)="editor.save()"
         >
           {{ question() === 'unit' ? 'Save unit' : 'Save size' }}
@@ -212,7 +222,17 @@ class UnitDialog {
     groups: UNIT_GROUPS,
     rules: (path) => {
       required(path.choice, { message: 'Choose a unit, or enter what you measured.' });
+      validate(path.x, ({ value, valueOf }) => {
+        if (valueOf(path.choice) !== 'measured' || this.question() !== 'unit') {
+          return null;
+        }
 
+        const values = { x: value(), y: valueOf(path.y), z: valueOf(path.z) };
+        return measuredBody(values) ? null : {
+          kind: 'required',
+          message: 'Enter at least one side you measured.',
+        };
+      });
       // The sides are only on screen, and only sent, with that answer.
       applyWhen(
         path,
@@ -247,21 +267,6 @@ class UnitDialog {
       this.surface.close();
       this.saves.keptOther(() => this.store.reload());
     },
-  });
-
-  protected readonly canSave = computed(() => {
-    const values = this.form.values();
-
-    // Here emptying the sides is a change too: it takes the owner's own size away again.
-    if (this.question() === 'own_size') {
-      return this.form.changed();
-    }
-
-    if (values.choice === 'measured') {
-      return measuredBody(values) !== null;
-    }
-
-    return values.choice !== null;
   });
 
   protected readonly unsaved = computed(() =>

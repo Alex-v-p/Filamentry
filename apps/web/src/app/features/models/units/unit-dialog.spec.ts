@@ -4,7 +4,6 @@ import { forgetKeptSaves } from '../../../core/saves/save-testing';
 import type { Revision, SizeView } from '../data/model-types';
 import {
   PAGE_URL,
-  button,
   choose,
   field,
   openStore,
@@ -99,7 +98,6 @@ describe('the unit of a file', () => {
     const { element, request } = await openUnit({ ...NO_SHAPE, measured, origin: 'measured' });
 
     expect(field(element(), 'Width').value).toBe('92');
-    expect(button(element(), 'Save size').getAttribute('aria-disabled')).toBe('true');
 
     await type(element(), 'Width', '');
     await press(element(), 'Save size');
@@ -108,6 +106,29 @@ describe('the unit of a file', () => {
       choice: null,
       measured_mm: { x: null, y: null, z: null },
     });
+  });
+
+  it('closes an unchanged size with one tap and no write', async () => {
+    const measured = { x: '92', y: null, z: null };
+    const { element, http, isOpen } = await openUnit({ ...NO_SHAPE, measured, origin: 'measured' });
+
+    await press(element(), 'Save size');
+
+    expect(isOpen()).toBe(false);
+    http.expectNone(SAVE_URL);
+  });
+
+  it('explains a missing measurement and focuses the first side on Save', async () => {
+    const { element, http } = await openUnit(sizeOf());
+
+    await choose(element(), 'I measured it myself');
+    await press(element(), 'Save unit');
+
+    expect(element().querySelector('app-submit-summary')?.textContent).toContain(
+      'Enter at least one side you measured.',
+    );
+    expect(document.activeElement).toBe(field(element(), 'Width'));
+    http.expectNone(SAVE_URL);
   });
 
   it('saves a unit after a wrong size was typed', async () => {

@@ -1,9 +1,11 @@
 /** The parts of a model with several, and what is on each of its plates (D10, Q4 as Q32). */
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
+import { map } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { ApiProblem } from '../../../core/api/problem';
 import { createResource } from '../../../core/data/resource';
 import { SaveAction, SaveActions } from '../../../core/saves/save-actions';
 import { Connection } from '../../../core/shell/connection';
@@ -16,13 +18,14 @@ import { modelPlates } from '../plates/plate-data';
 import { PlateFigureList } from '../plates/plate-figures';
 import { openEditParts } from './edit-parts';
 import { PartEdit, editOf, editsWith } from './part-changes';
-import { PlateRow, askPartChoice, askPartValues, askPlateContents } from './part-dialogs';
+import { PlateRow, askPartChoice, askPlateContents, openPartValues } from './part-dialogs';
 import {
   PURPOSE_TEXT,
   Part,
   Plate,
   countWords,
   failedText,
+  nameKey,
   partStatus,
   splitRefusal,
 } from './part-words';
@@ -354,7 +357,11 @@ export class ModelParts {
   protected async editAll(origin: EventTarget | null): Promise<void> {
     const done = await openEditParts(
       this.surfaces,
-      { modelId: this.modelId(), parts: this.parts().parts },
+      {
+        modelId: this.modelId(),
+        parts: this.parts().parts,
+        savedLater: (result) => this.saves.saved(result, 'Parts saved', () => this.reload()),
+      },
       origin as HTMLElement,
     );
 
@@ -363,31 +370,34 @@ export class ModelParts {
     }
   }
 
-  protected async addPart(origin: EventTarget | null): Promise<void> {
-    const values = await askPartValues(
+  protected addPart(origin: EventTarget | null): void {
+    const modelId = this.modelId();
+    const parts = this.parts().parts;
+    const names = new Set(parts.map((part) => nameKey(part.name ?? '')));
+    let number = parts.length + 1;
+    while (names.has(nameKey(`Part ${number}`))) {
+      number += 1;
+    }
+
+    openPartValues(
       this.surfaces,
       'Add a part',
       {
-        values: { name: '', quantity: 1, kind: 'needed' },
+        modelId,
+        partId: null,
+        values: { name: `Part ${number}`, quantity: 1, kind: 'needed' },
         button: 'Add part',
-        unsaved: 'The new part isn’t added.',
+        send: (values, idempotencyKey) =>
+          this.api.post('/api/v1/library/models/{model_id}/parts', {
+            path: { model_id: modelId },
+            body: values,
+            idempotencyKey,
+          }),
+        saved: (done, name) => this.saves.saved(done, `${name} added`, () => this.reload()),
       },
       origin as HTMLElement,
     );
 
-    if (values) {
-      await this.run({
-        doing: `adding ${values.name}`,
-        notDone: `${values.name} isn’t added.`,
-        done: `${values.name} added`,
-        send: (idempotencyKey) =>
-          this.api.post('/api/v1/library/models/{model_id}/parts', {
-            path: { model_id: this.modelId() },
-            body: values,
-            idempotencyKey,
-          }),
-      });
-    }
   }
 
   protected async bringBack(origin: EventTarget | null): Promise<void> {
@@ -572,21 +582,52 @@ export class ModelParts {
     ];
   }
 
-  private async changePart(part: Part, origin: HTMLElement): Promise<void> {
-    const values = await askPartValues(
+  private changePart(part: Part, origin: HTMLElement): void {
+    let parts = this.parts().parts;
+    let current = part;
+    const modelId = this.modelId();
+    openPartValues(
       this.surfaces,
       `Change ${part.name}`,
       {
+        modelId,
+        partId: part.id,
+        version: part.version,
         values: { name: part.name ?? '', quantity: part.quantity, kind: part.kind },
         button: 'Save',
-        unsaved: `Your changes to ${part.name} aren’t saved.`,
+        send: (values, idempotencyKey) =>
+          this.api.put('/api/v1/catalogue/models/{model_id}/parts', {
+            path: { model_id: modelId },
+            body: { parts: editsWith(parts, current.id, editOf(current, values)) },
+            idempotencyKey,
+          }),
+        readCurrent: () =>
+          this.api.get('/api/v1/library/models/{model_id}', { path: { model_id: modelId } }).pipe(
+            map((model) => {
+              const found = model.parts.find((candidate) => candidate.id === part.id);
+              if (!found) {
+                throw new ApiProblem({
+                  kind: 'problem',
+                  status: 404,
+                  code: 'not_found',
+                  detail: 'This part was removed.',
+                });
+              }
+
+              parts = model.parts;
+              current = found;
+              return {
+                values: { name: found.name ?? '', quantity: found.quantity, kind: found.kind },
+                version: found.version,
+                changedAt: null,
+              };
+            }),
+          ),
+        saved: (done, name) => this.saves.saved(done, `${name} saved`, () => this.reload()),
       },
       origin,
     );
 
-    if (values) {
-      await this.savePart(part, values, `${values.name} saved`, 'changing');
-    }
   }
 
   private savePart(

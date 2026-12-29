@@ -1,5 +1,6 @@
 import { inject, signal } from '@angular/core';
 
+import { SubmitFeedback } from '../../shared/ui/forms';
 import { ApiProblem } from '../api/problem';
 import type { PasswordField } from './password-field';
 import { SessionStore } from './session-store';
@@ -12,11 +13,11 @@ import { createWaitCountdown, waitSecondsOf } from './wait-countdown';
 export function createPasswordSignIn(options: {
   field: () => PasswordField | undefined;
   waitIsOver: () => void;
+  openApp?: () => void;
+  resetRequired?: () => void | Promise<void>;
 }) {
   const session = inject(SessionStore);
   const password = signal('');
-  const mistake = signal<string | null>(null);
-  const busy = signal(false);
   const wrongTries = signal(0);
   const wait = createWaitCountdown(options.waitIsOver);
 
@@ -30,7 +31,15 @@ export function createPasswordSignIn(options: {
 
     if (problem.code === 'wrong_password') {
       wrongTries.update((count) => count + 1);
-      mistake.set('That password isn’t right. Try again.');
+      feedback.refuse(
+        new ApiProblem({
+          kind: problem.kind,
+          status: problem.status,
+          code: problem.code,
+          detail: problem.detail,
+          fieldErrors: [{ field: 'password', message: 'That password isn’t right. Try again.' }],
+        }),
+      );
       options.field()?.select();
       return;
     }
@@ -47,42 +56,43 @@ export function createPasswordSignIn(options: {
       await session.load();
     }
 
-    mistake.set(problem.detail);
+    feedback.refuse(problem);
   }
+
+  const feedback = new SubmitFeedback({
+    validate: () => {
+      if (wait.isWaiting()) {
+        return [{ message: 'Wait for the countdown, then try again.' }];
+      }
+      if (session.state() === 'signed_in' || session.state() === 'setup_required' || password()) {
+        return [];
+      }
+      return [{ field: 'password', message: 'Type your password first.' }];
+    },
+    submit: async () => {
+      if (session.state() === 'signed_in') {
+        options.openApp?.();
+        return;
+      }
+
+      if (session.state() !== 'setup_required') {
+        try {
+          await session.signIn(password());
+        } catch (error) {
+          await refuse(ApiProblem.from(error));
+        }
+      }
+
+      if (session.state() === 'setup_required') {
+        await options.resetRequired?.();
+      }
+    },
+  });
 
   return {
     password,
-    mistake: mistake.asReadonly(),
-    busy: busy.asReadonly(),
+    feedback,
     wrongTries: wrongTries.asReadonly(),
     wait,
-
-    type(value: string): void {
-      password.set(value);
-      mistake.set(null);
-    },
-
-    async submit(): Promise<void> {
-      if (busy() || wait.isWaiting()) {
-        return;
-      }
-
-      if (!password()) {
-        mistake.set('Type your password first.');
-        options.field()?.focus();
-        return;
-      }
-
-      mistake.set(null);
-      busy.set(true);
-
-      try {
-        await session.signIn(password());
-      } catch (error) {
-        await refuse(ApiProblem.from(error));
-      }
-
-      busy.set(false);
-    },
   };
 }

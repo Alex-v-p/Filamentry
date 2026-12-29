@@ -215,6 +215,26 @@ describe('AI settings and runs', () => {
     http.expectNone((request) => request.method === 'PUT');
   });
 
+  it('saves one changed limit in one tap while blank limits retain their stored values', async () => {
+    const { http } = await openPage();
+    await press(button('Change limits'));
+    const inputs = document.querySelectorAll<HTMLInputElement>(
+      'app-ai-limits-dialog input[inputmode=numeric]',
+    );
+    for (const [index, value] of ['', '120', ''].entries()) {
+      inputs[index].value = value;
+      inputs[index].dispatchEvent(new Event('input'));
+    }
+
+    await press(button('Save limits'));
+
+    expect(http.expectOne({ method: 'PUT', url: SETTINGS }).request.body).toMatchObject({
+      queue_limit: 50,
+      run_timeout_s: 120,
+      background_expiry_s: READY.background_expiry_s,
+    });
+  });
+
   it('keeps stopped waiting and running jobs visible after turning AI off (D8.20)', async () => {
     const { answerPage, harness, http, page, switches } = await openPage();
 

@@ -73,6 +73,12 @@ describe('merging parts in "Edit parts"', () => {
     await settle();
 
     expect(document.body.textContent).toContain('There is already a part called Rail.');
+    await press('Save parts');
+
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain(
+      'There is already a part called Rail.',
+    );
+    TestBed.inject(HttpTestingController).expectNone('/api/v1/catalogue/models/m1/parts');
   });
 });
 
@@ -161,6 +167,20 @@ describe('"Edit parts" after a change on another device', () => {
       name: 'Drive rail',
       version: 1,
     });
+  });
+
+  it('lists every invalid row at Save and focuses the first blank name without writing', async () => {
+    await openWith(part('l', 'Rail', 4), part('f', 'Frame', 1));
+    await typeName(0, '');
+    await typeName(1, '');
+    await press('Save parts');
+
+    const summary = document.querySelector('app-edit-parts app-submit-summary')!;
+    const names = document.querySelectorAll<HTMLInputElement>('app-part-table input[maxlength]');
+    expect(summary.textContent).toContain('Part 1 needs a name.');
+    expect(summary.textContent).toContain('Part 2 needs a name.');
+    expect(document.activeElement).toBe(names[0]);
+    http.expectNone(PARTS);
   });
 });
 

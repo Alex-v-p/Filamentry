@@ -7,7 +7,8 @@ import {
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
 } from '../../../shared/ui/forms';
 import {
@@ -51,7 +52,8 @@ export interface NameDialogData extends NameFormOptions {
     ConflictValues,
     EditFormDirective,
     FormField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -65,6 +67,7 @@ export interface NameDialogData extends NameFormOptions {
         }
 
         <app-text-field
+          appSubmitField="name"
           label="Name"
           [formField]="form.fields.name"
           [hint]="data.hint?.(form.values().name) ?? ''"
@@ -84,13 +87,15 @@ export interface NameDialogData extends NameFormOptions {
 
         @if (form.question()) {
           <app-conflict-values [inDialog]="true" [form]="form" />
-        } @else {
-          <app-save-problem [form]="form" [what]="data.what" />
         }
       </form>
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" [what]="data.what" />
+      }
+
+      @if (!form.question()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
       }
 
       @if (!form.question()) {
@@ -164,12 +169,6 @@ export class NameDialog {
   protected save(editor: EditFormDirective): void {
     if (this.offer()?.isMain) {
       this.takeOffer();
-      return;
-    }
-
-    // A rename to the same name has nothing to save; a proposed new name does.
-    if (this.data.version !== null && !this.form.changed()) {
-      this.surface.close();
       return;
     }
 

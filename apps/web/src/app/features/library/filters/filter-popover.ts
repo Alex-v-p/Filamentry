@@ -1,6 +1,7 @@
 /** One filter under its chip (boards G29 and G30); a sheet on a phone. */
 import { Component, computed, inject } from '@angular/core';
 
+import { SubmitFeedback, SubmitFeedbackDirective, SubmitSummary } from '../../../shared/ui/forms';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
 import type { LibraryAddress } from '../data/library-address';
 import { filterById, FilterId } from './filter-catalogue';
@@ -19,20 +20,32 @@ export interface PopoverData {
 
 @Component({
   selector: 'app-filter-popover',
-  imports: [FilterGroup, FitsChoice, SurfaceFrame, SurfaceMain, SurfaceOther],
+  imports: [
+    FilterGroup,
+    FitsChoice,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+  ],
   template: `
     <app-surface-frame titleFirst>
-      @if (definition; as filter) {
-        <app-filter-group [definition]="filter" [draft]="draft" [counts]="counts" />
-      } @else {
-        <app-fits-choice [draft]="draft" />
+      <div [appSubmitFeedback]="feedback">
+        @if (definition; as filter) {
+          <app-filter-group [definition]="filter" [draft]="draft" [counts]="counts" />
+        } @else {
+          <app-fits-choice [draft]="draft" />
 
-        @if (summary(); as text) {
-          <p class="s m" role="status">{{ text }}</p>
+          @if (summary(); as text) {
+            <p class="s m" role="status">{{ text }}</p>
+          }
         }
-      }
+      </div>
 
-      <button surfaceMain type="button" class="btn pri" (click)="apply()">
+      <app-submit-summary surfaceNote [feedback]="feedback" />
+
+      <button surfaceMain type="button" class="btn pri min-h-11" (click)="feedback.submit()">
         {{ showWords() }}
       </button>
 
@@ -71,14 +84,13 @@ export class FilterPopover {
     return onHand ? onHandSentence(onHand) : null;
   });
 
-  protected apply(): void {
-    if (!this.draft.check()) {
-      return;
-    }
-
-    this.surface.close();
-    void this.address.set(this.draft.changes());
-  }
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => this.draft.issues(),
+    submit: () => {
+      this.surface.close();
+      void this.address.set(this.draft.changes());
+    },
+  });
 
   protected turnOff(): void {
     this.surface.close();

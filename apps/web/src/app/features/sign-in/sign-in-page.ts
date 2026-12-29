@@ -20,6 +20,11 @@ import { inSeconds } from '../../core/auth/wait-countdown';
 import { DISPLAY_TIME_ZONE, formatTime, parseInstant } from '../../core/format/instant';
 import { Button } from '../../shared/ui/button/button';
 import { Note, NoteKind } from '../../shared/ui/feedback/note';
+import {
+  SubmitFeedbackDirective,
+  SubmitFieldDirective,
+  SubmitSummary,
+} from '../../shared/ui/forms';
 import { IconName } from '../../shared/ui/icon/icons';
 import { GuideLink } from '../guide/guide-link';
 import { Entrance } from './entrance';
@@ -47,7 +52,17 @@ const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', {
 /** Sign-in (docs/design/D9.md, F1 to F3). */
 @Component({
   selector: 'app-sign-in-page',
-  imports: [Button, Entrance, GuideLink, Note, PasswordField, ServerBlock],
+  imports: [
+    Button,
+    Entrance,
+    GuideLink,
+    Note,
+    PasswordField,
+    ServerBlock,
+    SubmitFeedbackDirective,
+    SubmitFieldDirective,
+    SubmitSummary,
+  ],
   templateUrl: './sign-in-page.html',
   host: { class: 'block' },
 })
@@ -68,6 +83,7 @@ export class SignInPage {
   protected readonly login = createPasswordSignIn({
     field: () => this.field(),
     waitIsOver: () => this.button()?.nativeElement.focus(),
+    openApp: () => this.openApp(),
   });
 
   protected readonly message = computed<Message | null>(() => {
@@ -104,18 +120,6 @@ export class SignInPage {
         void this.router.navigateByUrl(SETUP_PATH);
       }
     });
-  }
-
-  protected submit(event: Event): void {
-    event.preventDefault();
-
-    // Signed in while this page is still here: the app's page didn't load. Pressing tries it again.
-    if (this.session.state() === 'signed_in') {
-      this.openApp();
-      return;
-    }
-
-    void this.login.submit();
   }
 
   private openApp(): void {

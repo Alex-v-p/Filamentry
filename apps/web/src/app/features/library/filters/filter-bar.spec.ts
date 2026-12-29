@@ -296,6 +296,52 @@ describe('the filters of the library', () => {
     expect(page.address()).not.toContain('sort=name');
   });
 
+  it('reopens a folded invalid filter and focuses the exact field in one tap', async () => {
+    const page = await openFilteredPage('/', [onPhone]);
+    const press = async (label: string) => {
+      const button = await vi.waitFor(() => {
+        page.harness.detectChanges();
+        const scope = document.querySelector('app-filter-panel') ?? document;
+        const found = [...scope.querySelectorAll('button')].find((item) =>
+          item.textContent?.trim().startsWith(label),
+        );
+        expect(found).toBeDefined();
+        return found!;
+      });
+      button.click();
+      page.harness.detectChanges();
+    };
+
+    await page.list([model()]);
+    await press('Filters');
+    await press('Size');
+    const minimum = [...document.querySelectorAll<HTMLLabelElement>('app-filter-panel label')]
+      .find((label) => label.textContent?.trim().startsWith('At least'))!
+      .querySelector('input')!;
+    minimum.value = 'oops';
+    minimum.dispatchEvent(new Event('input'));
+    await press('Size');
+    await press('Show');
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(minimum));
+    expect(minimum.getAttribute('aria-invalid')).toBe('true');
+    expect(document.querySelector('app-submit-summary')?.textContent).toContain('Enter a size');
+    expect(page.address()).toBe('/');
+  });
+
+  it('opens the Save this search form in one tap when a search has no matches', async () => {
+    const { list, button } = await open('/?q=spare+clip');
+    await list([]);
+
+    (await button('Save this search')).click();
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('app-name-dialog')?.textContent).toContain(
+        'Saves the words, filters and sort order.',
+      ),
+    );
+  });
+
   it('keeps a ticked choice in view in a long list', async () => {
     const tags = Array.from({ length: 11 }, (_, place) => ({
       value: `tag-${place}`,

@@ -264,6 +264,23 @@ describe('the Activity page', () => {
   const at = (id: string, time: string, changes: Parameters<typeof entry>[0] = {}) =>
     group([entry({ id, occurred_at: time, recorded_at: time, ...changes })]);
 
+  it('explains a disk refusal at Undo and offers Storage', async () => {
+    const saved = at('saved', '2026-01-15T16:01:00Z');
+    const opened = await open('/activity');
+
+    await opened.answer(DAYS, daysAnswer([saved]));
+    (await undoFrom(opened, 'saved')).flush(
+      { code: 'disk_full', detail: 'The disk is full.', about_key: true },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    await vi.waitFor(() => {
+      const summary = document.querySelector('app-undo-dialog app-submit-summary');
+      expect(summary?.textContent).toContain('The disk is full.');
+      expect(summary?.querySelector('a')?.getAttribute('href')).toBe('/storage');
+    });
+  });
+
   it('keeps an earlier undo in the list after the next one', async () => {
     const a = at('a', '2026-01-15T16:01:00Z');
     const b = at('b', '2026-01-15T16:02:00Z');

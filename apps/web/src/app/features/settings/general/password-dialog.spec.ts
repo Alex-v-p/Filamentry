@@ -100,6 +100,18 @@ const REFUSED = {
 };
 
 describe('changing the password', () => {
+  it('shows both missing passwords on the first press and sends no request', async () => {
+    const { app, http, inputs } = await openDialog();
+
+    document.querySelector<HTMLButtonElement>('app-password-dialog button[type="submit"]')!.click();
+    await app.whenStable();
+
+    const summary = document.querySelector('app-password-dialog app-submit-summary')!;
+    expect(summary.textContent).toContain('Type your password first.');
+    expect(summary.textContent).toContain('at least 10 characters');
+    expect(document.activeElement).toBe(inputs()[0]);
+    http.expectNone('/api/v1/auth/change-password');
+  });
   it('uses the supplied clock for the sign-in date', () => {
     const now = Date.parse('2026-03-29T22:30:00Z');
 

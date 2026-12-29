@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 
 import { FilamentDot } from '../../../shared/ui/filament';
-import { ErrorText } from '../../../shared/ui/forms';
+import { SubmitFieldDirective } from '../../../shared/ui/forms';
 import { SWATCHES } from '../../../shared/ui/forms/values/colour';
 import { plainText } from '../../../shared/ui/surface';
 import { LibraryStore } from '../data/library-store';
@@ -54,7 +54,7 @@ export interface Row {
 
 @Component({
   selector: 'app-filter-group',
-  imports: [ErrorText, FilamentDot],
+  imports: [FilamentDot, SubmitFieldDirective],
   templateUrl: './filter-group.html',
   host: { class: 'block' },
 })
@@ -64,6 +64,8 @@ export class FilterGroup {
   readonly draft = input.required<FilterDraft>();
 
   readonly counts = input.required<FilterCounts>();
+
+  readonly reveal = input(() => {});
 
   private readonly store = inject(LibraryStore);
 

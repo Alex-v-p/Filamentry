@@ -71,7 +71,7 @@ async function openSetup(
   const inputs = () => [...page().querySelectorAll('input')];
 
   const fill = async (code: string, password: string) => {
-    [code, password, password].forEach((value, index) => {
+    [code, password, password].slice(0, inputs().length).forEach((value, index) => {
       inputs()[index].value = value;
       inputs()[index].dispatchEvent(new Event('input'));
     });
@@ -150,7 +150,7 @@ describe('setup page', () => {
     TestBed.resetTestingModule();
     const second = await openSetup();
 
-    expect(second.inputs().map((input) => input.value)).toEqual(['', '', '']);
+    expect(second.inputs().map((input) => input.value)).toEqual(['', '']);
     second.http.verify();
     expect(everythingTheBrowserKeeps()).not.toContain('MARKER');
   });
@@ -234,11 +234,40 @@ describe('setup page', () => {
     http.expectNone('/api/v1/auth/setup');
   });
 
+  it('starts empty with two entries and one tap even when sample data is available', async () => {
+    const { http, inputs, fill, press } = await openSetup('setup_required', { demo_offered: true });
+
+    expect(inputs()).toHaveLength(2);
+    await fill(CODE, PASSWORD);
+    await press('button[type="submit"]');
+
+    const saved = http.expectOne('/api/v1/auth/setup');
+    expect(saved.request.body.start_with).toBe('empty');
+    saved.flush(sessionInfo('signed_in'));
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
+    http.expectNone('/api/v1/demo');
+  });
+
+  it('explains both missing fields on Enter and focuses the setup code', async () => {
+    const { http, inputs, page, harness } = await openSetup();
+
+    inputs()[1].focus();
+    inputs()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await harness.fixture.whenStable();
+
+    const summary = page().querySelector('app-submit-summary')!;
+    expect(summary.textContent).toContain('Fill in the setup code.');
+    expect(summary.textContent).toContain('10 characters');
+    expect(inputs().map((input) => input.getAttribute('aria-invalid'))).toEqual(['true', 'true']);
+    expect(document.activeElement).toBe(inputs()[0]);
+    http.expectNone('/api/v1/auth/setup');
+  });
+
   it('starts with demo data when that is chosen, and shows how far it is', async () => {
-    const { http, fill, finish, page } = await openSetup('setup_required', { demo_offered: true });
+    const { http, fill, press, page } = await openSetup('setup_required', { demo_offered: true });
 
     await fill(CODE, PASSWORD);
-    await finish();
+    await press('button[data-sample-setup]');
 
     const sent = http.expectOne('/api/v1/auth/setup');
 
@@ -265,10 +294,21 @@ describe('setup page', () => {
     expect(page().textContent).toContain('Start empty');
   });
 
-  it('asks for no start after a reset', async () => {
-    const { page } = await openSetup('setup_required', { setup_reason: 'reset' });
+  it('keeps password confirmation and offers no sample data after a reset', async () => {
+    const { http, page, inputs, fill, finish } = await openSetup('setup_required', {
+      setup_reason: 'reset',
+      demo_offered: true,
+    });
 
-    expect(page().querySelector('input[type="radio"]')).toBeNull();
+    expect(page().querySelector('button[data-sample-setup]')).toBeNull();
+    expect(inputs()).toHaveLength(3);
+    await fill(CODE, PASSWORD);
+    inputs()[2].value = 'a different password';
+    inputs()[2].dispatchEvent(new Event('input'));
+    await finish();
+
+    expect(page().querySelector('app-submit-summary')?.textContent).toContain('different');
+    http.expectNone('/api/v1/auth/setup');
   });
 
   it('offers a first setup to restore a backup instead', async () => {

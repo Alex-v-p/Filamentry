@@ -36,12 +36,12 @@
                   small
                   [busy]="isChecking()"
                   busyText="Checking"
-                  [unavailable]="isOffline()"
-                  (click)="checkNow()"
+                  (click)="checkFeedback.submit()"
                 >
                   Check now
                 </button>
               </app-note>
+              <app-submit-summary [feedback]="checkFeedback" />
             }
 
             @if (lowSpaceHeading(data.disk); as heading) {
@@ -56,21 +56,20 @@
                   small
                   [busy]="clearing() === 'cache'"
                   busyText="Clearing"
-                  [unavailable]="isOffline() || clearing() === 'previews'"
-                  (click)="clear('cache')"
+                  (click)="clearFeedback.cache.submit()"
                 >
                   Clear cache
                 </button>
               </app-note>
+              <app-submit-summary [feedback]="clearFeedback.cache" />
             }
 
             <app-space-section
               [storage]="data"
               [nowMs]="now()"
               [clearing]="clearing()"
-              [isOffline]="isOffline()"
+              [feedback]="clearFeedback"
               [hasDemoData]="hasDemoData()"
-              (clear)="clear($event)"
             />
 
             <app-backup-section [backups]="data.backups" [nowMs]="now()" />
@@ -92,8 +91,7 @@
             [source]="printer.data()?.printer_source"
             [ai]="ai.data()"
             [isChecking]="isChecking()"
-            [isOffline]="isOffline()"
-            (checkNow)="checkNow()"
+            [feedback]="checkFeedback"
           />
         </ng-template>
       </app-load-state>

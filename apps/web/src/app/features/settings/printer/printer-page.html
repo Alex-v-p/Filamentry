@@ -100,16 +100,16 @@
                   </p>
 
                   <p class="s">
-                    You paused the app, not the printer. This time shows as “not observed”, never as
-                    finished or failed.
+                    Filamentry marks this time as “not observed”. Any running print continues.
                   </p>
                 </div>
 
                 <button
                   appButton
                   small
-                  [unavailable]="connection.isOffline()"
-                  (click)="watchAgain()"
+                  class="min-h-11"
+                  [saving]="monitoring.busy()"
+                  (click)="monitoring.submit()"
                 >
                   Watch again now
                 </button>
@@ -117,7 +117,13 @@
             } @else if (data.source === 'cc2') {
               <div class="col g12 border-t border-line pt-3">
                 <div>
-                  <button appButton small [unavailable]="connection.isOffline()" (click)="pause()">
+                  <button
+                    appButton
+                    small
+                    class="min-h-11"
+                    [saving]="monitoring.busy()"
+                    (click)="monitoring.submit()"
+                  >
                     Pause monitoring
                   </button>
                 </div>
@@ -128,6 +134,8 @@
                 </p>
               </div>
             }
+
+            <app-submit-summary [feedback]="monitoring" />
           </div>
         }
       </ng-template>

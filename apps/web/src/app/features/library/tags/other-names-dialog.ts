@@ -11,7 +11,8 @@ import {
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
 } from '../../../shared/ui/forms';
@@ -97,7 +98,8 @@ function tooLong(word: string): boolean {
     FormField,
     Icon,
     MovesFocusOn,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -127,21 +129,24 @@ function tooLong(word: string): boolean {
         </div>
 
         <app-text-field
+          appSubmitField="word"
           label="Add a name"
           hint="Use commas between names. Press Enter to add them."
           [formField]="form.fields.word"
-          (keydown.enter)="addTyped($event)"
+          (keydown.enter)="addTyped($event, editor)"
         />
 
         @if (form.question()) {
           <app-conflict-values [inDialog]="true" [form]="form" />
-        } @else {
-          <app-save-problem [form]="form" what="The names" />
         }
       </form>
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" what="The names" />
+      }
+
+      @if (!form.question()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
       }
 
       @if (!form.question()) {
@@ -245,7 +250,7 @@ export class OtherNamesDialog {
       : null,
   );
 
-  protected addTyped(event: Event): void {
+  protected addTyped(event: Event, editor: EditFormDirective): void {
     const { word } = this.form.values();
 
     // With nothing in the field, Enter saves.
@@ -255,7 +260,12 @@ export class OtherNamesDialog {
 
     event.preventDefault();
 
-    if (tooLong(word) || this.form.saving() || this.form.noAnswer()) {
+    if (this.form.saving() || this.form.noAnswer()) {
+      return;
+    }
+
+    if (tooLong(word)) {
+      void editor.save();
       return;
     }
 

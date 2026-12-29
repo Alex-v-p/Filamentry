@@ -4,8 +4,11 @@
  */
 import { DOCUMENT } from '@angular/common';
 import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
+import { of } from 'rxjs';
 
+import { ApiClient } from '../../../core/api/api-client';
 import type { components } from '../../../core/api/generated/api';
+import { SaveActions } from '../../../core/saves/save-actions';
 import { Clipboard } from '../../../shared/ui/feedback/clipboard';
 import { Toasts } from '../../../shared/ui/toast';
 
@@ -35,6 +38,38 @@ export class FileActions {
   private readonly clipboard = inject(Clipboard);
 
   private readonly toasts = inject(Toasts);
+
+  private readonly api = inject(ApiClient);
+
+  private readonly actions = inject(SaveActions);
+
+  private readonly changes = inject(ModelContentChanges);
+
+  savedFigureChange(text: string, eventId: string | null | undefined): void {
+    this.changes.note();
+    this.toasts.success(text, {
+      action: eventId
+        ? { label: 'Undo', run: () => this.undoFigureChange(eventId) }
+        : undefined,
+    });
+  }
+
+  private undoFigureChange(eventId: string): Promise<unknown> {
+    return this.actions.run<unknown>({
+      doing: 'undoing the file change',
+      notDone: 'Couldn’t undo the file change.',
+      send: (idempotencyKey) =>
+        this.api.post('/api/v1/imports/figure-events/{event_id}/undo', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
+      readStored: (stored) => of(stored),
+      done: () => {
+        this.changes.note();
+        return { text: 'Undone' };
+      },
+    });
+  }
 
   /** The original, byte for byte. The server names the file. */
   download(modelFileId: string): void {

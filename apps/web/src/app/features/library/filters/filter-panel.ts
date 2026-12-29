@@ -4,7 +4,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { Viewport } from '../../../core/shell/viewport';
-import { SwitchField } from '../../../shared/ui/forms';
+import {
+  SubmitFeedback,
+  SubmitFeedbackDirective,
+  SubmitSummary,
+  SwitchField,
+} from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import { filterSummary } from '../../../shared/ui/lists';
 import { SurfaceFrame, SurfaceMain, SurfaceOther, injectSurface } from '../../../shared/ui/surface';
@@ -30,7 +35,17 @@ export interface PanelData {
 
 @Component({
   selector: 'app-filter-panel',
-  imports: [FilterGroup, FitsChoice, Icon, SurfaceFrame, SurfaceMain, SurfaceOther, SwitchField],
+  imports: [
+    FilterGroup,
+    FitsChoice,
+    Icon,
+    SubmitFeedbackDirective,
+    SubmitSummary,
+    SurfaceFrame,
+    SurfaceMain,
+    SurfaceOther,
+    SwitchField,
+  ],
   templateUrl: './filter-panel.html',
 })
 export class FilterPanel {
@@ -53,6 +68,15 @@ export class FilterPanel {
   protected readonly openGroups = signal<ReadonlySet<string>>(
     new Set(this.surface.data.filter ? [this.surface.data.filter] : []),
   );
+
+  protected readonly revealGrams = () => this.openGroup('maxg');
+
+  protected readonly revealSize = () => this.openGroup('size');
+
+  protected readonly feedback = new SubmitFeedback({
+    validate: () => this.draft.issues(),
+    submit: () => this.apply(),
+  });
 
   /** "Sort by" of the phone sheet; applied with the main button. Null: left as it is. */
   protected readonly pickedOrder = signal<SortOrder | null>(null);
@@ -118,16 +142,11 @@ export class FilterPanel {
     this.draft.change(emptyFilters());
   }
 
-  protected apply(): void {
-    if (!this.draft.check()) {
-      // The group with the mistake opens, so that it can be seen.
-      const { grams, size } = this.draft.mistakes();
-      const wrong = [...(grams ? ['maxg'] : []), ...(size ? ['size'] : [])];
+  private openGroup(id: string): void {
+    this.openGroups.update((groups) => new Set([...groups, id]));
+  }
 
-      this.openGroups.update((groups) => new Set([...groups, ...wrong]));
-      return;
-    }
-
+  private apply(): void {
     const order = this.pickedOrder();
     const isSavedSearch = this.address.place().kind === 'search';
     const changes = this.draft.changes();

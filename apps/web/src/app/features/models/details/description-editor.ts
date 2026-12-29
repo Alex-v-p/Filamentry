@@ -3,13 +3,13 @@ import { FormField } from '@angular/forms/signals';
 import { map, of } from 'rxjs';
 
 import { ApiClient } from '../../../core/api/api-client';
-import { Connection } from '../../../core/shell/connection';
 import { Button } from '../../../shared/ui/button/button';
 import {
   ConflictChoice,
   ConflictValues,
   EditFormDirective,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextAreaField,
   createEditForm,
   lengthRule,
@@ -55,7 +55,8 @@ function recordOf(model: ModelHead) {
     ConflictValues,
     EditFormDirective,
     FormField,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -63,8 +64,9 @@ function recordOf(model: ModelHead) {
   ],
   template: `
     <app-surface-frame [unsaved]="unsaved()">
-      <form class="col g8" #editor="appEditForm" [appEditForm]="form" [saveUnavailable]="offline()">
+      <form class="col g8" #editor="appEditForm" [appEditForm]="form">
         <app-text-area-field
+          appSubmitField="description"
           label="Description"
           optional
           [most]="500"
@@ -72,8 +74,6 @@ function recordOf(model: ModelHead) {
         />
         @if (form.question()) {
           <app-conflict-values [form]="form" />
-        } @else {
-          <app-save-problem [form]="form" what="The description" />
         }
       </form>
 
@@ -83,13 +83,18 @@ function recordOf(model: ModelHead) {
 
       @if (form.question()) {
         <app-conflict-choice surfaceMain [form]="form" what="The description" />
-      } @else {
+      }
+
+      @if (!form.question()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
+
+      @if (!form.question()) {
         <button
           surfaceMain
           appButton
           kind="primary"
           [saving]="form.saving()"
-          [unavailable]="offline()"
           (click)="editor.save()"
         >
           Save description
@@ -100,7 +105,6 @@ function recordOf(model: ModelHead) {
 })
 class DescriptionEditor {
   protected readonly surface = injectSurface<DescriptionData>();
-  protected readonly offline = inject(Connection).isOffline;
   private readonly data = this.surface.data;
   private readonly api = inject(ApiClient);
   private readonly saves = inject(ModelSaves);

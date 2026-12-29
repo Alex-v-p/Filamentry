@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { ApiClient } from '../../../core/api/api-client';
 import { createResource } from '../../../core/data/resource';
 import { Button } from '../../../shared/ui/button/button';
-import { SaveProblem, createEditForm } from '../../../shared/ui/forms';
+import { EditFormDirective, SubmitSummary, createEditForm } from '../../../shared/ui/forms';
 import { Icon } from '../../../shared/ui/icon/icon';
 import {
   SurfaceFrame,
@@ -52,9 +52,10 @@ interface Choice {
   selector: 'app-collection-picker',
   imports: [
     Button,
+    EditFormDirective,
     Icon,
     NewCollectionFields,
-    SaveProblem,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -108,7 +109,7 @@ export class CollectionPicker {
 
   protected readonly form = createEditForm<PickerValues, BulkAnswer>({
     id: `library-collections-${hashOf(this.modelIds)}`,
-    record: { values: { add: [], remove: [] }, version: null },
+    record: { values: { add: [], remove: [] }, version: 0 },
     fields: {
       add: { label: 'Added to', noun: 'the collections', plural: true },
       remove: { label: 'Taken out of', noun: 'the collections', plural: true },
@@ -208,15 +209,6 @@ export class CollectionPicker {
     this.form.fields.add().value.update((ids) => [...ids, id]);
     this.search.set('');
     this.step.done();
-  }
-
-  protected save(): void {
-    if (!this.form.changed()) {
-      this.surface.close();
-      return;
-    }
-
-    void this.form.save();
   }
 
   private change(add: string[], remove: string[]): BulkChange {

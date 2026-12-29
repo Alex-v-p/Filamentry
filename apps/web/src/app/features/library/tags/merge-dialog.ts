@@ -6,8 +6,9 @@ import { Observable, of } from 'rxjs';
 import { Button } from '../../../shared/ui/button/button';
 import {
   EditFormDirective,
-  SaveProblem,
   SelectField,
+  SubmitFieldDirective,
+  SubmitSummary,
   createEditForm,
 } from '../../../shared/ui/forms';
 import {
@@ -49,8 +50,9 @@ export interface MergeDialogData {
     Button,
     EditFormDirective,
     FormField,
-    SaveProblem,
     SelectField,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -59,6 +61,7 @@ export interface MergeDialogData {
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g12" #editor="appEditForm" [appEditForm]="form">
         <app-select-field
+          appSubmitField="into"
           [label]="data.label"
           [formField]="form.fields.into"
           [options]="data.options"
@@ -69,8 +72,9 @@ export interface MergeDialogData {
           <p class="s m">{{ text }}</p>
         }
 
-        <app-save-problem [form]="form" what="The merge" />
       </form>
+
+      <app-submit-summary surfaceNote [feedback]="editor.submission" />
 
       <button surfaceOther type="button" class="btn" (click)="surface.requestClose()">
         {{ form.noAnswer() ? 'Close' : 'Cancel' }}

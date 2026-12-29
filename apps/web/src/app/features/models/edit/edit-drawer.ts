@@ -12,14 +12,13 @@ import {
   ConflictValues,
   CurrentRecord,
   EditFormDirective,
-  MistakeSummary,
   RecordGone,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextAreaField,
   TextField,
   createEditForm,
   lengthRule,
-  nameRule,
 } from '../../../shared/ui/forms';
 import {
   SurfaceFrame,
@@ -73,10 +72,10 @@ const listField = (label: string, noun: string) => ({
     EditFormDirective,
     FormField,
     LicenceField,
-    MistakeSummary,
     NameList,
     RecordGone,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -119,7 +118,12 @@ class EditModel {
     item: { noun: 'model', id: this.surface.data.store.modelId()! },
     record: { values: EMPTY_EDIT, version: 0 },
     fields: {
-      name: { label: 'Name', noun: 'the name' },
+      name: {
+        label: 'Name',
+        noun: 'the name',
+        // A blank name keeps the stored title, including while merging a newer edit.
+        same: (typed, stored) => !typed.trim() || typed.trim() === stored.trim(),
+      },
       description: { label: 'Description', noun: 'the description' },
       otherNames: listField('Also called', 'the other names'),
       collections: listField('Collections', 'the collections'),
@@ -132,7 +136,7 @@ class EditModel {
       severalLinks: hiddenField('Several links'),
     },
     rules: (path) => {
-      nameRule(path.name, 'Give the model a name.');
+      lengthRule(path.name, MOST_SHORT_CHARACTERS);
       this.limit(path.description, 'description', MOST_DESCRIPTION_CHARACTERS);
       this.limit(path.creator, 'creator', MOST_SHORT_CHARACTERS);
       this.limit(path.licence, 'licence', MOST_SHORT_CHARACTERS);
@@ -142,7 +146,14 @@ class EditModel {
     send: (request) =>
       this.api.put('/api/v1/library/models/{model_id}/details', {
         path: { model_id: this.modelId },
-        body: editBody(request.values),
+        body: editBody({
+          ...request.values,
+          name:
+            request.values.name.trim() ||
+            (this.stored().find((record) => record.basis === request.values.basis) ??
+              this.stored().at(-1))?.name ||
+            '',
+        }),
         idempotencyKey: request.idempotencyKey,
       }),
     readStored: (result) => of(result as unknown as Done),

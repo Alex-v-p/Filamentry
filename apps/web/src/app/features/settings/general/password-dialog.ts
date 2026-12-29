@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { FormField, SchemaPathTree, required, validate } from '@angular/forms/signals';
 import { Router } from '@angular/router';
-import { of, tap } from 'rxjs';
+import { of, tap, throwError } from 'rxjs';
 
 import { ApiProblem } from '../../../core/api/problem';
 import { PasswordField } from '../../../core/auth/password-field';
@@ -27,6 +27,8 @@ import {
   FieldDescriptions,
   FieldRefusals,
   SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   createEditForm,
 } from '../../../shared/ui/forms';
 import {
@@ -100,6 +102,8 @@ function rules(path: SchemaPathTree<PasswordModel>): void {
     Note,
     PasswordField,
     SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -117,7 +121,7 @@ export class PasswordDialog {
 
   private readonly toasts = inject(Toasts);
 
-  protected readonly connection = inject(Connection);
+  private readonly connection = inject(Connection);
 
   protected readonly surface = injectSurface();
 
@@ -140,6 +144,24 @@ export class PasswordDialog {
     rules,
     keepsNothing: true,
     send: ({ values, idempotencyKey }) => {
+      if (this.wait.isWaiting()) {
+        return throwError(() => new ApiProblem({
+          kind: 'problem',
+          status: 429,
+          code: 'too_many_attempts',
+          detail: 'Wait for the countdown, then try again.',
+        }));
+      }
+
+      if (this.connection.isOffline()) {
+        return throwError(() => new ApiProblem({
+          kind: 'problem',
+          status: 409,
+          code: 'offline',
+          detail: 'No connection. Reconnect and try again.',
+        }));
+      }
+
       this.expectation.begin();
       this.lateProblem.set(null);
 

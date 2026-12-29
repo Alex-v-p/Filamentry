@@ -9,7 +9,8 @@ import {
   CurrentRecord,
   EditFormDirective,
   RecordGone,
-  SaveProblem,
+  SubmitFieldDirective,
+  SubmitSummary,
   TextField,
   createEditForm,
   lengthRule,
@@ -59,7 +60,8 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
     EditFormDirective,
     FormField,
     RecordGone,
-    SaveProblem,
+    SubmitFieldDirective,
+    SubmitSummary,
     SurfaceFrame,
     SurfaceMain,
     SurfaceOther,
@@ -68,9 +70,8 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
   template: `
     <app-surface-frame [unsaved]="unsaved()">
       <form class="col g16" #editor="appEditForm" [appEditForm]="form">
-        <app-text-field label="Tag" hint="Only on this model" [formField]="form.fields.tag" />
+        <app-text-field appSubmitField="tag" label="Tag" hint="Only on this model" [formField]="form.fields.tag" />
 
-        <app-save-problem [form]="form" what="The tag" />
 
         @if (form.gone()) {
           <app-record-gone
@@ -80,6 +81,10 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
           />
         }
       </form>
+
+      @if (!form.gone()) {
+        <app-submit-summary surfaceNote [feedback]="editor.submission" />
+      }
 
       @if (!form.gone()) {
         <button surfaceOther appButton (click)="surface.requestClose()">
@@ -94,7 +99,6 @@ export function withChangedTag(rest: EditValues, before: string, after: string):
           kind="primary"
           busyText="Saving"
           [saving]="form.saving()"
-          [unavailable]="!form.changed()"
           (click)="editor.save()"
         >
           Save

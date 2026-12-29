@@ -42,6 +42,19 @@ describe('the name and note of a revision', () => {
     expect(field(element(), 'What changed').value).toBe('Shorter collar');
   });
 
+  it('explains a blank revision name at Save and focuses the field', async () => {
+    const { element, http } = await openNames();
+
+    await type(element(), 'Name', '');
+    await press(element(), 'Save');
+
+    expect(element().querySelector('app-submit-summary')?.textContent).toContain(
+      'Give the revision a name.',
+    );
+    expect(document.activeElement).toBe(field(element(), 'Name'));
+    http.expectNone(SAVE_URL);
+  });
+
   it('asks when the note was changed on another device', async () => {
     const { element, answer, http, request } = await openNames();
 

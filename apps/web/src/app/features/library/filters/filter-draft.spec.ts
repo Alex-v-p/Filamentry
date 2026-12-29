@@ -10,12 +10,11 @@ describe('FilterDraft', () => {
 
     draft.change({ maxg: '0' });
 
-    expect(draft.check()).toBe(false);
-    expect(draft.mistakes().grams).not.toBeNull();
+    expect(draft.issues()).toEqual([{ field: 'maxg', message: 'Enter grams above 0.' }]);
 
     draft.change({ maxg: '12,50' });
 
-    expect(draft.check()).toBe(true);
+    expect(draft.issues()).toEqual([]);
     expect(draft.usable().maxg).toBe('12.50');
   });
 
@@ -25,15 +24,18 @@ describe('FilterDraft', () => {
 
       draft.typeSize('minmm', size);
 
-      expect(draft.check()).toBe(false);
-      expect(draft.mistakes().size).not.toBeNull();
+      expect(draft.issues()).toEqual([
+        { field: 'minmm', message: expect.stringContaining('Enter a size') },
+      ]);
     }
   });
 
   it('refuses an "At most" below "At least"', () => {
     const draft = draftOf({ minmm: '120', maxmm: '50' });
 
-    expect(draft.check()).toBe(false);
+    expect(draft.issues()).toEqual([
+      { field: 'maxmm', message: expect.stringContaining('smaller') },
+    ]);
   });
 
   it('keeps quick sizes and typed sizes apart', () => {

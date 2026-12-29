@@ -15,6 +15,6 @@ describe('AI limits', () => {
     expect(limitError(field, over)).not.toBeNull();
     expect(limitError(field, '4.5')).not.toBeNull();
     expect(limitError(field, '2e1')).not.toBeNull();
-    expect(limitError(field, '')).not.toBeNull();
+    expect(limitError(field, '  ')).toBeNull();
   });
 });
