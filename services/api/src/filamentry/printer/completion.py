@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from filamentry.activity import service as activity
 from filamentry.activity.contracts import Actor
 from filamentry.core.clock import utc_now
-from filamentry.core.errors import ConflictError, InvalidInputError, NotFoundError
+from filamentry.core.errors import ConflictError, InvalidInputError, Issue, NotFoundError
 from filamentry.core.idempotency import run_once
 from filamentry.core.quick_contracts import AppliedWeighIn, ApplyWeighIn, ResultPatch, UndoRef
 from filamentry.core.quick_contracts import UsageLine as Edit
@@ -166,24 +166,29 @@ def _suggested_usage(
     return tuple(lines)
 
 
-def to_confirm() -> Select[Attempt]:
-    """Prints that wait for the owner: without a result or with an open one, with grams that are
-    missing or only partly known, or logged as still printing."""
+def to_confirm(*, include_missing_results: bool = False) -> Select[Attempt]:
+    """Keep the stock query separate from requests to review an unanswered result.
+
+    After the owner applies measured grams the print can still need a result, even though
+    the spool is free. Only the result list needs to include those prints.
+    """
     is_logged_running = and_(
         Attempt.state == AttemptState.RUNNING, Attempt.origin == AttemptOrigin.MANUAL
     )
+    pending = or_(
+        Attempt.usage_confirmed.is_(False),
+        Attempt.settlement_complete.is_(False),
+        Attempt.owner_result == OwnerResult.UNKNOWN,
+    )
+    if include_missing_results:
+        pending = or_(pending, Attempt.owner_result.is_(None))
 
     return select(Attempt).where(
         Attempt.merged_into_id.is_(None),
         Attempt.removed_at.is_(None),
         Attempt.origin != AttemptOrigin.IMPORTED,
         or_(Attempt.state != AttemptState.RUNNING, is_logged_running),
-        or_(
-            Attempt.usage_confirmed.is_(False),
-            Attempt.settlement_complete.is_(False),
-            Attempt.owner_result == OwnerResult.UNKNOWN,
-            Attempt.owner_result.is_(None),
-        ),
+        pending,
     )
 
 
@@ -398,6 +403,16 @@ def _confirm(
 def _refuse_what_cannot_be_saved(session: Session, attempt: Attempt, form: Confirmation) -> None:
     if attempt.state == AttemptState.RUNNING and not _can_change_while_running(attempt, form):
         raise ConflictError("This print is still running.", code="still_running")
+
+    # Older clients omit the list to leave usage for later. Only a quick form can turn a
+    # deliberately blank answer into one open line.
+    if form.lines is not None and not form.lines and not isinstance(form, QuickConfirmation):
+        issue = Issue(
+            code="empty_usage",
+            field="lines",
+            message="Add a filament line or leave filament for later. Enter 0 g if none was used.",
+        )
+        raise InvalidInputError(issue.message, code=issue.code, issues=[issue])
 
     # The question goes first. A print that is counted already can still be corrected.
     if form.is_only_an_addition or results.is_counted(attempt):

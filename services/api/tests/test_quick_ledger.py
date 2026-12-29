@@ -75,7 +75,7 @@ def test_open_result_two_taps_then_choose_spools_without_charging_twice(session:
     attempt = uuid4()
     blank = save(session, attempt, ResultPatch())
     [line] = blank.lines
-    assert line.grams is line.spool_id is None and not blank.complete
+    assert line.grams is None and line.spool_id is None and not blank.complete
     assert balance(session, a) == balance(session, b) == (100, 0, 0)
     assert balance(session, demo) == (100, 0, 100)
 
@@ -212,7 +212,9 @@ def test_warning_binds_to_values_and_current_balance_and_keeps_real_grams(sessio
     saved = save(session, attempt, retry.model_copy(update={"override_tokens": [fresh]}))
     assert saved.lines[0].grams == 82
     stock = stock_of(session, spool)
-    assert (stock.remaining_g, stock.discrepancy_g, stock.available_g) == (0, 18, 0)
+    assert stock.remaining_g == Decimal(0)
+    assert stock.discrepancy_g == Decimal(18)
+    assert stock.available_g == Decimal(0)
     assert saved.event_id
     spools.undo(session, OWNER, saved.event_id)
     assert balance(session, spool) == (64, 0, 64)
@@ -321,6 +323,9 @@ def test_weigh_two_taps_then_apply_one_tap_without_result_or_second_debit(sessio
     assert again == applied
     assert print_record.owner_result is None and print_record.confirmed_at is None
     assert print_record.usage_confirmed
+    assert print_record not in session.scalars(completion.to_confirm()).all()
+    waiting = completion.to_confirm(include_missing_results=True)
+    assert print_record in session.scalars(waiting).all()
     assert balance(session, spool)[0] == 77
     assert spools.attempt_usage(session, print_record.id).lines[0].provenance is Provenance.MEASURED
     assert spools.measured_use(session, saved.weigh_in_id) is None
@@ -331,9 +336,38 @@ def test_weigh_two_taps_then_apply_one_tap_without_result_or_second_debit(sessio
     assert redone and redone.event_id and print_record.usage_confirmed
     completion.undo_measured_use(session, OWNER, redone.event_id)
     assert not print_record.usage_confirmed and print_record.owner_result is None
+    assert print_record in session.scalars(completion.to_confirm()).all()
     assert balance(session, spool)[0] == 77
     spools.undo(session, OWNER, saved.event_id)
     assert balance(session, spool)[0] == 100
+
+
+def test_empty_detailed_confirmation_explains_how_to_leave_grams_open(session: Session) -> None:
+    scene = empty_scene(session)
+    record = scene.start_print("Clip", 1, started="10:00", seen="10:15")
+    scene.end(record, "11:00")
+    form = completion.Confirmation(result=OwnerResult.GOOD, lines=())
+    with pytest.raises(InvalidInputError) as refused:
+        completion.confirm(session, OWNER, record, form, "empty-list")
+    assert refused.value.context["issues"][0]["field"] == "lines"
+    assert record.owner_result is None and not record.usage_confirmed
+    assert count_events(session, "ledger.consumed") == 0
+
+
+def test_one_tap_quick_result_with_empty_lines_holds_stock_without_debit(session: Session) -> None:
+    scene = empty_scene(session)
+    spool = scene.add("Black", 100)
+    scene.load(1, "Black")
+    record = scene.start_print("Clip", 1, started="10:00", seen="10:15")
+    scene.end(record, "11:00")
+    form = completion.QuickConfirmation(result=OwnerResult.GOOD, request=ResultPatch(lines=[]))
+    completion.confirm(session, OWNER, record, form, "blank-usage")
+    [line] = spools.attempt_usage(session, record.id).lines
+    assert record.owner_result == OwnerResult.GOOD and not record.settlement_complete
+    assert line.grams is None and line.spool_id is None
+    assert balance(session, spool) == (100, 0, 0)
+    assert count_events(session, "ledger.consumed") == 1
+    assert not session.scalar(select(LedgerEntry.id))
 
 
 def test_one_tap_blank_failure_on_report_leaves_one_open_line(session: Session) -> None:
@@ -630,7 +664,9 @@ def test_warning_leaves_the_report_and_reservation_untouched_until_accepted(
     completion.confirm(session, OWNER, record, retry, "accepted")
     stock = stock_of(session, spool)
     assert record.owner_result == OwnerResult.GOOD and stock.reserved_g == 0
-    assert (stock.remaining_g, stock.discrepancy_g, stock.available_g) == (0, 17, 0)
+    assert stock.remaining_g == Decimal(0)
+    assert stock.discrepancy_g == Decimal(17)
+    assert stock.available_g == Decimal(0)
     assert spools.attempt_usage(session, record.id).total_g == 82
 
 

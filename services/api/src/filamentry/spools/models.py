@@ -451,6 +451,10 @@ class SettlementLine(IdMixin, CreatedMixin, Base):
     @property
     def line_id(self) -> UUID:
         """A correction keeps the originating ID in the booking's existing line facts."""
+        # A proposed line can be moved before it has a booking or a correction history.
+        if self.booking is None or not self.booking.opened_lines:
+            return self.id
+
         for fact in self.booking.opened_lines:
             if fact.get("replacement_id") == str(self.id):
                 return UUID(fact["line_id"])

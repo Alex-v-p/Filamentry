@@ -466,16 +466,17 @@ def _add_lines(
 
     for usage in added:
         placed = PlacedLine(attempt.started_at, None, ())
+        spool_id = usage.spool_id
 
-        if usage.spool_id is not None:
+        if spool_id is not None:
             if (
                 allow_unsplit
                 and usage.grams
                 and usage.after_weigh_in_g is None
-                and placement.order_of(usage.spool_id) is Order.AROUND_ANCHOR
+                and placement.order_of(spool_id) is Order.AROUND_ANCHOR
             ):
                 usage = replace(usage, part_after_unknown=True)
-            placed = placement.place(usage, spools[usage.spool_id])
+            placed = placement.place(usage, spools[spool_id])
 
         estimate_g, was_current = started_with.get(
             usage.channel, (usage.estimate_g, usage.estimate_was_current)
