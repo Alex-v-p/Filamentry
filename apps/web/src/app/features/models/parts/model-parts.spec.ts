@@ -243,10 +243,12 @@ describe('changing what is on a plate', () => {
     await press('Save');
 
     const url = '/api/v1/catalogue/models/m1/parts';
-    http.expectOne(url).flush(
-      { code: 'changed_elsewhere', detail: 'The parts changed.', about_key: true },
-      { status: 409, statusText: 'Conflict' },
-    );
+    http
+      .expectOne(url)
+      .flush(
+        { code: 'changed_elsewhere', detail: 'The parts changed.', about_key: true },
+        { status: 409, statusText: 'Conflict' },
+      );
     await settle();
     http.expectOne('/api/v1/library/models/m1').flush({
       parts: [
