@@ -258,7 +258,7 @@ def model_names(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, str]:
 
     query = select(Model.id, Model.name).where(Model.id.in_(ids))
 
-    return dict(session.execute(query).tuples().all())
+    return dict(session.execute(query).all())
 
 
 def lock_models(session: Session, model_ids: Iterable[UUID]) -> dict[UUID, Model]:

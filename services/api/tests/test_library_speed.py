@@ -180,6 +180,7 @@ def test_planning_needs_skip_details_that_only_the_tiles_show(
     assert len(needs.plates) == 1
 
 
+@pytest.mark.filterwarnings(r"error:The Result\.tuples:sqlalchemy.exc.SADeprecationWarning")
 def test_planner_projects_read_model_names_without_building_tiles(
     session: Session, made_library: MadeLibrary, monkeypatch: pytest.MonkeyPatch
 ) -> None:
