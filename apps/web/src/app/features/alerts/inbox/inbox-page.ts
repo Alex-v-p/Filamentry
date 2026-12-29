@@ -99,13 +99,12 @@ const REFRESH_MS = 30_000;
           }
 
           <button
-            #markAll
             appButton
             class="min-h-11"
             [saving]="marks.saving()"
             [unavailable]="offline() || list()?.new_count === 0"
             reasonId="inbox-seen-reason"
-            (click)="markAllSeen(markAll)"
+            (click)="markAllSeen($any($event.currentTarget))"
           >
             Mark all as seen
           </button>

@@ -45,12 +45,11 @@
       </div>
 
       <button
-        #changeSaved
         appButton
         class="min-h-11"
         [unavailable]="offline()"
         reasonId="library-quick-offline"
-        (click)="openResult({ use: 'change', printId: print.id }, changeSaved)"
+        (click)="openResult({ use: 'change', printId: print.id }, $any($event.currentTarget))"
       >
         Change
       </button>
@@ -76,36 +75,33 @@
 
       <div class="row g8 wrap">
         <button
-          #done
           appButton
           class="min-h-11"
           [saving]="marking() === 'good'"
           [unavailable]="offline() || marking() !== null"
           [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-          (click)="record('good', done, print)"
+          (click)="record('good', $any($event.currentTarget), print)"
         >
           Done
         </button>
 
         <button
-          #failed
           appButton
           class="min-h-11"
           [saving]="marking() === 'failed'"
           [unavailable]="offline() || marking() !== null"
           [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-          (click)="record('failed', failed, print)"
+          (click)="record('failed', $any($event.currentTarget), print)"
         >
           Failed
         </button>
 
         <button
-          #change
           appButton
           class="min-h-11"
           [unavailable]="offline()"
           reasonId="library-quick-offline"
-          (click)="openResult({ use: 'change', printId: print.id }, change)"
+          (click)="openResult({ use: 'change', printId: print.id }, $any($event.currentTarget))"
         >
           Change
         </button>
@@ -127,7 +123,7 @@
 
       @switch (status.action) {
         @case ('check') {
-          <button #check appButton class="min-h-11" (click)="checkPrinter(check)">
+          <button appButton class="min-h-11" (click)="checkPrinter($any($event.currentTarget))">
             Check again
           </button>
         }
@@ -144,7 +140,11 @@
                 (completed)="completed($event)"
               />
             } @else {
-              <button #logThis appButton class="min-h-11" (click)="openResult(input, logThis)">
+              <button
+                appButton
+                class="min-h-11"
+                (click)="openResult(input, $any($event.currentTarget))"
+              >
                 Log this print
               </button>
             }
@@ -176,37 +176,34 @@
       } @else {
         <div class="row g8 wrap">
           <button
-            #started
             appButton
             class="min-h-11"
             [saving]="marking() === 'started'"
             [unavailable]="offline() || marking() !== null"
             [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-            (click)="record('started', started, plate)"
+            (click)="record('started', $any($event.currentTarget), plate)"
           >
             Started
           </button>
 
           <button
-            #done
             appButton
             class="min-h-11"
             [saving]="marking() === 'good'"
             [unavailable]="offline() || marking() !== null"
             [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-            (click)="record('good', done, plate)"
+            (click)="record('good', $any($event.currentTarget), plate)"
           >
             Done
           </button>
 
           <button
-            #failed
             appButton
             class="min-h-11"
             [saving]="marking() === 'failed'"
             [unavailable]="offline() || marking() !== null"
             [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-            (click)="record('failed', failed, plate)"
+            (click)="record('failed', $any($event.currentTarget), plate)"
           >
             Failed
           </button>
@@ -234,26 +231,24 @@
 
   <div class="grid grid-cols-2 gap-2 min-[1100px]:grid-cols-4">
     <button
-      #log
       appButton
       kind="primary"
       class="min-h-11"
       data-library-log
       [unavailable]="offline()"
       reasonId="library-quick-offline"
-      (click)="openResult({ use: 'log' }, log)"
+      (click)="openResult({ use: 'log' }, $any($event.currentTarget))"
     >
       <app-icon name="printer" />
       Log a print
     </button>
 
     <button
-      #weighAction
       appButton
       class="min-h-11"
       [unavailable]="offline()"
       reasonId="library-quick-offline"
-      (click)="weighOrAdd(weighAction)"
+      (click)="weighOrAdd($any($event.currentTarget))"
     >
       <app-icon [name]="addsSpool() ? 'plus' : 'scale'" />
       {{ addsSpool() ? 'Add a spool' : 'Weigh' }}
@@ -327,14 +322,13 @@
 <ng-template #undo>
   @if (undoId()) {
     <button
-      #undoAction
       appButton
       kind="quiet"
       class="min-h-11"
       [saving]="undoing()"
       [unavailable]="offline() || marking() !== null"
       [reasonId]="offline() ? 'library-quick-offline' : 'library-quick-saving'"
-      (click)="undoPrint(undoAction)"
+      (click)="undoPrint($any($event.currentTarget))"
     >
       Undo
     </button>

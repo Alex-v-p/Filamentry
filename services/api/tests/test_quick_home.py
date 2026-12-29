@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from filamentry.alerts import service as alerts
-from filamentry.alerts.contracts import AlertCategory
+from filamentry.alerts.contracts import AlertCategory, Severity
 from filamentry.core.settings import get_settings
 from tests.test_alerts_support import at, signal
 
@@ -29,6 +29,8 @@ def test_actionable_alerts_use_server_eligibility(
                 (AlertCategory.PRINT_FINISHED, "finished"),
             ]:
                 alerts.report(session, replace(signal(category, 0, key=key), simulated=False))
+            info = signal(AlertCategory.NEEDS_ATTENTION, 0, key="info", title="Info for history")
+            alerts.report(session, replace(info, simulated=False, severity=Severity.INFO))
             alerts.report(session, signal(AlertCategory.PRINTER_FAILURE, 0, key="demo failure"))
             alerts.resolve(session, "recovered", at(1))
 
@@ -47,6 +49,8 @@ def test_actionable_alerts_use_server_eligibility(
         assert top["items"][0]["category"] == "printer_failure"
         assert not top["items"][0]["is_demo"]
         assert client.get("/api/v1/alerts").json()["total"] > top["total"]
+        history = client.get("/api/v1/inbox").json()
+        assert "Info for history" in [row["title"] for row in history["items"]]
     finally:
         get_settings.cache_clear()
 

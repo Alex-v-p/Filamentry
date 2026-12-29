@@ -16,14 +16,13 @@
           }
 
           <button
-            #markAll
             appButton
             class="min-h-11"
             kind="quiet"
             [saving]="marks.saving()"
             [unavailable]="connection.isOffline() || newest.data()?.summary?.new_count === 0"
             reasonId="popover-seen-reason"
-            (click)="markAllSeen(markAll)"
+            (click)="markAllSeen($any($event.currentTarget))"
           >
             Mark all as seen
           </button>

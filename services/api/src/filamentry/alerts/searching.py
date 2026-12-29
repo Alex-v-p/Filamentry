@@ -102,6 +102,7 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
         else not_muted
     )
     conditions = [period, matching, of_kinds, to_look_at]
+    # The full inbox keeps its history order. To check narrows those rows before grouping.
     large_id = _large_one(session, conditions, clocks) if wanted.is_grouped else None
     order = inbox.smallest_age_first(clocks)
 
@@ -112,7 +113,7 @@ def find(session: Session, wanted: AlertSearch) -> FoundAlerts:
             (Incident.resolved_at.is_not(None), 2),
             else_=1,
         )
-        needs_the_owner_first = case((actionable, 0), else_=1)
+        needs_the_owner_first = case((inbox.needs_the_owner(), 0), else_=1)
         order = [group, *_own_ones_first(clocks), needs_the_owner_first, *order]
 
     incidents = session.scalars(
@@ -157,7 +158,7 @@ def _large_one(
 ) -> UUID | None:
     return session.scalar(
         select(Incident.id)
-        .where(*conditions, inbox.actionable(session))
+        .where(*conditions, inbox.needs_the_owner(), not_(_stands_below(session)))
         .order_by(*_own_ones_first(clocks), _IMPORTANCE, *inbox.smallest_age_first(clocks))
         .limit(1)
     )
