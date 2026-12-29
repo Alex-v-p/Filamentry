@@ -49,7 +49,7 @@ export class DeviceCopy {
 
   private previewWork = Promise.resolve();
 
-  private readonly savingPictures = new Set<string>();
+  private readonly savingPictures = new Map<string, Promise<void>>();
 
   readonly library = this.current.asReadonly();
 
@@ -224,16 +224,24 @@ export class DeviceCopy {
   }
 
   /** Fill a missing thumbnail from the visible tile or the offline copy's background queue. */
-  async rememberPicture(fileId: string, retried: boolean): Promise<void> {
+  rememberPicture(fileId: string, retried: boolean): Promise<void> {
     const generation = this.generation;
     const key = `${generation}:${fileId}`;
+    const alreadySaving = this.savingPictures.get(key);
 
-    if (this.savingPictures.has(key)) {
-      return;
+    if (alreadySaving) {
+      return alreadySaving;
     }
 
-    this.savingPictures.add(key);
+    const saving = this.savePicture(fileId, retried, generation).finally(() => {
+      this.savingPictures.delete(key);
+    });
+    this.savingPictures.set(key, saving);
 
+    return saving;
+  }
+
+  private async savePicture(fileId: string, retried: boolean, generation: number): Promise<void> {
     const isKept = () =>
       generation === this.generation &&
       this.current()?.models.some((model) => model.preview_file_id === fileId);
@@ -273,8 +281,6 @@ export class DeviceCopy {
       await this.work;
     } catch {
       // The list remains in the copy even if the picture could not be kept.
-    } finally {
-      this.savingPictures.delete(key);
     }
   }
 

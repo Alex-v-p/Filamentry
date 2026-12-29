@@ -86,15 +86,14 @@ describe('DeviceCopy', () => {
       await copy.remember([model({ preview_state: 'ready', preview_file_id: fileId })], null, {});
       await copy.rememberPicture(fileId, false);
 
+      expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch).toHaveBeenCalledWith(
         '/api/v1/library/files/seen/thumbnail',
         expect.objectContaining({ cache: 'force-cache' }),
       );
-      await vi.waitFor(() =>
-        expect(write).toHaveBeenCalledWith(
-          fileId,
-          expect.objectContaining({ size: picture.length, type: 'image/png' }),
-        ),
+      expect(write).toHaveBeenCalledWith(
+        fileId,
+        expect.objectContaining({ size: picture.length, type: 'image/png' }),
       );
     } finally {
       fetch.mockRestore();

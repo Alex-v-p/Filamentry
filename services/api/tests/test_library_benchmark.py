@@ -20,6 +20,8 @@ def test_benchmark_checks_its_target_before_migrating_or_seeding(
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     monkeypatch.syspath_prepend(str(scripts))
     benchmark = import_module("benchmark_pages")
+    root = tmp_path / "benchmark"
+    root.mkdir()
     environment: dict[str, str] = {}
     admin = MagicMock()
     app = MagicMock()
@@ -35,7 +37,7 @@ def test_benchmark_checks_its_target_before_migrating_or_seeding(
     monkeypatch.setattr(benchmark.command, "upgrade", migrate)
 
     if connected_database == _DATABASE:
-        with benchmark.test_database(_SERVER_URL, tmp_path):
+        with benchmark.test_database(_SERVER_URL, root):
             seed()
 
         migrate.assert_called_once()
@@ -43,7 +45,7 @@ def test_benchmark_checks_its_target_before_migrating_or_seeding(
     else:
         with (
             pytest.raises(RuntimeError, match="disposable benchmark database"),
-            benchmark.test_database(_SERVER_URL, tmp_path),
+            benchmark.test_database(_SERVER_URL, root),
         ):
             seed()
 
