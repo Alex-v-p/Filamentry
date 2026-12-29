@@ -50,7 +50,12 @@ export class PlanPageStore {
             this.api.get('/api/v1/planner/plates', { query }),
             this.api.get('/api/v1/planner/settings'),
           ]).pipe(
-            map(([plates, hours]) => ({ page, rows: plates.items, platesTotal: plates.total, hours })),
+            map(([plates, hours]) => ({
+              page,
+              rows: plates.items,
+              platesTotal: plates.total,
+              hours,
+            })),
           );
         }),
       ),

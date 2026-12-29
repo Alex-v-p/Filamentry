@@ -194,41 +194,43 @@ export class LibraryFacts {
 
     const request = this.api.get('/api/v1/catalogue/facts', { query: { model_ids: ids } });
 
-    request.pipe(
-      timeout(FACTS_ANSWER_WITHIN_MS),
-      finalize(() => {
-        if (generation === this.generation) {
-          for (const id of ids) {
-            this.inFlight.delete(id);
+    request
+      .pipe(
+        timeout(FACTS_ANSWER_WITHIN_MS),
+        finalize(() => {
+          if (generation === this.generation) {
+            for (const id of ids) {
+              this.inFlight.delete(id);
+            }
           }
-        }
-      }),
-    ).subscribe({
-      next: (answers) => {
-        if (generation === this.generation) {
-          const arrivedMs = Date.now();
+        }),
+      )
+      .subscribe({
+        next: (answers) => {
+          if (generation === this.generation) {
+            const arrivedMs = Date.now();
 
-          for (const facts of answers) {
-            const earlier = this.known(facts.model_id);
+            for (const facts of answers) {
+              const earlier = this.known(facts.model_id);
 
-            this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+              this.lastKnown.set(facts.model_id, withAnswer(earlier, facts, arrivedMs));
+            }
+
+            this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
+            this.deviceCopy.rememberFacts(answers);
+          }
+        },
+        error: () => {
+          if (generation !== this.generation) {
+            return;
           }
 
-          this.store(answers.map((facts) => [facts.model_id, { state: 'ready', facts }]));
-          this.deviceCopy.rememberFacts(answers);
-        }
-      },
-      error: () => {
-        if (generation !== this.generation) {
-          return;
-        }
+          // What was known stays; only what never arrived becomes "Status unknown".
+          const unknown = ids.filter((id) => this.states().get(id)?.state !== 'ready');
 
-        // What was known stays; only what never arrived becomes "Status unknown".
-        const unknown = ids.filter((id) => this.states().get(id)?.state !== 'ready');
-
-        this.store(unknown.map((id) => [id, { state: 'failed' }]));
-      },
-    });
+          this.store(unknown.map((id) => [id, { state: 'failed' }]));
+        },
+      });
   }
 
   private store(entries: [string, FactsState][]): void {

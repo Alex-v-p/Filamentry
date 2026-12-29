@@ -44,7 +44,9 @@ describe('DeviceCopy', () => {
     vi.spyOn(memory.storage, 'writePreview').mockImplementation(async (id, blob) => {
       pictures.set(id, blob);
     });
-    vi.spyOn(memory.storage, 'readPreview').mockImplementation(async (id) => pictures.get(id) ?? null);
+    vi.spyOn(memory.storage, 'readPreview').mockImplementation(
+      async (id) => pictures.get(id) ?? null,
+    );
     let answerFirst = (_response: Response) => {};
     const first = new Promise<Response>((resolve) => {
       answerFirst = resolve;
