@@ -1,8 +1,7 @@
-import { Component, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { of } from 'rxjs';
 
-import { ApiClient, TypedApi } from '../../../core/api/api-client';
-import type { ReviewAnswer, StockReview } from '../../../core/api/quick-contracts';
+import { ApiClient } from '../../../core/api/api-client';
 import { keepFresh } from '../../../core/data/freshness';
 import { createResource } from '../../../core/data/resource';
 import { PendingSaves } from '../../../core/saves/pending-saves';
@@ -15,48 +14,17 @@ import { SubmitFeedback } from '../../../shared/ui/forms/form/submit-feedback';
 import { SurfaceFrame, SurfaceOther, Surfaces, injectSurface } from '../../../shared/ui/surface';
 import { Toasts } from '../../../shared/ui/toast';
 import { FilamentStore } from '../data/filament-store';
-import type { SpoolRef } from '../data/filament-types';
 import { SpoolChanges } from '../forms/spool-changes';
 import { UndoFilamentEntry } from '../weigh/undo-entry';
 import { openLateSwapDialog } from './late-swap-dialog';
-import type { ConfirmedPrint, LateSwapResult } from './slot-types';
+import type { ConfirmedPrint, LateSwapResult, ReviewAnswer, SlotReview } from './slot-types';
 import { usedGrams } from './slot-words';
 
 const REVIEWS = '/api/v1/filament/slot-reviews';
 const ANSWER = '/api/v1/filament/slot-reviews/{review_id}/answer';
 
-interface SlotReview extends StockReview {
-  name: string | null;
-  from_spool: SpoolRef | null;
-  to_spool: SpoolRef | null;
-  channel: number | null;
-  provenance: string | null;
-}
-
-type ReviewResult = LateSwapResult & {
-  undo?: { kind: 'filament' | 'activity'; id: string } | null;
-};
-
-interface ReviewPaths {
-  [REVIEWS]: {
-    get: {
-      responses: { 200: { content: { 'application/json': SlotReview[] } } };
-    };
-  };
-  [ANSWER]: {
-    post: {
-      parameters: { path: { review_id: string }; header: { 'Idempotency-Key': string } };
-      requestBody: { content: { 'application/json': ReviewAnswer } };
-      responses: { 200: { content: { 'application/json': ReviewResult } } };
-    };
-  };
-}
-
-@Injectable({ providedIn: 'root' })
-class SlotReviewsApi extends TypedApi<ReviewPaths> {}
-
 function useReviews() {
-  const api = inject(SlotReviewsApi);
+  const api = inject(ApiClient);
   const changes = inject(SpoolChanges);
   const store = inject(FilamentStore);
 
@@ -73,7 +41,7 @@ function useReviews() {
   imports: [Button],
   template: `
     @if (reviews.data()?.length || reviews.status() === 'failed') {
-      <button appButton type="button" class="min-h-11" #link (click)="open(link)">
+      <button appButton type="button" class="min-h-11" (click)="open($event)">
         Review swaps
       </button>
     }
@@ -83,8 +51,8 @@ export class SlotReviewLink {
   protected readonly reviews = useReviews();
   private readonly surfaces = inject(Surfaces);
 
-  protected open(origin: HTMLElement): void {
-    openSlotReviews(this.surfaces, origin);
+  protected open(event: MouseEvent): void {
+    openSlotReviews(this.surfaces, event.currentTarget as HTMLElement);
   }
 }
 
@@ -150,8 +118,7 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
                   appButton
                   type="button"
                   class="min-h-11"
-                  #print
-                  (click)="correct(review, print)"
+                  (click)="correct(review.attempt_id, $event)"
                 >
                   Open print
                 </button>
@@ -199,8 +166,7 @@ class SlotReviews {
   protected readonly surface = injectSurface();
   protected readonly reviews = useReviews();
 
-  private readonly api = inject(SlotReviewsApi);
-  private readonly filament = inject(ApiClient);
+  private readonly api = inject(ApiClient);
   private readonly pending = inject(PendingSaves);
   private readonly saves = inject(SaveActions);
   private readonly undo = inject(UndoFilamentEntry);
@@ -210,7 +176,7 @@ class SlotReviews {
   private readonly toasts = inject(Toasts);
   private readonly destroyed = inject(DestroyRef);
   private readonly selected = signal<Selection | null>(null);
-  private readonly tracked = signal<TrackedSave<ReviewResult> | null>(null);
+  private readonly tracked = signal<TrackedSave<LateSwapResult> | null>(null);
 
   protected readonly isBusy = computed(() => this.feedback.busy() || !!this.tracked());
 
@@ -265,10 +231,10 @@ class SlotReviews {
     void this.feedback.submit();
   }
 
-  protected correct(review: SlotReview, origin: HTMLElement): void {
+  protected correct(attemptId: string, event: MouseEvent): void {
     void this.printForms.open(
-      { use: 'change', printId: review.attempt_id, focus: 'grams' },
-      origin,
+      { use: 'change', printId: attemptId, focus: 'grams' },
+      event.currentTarget as HTMLElement,
     );
   }
 
@@ -295,8 +261,8 @@ class SlotReviews {
       return;
     }
 
-    const readStored = (result: unknown) => of(result as ReviewResult);
-    let save: TrackedSave<ReviewResult>;
+    const readStored = (result: unknown) => of(result as LateSwapResult);
+    let save: TrackedSave<LateSwapResult>;
 
     if ('batch' in selection) {
       const body = {
@@ -308,10 +274,10 @@ class SlotReviews {
           channel: review.channel,
         })),
       };
-      save = this.pending.startQuick<typeof body, ReviewResult>(
+      save = this.pending.startQuick(
         body,
         (snapshot, idempotencyKey) =>
-          this.filament.post('/api/v1/filament/slots/late-swap', {
+          this.api.post('/api/v1/filament/slots/late-swap', {
             body: snapshot,
             idempotencyKey,
           }),
@@ -323,6 +289,7 @@ class SlotReviews {
         attempt_id: review.attempt_id,
         settlement_number: review.settlement_number,
         decision,
+        override_tokens: [],
       };
       save = this.pending.startQuick(
         body,
@@ -346,7 +313,7 @@ class SlotReviews {
     }
   }
 
-  private finished(selection: Selection, end: SaveEnd<ReviewResult>, late = false): void {
+  private finished(selection: Selection, end: SaveEnd<LateSwapResult>, late = false): void {
     this.tracked.set(null);
 
     if (end.kind === 'refused' || end.kind === 'closed') {
@@ -376,7 +343,7 @@ class SlotReviews {
     const [first, ...also] = result.event_ids;
 
     if ('decision' in selection && selection.decision === 'keep') {
-      const eventId = result.undo?.id;
+      const eventId = result.undo?.kind === 'activity' ? result.undo.id : null;
       this.toasts.success('Kept on its spool', {
         action: eventId ? { label: 'Undo', run: () => this.undoKeep(eventId) } : undefined,
       });
@@ -405,7 +372,7 @@ class SlotReviews {
       doing: 'undoing the swap answer',
       notDone: 'Couldn’t undo the answer.',
       send: (idempotencyKey) =>
-        this.filament.post('/api/v1/activity/{event_id}/undo', {
+        this.api.post('/api/v1/activity/{event_id}/undo', {
           path: { event_id: eventId },
           idempotencyKey,
         }),

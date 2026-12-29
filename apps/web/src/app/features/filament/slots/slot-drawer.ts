@@ -408,9 +408,8 @@ export class SlotDrawer {
     const board = this.slots();
 
     if (board) {
-      const { basis } = board as typeof board & { basis?: string | null };
       this.form.fields.printerId().value.set(board.printer_id);
-      this.form.fields.basis().value.set(basis ?? null);
+      this.form.fields.basis().value.set(board.basis ?? null);
     }
   }
 
@@ -511,8 +510,11 @@ export class SlotDrawer {
     void this.surface.closed.then(() => openSlotReviews(this.surfaces));
   }
 
-  protected correctUsage(attemptId: string, origin: HTMLElement): void {
-    void this.printForms.open({ use: 'change', printId: attemptId, focus: 'grams' }, origin);
+  protected correctUsage(attemptId: string, event: MouseEvent): void {
+    void this.printForms.open(
+      { use: 'change', printId: attemptId, focus: 'grams' },
+      event.currentTarget as HTMLElement,
+    );
   }
 
   private stored(changed: SlotChanged): void {

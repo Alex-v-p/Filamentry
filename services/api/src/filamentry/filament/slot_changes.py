@@ -414,7 +414,7 @@ def _confirmed(session: Session, found: Collection[AttemptToReview]) -> list[Con
         if one.attempt_id not in names:
             continue
 
-        line = lines.get((one.attempt_id, one.charged_spool_id, one.channel))
+        charged_line = lines.get((one.attempt_id, one.charged_spool_id, one.channel))
         confirmed.append(
             ConfirmedPrint(
                 attempt_id=one.attempt_id,
@@ -424,7 +424,7 @@ def _confirmed(session: Session, found: Collection[AttemptToReview]) -> list[Con
                 from_spool=charged[one.charged_spool_id],
                 channel=one.channel,
                 grams=one.grams,
-                provenance=line.provenance if line is not None else None,
+                provenance=charged_line.provenance if charged_line is not None else None,
             )
         )
 

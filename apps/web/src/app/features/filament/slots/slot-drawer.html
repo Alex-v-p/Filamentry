@@ -15,10 +15,9 @@
         <p>A print may have used both spools. Check how much came from each.</p>
         <button
           appButton
-          #change
           type="button"
           class="min-h-11 self-start"
-          (click)="correctUsage(id, change)"
+          (click)="correctUsage(id, $event)"
         >
           Check print grams
         </button>

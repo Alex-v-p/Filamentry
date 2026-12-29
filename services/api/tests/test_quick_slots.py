@@ -1,6 +1,7 @@
 """Quick slot placements and delayed, versioned review against synthetic stock."""
 
 from decimal import Decimal
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -57,13 +58,13 @@ def late_swap(session_factory: sessionmaker[Session]) -> tuple[dict[str, object]
 def save_swap(client: TestClient, body: dict[str, object]) -> dict[str, object]:
     saved = client.put(f"{URL}/slots", json=body, headers=key())
     assert saved.status_code == 200, saved.text
-    return saved.json()
+    return cast(dict[str, object], saved.json())
 
 
 def reviews(client: TestClient) -> list[dict[str, object]]:
     reply = client.get(f"{URL}/slot-reviews")
     assert reply.status_code == 200, reply.text
-    return reply.json()
+    return cast(list[dict[str, object]], reply.json())
 
 
 def answer_body(review: dict[str, object], decision: str) -> dict[str, object]:
@@ -89,7 +90,7 @@ def test_later_reload_move_replay_and_undo_preserve_total(
 ) -> None:
     body, old, new = late_swap
     saved = save_swap(client, body)
-    assert balances(session_factory, old, new) == (76, 100)
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
     [review] = reviews(client)
     assert Decimal(str(review["grams"])) == 24
     assert review["from_spool_id"] == str(old)
@@ -106,12 +107,12 @@ def test_later_reload_move_replay_and_undo_preserve_total(
     assert moved.status_code == 200, moved.text
     assert moved.json()["moved"] == [review["attempt_id"]]
     assert client.post(path, json=move, headers=replay).json() == moved.json()
-    assert balances(session_factory, old, new) == (100, 76)
+    assert balances(session_factory, old, new) == (Decimal(100), Decimal(76))
     assert reviews(client) == []
 
     [event] = moved.json()["event_ids"]
     assert client.post(f"{URL}/undo/{event}", json={}, headers=key()).status_code == 200
-    assert balances(session_factory, old, new) == (76, 100)
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
     assert [row["review_id"] for row in reviews(client)] == [review["review_id"]]
     assert client.post(f"{URL}/undo/{saved['event_id']}", json={}, headers=key()).status_code == 200
     assert reviews(client) == []
@@ -144,7 +145,7 @@ def test_review_refusal_cannot_move_stock(
     )
     assert response.status_code == 409, response.text
     assert response.json()["context"]["issues"][0]["code"] == code
-    assert balances(session_factory, old, new) == (76, 100)
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
     assert reviews(client) == [review]
 
 
@@ -203,7 +204,7 @@ def test_same_content_can_correct_its_time(
 
     assert save_swap(client, request)["changed"] is True
     assert save_swap(client, request)["changed"] is False
-    assert balances(session_factory, old, new) == (76, 100)
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
 
 
 def test_a_print_spanning_the_swap_reopens_without_a_guessed_split(
@@ -214,15 +215,19 @@ def test_a_print_spanning_the_swap_reopens_without_a_guessed_split(
     body, old, new = late_swap
     saved = save_swap(client, {**body, "since": at("18:20").isoformat()})
 
-    [attempt_id] = saved["reopened_prints"]
+    reopened = saved["reopened_prints"]
+    assert isinstance(reopened, list)
+    [attempt_id] = reopened
+    assert isinstance(attempt_id, str)
+    print_id = UUID(attempt_id)
     assert saved["confirmed_prints"] == []
     assert reviews(client) == []
     with session_factory() as session:
-        usage = spools.attempt_usage(session, UUID(attempt_id))
+        usage = spools.attempt_usage(session, print_id)
         assert {line.grams for line in usage.lines if line.spool_id == old} == {Decimal(24)}
         assert all(line.grams is None for line in usage.lines if line.spool_id == new)
-        assert new in {one.spool_id for one in spools.spools_of_print(session, UUID(attempt_id))}
-    assert balances(session_factory, old, new)[0] == 76
+        assert new in {one.spool_id for one in spools.spools_of_print(session, print_id)}
+    assert balances(session_factory, old, new)[0] == Decimal(76)
 
 
 def test_a_corrected_settlement_is_left_on_its_spool(
@@ -249,7 +254,7 @@ def test_a_corrected_settlement_is_left_on_its_spool(
     )
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "slot_review_stale"
-    assert balances(session_factory, old, new) == (100, 82)
+    assert balances(session_factory, old, new) == (Decimal(100), Decimal(82))
 
 
 def test_keep_leaves_stock_alone_and_can_be_undone_from_activity(
@@ -271,7 +276,7 @@ def test_keep_leaves_stock_alone_and_can_be_undone_from_activity(
 
     assert kept.status_code == 200, kept.text
     assert reviews(client) == []
-    assert balances(session_factory, old, new) == (76, 100)
+    assert balances(session_factory, old, new) == (Decimal(76), Decimal(100))
 
     closed = client.post(path, json=answer_body(review, "move"), headers=key())
     assert closed.status_code == 409, closed.text

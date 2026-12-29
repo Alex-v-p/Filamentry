@@ -189,7 +189,7 @@ class LateSwapResult(QuickResult):
     moved: list[UUID]
     left_out: list[UUID]
     spools: list[SpoolAfter]
-    reopened_prints: list[UUID] = []
+    reopened_prints: list[UUID] = Field(default_factory=list, json_schema_extra={"default": []})
 
 
 class SlotColourKept(FilamentSlots):

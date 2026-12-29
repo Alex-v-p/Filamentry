@@ -97,6 +97,7 @@ function changed(changes: Partial<SlotChanged> = {}): SlotChanged {
     confirmed_prints: [],
     event_id: 'event-1',
     grams_can_move_to: null,
+    issues: [],
     left: null,
     reopened_prints: [],
     since: NOW,

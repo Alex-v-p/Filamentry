@@ -200,6 +200,7 @@ describe('quick slot placement', () => {
       attempt_id: 'clip',
       settlement_number: 1,
       decision: 'move',
+      override_tokens: [],
     });
     expect(taps).toBe(5);
   });
