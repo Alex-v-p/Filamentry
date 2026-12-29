@@ -24,7 +24,16 @@ const BUTTON_WORDS = { spool: 'Change spool', empty: 'Load a spool', unknown: 'S
  */
 @Component({
   selector: 'app-slot-card',
-  imports: [Button, DemoMark, Icon, RouterLink, SlotColourNote, SlotPicture, SlotReviewLink, Status],
+  imports: [
+    Button,
+    DemoMark,
+    Icon,
+    RouterLink,
+    SlotColourNote,
+    SlotPicture,
+    SlotReviewLink,
+    Status,
+  ],
   host: {
     class: 'panel flex h-full gap-2 p-3 md:gap-3 md:p-4',
     '[class.flex-col]': '!isHolder()',

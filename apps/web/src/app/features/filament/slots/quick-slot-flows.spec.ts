@@ -39,20 +39,26 @@ describe('quick slot placement', () => {
     taps++;
     openSlotDrawer(TestBed.inject(Surfaces), { slot });
     await render();
-    http.match(slotsUrl).filter((request) => !request.cancelled).forEach((request) =>
-      request.flush({
-        source: 'own',
-        printer_id: 'printer',
-        now,
-        basis: 'shown-board',
-        slots: [place(1, occupied ? black : null), place(2)],
-        holder: place(null),
-      }),
-    );
+    http
+      .match(slotsUrl)
+      .filter((request) => !request.cancelled)
+      .forEach((request) =>
+        request.flush({
+          source: 'own',
+          printer_id: 'printer',
+          now,
+          basis: 'shown-board',
+          slots: [place(1, occupied ? black : null), place(2)],
+          holder: place(null),
+        }),
+      );
     await render();
-    http.match('/api/v1/filament').filter((request) => !request.cancelled).forEach((request) =>
-      request.flush({ items: [{ spool: black, amount: { net_g: null, certainty: 'unknown' } }] }),
-    );
+    http
+      .match('/api/v1/filament')
+      .filter((request) => !request.cancelled)
+      .forEach((request) =>
+        request.flush({ items: [{ spool: black, amount: { net_g: null, certainty: 'unknown' } }] }),
+      );
     await render();
   }
 
@@ -190,7 +196,11 @@ describe('quick slot placement', () => {
 
     await tap('Move to Black A');
     const answer = http.expectOne(`${reviewsUrl}/review/answer`);
-    expect(answer.request.body).toEqual({ attempt_id: 'clip', settlement_number: 1, decision: 'move' });
+    expect(answer.request.body).toEqual({
+      attempt_id: 'clip',
+      settlement_number: 1,
+      decision: 'move',
+    });
     expect(taps).toBe(5);
   });
 
@@ -203,12 +213,14 @@ describe('quick slot placement', () => {
         code: 'reported_colour',
         detail: 'The printer reports Red and you chose Black A.',
         context: {
-          issues: [{
-            code: 'reported_colour',
-            message: 'The printer reports Red and you chose Black A.',
-            kind: 'warning',
-            token: 'reported-red',
-          }],
+          issues: [
+            {
+              code: 'reported_colour',
+              message: 'The printer reports Red and you chose Black A.',
+              kind: 'warning',
+              token: 'reported-red',
+            },
+          ],
         },
       },
       { status: 409, statusText: 'Conflict' },
@@ -217,7 +229,10 @@ describe('quick slot placement', () => {
     expect(surfaces.current!.element.textContent).toContain('The printer reports Red');
     await tap('Do it anyway');
     const second = http.expectOne({ method: 'PUT', url: slotsUrl });
-    expect(second.request.body).toEqual({ ...first.request.body, override_tokens: ['reported-red'] });
+    expect(second.request.body).toEqual({
+      ...first.request.body,
+      override_tokens: ['reported-red'],
+    });
     expect(second.request.headers.get('Idempotency-Key')).not.toBe(
       first.request.headers.get('Idempotency-Key'),
     );

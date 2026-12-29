@@ -176,13 +176,17 @@ export class SlotDrawer {
       Number(!!colour && row.spool.colour_name?.toLowerCase() === colour.toLowerCase());
 
     return [...rows]
-      .sort((a, b) => matches(b) - matches(a) ||
-        (b.last_weighing?.measured_at ?? '').localeCompare(a.last_weighing?.measured_at ?? ''))
+      .sort(
+        (a, b) =>
+          matches(b) - matches(a) ||
+          (b.last_weighing?.measured_at ?? '').localeCompare(a.last_weighing?.measured_at ?? ''),
+      )
       .map((row) => {
         const from = places.find((place) => place !== current && place.spool?.id === row.spool.id);
         const label = row.spool.label;
         const when = this.values().when;
-        const action = when === 'now' ? 'put in now' : when === 'unknown' ? 'time unknown' : 'put in earlier';
+        const action =
+          when === 'now' ? 'put in now' : when === 'unknown' ? 'time unknown' : 'put in earlier';
 
         return {
           spool: row.spool,
@@ -364,7 +368,8 @@ export class SlotDrawer {
       : null;
     const place = this.place();
     const values = this.values();
-    const sameContent = place?.content === values.content && (place.spool?.id ?? null) === values.spoolId;
+    const sameContent =
+      place?.content === values.content && (place.spool?.id ?? null) === values.spoolId;
     const changes = [sameContent ? null : place?.since, other?.since].filter(
       (since): since is string => !!since,
     );
@@ -537,17 +542,25 @@ export class SlotDrawer {
     );
     const text = values.when === 'unknown' ? `${saved} · Time unknown` : saved;
 
-    if (this.surface.isOpen() && (changed.confirmed_prints.length || changed.reopened_prints.length)) {
+    if (
+      this.surface.isOpen() &&
+      (changed.confirmed_prints.length || changed.reopened_prints.length)
+    ) {
       const evidence = lateSwapQuestion(changed, values, this.slotWords, nowMs)?.since ?? null;
       this.receipt.set({ changed, text, evidence });
       return;
     }
 
     this.surface.close();
-    const message = changed.confirmed_prints.length ? `${text}. ${this.reviewMessage(changed)}` : text;
+    const message = changed.confirmed_prints.length
+      ? `${text}. ${this.reviewMessage(changed)}`
+      : text;
     this.toasts.success(message, {
       action: eventId
-        ? { label: 'Undo', run: () => this.undo.run(`undoing the change of ${this.slotWords}`, eventId) }
+        ? {
+            label: 'Undo',
+            run: () => this.undo.run(`undoing the change of ${this.slotWords}`, eventId),
+          }
         : undefined,
     });
   }

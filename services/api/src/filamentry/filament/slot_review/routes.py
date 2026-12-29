@@ -27,6 +27,7 @@ from filamentry.printer import service as printer
 
 router = APIRouter(prefix="/filament/slot-reviews", tags=["filament"])
 
+
 @router.get("")
 def list_slot_reviews(session: SessionDep) -> list[SlotReviewOut]:
     return pending_reviews(session)

@@ -40,14 +40,18 @@ def late_swap(session_factory: sessionmaker[Session]) -> tuple[dict[str, object]
         attempt = scene.end(scene.start_print("Test clip", 1))
         scene.confirm(attempt, {"Black A": "24"})
 
-        return {
-            "printer_id": str(scene.slots_id),
-            "slot_kind": "feeder",
-            "channel": 1,
-            "content": "spool",
-            "spool_id": str(new),
-            "since": at("18:00").isoformat(),
-        }, old, new
+        return (
+            {
+                "printer_id": str(scene.slots_id),
+                "slot_kind": "feeder",
+                "channel": 1,
+                "content": "spool",
+                "spool_id": str(new),
+                "since": at("18:00").isoformat(),
+            },
+            old,
+            new,
+        )
 
 
 def save_swap(client: TestClient, body: dict[str, object]) -> dict[str, object]:

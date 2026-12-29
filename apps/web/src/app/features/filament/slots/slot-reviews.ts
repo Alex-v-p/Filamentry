@@ -73,7 +73,9 @@ function useReviews() {
   imports: [Button],
   template: `
     @if (reviews.data()?.length || reviews.status() === 'failed') {
-      <button appButton type="button" class="min-h-11" #link (click)="open(link)">Review swaps</button>
+      <button appButton type="button" class="min-h-11" #link (click)="open(link)">
+        Review swaps
+      </button>
     }
   `,
 })
@@ -112,24 +114,57 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
               }
               <div class="flex flex-wrap gap-2">
                 @if (review.to_spool && review.grams !== null && review.provenance) {
-                  <button appButton kind="primary" type="button" class="min-h-11 max-w-full whitespace-normal wrap-anywhere"
+                  <button
+                    appButton
+                    kind="primary"
+                    type="button"
+                    class="min-h-11 max-w-full whitespace-normal wrap-anywhere"
                     [saving]="isSaving()"
-                    (click)="choose(review, 'move')">Move to {{ review.to_spool.label }}</button>
+                    (click)="choose(review, 'move')"
+                  >
+                    Move to {{ review.to_spool.label }}
+                  </button>
                 }
-                <button appButton type="button" class="min-h-11"
+                <button
+                  appButton
+                  type="button"
+                  class="min-h-11"
                   [disabled]="isSaving()"
-                  (click)="choose(review, 'keep')">Keep</button>
-                <button appButton type="button" class="min-h-11"
+                  (click)="choose(review, 'keep')"
+                >
+                  Keep
+                </button>
+                <button
+                  appButton
+                  type="button"
+                  class="min-h-11"
                   [disabled]="isSaving()"
-                  (click)="choose(review, 'later')">Later</button>
+                  (click)="choose(review, 'later')"
+                >
+                  Later
+                </button>
               </div>
 
               <div class="flex flex-wrap gap-2">
-                <button appButton type="button" class="min-h-11" #print (click)="correct(review, print)">
+                <button
+                  appButton
+                  type="button"
+                  class="min-h-11"
+                  #print
+                  (click)="correct(review, print)"
+                >
                   Open print
                 </button>
-                @if (review.from_spool && review.to_spool && review.grams !== null && review.provenance) {
-                  <button appButton type="button" class="min-h-11" [disabled]="isBusy()" (click)="details(review)">
+                @if (
+                  review.from_spool && review.to_spool && review.grams !== null && review.provenance
+                ) {
+                  <button
+                    appButton
+                    type="button"
+                    class="min-h-11"
+                    [disabled]="isBusy()"
+                    (click)="details(review)"
+                  >
                     More
                   </button>
                 }
@@ -140,8 +175,16 @@ type Selection = { review: SlotReview; decision: Answer } | { batch: SlotReview[
           }
 
           @if (batch(); as group) {
-            <button appButton kind="primary" type="button" class="min-h-11 self-start"
-              [saving]="isSaving()" (click)="chooseAll(group)">Move all {{ group.length }}</button>
+            <button
+              appButton
+              kind="primary"
+              type="button"
+              class="min-h-11 self-start"
+              [saving]="isSaving()"
+              (click)="chooseAll(group)"
+            >
+              Move all {{ group.length }}
+            </button>
           }
         }
       </section>
@@ -191,8 +234,13 @@ class SlotReviews {
     const to = rows[0]?.to_spool_id;
     const oneLinePerPrint = new Set(rows.map((review) => review.attempt_id)).size === rows.length;
 
-    return rows.length > 1 && rows.length <= 100 && oneLinePerPrint && to &&
-      rows.every((review) => review.to_spool_id === to && review.grams !== null && review.provenance)
+    return rows.length > 1 &&
+      rows.length <= 100 &&
+      oneLinePerPrint &&
+      to &&
+      rows.every(
+        (review) => review.to_spool_id === to && review.grams !== null && review.provenance,
+      )
       ? rows
       : null;
   });
@@ -218,7 +266,10 @@ class SlotReviews {
   }
 
   protected correct(review: SlotReview, origin: HTMLElement): void {
-    void this.printForms.open({ use: 'change', printId: review.attempt_id, focus: 'grams' }, origin);
+    void this.printForms.open(
+      { use: 'change', printId: review.attempt_id, focus: 'grams' },
+      origin,
+    );
   }
 
   protected details(review: SlotReview): void {
@@ -259,10 +310,11 @@ class SlotReviews {
       };
       save = this.pending.startQuick<typeof body, ReviewResult>(
         body,
-        (snapshot, idempotencyKey) => this.filament.post('/api/v1/filament/slots/late-swap', {
-          body: snapshot,
-          idempotencyKey,
-        }),
+        (snapshot, idempotencyKey) =>
+          this.filament.post('/api/v1/filament/slots/late-swap', {
+            body: snapshot,
+            idempotencyKey,
+          }),
         readStored,
       );
     } else {
@@ -338,19 +390,25 @@ class SlotReviews {
       return;
     }
 
-    this.toasts.success(`Moved ${moved === 1 ? '1 print' : `${moved} prints`}${left ? ` · ${left} left to check` : ''}`, {
-      action: first ? { label: 'Undo', run: () => this.undo.run('undoing the filament move', first, also) } : undefined,
-    });
+    this.toasts.success(
+      `Moved ${moved === 1 ? '1 print' : `${moved} prints`}${left ? ` · ${left} left to check` : ''}`,
+      {
+        action: first
+          ? { label: 'Undo', run: () => this.undo.run('undoing the filament move', first, also) }
+          : undefined,
+      },
+    );
   }
 
   private undoKeep(eventId: string): void {
     void this.saves.run({
       doing: 'undoing the swap answer',
       notDone: 'Couldn’t undo the answer.',
-      send: (idempotencyKey) => this.filament.post('/api/v1/activity/{event_id}/undo', {
-        path: { event_id: eventId },
-        idempotencyKey,
-      }),
+      send: (idempotencyKey) =>
+        this.filament.post('/api/v1/activity/{event_id}/undo', {
+          path: { event_id: eventId },
+          idempotencyKey,
+        }),
       done: () => this.changes.changed(),
     });
   }

@@ -48,7 +48,11 @@
         {{
           phone.isPhone()
             ? spool.code
-            : spool.code + ', ' + (spool.material ?? 'Material unknown') + ', ' + (spool.colour_name ?? 'Unknown')
+            : spool.code +
+              ', ' +
+              (spool.material ?? 'Material unknown') +
+              ', ' +
+              (spool.colour_name ?? 'Unknown')
         }}{{ amount() && (isHolder() || phone.isPhone()) ? ', ' + amount() : '' }}
       </p>
 

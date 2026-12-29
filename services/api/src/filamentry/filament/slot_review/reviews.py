@@ -54,9 +54,7 @@ def retain(
     )
 
 
-def current_evidence(
-    session: Session, review: SlotReview
-) -> tuple[int, Provenance | None]:
+def current_evidence(session: Session, review: SlotReview) -> tuple[int, Provenance | None]:
     """The recorded evidence, or its restoration by Undo of this review's move."""
     try:
         usage = spools.attempt_usage(session, review.attempt_id)

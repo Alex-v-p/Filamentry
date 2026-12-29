@@ -174,7 +174,13 @@
           </button>
 
           @if (values().when !== 'now') {
-            <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="chooseWhen('now')">
+            <button
+              appButton
+              type="button"
+              class="min-h-11"
+              [disabled]="locked()"
+              (click)="chooseWhen('now')"
+            >
               Just now
             </button>
           }
@@ -196,10 +202,22 @@
 
       @if (!detailed()) {
         <div class="flex flex-wrap gap-2">
-          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="placeNow({ kind: 'empty' })">
+          <button
+            appButton
+            type="button"
+            class="min-h-11"
+            [disabled]="locked()"
+            (click)="placeNow({ kind: 'empty' })"
+          >
             Empty
           </button>
-          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="placeNow({ kind: 'unknown' })">
+          <button
+            appButton
+            type="button"
+            class="min-h-11"
+            [disabled]="locked()"
+            (click)="placeNow({ kind: 'unknown' })"
+          >
             Unknown spool
           </button>
         </div>
@@ -219,7 +237,9 @@
 
           @if (stockState() === 'failed') {
             <p class="err-t" role="alert">Couldn’t load spools.</p>
-            <button appButton type="button" class="min-h-11 self-start" (click)="retryStock()">Try again</button>
+            <button appButton type="button" class="min-h-11 self-start" (click)="retryStock()">
+              Try again
+            </button>
           } @else if (stockState() !== 'ready' && !quickOptions().length) {
             <p class="s m" role="status">Loading spools</p>
           }
@@ -232,7 +252,10 @@
               [disabled]="locked()"
               (click)="placeNow({ kind: 'spool', spool: option.spool }, option.move)"
             >
-              <app-filament-dot [colour]="option.spool.colour_hex" [unknownWeight]="option.unknownWeight" />
+              <app-filament-dot
+                [colour]="option.spool.colour_hex"
+                [unknownWeight]="option.unknownWeight"
+              />
               <span class="min-w-0 wrap-anywhere">
                 <span class="b">{{ option.label }}</span>
                 <span class="s m block">{{ option.spool.code }} · {{ option.detail }}</span>
@@ -247,11 +270,23 @@
 
         <div class="flex flex-wrap gap-2">
           @if (offers() !== 'demo') {
-            <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="addSpool(typed().trim())">
+            <button
+              appButton
+              type="button"
+              class="min-h-11"
+              [disabled]="locked()"
+              (click)="addSpool(typed().trim())"
+            >
               Add a spool
             </button>
           }
-          <button appButton type="button" class="min-h-11" [disabled]="locked()" (click)="detailed.set(true)">
+          <button
+            appButton
+            type="button"
+            class="min-h-11"
+            [disabled]="locked()"
+            (click)="detailed.set(true)"
+          >
             More
           </button>
         </div>
@@ -291,8 +326,19 @@
     @if (saved.changed.confirmed_prints.length) {
       <button appButton surfaceMain kind="primary" type="button" (click)="review()">Review</button>
     }
-  } @else if (!form.noAnswer() && !editForm()?.submission.warnings()?.length && (detailed() || values().content)) {
-    <button appButton surfaceMain kind="primary" type="button" [saving]="form.saving()" (click)="save()">
+  } @else if (
+    !form.noAnswer() &&
+    !editForm()?.submission.warnings()?.length &&
+    (detailed() || values().content)
+  ) {
+    <button
+      appButton
+      surfaceMain
+      kind="primary"
+      type="button"
+      [saving]="form.saving()"
+      (click)="save()"
+    >
       Save change
     </button>
   }
