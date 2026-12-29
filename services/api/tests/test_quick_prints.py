@@ -271,7 +271,7 @@ def test_two_unallocated_lines_can_be_answered_separately(workshop: Workshop) ->
     saved = workshop.log(
         started_at="18:00",
         ended_at="19:00",
-        lines=[{"line_id": first, "grams": "12.345"}, {"line_id": second, "grams": "7"}]
+        lines=[{"line_id": first, "grams": "12.345"}, {"line_id": second, "grams": "7"}],
     )
     corrected = workshop.send(
         saved["id"],
