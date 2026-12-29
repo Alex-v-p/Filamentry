@@ -37,7 +37,7 @@ This checklist follows the form inventory in the third quick study. Counts start
 | H | Undo | 2T including preview → 2T | `activity-page.spec.ts` covers stale eligibility, storage recovery, success and a lost response. |
 | H | Permanent deletion | 2T including preview → 2T | `archive-page.spec.ts` covers an explicit confirmation, a refused preview and a full-disk refusal. |
 | H | Load or remove demo data | Load 1T → 1T. Remove 2T, or 3T with owner changes → same | `demo-section.spec.ts` covers the changed preview, no answer, and loading failures. Load keeps its existing progress and retry UI. |
-| H | Pause or resume monitoring | Pause 2T → 2T. Resume 1T → 1T | `printer-page.spec.ts` covers confirmation, direct resume and refusal at the action. Slice 1 owns the Printer connection page. |
+| H | Pause or resume monitoring | Pause 2T → 2T. Resume 1T → 1T | `printer-page.spec.ts` checks that cancelling sends nothing, reopening works immediately, and confirming sends one one-hour pause. It also covers direct resume and refusal at the action. Slice 1 owns the Printer connection page. |
 | H | Confirmations, leave or discard, conflict and unsaved recovery, information and load recovery | Existing counts | Explicit confirmations and draft protections are retained. The generic confirmation and recovery inventory still needs a regression pass. |
 | H | Storage check or clear | Check or cache 1T → 1T. Previews 2T → 2T | `storage-page.spec.ts` covers cache, confirmation before clearing previews, and a local refusal with retry. |
 

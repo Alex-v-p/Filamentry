@@ -108,7 +108,7 @@
                   appButton
                   small
                   class="min-h-11"
-                  [saving]="monitoring.busy()"
+                  [saving]="savingMonitoring()"
                   (click)="monitoring.submit()"
                 >
                   Watch again now
@@ -121,7 +121,7 @@
                     appButton
                     small
                     class="min-h-11"
-                    [saving]="monitoring.busy()"
+                    [saving]="savingMonitoring()"
                     (click)="monitoring.submit()"
                   >
                     Pause monitoring

@@ -72,8 +72,11 @@ afterEach(() => {
 describe('monitoring in the printer settings', () => {
   it('pauses for one hour, after the question', async () => {
     const { http, monitoring } = await openPage(false);
+    const pause = button('Pause monitoring');
 
-    await press(button('Pause monitoring'));
+    await press(pause);
+    expect(pause?.getAttribute('aria-busy')).toBeNull();
+    http.expectNone('/api/v1/printer/printers/printer-1/monitoring');
     await press(button('Keep watching'));
     http.expectNone('/api/v1/printer/printers/printer-1/monitoring');
 

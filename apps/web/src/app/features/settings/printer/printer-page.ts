@@ -109,6 +109,8 @@ export class PrinterPage {
 
   private readonly monitoringSave = signal<TrackedSave<unknown> | null>(null);
 
+  private approvedPauseFor: string | null = null;
+
   protected readonly monitoring = new SubmitFeedback({
     validate: () =>
       this.connection.isOffline()
@@ -124,6 +126,10 @@ export class PrinterPage {
     submit: () => this.changeMonitoring(),
   });
 
+  protected readonly savingMonitoring = computed(
+    () => this.monitoring.busy() && this.monitoringSave() !== null && !this.monitoring.waiting(),
+  );
+
   constructor() {
     const timer = setInterval(() => {
       if (!this.printing.busy() && document.visibilityState !== 'hidden') {
@@ -134,10 +140,10 @@ export class PrinterPage {
     this.destroyed.onDestroy(() => clearInterval(timer));
   }
 
-  private async askToPause(now: string): Promise<boolean> {
+  private async askToPause(printerId: string, now: string): Promise<void> {
     const until = formatTime(new Date(parseInstant(now)! + PAUSE_MS).toISOString());
 
-    return ask(this.surfaces, {
+    const agreed = await ask(this.surfaces, {
       title: 'Pause monitoring for 1 hour?',
       paragraphs: [
         `Filamentry lets go of the printer until ${until}. A running print goes on. ` +
@@ -146,6 +152,16 @@ export class PrinterPage {
       stay: 'Keep watching',
       go: 'Pause monitoring',
     });
+
+    if (agreed && !this.destroyed.destroyed) {
+      // The confirmation applies to this printer and this submission only.
+      this.approvedPauseFor = printerId;
+      try {
+        await this.monitoring.submit();
+      } finally {
+        this.approvedPauseFor = null;
+      }
+    }
   }
 
   private async changeMonitoring(): Promise<void> {
@@ -159,11 +175,23 @@ export class PrinterPage {
       });
     }
 
-    const paused = !printer.monitoring_paused;
-    if (paused && !(await this.askToPause(printer.now))) {
+    const approvedPause = this.approvedPauseFor;
+    if (approvedPause && approvedPause !== printer.id) {
+      throw new ApiProblem({
+        kind: 'problem',
+        status: 409,
+        code: 'printer_changed',
+        detail: 'The monitored printer changed. Check it and try again.',
+      });
+    }
+    if (approvedPause && printer.monitoring_paused) {
       return;
     }
-    if (this.destroyed.destroyed) {
+
+    const paused = !printer.monitoring_paused;
+    if (paused && !approvedPause) {
+      // The question can close before its address has settled. Keep the action usable meanwhile.
+      void this.askToPause(printer.id, printer.now);
       return;
     }
 
